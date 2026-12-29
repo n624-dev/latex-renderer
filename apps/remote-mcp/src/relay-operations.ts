@@ -88,6 +88,12 @@ export async function dispatchRelayOperation(options: {
         extra: {
           userId: options.userId,
           relay: true,
+          // Staged calls also need cancellation, without an attachment channel.
+          ...(operation.method === "tools/call" &&
+            (operation.name === "import_source_attachment" ||
+              operation.name === "request_attached_pdf_inspection") && {
+              signal: options.signal,
+            }),
           attachments: options.attachments,
         },
       },

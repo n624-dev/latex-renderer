@@ -72,6 +72,7 @@ export type ReadStagedAttachment = (
   uploadId: string,
   path: string,
   maxBytes: number,
+  signal: AbortSignal,
 ) => Promise<void>;
 export type ReadRelayedAttachment = (
   handle: string,
@@ -110,7 +111,30 @@ function looseZipError() {
   );
 }
 
+function downloadDeadline(caller?: AbortSignal) {
+  const deadline = AbortSignal.timeout(attachmentTimeoutMs);
+  return requestSignal(caller ? AbortSignal.any([deadline, caller]) : deadline);
+}
+
+function assertStagedActive(signal?: AbortSignal) {
+  if (!signal?.aborted) return;
+  if (
+    signal.reason instanceof AppError &&
+    signal.reason.code === "LOCKDOWN" &&
+    signal.reason.status === 503
+  )
+    throw signal.reason;
+  // An abort reason or a concurrent validation failure must not invalidate
+  // the gateway's upload state or cause the Renderer to discard the chunks.
+  throw new AppError(
+    "ATTACHMENT_UNAVAILABLE",
+    "Could not retrieve this attachment",
+    409,
+  );
+}
+
 function attachmentDelivery(
+  ownUrls: readonly string[],
   readStaged?: ReadStagedAttachment,
   relay?: ReadRelayedAttachment,
 ) {
@@ -122,33 +146,38 @@ function attachmentDelivery(
       "Attachment import is not configured for this connection",
       501,
     );
-  return origins;
+  return { origins, ownUrls };
 }
 
 async function receiveAttachment(
   file: Attachment,
-  delivery: ReadonlySet<string> | ReadRelayedAttachment,
+  delivery: ReturnType<typeof attachmentDelivery>,
   path: string,
   maxBytes: number,
   format: AttachmentFormat,
-  signal: AbortSignal | undefined,
+  signal: AbortSignal,
   readStaged: ReadStagedAttachment | undefined,
   onPendingLookup: (pending: Promise<unknown>) => void,
 ) {
-  signal = requestSignal(signal ?? AbortSignal.timeout(attachmentTimeoutMs));
-  if (readStaged) return readStaged(file.file_id, path, maxBytes);
+  if (readStaged) {
+    signal.throwIfAborted();
+    await readStaged(file.file_id, path, maxBytes, signal);
+    signal.throwIfAborted();
+    return;
+  }
   try {
     if (!file.download_url) throw new Error("Missing attachment URL");
     if (typeof delivery === "function")
       return await delivery(file.download_url, path, maxBytes, signal);
     await downloadAttachment(
       file.download_url,
-      delivery,
+      delivery.origins,
       path,
       maxBytes,
       format,
       signal,
       onPendingLookup,
+      delivery.ownUrls,
     );
   } catch (error) {
     if (error instanceof AppError) throw error;
@@ -162,10 +191,10 @@ async function receiveAttachment(
   }
 }
 
-async function isUtf8(path: string): Promise<boolean> {
+async function isUtf8(path: string, signal?: AbortSignal): Promise<boolean> {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   try {
-    for await (const chunk of createReadStream(path))
+    for await (const chunk of createReadStream(path, { signal }))
       decoder.decode(chunk as Buffer, { stream: true });
     decoder.decode();
     return true;
@@ -188,7 +217,14 @@ export class RemoteAttachments {
     private readonly storageRoot: string,
     private readonly sources: RendererSourceStore,
     private readonly resourceLimits: Readonly<ResourceLimits>,
-  ) {}
+    publicOrigin?: string,
+  ) {
+    // Fail at service startup, including when attachment tools are never listed.
+    attachmentOrigins(process.env.REMOTE_MCP_FILE_ORIGINS);
+    this.ownUrls = publicOrigin ? [publicOrigin] : [];
+  }
+
+  private readonly ownUrls: readonly string[];
 
   /** The OS resolver keeps working on a lookup after its import has timed out.
    * It takes over the place of that import until it ends. */
@@ -217,7 +253,9 @@ export class RemoteAttachments {
         "Attachment verification is disabled",
         404,
       );
-    return { origin: attachmentOriginForVerification(downloadUrl) };
+    return {
+      origin: attachmentOriginForVerification(downloadUrl, this.ownUrls),
+    };
   }
 
   sourceAttachmentStatus(identity: RemoteMcpIdentity, idempotencyKey: string) {
@@ -256,9 +294,10 @@ export class RemoteAttachments {
     idempotencyKey: string,
     readStaged?: ReadStagedAttachment,
     relay?: ReadRelayedAttachment,
+    caller?: AbortSignal,
   ): Promise<SourceAttachmentResult> {
     requireScope(identity.scopes, "mcp:render");
-    const delivery = attachmentDelivery(readStaged, relay);
+    const delivery = attachmentDelivery(this.ownUrls, readStaged, relay);
     // Native retries have the same upload IDs even after the chunks are gone.
     const stagedRequest =
       readStaged &&
@@ -272,6 +311,8 @@ export class RemoteAttachments {
       operation: "remote_mcp.import_staged_source_attachment_encoding" as const,
     };
     const actor = projectActor(identity);
+    // Staged files are already local. Only the caller and maintenance can stop them.
+    const stagedSignal = readStaged ? requestSignal(caller) : undefined;
     const replayStaged = (timestamp = nowIso()) => {
       if (!stagedRequest) return undefined;
       const accepted = findOperationRequestRecord(
@@ -301,6 +342,8 @@ export class RemoteAttachments {
       placement: LooseAttachmentPlacement | undefined,
       nonUtf8Paths: string[] | undefined,
     ) => {
+      // Both receipt backfill and new Source publication run in a transaction.
+      stagedSignal?.throwIfAborted();
       // The previous release spreads this receipt into a strict MCP result.
       recordRemoteOperationRequest(
         this.database,
@@ -322,6 +365,7 @@ export class RemoteAttachments {
     };
     const stagedReplay = replayStaged();
     if (stagedReplay) return stagedReplay;
+    assertStagedActive(stagedSignal);
     if (this.attachmentImportsInFlight >= 2)
       throw new AppError(
         "ATTACHMENT_IMPORT_BUSY",
@@ -340,6 +384,7 @@ export class RemoteAttachments {
           requestKey: `attachment:${sha256Hex(idempotencyKey)}`,
         },
         async (root) => {
+          stagedSignal?.throwIfAborted();
           const archive = join(root, "source.zip");
           const loose =
             input.file === undefined
@@ -348,6 +393,7 @@ export class RemoteAttachments {
                   delivery,
                   root,
                   archive,
+                  stagedSignal ?? downloadDeadline(caller),
                   readStaged,
                 )
               : undefined;
@@ -358,11 +404,13 @@ export class RemoteAttachments {
               archive,
               this.resourceLimits.maxUploadBytes,
               "ZIP",
-              undefined,
+              downloadDeadline(caller),
               undefined,
               this.holdForLookup,
             );
-          const sha256 = await sha256File(archive);
+          stagedSignal?.throwIfAborted();
+          const sha256 = await sha256File(archive, stagedSignal);
+          stagedSignal?.throwIfAborted();
           const request = operationRequest(
             sourceAttachmentOperation,
             idempotencyKey,
@@ -420,9 +468,10 @@ export class RemoteAttachments {
           );
           const nonUtf8Paths: string[] = [];
           for (const path of validated.paths) {
+            stagedSignal?.throwIfAborted();
             if (
               sourceFileKind(path) === "text" &&
-              !(await isUtf8(join(inspectionRoot, path)))
+              !(await isUtf8(join(inspectionRoot, path), stagedSignal))
             )
               nonUtf8Paths.push(path);
           }
@@ -437,6 +486,7 @@ export class RemoteAttachments {
             nonUtf8Paths,
           };
           let accepted: SourceAttachmentResult | undefined;
+          stagedSignal?.throwIfAborted();
           return await this.sources
             .storeReadySourceArchive(
               identity.userId,
@@ -496,6 +546,7 @@ export class RemoteAttachments {
       // Another completion may have published the result and removed the chunks.
       const replay = replayStaged();
       if (replay) return replay;
+      assertStagedActive(stagedSignal);
       if (
         !readStaged &&
         error instanceof AppError &&
@@ -529,9 +580,10 @@ export class RemoteAttachments {
 
   private async assembleLooseAttachments(
     { files = [], paths, entrypoint }: SourceAttachmentInput,
-    delivery: ReadonlySet<string> | ReadRelayedAttachment,
+    delivery: ReturnType<typeof attachmentDelivery>,
     root: string,
     archive: string,
+    signal: AbortSignal,
     readStaged?: ReadStagedAttachment,
   ): Promise<LooseAttachmentPlacement> {
     const limits = this.sources.zipLimits();
@@ -582,9 +634,9 @@ export class RemoteAttachments {
     const validatedEntrypoint = validateEntrypointPath(selected, limits);
 
     let remaining = limits.maxExtractedBytes;
-    const signal = AbortSignal.timeout(attachmentTimeoutMs);
     const entries: { path: string; absolutePath: string; size: number }[] = [];
     const receipts: LooseAttachmentPlacement["receipts"] = [];
+    const stagedSignal = readStaged ? signal : undefined;
     for (const { file, originalName, path } of placements) {
       const absolutePath = join(root, `file-${entries.length}`);
       const maxBytes = Math.min(remaining, limits.maxFileBytes);
@@ -604,6 +656,7 @@ export class RemoteAttachments {
       try {
         const header = Buffer.alloc(4);
         const { bytesRead } = await handle.read(header);
+        stagedSignal?.throwIfAborted();
         if (
           bytesRead === 4 &&
           [0x04034b50, 0x06054b50, 0x08074b50].includes(header.readUInt32LE())
@@ -616,10 +669,12 @@ export class RemoteAttachments {
       receipts.push({
         originalName,
         path,
-        sha256: await sha256File(absolutePath),
+        sha256: await sha256File(absolutePath, stagedSignal),
       });
     }
-    await writeZipFiles(entries, archive, limits);
+    stagedSignal?.throwIfAborted();
+    await writeZipFiles(entries, archive, limits, stagedSignal);
+    stagedSignal?.throwIfAborted();
     for (const { absolutePath } of entries) await rm(absolutePath);
     return { entrypoint: validatedEntrypoint, receipts };
   }
@@ -630,9 +685,10 @@ export class RemoteAttachments {
     idempotencyKey: string,
     readStaged?: ReadStagedAttachment,
     relay?: ReadRelayedAttachment,
+    caller?: AbortSignal,
   ) {
     requireScope(identity.scopes, "mcp:render");
-    const delivery = attachmentDelivery(readStaged, relay);
+    const delivery = attachmentDelivery(this.ownUrls, readStaged, relay);
     assertSourceWritable(this.database);
     if (this.attachmentImportsInFlight >= 2)
       throw new AppError(
@@ -640,20 +696,28 @@ export class RemoteAttachments {
         "Attachment import capacity is in use",
         503,
       );
-    const { upload, existing } = this.database.transaction(() =>
-      this.database.pdfInspections.reserveUpload(
+    const stagedSignal = readStaged ? requestSignal(caller) : undefined;
+    const { upload, existing } = this.database.transaction(() => {
+      const reservation = this.database.pdfInspections.reserveUpload(
         identity.userId,
         sha256Hex(idempotencyKey),
         sha256Hex(attachment.file_id),
         nowIso(),
-      ),
-    );
+      );
+      if (!reservation.existing) assertStagedActive(stagedSignal);
+      return reservation;
+    });
     if (existing) {
       if (upload.pdf_sha256 === null)
         throw new Error("Existing PDF upload is incomplete");
-      const row = this.database.transaction(() =>
-        this.database.pdfInspections.requestUpload(upload, nowIso()),
-      );
+      const row = this.database.transaction(() => {
+        if (stagedSignal?.aborted) {
+          const committed = this.database.pdfInspections.forUpload(upload);
+          if (committed) return committed;
+          assertStagedActive(stagedSignal);
+        }
+        return this.database.pdfInspections.requestUpload(upload, nowIso());
+      });
       return {
         uploadId: upload.id,
         pdfSha256: upload.pdf_sha256,
@@ -686,15 +750,18 @@ export class RemoteAttachments {
         path,
         maxBytes,
         "PDF",
-        undefined,
+        stagedSignal ?? downloadDeadline(caller),
         readStaged,
         this.holdForLookup,
       );
-      const pdf = await validateUploadedPdf(path, maxBytes);
+      const pdf = await validateUploadedPdf(path, maxBytes, stagedSignal);
+      stagedSignal?.throwIfAborted();
       await syncFile(path);
+      stagedSignal?.throwIfAborted();
       await syncPublishedAncestors(path, this.storageRoot);
       const row = this.database.transaction(() => {
         assertSourceWritable(this.database);
+        stagedSignal?.throwIfAborted();
         const timestamp = nowIso();
         const completed = this.database.pdfInspections.completeUpload(
           upload.id,
@@ -702,6 +769,7 @@ export class RemoteAttachments {
           pdf.size,
           timestamp,
         );
+        stagedSignal?.throwIfAborted();
         return this.database.pdfInspections.requestUpload(completed, timestamp);
       });
       return {
@@ -724,6 +792,7 @@ export class RemoteAttachments {
         await syncRemovedAncestors(directory, this.storageRoot);
       }
       this.database.pdfInspections.discardUpload(upload.id);
+      assertStagedActive(stagedSignal);
       throw error;
     } finally {
       this.attachmentImportsInFlight -= 1;

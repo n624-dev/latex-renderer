@@ -8,6 +8,7 @@ import {
   cp,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   readdir,
   rename,
@@ -16,6 +17,7 @@ import {
   symlink,
   truncate,
   writeFile,
+  type FileHandle,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
@@ -38,6 +40,7 @@ import {
   storageDiagnosticsPreference,
 } from "../packages/contracts/src/renderer-mcp.js";
 import {
+  isAttachmentCall,
   rendererRelayAcceptBeforeHeader,
   rendererRelayAcceptBudgetHeader,
   rendererRelayMaintenanceHeader,
@@ -81,6 +84,7 @@ import {
   RemoteRenderService,
 } from "../packages/remote-mcp-core/src/index.js";
 import * as attachmentDownload from "../packages/remote-mcp-core/src/attachment-download.js";
+import * as durableStorage from "../deploy/scripts/durable-storage.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRemoteMcpApp,
@@ -451,6 +455,39 @@ describe("Remote MCP HTTP server", () => {
     const catalog = assertCompleteWireCatalog(result);
     expect(catalog.toolCount).toBe(Object.keys(rendererMcpToolPolicies).length);
     expect(catalog.schemaCount).toBe(catalog.toolCount * 2);
+    // Deleting a file removes it from the new revision. Saving a draft and
+    // retrying a failed SVG stage preserve the user's content.
+    const destructive = new Set([
+      "adopt_project_revision",
+      "apply_project_changes",
+      "apply_project_revision_cleanup",
+      "cancel_render",
+      "delete_project",
+      "delete_project_file",
+      "delete_render",
+      "open_project_draft",
+      "protect_project_revision",
+      "rename_project",
+      "update_project_document_conditions",
+      "update_project_final_version",
+      "update_project_output_retention",
+    ]);
+    const definitions = rendererMcpToolDefinitions(1);
+    for (const [name, policy] of Object.entries(rendererMcpToolPolicies)) {
+      const tool = result.tools?.find((item) => item.name === name);
+      const annotations =
+        definitions[name as keyof typeof definitions].annotations;
+      expect(tool, name).toMatchObject({ annotations });
+      // Read scope also allows queued work such as generating a missing preview.
+      expect(annotations, name).toMatchObject({
+        readOnlyHint: policy.replay === "read",
+        destructiveHint: destructive.has(name),
+        openWorldHint: [
+          "import_source_attachment",
+          "request_attached_pdf_inspection",
+        ].includes(name),
+      });
+    }
     const scopesByTool = Object.fromEntries(
       (result.tools ?? []).map(({ name, _meta }) => [
         name,
@@ -1210,6 +1247,46 @@ describe("Remote MCP HTTP server", () => {
     });
   });
 
+  it("offers host imports directly with * and keeps verification restricted", async () => {
+    vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "*");
+    vi.stubEnv("REMOTE_MCP_ATTACHMENT_VERIFICATION_USER", "");
+    const f = await createFixture();
+    const token = issueAccessToken(f.oauth, "user_test", "mcp:render");
+    const listed = await mcpRequest(f.app, token, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/list",
+    });
+    const names = listed.result.tools?.map(({ name }) => name);
+    expect(names).toContain("import_source_attachment");
+    expect(names).toContain("request_attached_pdf_inspection");
+    expect(names).not.toContain("verify_attachment_delivery_origin");
+    const pdf = Buffer.from("%PDF-1.7\n%%EOF\n");
+    const download = vi
+      .spyOn(attachmentDownload, "downloadAttachment")
+      .mockImplementation((_url, _origins, destination) =>
+        writeFile(destination, pdf),
+      );
+    const response = await callTool(
+      f.app,
+      token,
+      2,
+      "request_attached_pdf_inspection",
+      {
+        idempotencyKey: randomUUID(),
+        file: {
+          file_id: "file-test",
+          download_url: "https://rotating.example.test/doc?sig=private",
+        },
+      },
+    );
+    expect(structuredResult(response)).toMatchObject({
+      pdfSha256: digest(pdf),
+    });
+    expect(download.mock.calls[0]?.[1]).toEqual(new Set(["*"]));
+    expect(JSON.stringify(response)).not.toContain("sig=private");
+  });
+
   it("reports attached ZIP provenance and non-UTF-8 paths through MCP", async () => {
     vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
     const path = "章/分割.TEX";
@@ -1286,6 +1363,248 @@ describe("Remote MCP HTTP server", () => {
       nonUtf8Paths: [path],
     });
   });
+
+  it.each(["Source", "PDF"])(
+    "applies the 30-second download deadline to a hosted %s attachment",
+    async (kind) => {
+      vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
+      const { renders } = await createFixture();
+      const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+      const file = {
+        file_id: "file-test",
+        file_name: kind === "PDF" ? "test.pdf" : "main.tex",
+        download_url: "https://files.example.test/file",
+      };
+      const deadline = new AbortController();
+      const error = new DOMException("Download timed out", "TimeoutError");
+      using timer = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockReturnValueOnce(deadline.signal);
+      const download = vi
+        .spyOn(attachmentDownload, "downloadAttachment")
+        .mockImplementationOnce(() => {
+          deadline.abort(error);
+          return Promise.reject(error);
+        });
+      const key = "hosted-attachment-timeout";
+      const result =
+        kind === "PDF"
+          ? renders.requestAttachedPdfInspection(identity, file, key)
+          : renders.importSourceAttachment(identity, { files: [file] }, key);
+      await expect(result).rejects.toMatchObject({
+        code: "ATTACHMENT_UNAVAILABLE",
+        status: 409,
+      });
+      expect(timer).toHaveBeenCalledWith(30_000);
+      expect(download.mock.calls[0]?.[5]?.reason).toBe(error);
+    },
+  );
+
+  it.each(["Source", "PDF"])(
+    "stops staged %s reads and publication, then retries the same chunks and key",
+    async (kind) => {
+      const { database, storage, renders } = await createFixture();
+      const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+      const idempotencyKey = "cancel-staged-attachment";
+      const pdf = kind === "PDF";
+      const stage = async (file_name: string, text: string) => {
+        const bytes = Buffer.from(text);
+        const { uploadId } = await renders.beginSourceUpload(
+          identity,
+          bytes.length,
+          sha256Hex(bytes),
+          true,
+        );
+        for (const [offset, chunk] of [
+          [0, bytes.subarray(0, 5)],
+          [5, bytes.subarray(5)],
+        ] as const)
+          await renders.uploadSourceChunk(
+            identity,
+            uploadId,
+            offset,
+            chunk.toString("base64"),
+          );
+        return { file_id: uploadId, file_name };
+      };
+      const first = pdf
+        ? await stage("test.pdf", "%PDF-1.7\n%%EOF\n")
+        : await stage("main.tex", "Hello world");
+      const files = pdf
+        ? [first]
+        : [first, await stage("notes.csv", "one,two")];
+      const staged = database.sources.list();
+      const complete = (signal?: AbortSignal) =>
+        pdf
+          ? renders.requestAttachedPdfInspection(
+              identity,
+              first,
+              idempotencyKey,
+              true,
+              undefined,
+              signal,
+            )
+          : renders.importSourceAttachment(
+              identity,
+              { files },
+              idempotencyKey,
+              true,
+              undefined,
+              signal,
+            );
+      const uploads = renders["uploads"];
+      const copy = uploads.copyStagedAttachment.bind(uploads);
+      const copies = vi.spyOn(uploads, "copyStagedAttachment");
+      const scheduled = vi.spyOn(database.pdfInspections, "requestUpload");
+      const receipts = vi.spyOn(database.security, "insertIdempotency");
+      const cancelled = { code: "ATTACHMENT_UNAVAILABLE", status: 409 };
+      const checkCleanup = async () => {
+        expect(database.sources.list()).toEqual(staged);
+        expect((await readdir(join(storage, "sources"))).sort()).toEqual(
+          files.map((file) => file.file_id).sort(),
+        );
+        for (const { file_id } of files)
+          expect(
+            (
+              await readdir(join(storage, "sources", file_id, ".chunks"))
+            ).sort(),
+          ).toEqual(["0", "5"]);
+        await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
+        expect(receipts).not.toHaveBeenCalled();
+        expect(scheduled).not.toHaveBeenCalled();
+        expect(
+          database.raw.prepare("SELECT id FROM pdf_inspection_uploads").all(),
+        ).toEqual([]);
+        if (pdf && copies.mock.calls.length)
+          await expect(
+            readdir(join(storage, "pdf-inspection-uploads")),
+          ).resolves.toEqual([]);
+      };
+
+      // Even a terminal-looking abort reason must leave both chunks retryable.
+      const stopped = AbortSignal.abort(
+        new AppError("CANCELLED", "Stopped", 422),
+      );
+      await expect(complete(stopped)).rejects.toMatchObject(cancelled);
+      expect(copies).not.toHaveBeenCalled();
+      await checkCleanup();
+
+      const probe = await open(
+        join(storage, "sources", first.file_id, ".chunks", "0"),
+      );
+      const prototype = Object.getPrototypeOf(probe) as Pick<
+        FileHandle,
+        "writeFile"
+      >;
+      await probe.close();
+      const write = prototype.writeFile;
+      for (const reason of [
+        new DOMException("Caller cancelled", "AbortError"),
+        new DOMException("Caller timed out", "TimeoutError"),
+      ]) {
+        const controller = new AbortController();
+        using writes = vi
+          .spyOn(prototype, "writeFile")
+          .mockImplementationOnce(async function (this: FileHandle, ...args) {
+            await write.call(this, ...args);
+            controller.abort(reason);
+          });
+        await expect(complete(controller.signal)).rejects.toMatchObject(
+          cancelled,
+        );
+        expect(writes).toHaveBeenCalledTimes(1);
+        expect(writes.mock.calls[0]?.[0]).toEqual(
+          Buffer.from(pdf ? "%PDF-" : "Hello"),
+        );
+        await checkCleanup();
+      }
+
+      // Isolate the relay signal from the SDK's own request cancellation.
+      const caller = new AbortController();
+      const handler = createRemoteMcpHandler(renders, "test");
+      const operation = {
+        method: "tools/call",
+        name: pdf
+          ? "request_attached_pdf_inspection"
+          : "import_source_attachment",
+        arguments: pdf
+          ? { stagedFile: first, idempotencyKey }
+          : { stagedFiles: files, idempotencyKey },
+      } as const;
+      expect(isAttachmentCall(operation)).toBe(false);
+      copies.mockClear().mockImplementationOnce(async (...args) => {
+        await copy(...args);
+        caller.abort();
+      });
+      const response = await dispatchRelayOperation({
+        handler: {
+          ...handler,
+          fetch: (request, options) =>
+            handler.fetch(new Request(request, { signal: null }), options),
+        },
+        publicOrigin: ORIGIN,
+        ...identity,
+        clientId: "staged-attachment-test",
+        operation,
+        signal: caller.signal,
+      });
+      expect(await response.json()).toMatchObject({
+        result: { structuredContent: { success: false, error: cancelled } },
+      });
+      expect(copies).toHaveBeenCalledTimes(1);
+      expect(copies.mock.calls[0]?.[4]?.reason).toBe(caller.signal.reason);
+      await checkCleanup();
+
+      const publication = new AbortController();
+      const finishUpload = database.pdfInspections.completeUpload.bind(
+        database.pdfInspections,
+      );
+      const completed = vi.spyOn(database.pdfInspections, "completeUpload");
+      const sync = durableStorage.syncPublishedAncestors;
+      vi.spyOn(durableStorage, "syncPublishedAncestors").mockImplementationOnce(
+        async (...args) => {
+          await sync(...args);
+          publication.abort();
+        },
+      );
+      await expect(complete(publication.signal)).rejects.toMatchObject(
+        cancelled,
+      );
+      expect(publication.signal.aborted).toBe(true);
+      expect(completed).not.toHaveBeenCalled();
+      await checkCleanup();
+
+      if (pdf) {
+        const scheduling = new AbortController();
+        completed.mockImplementationOnce((...args) => {
+          const row = finishUpload(...args);
+          scheduling.abort();
+          return row;
+        });
+        await expect(complete(scheduling.signal)).rejects.toMatchObject(
+          cancelled,
+        );
+        await checkCleanup();
+      }
+
+      // Repeated interruptions would exhaust both import slots if either leaked.
+      using timer = vi.spyOn(AbortSignal, "timeout");
+      const accepted = await complete();
+      expect(timer).not.toHaveBeenCalledWith(30_000);
+      expect(accepted).toMatchObject(
+        pdf ? { state: "queued" } : { source: { status: "ready" } },
+      );
+      for (const { file_id } of files) {
+        expect(database.sources.get(file_id)).toBeUndefined();
+        await expect(
+          stat(join(storage, "sources", file_id)),
+        ).rejects.toMatchObject({ code: "ENOENT" });
+      }
+      await expect(complete(stopped)).resolves.toEqual(accepted);
+      expect(database.sources.list()).toHaveLength(pdf ? 0 : 1);
+      expect(scheduled).toHaveBeenCalledTimes(pdf ? 1 : 0);
+    },
+  );
 
   it.each([
     { label: "valid UTF-8", bytes: Buffer.from("本文"), nonUtf8Paths: [] },

@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { PLATFORM_VERSION } from "@latex-renderer/shared";
+import { nativeUploadPolicy } from "./native-uploads.js";
 import { pairingLifetimeMs } from "./agent-pairing.js";
 import { parseGatewayClientConfig } from "./client-config.js";
 import { downloadLinkLifetimeMs } from "./downloads.js";
+import { gatewayCapacity } from "./dispatch-capacity.js";
 import { createGateway } from "./gateway.js";
 import { HttpsCredentialKeys } from "./https-credential-keys.js";
 import { createPeerRateLimiter } from "./rate-limit.js";
@@ -19,9 +21,9 @@ function integer(
   max = Number.MAX_SAFE_INTEGER,
   fallback?: number,
 ): number {
-  const value = Number(process.env[name] ?? fallback ?? required(name));
+  const value = Number(process.env[name] ?? fallback);
   if (!Number.isSafeInteger(value) || value < 1 || value > max)
-    throw new Error(`${name} must be a valid integer`);
+    throw new Error(`${name} must be an integer in 1..${max}`);
   return value;
 }
 
@@ -33,6 +35,7 @@ function key(name: string): Buffer {
   return bytes;
 }
 
+const nativeUploadsAllowed = nativeUploadPolicy(process.env);
 const origin = required("GATEWAY_PUBLIC_ORIGIN"),
   port = integer("GATEWAY_PORT", 65535);
 const clients = parseGatewayClientConfig(
@@ -43,23 +46,26 @@ for (const warning of clients.warnings)
   console.warn(
     JSON.stringify({ event: "public_mcp_gateway.client_config", warning }),
   );
-const store = new SqliteConnectionStore(required("GATEWAY_DATABASE"));
 const maxTimerMs = 2_147_483_647;
+const { maxResponseBytes, maxBodyBytes, timeoutMs, capacity } = gatewayCapacity(
+  process.env,
+);
 const limits = {
   pending: integer("GATEWAY_MAX_PENDING"),
-  maxBodyBytes: integer("GATEWAY_MAX_BODY_BYTES"),
+  maxBodyBytes,
   maxSourceBytes: integer("GATEWAY_MAX_SOURCE_BYTES"),
-  maxResponseBytes: integer("GATEWAY_MAX_RESPONSE_BYTES"),
+  maxResponseBytes,
   maxDownloadBytes: integer("GATEWAY_MAX_DOWNLOAD_BYTES"),
   maxSockets: integer("GATEWAY_MAX_AGENT_SOCKETS"),
-  concurrency: integer("GATEWAY_MAX_OPERATIONS"),
+  concurrency: capacity.total,
+  capacity,
   registrations: integer("GATEWAY_MAX_REGISTRATIONS"),
   pendingPerPeer: integer(
     "GATEWAY_MAX_PENDING_PER_IP",
     Number.MAX_SAFE_INTEGER,
     8,
   ),
-  timeoutMs: integer("GATEWAY_TIMEOUT_MS", maxTimerMs, 60_000),
+  timeoutMs,
   pairingLifetimeMs: integer(
     "GATEWAY_PAIRING_LIFETIME_MS",
     maxTimerMs,
@@ -97,7 +103,9 @@ const allowAuthorization = createPeerRateLimiter({
   ),
   maxPeers: 4096,
 });
+const store = new SqliteConnectionStore(required("GATEWAY_DATABASE"));
 const gateway = createGateway({
+  nativeUploadsAllowed,
   store,
   origin,
   version: PLATFORM_VERSION,

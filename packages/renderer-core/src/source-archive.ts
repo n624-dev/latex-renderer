@@ -17,10 +17,13 @@ import {
 
 export type SourceZipLimits = ZipLimits & { maxArchiveBytes: number };
 
-export async function sha256File(path: string): Promise<string> {
+export async function sha256File(
+  path: string,
+  signal?: AbortSignal,
+): Promise<string> {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(path, {
-    signal: requestSignal(),
+    signal: requestSignal(signal),
   }) as AsyncIterable<Buffer>)
     hash.update(chunk);
   return hash.digest("hex");

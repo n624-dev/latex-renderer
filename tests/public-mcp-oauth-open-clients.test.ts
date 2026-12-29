@@ -290,12 +290,13 @@ function createFixture(options: {
     if (!response) throw new Error("Missing authorization response");
     return response;
   };
-  const token = async (fields: Record<string, string>) => {
+  const token = async (fields: Record<string, string>, headers = {}) => {
     const response = await handle(
       post(
         "/oauth/token",
         "application/x-www-form-urlencoded",
         new URLSearchParams({ resource, ...fields }).toString(),
+        headers,
       ),
     );
     if (!response) throw new Error("Missing token response");
@@ -505,10 +506,126 @@ describe("open mode: public CIMD clients", () => {
   });
 });
 
+describe("CIMD clients offering both methods", () => {
+  const id = chatGptClient;
+  const redirect = chatGptRedirect;
+  const documents = () => ({
+    [id]: serve(chatGptDocument),
+    [chatGptJwks]: serve(jwks.RS256),
+  });
+  const invalid = { status: 400, body: { error: "invalid_client" } };
+  const rejected = { status: 400, body: { error: "invalid_grant" } };
+
+  it("never falls back to public exchange or refresh when credentials are supplied", async () => {
+    using fixture = createFixture({
+      mode: "restricted",
+      cimd: [[id, { redirectUris: new Set([redirect]) }]],
+      documents: documents(),
+    });
+    const fields = await fixture.grant(id, redirect);
+    const proof = await signed(id);
+    const refuseCredentials = async (grant: Record<string, string>) => {
+      for (const credentials of [
+        { client_secret: "" },
+        { client_assertion: "" },
+        { client_assertion_type: "" },
+        { client_assertion: proof.client_assertion },
+        { client_assertion_type: jwtClientAssertionType },
+        { ...proof, client_assertion_type: "" },
+        { ...proof, client_assertion: "" },
+        { ...proof, client_assertion: "malformed" },
+        await signed(id, "other"),
+      ])
+        expect(await fixture.token({ ...grant, ...credentials })).toEqual(
+          invalid,
+        );
+      expect(
+        await fixture.token(grant, { Authorization: "Basic invalid" }),
+      ).toEqual(invalid);
+    };
+    await refuseCredentials(fields);
+    const exchange = await fixture.token(fields);
+    expect(exchange.status).toBe(200);
+    expect(await fixture.token({ ...fields, ...proof })).toEqual(rejected);
+    const refresh = {
+      grant_type: "refresh_token",
+      client_id: id,
+      refresh_token: exchange.body.refresh_token ?? "",
+    };
+    await refuseCredentials(refresh);
+    expect(await fixture.token({ ...refresh, ...(await signed(id)) })).toEqual(
+      rejected,
+    );
+    expect((await fixture.token(refresh)).status).toBe(200);
+  });
+
+  it("binds signed exchange and every rotation to signed authentication", async () => {
+    using fixture = createFixture({ documents: documents() });
+    const fields = await fixture.grant(id, redirect);
+    const exchange = await fixture.token({ ...fields, ...(await signed(id)) });
+    expect(exchange.status).toBe(200);
+    expect(await fixture.token(fields)).toEqual(rejected);
+    const refresh = {
+      grant_type: "refresh_token",
+      client_id: id,
+      refresh_token: exchange.body.refresh_token ?? "",
+    };
+    expect(await fixture.token(refresh)).toEqual(rejected);
+    const proof = await signed(id);
+    const rotated = await fixture.token({ ...refresh, ...proof });
+    expect(rotated.status).toBe(200);
+    expect(await fixture.token({ ...refresh, ...proof })).toEqual(invalid);
+    expect(await fixture.token(refresh)).toEqual(rejected);
+    expect(await fixture.token({ ...refresh, ...(await signed(id)) })).toEqual(
+      rotated,
+    );
+    expect(
+      await fixture.token({
+        ...refresh,
+        refresh_token: rotated.body.refresh_token ?? "",
+      }),
+    ).toEqual(rejected);
+  });
+
+  it("checks the exact callback, resource, verifier, grant type and code deadline", async () => {
+    const other = redirect + "/other";
+    using fixture = createFixture({
+      documents: {
+        [id]: serve({ ...chatGptDocument, redirect_uris: [redirect, other] }),
+      },
+    });
+    const fields = await fixture.grant(id, redirect);
+    for (const change of [
+      { resource: resource + "/" },
+      { redirect_uri: other },
+      { redirect_uri: redirect + "/unregistered" },
+      { code_verifier: "y".repeat(43) },
+      { grant_type: "refresh_token", refresh_token: fields.code },
+    ])
+      expect(await fixture.token({ ...fields, ...change })).toEqual(rejected);
+    const exchanged = await fixture.token(fields);
+    expect(exchanged.status).toBe(200);
+    expect(await fixture.token(fields)).toEqual(rejected);
+    const token = exchanged.body.refresh_token ?? "";
+    expect(await fixture.token({ ...fields, code: token })).toEqual(rejected);
+    expect(
+      await fixture.token({
+        grant_type: "refresh_token",
+        client_id: id,
+        refresh_token: token,
+        resource: resource + "/",
+      }),
+    ).toEqual(rejected);
+    const expiring = await fixture.grant(id, redirect);
+    fixture.advance(fixture.tokens.authorizationCodeLifetimeMs);
+    expect(await fixture.token(expiring)).toEqual(rejected);
+  });
+});
+
 describe("signed CIMD clients", () => {
   it.each([
     {
-      name: "an unlisted client in open mode",
+      name: "an unlisted client offering only private_key_jwt",
       mode: "open" as const,
       cimd: [],
     },
@@ -529,7 +646,14 @@ describe("signed CIMD clients", () => {
         mode,
         cimd,
         documents: {
-          [chatGptClient]: serve(chatGptDocument),
+          [chatGptClient]: serve(
+            cimd.length
+              ? chatGptDocument
+              : {
+                  ...chatGptDocument,
+                  token_endpoint_auth_methods_supported: ["private_key_jwt"],
+                },
+          ),
           [chatGptJwks]: serve(jwks.RS256),
         },
       });
@@ -538,7 +662,6 @@ describe("signed CIMD clients", () => {
         { clientIdHost: "chatgpt.com", declaredName: "ChatGPT" },
       ]);
       const invalid = { status: 400, body: { error: "invalid_client" } };
-      // The document lists "none" as well, but its key set makes a signature mandatory.
       expect(await fixture.token(fields)).toEqual(invalid);
       expect(
         await fixture.token({
@@ -576,7 +699,7 @@ describe("signed CIMD clients", () => {
   );
 
   it.each(["ES256", "RS256"] as const)(
-    "requires a signed %s assertion with inline keys",
+    "accepts signed %s with inline keys even when none is preferred",
     async (algorithm) => {
       const document = {
         ...chatGptDocument,
@@ -588,8 +711,9 @@ describe("signed CIMD clients", () => {
       using fixture = createFixture({
         documents: { [chatGptClient]: serve(document) },
       });
+      const unsigned = await fixture.grant(chatGptClient, chatGptRedirect);
+      expect((await fixture.token(unsigned)).status).toBe(200);
       const fields = await fixture.grant(chatGptClient, chatGptRedirect);
-      expect((await fixture.token(fields)).body.error).toBe("invalid_client");
       const reply = await fixture.token({
         ...fields,
         ...(await signed(chatGptClient, algorithm)),
@@ -600,7 +724,7 @@ describe("signed CIMD clients", () => {
         client_id: chatGptClient,
         refresh_token: reply.body.refresh_token ?? "",
       };
-      expect((await fixture.token(refresh)).body.error).toBe("invalid_client");
+      expect((await fixture.token(refresh)).body.error).toBe("invalid_grant");
       expect(
         (
           await fixture.token({
@@ -1113,20 +1237,34 @@ describe("restricted and open modes", () => {
     }
   });
 
-  it("retains the existing token hashes across restarts and policy changes", async () => {
+  it("retains v1.12.0 signed, public and DCR hashes across restarts and policy changes", async () => {
     const dir = await mkdtemp(join(tmpdir(), "gateway-oauth-"));
     const database = join(dir, "connections.sqlite");
+    const signedId = chatGptClient;
+    const publicId = signedId + "/public";
+    const callback = chatGptRedirect;
     const documents = {
       [chatGptClient]: serve(chatGptDocument),
       [chatGptJwks]: serve(jwks.RS256),
+      [publicId]: serve({ ...chatGptDocument, client_id: publicId }),
     };
     try {
       let registration: string;
       const grants = new Map<string, string>();
+      const pending = new Map<string, Record<string, string>>();
       {
         using initial = createFixture({
           database,
-          documents,
+          cimd: [chatGptTrust],
+          documents: {
+            ...documents,
+            [publicId]: serve({
+              client_id: publicId,
+              client_name: "Public",
+              redirect_uris: [callback],
+              token_endpoint_auth_method: "none",
+            }),
+          },
           dcr: [claudeRedirect],
         });
         const client = initial.store.registerDcrClient(
@@ -1139,17 +1277,49 @@ describe("restricted and open modes", () => {
         );
         if (!client) throw new Error("Missing DCR client");
         registration = client.id;
-        for (const id of [registration, chatGptClient]) {
+        const exchanges = vi.spyOn(initial.tokens, "exchangeCode");
+        for (const id of [registration, signedId, publicId]) {
+          const redirect = id === registration ? claudeRedirect : callback;
+          exchanges.mockClear();
           const exchange = await initial.token({
-            ...(await initial.grant(
-              id,
-              id === registration ? claudeRedirect : chatGptRedirect,
-            )),
-            ...(id === registration ? {} : await signed(id)),
+            ...(await initial.grant(id, redirect)),
+            ...(id === signedId ? await signed(id) : {}),
           });
           expect(exchange.status).toBe(200);
-          grants.set(id, exchange.body.refresh_token ?? "");
+          // Check the HTTP response against the grant issued by the token service.
+          expect(exchanges).toHaveBeenCalledOnce();
+          const issued = exchanges.mock.results[0];
+          if (issued?.type !== "return") throw new Error("Missing token pair");
+          expect(exchange.body).toEqual(issued.value);
+          grants.set(id, issued.value.refresh_token);
+          pending.set(id, await initial.grant(id, redirect));
         }
+      }
+      // Check the old lookup format independently of the current reader.
+      const before = new DatabaseSync(database, { readOnly: true });
+      try {
+        for (const [id, token] of grants) {
+          const legacyHash = (value: string) =>
+            createHash("sha256")
+              .update(id === publicId ? "public-cimd\0" + value : value)
+              .digest("hex");
+          expect(
+            before
+              .prepare(
+                "SELECT 1 FROM oauth_tokens JOIN oauth_families USING (authorization_id) WHERE client_id = ? AND refresh_hash = ?",
+              )
+              .get(id, legacyHash(token)),
+          ).toBeDefined();
+          expect(
+            before
+              .prepare(
+                "SELECT 1 FROM oauth_codes WHERE client_id = ? AND hash = ?",
+              )
+              .get(id, legacyHash(pending.get(id)?.code ?? "")),
+          ).toBeDefined();
+        }
+      } finally {
+        before.close();
       }
       const fields = (id: string) => ({
         grant_type: "refresh_token",
@@ -1173,16 +1343,36 @@ describe("restricted and open modes", () => {
           database,
           documents,
           mode: "restricted",
-          cimd: [chatGptTrust],
+          cimd: [
+            [signedId, { redirectUris: new Set([callback]) }],
+            [publicId, { redirectUris: new Set([callback]) }],
+          ],
           dcr: [claudeRedirect],
         });
-        for (const id of grants.keys()) {
+        for (const [id, code] of pending) {
+          if (id !== registration) {
+            for (const form of [code, fields(id)]) {
+              const wrong = id === publicId ? await signed(id) : {};
+              expect(
+                (await restored.token({ ...form, ...wrong })).body.error,
+              ).toBe("invalid_grant");
+            }
+          }
+          expect(
+            (
+              await restored.token({
+                ...code,
+                ...(id === signedId ? await signed(id) : {}),
+              })
+            ).status,
+          ).toBe(200);
           const reply = await restored.token({
             ...fields(id),
-            ...(id === registration ? {} : await signed(id)),
+            ...(id === signedId ? await signed(id) : {}),
           });
           expect(reply.status).toBe(200);
-          grants.set(id, reply.body.refresh_token ?? "");
+          expect(reply.body.refresh_token).toBeTruthy();
+          expect(reply.body.refresh_token).not.toBe(grants.get(id));
         }
       }
       const db = new DatabaseSync(database, { readOnly: true });
@@ -1830,6 +2020,7 @@ describe("metadata availability", () => {
 describe("consent page", () => {
   function createTestGateway(options: {
     documents: Record<string, Responder>;
+    cimd?: [string, CimdClientTrust][];
     mode?: OAuthClientMode;
     pendingPerPeer?: number;
     dcr?: string[];
@@ -1864,7 +2055,7 @@ describe("consent page", () => {
       },
       clientMode: options.mode ?? "open",
       dcrRedirectUris: new Set(options.dcr ?? []),
-      cimdClients: new Map(),
+      cimdClients: new Map(options.cimd),
       allowRegistration: () => true,
       fetchClientMetadata: metadata.fetch,
     });
@@ -1889,6 +2080,7 @@ describe("consent page", () => {
     return {
       gateway,
       store,
+      metadata,
       open,
       /** Opens the consent page and returns its HTML and a way to submit it. */
       consent: async (clientId: string, redirectUri: string) => {
@@ -1950,6 +2142,59 @@ describe("consent page", () => {
       },
     };
   }
+
+  it("completes portal consent, unsigned S256 exchange and refresh without reading signing keys", async () => {
+    const document = {
+      ...chatGptDocument,
+      client_id: "https://chatgpt.com/oauth/example/client.json",
+    };
+    const id = document.client_id;
+    const redirect = chatGptRedirect;
+    const host = new URL(id).hostname;
+    using fixture = createTestGateway({
+      // The example configuration pins a different client on the same host.
+      cimd: [chatGptTrust],
+      documents: { [id]: serve(document) },
+    });
+    const consent = await fixture.consent(id, redirect);
+    const { approved, reviewHtml, callbackHost } = await consent.approve();
+    for (const page of [consent.html, reviewHtml]) {
+      expect(page).toContain(`<strong>${host}</strong> is requesting access`);
+      expect(page).toContain(
+        `Name given by the app (not verified) <bdi>${document.client_name}</bdi>`,
+      );
+    }
+    expect(callbackHost).toBe(host);
+    expect(approved.status).toBe(303);
+    const location = new URL(approved.headers.get("Location") ?? "");
+    expect(location.origin + location.pathname).toBe(redirect);
+    expect(location.searchParams.get("state")).toBe("client-state");
+    expect(location.searchParams.get("iss")).toBe(issuer);
+    const fields = {
+      grant_type: "authorization_code",
+      client_id: id,
+      redirect_uri: redirect,
+      code: location.searchParams.get("code") ?? "",
+      code_verifier: verifier,
+    };
+    const exchange = await fixture.token(fields);
+    expect(exchange.status).toBe(200);
+    const first = (await exchange.json()) as { refresh_token: string };
+    expect(first).toMatchObject({
+      token_type: "Bearer",
+      refresh_token: expect.any(String) as unknown,
+    });
+    const refresh = await fixture.token({
+      grant_type: "refresh_token",
+      client_id: id,
+      refresh_token: first.refresh_token,
+    });
+    expect(refresh.status).toBe(200);
+    const rotated = (await refresh.json()) as { refresh_token: string };
+    expect(rotated.refresh_token).toMatch(/^gateway_refresh_/);
+    expect(rotated.refresh_token).not.toBe(first.refresh_token);
+    expect(fixture.metadata.fetch).toHaveBeenCalledTimes(1);
+  });
 
   it("shows the client identifier host and the callback host, with the declared name as a secondary label", async () => {
     using fixture = createTestGateway({

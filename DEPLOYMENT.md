@@ -189,17 +189,41 @@ times for two distinct epochs. Use it when validating the Runtime used by
 sh deploy/scripts/smoke-test-renderer-authoring.sh "$runtime_image_id" date-profile
 ```
 
-`REMOTE_MCP_FILE_ORIGINS` is empty by default. To verify delivery, set
-`REMOTE_MCP_ATTACHMENT_VERIFICATION_USER` to the test account ID returned by
-`get_profile`. Restart Remote MCP, refresh the tool list with that account, attach a sample file in
-ChatGPT, and call `verify_attachment_delivery_origin`. This returns the HTTPS
-origin only and leaves the file at its source.
+## Attachment imports from host URLs
 
-List the confirmed HTTPS origins, separated by commas, in
-`REMOTE_MCP_FILE_ORIGINS` and remove the verification account setting. Refresh
-the client tools again after restarting Remote MCP and test a ZIP import and a PDF inspection. The uploaded
-PDF and results expire one hour after acceptance. They are stored outside
-Project data and collected by Worker maintenance.
+For direct Remote MCP and HTTPS gateway connections, the Renderer fetches
+the file. Set `REMOTE_MCP_FILE_ORIGINS` in `renderer.env`. Unset or empty
+disables these imports. For an outbound agent, the gateway fetches the file
+using [`GATEWAY_FILE_ORIGINS`](docs/public-mcp-gateway.md#chatgpt-attachment-imports).
+An unset gateway setting permits only `https://files.oaiusercontent.com`
+by default. An empty value disables agent imports.
+
+OpenAI does not document stable file delivery hosts. They can change, so an
+exact list can stop working with `ATTACHMENT_ORIGIN_INVALID`. For ChatGPT the
+practical choice is `REMOTE_MCP_FILE_ORIGINS=*` or `GATEWAY_FILE_ORIGINS=*`
+on the service that fetches files. With `*`, an authorized signed-in user can
+cause that service to fetch public HTTPS URLs within the time, size and
+concurrency limits.
+
+Use `*` alone or list exact HTTPS DNS origins on port 443, separated by
+commas, such as `https://files.example.org,https://cdn.example.org`.
+Mixing the two forms stops startup. Credentials, fragments, IP literals,
+non-public addresses, known service names and redirects are refused.
+Keep attachment URLs and hostnames out of logs. Native upload settings are
+independent.
+
+For an exact list, `verify_attachment_delivery_origin` is available only on
+a direct connection and is unnecessary for `*`. Set
+`REMOTE_MCP_ATTACHMENT_VERIFICATION_USER` to the test account ID from
+`get_profile`, restart Remote MCP, refresh the tool list with that account
+and call the tool with a sample attachment. It returns only the origin
+without downloading the file. Check the origin before trusting it and
+remove the verification account setting.
+
+Restart the fetching service after changes, refresh the client tools and
+test a ZIP import and a PDF inspection. The uploaded PDF and results expire
+one hour after acceptance. They are stored outside Project data and
+collected by Worker maintenance.
 
 ## Build and validation
 

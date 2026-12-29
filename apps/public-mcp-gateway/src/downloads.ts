@@ -1,8 +1,10 @@
+import type { ReplyAccount } from "./dispatch-capacity.js";
 import { randomUUID } from "node:crypto";
 import {
   attachmentDisposition,
   lockdownResponse,
 } from "@latex-renderer/shared";
+import { handoff, recordCapacity } from "./request-context.js";
 import { HttpsResponseError } from "./https-json.js";
 import {
   rendererRelayDownloadChunkSchema,
@@ -65,6 +67,7 @@ export function createDownloads(options: {
     transport: ConnectionTransport,
     request: RendererRelayDownloadRequest,
     signal: AbortSignal,
+    account?: ReplyAccount,
   ) => Promise<unknown>;
 }) {
   const now = options.clock ?? Date.now;
@@ -128,44 +131,70 @@ export function createDownloads(options: {
       return response(404);
     }
     if (expires <= now()) return response(410);
-    if (active >= options.capacity) return response(503);
+    if (active >= options.capacity) {
+      recordCapacity({ capacityRefusal: "download" });
+      return response(503);
+    }
     active++;
     let released = false;
+    const delivery = options.dispatch?.delivery();
+    const output = options.dispatch?.streamBuffer(auth.profileId);
     const transfer = new AbortController();
-    const signal = AbortSignal.any([request.signal, transfer.signal]);
+    const caller =
+      options.dispatch && delivery
+        ? AbortSignal.any([
+            request.signal,
+            options.dispatch.shutdownSignal,
+            delivery.signal,
+          ])
+        : request.signal;
+    const signal = AbortSignal.any([caller, transfer.signal]);
     const stream: {
       stopped: boolean;
       output?: ReadableStreamDefaultController<Uint8Array>;
     } = { stopped: false };
-    const watch = options.dispatch?.watch(auth, signal, () => {
-      stream.stopped = true;
-      release();
-      stream.output?.error(new Error("Renderer download stopped"));
-    });
+    const watch = options.dispatch?.watch(
+      auth,
+      signal,
+      () => {
+        stream.stopped = true;
+        release();
+        stream.output?.error(new Error("Renderer download stopped"));
+      },
+      output,
+    );
     // The Renderer holds one Source lease for all chunks of this transfer.
     const transferId =
       target.kind === "one_off_source" || target.kind === "job_archive"
         ? randomUUID()
         : undefined;
     let transferStarted = false;
+    let pending: Promise<unknown> | undefined;
     const release = () => {
       if (released) return;
       released = true;
+      delivery?.clear();
+      output?.release();
       transfer.abort();
       watch?.close();
       if (transferStarted) void closeTransfer();
       active--;
-      request.signal.removeEventListener("abort", release);
+      caller.removeEventListener("abort", release);
       clearTimeout(expiryTimer);
     };
     const expiryTimer = setTimeout(
-      release,
+      () => {
+        delivery?.expire();
+        release();
+      },
       Math.max(1, expires - now()),
     ).unref();
-    request.signal.addEventListener("abort", release, { once: true });
+    caller.addEventListener("abort", release, { once: true });
 
     async function closeTransfer() {
       try {
+        // Let an aborted pull relinquish this profile's dispatch slot first.
+        await pending?.catch(() => {});
         await requestChunk(0, 0, new AbortController().signal, true);
       } catch {
         // The Renderer ends an idle transfer by itself.
@@ -179,6 +208,8 @@ export function createDownloads(options: {
       close = false,
     ) {
       if (!auth) throw new DispatchFailure("connection_revoked");
+      if (options.dispatch)
+        return options.dispatch.download(auth, signal, send, close);
       const current = options.store.authorization(auth.id),
         transport = current && options.store.transport(current.transportId);
       if (
@@ -192,49 +223,66 @@ export function createDownloads(options: {
         current.profileId !== auth.profileId
       )
         throw new DispatchFailure("connection_revoked");
-      signal.throwIfAborted();
-      return options.pull(
-        current,
-        transport,
-        {
-          version: rendererRelayVersion,
-          instanceId: current.instanceId,
-          grant: current.localGrantId,
-          target,
-          offset,
-          limit,
-          ...(transferId === undefined
-            ? {}
-            : { transfer: { id: transferId, ...(close ? { close } : {}) } }),
-        },
-        signal,
-      );
+      return send(current, transport, signal);
+
+      async function send(
+        current: ConnectionAuthorization,
+        transport: ConnectionTransport,
+        signal: AbortSignal,
+        account?: ReplyAccount,
+      ) {
+        signal.throwIfAborted();
+        if (!close && expires <= now())
+          throw new DispatchFailure("connection_revoked");
+        if (!close) transferStarted = transferId !== undefined;
+        const result = await options.pull(
+          current,
+          transport,
+          {
+            version: rendererRelayVersion,
+            instanceId: current.instanceId,
+            grant: current.localGrantId,
+            target,
+            offset,
+            limit,
+            ...(transferId === undefined
+              ? {}
+              : { transfer: { id: transferId, ...(close ? { close } : {}) } }),
+          },
+          signal,
+          account,
+        );
+        if (
+          isRecord(result) &&
+          result.relayStatus === 503 &&
+          result.relayCode === "LOCKDOWN"
+        )
+          throw new DispatchFailure("LOCKDOWN");
+        if (isRecord(result) && typeof result.relayStatus === "number")
+          throw new HttpsResponseError(result.relayStatus);
+        const chunk = rendererRelayDownloadChunkSchema.parse(result);
+        if (
+          chunk.sha256 !== target.sha256 ||
+          chunk.offset !== offset ||
+          chunk.mimeType !== downloadMimeType(target) ||
+          chunk.size > options.maxBytes
+        )
+          throw new Error("Renderer download did not match its reference");
+        return chunk;
+      }
     }
 
     async function pull(offset: number, limit: number) {
-      // The agent's file channel also carries this transfer's periodic probe.
       if (watch?.pending) await watch.pending;
       if (released || expires <= now())
         throw new DispatchFailure("connection_revoked");
-      transferStarted = transferId !== undefined;
-      const result = await requestChunk(offset, limit, signal);
-      if (
-        isRecord(result) &&
-        result.relayStatus === 503 &&
-        result.relayCode === "LOCKDOWN"
-      )
-        throw new DispatchFailure("LOCKDOWN");
-      if (isRecord(result) && typeof result.relayStatus === "number")
-        throw new HttpsResponseError(result.relayStatus);
-      const chunk = rendererRelayDownloadChunkSchema.parse(result);
-      if (
-        chunk.sha256 !== target.sha256 ||
-        chunk.offset !== offset ||
-        chunk.mimeType !== downloadMimeType(target) ||
-        chunk.size > options.maxBytes
-      )
-        throw new Error("Renderer download did not match its reference");
-      return chunk;
+      const reading = requestChunk(offset, limit, signal);
+      pending = reading;
+      try {
+        return await reading;
+      } finally {
+        pending = undefined;
+      }
     }
 
     try {
@@ -289,43 +337,53 @@ export function createDownloads(options: {
         return new Response(null, { status, headers });
       }
       let offset = span.from;
-      return new Response(
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            stream.output = controller;
-          },
-          async pull(controller) {
-            try {
-              const length = Math.min(chunkBytes, span.to - offset + 1);
-              const chunk = await pull(offset, length);
-              const bytes = Buffer.from(chunk.data, "base64");
-              if (
-                chunk.size !== information.size ||
-                bytes.length !== length ||
-                bytes.toString("base64") !== chunk.data
-              )
-                throw new Error("Incomplete renderer download");
-              if (offset + length > span.to) await watch?.check();
-              signal.throwIfAborted();
-              controller.enqueue(bytes);
-              offset += bytes.length;
-              if (offset > span.to) {
-                // The Renderer ends a transfer that reached the last byte.
-                if (offset === information.size) transferStarted = false;
+      return handoff(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              stream.output = controller;
+            },
+            async pull(controller) {
+              try {
+                delivery?.clear();
+                output?.resize(0);
+                const length = Math.min(chunkBytes, span.to - offset + 1);
+                const chunk = await pull(offset, length);
+                const bytes = Buffer.from(chunk.data, "base64");
+                if (
+                  chunk.size !== information.size ||
+                  bytes.length !== length ||
+                  bytes.toString("base64") !== chunk.data
+                )
+                  throw new Error("Incomplete renderer download");
+                output?.resize(bytes.length + chunk.data.length);
+                if (offset + length > span.to) await watch?.check();
+                output?.resize(bytes.length);
+                signal.throwIfAborted();
+                delivery?.ready();
+                controller.enqueue(bytes);
+                offset += bytes.length;
+                if (offset > span.to) {
+                  // The Renderer ends a transfer that reached the last byte.
+                  if (offset === information.size) transferStarted = false;
+                  watch?.close();
+                  controller.close();
+                }
+              } catch {
                 release();
-                controller.close();
+                // The HTTP adapter logs stream errors. Upstream details can contain payloads.
+                controller.error(new Error("Renderer download failed"));
               }
-            } catch {
+            },
+            cancel() {
               release();
-              // The HTTP adapter logs stream errors. Upstream details can contain payloads.
-              controller.error(new Error("Renderer download failed"));
-            }
-          },
-          cancel() {
-            release();
-          },
-        }),
-        { status, headers },
+            },
+          }),
+          { status, headers },
+        ),
+        caller,
+        release,
+        delivery,
       );
     } catch (error) {
       release();
@@ -366,6 +424,7 @@ export function createDownloads(options: {
       if (
         error instanceof DispatchFailure &&
         (error.code === "connection_revoked" ||
+          error.code === "reauthentication_required" ||
           error.code === "insufficient_scope")
       )
         return response(404);

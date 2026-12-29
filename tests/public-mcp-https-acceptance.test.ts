@@ -1,3 +1,8 @@
+import { PassThrough } from "node:stream";
+import {
+  DispatchCapacity,
+  dispatchLimits,
+} from "../apps/public-mcp-gateway/src/dispatch-capacity.js";
 import type { RequestOptions } from "node:https";
 import { EventEmitter } from "node:events";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -251,4 +256,153 @@ describe("HTTPS token errors", () => {
       expect(JSON.stringify(error)).not.toContain(secret);
     },
   );
+});
+
+it.each(["boundary", "declared", "chunked"])(
+  "checks the individual HTTPS cap before buffering (%s)",
+  async (scenario) => {
+    upstream.pin.mockResolvedValue({ hostname: "93.184.215.14" });
+    const destroy = vi.fn();
+    const cap = 163840;
+    upstream.request.mockImplementation((_, reply) => {
+      const response = Object.assign(new EventEmitter(), {
+        statusCode: 200,
+        headers: {
+          "content-type": "application/json",
+          ...(scenario === "declared" && { "content-length": String(cap + 1) }),
+        },
+        destroy,
+      });
+      reply(response);
+      if (scenario === "declared") expect(destroy).toHaveBeenCalledOnce();
+      return Object.assign(new EventEmitter(), {
+        end: () => {
+          if (scenario === "declared") return;
+          response.emit("data", Buffer.from('"é"'.padEnd(cap - 1)));
+          expect(destroy).not.toHaveBeenCalled();
+          if (scenario === "chunked") response.emit("data", Buffer.from(" "));
+          else response.emit("end");
+        },
+      });
+    });
+    const reply = requestHttpsJson({
+      url: new URL(rendererRelayOperationPath, origin),
+      trustedOrigin: origin,
+      signal: new AbortController().signal,
+      maxResponseBytes: cap,
+    });
+    if (scenario === "boundary") await expect(reply).resolves.toBe("é");
+    else {
+      await expect(reply).rejects.toThrow();
+      expect(destroy).toHaveBeenCalledOnce();
+    }
+  },
+);
+
+function pausedReaders() {
+  const slots = new DispatchCapacity(
+    dispatchLimits(
+      {
+        GATEWAY_LARGE_BUDGET_BYTES: "64",
+        GATEWAY_ORDINARY_RESPONSE_BYTES: "8",
+      },
+      64,
+    ),
+  );
+  const budget = slots.replies;
+  const occupied = budget.open("owner");
+  occupied.complete(64);
+  upstream.pin.mockResolvedValue({ hostname: "93.184.215.14" });
+  const order: string[] = [];
+  function read(
+    profile: string,
+    declared = false,
+    events = false,
+    malformed = false,
+  ) {
+    const account = budget.open(profile);
+    const controller = new AbortController();
+    const response = Object.assign(new PassThrough(), {
+      statusCode: 200,
+      headers: {
+        "content-type": events ? "text/event-stream" : "application/json",
+        ...(declared ? { "content-length": "48" } : {}),
+      },
+    });
+    const paused = new Promise<void>((resolve) => {
+      response.once("pause", () => resolve());
+    });
+    upstream.request.mockImplementationOnce((_, reply) => {
+      reply(response);
+      return Object.assign(new EventEmitter(), {
+        end: () => {
+          const body = (
+            malformed ? "invalid" : events ? 'data: "ok"' : '"ok"'
+          ).padEnd(48);
+          response.write(Buffer.from(body.slice(0, 8)));
+          response.write(Buffer.from(body.slice(8, 19)));
+          response.end(Buffer.from(body.slice(19)));
+        },
+      });
+    });
+    const result = requestHttpsJson({
+      url: new URL(rendererRelayOperationPath, origin),
+      trustedOrigin: origin,
+      signal: controller.signal,
+      maxResponseBytes: 64,
+      reply: account,
+      ...(events && { protocolVersion: "2025-06-18" }),
+    }).then((value) => {
+      order.push(profile);
+      return value;
+    });
+    return { account, controller, response, result, paused };
+  }
+  return { budget, occupied, read, order };
+}
+
+it("parks crossing chunks and grants complete HTTPS replies in profile order through delivery", async () => {
+  const { budget, occupied, read, order } = pausedReaders();
+  const readers = Array.from({ length: 20 }, (_, i) =>
+    read(i < 10 ? "a" : "b", i % 2 === 0, i % 3 === 0),
+  );
+  await Promise.all(readers.map((r) => r.paused));
+  expect(readers.every((r) => r.response.isPaused())).toBe(true);
+  expect(budget.used).toBe(64 + 20 * 19);
+  expect(order).toEqual([]);
+  occupied.release();
+  for (let i = 0; i < 10; i++) {
+    for (const index of [i, i + 10]) {
+      const reader = readers[index];
+      if (!reader) throw new Error("Missing reader");
+      await expect(reader.result).resolves.toBe("ok");
+      expect(order.at(-1)).toBe(reader === readers[i] ? "a" : "b");
+      expect(budget.used).toBe(48 + (20 - order.length) * 19);
+      reader.account.release();
+    }
+  }
+  expect(budget.used).toBe(0);
+});
+
+it("uses declared length, refunds cancelled prefixes and releases malformed HTTPS replies", async () => {
+  const { budget, occupied, read } = pausedReaders();
+  const first = read("a", true);
+  await first.paused;
+  occupied.release();
+  expect(budget.used).toBe(48);
+  await expect(first.result).resolves.toBe("ok");
+  const cancelled = read("b");
+  await cancelled.paused;
+  expect(budget.used).toBe(67);
+  cancelled.controller.abort();
+  await expect(cancelled.result).rejects.toThrow();
+  cancelled.account.release();
+  expect(budget.used).toBe(48);
+  const malformed = read("b", false, false, true);
+  await malformed.paused;
+  first.account.release();
+  expect(budget.used).toBe(64);
+  await expect(malformed.result).rejects.toThrow();
+  malformed.account.release();
+  expect(budget.used).toBe(0);
 });

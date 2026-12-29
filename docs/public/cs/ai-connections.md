@@ -4,10 +4,10 @@ category: AI a MCP
 title: Připojení k AI (Vlastní server)
 description: Připojte ChatGPT nebo Claude k vlastnímu serveru Renderer a spravujte přístup.
 navOrder: 46
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.9.0"
-revision: "997fe101dc90"
-translatedFrom: "acc261bc6bd8"
+revision: "4e935239b791"
+translatedFrom: "51219c030024"
 ---
 
 Tento návod je pro připojení k vlastnímu serveru přes veřejnou bránu. [Připojení k AI (Tento web)](/cs/docs/mcp/)
@@ -16,34 +16,23 @@ Hostovaná brána předává požadavky. Ke zpracování dokumentů potřebujete
 
 ## Přidání aplikace {#アプリを追加する}
 
-Správce musí jednou zapnout předávání přes HTTPS nebo agenta. Adresa URL v obou tabulkách patří **veřejné bráně**.
+Správce musí jednou zapnout předávání přes HTTPS nebo agenta. V obou aplikacích použijte URL veřejné brány. Při připojení přes HTTPS zadáte vlastní adresu až na stránce brány.
 
-**ChatGPT** — V nastavení aplikací ve webové verzi zapněte vývojářský režim a vytvořte aplikaci.
-
-| Pole | Hodnota |
-| --- | --- |
-| Název | Libovolný název, který jste ještě nepoužili |
-| URL serveru MCP | `https://latex-mcp.n624.jp/mcp` |
-| Ověření | OAuth |
-| ID a tajný klíč klienta | Obě pole nechte prázdná |
-
-**Claude** — V části s doplňky otevřete nabídku pro přidání a vyberte vlastní konektor.
-
-| Pole | Hodnota |
-| --- | --- |
-| URL serveru | `https://latex-mcp.n624.jp/mcp` |
-| Název | Libovolný název |
-| Způsob přihlášení | OAuth (rozpozná se automaticky) |
-| Klient OAuth | `Claude's OAuth client (CIMD)` |
-| Další hlavičky | Žádné |
+| Pole | ChatGPT | Claude |
+| --- | --- | --- |
+| První krok | V nastavení aplikací ve webové verzi zapněte vývojářský režim a vytvořte aplikaci. | V části s doplňky otevřete nabídku pro přidání a vyberte vlastní konektor. |
+| Název | Libovolný název, který jste ještě nepoužili | Libovolný název |
+| URL serveru MCP | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
+| Ověření | OAuth | OAuth (rozpozná se automaticky) |
+| ID a tajný klíč klienta | Obě pole nechte prázdná | — |
+| Klient OAuth | — | `Claude's OAuth client (CIMD)` |
+| Další hlavičky | — | Žádné |
 
 Integrace zatím není v žádném z katalogů. Ověřte tarif a nastavení pracovního prostoru.
 
-U obou aplikací pak na stránce brány zadejte **adresu svého LaTeX Rendereru**, například `latex.example.com`. Přihlaste se svým účtem LaTeX Rendereru. U soukromého serveru použijte kód připojení.
+## Volba připojení {#renderer-への接続方式を選ぶ}
 
 Zkontrolujte, kdo žádá o přístup a kam se prohlížeč vrátí. Pokud se domény shodují, uvidíte doménu jen jednou. Nespoléhejte jen na **Název uvedený aplikací (neověřeno)**. Pokud žádost nebo návrat do místní aplikace nečekáte, zvolte **Zrušit**.
-
-## Volba připojení {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
@@ -59,12 +48,14 @@ Ověřte, že Renderer otevřete například přes místní síť nebo VPN.
 
 ### Oprávnění {#権限}
 
-Výchozí oprávnění jsou `mcp:read` a `mcp:render`. V Rendereru můžete zvlášť povolit rušení úloh a mazání uložených projektů a výsledků. Obě volby jsou ve výchozím stavu vypnuté. Mazání vyžaduje oprávnění ke čtení nebo vykreslování, které můžete udělit současně. Další oprávnění přidáte novým připojením. Zobrazí se jen povolené nástroje. Pokud je seznam zastaralý, obnovte ho v aplikaci.
+Výchozí oprávnění jsou `mcp:read` a `mcp:render`.
 
 - **Zobrazení dokumentů a výsledků** (`mcp:read`) — Aplikace může také číst protokoly a nastavení a stahovat soubory.
 - **Vytváření, úpravy a převod dokumentů** (`mcp:render`) — Aplikace může v dokumentu také přidávat a odebírat soubory.
 - **Povolit zastavení převodů** (`mcp:cancel`) — Může zastavit čekající i probíhající převody.
 - **Povolit mazání projektů a výsledků převodu** (`mcp:delete`) — Může také mazat revize, měnit dobu uchování výsledků a vybírat konečnou verzi.
+
+V Rendereru můžete zvlášť povolit rušení úloh a mazání uložených projektů a výsledků. Obě volby jsou ve výchozím stavu vypnuté. Mazání vyžaduje oprávnění ke čtení nebo vykreslování, které můžete udělit současně. Další oprávnění přidáte novým připojením. Zobrazí se jen povolené nástroje. Pokud je seznam zastaralý, obnovte ho v aplikaci.
 
 Při připojení ke staršímu Rendereru přes HTTPS zobrazí brána nezaškrtnuté políčko pro rušení úloh jen na žádost aplikace. Mazání vyžaduje výslovnou žádost a dříve udělené právo číst nebo vykreslovat.
 
@@ -78,13 +69,19 @@ Na bráně zkontrolujte **Server**, **Účet** a **Oprávnění**. Zvolte **Potv
 
 ## Přílohy a stahování {#添付とダウンロード}
 
-Je-li povolen import z ChatGPT, přiložte jeden ZIP se zdroji TeX, 2–100 jednotlivých souborů nebo jedno PDF ke kontrole (nejvýše 20 MiB). PDF i zpráva jsou dostupné hodinu od přijetí.
+**ChatGPT** vyžaduje import z URL souborů. Přes HTTPS stahuje přílohy Renderer, při použití agenta brána.
+
+Přiložte jeden ZIP se zdroji TeX, 2–100 jednotlivých souborů nebo jedno PDF ke kontrole (nejvýše 20 MiB). PDF i zpráva jsou dostupné hodinu od přijetí.
+
+[Obnovení výsledku importu přílohy](/cs/docs/mcp/#添付の取り込み結果を確認する) / [Kontrola PDF přiloženého v ChatGPT](/cs/docs/mcp/#chatgptに添付したpdfを検査する)
+
+Nativní přenos souborů v **Claude** vyžaduje zařazení do katalogu, schválení hostitele a způsobilý účet. Samotný vlastní konektor nestačí. Zapněte přenos souborů v Claude. Přímé nahrávání je ve výchozím stavu vypnuté a vyžaduje profil povolený bránou s oprávněním `mcp:render`.
+
+Pokud je přenos aktivní, Claude přijme najednou jeden ZIP, 1–10 neprázdných souborů nebo jedno PDF ke kontrole. V jedné odpovědi nabídne ke stažení až deset souborů.
+
+Pokud soubory nelze přiložit, nahrajte ZIP ve [webové aplikaci Rendereru](/cs/docs/web/) nebo [po částech](/cs/docs/mcp/#chunked-upload).
 
 Výchozí limit Rendereru je 20 MiB na ZIP, po rozbalení celkem 100 MiB a nejvýše 500 souborů.
-
-Přes HTTPS stahuje přílohy Renderer, při použití agenta brána.
-
-Nativní přenos souborů v Claude vyžaduje zařazení do katalogu, schválení hostitele a způsobilý účet. Pokud je přenos aktivní, Claude přijme najednou jeden ZIP, 1–10 neprázdných souborů nebo jedno PDF ke kontrole. V jedné odpovědi nabídne ke stažení až deset souborů.
 
 Ukázková konfigurace povoluje celkem 20 MiB na import přes agenta a 200 MiB na stažený soubor. Platí i limity klienta a serveru. Chráněné odkazy na PDF nebo ZIP otevřete v prohlížeči použitém ke schválení a nesdílejte je. Po vypršení (standardně deset minut) požádejte o nový odkaz. Velké soubory stáhněte ve webové aplikaci Rendereru.
 
@@ -102,17 +99,18 @@ Brána ukládá údaje o připojení, identifikátory účtů, případná zobra
 
 - **Připojení k Rendereru se nepodařilo ověřit** — Zkontrolujte veřejnou adresu HTTPS, verzi Rendereru a nastavení předávání a zkuste to znovu.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Požádejte správce o aktualizaci agenta a Rendereru.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Požádejte správce o kontrolu nastavení importu. Pokud platnost odkazu vyprší, před opětovným přiložením souborů ověřte, zda se import zdařil.
+- `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — Import je vypnutý. Požádejte správce o zapnutí. [Přílohy v ChatGPT](/cs/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_ORIGIN_INVALID` — Ověřte, zda je původ souboru povolený. [Přílohy v ChatGPT](/cs/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_EXPIRED` — Pokud platnost odkazu vyprší, před opětovným přiložením souborů ověřte, zda se import zdařil. [Obnovení výsledku importu přílohy](/cs/docs/mcp/#添付の取り込み結果を確認する)
+- Při chybě `gateway_busy` počkejte `retryAfterSeconds` sekund. Pokud odpověď nedorazila, ověřte před opakováním zápisu výsledek.
+- `SVG_NOT_RETRYABLE` — Vytvoření SVG opakujte jen tehdy, když se podařilo vytvořit PDF a SVG selhalo.
+- `RETENTION_CONFLICT` — Ověřte režim ukládání a aktuální ochranu. Připnout lze jen nechráněný výsledek v individuálním režimu. Odebrat lze jen existující ochranu. Platnost měňte jen u dostupných nechráněných výsledků, které se již nepoužívají.
 - Při `invalid_client` zkontrolujte adresu a znovu zaregistrujte aplikaci.
 - Při neplatném kódu začněte znovu. Při stavu **Offline** požádejte správce o kontrolu agenta.
 - Při **Probíhá údržba** nebo `429` počkejte. Po přerušení před opakováním zkontrolujte úlohu.
 
 ## Správa serveru {#管理者向けの操作}
 
-V nastavení serveru otevřete **Přenos přes HTTPS** a zkontrolujte veřejnou adresu. `/mcp` a `/.well-known/oauth-protected-resource/mcp` musí být dostupné přes HTTPS na portu 443.
-
-Stav zjistíte také příkazem `sudo n624-latex server ai https status --json`. Změnu zkontrolujte příkazem `sudo n624-latex server ai https enable` nebo `sudo n624-latex server ai https disable` a potvrďte zopakováním příkazu s `--approval ID`. Služba Remote MCP se obvykle restartuje. Pokud je zastavená nebo selhala, nastavení se uloží bez spuštění služby. Při příštím spuštění zůstane přenos vypnutý. Po vypnutí se klíč sdílený s agentem zachová.
-
-`server ai` funguje i pod starším názvem `server chatgpt`. Volba `--skip` odloží nastavení. Zaregistrujte agenta příkazem `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Službu nastavte a spusťte zvlášť. Stav ověříte příkazem `sudo n624-latex server ai --status`.
-
-`--stop` zastaví a zakáže službu. `--retire-key` nejprve zneplatní klíč a potom službu zastaví a zakáže. Pro obměnu klíče přidejte k registraci `--rotate-agent-key`. Po úspěšné obměně restartujte službu agenta. Pokud ji znovu registrujete po `--retire-key`, spusťte místo toho `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+- [Připojení Rendereru k veřejné bráně](/cs/docs/self-hosting/#ai-relay)
+- [Přílohy v ChatGPT](/cs/docs/self-hosting/#chatgpt-attachments)
+- [Provoz vlastní veřejné brány](/cs/docs/self-hosting/#public-mcp-gateway)

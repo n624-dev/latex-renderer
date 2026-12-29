@@ -233,6 +233,45 @@ it("downloads an attachment once after a reset before TLS", async () => {
   expect(requests).toEqual(["GET client.example.com/metadata"]);
 });
 
+it.each(["direct", "relay"] as const)(
+  "pins wildcard %s fallback and verifies both TLS identities",
+  async (delivery) => {
+    const readAttachment = (source: URL) =>
+      openAttachment(
+        source.href,
+        new Set(["*"]),
+        512,
+        "loose",
+        limits().signal,
+        delivery,
+      );
+    lookup.mockResolvedValue([
+      v6,
+      { address: "169.254.169.254", family: 4 },
+      v4,
+    ]);
+    fail("ENETUNREACH");
+    expect(await text(await readAttachment(url))).toBe('{"ok":true}');
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(dial.mock.calls.map(([options]) => options)).toMatchObject(
+      [v6, v4].map(({ address, family }) => ({
+        host: address,
+        family,
+        port: 443,
+        servername: url.hostname,
+        rejectUnauthorized: true,
+      })),
+    );
+    expect(requests).toEqual(["GET client.example.com/metadata"]);
+    fail("ENETUNREACH");
+    await expect(
+      readAttachment(new URL("https://wrong.example.test/metadata")),
+    ).rejects.toThrow();
+    expect(dial).toHaveBeenCalledTimes(4);
+    expect(requests).toHaveLength(1);
+  },
+);
+
 it("never repeats a relay POST when the server disconnects after receiving it", async () => {
   await expect(
     requestHttpsJson({

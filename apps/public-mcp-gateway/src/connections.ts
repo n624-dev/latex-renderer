@@ -122,6 +122,7 @@ export interface ConnectionStore {
     endpoint: TransportEndpoint,
   ): ConnectionTransport;
   transport(id: string): ConnectionTransport | undefined;
+  rendererUrls(instanceId: string): string[];
   recordHttpsContact(id: string, now: number, maintenance?: boolean): void;
   disableTransport(id: string, now: number): boolean;
   createAuthorization(

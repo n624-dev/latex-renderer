@@ -4,10 +4,10 @@ category: IA y MCP
 title: Conexiones con IA (Tu propio servidor)
 description: Conecta ChatGPT o Claude a tu propio Renderer y gestiona el acceso.
 navOrder: 46
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.9.0"
-revision: "d553476191f6"
-translatedFrom: "acc261bc6bd8"
+revision: "e2acc806dceb"
+translatedFrom: "51219c030024"
 ---
 
 Usa esta guía para conectarte a tu propio servidor a través de la pasarela pública. [Conexiones con IA (Este sitio)](/es/docs/mcp/)
@@ -16,34 +16,23 @@ La pasarela alojada reenvía las solicitudes. Para procesar documentos necesitas
 
 ## Añadir la aplicación {#アプリを追加する}
 
-El administrador debe activar una sola vez el relé HTTPS o el agente. La URL de ambas tablas pertenece a la **pasarela pública**.
+El administrador debe activar una sola vez el relé HTTPS o el agente. Usa la URL de la pasarela pública en ambas aplicaciones. Para HTTPS, indica después la dirección de tu servidor en la página de la pasarela.
 
-**ChatGPT** — En los ajustes de aplicaciones de la web, activa el modo de desarrollador y crea una aplicación.
-
-| Campo | Valor |
-| --- | --- |
-| Nombre | Cualquier nombre que aún no hayas usado |
-| URL del servidor MCP | `https://latex-mcp.n624.jp/mcp` |
-| Autenticación | OAuth |
-| ID y secreto del cliente | Deja ambos en blanco |
-
-**Claude** — Abre la sección de complementos y elige un conector personalizado en el menú para añadir complementos.
-
-| Campo | Valor |
-| --- | --- |
-| URL del servidor | `https://latex-mcp.n624.jp/mcp` |
-| Nombre | Cualquier nombre |
-| Método de inicio de sesión | OAuth (detección automática) |
-| Cliente OAuth | `Claude's OAuth client (CIMD)` |
-| Cabeceras adicionales | Ninguna |
+| Campo | ChatGPT | Claude |
+| --- | --- | --- |
+| Primer paso | En los ajustes de aplicaciones de la web, activa el modo de desarrollador y crea una aplicación. | Abre la sección de complementos y elige un conector personalizado en el menú para añadir complementos. |
+| Nombre | Cualquier nombre que aún no hayas usado | Cualquier nombre |
+| URL del servidor MCP | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
+| Autenticación | OAuth | OAuth (detección automática) |
+| ID y secreto del cliente | Deja ambos en blanco | — |
+| Cliente OAuth | — | `Claude's OAuth client (CIMD)` |
+| Cabeceras adicionales | — | Ninguna |
 
 La integración aún no aparece en ninguno de los dos directorios. Si no puedes añadirla, revisa el plan y los ajustes del espacio de trabajo.
 
-Con ambas aplicaciones, la pasarela te pedirá la **dirección de tu propio LaTeX Renderer**, por ejemplo `latex.example.com`. Inicia sesión con tu cuenta de LaTeX Renderer. Si el servidor es privado, usa un código de conexión.
+## Elegir cómo conectar con Renderer {#renderer-への接続方式を選ぶ}
 
 Comprueba quién solicita acceso y adónde volverá el navegador. Si los dominios coinciden, el dominio aparece una sola vez. No te fíes solo de **Nombre indicado por la aplicación (sin verificar)**. Elige **Cancelar** si no esperabas la solicitud o el retorno a una aplicación local.
-
-## Elegir cómo conectar con Renderer {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
@@ -59,12 +48,14 @@ Comprueba que puedes abrir Renderer, por ejemplo desde tu red local o una VPN.
 
 ### Permisos {#権限}
 
-Los permisos predeterminados son `mcp:read` y `mcp:render`. En Renderer, elige por separado si la aplicación puede cancelar trabajos o eliminar proyectos guardados y resultados. Ambas opciones están desactivadas de inicio. Para eliminar se necesita permiso de lectura o renderizado, que puedes conceder a la vez. Vuelve a conectarte para añadir permisos. Solo se muestran las herramientas permitidas. Si la lista está desactualizada, actualízala en la aplicación.
+Los permisos predeterminados son `mcp:read` y `mcp:render`.
 
 - **Ver documentos y resultados** (`mcp:read`) — La aplicación también puede consultar registros y ajustes y descargar archivos.
 - **Crear, editar y convertir documentos** (`mcp:render`) — También puede añadir y quitar archivos del documento.
 - **Permitir detener conversiones** (`mcp:cancel`) — Puede detener las conversiones en cola y en curso.
 - **Permitir eliminar proyectos y resultados de conversiones** (`mcp:delete`) — También puede eliminar revisiones, cambiar el plazo de conservación de los resultados y elegir la versión final.
+
+En Renderer, elige por separado si la aplicación puede cancelar trabajos o eliminar proyectos guardados y resultados. Ambas opciones están desactivadas de inicio. Para eliminar se necesita permiso de lectura o renderizado, que puedes conceder a la vez. Vuelve a conectarte para añadir permisos. Solo se muestran las herramientas permitidas. Si la lista está desactualizada, actualízala en la aplicación.
 
 Con versiones anteriores de Renderer por HTTPS, la pasarela muestra la casilla de cancelación sin marcar solo si la aplicación la solicita. Para borrar se necesita una solicitud expresa y permiso previo de lectura o renderizado.
 
@@ -78,13 +69,19 @@ En la pasarela, revisa **Servidor**, **Cuenta** y **Permisos**. Elige **Confirma
 
 ## Adjuntos y descargas {#添付とダウンロード}
 
-Si está habilitada la importación desde ChatGPT, adjunta un ZIP de TeX, de 2 a 100 archivos sueltos o un PDF para inspección (máximo 20 MiB). El PDF y el informe están disponibles durante una hora desde la aceptación.
+**ChatGPT** requiere la importación mediante URL de archivos. Con HTTPS, Renderer obtiene los adjuntos. Con el agente, lo hace la pasarela.
+
+Adjunta un ZIP de TeX, de 2 a 100 archivos sueltos o un PDF para inspección (máximo 20 MiB). El PDF y el informe están disponibles durante una hora desde la aceptación.
+
+[Recuperar el resultado de una importación de adjuntos](/es/docs/mcp/#添付の取り込み結果を確認する) / [Inspeccionar un PDF adjunto en ChatGPT](/es/docs/mcp/#chatgptに添付したpdfを検査する)
+
+La transferencia nativa de **Claude** requiere publicación en el directorio, aprobación del host y una cuenta compatible. Un conector personalizado por sí solo no basta. Activa la transferencia de archivos en Claude. Las subidas nativas están desactivadas por defecto y requieren un perfil autorizado por la pasarela con `mcp:render`.
+
+Si se habilita, Claude admite un ZIP, de 1 a 10 archivos no vacíos o un PDF para inspección por envío, y hasta diez descargas por respuesta.
+
+Si no puedes adjuntar archivos, sube un ZIP en [la web de Renderer](/es/docs/web/) o [envíalo por partes](/es/docs/mcp/#chunked-upload).
 
 Por defecto Renderer admite 20 MiB por ZIP y 100 MiB en total tras extraer hasta 500 archivos.
-
-Con HTTPS, Renderer obtiene los adjuntos. Con el agente, lo hace la pasarela.
-
-La transferencia nativa de Claude requiere publicación en el directorio, aprobación del host y una cuenta compatible. Si se habilita, Claude admite un ZIP, de 1 a 10 archivos no vacíos o un PDF para inspección por envío, y hasta diez descargas por respuesta.
 
 La configuración de ejemplo permite 20 MiB en total por importación mediante el agente y 200 MiB por descarga. También se aplican los límites del cliente y del servidor. Abre los enlaces protegidos al PDF o ZIP en el navegador de la autorización y no los compartas. Si caducan (por defecto en diez minutos), pide otro enlace. Para archivos grandes usa la web de Renderer.
 
@@ -102,17 +99,18 @@ La pasarela guarda datos de conexión, identificadores de cuenta, nombres visibl
 
 - **No se pudo verificar la conexión con Renderer** — Comprueba la URL HTTPS pública, la versión de Renderer y la configuración de retransmisión y vuelve a intentarlo.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Pide al administrador que actualice el agente y Renderer.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Pide al administrador que compruebe la configuración de importación. Si caduca un enlace, comprueba si se importaron los archivos antes de volver a adjuntarlos.
+- `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — La importación está desactivada. Pide al administrador que la active. [Adjuntos de ChatGPT](/es/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_ORIGIN_INVALID` — Comprueba si se permite el origen del archivo. [Adjuntos de ChatGPT](/es/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_EXPIRED` — Si caduca un enlace, comprueba si se importaron los archivos antes de volver a adjuntarlos. [Recuperar el resultado de una importación de adjuntos](/es/docs/mcp/#添付の取り込み結果を確認する)
+- Si recibes `gateway_busy`, espera `retryAfterSeconds` segundos. Si pierdes la respuesta, comprueba el resultado antes de repetir una escritura.
+- `SVG_NOT_RETRYABLE` — Reintenta la generación del SVG solo si se creó el PDF y falló el SVG.
+- `RETENTION_CONFLICT` — Comprueba el modo de almacenamiento y las protecciones actuales. Solo puedes fijar resultados sin protección en modo individual y retirar protecciones existentes. Cambia el vencimiento solo si el resultado está disponible, sin protección y fuera de uso.
 - Con `invalid_client`, revisa la dirección y vuelve a registrar la aplicación.
 - Si el código no es válido, empieza de nuevo. Si aparece **Sin conexión**, pide que revisen el agente.
 - Con **En mantenimiento** o `429`, espera. Si se interrumpe la respuesta, comprueba el trabajo antes de repetirlo.
 
 ## Administración del servidor {#管理者向けの操作}
 
-Abre **Relé HTTPS** en la configuración del servidor para comprobar la dirección pública. `/mcp` y `/.well-known/oauth-protected-resource/mcp` deben estar disponibles por HTTPS en el puerto 443.
-
-También puedes consultar el estado con `sudo n624-latex server ai https status --json`. Revisa el cambio con `sudo n624-latex server ai https enable` o `sudo n624-latex server ai https disable` y repite el comando con `--approval ID` para aprobarlo. Normalmente, Remote MCP se reinicia. Si está detenido o ha fallado, se guarda la desactivación sin iniciarlo. El relé seguirá desactivado en el próximo inicio. Al desactivar el relé se conserva la clave compartida con el agente.
-
-`server ai` conserva el nombre anterior `server chatgpt` como alias. Usa `--skip` para posponer la configuración. Registra el agente con `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Configura e inicia el servicio por separado y compruébalo con `sudo n624-latex server ai --status`.
-
-`--stop` detiene y deshabilita el servicio. `--retire-key` revoca primero la clave y después detiene y deshabilita el servicio. Para rotar la clave, añade `--rotate-agent-key` al comando de registro. Cuando se haya rotado la clave, reinicia el servicio del agente. Si vuelves a registrarlo después de `--retire-key`, ejecuta en su lugar `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+- [Conectar Renderer a la pasarela pública](/es/docs/self-hosting/#ai-relay)
+- [Adjuntos de ChatGPT](/es/docs/self-hosting/#chatgpt-attachments)
+- [Gestión de tu propia pasarela pública](/es/docs/self-hosting/#public-mcp-gateway)

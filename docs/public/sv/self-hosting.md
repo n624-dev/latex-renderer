@@ -4,10 +4,10 @@ category: Egen server
 title: Driv LaTeX Renderer på en egen server
 description: Välj en konfiguration som stöds, förbered värden och installera tjänsten med uppdateringar och säkerhetskopiering.
 navOrder: 63
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.2.0"
-revision: "d22b7fc119dc"
-translatedFrom: "f29039b51758"
+revision: "4c77240767b8"
+translatedFrom: "d4e91e101993"
 ---
 
 ## Installationsalternativ {#現在の提供状況}
@@ -99,6 +99,55 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 ```
 
 Öppna **API-nycklar** i `/admin/` och leta upp nyckeln efter namn och prefix. Kontrollera nyckelns id, tjänstkonto och behörigheter under **Detaljer**. Klicka på **Återkalla** på den raden och bekräfta. Välj sedan **Utfärda API-nyckel**, tjänstkonto, nyckeltyp och avsedda behörigheter, ange ett namn och klicka på **Utfärda**. Välj **Kopiera**, spara nyckeln säkert och välj **Stäng**. Nyckeln visas bara en gång. Skicka den via en säker kanal.
+
+## Anslut Renderer till den offentliga gatewayen {#ai-relay}
+
+Administratören behöver bara aktivera HTTPS-reläet eller agenten en gång.
+
+**HTTPS**
+
+Öppna **HTTPS-relä** i serverinställningarna för att kontrollera den offentliga adressen. `/mcp` och `/.well-known/oauth-protected-resource/mcp` måste gå att nå via HTTPS på port 443.
+
+Du kan också kontrollera status med `sudo n624-latex server ai https status --json`. Granska ändringen med `sudo n624-latex server ai https enable` eller `sudo n624-latex server ai https disable` och upprepa kommandot med `--approval ID` för att godkänna. Normalt startas Remote MCP om. Om tjänsten har stoppats eller kraschat sparas inställningen utan att tjänsten startas. Reläet förblir avstängt vid nästa start. Nyckeln som delas med agenten finns kvar när du stänger av reläet.
+
+**Agent**
+
+`server ai` godtar även det tidigare namnet `server chatgpt`. Skjut upp inställningen med `--skip`. Registrera agenten med `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Konfigurera och starta tjänsten separat och kontrollera den med `sudo n624-latex server ai --status`.
+
+`--stop` stoppar och inaktiverar tjänsten. `--retire-key` återkallar först nyckeln och stoppar och inaktiverar sedan tjänsten. Lägg till `--rotate-agent-key` i registreringskommandot för att rotera nyckeln. Starta om agenttjänsten när nyckeln har roterats. Om du registrerar på nytt efter `--retire-key` kör du i stället `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+
+[Lägg till appen](/sv/docs/ai-connections/#アプリを追加する)
+
+### Bilagor i ChatGPT {#chatgpt-attachments}
+
+Vid direkt Remote MCP och HTTPS-relä hämtar Renderer filerna. Om `REMOTE_MCP_FILE_ORIGINS` saknas eller är tomt är importen avstängd. För agenten gäller [gatewayens inställningar](#public-mcp-gateway).
+
+OpenAI anger inte vilka värdar som levererar filerna. Om de ändras kan en fast lista blockera importen (`ATTACHMENT_ORIGIN_INVALID`). Använd helst `REMOTE_MCP_FILE_ORIGINS=*` i `/etc/latex-renderer/renderer.env` för ChatGPT.
+
+> [!WARNING]
+> Använd `*` ensamt. En blandad lista förhindrar start. Inloggade användare med `mcp:render` kan då låta tjänsten hämta offentliga HTTPS-URL:er på port 443 inom gränserna för tid, storlek och samtidiga anrop.
+>
+> Båda alternativen avvisar inloggningsuppgifter, fragment, omdirigeringar, direkta IP-adresser, icke-offentliga adresser och kända namn på Renderer och gatewayen. Okända alias kan undgå kontrollen. Logga inte signerade URL:er eller värdnamn.
+
+Kör `sudo systemctl restart latex-renderer-remote-mcp.service`. Uppdatera verktygen i ChatGPT, kontrollera `attachmentImport` i `get_renderer_capabilities` och prova att importera en ZIP-fil och granska en PDF. Stäng av importen genom att tömma `REMOTE_MCP_FILE_ORIGINS`, starta om och uppdatera verktygen.
+
+Bara för en exakt lista behöver du anropa `get_profile` med ett testkonto direkt på Remote MCP. Sätt `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER` till kontots ID, starta om och uppdatera verktygen. Bifoga ett exempel i ChatGPT och anropa `verify_attachment_delivery_origin`. Verktyget returnerar bara HTTPS-ursprunget utan att hämta filen. Den offentliga gatewayen erbjuder inte verktyget.
+
+Ange verifierade HTTPS-ursprung (DNS-namn, port 443) med kommatecken emellan i `REMOTE_MCP_FILE_ORIGINS`. Ta bort `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`, starta om och uppdatera verktygen.
+
+### Driva en egen offentlig gateway {#public-mcp-gateway}
+
+Redigera `/etc/latex-renderer-mcp-gateway/gateway.env`. Pausa nya uppladdningar och låt pågående anrop, uppladdningar och nya försök att slutföra dem avslutas i samma process innan du startar om gatewayen.
+
+Med en utgående agent hämtar gatewayen filerna. Utan `GATEWAY_FILE_ORIGINS` tillåts bara `https://files.oaiusercontent.com`. Ett tomt värde stänger av importen. Använd verifierade ursprung med kommatecken emellan eller `GATEWAY_FILE_ORIGINS=*` för ChatGPT. Samma [åtkomstregler och undantag](#chatgpt-attachments) gäller. Uppdatera verktygen efter omstart och testa ZIP och PDF.
+
+- Anrop delar `GATEWAY_MAX_OPERATIONS` (256 per process) och `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (normalt 32 per profil). `0` tar bort respektive gräns. Höj eller ta bort en tidigare `GATEWAY_MAX_OPERATIONS=2` för att tillåta fler än två anrop.
+- `GATEWAY_QUEUE_WAIT_MS` tillåter normalt 10000 ms väntetid. `0` ger avslag direkt. `GATEWAY_MAX_QUEUED` (16 totalt) och `GATEWAY_MAX_QUEUED_PER_PROFILE` (normalt 4 per profil) begränsar kön. Om kön är full eller väntetiden går ut svarar gatewayen med `gateway_busy`.
+- Svar över `GATEWAY_ORDINARY_RESPONSE_BYTES` (normalt 160 KiB) räknas i sin helhet mot `GATEWAY_LARGE_BUDGET_BYTES` (normalt 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` begränsar varje svar (24 MiB i exemplet). När den totala gränsen eller profilgränsen (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) nås får nya anrop och läsningar via HTTPS och agentens filkanal vänta. Det går fortfarande att avbryta. Svar som upptar en plats eller minne ska oavsett storlek som standard levereras inom 60 sekunder från det att de är klara (`GATEWAY_REPLY_DELIVERY_MS`). Se [tjänsternas minnesgränser](#service-memory-limits) och [alla inställningar](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+
+`GATEWAY_NATIVE_UPLOADS=off` döljer direktuppladdning som standard. `test` gäller angivna profiler och `on` alla profiler. Båda kräver `mcp:render`. Med alla behörigheter får du normalt 74 verktyg och med uppladdning 77. Hämtningar och URL-import är oberoende av detta.
+
+För `test` anropar du `get_profile` via gatewayen för varje konto. Kopiera varje `structuredContent.id` till `GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS` (minst ett unikt ID, kommatecken utan mellanslag). Lämna listan tom vid `off` och `on`.
 
 ## Uppdatering och återgång {#更新とロールバック}
 

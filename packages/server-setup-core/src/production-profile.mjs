@@ -1,4 +1,5 @@
 import { URL } from "node:url";
+import { attachmentOrigins } from "./attachment-origins.mjs";
 import { BACKUP_PREFLIGHT_KEYS } from "./backup-preflight.mjs";
 import {
   accessRequestSetting,
@@ -31,6 +32,8 @@ const PROFILE_KEYS = new Set([
   "OIDC_CLIENT_ID",
   "OIDC_ISSUER",
   "PUBLIC_ORIGIN",
+  "REMOTE_MCP_FILE_ORIGINS",
+  "GATEWAY_FILE_ORIGINS",
   "RENDERER_PUBLIC_URL",
   "RENDERER_OUTPUT_MODE",
 ]);
@@ -69,6 +72,8 @@ export function parseEnvironmentFile(contents) {
 }
 
 export function validateProfileValues(values) {
+  for (const key of ["REMOTE_MCP_FILE_ORIGINS", "GATEWAY_FILE_ORIGINS"])
+    attachmentOrigins(values.get(key), key);
   const deploymentMode = required(values, "DEPLOYMENT_MODE");
   if (deploymentMode !== "cloudflare" && deploymentMode !== "standalone")
     throw new Error("DEPLOYMENT_MODE must be cloudflare or standalone");

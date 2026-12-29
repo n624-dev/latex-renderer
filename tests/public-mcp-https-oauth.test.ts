@@ -1,3 +1,5 @@
+import { RendererDispatch } from "../apps/public-mcp-gateway/src/renderer-dispatch.js";
+import { dispatchLimits } from "../apps/public-mcp-gateway/src/dispatch-capacity.js";
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { createDownloads } from "../apps/public-mcp-gateway/src/downloads.js";
@@ -112,6 +114,7 @@ function dispatchFixture(
   return {
     store,
     authorization,
+    dispatcher,
     lastContact: () => store.transport(transport.id)?.lastContactAt,
     call: (name = "get_renderer_capabilities") =>
       dispatcher.dispatch({
@@ -140,6 +143,59 @@ function dispatchFixture(
 }
 
 describe("downstream HTTPS OAuth", () => {
+  it("delivers concurrent writes over HTTPS after budget waits without replay", async () => {
+    const start = deferred<undefined>();
+    const crossed = deferred<undefined>();
+    let arrivals = 0;
+    const request = vi.fn<HttpsJsonClient>(
+      async ({ reply, maxResponseBytes, signal }) => {
+        await start.promise;
+        if (!reply) throw new Error("Missing response accounting");
+        expect(maxResponseBytes).toBe(8192);
+        const wait = reply.read(512, 8192, signal);
+        if (++arrivals === 3) crossed.resolve(undefined);
+        if (wait) await wait;
+        reply.complete(8192);
+        return { accepted: true };
+      },
+    );
+    using fixture = dispatchFixture(request, () => 1000);
+    const dispatch = new RendererDispatch(
+      fixture.store,
+      {
+        https: (input) => fixture.dispatcher.dispatch(input),
+        agent: () => Promise.reject(new Error("unexpected agent")),
+      },
+      dispatchLimits(
+        {
+          GATEWAY_ORDINARY_RESPONSE_BYTES: "128",
+          GATEWAY_LARGE_BUDGET_BYTES: "8192",
+          GATEWAY_QUEUE_WAIT_MS: "0",
+        },
+        8192,
+      ),
+      () => 1000,
+    );
+    const call = () =>
+      dispatch.serve(fixture.authorization, signal, async () =>
+        Response.json(
+          await dispatch.call(
+            fixture.authorization,
+            { method: "tools/call", name: "create_project", arguments: {} },
+            signal,
+          ),
+        ),
+      );
+    const answers = [call(), call(), call()];
+    start.resolve(undefined);
+    await crossed.promise;
+    expect(dispatch.responseBytes).toBe(8192 + 2 * 512);
+    for (const answer of answers)
+      expect(await (await answer).json()).toEqual({ accepted: true });
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(dispatch.responseBytes).toBe(0);
+  });
+
   it("records reported maintenance and recovers on normal contact without requiring sign-in", async () => {
     let now = 1000;
     const request = vi

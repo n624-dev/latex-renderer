@@ -2,24 +2,171 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { rendererRelayEnrollmentPaths } from "@latex-renderer/contracts";
+import type { McpRequestLog } from "./mcp-request-log.js";
 
 /**
  * The gateway assigns its own request ID to every incoming request. Calls the
  * gateway makes to a Renderer while serving that request carry the same ID,
  * so one ID connects the gateway log with the Renderer log.
  */
-const context = new AsyncLocalStorage<string>();
+export interface CapacityLog {
+  capacityWait?: "queued";
+  capacityRefusal?:
+    | "body"
+    | "full"
+    | "oversize"
+    | "queue"
+    | "profile"
+    | "timeout"
+    | "cancel"
+    | "status"
+    | "transport"
+    | "download"
+    | "upload";
+}
+
+const context = new AsyncLocalStorage<{
+  requestId: string;
+  capacity: CapacityLog;
+  mcp: McpRequestLog | undefined;
+  outgoing: ServerResponse | undefined;
+}>();
+
+export function currentMcpLog() {
+  return context.getStore()?.mcp;
+}
+
+export function recordCapacity(event: CapacityLog) {
+  const request = context.getStore();
+  if (request) Object.assign(request.capacity, event);
+}
 
 export function newGatewayRequestId(): string {
   return randomUUID();
 }
 
-export function withGatewayRequestId<T>(requestId: string, action: () => T): T {
-  return context.run(requestId, action);
+export function withGatewayRequestId<T>(
+  requestId: string,
+  action: () => T,
+  capacity: CapacityLog = {},
+  outgoing?: ServerResponse,
+  mcp?: McpRequestLog,
+): T {
+  return context.run({ requestId, capacity, outgoing, mcp }, action);
+}
+
+// A legacy SSE response may have returned before dispatch. Capture
+// the HTTP destination here and arm only when a reply is ready to deliver.
+export function replyDelivery(ms: number) {
+  const outgoing = context.getStore()?.outgoing;
+  const expiry = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  function expire() {
+    if (!timer) return;
+    outgoing?.destroy();
+    expiry.abort(new Error("Reply delivery timed out"));
+  }
+  return {
+    signal: expiry.signal,
+    expire,
+    ready() {
+      if (timer || expiry.signal.aborted) return;
+      timer = setTimeout(expire, ms).unref();
+    },
+    clear() {
+      clearTimeout(timer);
+      timer = undefined;
+    },
+  };
+}
+
+// Node may buffer the last write after the response stream closes.
+// In-process callers own the bytes once they consume or cancel the body.
+export function handoff(
+  response: Response,
+  signal: AbortSignal,
+  release: () => void,
+  delivery?: ReturnType<typeof replyDelivery>,
+  readyOnStreamEnd = false,
+) {
+  const outgoing = context.getStore()?.outgoing;
+  let finished = false;
+  let ended = false;
+  let output: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const reader = response.body?.getReader();
+  function finish() {
+    if (finished) return;
+    finished = true;
+    signal.removeEventListener("abort", stop);
+    outgoing?.off("finish", stop);
+    outgoing?.off("close", stop);
+    delivery?.clear();
+    release();
+  }
+  function stop() {
+    finish();
+    if (ended) return;
+    ended = true;
+    // A normal end would make an interrupted download look complete.
+    if (delivery?.signal.aborted) output?.error(delivery.signal.reason);
+    else if (signal.aborted)
+      output?.error(new Error("Response delivery interrupted"));
+    else output?.close();
+    void reader?.cancel().catch(() => {});
+  }
+  if (!reader) {
+    finish();
+    return response;
+  }
+  // The last SSE write may still be buffered by HTTP when the SDK closes.
+  if (readyOnStreamEnd)
+    void reader.closed.then(() => {
+      if (!finished) delivery?.ready();
+    }, finish);
+  signal.addEventListener("abort", stop, { once: true });
+  outgoing?.once("finish", stop);
+  outgoing?.once("close", stop);
+  return new Response(
+    new ReadableStream<Uint8Array>(
+      {
+        start(controller) {
+          output = controller;
+          if (
+            signal.aborted ||
+            outgoing?.destroyed ||
+            outgoing?.writableFinished
+          )
+            stop();
+        },
+        async pull(controller) {
+          try {
+            const { done, value } = await reader.read();
+            if (ended) return;
+            if (done) {
+              ended = true;
+              if (!outgoing) finish();
+              controller.close();
+            } else controller.enqueue(value);
+          } catch (error) {
+            ended = true;
+            finish();
+            controller.error(error);
+          }
+        },
+        cancel(reason) {
+          ended = true;
+          finish();
+          return reader.cancel(reason);
+        },
+      },
+      { highWaterMark: 0 },
+    ),
+    response,
+  );
 }
 
 export function currentGatewayRequestId(): string | undefined {
-  return context.getStore();
+  return context.getStore()?.requestId;
 }
 
 /** Keep the request ID while a streamed response body is read later. */
@@ -27,6 +174,8 @@ export function bodyWithGatewayRequestId(
   requestId: string,
   body: ReadableStream<Uint8Array>,
   outgoing?: ServerResponse,
+  capacity?: CapacityLog,
+  finished?: () => void,
 ): ReadableStream<Uint8Array> {
   const reader = body.getReader();
   let cancelled = false;
@@ -41,36 +190,61 @@ export function bodyWithGatewayRequestId(
     console.error(failure);
   }
   // The reader can close while the final write is still buffered.
-  outgoing?.once("close", () => {
-    if (!outgoing.writableFinished) reportFailure();
-  });
-  if (outgoing?.destroyed && !outgoing.writableFinished) reportFailure();
-  return new ReadableStream<Uint8Array>({
-    pull: (controller) =>
-      context.run(requestId, async () => {
-        try {
-          const { done, value } = await reader.read();
-          if (cancelled) return;
-          if (done) controller.close();
-          else controller.enqueue(value);
-        } catch {
-          if (cancelled) return;
-          reportFailure();
-          if (outgoing) {
-            // Abort the HTTP response here so the adapter sees no second error.
-            outgoing.destroy();
-            controller.close();
-          } else {
-            controller.error(new Error("Response stream failed"));
-          }
-        }
-      }),
-    cancel(reason) {
-      cancelled = true;
-      reportFailure();
-      return context.run(requestId, () => reader.cancel(reason));
+  if (outgoing && !outgoing.writableFinished) {
+    const closed = () => {
+      outgoing.off("finish", sent);
+      if (!outgoing.writableFinished) reportFailure();
+    };
+    const sent = () => {
+      outgoing.off("close", closed);
+    };
+    if (outgoing.destroyed) reportFailure();
+    else {
+      outgoing.once("finish", sent);
+      outgoing.once("close", closed);
+    }
+  }
+  return new ReadableStream<Uint8Array>(
+    {
+      pull: (controller) =>
+        withGatewayRequestId(
+          requestId,
+          async () => {
+            try {
+              const { done, value } = await reader.read();
+              if (cancelled) return;
+              if (done) {
+                finished?.();
+                controller.close();
+              } else controller.enqueue(value);
+            } catch {
+              if (cancelled) return;
+              finished?.();
+              reportFailure();
+              if (outgoing) {
+                // Abort the HTTP response here so the adapter sees no second error.
+                outgoing.destroy();
+                controller.close();
+              } else {
+                controller.error(new Error("Response stream failed"));
+              }
+            }
+          },
+          capacity,
+        ),
+      cancel(reason) {
+        cancelled = true;
+        finished?.();
+        reportFailure();
+        return withGatewayRequestId(
+          requestId,
+          () => reader.cancel(reason),
+          capacity,
+        );
+      },
     },
-  });
+    { highWaterMark: 0 },
+  );
 }
 
 const fixedRoutes = new Set<string>([

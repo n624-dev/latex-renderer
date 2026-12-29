@@ -4,10 +4,10 @@ category: Auto-hébergement
 title: Administrer LaTeX Renderer sur son serveur
 description: Choisissez une configuration compatible, préparez l’hôte et installez le service avec ses mises à jour et sauvegardes.
 navOrder: 63
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.2.0"
-revision: "4c8f126a7350"
-translatedFrom: "f29039b51758"
+revision: "1750eddbdc6f"
+translatedFrom: "d4e91e101993"
 ---
 
 ## Options d’installation {#現在の提供状況}
@@ -99,6 +99,55 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 ```
 
 Dans `/admin/`, ouvrez **Clés API** et repérez la clé par son nom et son préfixe. Sous **Détails**, vérifiez l’ID de la clé, le compte de service et les autorisations. Cliquez sur **Révoquer** dans cette ligne et confirmez. Choisissez ensuite **Émettre une clé API**, le compte de service, le type de clé et les autorisations prévues, saisissez un nom et cliquez sur **Émettre**. Cliquez sur **Copier**, enregistrez la clé en lieu sûr, puis cliquez sur **Fermer**. La clé ne s’affiche qu’une fois. Transmettez-la par un canal sécurisé.
+
+## Relier Renderer à la passerelle publique {#ai-relay}
+
+L’administrateur doit activer une seule fois le relais HTTPS ou l’agent.
+
+**HTTPS**
+
+Dans la configuration du serveur, ouvrez **Relais HTTPS** pour vérifier l’adresse publique. `/mcp` et `/.well-known/oauth-protected-resource/mcp` doivent être accessibles en HTTPS sur le port 443.
+
+Vous pouvez aussi vérifier l’état avec `sudo n624-latex server ai https status --json`. Affichez les modifications avec `sudo n624-latex server ai https enable` ou `sudo n624-latex server ai https disable`, puis répétez la commande avec `--approval ID` pour confirmer. Remote MCP redémarre normalement. Si le service est arrêté ou en panne, la configuration enregistre la désactivation sans le démarrer. Le relais restera désactivé au prochain démarrage. La désactivation conserve la clé partagée avec l’agent.
+
+**Agent**
+
+`server ai` accepte encore l’ancien nom `server chatgpt`. `--skip` permet de différer la configuration. Enregistrez l’agent avec `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, puis configurez et démarrez le service séparément. Vérifiez son état avec `sudo n624-latex server ai --status`.
+
+`--stop` arrête et désactive le service. `--retire-key` révoque d’abord la clé, puis arrête et désactive le service. Pour renouveler la clé, ajoutez `--rotate-agent-key` à la commande d’enregistrement. Une fois la clé renouvelée, redémarrez le service de l’agent. Si vous l’enregistrez de nouveau après `--retire-key`, exécutez plutôt `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+
+[Ajouter l’application](/fr/docs/ai-connections/#アプリを追加する)
+
+### Pièces jointes de ChatGPT {#chatgpt-attachments}
+
+Avec Remote MCP en direct ou le relais HTTPS, Renderer récupère les fichiers. Si `REMOTE_MCP_FILE_ORIGINS` est absent ou vide, l’import est désactivé. Pour un agent, consultez les [réglages de la passerelle](#public-mcp-gateway).
+
+OpenAI ne précise pas les hôtes de distribution. S’ils changent, une liste fixe peut bloquer l’import (`ATTACHMENT_ORIGIN_INVALID`). Pour ChatGPT, utilisez de préférence `REMOTE_MCP_FILE_ORIGINS=*` dans `/etc/latex-renderer/renderer.env`.
+
+> [!WARNING]
+> Utilisez `*` seul. Une liste mixte empêche le démarrage. Un utilisateur connecté disposant de `mcp:render` peut alors demander au service de récupérer des URL HTTPS publiques sur le port 443 dans les limites de durée, de taille et de simultanéité.
+>
+> Les deux modes refusent les identifiants, fragments, redirections, adresses IP littérales, adresses non publiques et noms connus de Renderer et de la passerelle. Certains alias inconnus peuvent échapper au contrôle. Ne consignez ni URL signées ni noms d’hôtes.
+
+Exécutez `sudo systemctl restart latex-renderer-remote-mcp.service`. Actualisez les outils dans ChatGPT, vérifiez `attachmentImport` dans `get_renderer_capabilities` et testez l’import d’un ZIP et l’examen d’un PDF. Pour désactiver l’import, videz `REMOTE_MCP_FILE_ORIGINS`, redémarrez et actualisez les outils.
+
+Pour une liste précise uniquement, appelez `get_profile` avec un compte de test connecté directement à Remote MCP. Affectez son identifiant à `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`, redémarrez et actualisez les outils. Joignez un exemple dans ChatGPT et appelez `verify_attachment_delivery_origin`. Cet outil renvoie uniquement l’origine HTTPS sans télécharger le fichier. La passerelle publique ne le propose pas.
+
+Indiquez dans `REMOTE_MCP_FILE_ORIGINS` les origines HTTPS vérifiées (noms DNS, port 443) séparées par des virgules. Supprimez `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`, redémarrez et actualisez les outils.
+
+### Exploiter sa propre passerelle publique {#public-mcp-gateway}
+
+Modifiez `/etc/latex-renderer-mcp-gateway/gateway.env`. Suspendez les nouveaux envois. Avant de redémarrer la passerelle, laissez les appels, les envois et les nouvelles tentatives de finalisation se terminer dans le même processus.
+
+Avec un agent sortant, la passerelle récupère les fichiers. Si `GATEWAY_FILE_ORIGINS` est absent, seul `https://files.oaiusercontent.com` est autorisé. Une valeur vide désactive l’import. Indiquez les origines vérifiées séparées par des virgules ou utilisez `GATEWAY_FILE_ORIGINS=*` pour ChatGPT. Les mêmes [règles d’accès et exclusions](#chatgpt-attachments) s’appliquent. Après redémarrage, actualisez les outils et testez un ZIP et un PDF.
+
+- Les appels courants partagent `GATEWAY_MAX_OPERATIONS` (256 par processus) et `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (en général 32 par profil). `0` désactive la limite correspondante. Augmentez ou supprimez l’ancien réglage `GATEWAY_MAX_OPERATIONS=2` pour dépasser deux appels.
+- `GATEWAY_QUEUE_WAIT_MS` autorise normalement 10000 ms d’attente. `0` impose un refus immédiat. `GATEWAY_MAX_QUEUED` (16 au total) et `GATEWAY_MAX_QUEUED_PER_PROFILE` (généralement 4 par profil) limitent la file. Si la file est pleine ou le délai écoulé, la passerelle renvoie `gateway_busy`.
+- Les réponses dépassant `GATEWAY_ORDINARY_RESPONSE_BYTES` (160 KiB par défaut) comptent intégralement dans `GATEWAY_LARGE_BUDGET_BYTES` (48 MiB par défaut). `GATEWAY_MAX_RESPONSE_BYTES` limite chaque réponse (24 MiB dans cet exemple). À la limite globale ou par profil (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`), les nouveaux appels et les lectures HTTPS et sur le canal de fichiers de l’agent attendent. L’annulation reste possible. Si la réponse occupe une place ou de la mémoire, le délai d’envoi par défaut est de 60 secondes dès qu’elle est prête, quelle que soit sa taille (`GATEWAY_REPLY_DELIVERY_MS`). Consultez les [limites mémoire des services](#service-memory-limits) et le [tableau complet des réglages](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+
+`GATEWAY_NATIVE_UPLOADS=off` masque les envois natifs par défaut. `test` vise les profils indiqués et `on` tous les profils. Les deux exigent `mcp:render`. Avec toutes les autorisations, vous disposez de 74 outils par défaut et de 77 avec les envois. Les téléchargements et imports par URL sont indépendants.
+
+Pour `test`, appelez `get_profile` via la passerelle avec chaque compte. Copiez `structuredContent.id` dans `GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS` (au moins un identifiant, sans doublons, séparés par des virgules sans espaces). Laissez la liste vide pour `off` et `on`.
 
 ## Mises à jour et retour arrière {#更新とロールバック}
 

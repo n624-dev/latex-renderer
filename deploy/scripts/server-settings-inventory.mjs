@@ -38,8 +38,7 @@ const hooks =
   "Host-local backup integration. Setup cannot register arbitrary executables or arguments.";
 const visibility =
   "The managed unit and health checks require this service. Use the supported ingress scope for exposure.";
-const attachment =
-  "Requires verified attachment delivery and a trusted origin.";
+const attachment = "DEPLOYMENT.md#attachment-imports-from-host-urls";
 const readOnly = {
   [renderer]: {
     DATABASE_PATH: [null, released],

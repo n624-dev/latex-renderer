@@ -20,8 +20,8 @@ import {
 export const maxTokenPairsPerFamily = 8192;
 const refreshHistoryMs = 86_400_000;
 
-const codeMatch = `SELECT authorization_id, scopes FROM oauth_codes
-  WHERE hash = ? AND client_id = ? AND redirect_uri = ? AND resource = ?
+const codeMatch = `SELECT hash, authorization_id, scopes FROM oauth_codes
+  WHERE hash IN (?, ?) AND client_id = ? AND redirect_uri = ? AND resource = ?
     AND code_challenge = ? AND expires_at > ?`;
 
 const consentMatch = `id = ? AND browser_hash = ? AND request_hash = ? AND expires_at > ?`;
@@ -180,17 +180,16 @@ export class SqliteOAuthTokens implements TokenExchangeStore {
         .prepare(codeMatch)
         .get(
           input.codeHash,
+          input.dualCodeHash,
           input.clientId,
           input.redirectUri,
           input.resource,
           input.codeChallenge,
           input.now,
-        ) as unknown as AccessRow | undefined;
+        ) as unknown as (AccessRow & { hash: string }) | undefined;
       const grant = code && this.#active(code.authorization_id, input.now);
       if (!code || !grant) return undefined;
-      this.db
-        .prepare("DELETE FROM oauth_codes WHERE hash = ?")
-        .run(input.codeHash);
+      this.db.prepare("DELETE FROM oauth_codes WHERE hash = ?").run(code.hash);
       this.db
         .prepare(
           "INSERT INTO oauth_families (authorization_id, client_id, resource) VALUES (?, ?, ?)",

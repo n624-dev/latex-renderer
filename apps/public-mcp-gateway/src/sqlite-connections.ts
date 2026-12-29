@@ -397,6 +397,16 @@ export class SqliteConnectionStore
     };
   }
 
+  // An installation may also have a verified HTTPS route while using an agent.
+  rendererUrls(instanceId: string): string[] {
+    return this.#database
+      .prepare(
+        "SELECT DISTINCT mcp_url FROM transports WHERE instance_id = ? AND kind = 'https'",
+      )
+      .all(instanceId)
+      .map((row) => String(row.mcp_url));
+  }
+
   transport(id: string): ConnectionTransport | undefined {
     const row = this.#database
       .prepare("SELECT * FROM transports WHERE id = ?")

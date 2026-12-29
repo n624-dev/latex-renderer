@@ -4,10 +4,10 @@ category: AI 및 MCP
 title: AI 연동 (자체 서버)
 description: ChatGPT 또는 Claude를 자체 Renderer에 연결하고 접근 권한을 관리합니다.
 navOrder: 46
-updated: "2026-12-28"
+updated: "2026-12-29"
 since: "v1.9.0"
-revision: "bf33728bf8ae"
-translatedFrom: "acc261bc6bd8"
+revision: "0ce1773535c6"
+translatedFrom: "51219c030024"
 ---
 
 공개 게이트웨이를 통해 자체 서버에 연결하는 방법입니다. [AI 연동 (이 사이트)](/ko/docs/mcp/)
@@ -16,34 +16,23 @@ translatedFrom: "acc261bc6bd8"
 
 ## 앱 추가 {#アプリを追加する}
 
-관리자가 처음 한 번만 HTTPS 릴레이나 에이전트를 활성화하면 됩니다. 두 표의 URL은 모두 **공개 게이트웨이 주소**입니다.
+관리자가 처음 한 번만 HTTPS 릴레이나 에이전트를 활성화하면 됩니다. 두 앱 모두 공개 게이트웨이 URL을 등록합니다. HTTPS로 연결할 때는 다음 게이트웨이 화면에 내 서버 주소를 입력합니다.
 
-**ChatGPT** — 웹 앱 설정에서 개발자 모드를 켜고 앱을 만듭니다.
-
-| 항목 | 입력값 |
-| --- | --- |
-| 이름 | 아직 사용하지 않은 이름 |
-| MCP 서버 URL | `https://latex-mcp.n624.jp/mcp` |
-| 인증 방식 | OAuth |
-| 클라이언트 ID와 시크릿 | 둘 다 비워 둠 |
-
-**Claude** — 플러그인 화면의 추가 메뉴에서 사용자 지정 커넥터를 선택합니다.
-
-| 항목 | 입력값 |
-| --- | --- |
-| 서버 URL | `https://latex-mcp.n624.jp/mcp` |
-| 이름 | 원하는 이름 |
-| 로그인 방식 | OAuth (자동 감지) |
-| OAuth 클라이언트 | `Claude's OAuth client (CIMD)` |
-| 추가 헤더 | 없음 |
+| 항목 | ChatGPT | Claude |
+| --- | --- | --- |
+| 첫 단계 | 웹 앱 설정에서 개발자 모드를 켜고 앱을 만듭니다. | 플러그인 화면의 추가 메뉴에서 사용자 지정 커넥터를 선택합니다. |
+| 이름 | 아직 사용하지 않은 이름 | 원하는 이름 |
+| MCP 서버 URL | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
+| 인증 방식 | OAuth | OAuth (자동 감지) |
+| 클라이언트 ID와 시크릿 | 둘 다 비워 둠 | — |
+| OAuth 클라이언트 | — | `Claude's OAuth client (CIMD)` |
+| 추가 헤더 | — | 없음 |
 
 아직 두 디렉터리 모두에 등록되지 않았습니다. 추가할 수 없으면 요금제와 작업 공간 설정을 확인하세요.
 
-두 앱 모두 다음에 열리는 게이트웨이 화면에 **내 LaTeX Renderer 주소**(예시 `latex.example.com`)를 입력하고 LaTeX Renderer 계정으로 로그인합니다. 비공개 서버는 연결 코드를 사용합니다.
+## 연결 방식 선택 {#renderer-への接続方式を選ぶ}
 
 접근을 요청한 사이트와 승인 후 돌아갈 사이트를 확인하세요. 도메인이 같으면 한 번만 표시됩니다. **앱이 알려 준 이름(확인되지 않음)** 만으로 판단하지 마세요. 예상하지 못한 요청이거나 뜻밖에 로컬 앱으로 돌아간다면 **취소** 버튼을 누르세요.
-
-## 연결 방식 선택 {#renderer-への接続方式を選ぶ}
 
 ### HTTPS {#https}
 
@@ -59,12 +48,14 @@ LAN이나 VPN 등으로 Renderer에 접속할 수 있는지 확인하세요.
 
 ### 권한 {#権限}
 
-기본 권한은 `mcp:read` 및 `mcp:render` 입니다. Renderer에서 작업 취소와 저장된 프로젝트 및 결과 삭제를 따로 허용할 수 있습니다. 기본적으로 둘 다 꺼져 있습니다. 삭제하려면 읽기 또는 렌더링 권한이 필요하며 함께 허용할 수 있습니다. 권한을 추가하려면 다시 연결하세요. 허용된 도구만 표시됩니다. 앱에 이전 목록이 보이면 새로 고치세요.
+기본 권한은 `mcp:read` 및 `mcp:render` 입니다.
 
 - **문서와 결과 보기** (`mcp:read`) — 로그와 설정을 확인하고 파일을 내려받을 수도 있습니다.
 - **문서 작성, 편집 및 변환** (`mcp:render`) — 문서에 파일을 추가하거나 문서에서 삭제할 수도 있습니다.
 - **변환 중지 허용** (`mcp:cancel`) — 대기 중이거나 진행 중인 변환을 중지할 수 있습니다.
 - **프로젝트 및 변환 결과 삭제 허용** (`mcp:delete`) — 개정판도 삭제할 수 있습니다. 결과 보관 기간과 최종 버전도 변경할 수 있습니다.
+
+Renderer에서 작업 취소와 저장된 프로젝트 및 결과 삭제를 따로 허용할 수 있습니다. 기본적으로 둘 다 꺼져 있습니다. 삭제하려면 읽기 또는 렌더링 권한이 필요하며 함께 허용할 수 있습니다. 권한을 추가하려면 다시 연결하세요. 허용된 도구만 표시됩니다. 앱에 이전 목록이 보이면 새로 고치세요.
 
 이전 Renderer에 HTTPS로 연결하면 앱에서 중지 권한을 요청한 경우에만 게이트웨이에 선택하지 않은 체크박스가 표시됩니다. 삭제하려면 앱의 명시적인 요청과 기존 읽기 또는 렌더링 권한이 필요합니다.
 
@@ -78,13 +69,19 @@ LAN이나 VPN 등으로 Renderer에 접속할 수 있는지 확인하세요.
 
 ## 첨부 파일과 다운로드 {#添付とダウンロード}
 
-ChatGPT 첨부 파일 가져오기가 활성화되어 있으면 TeX ZIP 한 개, 개별 파일 2–100개 또는 검사용 PDF 한 개(최대 20 MiB)를 첨부합니다. 접수 후 한 시간 동안 PDF 원본과 보고서를 볼 수 있습니다.
+**ChatGPT**에서는 파일 URL을 통한 가져오기가 필요합니다. HTTPS 방식에서는 Renderer가, 에이전트 방식에서는 게이트웨이가 첨부 파일을 가져옵니다.
+
+TeX ZIP 한 개, 개별 파일 2–100개 또는 검사용 PDF 한 개(최대 20 MiB)를 첨부합니다. 접수 후 한 시간 동안 PDF 원본과 보고서를 볼 수 있습니다.
+
+[첨부 파일 가져오기 결과 복구](/ko/docs/mcp/#添付の取り込み結果を確認する) / [ChatGPT에 첨부한 PDF 검사하기](/ko/docs/mcp/#chatgptに添付したpdfを検査する)
+
+**Claude** 자체 파일 전송에는 디렉터리 등록, 호스트 승인 및 지원 계정이 필요합니다. 사용자 지정 커넥터만으로는 부족합니다. Claude에서 파일 전송을 켜세요. 직접 업로드는 기본적으로 꺼져 있으며 게이트웨이가 허용한 프로필에 `mcp:render` 권한이 있어야 합니다.
+
+지원되는 Claude 환경에서는 한 번에 ZIP 한 개, 비어 있지 않은 파일 1~10개 또는 검사용 PDF 한 개를 올리고 응답당 최대 10개 파일을 받을 수 있습니다.
+
+첨부할 수 없다면 [Renderer 웹 앱](/ko/docs/web/)에서 ZIP을 올리거나 [나눠서 전송](/ko/docs/mcp/#chunked-upload)하세요.
 
 Renderer의 기본 제한은 ZIP당 20 MiB이며 압축 해제 후 총 100 MiB, 최대 500개 파일입니다.
-
-HTTPS 방식에서는 Renderer가, 에이전트 방식에서는 게이트웨이가 첨부 파일을 가져옵니다.
-
-Claude 자체 파일 전송에는 디렉터리 등록, 호스트 승인 및 지원 계정이 필요합니다. 지원되는 Claude 환경에서는 한 번에 ZIP 한 개, 비어 있지 않은 파일 1~10개 또는 검사용 PDF 한 개를 올리고 응답당 최대 10개 파일을 받을 수 있습니다.
 
 설정 예시에서는 에이전트를 통한 가져오기 한 번에 총 20 MiB, 다운로드 파일당 200 MiB까지 허용합니다. 클라이언트와 서버의 제한도 적용됩니다. 보호된 PDF 및 ZIP 링크는 승인한 브라우저에서 열고 공유하지 마세요. 만료되면(기본 10분) 새 링크를 요청하세요. 큰 파일은 Renderer 웹 앱에서 받으세요.
 
@@ -102,17 +99,18 @@ Claude 자체 파일 전송에는 디렉터리 등록, 호스트 승인 및 지�
 
 - **Renderer 연결을 확인할 수 없습니다** — 공개 HTTPS URL, Renderer 버전 및 릴레이 설정을 확인한 후 다시 시도하세요.
 - `agent_upgrade_required` / `renderer_upgrade_required` — 관리자에게 에이전트와 Renderer 업데이트를 요청하세요.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — 관리자에게 첨부 파일 가져오기 설정을 확인해 달라고 요청하세요. 링크가 만료되면 이미 가져왔는지 확인한 후 같은 파일을 다시 첨부하세요.
+- `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — 가져오기가 꺼져 있습니다. 관리자에게 활성화를 요청하세요. [ChatGPT 첨부 파일](/ko/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_ORIGIN_INVALID` — 파일 출처가 허용되어 있는지 확인하세요. [ChatGPT 첨부 파일](/ko/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_EXPIRED` — 링크가 만료되면 이미 가져왔는지 확인한 후 같은 파일을 다시 첨부하세요. [첨부 파일 가져오기 결과 복구](/ko/docs/mcp/#添付の取り込み結果を確認する)
+- `gateway_busy` 가 나오면 `retryAfterSeconds` 초 기다리세요. 응답이 끊겼다면 쓰기 작업을 다시 하기 전에 결과를 확인하세요.
+- `SVG_NOT_RETRYABLE` — PDF 생성에 성공하고 SVG 생성에 실패한 경우에만 SVG를 다시 시도하세요.
+- `RETENTION_CONFLICT` — 저장 방식과 현재 보호 상태를 확인하세요. 개별 저장 모드에서 보호되지 않은 결과만 고정할 수 있습니다. 기존 보호만 해제할 수 있습니다. 사용 가능하고 보호되지 않았으며 더 이상 사용 중이 아닌 결과만 만료일을 변경하세요.
 - `invalid_client` 오류가 나면 주소를 확인하고 앱을 다시 등록하세요.
 - 코드가 잘못되면 처음부터 다시 시작하세요. **오프라인** 상태라면 관리자에게 에이전트 확인을 요청하세요.
 - **점검 중** 또는 `429` 표시가 나오면 기다리세요. 응답이 끊기면 다시 제출하기 전에 작업을 확인하세요.
 
 ## 서버 관리 {#管理者向けの操作}
 
-서버 설정에서 **HTTPS 릴레이** 항목을 열고 공개 주소를 확인하세요. HTTPS 포트 443에서 `/mcp` 및 `/.well-known/oauth-protected-resource/mcp` 경로에 접근할 수 있어야 합니다.
-
-`sudo n624-latex server ai https status --json` 명령으로도 상태를 확인할 수 있습니다. `sudo n624-latex server ai https enable` 또는 `sudo n624-latex server ai https disable` 명령으로 변경 내용을 확인하고 같은 명령에 `--approval ID` 옵션을 추가하여 승인하세요. 일반적으로 Remote MCP가 다시 시작됩니다. 서비스가 중지되었거나 오류로 종료된 경우에는 서비스를 시작하지 않고 릴레이 끄기 설정을 저장합니다. 다음에 시작해도 릴레이는 꺼진 상태로 유지됩니다. 릴레이를 꺼도 에이전트와 공유하는 키는 유지됩니다.
-
-`server ai` 의 이전 이름인 `server chatgpt` 도 사용할 수 있습니다. `--skip` 옵션으로 설정을 미룰 수 있습니다. `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` 명령으로 등록한 후 서비스를 별도로 설정하고 시작합니다. `sudo n624-latex server ai --status` 명령으로 상태를 확인합니다.
-
-`--stop` 옵션은 서비스를 중지하고 비활성화합니다. `--retire-key` 옵션은 먼저 키를 폐기한 다음 서비스를 중지하고 비활성화합니다. 키를 교체하려면 등록 명령에 `--rotate-agent-key` 옵션을 추가합니다. 키 교체에 성공하면 에이전트 서비스를 다시 시작합니다. `--retire-key` 실행 후 다시 등록한 경우에는 대신 `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` 명령을 실행합니다.
+- [Renderer를 공개 게이트웨이에 연결하기](/ko/docs/self-hosting/#ai-relay)
+- [ChatGPT 첨부 파일](/ko/docs/self-hosting/#chatgpt-attachments)
+- [공개 게이트웨이를 직접 운영하는 경우](/ko/docs/self-hosting/#public-mcp-gateway)

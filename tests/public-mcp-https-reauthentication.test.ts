@@ -223,6 +223,7 @@ function fixture(renew = true, lifetimeMs = 120_000) {
     keys,
     request,
     clock,
+    ordinaryBytes: 4096,
     timeoutMs: 1000,
     maxResponseBytes: 8192,
   });
@@ -1511,6 +1512,10 @@ describe("changing the connection method", () => {
       })
       .mockRejectedValueOnce(new Error("Delivery interrupted"));
     await session.send("confirm");
+    expect(f.request.mock.calls.at(-2)?.[0]).toMatchObject({
+      readOAuthError: true,
+      maxResponseBytes: 4096,
+    });
     expect(report).toHaveBeenCalledOnce();
     expect(f.store.httpsCredentials(id, f.clock())).toBeUndefined();
     const s = await f.toHttps();
