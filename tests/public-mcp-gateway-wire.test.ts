@@ -3150,6 +3150,9 @@ describe("public gateway wire", () => {
     expect(initialized.result.instructions).toMatch(
       /ask which document.*just one project.*without asking when the document is clear or the user requests a new one.*PDF download.*pending/,
     );
+    expect(initialized.result.instructions).toMatch(
+      /Cancel a Job, delete a Job or Project, .*only when the user explicitly requests it.*revision cleanup, changing output retention, or replacing or clearing a Project final version, explain the effect, show exactly which .*wait for the user's confirmation/,
+    );
     const { result } = await gateway.catalog();
     expect(
       result.tools.find((tool) => tool.name === "list_projects")?.description,
