@@ -342,49 +342,89 @@ def provision_action(action, command):
         raise
 
 
+def provider_ready(process):
+    global STAGE
+    # One bounded line on the private pipe. Never log or skip a preamble.
+    deadline = time.monotonic() + 20
+    line = b""
+    while b"\n" not in line:
+        STAGE = "provision-provider-timeout"
+        remaining = deadline - time.monotonic()
+        require(remaining > 0 and select.select([process.stdout], [], [], remaining)[0])
+        STAGE = "provision-provider-exit"
+        chunk = process.stdout.read1(512 - len(line))
+        require(chunk)
+        STAGE = "provision-provider-timeout"
+        require(time.monotonic() < deadline)
+        line += chunk
+        STAGE = "provision-provider-launch"
+        require(not line.startswith(b"OCI runtime exec failed:"))
+        STAGE = "provision-provider-framing"
+        require(len(line) < 512 and b"\n" not in line[:-1])
+
+    def unique_fields(pairs):
+        fields = dict(pairs)
+        return fields if len(fields) == len(pairs) else None
+
+    STAGE = "provision-provider-non-json"
+    try:
+        ready = json.loads(line.decode("utf-8"), object_pairs_hook=unique_fields)
+    except ValueError:
+        if process.poll() is not None:
+            STAGE = "provision-provider-exit"
+        raise ValueError("Invalid provider response") from None
+    STAGE = "provision-provider-structure"
+    for label in ("guest", "marker", "secret", "signing", "tls", "listen"):
+        if ready == {"failed": label}:
+            STAGE = "provision-provider-" + label
+            require(False)
+    require(type(ready) is dict and ready.keys() == {"tickets", "stop"})
+    tickets, stop = ready["tickets"], ready["stop"]
+    require(type(tickets) is list and all(type(value) is str for value in [*tickets, stop]))
+    STAGE = "provision-provider-count"
+    require(len(tickets) == 4)
+    STAGE = "provision-provider-format"
+    require(all(re.fullmatch(r"[a-zA-Z0-9_-]{43}", value) for value in [*tickets, stop]))
+    STAGE = "provision-provider-duplicate"
+    require(len(set([*tickets, stop])) == 5)
+    STAGE = "provision-provider-exit"
+    require(process.poll() is None)
+    return tickets, stop
+
+
 @contextmanager
-def provider(cid, bridge, issuer):
+def provider(cid, bridge, issuer, release):
     global STAGE
     STAGE = "provision-provider-launch"
     source = Path(__file__).with_name("hostname-provider.mjs").read_bytes()
-    args = [DOCKER, "exec", "-i", "--user", "latex-renderer", "--workdir", "/opt/latex-renderer/current",
+    # Pin the inspected release. The guest independently compares its cwd
+    # with the live current link before opening any credentials.
+    args = [DOCKER, "exec", "-i", "--user", "latex-renderer", "--workdir", release,
             cid, "/usr/local/bin/node", "--input-type=module", "-", *bridge.split()]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           env=ENV) as process:
         try:
             process.stdin.write(source)
             process.stdin.close()
-            STAGE = "provision-provider-timeout"
-            require(select.select([process.stdout], [], [], 20)[0])
-            STAGE = "provision-provider-exit"
-            line = process.stdout.readline(512)
-            require(line)
-            STAGE = "provision-provider-ready"
-            ready = json.loads(line)
-            for label in ("guest", "marker", "secret", "signing", "tls", "listen"):
-                if ready == {"failed": label}:
-                    STAGE = "provision-provider-" + label
-                    require(False)
-            tickets = ready["tickets"]
-            require(len(tickets) == 4 and len(set(tickets + [ready["stop"]])) == 5)
+            tickets, stop = provider_ready(process)
             try:
                 yield iter(tickets)
                 STAGE = "provision-provider-close"
             finally:
-                issuer.request("/close", 204, data={}, headers={"Authorization": "Bearer " + ready["stop"]})
+                issuer.request("/close", 204, data={}, headers={"Authorization": "Bearer " + stop})
                 require(process.wait(timeout=10) == 0)
         finally:
             if process.poll() is None:
                 process.kill()
 
 
-def dual_pair(action, owner, cid, bridge, issuer, inspect, pair):
+def dual_pair(action, owner, cid, bridge, issuer, inspect, pair, release):
     global STAGE
     linked = provision_action(action, "dual")
     STAGE = "provision-other-owner"
     other = linked["other"]
     require(other != owner and re.fullmatch("user_[a-f0-9]{32}", other))
-    with provider(cid, bridge, issuer) as tickets:
+    with provider(cid, bridge, issuer, release) as tickets:
         require(provision_action(action, "activate") == {"activated": True})
         STAGE = "provision-inspect"
         base = inspect()
@@ -517,7 +557,7 @@ def run(name, package):
                                     admin=200, revoked=True, **result))
 
         pair(initial)
-        dual_pair(action, owner, cid, bridge, issuer, inspect, pair)
+        dual_pair(action, owner, cid, bridge, issuer, inspect, pair, initial["release"])
         STAGE = "round-trip-evidence"
         for field in ("job", "source", "output", "configuration"):
             require(len({record[field] for record in records if "job" in record}) == 4)

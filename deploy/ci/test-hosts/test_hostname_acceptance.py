@@ -238,20 +238,71 @@ class ProvisionTest(unittest.TestCase):
             self.assertEqual(ci.STAGE, "provision-" + expected)
             action.assert_called_once_with(command)
 
+    def test_provider_ready_accepts_one_split_line_and_closes_with_separate_ticket(self):
+        tickets = [c * 43 for c in "abcd"]
+        stop = "z" * 43
+        line = json.dumps(dict(tickets=tickets, stop=stop), separators=(",", ":")).encode() + b"\n"
+        release = "/opt/latex-renderer/releases/fixture"
+        issuer = Mock()
+        with (patch.object(ci.subprocess, "Popen") as launch,
+              patch.object(ci.select, "select", return_value=([7], [], []))):
+            child = launch.return_value.__enter__.return_value
+            child.stdout.read1.side_effect = [line[:32], line[32:]]
+            child.poll.side_effect = [None, 0]
+            child.wait.return_value = 0
+            with ci.provider("guest", "bridge", issuer, release) as received:
+                self.assertEqual(list(received), tickets)
+            args = launch.call_args.args[0]
+            self.assertEqual(args[args.index("--workdir") + 1], release)
+            self.assertEqual(args[args.index("--user") + 1], "latex-renderer")
+            issuer.request.assert_called_once_with("/close", 204, data={}, headers={"Authorization": "Bearer " + stop})
+            child.wait.assert_called_once_with(timeout=10)
+            child.kill.assert_not_called()
+
     def test_provider_startup_failures_never_advance_to_activation(self):
-        for line, stage in ((b"", "exit"), (b"private", "ready"), (b"{}", "ready"),
-                            (b"{\"failed\":\"private\"}", "ready"),
-                            (b"{\"failed\":\"secret\"}", "secret"),
-                            (b"{\"failed\":\"listen\"}", "listen")):
+        tickets = [c * 43 for c in "abcd"]
+
+        def reply(values, stop="z"*43):
+            return json.dumps(dict(tickets=values, stop=stop)).encode() + b"\n"
+
+        for line, stage in ((b"", "exit"), (b"OCI runtime exec failed: private\n", "launch"),
+                            (b"private\n", "non-json"), (b"\xff\n", "non-json"),
+                            (b"{}\n", "structure"), (b"x"*512, "framing"),
+                            (b"{}\n{}\n", "framing"), (reply(tickets, None), "structure"),
+                            (reply(tickets[:3]), "count"), (reply(tickets, "short"), "format"),
+                            (reply(tickets, tickets[0]), "duplicate"), (reply(tickets[:2]*2), "duplicate"),
+                            (b"{\"failed\":\"private\"}\n", "structure"),
+                            (b"{\"failed\":\"secret\"}\n", "secret"),
+                            (b"{\"failed\":\"listen\"}\n", "listen")):
             with (patch.object(ci.subprocess, "Popen") as launch,
                   patch.object(ci.select, "select", return_value=([7], [], []))):
                 process = launch.return_value.__enter__.return_value
-                process.stdout.readline.return_value = line
+                process.stdout.read1.return_value = line
                 process.poll.return_value = None
-                with self.assertRaises((KeyError, ValueError)), ci.provider("guest", "bridge", Mock()):
+                with self.assertRaises(ValueError), ci.provider("guest", "bridge", Mock(), "release"):
                     self.fail("Unexpected provider readiness")
                 self.assertEqual(ci.STAGE, "provision-provider-" + stage)
                 process.kill.assert_called_once_with()
+
+    def test_ready_requires_unique_fields_and_a_live_provider(self):
+        process = Mock()
+        process.poll.return_value = 1
+        fields = json.dumps(dict(tickets=[c*43 for c in "abcd"], stop="z"*43)).encode()
+        for line, stage in ((fields, "exit"), (b"{\"stop\":null," + fields[1:], "structure")):
+            process.stdout.read1.return_value = line + b"\n"
+            with patch.object(ci.select, "select", return_value=([7], [], [])), self.assertRaises(ValueError):
+                ci.provider_ready(process)
+            self.assertEqual(ci.STAGE, "provision-provider-" + stage)
+
+    def test_provider_cannot_extend_deadline_with_partial_output(self):
+        child = Mock()
+        child.stdout.read1.return_value = b"{"
+        with (patch.object(ci.time, "monotonic", side_effect=[0, 1, 2, 20]),
+              patch.object(ci.select, "select", return_value=([7], [], [])),
+              self.assertRaises(ValueError)):
+            ci.provider_ready(child)
+        self.assertEqual(ci.STAGE, "provision-provider-timeout")
+        child.stdout.read1.assert_called_once_with(512)
 
     def test_two_distinct_owners_and_activation_before_second_pair(self):
         owner, other = "user_" + "a"*32, "user_" + "b"*32
@@ -261,14 +312,14 @@ class ProvisionTest(unittest.TestCase):
             inspect = Mock(side_effect=ValueError("private"))
             pair = Mock()
             with patch.object(ci, "provider") as start, self.assertRaises(ValueError):
-                ci.dual_pair(action, owner, "guest", "bridge", Mock(), inspect, pair)
+                ci.dual_pair(action, owner, "guest", "bridge", Mock(), inspect, pair, "release")
             self.assertEqual(ci.STAGE, "provision-" + stage)
             self.assertEqual(start.call_count, int(linked == other))
             pair.assert_not_called()
         action = Mock(side_effect=[{"other": other}, {"activated": True}])
         with patch.object(ci, "provider") as start:
             tickets = start.return_value.__enter__.return_value
-            ci.dual_pair(action, owner, "guest", "bridge", Mock(), Mock(return_value="base"), pair)
+            ci.dual_pair(action, owner, "guest", "bridge", Mock(), Mock(return_value="base"), pair, "release")
         self.assertEqual([call.args for call in action.call_args_list], [("dual",), ("activate",)])
         pair.assert_called_once_with("base", tickets, other)
 
