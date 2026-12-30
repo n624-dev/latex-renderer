@@ -140,6 +140,23 @@ def case_phase(dual, case):
     return ("dual-" if dual else "hostname-") + case
 
 
+ROUTE_STAGES = {
+    "routes-" + name for name in (
+        "generate", "nginx", "management", "auth", "certificate", "open", "phase", "unit", "profile", "chain", "window",
+        "origin", "input", "worker", "version", "review", "lock", "pin", "journal-read", "journal-match",
+        "snapshot-read", "snapshot-match", "relock", "stability", "challenge", "template", "result",
+    )
+} | {
+    "routes-" + sample + "-" + step
+    for sample in ("sample", "resample")
+    for step in ("members", "master", "listener", "binary", "files", "stable")
+} | {
+    "routes-" + probe + "-" + step
+    for probe in ("health", "gateway", "host", "relay")
+    for step in ("interface", "connect", "socket", "tls", "request", "generation", "response")
+}
+
+
 @contextmanager
 def diagnose_plan(action, phase):
     global STAGE
@@ -150,7 +167,9 @@ def diagnose_plan(action, phase):
             detail = "unavailable"
             try:
                 result = action("activation-stage")
-                if result in ("approval", "record", "compatibility", "readers", "snapshot", "binding", "pending",
+                if type(result) is str and result in ROUTE_STAGES:
+                    detail = result
+                elif result in ("approval", "record", "compatibility", "readers", "snapshot", "binding", "pending",
                               "pause", "stop", "quiesced", "owner", "destination", "replace", "published",
                               "services", "start", "active", "health", "installed", "routes", "config", "admin",
                               "legacy-admin", "mcp", "rendering", "attest", "addresses", "reader", "listen",

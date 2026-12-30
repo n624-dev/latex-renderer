@@ -68,9 +68,12 @@ function members(proc) {
   return { ids, invocation: [info.dev, info.ino].join(":") };
 }
 
-function generation(proc, account, ingress, setup) {
+function generation(proc, account, ingress, setup, mark, phase) {
+  const step = (name) => mark?.(phase + "-" + name);
+  step("members");
   const current = members(proc);
   const { ids, invocation } = current;
+  step("master");
   const masters = ids.filter((pid) => {
     const stat = proc.readFileSync("/proc/" + pid + "/stat", "utf8");
     return ["R", "S"].some((state) =>
@@ -80,6 +83,7 @@ function generation(proc, account, ingress, setup) {
   requireProof(masters.length === 1);
   const [pid] = masters;
   checkMasterSignals(proc, pid, false);
+  step("listener");
   const config = setup.slot("nginx");
   const workers = serving(
     proc,
@@ -91,15 +95,18 @@ function generation(proc, account, ingress, setup) {
     false,
   );
   requireProof(workers.length === 1 && ids.includes(workers[0].worker));
+  step("binary");
   const binary = proc.statSync("/usr/sbin/nginx", { bigint: true });
   requireProof(binary.isFile() && binary.uid === 0n && !(binary.mode & 0o022n));
   for (const id of ids) {
     const exe = proc.statSync("/proc/" + id + "/exe", { bigint: true });
     requireProof(exe.dev === binary.dev && exe.ino === binary.ino);
   }
+  step("files");
   const files = ["nginx", "certificate", "privateKey"].map((name) =>
     legacyFileIdentity(proc, pid, setup.slot(name).path),
   );
+  step("stable");
   requireProof(isDeepStrictEqual(current, members(proc)));
   checkMasterSignals(proc, pid, false);
   return {
@@ -230,43 +237,54 @@ export function installationDestinationObserver(
   const account = { uid, gid };
   return Object.freeze({
     attest,
-    open(journal) {
+    open(journal, stage = undefined) {
       const bytes = JSON.stringify(journal);
       const { kind, after, phase, publicAddressReturn, units } =
         JSON.parse(bytes);
-      requireProof(
-        kind === "ingress" &&
-          publicAddressReturn &&
-          ["owner-ready", "committed"].includes(phase) &&
-          units.includes(setupIngressUnit),
-      );
+      requireProof(kind === "ingress" && publicAddressReturn);
+      stage?.("routes-phase");
+      requireProof(["owner-ready", "committed"].includes(phase));
+      stage?.("routes-unit");
+      requireProof(units.includes(setupIngressUnit));
+      stage?.("routes-profile");
       const { ingress } = importServerSetupReview(after.environment).deployment;
       requireProof(
         ingress.mode === "standalone" && ingress.tlsProvider === "custom",
       );
       const origin = ingress.publicOrigin;
+      stage?.("routes-chain");
       const [leaf] = parseCertificateChain(after.certificate);
-      const sample = () => generation(io.proc, account, ingress, setup);
+      const sample = (mark, phase) =>
+        generation(io.proc, account, ingress, setup, mark, phase);
       let pinned;
       const transport = {
         proc: io.proc,
         interfaces: io.interfaces,
         connect: io.connect,
         tlsConnect: io.tlsConnect,
-        async routeWorker(review, version) {
-          requireProof(
-            version === standaloneTemplateVersion &&
-              isDeepStrictEqual(review, ingress),
-          );
+        async routeWorker(review, version, mark = undefined) {
+          mark?.("routes-version");
+          requireProof(version === standaloneTemplateVersion);
+          mark?.("routes-review");
+          requireProof(isDeepStrictEqual(review, ingress));
+          mark?.("routes-lock");
           await assertLock(setup);
-          const current = sample();
+          const current = sample(mark, "routes-sample");
+          mark?.("routes-pin");
           requireProof(!pinned || isDeepStrictEqual(pinned, current));
-          requireProof(
-            JSON.stringify(await setup.journal()) === bytes &&
-              isDeepStrictEqual(await setup.snapshotFiles(after), after),
-          );
+          mark?.("routes-journal-read");
+          const stored = await setup.journal();
+          mark?.("routes-journal-match");
+          requireProof(JSON.stringify(stored) === bytes);
+          mark?.("routes-snapshot-read");
+          const files = await setup.snapshotFiles(after);
+          mark?.("routes-snapshot-match");
+          requireProof(isDeepStrictEqual(files, after));
+          mark?.("routes-relock");
           await assertLock(setup);
-          requireProof(isDeepStrictEqual(current, sample()));
+          const latest = sample(mark, "routes-resample");
+          mark?.("routes-stability");
+          requireProof(isDeepStrictEqual(current, latest));
           pinned ??= Object.freeze(current);
           return pinned;
         },

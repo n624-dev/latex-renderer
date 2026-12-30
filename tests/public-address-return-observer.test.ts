@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { verifyReturnDestination } from "../deploy/scripts/public-address-return-health.mjs";
 import { installationDestinationObserver } from "../deploy/scripts/public-address-return-observer.mjs";
 import { verifyServingRoutes } from "../deploy/scripts/ingress-serving-routes.mjs";
 import { remoteMcpChallenge } from "../deploy/scripts/check-remote-mcp.mjs";
@@ -79,6 +80,82 @@ async function fixture(fault = "") {
     lock,
   };
 }
+
+it.each([
+  ["nginx", "routes-nginx"],
+  ["management", "routes-management"],
+  ["unit", "routes-unit"],
+  ["lock", "routes-lock"],
+  ["members", "routes-sample-members"],
+  ["journal read", "routes-journal-read"],
+  ["journal", "routes-journal-match"],
+  ["snapshot read", "routes-snapshot-read"],
+  ["snapshot", "routes-snapshot-match"],
+  ["resample", "routes-stability"],
+  ["pin", "routes-pin"],
+  ["peer", "routes-health-socket"],
+  ["tls", "routes-health-tls"],
+  ["health", "routes-health-response"],
+  ["stale", "routes-gateway-response"],
+  ["missing HSTS", "routes-host-response"],
+  ["missing echo", "routes-template"],
+  ["denial", "routes-relay-response"],
+])(
+  "identifies %s without accepting or disclosing rejected route evidence",
+  async (fault, expected) => {
+    const f = await fixture(fault);
+    if (fault === "nginx") f.journal.after.nginx += "private";
+    if (fault === "management") f.journal.after.ingressManagement += "private";
+    if (fault === "unit") f.journal.units = [];
+    if (fault === "lock") f.lock.mockRejectedValueOnce(new Error("private"));
+    if (fault === "members") f.controls.members += "125\n";
+    if (fault === "journal read")
+      f.setup.journal.mockRejectedValueOnce(new Error("private"));
+    if (fault === "journal")
+      f.setup.journal.mockResolvedValueOnce({
+        ...f.journal,
+        id: "c".repeat(48),
+      });
+    if (fault === "snapshot read")
+      f.setup.snapshotFiles.mockRejectedValueOnce(new Error("private"));
+    if (fault === "snapshot")
+      f.setup.snapshotFiles.mockResolvedValueOnce({
+        ...f.journal.after,
+        privateKey: "private",
+      });
+    if (fault === "resample")
+      f.setup.snapshotFiles.mockImplementationOnce(() => {
+        f.controls.directory++;
+        return Promise.resolve(f.journal.after);
+      });
+    if (fault === "pin")
+      f.lock
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(undefined)
+        .mockImplementationOnce(() => {
+          f.controls.directory++;
+          return Promise.resolve();
+        });
+    const stages: string[] = [];
+    await expect(
+      verifyReturnDestination(
+        f.journal,
+        {
+          observer: f.observer,
+          ownerSha256: "f".repeat(64),
+          confirm: undefined,
+        },
+        { wall: Date.now(), monotonic: performance.now() },
+        f.lock,
+        (name) => stages.push(name),
+      ),
+    ).rejects.toThrow();
+    expect(stages.at(-1)).toBe(expected);
+    expect(stages).not.toContain("config");
+    expect(f.wire).not.toHaveBeenCalled();
+    f.closed();
+  },
+);
 
 it("uses the selected listener with verified destination SNI for every fresh request", async () => {
   const f = await fixture();

@@ -52,6 +52,9 @@ export async function requestServingHttps(input, io, signal, request) {
 }
 
 async function probeServing(input, version, io, cancellation, request) {
+  // Only fixed labels reach the disposable hostname rehearsal marker.
+  const stage = io.routeStage;
+  stage?.("routes-input");
   const review = validateServerIngressReview(input);
   const path = routes.get(version);
   requireProof(review.mode === "standalone" && path);
@@ -75,16 +78,18 @@ async function probeServing(input, version, io, cancellation, request) {
     signal.throwIfAborted();
     requireProof(globalThis.performance.now() < until);
   }
-  const inspect = async () => {
+  const inspect = async (resume) => {
     checkDeadline();
     const current = await io.routeWorker(review, version);
+    stage?.(resume);
     checkDeadline();
     return current;
   };
 
   async function verify() {
     let current;
-    while ((current = await inspect()) === null) await wait();
+    stage?.("routes-worker");
+    while ((current = await inspect("routes-worker")) === null) await wait();
     const worker = { ...current };
     requireProof(
       Number.isSafeInteger(worker.worker) &&
@@ -95,11 +100,13 @@ async function probeServing(input, version, io, cancellation, request) {
         /^[a-f0-9]{64}$/.test(worker.generationSha256),
     );
 
-    async function get(target, headers = {}, body = undefined) {
+    async function get(name, target, headers = {}, body = undefined) {
+      stage?.(name + "-interface");
       const interfaces = io.interfaces();
       requireProof(interfaces);
       verifyIngressInterface({ ...review, listenAddress: host }, interfaces);
       checkDeadline();
+      stage?.(name + "-connect");
       const socket = io.connect({ host, localAddress: host, port, signal });
       socket.on("error", () => socket.destroy());
       let secure;
@@ -131,13 +138,16 @@ async function probeServing(input, version, io, cancellation, request) {
             peer,
           );
         }
+        stage?.(name + "-socket");
         let inode;
         while (!(inode = accepted())) await wait();
         requireProof(
-          isDeepStrictEqual(worker, await inspect()) && accepted() === inode,
+          isDeepStrictEqual(worker, await inspect(name + "-socket")) &&
+            accepted() === inode,
         );
         if (!automatic) {
           checkDeadline();
+          stage?.(name + "-tls");
           secure = io.tlsConnect({
             ...ingressTlsClientOptions,
             ...ingressTlsHost(origin),
@@ -149,11 +159,12 @@ async function probeServing(input, version, io, cancellation, request) {
           requireProof(
             secure.authorized === true &&
               !secure.destroyed &&
-              isDeepStrictEqual(worker, await inspect()) &&
+              isDeepStrictEqual(worker, await inspect(name + "-tls")) &&
               accepted(secure) === inode,
           );
         }
         checkDeadline();
+        stage?.(name + "-request");
         const response = await boundedIngressRequest(
           io.request,
           {
@@ -174,7 +185,10 @@ async function probeServing(input, version, io, cancellation, request) {
           "Serving route request failed",
           { body, raw: request !== undefined },
         );
-        requireProof(isDeepStrictEqual(worker, await inspect()));
+        requireProof(
+          isDeepStrictEqual(worker, await inspect(name + "-generation")),
+        );
+        stage?.(name + "-response");
         checkDeadline();
         return response;
       } finally {
@@ -183,30 +197,38 @@ async function probeServing(input, version, io, cancellation, request) {
       }
     }
 
-    if (request) return get(request.path, request.headers, request.body);
-    const health = await get(publicHealthPaths.api);
+    if (request)
+      return get("application", request.path, request.headers, request.body);
+    const health = await get("routes-health", publicHealthPaths.api);
     expectResponse(health, 200);
     requireProof(health.body === '{"status":"ok"}');
     const id = randomUUID();
     await expectDirectGateway(
-      await get(path, { "X-Request-Id": id }),
+      await get("routes-gateway", path, { "X-Request-Id": id }),
       "GET",
       path,
       id,
     );
+    stage?.("routes-challenge");
     const wrong =
       origin.hostname === "wrong.invalid" ? "other.invalid" : "wrong.invalid";
     const proof =
       version === standaloneTemplateVersion
         ? ingressTemplateChallenge(review)
         : null;
-    const denial = await get(publicHealthPaths.api, {
+    const denial = await get("routes-host", publicHealthPaths.api, {
       Host: wrong,
       ...proof?.headers,
     });
     expectResponse(denial, 421);
-    if (proof) requireProof(proof.matches(denial));
-    expectResponse(await get("/mcp/relay/local-operation"), 404);
+    if (proof) {
+      stage?.("routes-template");
+      requireProof(proof.matches(denial));
+    }
+    expectResponse(
+      await get("routes-relay", "/mcp/relay/local-operation"),
+      404,
+    );
     checkDeadline();
     return {
       generationSha256: worker.generationSha256,

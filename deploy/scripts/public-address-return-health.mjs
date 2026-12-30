@@ -131,6 +131,7 @@ async function bounded(signal, live, operation) {
 
 // The observer belongs to the locked host. There is deliberately no ambient
 // fetch, login, credential, render job or provider registration fallback.
+/** @param {(name: string) => void} [stage] */
 export async function verifyReturnDestination(
   journal,
   { observer, ownerSha256, confirm },
@@ -145,18 +146,26 @@ export async function verifyReturnDestination(
   ).deployment;
   const auth = authentication.authentication;
   const origin = ingress.publicOrigin;
+  stage?.("routes-generate");
   const generated = generateManagedIngressFiles(ingress);
   requireProof(
-    ingress.mode === "standalone" &&
-      ingress.tlsProvider === "custom" &&
-      generated.nginx === files.nginx &&
-      generated.ingressManagement === files.ingressManagement &&
-      auth.backend === "native" &&
+    ingress.mode === "standalone" && ingress.tlsProvider === "custom",
+  );
+  stage?.("routes-nginx");
+  requireProof(generated.nginx === files.nginx);
+  stage?.("routes-management");
+  requireProof(generated.ingressManagement === files.ingressManagement);
+  stage?.("routes-auth");
+  requireProof(
+    auth.backend === "native" &&
       (auth.passwordEnabled || auth.oidcEnabled) &&
       (!auth.oidcEnabled || files.oidcSecret?.trim()),
   );
+  stage?.("routes-certificate");
   const [leaf] = parseCertificateChain(files.certificate);
-  const transport = observer.open ? observer.open(journal) : observer;
+  stage?.("routes-open");
+  const transport = observer.open ? observer.open(journal, stage) : observer;
+  stage?.("routes-window");
   const windowMs = 5 * 60 * 1000;
   const expiresAt = start.wall + windowMs;
   const until = start.monotonic + windowMs;
@@ -201,6 +210,7 @@ export async function verifyReturnDestination(
     return response;
   }
 
+  stage?.("routes-origin");
   const io = transport.serving(origin);
   let worker;
   await bounded(signal, live, async () => {
@@ -209,8 +219,9 @@ export async function verifyReturnDestination(
       standaloneTemplateVersion,
       {
         ...io,
+        routeStage: stage,
         async routeWorker(review, version) {
-          const current = await io.routeWorker(review, version);
+          const current = await io.routeWorker(review, version, stage);
           if (current && !worker) worker = { ...current };
           return current;
         },
@@ -227,6 +238,7 @@ export async function verifyReturnDestination(
       },
       signal,
     );
+    stage?.("routes-result");
     requireProof(
       routes.routesVerified &&
         routes.templateVerified &&
