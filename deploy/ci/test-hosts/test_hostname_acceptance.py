@@ -250,14 +250,39 @@ class ProvisionTest(unittest.TestCase):
             child.stdout.read1.side_effect = [line[:32], line[32:]]
             child.poll.side_effect = [None, 0]
             child.wait.return_value = 0
-            with ci.provider("guest", "bridge", issuer, release) as received:
+            with ci.provider("guest", "172.17.0.2 172.17.0.1", issuer, release) as received:
                 self.assertEqual(list(received), tickets)
-            args = launch.call_args.args[0]
-            self.assertEqual(args[args.index("--workdir") + 1], release)
-            self.assertEqual(args[args.index("--user") + 1], "latex-renderer")
+            launch.assert_called_once_with(
+                [ci.DOCKER, "exec", "-i", "--user", "0", "--workdir", release, "guest",
+                 "/usr/sbin/runuser", "-u", "latex-renderer", "--",
+                 "/usr/local/bin/node", "--input-type=module", "-", "172.17.0.2", "172.17.0.1"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=ci.ENV)
+            child.stdin.write.assert_called_once_with((ROOT / "hostname-provider.mjs").read_bytes())
+            child.stdin.close.assert_called_once_with()
             issuer.request.assert_called_once_with("/close", 204, data={}, headers={"Authorization": "Bearer " + stop})
             child.wait.assert_called_once_with(timeout=10)
             child.kill.assert_not_called()
+
+    def test_provider_launch_failure_never_retries_or_falls_back_to_root(self):
+        with patch.object(ci.subprocess, "Popen") as launch:
+            child = launch.return_value.__enter__.return_value
+            child.stdin.write.side_effect = BrokenPipeError()
+            child.poll.return_value = 1
+            with self.assertRaises(BrokenPipeError), ci.provider("guest", "bridge", Mock(), "release"):
+                self.fail("Unexpected provider readiness")
+            self.assertEqual(ci.STAGE, "provision-provider-launch")
+            launch.assert_called_once()
+            child.stdout.read1.assert_not_called()
+
+    def test_provider_does_not_skip_a_non_json_line_before_valid_tickets(self):
+        child = Mock()
+        child.poll.return_value = None
+        valid = json.dumps(dict(tickets=[c*43 for c in "abcd"], stop="z"*43)).encode() + b"\n"
+        child.stdout.read1.side_effect = [b"private\n", valid]
+        with patch.object(ci.select, "select", return_value=([7], [], [])), self.assertRaises(ValueError):
+            ci.provider_ready(child)
+        self.assertEqual(ci.STAGE, "provision-provider-non-json")
+        child.stdout.read1.assert_called_once_with(512)
 
     def test_provider_startup_failures_never_advance_to_activation(self):
         tickets = [c * 43 for c in "abcd"]

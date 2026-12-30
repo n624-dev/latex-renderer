@@ -397,10 +397,12 @@ def provider(cid, bridge, issuer, release):
     global STAGE
     STAGE = "provision-provider-launch"
     source = Path(__file__).with_name("hostname-provider.mjs").read_bytes()
-    # Pin the inspected release. The guest independently compares its cwd
-    # with the live current link before opening any credentials.
-    args = [DOCKER, "exec", "-i", "--user", "latex-renderer", "--workdir", release,
-            cid, "/usr/local/bin/node", "--input-type=module", "-", *bridge.split()]
+    # The installer creates the account inside the running guest. As in
+    # databaseAction, let runuser resolve it and drop privileges before Node
+    # reads stdin. The provider checks the pinned cwd against current.
+    args = [DOCKER, "exec", "-i", "--user", "0", "--workdir", release, cid,
+            "/usr/sbin/runuser", "-u", "latex-renderer", "--",
+            "/usr/local/bin/node", "--input-type=module", "-", *bridge.split()]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           env=ENV) as process:
         try:
