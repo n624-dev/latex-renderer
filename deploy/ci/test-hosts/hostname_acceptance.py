@@ -21,6 +21,39 @@ DOCKER = "/usr/bin/docker"
 FIXTURE = "/home/runner/work/transition/deploy/ci/test-hosts/hostname-fixture.mjs"
 ENV = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TERM": "dumb"}
 STAGE = "guard"
+CLI_FAILURES = {
+    "RETURN_TERMINAL_REQUIRED": "terminal-required",
+    "INVALID_INPUT": "invalid-input",
+    "PERMISSION_DENIED": "permission-denied",
+    "HOSTNAME_METHODS_UNPROVEN": "methods-unproven",
+    "OPERATION_FAILED": "operation-failed",
+    "RECOVERY_REQUIRED": "recovery-required",
+    "MUTATION_LOCK_BUSY": "lock-busy",
+}
+
+
+def terminal_failure(detail):
+    global STAGE
+    STAGE += "-" + detail
+    raise ValueError("Hostname terminal failed")
+
+
+def prompt_line(tty):
+    # Only inspect unexpected CLI errors where a prompt is mandatory.
+    # The expected rollback response has its own deadline and schema checks.
+    line = tty.line()
+    if line.startswith("{"):
+        try:
+            result = json.loads(line)
+        except ValueError:
+            terminal_failure("unexpected-output")
+        if (type(result) is dict and type(result.get("format")) is int and result["format"] == 1
+                and result.get("ok") is False and type(result.get("error")) is dict):
+            code = result["error"].get("code")
+            if type(code) is str:
+                terminal_failure(CLI_FAILURES.get(code, "unknown-error"))
+        terminal_failure("unexpected-output")
+    return line
 
 
 class Terminal:
@@ -32,17 +65,31 @@ class Terminal:
     def line(self):
         while b"\n" not in self.pending:
             remaining = self.deadline - time.monotonic()
-            require(remaining > 0 and select.select([self.fd], [], [], remaining)[0])
-            chunk = os.read(self.fd, 4096)
-            require(chunk and len(self.pending) + len(chunk) <= 8192)
+            if remaining <= 0 or not select.select([self.fd], [], [], remaining)[0]:
+                terminal_failure("timeout")
+            try:
+                chunk = os.read(self.fd, 4096)
+            except OSError as error:
+                terminal_failure("eof" if error.errno == errno.EIO else "read-failed")
+            if not chunk:
+                terminal_failure("eof")
+            require(len(self.pending) + len(chunk) <= 8192)
             self.pending += chunk
         line, self.pending = self.pending.split(b"\n", 1)
         return line.rstrip(b"\r").decode("ascii")
 
     def answer(self, phrase):
-        require(not self.pending and time.monotonic() < self.deadline)
+        if self.pending:
+            terminal_failure("extra-output")
+        if time.monotonic() >= self.deadline:
+            terminal_failure("timeout")
         data = phrase.encode("ascii") + b"\r"
-        require(os.write(self.fd, data) == len(data))
+        try:
+            written = os.write(self.fd, data)
+        except OSError:
+            terminal_failure("write-failed")
+        if written != len(data):
+            terminal_failure("short-write")
 
     def finished(self):
         require(not self.pending)
@@ -55,9 +102,11 @@ class Terminal:
 
 @contextmanager
 def terminal(name, operation, refusal):
+    global STAGE
     # Docker allocates a controlling terminal in the guest. Give its client
     # a private PTY too, so no prompt or answer reaches workflow stdio.
     require(operation in ("change", "return"))
+    STAGE += "-terminal"
     master, slave = os.openpty()
     try:
         with subprocess.Popen([DOCKER, "exec", "-it", "--user", "0", name, "/usr/bin/env", "-i",
@@ -69,7 +118,13 @@ def terminal(name, operation, refusal):
             try:
                 tty = Terminal(master)
                 yield tty
-                require(process.wait(timeout=30) == (4 if refusal else 0))
+                STAGE += "-exit"
+                try:
+                    status = process.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    terminal_failure("timeout")
+                if status != (4 if refusal else 0):
+                    terminal_failure("signal" if status < 0 else "unexpected-status")
                 tty.finished()
             finally:
                 if process.poll() is None:
@@ -92,34 +147,41 @@ def decide(tty, operation, sign_in, seen, dual=False, refusal=None):
     plan = f"Switch from {current} to {target}. Check DNS, the certificate and any OIDC callbacks for both names."
 
     def expect(text):
-        require(tty.line() == text)
+        require(prompt_line(tty) == text)
 
     def approve(verb, answer=True):
         prefix = f"To approve, type {verb} {target} "
-        match = re.fullmatch(re.escape(prefix) + "([a-f0-9]{12})", tty.line())
+        match = re.fullmatch(re.escape(prefix) + "([a-f0-9]{12})", prompt_line(tty))
         require(match and match[1] not in seen)
         seen.add(match[1])
         if answer:
             tty.answer(f"{verb} {target} {match[1]}")
 
     phase = case_phase(dual, refusal or operation)
-    STAGE = phase + "-plan"
     if operation == "change":
+        STAGE = phase + "-input"
         expect("Enter the new HTTPS origin including any nondefault port. Input is hidden.")
+        STAGE = phase + "-input-answer"
         tty.answer(target)
+    STAGE = phase + "-plan"
     expect(plan)
+    STAGE = phase + "-plan-scope"
     expect("Network exposure  lan")
-    generation = re.fullmatch(r"The operation ID is ([a-f0-9]{48})\.", tty.line())
+    STAGE = phase + "-plan-generation"
+    generation = re.fullmatch(r"The operation ID is ([a-f0-9]{48})\.", prompt_line(tty))
     require(generation and generation[1] not in seen)
     seen.add(generation[1])
     if operation == "return":
+        STAGE = phase + "-plan-previous"
         expect(f"Saved origin {target} will be replaced or removed.")
+    STAGE = phase + "-plan-warning"
     expect("Apply stops the fixed service set, validates existing credentials/owner and recovers failures. "
            "No credentials are collected here.")
+    STAGE = phase + "-approval"
     started = time.monotonic_ns()
     approve(operation.upper())
     STAGE = phase + "-activation"
-    armed = tty.line()
+    armed = prompt_line(tty)
     match = re.fullmatch(r"By (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z), open " + re.escape(target) +
                          r" from the intended network\. Sign in as the same owner with each method in separate "
                          r"private sessions\. Then open the GET address\.", armed)

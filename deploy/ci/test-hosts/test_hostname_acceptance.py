@@ -60,6 +60,59 @@ class TerminalTest(unittest.TestCase):
                 "owner", "COMMIT " + target + " " + "b" * 12,
             ])
 
+    def test_plan_failures_only_expose_fixed_stage_and_cli_class(self):
+        for index, stage in enumerate(("input", "plan", "plan-scope", "plan-generation", "plan-warning", "approval")):
+            for code, detail in (("HOSTNAME_METHODS_UNPROVEN", "methods-unproven"),
+                                 ("RETURN_TERMINAL_REQUIRED", "terminal-required"),
+                                 ("OPERATION_FAILED", "operation-failed"),
+                                 ("RECOVERY_REQUIRED", "recovery-required"),
+                                 ("private", "unknown-error")):
+                lines = dialogue(True)
+                lines[index] = json.dumps(dict(format=1, ok=False, error=dict(code=code, message="private")))
+                with self.subTest(stage=stage, code=code), self.assertRaises(ValueError):
+                    self.decide(True, lines)
+                self.assertEqual(ci.STAGE, "hostname-change-" + stage + "-" + detail)
+                self.assertEqual(self.actions, [ci.AFTER] if index else [])
+        for bad in ("private", "{private", '{"format":true,"ok":false,"error":{"code":"OPERATION_FAILED"}}'):
+            with self.assertRaises(ValueError):
+                self.decide(True, [bad])
+            self.assertEqual(ci.STAGE, "hostname-change-input" + ("-unexpected-output" if bad.startswith("{") else ""))
+            self.assertEqual(self.actions, [])
+
+    def test_terminal_eof_and_timeout_do_not_advance_the_plan(self):
+        for chunk, detail in ((b"", "eof"), (OSError(ci.errno.EIO, "private"), "eof"),
+                              (OSError(ci.errno.EBADF, "private"), "read-failed"), (None, "timeout")):
+            with (patch.object(ci.select, "select", return_value=([7] if chunk is not None else [], [], [])),
+                  patch.object(ci.os, "read", side_effect=[chunk]), patch.object(ci.os, "write") as write,
+                  self.assertRaises(ValueError)):
+                ci.decide(ci.Terminal(7), "change", Mock(), set())
+            self.assertEqual(ci.STAGE, "hostname-change-input-" + detail)
+            write.assert_not_called()
+
+    def test_input_and_approval_write_failures_do_not_send_another_answer(self):
+        lines = dialogue(True)
+        for chunks, writes, stage in (([lines[0]], [OSError(ci.errno.EIO, "private")], "input-answer-write-failed"),
+                                      ([lines[0], "\n".join(lines[1:6])], [len(ci.AFTER) + 1, 0], "approval-short-write")):
+            with (patch.object(ci.select, "select", return_value=([7], [], [])),
+                  patch.object(ci.os, "read", side_effect=[(chunk + "\n").encode() for chunk in chunks]),
+                  patch.object(ci.os, "write", side_effect=writes) as write, self.assertRaises(ValueError)):
+                ci.decide(ci.Terminal(7), "change", Mock(), set())
+            self.assertEqual(ci.STAGE, "hostname-change-" + stage)
+            self.assertEqual(write.call_count, len(writes))
+
+    def test_unexpected_terminal_exit_is_fatal_and_redacted(self):
+        for status, detail in ((4, "unexpected-status"), (-9, "signal"),
+                               (subprocess.TimeoutExpired("private", 30), "timeout")):
+            with (patch.object(ci, "STAGE", "hostname-change"),
+                  patch.object(ci.os, "openpty", return_value=(7, 8)), patch.object(ci.os, "close"),
+                  patch.object(ci.subprocess, "Popen") as launch):
+                child = launch.return_value.__enter__.return_value
+                child.wait.side_effect = [status]
+                with self.assertRaises(ValueError), ci.terminal("private", "change", None):
+                    pass
+                self.assertEqual(ci.STAGE, "hostname-change-terminal-exit-" + detail)
+                child.wait.assert_called_once_with(timeout=30)
+
     def test_no_commit_on_mismatch_replay_missing_or_extra_sign_in_and_expiry(self):
         for index, replacement in ((1, "other origin"), (2, "Network exposure  internet"),
                                    (7, "OIDC  " + ci.AFTER + "/auth/oidc/start"),

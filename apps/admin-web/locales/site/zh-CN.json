@@ -110,6 +110,7 @@
   "cliUse": "用一条命令转换本地文件。",
   "externalName": "AI 连接",
   "externalUse": "在支持的应用中创建并转换文档。",
+  "claudeUse": "从 Claude 目录添加，并连接自己的服务器。",
   "apiUse": "从自己的程序调用转换功能。",
   "os": "操作系统",
   "method": "方法",

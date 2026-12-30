@@ -110,6 +110,7 @@
   "cliUse": "Convierte archivos locales con un comando.",
   "externalName": "Conexiones con IA",
   "externalUse": "Crea y convierte documentos en aplicaciones compatibles.",
+  "claudeUse": "Añádelo desde el directorio de Claude y conecta tu propio servidor.",
   "apiUse": "Convierte documentos desde tu programa.",
   "os": "Sistema operativo",
   "method": "Método",

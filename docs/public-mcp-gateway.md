@@ -2,7 +2,7 @@
 
 The gateway connects ChatGPT and hosted Claude to a LaTeX Renderer installation over public HTTPS or an outbound agent. The selected installation retains ownership of projects, jobs, and files. The gateway database holds connection and authorization records in an independent SQLite database. Existing direct MCP, CLI, and Web connections continue to use the installation's own URL and credentials.
 
-For the browser steps, see [AI connections](public/en/ai-connections.md). Claude lists LaTeX Renderer in its directory. For manual setup, use `https://latex-mcp.n624.jp/mcp`.
+For the browser steps, see [AI connections](public/en/ai-connections.md). Claude users can add the [directory plugin](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory). ChatGPT has no listing yet, so use a custom app with `https://latex-mcp.n624.jp/mcp`.
 
 The configured gateway host serves four fixed icons without authentication. `GET` and `HEAD` accept only the exact paths `/favicon.ico`, `/favicon.svg`, `/favicon.png` and `/apple-touch-icon.png` for icons. Both methods return the image type, byte length, `Cache-Control: public, max-age=86400` and `X-Content-Type-Options: nosniff`. Only `GET` returns the image. Other methods return 405.
 

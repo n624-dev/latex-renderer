@@ -6,8 +6,8 @@ description: ChatGPT veya Claude’u kendi Renderer sunucunuza bağlayın ve eri
 navOrder: 46
 updated: "2026-12-30"
 since: "v1.9.0"
-revision: "a9402f87b70a"
-translatedFrom: "c8b74e2519c7"
+revision: "08459a703b3b"
+translatedFrom: "bad5ca51c41a"
 ---
 
 Bu kılavuz, ortak ağ geçidi üzerinden kendi sunucunuza bağlanmanız içindir. [Yapay zekâ bağlantıları (Bu site)](/tr/docs/mcp/)
@@ -16,31 +16,28 @@ Ortak ağ geçidi istekleri iletir. Belgeleri işlemek için kendi barındırdı
 
 ## Uygulamayı ekleme {#アプリを追加する}
 
-Yöneticinin HTTPS aktarım hizmetini veya aracıyı bir kez etkinleştirmesi gerekir. HTTPS bağlantısı için kendi sunucunuzun adresini sonraki ağ geçidi sayfasında girin.
+Yöneticinin HTTPS aktarım hizmetini veya aracıyı bir kez etkinleştirmesi gerekir.
 
-**Claude’un herkese açık dizini**
+### Claude dizininden ekleme {#claude-のディレクトリから追加する}
 
-`Connectors` → `Discover` yolunu izleyip `LaTeX Renderer` seçeneğini bulun ve seçin. Bağlanmak için `Connect` veya `Install` düğmesine basın.
+1. [Claude dizinindeki LaTeX Renderer](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) sayfasını açıp ekleyin. Claude’a nasıl kullanılacağını gösteren bir beceri de birlikte gelir.
+2. Birlikte gelen bağlayıcıyı bağlayın. Ağ geçidi sayfası açılınca [Bağlantı yöntemini seçme](#renderer-への接続方式を選ぶ) bölümüne geçin.
 
-**Claude için alternatif yöntem**
+### Elle kaydetme {#手動で登録する}
 
-1. Özel bir bağlayıcı eklemek için bağlayıcılar sayfasında `Add` → `Custom` → `Web` yolunu izleyin.
-2. Bir ad ve genel ağ geçidinin URL’sini (`https://latex-mcp.n624.jp/mcp`) girip `Continue` düğmesine basın.
-3. Otomatik algılanan OAuth ayarlarını koruyun. `OAuth client` alanında `Use Claude’s published identity (Recommended)` seçeneğini belirleyin. Ek başlık girmeden `Add` düğmesine basın.
-
-LaTeX Renderer henüz ChatGPT dizininde yer almıyor. ChatGPT’yi veya Claude’da özel bir bağlayıcıyı elle yapılandırmak için aşağıdaki tabloyu kullanın.
+ChatGPT için veya Claude dizinini kullanamıyorsanız genel ağ geçidinin URL’sini kaydedin. HTTPS bağlantısı için kendi sunucunuzun adresini sonraki ağ geçidi sayfasında girin.
 
 | Alan | ChatGPT | Claude |
 | --- | --- | --- |
-| İlk adım | Web sürümünde uygulama ayarlarından geliştirici modunu açın ve bir uygulama oluşturun. | Özel bir bağlayıcı eklemek için bağlayıcılar sayfasında `Add` → `Custom` → `Web` yolunu izleyin. |
+| İlk adım | Web sürümünde uygulama ayarlarından geliştirici modunu açın ve bir uygulama oluşturun. | Eklentiler bölümünde ekleme menüsünü açın ve özel bir bağlayıcı seçin. |
 | Ad | Daha önce kullanmadığınız bir ad | İstediğiniz bir ad |
 | MCP sunucusunun URL’si | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
 | Kimlik doğrulama | OAuth | OAuth (otomatik algılanır) |
 | İstemci kimliği ve gizli anahtarı | İkisini de boş bırakın | — |
-| OAuth client | — | `Use Claude’s published identity (Recommended)` |
+| OAuth istemcisi | — | `Claude's OAuth client (CIMD)` |
 | Ek başlıklar | — | Yok |
 
-Planınızı ve çalışma alanı ayarlarını kontrol edin.
+Entegrasyon henüz ChatGPT dizininde yok. Planınızı ve çalışma alanı ayarlarını kontrol edin.
 
 ## Bağlantı yöntemini seçme {#renderer-への接続方式を選ぶ}
 

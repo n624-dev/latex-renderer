@@ -259,22 +259,15 @@ describe("Markdown public documentation", () => {
           page.lastIndexOf(gateway),
         );
       }
-      const identity = "Use Claude’s published identity (Recommended)";
+      const identity = "Claude's OAuth client (CIMD)";
       const setup = markdown.slice(0, markdown.indexOf(table));
-      const custom = setup.indexOf("`Add` → `Custom` → `Web`");
-      expect(custom).toBeGreaterThan(0);
-      expect(setup.slice(0, custom)).toMatch(
-        /`Connectors` → `Discover`.*`LaTeX Renderer`.*`Connect`.*`Install`/,
+      const directory = setup.indexOf(
+        "](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory)",
       );
-      const steps = setup.slice(custom);
-      const next = steps.indexOf("`Continue`");
-      expect(steps).toContain("`" + gateway + "`");
-      expect(next).toBeGreaterThan(steps.indexOf(gateway));
-      expect(steps.indexOf("`OAuth client`")).toBeGreaterThan(next);
-      expect(steps.indexOf(identity)).toBeGreaterThan(next);
-      expect(steps.lastIndexOf("`Add`")).toBeGreaterThan(
-        steps.indexOf(identity),
-      );
+      expect(directory).toBeGreaterThan(0);
+      const connection = setup.indexOf("](#renderer-への接続方式を選ぶ)");
+      expect(connection).toBeGreaterThan(directory);
+      expect(setup.indexOf("ChatGPT", connection)).toBeGreaterThan(connection);
       expect(table).toContain("`" + identity + "`");
       expect(table).toContain("`" + gateway + "` | `" + gateway + "`");
       expect(markdown).toContain("`latex.example.com`");

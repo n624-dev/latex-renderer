@@ -6,8 +6,8 @@ description: ChatGPT 또는 Claude를 자체 Renderer에 연결하고 접근 권
 navOrder: 46
 updated: "2026-12-30"
 since: "v1.9.0"
-revision: "c7a21f25ce98"
-translatedFrom: "c8b74e2519c7"
+revision: "48ca7fbe9109"
+translatedFrom: "bad5ca51c41a"
 ---
 
 공개 게이트웨이를 통해 자체 서버에 연결하는 방법입니다. [AI 연동 (이 사이트)](/ko/docs/mcp/)
@@ -16,31 +16,28 @@ translatedFrom: "c8b74e2519c7"
 
 ## 앱 추가 {#アプリを追加する}
 
-관리자가 처음 한 번만 HTTPS 릴레이나 에이전트를 활성화하면 됩니다. HTTPS로 연결할 때는 다음 게이트웨이 화면에 내 서버 주소를 입력합니다.
+관리자가 처음 한 번만 HTTPS 릴레이나 에이전트를 활성화하면 됩니다.
 
-**Claude 공개 디렉터리**
+### Claude 디렉터리에서 추가 {#claude-のディレクトリから追加する}
 
-`Connectors` → `Discover`에서 `LaTeX Renderer`를 선택합니다. `Connect` 또는 `Install`을 선택해 연결합니다.
+1. [Claude 디렉터리의 LaTeX Renderer](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) 페이지를 열어 추가합니다. Claude에 사용법을 알려 주는 스킬도 함께 추가됩니다.
+2. 포함된 커넥터를 연결합니다. 게이트웨이 화면이 열리면 [연결 방식 선택](#renderer-への接続方式を選ぶ) 단계로 진행하세요.
 
-**대신 사용자 지정 커넥터를 사용하는 경우**
+### 직접 등록 {#手動で登録する}
 
-1. 커넥터 페이지에서 `Add` → `Custom` → `Web`을 선택합니다.
-2. 이름과 공개 게이트웨이 URL `https://latex-mcp.n624.jp/mcp`를 입력하고 `Continue`를 선택합니다.
-3. 자동으로 감지된 OAuth 설정을 사용합니다. `OAuth client`에서 `Use Claude’s published identity (Recommended)`를 선택합니다. 헤더를 추가하지 않고 `Add`를 선택합니다.
-
-LaTeX Renderer는 아직 ChatGPT 디렉터리에 등록되지 않았습니다. 아래 표는 ChatGPT와 Claude의 사용자 지정 커넥터를 수동으로 설정할 때 사용합니다.
+ChatGPT를 사용하거나 Claude 디렉터리를 이용할 수 없으면 공개 게이트웨이 URL을 등록합니다. HTTPS로 연결할 때는 다음 게이트웨이 화면에 내 서버 주소를 입력합니다.
 
 | 항목 | ChatGPT | Claude |
 | --- | --- | --- |
-| 첫 단계 | 웹 앱 설정에서 개발자 모드를 켜고 앱을 만듭니다. | 커넥터 페이지에서 `Add` → `Custom` → `Web`을 선택합니다. |
+| 첫 단계 | 웹 앱 설정에서 개발자 모드를 켜고 앱을 만듭니다. | 플러그인 화면의 추가 메뉴에서 사용자 지정 커넥터를 선택합니다. |
 | 이름 | 아직 사용하지 않은 이름 | 원하는 이름 |
 | MCP 서버 URL | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
 | 인증 방식 | OAuth | OAuth (자동 감지) |
 | 클라이언트 ID와 시크릿 | 둘 다 비워 둠 | — |
-| OAuth client | — | `Use Claude’s published identity (Recommended)` |
+| OAuth 클라이언트 | — | `Claude's OAuth client (CIMD)` |
 | 추가 헤더 | — | 없음 |
 
-추가할 수 없으면 요금제와 작업 공간 설정을 확인하세요.
+ChatGPT 디렉터리에는 아직 등록되지 않았습니다. 추가할 수 없으면 요금제와 작업 공간 설정을 확인하세요.
 
 ## 연결 방식 선택 {#renderer-への接続方式を選ぶ}
 

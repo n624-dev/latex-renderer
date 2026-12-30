@@ -6,8 +6,8 @@ description: Verbind ChatGPT of Claude met je eigen Renderer en beheer de toegan
 navOrder: 46
 updated: "2026-12-30"
 since: "v1.9.0"
-revision: "e3fcad948a44"
-translatedFrom: "c8b74e2519c7"
+revision: "44c1c31600f6"
+translatedFrom: "bad5ca51c41a"
 ---
 
 Gebruik deze handleiding om via de openbare gateway verbinding te maken met je eigen server. [AI-verbindingen (Deze site)](/nl/docs/mcp/)
@@ -16,31 +16,28 @@ De beheerde gateway stuurt verzoeken door. Voor de verwerking heb je een account
 
 ## De app toevoegen {#アプリを追加する}
 
-De beheerder hoeft de HTTPS-relay of de agent maar één keer in te schakelen. Bij HTTPS vul je daarna op de gatewaypagina je eigen serveradres in.
+De beheerder hoeft de HTTPS-relay of de agent maar één keer in te schakelen.
 
-**Openbare catalogus van Claude**
+### Toevoegen vanuit de Claude-directory {#claude-のディレクトリから追加する}
 
-Open `Connectors` → `Discover` en selecteer `LaTeX Renderer`. Kies `Connect` of `Install` om verbinding te maken.
+1. Open [LaTeX Renderer in de Claude-directory](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) en voeg het toe. Er zit een skill bij die Claude uitlegt hoe het werkt.
+2. Verbind de meegeleverde connector. Ga verder met [Een verbinding met Renderer kiezen](#renderer-への接続方式を選ぶ) zodra de gatewaypagina opent.
 
-**Alternatief in Claude**
+### Handmatig registreren {#手動で登録する}
 
-1. Kies op de connectorpagina `Add` → `Custom` → `Web` om een aangepaste connector toe te voegen.
-2. Voer een naam en de URL van de openbare gateway `https://latex-mcp.n624.jp/mcp` in en kies `Continue`.
-3. Behoud de gedetecteerde OAuth-instellingen. Kies bij `OAuth client` voor `Use Claude’s published identity (Recommended)`. Kies `Add` zonder extra headers toe te voegen.
-
-LaTeX Renderer staat nog niet in de catalogus van ChatGPT. Gebruik de tabel om ChatGPT of een aangepaste connector in Claude handmatig in te stellen.
+Registreer voor ChatGPT, of als je de Claude-directory niet kunt gebruiken, de URL van de openbare gateway. Bij HTTPS vul je daarna op de gatewaypagina je eigen serveradres in.
 
 | Veld | ChatGPT | Claude |
 | --- | --- | --- |
-| Eerste stap | Schakel in de appinstellingen op het web de ontwikkelaarsmodus in en maak een app. | Kies op de connectorpagina `Add` → `Custom` → `Web` om een aangepaste connector toe te voegen. |
+| Eerste stap | Schakel in de appinstellingen op het web de ontwikkelaarsmodus in en maak een app. | Open bij de plug-ins het menu om er een toe te voegen en kies een aangepaste connector. |
 | Naam | Een naam die je nog niet hebt gebruikt | Een naam naar keuze |
 | URL van de MCP-server | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
 | Authenticatie | OAuth | OAuth (automatisch herkend) |
 | Client-ID en clientgeheim | Laat beide velden leeg | — |
-| OAuth client | — | `Use Claude’s published identity (Recommended)` |
+| OAuth-client | — | `Claude's OAuth client (CIMD)` |
 | Extra headers | — | Geen |
 
-Controleer je abonnement en de instellingen van je werkruimte.
+De integratie staat nog niet in de ChatGPT-directory. Controleer je abonnement en de instellingen van je werkruimte.
 
 ## Een verbinding met Renderer kiezen {#renderer-への接続方式を選ぶ}
 

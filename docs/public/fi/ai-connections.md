@@ -6,8 +6,8 @@ description: Yhdistä ChatGPT tai Claude omaan Rendereriin ja hallitse käyttöo
 navOrder: 46
 updated: "2026-12-30"
 since: "v1.9.0"
-revision: "0aafd33d5553"
-translatedFrom: "c8b74e2519c7"
+revision: "b325f888d577"
+translatedFrom: "bad5ca51c41a"
 ---
 
 Tämä ohje on sinulle, jos muodostat yhteyden omaan palvelimeesi julkisen yhdyskäytävän kautta. [Tekoäly-yhteydet (Tämä sivusto)](/fi/docs/mcp/)
@@ -16,31 +16,28 @@ Yhteinen yhdyskäytävä välittää pyynnöt. Asiakirjojen käsittelyyn tarvits
 
 ## Lisää sovellus {#アプリを追加する}
 
-Ylläpitäjän tarvitsee ottaa HTTPS-välitys tai agentti käyttöön vain kerran. Anna HTTPS-yhteyden palvelinosoite vasta yhdyskäytävän sivulla.
+Ylläpitäjän tarvitsee ottaa HTTPS-välitys tai agentti käyttöön vain kerran.
 
-**Clauden julkinen hakemisto**
+### Lisää Clauden hakemistosta {#claude-のディレクトリから追加する}
 
-Avaa `Connectors` → `Discover` ja valitse `LaTeX Renderer`. Muodosta yhteys valitsemalla `Connect` tai `Install`.
+1. Avaa [LaTeX Renderer Clauden hakemistossa](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) ja lisää se. Mukana tulee taito, joka opastaa Claudea sen käytössä.
+2. Yhdistä mukana tuleva liitin. Kun yhdyskäytävän sivu avautuu, jatka kohdasta [Valitse yhteystapa](#renderer-への接続方式を選ぶ).
 
-**Vaihtoehtoinen tapa Claudessa**
+### Rekisteröi käsin {#手動で登録する}
 
-1. Lisää mukautettu yhdistin valitsemalla yhdistinsivulla `Add` → `Custom` → `Web`.
-2. Anna nimi ja julkisen yhdyskäytävän URL-osoite `https://latex-mcp.n624.jp/mcp` ja valitse `Continue`.
-3. Säilytä tunnistetut OAuth-asetukset. Valitse kohdassa `OAuth client` vaihtoehto `Use Claude’s published identity (Recommended)`. Valitse `Add` lisäämättä otsakkeita.
-
-LaTeX Renderer ei ole vielä ChatGPT:n hakemistossa. Taulukossa ovat ChatGPT:n ja Clauden mukautetun yhdistimen manuaaliset asetukset.
+Jos käytät ChatGPT:tä tai et voi käyttää Clauden hakemistoa, rekisteröi julkisen yhdyskäytävän URL-osoite. Anna HTTPS-yhteyden palvelinosoite vasta yhdyskäytävän sivulla.
 
 | Kenttä | ChatGPT | Claude |
 | --- | --- | --- |
-| Ensimmäinen vaihe | Ota kehittäjätila käyttöön verkkoversion sovellusasetuksissa ja luo sovellus. | Lisää mukautettu yhdistin valitsemalla yhdistinsivulla `Add` → `Custom` → `Web`. |
+| Ensimmäinen vaihe | Ota kehittäjätila käyttöön verkkoversion sovellusasetuksissa ja luo sovellus. | Avaa lisäosien lisäysvalikko ja valitse mukautettu yhdistin. |
 | Nimi | Nimi, jota et ole aiemmin käyttänyt | Vapaavalintainen nimi |
 | MCP-palvelimen URL-osoite | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
 | Todennus | OAuth | OAuth (tunnistetaan automaattisesti) |
 | Asiakastunnus ja asiakkaan salaisuus | Jätä molemmat kentät tyhjiksi | — |
-| OAuth client | — | `Use Claude’s published identity (Recommended)` |
+| OAuth-asiakas | — | `Claude's OAuth client (CIMD)` |
 | Lisäotsakkeet | — | Ei mitään |
 
-Tarkista tilauksesi ja työtilan asetukset.
+Integraatio ei ole vielä ChatGPT:n hakemistossa. Tarkista tilauksesi ja työtilan asetukset.
 
 ## Valitse yhteystapa {#renderer-への接続方式を選ぶ}
 

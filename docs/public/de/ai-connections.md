@@ -6,8 +6,8 @@ description: ChatGPT oder Claude mit dem eigenen Renderer verbinden und Zugriffe
 navOrder: 46
 updated: "2026-12-30"
 since: "v1.9.0"
-revision: "ff2305d97282"
-translatedFrom: "c8b74e2519c7"
+revision: "f5bb10826689"
+translatedFrom: "bad5ca51c41a"
 ---
 
 So verbinden Sie Ihren eigenen Server über das öffentliche Gateway. [KI-Verbindungen (Diese Website)](/de/docs/mcp/)
@@ -16,31 +16,28 @@ Das gehostete Gateway leitet Anfragen weiter. Für die Verarbeitung benötigen S
 
 ## App hinzufügen {#アプリを追加する}
 
-Die Administration muss einmalig das HTTPS-Relay oder den Agenten aktivieren. Bei HTTPS geben Sie Ihre Serveradresse danach auf der Gateway-Seite an.
+Die Administration muss einmalig das HTTPS-Relay oder den Agenten aktivieren.
 
-**Öffentliches Verzeichnis von Claude**
+### Aus dem Claude-Verzeichnis hinzufügen {#claude-のディレクトリから追加する}
 
-Öffnen Sie `Connectors` → `Discover` und wählen Sie `LaTeX Renderer`. Stellen Sie mit `Connect` oder `Install` die Verbindung her.
+1. Öffnen Sie [LaTeX Renderer im Claude-Verzeichnis](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) und fügen Sie die Integration hinzu. Ein Skill, der Claude die Verwendung erklärt, ist enthalten.
+2. Verbinden Sie den enthaltenen Konnektor. Sobald sich die Gateway-Seite öffnet, fahren Sie mit [Verbindung zum Renderer wählen](#renderer-への接続方式を選ぶ) fort.
 
-**Alternative für Claude**
+### Manuell registrieren {#手動で登録する}
 
-1. Wählen Sie auf der Seite für Konnektoren `Add` → `Custom` → `Web`, um einen benutzerdefinierten Konnektor hinzuzufügen.
-2. Geben Sie einen Namen und die URL des öffentlichen Gateways `https://latex-mcp.n624.jp/mcp` ein und wählen Sie `Continue`.
-3. Behalten Sie die erkannten OAuth-Einstellungen bei. Wählen Sie unter `OAuth client` die Option `Use Claude’s published identity (Recommended)`. Wählen Sie `Add`, ohne zusätzliche Header einzutragen.
-
-LaTeX Renderer ist noch nicht im ChatGPT-Verzeichnis aufgeführt. Die Tabelle zeigt die manuellen Einstellungen für ChatGPT und für einen benutzerdefinierten Konnektor in Claude.
+Tragen Sie für ChatGPT, oder wenn Sie das Claude-Verzeichnis nicht nutzen können, die URL des öffentlichen Gateways ein. Bei HTTPS geben Sie Ihre Serveradresse danach auf der Gateway-Seite an.
 
 | Feld | ChatGPT | Claude |
 | --- | --- | --- |
-| Erster Schritt | Aktivieren Sie in den App-Einstellungen der Webversion den Entwicklermodus und erstellen Sie eine App. | Wählen Sie auf der Seite für Konnektoren `Add` → `Custom` → `Web`, um einen benutzerdefinierten Konnektor hinzuzufügen. |
+| Erster Schritt | Aktivieren Sie in den App-Einstellungen der Webversion den Entwicklermodus und erstellen Sie eine App. | Öffnen Sie bei den Plugins das Menü zum Hinzufügen und wählen Sie einen benutzerdefinierten Konnektor. |
 | Name | Ein bisher unbenutzter Name | Beliebiger Name |
 | MCP-Server-URL | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
 | Authentifizierung | OAuth | OAuth (automatisch erkannt) |
 | Client-ID und Client-Geheimnis | Beide Felder leer lassen | — |
-| OAuth client | — | `Use Claude’s published identity (Recommended)` |
+| OAuth-Client | — | `Claude's OAuth client (CIMD)` |
 | Zusätzliche Header | — | Keine |
 
-Prüfen Sie bei Bedarf Tarif und Arbeitsbereich.
+Im ChatGPT-Verzeichnis ist die Integration noch nicht enthalten. Prüfen Sie bei Bedarf Tarif und Arbeitsbereich.
 
 ## Verbindung zum Renderer wählen {#renderer-への接続方式を選ぶ}
 

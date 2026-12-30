@@ -110,6 +110,7 @@
   "cliUse": "Převeďte místní soubory jedním příkazem.",
   "externalName": "Připojení k AI",
   "externalUse": "Vytvářejte a převádějte dokumenty v podporovaných aplikacích.",
+  "claudeUse": "Přidejte ho z adresáře Claude a připojte vlastní server.",
   "apiUse": "Spusťte převod z vlastního programu.",
   "os": "Operační systém",
   "method": "Způsob",

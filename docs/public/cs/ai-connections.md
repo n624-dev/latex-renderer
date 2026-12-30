@@ -6,8 +6,8 @@ description: Připojte ChatGPT nebo Claude k vlastnímu serveru Renderer a sprav
 navOrder: 46
 updated: "2026-12-30"
 since: "v1.9.0"
-revision: "9a9dfe51c92c"
-translatedFrom: "c8b74e2519c7"
+revision: "4e911f1b5d64"
+translatedFrom: "bad5ca51c41a"
 ---
 
 Tento návod je pro připojení k vlastnímu serveru přes veřejnou bránu. [Připojení k AI (Tento web)](/cs/docs/mcp/)
@@ -16,31 +16,28 @@ Hostovaná brána předává požadavky. Ke zpracování dokumentů potřebujete
 
 ## Přidání aplikace {#アプリを追加する}
 
-Správce musí jednou zapnout předávání přes HTTPS nebo agenta. Při připojení přes HTTPS zadáte vlastní adresu až na stránce brány.
+Správce musí jednou zapnout předávání přes HTTPS nebo agenta.
 
-**Veřejný katalog služby Claude**
+### Přidání z adresáře Claude {#claude-のディレクトリから追加する}
 
-Otevřete `Connectors` → `Discover` a vyberte `LaTeX Renderer`. Připojte se pomocí `Connect` nebo `Install`.
+1. Otevřete [LaTeX Renderer v adresáři Claude](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) a přidejte ho. Součástí je i dovednost, která Claude vysvětlí, jak ho používat.
+2. Připojte přiložený konektor. Až se otevře stránka brány, pokračujte částí [Volba připojení](#renderer-への接続方式を選ぶ).
 
-**Alternativa pro Claude**
+### Ruční registrace {#手動で登録する}
 
-1. Na stránce konektorů vyberte `Add` → `Custom` → `Web` pro přidání vlastního konektoru.
-2. Zadejte název a URL veřejné brány `https://latex-mcp.n624.jp/mcp` a vyberte `Continue`.
-3. Ponechte zjištěné nastavení OAuth. V poli `OAuth client` vyberte `Use Claude’s published identity (Recommended)`. Nepřidávejte žádné hlavičky a vyberte `Add`.
-
-LaTeX Renderer zatím není v katalogu ChatGPT. Tabulka slouží k ručnímu nastavení v ChatGPT nebo k nastavení vlastního konektoru v Claude.
+Pro ChatGPT, nebo pokud adresář Claude nemůžete použít, zaregistrujte URL veřejné brány. Při připojení přes HTTPS zadáte vlastní adresu až na stránce brány.
 
 | Pole | ChatGPT | Claude |
 | --- | --- | --- |
-| První krok | V nastavení aplikací ve webové verzi zapněte vývojářský režim a vytvořte aplikaci. | Na stránce konektorů vyberte `Add` → `Custom` → `Web` pro přidání vlastního konektoru. |
+| První krok | V nastavení aplikací ve webové verzi zapněte vývojářský režim a vytvořte aplikaci. | V části s doplňky otevřete nabídku pro přidání a vyberte vlastní konektor. |
 | Název | Libovolný název, který jste ještě nepoužili | Libovolný název |
 | URL serveru MCP | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
 | Ověření | OAuth | OAuth (rozpozná se automaticky) |
 | ID a tajný klíč klienta | Obě pole nechte prázdná | — |
-| OAuth client | — | `Use Claude’s published identity (Recommended)` |
+| Klient OAuth | — | `Claude's OAuth client (CIMD)` |
 | Další hlavičky | — | Žádné |
 
-Ověřte tarif a nastavení pracovního prostoru.
+V adresáři ChatGPT integrace zatím není. Ověřte tarif a nastavení pracovního prostoru.
 
 ## Volba připojení {#renderer-への接続方式を選ぶ}
 

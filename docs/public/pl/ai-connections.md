@@ -6,8 +6,8 @@ description: Połącz ChatGPT lub Claude z własnym serwerem Renderer i zarządz
 navOrder: 46
 updated: "2026-12-30"
 since: "v1.9.0"
-revision: "4d36c8778674"
-translatedFrom: "c8b74e2519c7"
+revision: "89c426af0bf2"
+translatedFrom: "bad5ca51c41a"
 ---
 
 Ten poradnik opisuje łączenie się z własnym serwerem przez publiczną bramę. [Połączenia z usługami AI (Ta strona)](/pl/docs/mcp/)
@@ -16,31 +16,28 @@ Hostowana brama przekazuje żądania. Do przetwarzania dokumentów potrzebne jes
 
 ## Dodawanie aplikacji {#アプリを追加する}
 
-Administrator musi raz włączyć usługę przekazywania przez HTTPS lub agenta. Przy połączeniu HTTPS adres swojego serwera podasz później na stronie bramy.
+Administrator musi raz włączyć usługę przekazywania przez HTTPS lub agenta.
 
-**Publiczny katalog Claude**
+### Dodawanie z katalogu Claude {#claude-のディレクトリから追加する}
 
-Otwórz `Connectors` → `Discover` i wybierz `LaTeX Renderer`. Wybierz `Connect` lub `Install`, aby się połączyć.
+1. Otwórz [LaTeX Renderer w katalogu Claude](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) i dodaj go. W zestawie jest umiejętność, która pokazuje Claude, jak z niego korzystać.
+2. Połącz dołączony konektor. Gdy otworzy się strona bramy, przejdź do sekcji [Wybór sposobu połączenia](#renderer-への接続方式を選ぶ).
 
-**Alternatywna metoda w Claude**
+### Rejestracja ręczna {#手動で登録する}
 
-1. Na stronie łączników wybierz `Add` → `Custom` → `Web`, aby dodać własny łącznik.
-2. Podaj nazwę i adres URL publicznej bramy `https://latex-mcp.n624.jp/mcp`, a następnie wybierz `Continue`.
-3. Zachowaj wykryte ustawienia OAuth. W polu `OAuth client` wybierz `Use Claude’s published identity (Recommended)`. Wybierz `Add` bez dodawania nagłówków.
-
-LaTeX Renderer nie jest jeszcze dostępny w katalogu ChatGPT. Tabela służy do ręcznej konfiguracji ChatGPT lub własnego łącznika w Claude.
+W przypadku ChatGPT lub gdy nie możesz użyć katalogu Claude, zarejestruj adres URL publicznej bramy. Przy połączeniu HTTPS adres swojego serwera podasz później na stronie bramy.
 
 | Pole | ChatGPT | Claude |
 | --- | --- | --- |
-| Pierwszy krok | W ustawieniach aplikacji w wersji internetowej włącz tryb deweloperski i utwórz aplikację. | Na stronie łączników wybierz `Add` → `Custom` → `Web`, aby dodać własny łącznik. |
+| Pierwszy krok | W ustawieniach aplikacji w wersji internetowej włącz tryb deweloperski i utwórz aplikację. | W sekcji wtyczek otwórz menu dodawania i wybierz własny łącznik. |
 | Nazwa | Dowolna nieużywana wcześniej nazwa | Dowolna nazwa |
 | URL serwera MCP | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
 | Uwierzytelnianie | OAuth | OAuth (wykrywana automatycznie) |
 | Identyfikator i sekret klienta | Pozostaw oba pola puste | — |
-| OAuth client | — | `Use Claude’s published identity (Recommended)` |
+| Klient OAuth | — | `Claude's OAuth client (CIMD)` |
 | Dodatkowe nagłówki | — | Brak |
 
-Sprawdź plan i ustawienia obszaru roboczego.
+Integracji nie ma jeszcze w katalogu ChatGPT. Sprawdź plan i ustawienia obszaru roboczego.
 
 ## Wybór sposobu połączenia {#renderer-への接続方式を選ぶ}
 

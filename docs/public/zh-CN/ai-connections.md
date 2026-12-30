@@ -6,8 +6,8 @@ description: 将 ChatGPT 或 Claude 连接到自己的 Renderer 并管理访问�
 navOrder: 46
 updated: "2026-12-30"
 since: "v1.9.0"
-revision: "3619b7f5d900"
-translatedFrom: "c8b74e2519c7"
+revision: "bd6032141ee2"
+translatedFrom: "bad5ca51c41a"
 ---
 
 如果你要通过公共网关连接自己的服务器，请按以下步骤操作。 [AI 连接（本站）](/zh-CN/docs/mcp/)
@@ -16,31 +16,28 @@ translatedFrom: "c8b74e2519c7"
 
 ## 添加应用 {#アプリを追加する}
 
-管理员只需启用一次 HTTPS 中继或代理。使用 HTTPS 时，稍后在网关页面填写自己的服务器地址。
+管理员只需启用一次 HTTPS 中继或代理。
 
-**Claude 公共目录**
+### 从 Claude 目录添加 {#claude-のディレクトリから追加する}
 
-打开 `Connectors` → `Discover`，选择 `LaTeX Renderer`，然后选择 `Connect` 或 `Install` 进行连接。
+1. 打开 [Claude 目录中的 LaTeX Renderer](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) 并添加。其中还包含一个技能，用来告诉 Claude 如何使用它。
+2. 连接附带的连接器。网关页面打开后，继续阅读“[选择连接 Renderer 的方式](#renderer-への接続方式を選ぶ)”。
 
-**也可以使用自定义连接器**
+### 手动注册 {#手動で登録する}
 
-1. 在连接器页面选择 `Add` → `Custom` → `Web`。
-2. 输入名称和公共网关网址 `https://latex-mcp.n624.jp/mcp`，然后选择 `Continue`。
-3. 保留自动检测到的 OAuth 设置，在 `OAuth client` 中选择 `Use Claude’s published identity (Recommended)`。无需添加请求头，直接选择 `Add`。
-
-ChatGPT 目录尚未收录 LaTeX Renderer。下表用于手动配置 ChatGPT 或 Claude 的自定义连接器。
+使用 ChatGPT，或无法使用 Claude 目录时，请注册公共网关的网址。使用 HTTPS 时，稍后在网关页面填写自己的服务器地址。
 
 | 字段 | ChatGPT | Claude |
 | --- | --- | --- |
-| 第一步 | 在网页版的应用设置中启用开发者模式并创建应用。 | 在连接器页面选择 `Add` → `Custom` → `Web`。 |
+| 第一步 | 在网页版的应用设置中启用开发者模式并创建应用。 | 打开插件页面，在添加菜单中选择自定义连接器。 |
 | 名称 | 任意尚未用过的名称 | 任意名称 |
 | MCP 服务器网址 | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
 | 身份验证 | OAuth | OAuth（自动检测） |
 | 客户端 ID 和密钥 | 两项都留空 | — |
-| OAuth client | — | `Use Claude’s published identity (Recommended)` |
+| OAuth 客户端 | — | `Claude's OAuth client (CIMD)` |
 | 额外的请求头 | — | 无 |
 
-如果无法添加，请检查套餐和工作区设置。
+ChatGPT 目录尚未收录此集成。如果无法添加，请检查套餐和工作区设置。
 
 ## 选择连接 Renderer 的方式 {#renderer-への接続方式を選ぶ}
 

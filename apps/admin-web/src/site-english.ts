@@ -115,6 +115,7 @@ export const english = {
   cliUse: "Convert local files with one command.",
   externalName: "AI connections",
   externalUse: "Create and convert documents in supported apps.",
+  claudeUse: "Add it from the Claude directory and connect your own server.",
   apiUse: "Convert documents from your own program.",
   os: "Operating system",
   method: "Method",

@@ -6,7 +6,7 @@ description: ChatGPT や Claude から自分の Renderer に接続し、権限�
 navOrder: 46
 updated: "2026-12-30"
 since: "v1.9.0"
-revision: "c8b74e2519c7"
+revision: "bad5ca51c41a"
 ---
 
 自分のサーバーに公開ゲートウェイ経由で接続する方の手順です。 [AI連携（このサイト）](/docs/mcp/)
@@ -15,31 +15,28 @@ revision: "c8b74e2519c7"
 
 ## アプリを追加する
 
-管理者が最初に一度だけ、HTTPS リレーかエージェントを有効にします。自分のサーバーのアドレスは HTTPS 接続のときにゲートウェイ画面で入力します。
+管理者が最初に一度だけ、HTTPS リレーかエージェントを有効にします。
 
-**Claude の公開ディレクトリ**
+### Claude のディレクトリから追加する
 
-`Connectors` → `Discover` を開き、`LaTeX Renderer` を選びます。`Connect` または `Install` を選んで接続します。
+1. [Claude のディレクトリにある LaTeX Renderer](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) を開いて追加します。Claude 向けの使い方のスキルも一緒に入ります。
+2. 付属のコネクタを接続します。ゲートウェイの画面が開いたら、「[Renderer への接続方式を選ぶ](#renderer-への接続方式を選ぶ)」へ進みます。
 
-**代わりにカスタムコネクタを使う場合**
+### 手動で登録する
 
-1. コネクタのページで `Add` → `Custom` → `Web` を選びます。
-2. 任意の名前と公開ゲートウェイの URL `https://latex-mcp.n624.jp/mcp` を入力し、`Continue` を選びます。
-3. 自動検出された OAuth 設定を使い、`OAuth client` で `Use Claude’s published identity (Recommended)` を選びます。ヘッダーは追加せず、`Add` を選びます。
-
-ChatGPT のディレクトリにはまだ掲載されていません。次の表は、ChatGPT でアプリを作成する場合と Claude でカスタムコネクタを追加する場合の手動設定用です。
+ChatGPT と、ディレクトリから追加できない Claude では、公開ゲートウェイの URL を登録します。自分のサーバーのアドレスは HTTPS 接続のときにゲートウェイ画面で入力します。
 
 | 項目 | ChatGPT | Claude |
 | --- | --- | --- |
-| 最初の操作 | Web 版のアプリ設定で開発者モードを有効にし、アプリを作成します。 | コネクタのページで `Add` → `Custom` → `Web` を選びます。 |
+| 最初の操作 | Web 版のアプリ設定で開発者モードを有効にし、アプリを作成します。 | プラグインの追加メニューからカスタムコネクタを選びます。 |
 | 名前 | まだ使っていない任意の名前 | 任意の名前 |
 | MCP サーバーの URL | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
 | 認証方式 | OAuth | OAuth（自動検出） |
 | クライアント ID とシークレット | 両方とも空欄 | — |
-| OAuth client | — | `Use Claude’s published identity (Recommended)` |
+| OAuth クライアント | — | `Claude's OAuth client (CIMD)` |
 | 追加のヘッダー | — | なし |
 
-追加できない場合はプランと組織の設定を確認してください。
+ChatGPT のディレクトリにはまだ掲載されていません。追加できない場合はプランと組織の設定を確認してください。
 
 ## Renderer への接続方式を選ぶ
 
