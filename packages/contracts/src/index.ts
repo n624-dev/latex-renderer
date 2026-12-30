@@ -961,7 +961,7 @@ export const projectRevisionChangeSchema = z.object({
     .nullable()
     .optional()
     .describe(
-      "The document conditions version used for the edit. Use null for no conditions. Omit to use the version current when the save starts.",
+      "Conditions version for this edit. Null means none. Defaults to the version at save time.",
     ),
 });
 export type ProjectRevisionChangeInput = z.infer<

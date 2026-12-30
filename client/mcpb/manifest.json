@@ -3,7 +3,7 @@
   "manifest_version": "0.4",
   "name": "latex-renderer-local",
   "display_name": "LaTeX Renderer Local",
-  "version": "1.12.1",
+  "version": "1.12.2-rc.1",
   "description": "Render local LaTeX projects through LaTeX Renderer from Claude Desktop.",
   "long_description": "A local stdio MCP server for explicitly selected LaTeX files, directories, and ZIP projects. The server uploads source through the existing sandboxed renderer and downloads artifacts to the local machine.",
   "author": {
@@ -36,19 +36,19 @@
     },
     {
       "name": "create_render_job",
-      "description": "Create one Job from a Source and explicit entrypoint. If the document is unclear, ask first."
+      "description": "Creates a Job from a Source and explicit entrypoint."
     },
     {
       "name": "render_project",
-      "description": "Render one explicitly selected local project. If the document is unclear, ask first."
+      "description": "Renders one explicitly selected local project."
     },
     {
       "name": "get_authoring_guide",
-      "description": "Read the bundled LaTeX authoring guide. Renderer cannot publish to other sites. Offer a PDF download."
+      "description": "Returns LaTeX authoring reference documentation for the chosen topic."
     },
     {
       "name": "list_projects",
-      "description": "List projects, or set sources=true for your Sources. To find a project by name, omit project and sources. Match displayName and pass nextCursor as cursor for more. Use project only to filter Sources with sources=true. Use sourceId or jobId for Source details and files."
+      "description": "Lists projects with displayName when project and sources are absent. nextCursor is the next cursor. sources=true lists owned Sources by fileName, project and UTC date or range. sourceId or jobId returns details and files."
     },
     {
       "name": "get_project",
@@ -68,7 +68,7 @@
     },
     {
       "name": "delete_project",
-      "description": "Hide an owned project after confirmation."
+      "description": "Hides an owned project, permanently deletes its draft and review notes, and ends revision ZIP downloads. Source and Job retention is unchanged."
     },
     {
       "name": "attach_project_revision",
@@ -76,7 +76,7 @@
     },
     {
       "name": "render_project_revision",
-      "description": "Queue a render for an exact saved revision. If the document is unclear, ask first."
+      "description": "Queues a render for an exact saved revision."
     },
     {
       "name": "get_project_revision_downloads",
@@ -116,7 +116,7 @@
     },
     {
       "name": "apply_project_revision_cleanup",
-      "description": "Apply a confirmed cleanup plan to selected saved revisions."
+      "description": "Removes selected revisions with a current planHash. Any changed or protected revision blocks cleanup."
     },
     {
       "name": "get_project_revision_cleanup_status",
@@ -132,11 +132,11 @@
     },
     {
       "name": "update_project_output_retention",
-      "description": "Preview a retention change and apply it after confirmation."
+      "description": "Previews retention changes. Applying a change requires its preview planHash and can expire or delete unprotected outputs immediately."
     },
     {
       "name": "update_project_final_version",
-      "description": "Set, replace, or clear the Project final version after the user confirms the effect on earlier outputs."
+      "description": "Keeps final outputs indefinitely. Requires the current selectionRevision, including null. Replacing or clearing restores the prior expiry and can cause immediate deletion."
     },
     {
       "name": "list_project_revision_files",
@@ -168,7 +168,7 @@
     },
     {
       "name": "render_project_draft",
-      "description": "Queue or reuse a PDF preview of a shared draft version with explicit rendering and draft editing permissions. If the document is unclear, ask first."
+      "description": "Queues or reuses a preview of a specific draft version with render and draft editing permissions."
     },
     {
       "name": "save_project_draft",
@@ -196,11 +196,11 @@
     },
     {
       "name": "cancel_render",
-      "description": "Cancel an owned Job after user confirmation."
+      "description": "Requests cancellation of an active owned Job."
     },
     {
       "name": "delete_render",
-      "description": "Delete an owned terminal Job after user confirmation."
+      "description": "Permanently deletes a terminal owned Job and its outputs."
     },
     {
       "name": "get_renderer_capabilities",

@@ -158,7 +158,7 @@ export function createNativeUploads(options: {
     },
     import_attached_source_files: {
       title: "Import attached Source files",
-      description: `Import up to 10 nonempty TeX and supporting files (up to ${options.maxBytes} bytes total). Supply paths in attachment order when names differ from the required paths. Specify entrypoint when several TeX files are attached.`,
+      description: `Imports up to 10 nonempty TeX and supporting files (up to ${options.maxBytes} bytes total). The paths array overrides names in attachment order. Multiple TeX files require entrypoint.`,
       schema: z.strictObject({
         files: z
           .array(file(options.maxBytes, ["*/*"]))
@@ -171,7 +171,7 @@ export function createNativeUploads(options: {
     },
     inspect_attached_pdf: {
       title: "Inspect an attached PDF",
-      description: `Request inspection of one attached PDF (up to ${pdfMax} bytes). Poll get_attached_pdf_inspection with the returned upload ID and digest.`,
+      description: `Queues inspection of one PDF (up to ${pdfMax} bytes). get_attached_pdf_inspection identifies results by upload ID and digest.`,
       schema: z.strictObject({ file: file(pdfMax, pdfTypes) }),
       operation: "request_attached_pdf_inspection",
     },
@@ -186,7 +186,6 @@ export function createNativeUploads(options: {
           z.toJSONSchema(definition.schema),
         ) as Tool["inputSchema"],
         annotations: {
-          title: definition.title,
           readOnlyHint: false,
           destructiveHint: false,
           idempotentHint: false,

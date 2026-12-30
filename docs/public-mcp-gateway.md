@@ -19,7 +19,9 @@ New references are specific to the Renderer installation, profile, OAuth client 
 
 ## Tool annotations
 
-The gateway and direct endpoint use the same annotations for shared tools. Changing a project’s name, document conditions, adopted revision or revision protection sets `destructiveHint` to `true`, even when the change can be undone. `delete_project_file` also sets it to `true` because the new revision omits the file.
+The gateway and direct endpoint use the same hints for shared tools. Each `tools/list` entry repeats its display title in `annotations.title`. Top-level input parameters state their types directly, without a schema reference. Unions list their alternatives in `anyOf` or `oneOf` without a sibling `type`. Alternatives and nested fields can still reference definitions in the same schema.
+
+Changing a project’s name, document conditions, adopted revision or revision protection sets `destructiveHint` to `true`, even when the change can be undone. `delete_project_file` also sets it to `true` because the new revision omits the file.
 
 `update_project_file` and `save_project_draft` set `destructiveHint` to `false`. They save a new revision and leave earlier revisions intact. `retry_svg_render` also sets it to `false` because it retries a failed SVG export and keeps the PDF.
 

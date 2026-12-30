@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.12.2-rc.1 - 2026-12-30
+
+- Remote MCP, the public gateway and Local MCP now include each tool’s title in `annotations.title`. In `tools/list`, top-level parameters state their types directly, without a schema reference. Unions list their alternatives. Descriptions explain what each tool does and the effects of each operation. The project deletion tool now states that the draft, change descriptions and PDF review notes are permanently deleted. Server instructions ask AI apps to confirm with the user before changes that can discard draft edits or remove saved revisions or outputs. Accepted inputs and validation messages are unchanged.
+
+- リモート MCP、公開ゲートウェイ、ローカル MCP の `tools/list` で、各ツールのタイトルを `annotations.title` にも記載し、最上位の入力項目にはスキーマ参照を使わずに型を直接示すようにしました。複数の形式を受け付ける項目では、選択肢を列挙します。各ツールの説明には、機能と操作の影響を明記しました。プロジェクトの削除では、下書き、変更の説明、PDF 確認のメモが完全に削除されることも示します。下書きの編集内容、保存した改訂、成果物が消える可能性のある変更の前に利用者へ確認するよう、サーバー全体の案内に記載しました。受け付ける入力と検証時のメッセージは変わりません。
+
 ## 1.12.1 - 2026-12-30
 
 - Operators can now set `REMOTE_MCP_FILE_ORIGINS` (direct or HTTPS) or `GATEWAY_FILE_ORIGINS` (outbound agent) to `*` alone for attachments from changing public HTTPS hosts on port 443. Exact lists and defaults remain available. Mixing `*` with other entries prevents startup.

@@ -6,6 +6,43 @@ export {
   createMcpHandler,
 } from "@modelcontextprotocol/server";
 
+const behaviourOrders = [
+  /\bask (?:first|again|the user)\b/i,
+  /\b(?:tell the user|the (?:user|owner) confirms|before you|you must)\b/i,
+  /\b(?:after (?:explicit )?(?:user )?(?:approval|confirmation)|after the user makes)\b/i,
+  /\b(?:offer a PDF download|explain the effect|record any unperformed checks)\b/i,
+  /\b(?:treat .+ as untrusted|do not call|preview first)\b/i,
+  /(?:^|[.!?]\s+)(?:use|call|poll|check|read|pass)\s+\w+_\w+\b/i,
+  /\b(?:call \w+ first|pass [^.]+ to \w+_\w+|check [^.]+ with \w+_\w+)\b/i,
+  /\bread overview\b/i,
+  /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/u,
+];
+
+export function assertFactualDescriptions(result: unknown): void {
+  if (!object(result) || !Array.isArray(result.tools) || !result.tools.length)
+    throw new Error("Missing tools/list catalogue");
+
+  function inspect(value: unknown, path: string): void {
+    if (!object(value) && !Array.isArray(value)) return;
+    for (const [key, child] of Object.entries(value)) {
+      if (
+        key === "description" &&
+        typeof child === "string" &&
+        behaviourOrders.some((pattern) => pattern.test(child))
+      )
+        throw new Error(`Unexpected instruction in ${path}: ${child}`);
+      inspect(child, `${path}.${key}`);
+    }
+  }
+
+  for (const tool of result.tools) {
+    if (!object(tool) || typeof tool.description !== "string")
+      throw new Error("Missing tool description");
+    const { description, inputSchema } = tool;
+    inspect({ description, inputSchema }, String(tool.name));
+  }
+}
+
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -51,6 +88,64 @@ function assertPortablePatterns(value: unknown): void {
   Object.values(value).forEach(assertPortablePatterns);
 }
 
+function hasType(type: unknown): boolean {
+  return (
+    typeof type === "string" ||
+    (Array.isArray(type) &&
+      type.length > 0 &&
+      type.every((member) => typeof member === "string"))
+  );
+}
+
+function knownBranch(branch: unknown, defs: unknown): boolean {
+  const seen = new Set<string>();
+  while (object(branch) && typeof branch.$ref === "string") {
+    const ref = branch.$ref;
+    if (!ref.startsWith("#/$defs/") || seen.has(ref) || !object(defs))
+      return false;
+    seen.add(ref);
+    branch = defs[ref.slice("#/$defs/".length)];
+  }
+  return (
+    object(branch) &&
+    (hasType(branch.type) ||
+      (Array.isArray(branch.enum) && branch.enum.length > 0) ||
+      Object.hasOwn(branch, "const"))
+  );
+}
+
+function directInput(field: unknown, defs: unknown): boolean {
+  if (!object(field) || "$ref" in field) return false;
+  if (!("anyOf" in field || "oneOf" in field)) return hasType(field.type);
+  const branches = field.anyOf ?? field.oneOf;
+  return (
+    !("type" in field) &&
+    Array.isArray(branches) &&
+    branches.length > 0 &&
+    branches.every((branch) => knownBranch(branch, defs))
+  );
+}
+
+export function assertToolListingMetadata(result: unknown): void {
+  if (!object(result) || !Array.isArray(result.tools))
+    throw new Error("Missing tools/list result");
+  for (const tool of result.tools) {
+    if (
+      !object(tool) ||
+      typeof tool.title !== "string" ||
+      !object(tool.annotations) ||
+      tool.annotations.title !== tool.title ||
+      !object(tool.inputSchema)
+    )
+      throw new Error("Expected matching tool and annotation titles");
+    const properties = tool.inputSchema.properties ?? {};
+    for (const [name, field] of Object.entries(properties)) {
+      if (!directInput(field, tool.inputSchema.$defs))
+        throw new Error(`Missing input type for ${String(tool.name)}.${name}`);
+    }
+  }
+}
+
 // Test-only: compile the schemas actually serialized by the SDK, not the source
 // Zod definitions. No runtime schema cache or new dependency is added.
 export function assertCompleteWireCatalog(result: unknown): {
@@ -65,6 +160,7 @@ export function assertCompleteWireCatalog(result: unknown): {
     result.nextCursor !== undefined
   )
     throw new Error("Expected one complete nonempty tools/list page");
+  assertToolListingMetadata(result);
   const validator = new Ajv2020({ strictSchema: true, strictTypes: false }),
     names = new Set<string>();
   addFormats.default(validator);

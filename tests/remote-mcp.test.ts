@@ -108,7 +108,9 @@ import {
 } from "./helpers/storage-diagnostics.js";
 import {
   assertCatalogHeadroom,
+  assertFactualDescriptions,
   assertCompleteWireCatalog,
+  assertToolListingMetadata,
   SUPPORTED_PROTOCOL_VERSIONS,
 } from "../apps/remote-mcp/testing/catalog.js";
 
@@ -455,6 +457,18 @@ describe("Remote MCP HTTP server", () => {
     const catalog = assertCompleteWireCatalog(result);
     expect(catalog.toolCount).toBe(Object.keys(rendererMcpToolPolicies).length);
     expect(catalog.schemaCount).toBe(catalog.toolCount * 2);
+    for (const [name, field] of [
+      ["save_project_draft", "conditionsVersion"],
+      ["create_render", "reproducibility"],
+      ["update_project_final_version", "target"],
+      ["update_project_final_version", "expectedSelectionRevision"],
+    ] as const) {
+      const tool = result.tools?.find((item) => item.name === name);
+      const path = `inputSchema.properties.${field}`;
+      expect(tool).toHaveProperty(path);
+      expect(tool).not.toHaveProperty(`${path}.type`);
+      expect(tool).not.toHaveProperty(`${path}.$ref`);
+    }
     // Deleting a file removes it from the new revision. Saving a draft and
     // retrying a failed SVG stage preserve the user's content.
     const destructive = new Set([
@@ -519,6 +533,8 @@ describe("Remote MCP HTTP server", () => {
       });
       const reply = parseJsonRpcResponse(wire);
       assertCatalogHeadroom(reply, wire);
+      assertToolListingMetadata(reply.result);
+      if (locale === "en") assertFactualDescriptions(reply.result);
       const { result } = reply;
       expect(result.tools?.map(({ name }) => name).sort()).toEqual(
         Object.keys(rendererMcpToolPolicies).sort(),
@@ -3113,6 +3129,9 @@ describe("Remote MCP HTTP server", () => {
       expect(initialized.result.instructions).toMatch(
         /ask which document.*just one project.*without asking when the document is clear or the user requests a new one.*PDF download.*pending/,
       );
+      expect(initialized.result.instructions).toMatch(
+        /Read a file completely, following nextOffset until it is null, before replacing it.*Cancel a Job, delete a Job or Project, .*only when the user explicitly requests it.*deleting a Project, explain that its draft.*permanently deleted, and offer to save any revision Source ZIPs.*then wait for the user's confirmation.*replacing a draft and discarding its edits.*revision cleanup, changing output retention, or replacing or clearing a Project final version, explain the effect, show exactly which .*wait for the user's confirmation/,
+      );
       const listed = await mcpRequest(fixture.app, token, {
         jsonrpc: "2.0",
         id: 2,
@@ -3123,7 +3142,7 @@ describe("Remote MCP HTTP server", () => {
         listed.result.tools?.find((tool) => tool.name === "list_projects")
           ?.description,
       ).toMatch(
-        /^List projects, or set sources=true for your Sources\..*omit project and sources.*displayName.*nextCursor as cursor.*project.*sources=true/,
+        /^Lists projects with displayName when project and sources are absent\. nextCursor is the next cursor\. sources=true lists owned Sources by fileName, project and UTC date/,
       );
       expect(listed.result.tools?.map((tool) => tool.name)).toEqual([
         "get_authoring_guide",

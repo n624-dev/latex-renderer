@@ -58,7 +58,7 @@ Source、ジョブ、保存版のダウンロード情報の `retention` は、�
 
 ## ツール一覧のスキーマ
 
-直接接続と公開ゲートウェイで共通のツールは同じ注釈を返します。プロジェクト名、文書の条件、採用する改訂、改訂の保護設定を変更する操作は、元に戻せても `destructiveHint` が `true` です。`delete_project_file` も、新しい改訂からファイルを削除するため `true` です。
+Remote MCP、公開ゲートウェイ、Local MCP は各ツールの表示名を `title` と `annotations.title` の両方に記載します。直接接続と公開ゲートウェイで共通のツールは同じ操作ヒントを返します。プロジェクト名、文書の条件、採用する改訂、改訂の保護設定を変更する操作は、元に戻せても `destructiveHint` が `true` です。`delete_project_file` も、新しい改訂からファイルを削除するため `true` です。
 
 `update_project_file` と `save_project_draft` は、以前の改訂を残して新しい改訂を保存するため、`destructiveHint` が `false` です。`retry_svg_render` も、PDF を残したまま失敗した SVG 出力をやり直すため `false` です。
 
@@ -76,7 +76,7 @@ Remote MCP と公開ゲートウェイの `tools/list` は、接続の権限で�
 
 公開ゲートウェイ専用の `import_attached_source_files`、`import_attached_tex_zip`、`inspect_attached_pdf` は既定で無効です。`GATEWAY_NATIVE_UPLOADS` が `on`、または `test` で対象のプロファイルに含まれ、かつ `mcp:render` がある場合にだけ一覧と接続の操作に表示します。ファイルの送信には MCP 2026-07-28 のアップロード機能が必要です。ダウンロードとホスト URL からの取り込みにはこの設定は影響しません。
 
-`tools/list` の入力と出力はそれぞれ独立した JSON Schema です。`$ref` は同じスキーマの `$defs` を参照します。公開ゲートウェイでは、ID を公開用の参照に置き換えてから重複をまとめます。
+`tools/list` の入力と出力はそれぞれ独立した JSON Schema です。`inputSchema.properties` 直下の各項目はスキーマ参照を使わずに型を直接示します。複数の形式を受け付ける項目では `anyOf` または `oneOf` で選択肢を列挙し、同じ階層に `type` を追加しません。選択肢や入れ子の項目にある `$ref` は、同じスキーマの `$defs` を参照します。公開ゲートウェイでは、ID を公開用の参照に置き換えてから重複をまとめます。
 
 直接 Remote MCP と Local MCP の共通ツールでは、`outputSchema` で応答の最上位の必須項目と操作名を検証できます。`result` と `error` の中は項目名と説明、オブジェクトや配列の構造を示します。入れ子のオブジェクトは `properties` だけで示すことがあり、各項目や配列要素の型も一部省略します。必須項目、型、列挙値や範囲はサーバーで検証します。入力の制約、権限、実際の応答は変わりません。
 

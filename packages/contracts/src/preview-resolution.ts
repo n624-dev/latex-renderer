@@ -50,7 +50,7 @@ export const previewResolutionFields = {
     .max(previewResolutionLimits.maxDpi)
     .optional()
     .describe(
-      "PNG density. Default 150. Set at most one of dpi, longEdgePx, widthPx and heightPx.",
+      "PNG density. Default 150. At most one of dpi, longEdgePx, widthPx and heightPx.",
     ),
   longEdgePx: pixelValue.describe("PNG long edge in pixels, as displayed."),
   widthPx: pixelValue.describe("PNG width in pixels, as displayed."),
