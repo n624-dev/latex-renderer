@@ -76,7 +76,7 @@ const switchFiles = [
   "mutation-lock.mjs",
 ];
 const switchDigest =
-  "e7df00f646a86faf7cfea1fd81b3ebd80ee5ae09d3f3e8fdcf9c2136e63410ed";
+  "d361e3e76ba08b82ed7335e2a904e2958af47cf4cc0bdc78cd83f5f0fae4e6dc";
 const dispatchFiles = [
   "privileged-runtime.py",
   "server-setup-prepare.mjs",

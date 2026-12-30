@@ -233,6 +233,11 @@ The two individual Debian classic cells on `test/v1.13-hosts` also run an
 independent [HTTPS configuration recovery guest](https-config-recovery.md).
 Review its `-config-recovery` artifact separately from the records below.
 
+After candidate smoke, resume all paused maintenance timers before recording
+`applied`. Periodic GC can run during this window. After maintenance settles,
+both rehearsal lanes require the root-owned, root-group `0600` ledger with
+the current and previous releases still ranked first and second.
+
 1. **ingress-helper** checks the protected ledger, current release, selected
    slot and installed launcher. The checked current and rollback trees are
    compared with the checkout's refresh, journal, lock and recovery modules.
@@ -283,7 +288,7 @@ Review its `-config-recovery` artifact separately from the records below.
    settle in `elapsed` and the unmodified completion service must report
    `Result=exit-code` with `ExecMainStatus=78`.
    The independent store read must signal a continuity mismatch. The
-   copied authentication recovery profile then calls the internal online
+   copied completion service profile then calls the internal online
    owner and requires its specific expiry exception (`diagnosticRefused`).
    A generic nested failure, missing selector or busy lock fails the run.
    The journal and file pair must keep their bytes and identities across

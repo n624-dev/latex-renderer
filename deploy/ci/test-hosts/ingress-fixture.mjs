@@ -197,6 +197,35 @@ export async function afterOnlineBoot() {
   }
 }
 
+export async function checkFixtureLedger(
+  setup,
+  rollback,
+  stage,
+  resolve = realpath,
+) {
+  await stage("ingress-ledger-read");
+  const bytes = await setup.read({
+    path: "/opt/latex-renderer/update-staging/release-retention.json",
+    mode: 0o600,
+    gid: 0,
+    maximum: 65536,
+  });
+  assert(bytes !== null);
+  await stage("ingress-ledger-format");
+  const ledger = validateLedger(JSON.parse(bytes));
+  const releases = "/opt/latex-renderer/releases/";
+  await stage("ingress-ledger-deleting");
+  assert(ledger.deleting.length === 0);
+  await stage("ingress-ledger-previous");
+  assert(ledger.previous !== null && releases + ledger.previous === rollback);
+  await stage("ingress-ledger-rank");
+  assert(ledger.successful[1]?.id === ledger.previous);
+  await stage("ingress-ledger-link");
+  const current = await resolve("/opt/latex-renderer/current");
+  await stage("ingress-ledger-current");
+  assert(releases + ledger.successful[0].id === current);
+}
+
 export async function rehearseIngress(rollback, stage, ownerId, recovery) {
   try {
     assert(
@@ -212,27 +241,7 @@ export async function rehearseIngress(rollback, stage, ownerId, recovery) {
     const { rendererGid, setup, locked, seed } = fixtureStore(stage);
     let journal, hostname;
     await locked(async () => {
-      await stage("ingress-ledger");
-      const ledger = validateLedger(
-        JSON.parse(
-          await setup.read({
-            path: "/opt/latex-renderer/update-staging/release-retention.json",
-            mode: 0o600,
-            gid: 0,
-            maximum: 65536,
-          }),
-        ),
-      );
-      const releases = "/opt/latex-renderer/releases/";
-      assert(
-        ledger.deleting.length === 0 &&
-          releases + ledger.previous === rollback &&
-          ledger.successful[1]?.id === ledger.previous,
-      );
-      assert(
-        releases + ledger.successful[0].id ===
-          (await realpath("/opt/latex-renderer/current")),
-      );
+      await checkFixtureLedger(setup, rollback, stage);
       await stage("ingress-preflight");
       const original = await setup.read(setup.slot("environment"));
       if (process.env.HOSTNAME_ACCEPTANCE === "true") {

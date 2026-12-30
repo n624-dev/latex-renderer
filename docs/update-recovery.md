@@ -42,6 +42,10 @@ lock解放後、結果を証明できない中断操作は失敗として要確�
 
 `prepare-host` はcurrent切替前にroot専用の
 `/opt/latex-renderer/update-staging/release-retention.json` へ旧正常版を記録します。
+周期GCは共有ロックのために `root:latex-renderer` で動作します。台帳の各書込みでは
+新規の `.next` をファイル記述子経由で `root:root`、`0600` に設定し、公開直前に
+同じファイルと属性を確認します。設定や確認に失敗すると旧台帳を置換せずに停止します。
+既存の台帳の所有者や権限を一括変更する処理はありません。
 検証済みの成功履歴3世代、直前の正常版、全保持中の復旧点・Controllerの前版参照と
 currentを削除から保護します。失敗候補やpackageのmtimeは成功順位に使いません。
 初回移行では既存currentのmetadataを検査して取り込みます。破損状態や外部リンク・

@@ -12,10 +12,12 @@ import {
   utimes,
   writeFile,
 } from "node:fs/promises";
+import filesystem from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { holdGeneration } from "./fixtures/hold-generation.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   captureReleaseRetention,
   collectReleases,
@@ -257,6 +259,88 @@ describe.skipIf(process.platform !== "linux")(
         expect(await readdir(f.releasesRoot)).toEqual([f.id(1)]);
       },
     );
+    it("publishes the root ledger through a fresh private descriptor even under the GC group", async () => {
+      const f = await fixture();
+      await f.create(1);
+      await f.activate(1);
+      const host = { ...f, uid: 0 };
+      const next = f.statePath + ".next";
+      // Simulate only ownership so unprivileged CI can exercise the host path.
+      const { open, lstat: inspect } = filesystem;
+      let group = 901;
+      let fault = "";
+      const owners: number[][] = [];
+      const metadata = vi
+        .spyOn(filesystem, "lstat")
+        .mockImplementation(async (path) => {
+          const info = await inspect(path);
+          if (String(path).startsWith(f.root + "/") || path === f.root)
+            info.uid = 0;
+          if (path === next) info.gid = group;
+          return info;
+        });
+      const files = vi
+        .spyOn(filesystem, "open")
+        .mockImplementation(async (...args) => {
+          const file = await open(...args);
+          if (args[0] === next) {
+            expect(args.slice(1)).toEqual(["wx", 0o600]);
+            group = 901;
+            file.chown = (uid, gid) => {
+              owners.push([uid, gid]);
+              if (fault === "chown")
+                return Promise.reject(new Error("chown failed"));
+              if (fault !== "group") group = gid;
+              return Promise.resolve();
+            };
+            if (fault === "chmod")
+              file.chmod = () => Promise.reject(new Error("chmod failed"));
+          }
+          return file;
+        });
+      syncBuiltinESMExports();
+      try {
+        await captureReleaseRetention(host);
+        const releaseId = await f.create(2);
+        await f.activate(2);
+        await collectReleases({ ...host, releaseId });
+        const gc = () =>
+          collectReleases({ ...host, releaseId, markVerified: false });
+        const old = await readFile(f.statePath, "utf8");
+        await gc();
+        expect(owners).toEqual([
+          [0, 0],
+          [0, 0],
+          [0, 0],
+        ]);
+        expect(group).toBe(0);
+        expect((await inspect(f.statePath)).mode & 0o7777).toBe(0o600);
+        expect(await readFile(f.statePath, "utf8")).toBe(old);
+        expect(validateLedger(JSON.parse(old))).toMatchObject({
+          previous: f.id(1),
+          successful: [{ id: releaseId }, { id: f.id(1) }],
+          deleting: [],
+        });
+        const published = await inspect(f.statePath);
+        await f.create(3);
+        for (fault of ["chown", "chmod", "group"]) {
+          await expect(gc()).rejects.toThrow(
+            fault === "group" ? "Unsafe staged" : fault + " failed",
+          );
+          expect((await inspect(f.statePath)).ino).toBe(published.ino);
+          expect(await readFile(f.statePath, "utf8")).toBe(old);
+          expect((await readdir(f.releasesRoot)).sort()).toEqual([
+            f.id(1),
+            releaseId,
+            f.id(3),
+          ]);
+        }
+      } finally {
+        files.mockRestore();
+        metadata.mockRestore();
+        syncBuiltinESMExports();
+      }
+    });
     it("periodic GC does not label a failed active candidate as a successful release", async () => {
       const f = await fixture();
       await f.create(1);

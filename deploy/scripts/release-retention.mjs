@@ -85,12 +85,25 @@ async function atomic(path, value, uid, beforeCollection) {
   if (previous) await rm(next);
   const f = await open(next, "wx", 0o600);
   try {
+    // Periodic GC runs as root with the renderer group. The installed
+    // rollback guard requires a root:root ledger regardless of its writer.
+    if (uid === 0) await f.chown(0, 0);
+    await f.chmod(0o600);
     await f.writeFile(JSON.stringify(value) + "\n");
     await f.sync();
+    await beforeCollection?.();
+    const prepared = await f.stat();
+    const entry = await sealed(next, uid);
+    if (
+      entry.dev !== prepared.dev ||
+      entry.ino !== prepared.ino ||
+      (uid === 0 && entry.gid !== 0) ||
+      (entry.mode & 0o7777) !== 0o600
+    )
+      throw new Error("Unsafe staged release retention ledger");
   } finally {
     await f.close();
   }
-  await beforeCollection?.();
   await rename(next, path);
   await sync(dirname(path));
 }

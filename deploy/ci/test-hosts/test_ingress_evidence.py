@@ -187,21 +187,34 @@ class RestrictedIngressTest(unittest.TestCase):
                 ci.sandbox(command, ci.ONLINE)
             self.assertEqual(self.last_stage(), "ingress-observer-" + detail)
 
-    def test_auth_diagnostic_prepares_its_own_copy_only_on_the_new_boot(self):
+    def test_expiry_diagnostic_prepares_its_own_completion_copy_only_on_the_new_boot(self):
         _, _, events = self.observer()
-        ci.sandbox("diagnostic")
+        ci.sandbox("diagnostic", ci.ONLINE, install=True)
         self.assertEqual(events, ["daemon-reload", "start"])
         self.assertIn("ExecStart=\nExecStart=diagnostic", ci.OBSERVER.read_text())
+        self.assertIn("ReadWritePaths=-/etc/latex-renderer/installation-transaction", ci.OBSERVER.read_text())
+        self.assertNotIn("WorkingDirectory=", ci.OBSERVER.read_text())
         with self.assertRaises(FileExistsError):
-            ci.sandbox("diagnostic")
+            ci.sandbox("diagnostic", ci.ONLINE, install=True)
         self.assertEqual(self.last_stage(), "ingress-observer-create")
         self.assertEqual(events, ["daemon-reload", "start"])
+
+    def test_expiry_diagnostic_failure_codes_are_not_refusals(self):
+        for code, detail in (("20", "runtime"), ("21", "completion"), ("22", "accepted")):
+            _, props, _ = self.observer()
+            props.update(Result="exit-code", ExecMainStatus=code)
+            with self.assertRaises(subprocess.CalledProcessError):
+                ci.sandbox("diagnostic", ci.ONLINE, install=True)
+            self.assertEqual(self.last_stage(), "ingress-expired-" + detail)
 
     def test_collector_restricts_ingress_failure_detail_on_both_boots(self):
         with (patch.object(transition_failure, "Path", return_value=self.marker),
               patch.object(transition_failure, "output", return_value="")):
             for phase in ("apply", "ingress-online", "ingress-expiry"):
                 for detail in ("ingress-timer-read", "ingress-timer-order",
+                               "ingress-ledger-read", "ingress-ledger-format", "ingress-ledger-deleting",
+                               "ingress-ledger-previous", "ingress-ledger-rank", "ingress-ledger-link",
+                               "ingress-ledger-current",
                                "ingress-lock", "ingress-preflight", "ingress-ledger", "ingress-seed",
                                "ingress-service-fragment", "ingress-after-capabilityboundingset",
                                "ingress-observer-start", "ingress-access-compare-sample",
@@ -512,11 +525,16 @@ class RestrictedIngressTest(unittest.TestCase):
             complete.side_effect = Expired("Expired or changed ingress handoff")
             ci.refuse_expired()
             complete.assert_called_once_with()
-            for failure in (None, ValueError("Missing confirmed post-start runtime"), BlockingIOError(),
+            for failure in (None, SystemExit(0), SystemExit(78), ValueError("Missing confirmed post-start runtime"), BlockingIOError(),
                             ValueError("Nested ingress operation failed"), ValueError("Expired or changed ingress handoff")):
                 complete.side_effect = failure
-                with self.assertRaises((ValueError, BlockingIOError)):
+                with self.assertRaises(SystemExit) as failed:
                     ci.refuse_expired()
+                self.assertEqual(failed.exception.code, 22 if failure is None else 21)
+            guard.side_effect = ValueError("private")
+            with self.assertRaises(SystemExit) as failed:
+                ci.refuse_expired()
+            self.assertEqual(failed.exception.code, 20)
 
     def test_requires_fresh_boot_changed_lock_and_preserved_files_across_both_owners(self):
         first = dict(lock="a", files="b")
@@ -531,8 +549,8 @@ class RestrictedIngressTest(unittest.TestCase):
             guard = Mock()
             ci.expired(guard)
             scheduled.assert_called_once_with(guard)
-            service.assert_called_once()
-            self.assertIn("['refuse_expired']()", service.call_args.args[0])
+            service.assert_called_once_with(" ".join([*ci.PYTHON, ci.HERE, "refuse-expired"]),
+                                            ci.ONLINE, install=True)
             record.assert_called_once_with("ingress-expired", stoppedRefused=True, onlineRefused=True,
                                            diagnosticRefused=True, status=78, **second)
             record.reset_mock()

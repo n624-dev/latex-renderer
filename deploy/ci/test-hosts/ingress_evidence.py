@@ -280,9 +280,9 @@ def check_fragment(unit, path, prefix):
     require(show(unit, "LoadState") == "loaded")
 
 
-def sandbox(command, profile=AUTH):
+def sandbox(command, profile, *, install=False):
     contents = observer_unit(command, profile)
-    if profile == AUTH:
+    if install:
         # This boot's real scheduler result has already been checked.
         install_observer(contents)
     name = OBSERVER.name
@@ -299,7 +299,9 @@ def sandbox(command, profile=AUTH):
         if show(name, "Result") == "exit-code" and show(name, "ExecMainCode") == "1":
             status = show(name, "ExecMainStatus")
             codes = {str(i): step for i, step in enumerate(ACCESS_STAGES, ACCESS_BASE)}
-            if profile == ONLINE and status in codes:
+            if install and status in ("20", "21", "22"):
+                stage({"20": "expired-runtime", "21": "expired-completion", "22": "expired-accepted"}[status])
+            elif not install and profile == ONLINE and status in codes:
                 stage("access-" + codes[status])
             elif status in ("1", str(ACCESS_BASE - 1)):
                 stage("observer-access")
@@ -538,12 +540,17 @@ def online(guard):
 
 
 def refuse_expired():
-    guard = runtime()
+    try:
+        guard = runtime()
+    except (Exception, SystemExit):
+        sys.exit(20)
     try:
         guard._complete_boot_ingress()
     except guard._ExpiredIngress:
         return
-    raise ValueError("Expired ingress completion succeeded")
+    except (Exception, SystemExit):
+        sys.exit(21)
+    sys.exit(22)
 
 
 def expired(guard):
@@ -562,7 +569,9 @@ def expired(guard):
     stage("expired-before")
     before = handoff(guard, expired=True)
     require(before["lock"] != retained["lock"] and before["files"] == retained["files"])
-    sandbox(" ".join(PYTHON) + f""" -c "import runpy; runpy.run_path('{HERE}')['refuse_expired']()" """)
+    # Run the internal online owner independently under the completion
+    # service's filesystem restrictions. Never invoke the PID 1 dispatch.
+    sandbox(" ".join([*PYTHON, HERE, "refuse-expired"]), ONLINE, install=True)
     stage("expired-after")
     require(handoff(guard, expired=True) == before)
     record("ingress-expired", stoppedRefused=True, onlineRefused=True, diagnosticRefused=True, **before, **result)
@@ -570,7 +579,9 @@ def expired(guard):
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1:] == ["expired"]:
+        if sys.argv[1:] == ["refuse-expired"]:
+            refuse_expired()
+        elif sys.argv[1:] == ["expired"]:
             expired(runtime())
         elif sys.argv[1:] == ["pending"]:
             pending(runtime())

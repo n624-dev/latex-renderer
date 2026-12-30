@@ -19,6 +19,7 @@ import {
 } from "../deploy/ci/test-hosts/ingress-access.mjs";
 import {
   afterOnlineBoot,
+  checkFixtureLedger,
   rehearsalJournal,
   withFixtureLock,
 } from "../deploy/ci/test-hosts/ingress-fixture.mjs";
@@ -268,6 +269,66 @@ it("requires exact two-way service membership and readable cross-user procfs", (
   }
   files.set("/proc/42/cgroup", "0::/other.service\n");
   expect(inspect).toThrow();
+});
+
+it("resumes all maintenance before recording the applied release and checking its ledger", () => {
+  const source = readFileSync("deploy/ci/test-hosts/transition.mjs", "utf8");
+  const applied = source.slice(
+    source.indexOf('await stage("candidate-smoke")'),
+    source.indexOf('await stage("ingress-fixture")'),
+  );
+  expect(applied).toMatch(
+    /\n {2}maintenance\.resume\(\);\s*await evidence\(target, "applied"[\s\S]*await maintenance\.pause\(\);/,
+  );
+  expect(applied).not.toContain("maintenance.resume([timer])");
+});
+
+it("checks both ranked releases against the private postflight ledger", async () => {
+  const root = "/opt/latex-renderer/releases/";
+  const current = { id: "v1.13.0-rc.901-728ce80263a3", verifiedAt: 2 };
+  const prior = { id: "v1.7.4-9cffd2e562f5", verifiedAt: 1 };
+  const ledger = {
+    format: 1,
+    previous: prior.id,
+    successful: [current, prior],
+    deleting: [],
+  };
+  const read = vi.fn().mockResolvedValue(JSON.stringify(ledger));
+  const link = vi.fn().mockResolvedValue(root + current.id);
+  const stage = vi.fn().mockResolvedValue(undefined);
+  const check = () =>
+    checkFixtureLedger({ read }, root + prior.id, stage, link);
+  await check();
+  expect(read).toHaveBeenCalledWith({
+    path: "/opt/latex-renderer/update-staging/release-retention.json",
+    mode: 0o600,
+    gid: 0,
+    maximum: 65536,
+  });
+  expect(link).toHaveBeenCalledWith("/opt/latex-renderer/current");
+  for (const [detail, bytes] of [
+    ["read", null],
+    ["format", "{"],
+    [
+      "deleting",
+      JSON.stringify({
+        ...ledger,
+        deleting: [{ id: "old", trash: ".trash-old-" + "a".repeat(36) }],
+      }),
+    ],
+    ["previous", JSON.stringify({ ...ledger, previous: current.id })],
+    ["rank", JSON.stringify({ ...ledger, successful: [current] })],
+  ] as const) {
+    read.mockResolvedValueOnce(bytes);
+    await expect(check()).rejects.toThrow();
+    expect(stage).toHaveBeenLastCalledWith("ingress-ledger-" + detail);
+  }
+  link.mockRejectedValueOnce(new Error("missing"));
+  await expect(check()).rejects.toThrow();
+  expect(stage).toHaveBeenLastCalledWith("ingress-ledger-link");
+  link.mockResolvedValueOnce(root + prior.id);
+  await expect(check()).rejects.toThrow();
+  expect(stage).toHaveBeenLastCalledWith("ingress-ledger-current");
 });
 
 it("waits only for fixture lock acquisition and never replays a failed mutation", async () => {

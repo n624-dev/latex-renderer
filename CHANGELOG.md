@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Periodic update cleanup now preserves the root group and private permissions on the release retention ledger so rollback checks can still verify the previous release.
+
 - Narrow Admin screens now stack font update and TeX policy values below their labels. Japanese status messages clarify which backup leases and security advisories were checked.
 
 - Update minimatch to 11.0.25 for ESLint and typescript-eslint (GHSA-p9q2-3w37-w9wr).

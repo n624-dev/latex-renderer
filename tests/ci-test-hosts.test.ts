@@ -646,6 +646,13 @@ it("drains a queued lock holder after each deployment and restores only the inst
     await pause.deployed(true);
     expect(host.clock.now()).toBe(25_000);
     expect(host.active.size).toBe(0);
+    pause.resume();
+    expect(host.active).toContain(gc);
+    expect(host.active).toContain("latex-renderer-update-refresh.timer");
+    host.hold(500);
+    await pause.pause();
+    expect(host.clock.now()).toBe(25_500);
+    expect(host.active.size).toBe(0);
     pause.resumeIdle();
     expect(host.active).toEqual(new Set(idle));
     await pause.pause();
