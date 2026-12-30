@@ -1,6 +1,7 @@
 """Exercise the generated Node preload with synthetic lock and process primitives."""
 import base64
 import fcntl
+from functools import cache
 import hashlib
 import importlib.util
 import io
@@ -11,6 +12,8 @@ from types import SimpleNamespace
 import runpy
 import shutil
 import subprocess
+import sys
+from time import monotonic
 import unittest
 from unittest.mock import mock_open, patch
 
@@ -183,6 +186,12 @@ export function createIngressReload(run, checks) {
 """
 
 
+@cache
+def module_bytes(path):
+    # Only immutable checkout inputs are shared. Every test writes fresh inodes.
+    return (scripts.parents[1] / path).read_bytes()
+
+
 class PreloadFixture(fixtures["RuntimeFixture"]):
     guard = runtime
     release_id = "first"
@@ -191,15 +200,17 @@ class PreloadFixture(fixtures["RuntimeFixture"]):
               "authentication-review", "profile-model", "browser-auth-selection")
 
     def copy_modules(self, root, directory, names):
+        (root / directory).mkdir(parents=True, exist_ok=True)
         for name in names:
             path = Path(directory) / (name + ".mjs")
-            self.write(root / path, (scripts.parents[1] / path).read_text())
+            # RuntimeFixture sets umask 022, so new modules have mode 0644.
+            (root / path).write_bytes(module_bytes(path))
 
     def setUp(self):
         super().setUp()
         self.trusted = self.root / "server"
         self.release = self.root / "releases" / self.release_id
-        self.before = self.write("inject.mjs", INJECT)
+        self.before = self.root / "inject.mjs"
         self.core = ("ingress-nginx", "ingress-review", "profile-shape", "lan-https",
                      "public-routing-nginx", "public-routing", "public-static-nginx")
         self.copy_modules(self.trusted, "deploy/scripts", (
@@ -236,6 +247,7 @@ class PreloadFixture(fixtures["RuntimeFixture"]):
 class IngressPreload(PreloadFixture):
     def setUp(self):
         super().setUp()
+        self.write(self.before, INJECT)
         self.copy_online(automatic=False)
         self.write(self.provider, PROVIDER)
         self.write(self.entry, ENTRY)
@@ -674,6 +686,8 @@ export async function prepareIngress(operation) {
 
 
 class RecoveryHost(ReleaseFixture):
+    initial_phase = "recording"
+
     def protected_lock(self):
         self.lock = self.write("owner.lock", "", 0o440)
         self.enterContext(patch.object(self.guard, "MUTATION_PATH", str(self.lock)))
@@ -694,15 +708,17 @@ class RecoveryHost(ReleaseFixture):
         super().setUp()
         self.copy_modules(self.trusted, "deploy/scripts", (
             "ingress-runtime-host", "ingress-reload-store", "ingress-reload", "server-setup-units"))
-        self.copy_modules(self.trusted, "packages/server-setup-core/src", ("ingress-management", "idle-review"))
+        self.copy_modules(self.trusted, "packages/server-setup-core/src", ("ingress-management",))
         inject = Path(__file__).with_name("fixtures") / "ingress-stopped-host.mjs"
         self.write(inject.name, inject.read_text())
-        self.inject_stopped()
+        self.initial_injection()
         self.install(json.loads(os.environ["FIXTURE_INSTALLATION"]))
 
     def inject_stopped(self):
         self.write(self.before, "import {injectStoppedHost} from './ingress-stopped-host.mjs';\n" +
                    RELEASE_INJECT + "\ninjectStoppedHost();\n")
+
+    initial_injection = inject_stopped
 
     def install(self, installation):
         self.installation = installation
@@ -717,7 +733,7 @@ class RecoveryHost(ReleaseFixture):
                 continue
             mode = 0o644 if path.startswith("/etc/systemd/") else 0o600 if path.endswith("management.json") else 0o640
             self.write("host" + path, contents, mode)
-        self.save("recording")
+        self.save(self.initial_phase)
 
     @staticmethod
     def encode(value):
@@ -733,6 +749,11 @@ class RecoveryHost(ReleaseFixture):
 
 
 class StoppedHost(RecoveryHost):
+    def setUp(self):
+        super().setUp()
+        # LiveHost already gets this module through copy_online.
+        self.copy_modules(self.trusted, "packages/server-setup-core/src", ("idle-review",))
+
     def stopped(self, fault="", status=0):
         result = self.invoke(Operation.STOPPED, fault)
         self.assertEqual(result.returncode, status, result.stdout)
@@ -895,6 +916,7 @@ export function createIngressReload(veto, io, fd) {
 
 class LiveHost(RecoveryHost):
     operation = Operation.ONLINE
+    initial_phase = "committed"
 
     def setUp(self):
         super().setUp()
@@ -903,7 +925,6 @@ class LiveHost(RecoveryHost):
         for name in ("ingress-online-host", "ingress-online-verification"):
             fixture = Path(__file__).with_name("fixtures") / (name + ".mjs")
             self.write(fixture.name, fixture.read_text())
-        self.inject_online()
         unit = "latex-renderer-lan-https.service"
         self.front = self.release / "deploy/systemd" / unit
         self.write(self.front, (scripts.parent / "systemd" / unit).read_text())
@@ -918,15 +939,15 @@ class LiveHost(RecoveryHost):
             self.write(self.lan / name, "", 0o755).write_bytes(data)
             binaries[arch] = dict(path=name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
         self.write(self.manifest, self.encode(dict(format=1, version="1.0.0", commit="a"*40, binaries=binaries)))
-        self.save("committed")
 
     def inject_online(self):
         self.write(self.before, "import {injectOnlineHost} from './ingress-online-host.mjs';\n" +
                    RELEASE_INJECT + "\ninjectOnlineHost(properties);\n")
 
+    initial_injection = inject_online
+
     def custom(self):
         self.install(json.loads(os.environ["FIXTURE_CUSTOM_INSTALLATION"]))
-        self.save("committed")
         for name in ("cert.pem", "key.pem"):
             source = Path(os.environ["FIXTURE_TLS_DIRECTORY"]) / name
             self.write(self.settings / "secrets" / ("https-" + name), source.read_text(), 0o440)
@@ -1000,7 +1021,6 @@ class OnlineHost(LiveHost):
         self.assertNotIn("lan", self.refused(change=replace))
         custom = json.loads(os.environ["FIXTURE_CUSTOM_INSTALLATION"])
         self.install(dict(custom, journal=self.snapshot))
-        self.save("committed")
         self.assertNotIn("group", self.refused())
 
     def test_journal_cannot_be_substituted_between_selection_and_dispatch(self):
@@ -1123,11 +1143,12 @@ class ApplyFixture(LiveHost):
             "ingress-runtime-apply", "ingress-installation", "ingress-candidate-probe"))
         fixture = Path(__file__).with_name("fixtures") / "ingress-apply-host.mjs"
         self.write(fixture.name, fixture.read_text())
-        self.inject_apply()
 
     def inject_apply(self):
         self.write(self.before, "import {injectApplyHost} from './ingress-apply-host.mjs';\n" +
                    RELEASE_INJECT + "\ninjectApplyHost(properties);\n")
+
+    initial_injection = inject_apply
 
     def managed(self, automatic=False):
         if not automatic:
@@ -1297,9 +1318,10 @@ export async function verifyInstallationReturn() { writeSync(1, 'verified '); }
 class BootHost(PackagedFixture):
     """Run the packaged dispatch and preload against a distinct selected release."""
 
+    initial_injection = RecoveryHost.inject_stopped
+
     def setUp(self):
         super().setUp()
-        self.inject_stopped()
         self.protected_lock()
         self.guard.BOOT_SETTINGS = str(self.settings)
         self.guard._BOOT_UNITS = str(self.root / "systemd")
@@ -2679,5 +2701,37 @@ syncBuiltinESMExports();
                 os.close(original)
 
 
+class TimedResult(unittest.TextTestResult):
+    def startTest(self, test):
+        super().startTest(test)
+        # Flush before setUp so the parent can identify a timeout even on SIGTERM.
+        print(test.id(), flush=True)
+        self.started = monotonic()
+
+    def stopTest(self, test):
+        elapsed = monotonic() - self.started
+        if elapsed >= 2:
+            self.stream.writeln(f"\n{test.id()} took {elapsed:.1f}s")
+        super().stopTest(test)
+
+
+def run_class(selected, classes):
+    discovered = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
+    groups = {}
+    for suite in discovered:
+        for test in suite:
+            groups.setdefault(type(test).__name__, []).append(test)
+    # Compare lists so a repeated class cannot disappear in a set conversion.
+    if sorted(classes) != sorted(groups):
+        raise ValueError(f"Expected each ingress preload class once: {sorted(groups)}, got {classes}")
+    cases = groups[selected]
+    result = unittest.TextTestRunner(resultclass=TimedResult).run(unittest.TestSuite(cases))
+    if result.testsRun != len(cases):
+        raise RuntimeError(f"{selected} ran {result.testsRun} of {len(cases)} tests")
+    return result.wasSuccessful()
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--class"]:
+        sys.exit(0 if run_class(sys.argv[2], sys.argv[3:]) else 1)
     unittest.main()

@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { it } from "vitest";
+import { beforeAll, describe, it } from "vitest";
 import { lanConfiguration } from "../deploy/scripts/ingress-lan-configuration.mjs";
 import {
   UpdaterSlots,
@@ -63,44 +63,90 @@ function installation(tls?: ReturnType<typeof ingressTlsFixture>) {
   });
 }
 
-it.skipIf(process.platform !== "linux")(
+// A failed spawn can leave stdout unset even with UTF-8 encoding.
+function lastStarted(stdout: string | null | undefined) {
+  return stdout?.trim().split("\n").at(-1) || "discovery";
+}
+
+// Python checks this partition against unittest discovery before running a class.
+const classes = [
+  "IngressPreload",
+  "ReleasePreload",
+  "OnlineVerification",
+  "StoppedHost",
+  "OnlineHost",
+  "ApplyHost",
+  "PackagedHost",
+  "BootHost",
+  "InheritedHost",
+  "UpdateHost",
+];
+
+describe.skipIf(process.platform !== "linux")(
   "isolates each admitted ingress operation in the generated snapshot preload",
-  async () => {
-    const tls = ingressTlsFixture();
-    try {
-      const server = await packagedServer(tls.root);
-      const source = join(tls.root, "source");
-      const updater = join(tls.root, "updater");
-      await stageUpdaterSource(source);
-      const slots = new UpdaterSlots(updater);
-      for (const identity of [
-        { version: "1.12.99-rc.1", commit: "b".repeat(40) },
-        { version: "1.13.0", commit: "a".repeat(40) },
-      ]) {
-        const envelope = await updaterEnvelope(source, identity);
-        await slots.nominate(await slots.stage(source, envelope));
+  () => {
+    let env: NodeJS.ProcessEnv;
+    beforeAll(async () => {
+      const tls = ingressTlsFixture();
+      try {
+        const server = await packagedServer(tls.root);
+        const source = join(tls.root, "source");
+        const updater = join(tls.root, "updater");
+        await stageUpdaterSource(source);
+        const slots = new UpdaterSlots(updater);
+        for (const identity of [
+          { version: "1.12.99-rc.1", commit: "b".repeat(40) },
+          { version: "1.13.0", commit: "a".repeat(40) },
+        ]) {
+          const envelope = await updaterEnvelope(source, identity);
+          await slots.nominate(await slots.stage(source, envelope));
+        }
+        env = {
+          ...process.env,
+          FIXTURE_NODE: process.execPath,
+          FIXTURE_APT_SERVER: server,
+          FIXTURE_UPDATER: updater,
+          FIXTURE_SETUP_JOURNAL: JSON.stringify(await pendingReturn()),
+          FIXTURE_INSTALLATION: installation(),
+          FIXTURE_CUSTOM_INSTALLATION: installation(tls),
+          FIXTURE_TLS_DIRECTORY: tls.root,
+        };
+        return tls.cleanup;
+      } catch (error) {
+        tls.cleanup();
+        throw error;
       }
-      execFileSync(
-        "/usr/bin/python3",
-        ["-I", "-B", "-S", "tests/ingress-preload-fixtures.py"],
-        {
-          stdio: ["ignore", "inherit", "inherit"],
-          timeout: 90_000,
-          env: {
-            ...process.env,
-            FIXTURE_NODE: process.execPath,
-            FIXTURE_APT_SERVER: server,
-            FIXTURE_UPDATER: updater,
-            FIXTURE_SETUP_JOURNAL: JSON.stringify(await pendingReturn()),
-            FIXTURE_INSTALLATION: installation(),
-            FIXTURE_CUSTOM_INSTALLATION: installation(tls),
-            FIXTURE_TLS_DIRECTORY: tls.root,
+    }, 100_000);
+
+    it.each(classes)(
+      "%s",
+      (name) => {
+        const result = spawnSync(
+          "/usr/bin/python3",
+          [
+            "-I",
+            "-B",
+            "-S",
+            "tests/ingress-preload-fixtures.py",
+            "--class",
+            name,
+            ...classes,
+          ],
+          {
+            stdio: ["ignore", "pipe", "inherit"],
+            encoding: "utf8",
+            timeout: 90_000,
+            env,
           },
-        },
-      );
-    } finally {
-      tls.cleanup();
-    }
+        );
+        if (result.error || result.status !== 0) {
+          const last = lastStarted(result.stdout);
+          const reason =
+            result.error?.message ?? result.signal ?? `exit ${result.status}`;
+          throw new Error(`${name}: ${reason} (last started: ${last})`);
+        }
+      },
+      100_000,
+    );
   },
-  100_000,
 );
