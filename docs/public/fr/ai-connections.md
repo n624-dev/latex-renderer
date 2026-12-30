@@ -4,10 +4,10 @@ category: IA et MCP
 title: Connexions aux services d’IA (Votre propre serveur)
 description: Relier ChatGPT ou Claude à votre propre serveur Renderer et gérer les accès.
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "e9f406a72669"
-translatedFrom: "51219c030024"
+revision: "d7d4e2d74d24"
+translatedFrom: "8ed97135de9f"
 ---
 
 Ce guide vous explique comment accéder à votre serveur via la passerelle publique. [Connexions aux services d’IA (Ce site)](/fr/docs/mcp/)
@@ -16,7 +16,16 @@ La passerelle hébergée transmet les demandes. Pour traiter les documents, il v
 
 ## Ajouter l’application {#アプリを追加する}
 
-L’administrateur doit activer une seule fois le relais HTTPS ou l’agent. Dans les deux applications, indiquez l’URL de la passerelle publique. Pour HTTPS, saisissez ensuite l’adresse de votre serveur sur la page de la passerelle.
+L’administrateur doit activer une seule fois le relais HTTPS ou l’agent.
+
+### Ajouter depuis le répertoire de Claude {#claude-のディレクトリから追加する}
+
+1. Ouvrez [LaTeX Renderer dans le répertoire de Claude](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) et ajoutez-le. Un skill qui explique à Claude comment l’utiliser est inclus.
+2. Connectez le connecteur inclus. Lorsque la page de la passerelle s’ouvre, passez à la section [Choisir le mode de connexion](#renderer-への接続方式を選ぶ).
+
+### Enregistrer manuellement {#手動で登録する}
+
+Pour ChatGPT, ou si vous ne pouvez pas utiliser le répertoire de Claude, enregistrez l’URL de la passerelle publique. Pour HTTPS, saisissez ensuite l’adresse de votre serveur sur la page de la passerelle.
 
 | Champ | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ L’administrateur doit activer une seule fois le relais HTTPS ou l’agent. Dan
 | Client OAuth | — | `Claude's OAuth client (CIMD)` |
 | En-têtes supplémentaires | — | Aucun |
 
-L’intégration ne figure encore dans aucun des deux répertoires. Vérifiez au besoin votre abonnement et les paramètres de votre espace.
+L’intégration ne figure pas encore dans le répertoire de ChatGPT. Vérifiez au besoin votre abonnement et les paramètres de votre espace.
 
 ## Choisir le mode de connexion {#renderer-への接続方式を選ぶ}
 

@@ -4,10 +4,10 @@ category: AI a MCP
 title: Připojení k AI (Vlastní server)
 description: Připojte ChatGPT nebo Claude k vlastnímu serveru Renderer a spravujte přístup.
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "4e935239b791"
-translatedFrom: "51219c030024"
+revision: "53193b1c69cc"
+translatedFrom: "8ed97135de9f"
 ---
 
 Tento návod je pro připojení k vlastnímu serveru přes veřejnou bránu. [Připojení k AI (Tento web)](/cs/docs/mcp/)
@@ -16,7 +16,16 @@ Hostovaná brána předává požadavky. Ke zpracování dokumentů potřebujete
 
 ## Přidání aplikace {#アプリを追加する}
 
-Správce musí jednou zapnout předávání přes HTTPS nebo agenta. V obou aplikacích použijte URL veřejné brány. Při připojení přes HTTPS zadáte vlastní adresu až na stránce brány.
+Správce musí jednou zapnout předávání přes HTTPS nebo agenta.
+
+### Přidání z adresáře Claude {#claude-のディレクトリから追加する}
+
+1. Otevřete [LaTeX Renderer v adresáři Claude](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) a přidejte ho. Součástí je i dovednost, která Claude vysvětlí, jak ho používat.
+2. Připojte přiložený konektor. Až se otevře stránka brány, pokračujte částí [Volba připojení](#renderer-への接続方式を選ぶ).
+
+### Ruční registrace {#手動で登録する}
+
+Pro ChatGPT, nebo pokud adresář Claude nemůžete použít, zaregistrujte URL veřejné brány. Při připojení přes HTTPS zadáte vlastní adresu až na stránce brány.
 
 | Pole | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ Správce musí jednou zapnout předávání přes HTTPS nebo agenta. V obou apli
 | Klient OAuth | — | `Claude's OAuth client (CIMD)` |
 | Další hlavičky | — | Žádné |
 
-Integrace zatím není v žádném z katalogů. Ověřte tarif a nastavení pracovního prostoru.
+V adresáři ChatGPT integrace zatím není. Ověřte tarif a nastavení pracovního prostoru.
 
 ## Volba připojení {#renderer-への接続方式を選ぶ}
 

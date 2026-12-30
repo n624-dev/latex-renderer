@@ -13,6 +13,9 @@ import { formatStatusTime } from "./status-time.js";
 import type { StatusSnapshot } from "./status-probe.js";
 import { policyFooter } from "./policy-pages.js";
 
+const claudeListing =
+  "https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory";
+
 export function homePage(
   locale: DisplayLocale = "ja",
   origin?: string,
@@ -27,7 +30,7 @@ export function homePage(
     <div class="narrow stack"><p>${escapeHtml(t("homeDescription"))}${locale === "ja" ? "" : " "}${escapeHtml(t("homeFailure"))}</p>
     <div class="actions"><a class="btn primary" href="/app/">${escapeHtml(t("convertInBrowser"))}</a><a class="btn" href="/${locale}/downloads/">${escapeHtml(t("downloadClient"))}</a></div></div>
     <section class="sec" aria-labelledby="methods"><div class="sec-head"><h2 id="methods">${escapeHtml(t("getStarted"))}</h2>${link(doc("index"), t("readGuides"))}</div>
-    <dl class="defs">${method("web", t("webApp"), t("homeSignIn"))}${method("cli", t("cliName"), t("cliUse"))}${method("mcp", t("externalName"), t("externalUse"))}${method("api", "API", t("apiUse"))}</dl></section>${policyFooter(locale, origin)}`,
+    <dl class="defs">${method("web", t("webApp"), t("homeSignIn"))}${method("cli", t("cliName"), t("cliUse"))}${method("mcp", t("externalName"), t("externalUse"))}<dt>${link(claudeListing, "Claude")}</dt><dd>${escapeHtml(t("claudeUse"))}</dd>${method("api", "API", t("apiUse"))}</dl></section>${policyFooter(locale, origin)}`,
     locale,
     {
       languageUrl: (choice) => `/${choice}/`,

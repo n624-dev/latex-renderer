@@ -2,7 +2,7 @@
 
 The gateway connects ChatGPT and hosted Claude to a LaTeX Renderer installation over public HTTPS or an outbound agent. The selected installation retains ownership of projects, jobs, and files. The gateway database holds connection and authorization records in an independent SQLite database. Existing direct MCP, CLI, and Web connections continue to use the installation's own URL and credentials.
 
-For the browser steps, see [AI connections](public/en/ai-connections.md). Neither directory listing is available yet. Use a custom app or connector with `https://latex-mcp.n624.jp/mcp`.
+For the browser steps, see [AI connections](public/en/ai-connections.md). Claude users can add the [directory plugin](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory). ChatGPT has no listing yet, so use a custom app with `https://latex-mcp.n624.jp/mcp`.
 
 ## Connection and authorization
 

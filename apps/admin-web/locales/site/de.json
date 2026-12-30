@@ -106,6 +106,7 @@
   "cliUse": "Lokale Dateien mit einem Befehl umwandeln.",
   "externalName": "KI-Verbindungen",
   "externalUse": "Dokumente in unterstützten Apps erstellen und umwandeln.",
+  "claudeUse": "Aus dem Claude-Verzeichnis hinzufügen und mit dem eigenen Server verbinden.",
   "apiUse": "Umwandlung im eigenen Programm starten.",
   "os": "Betriebssystem",
   "method": "Methode",

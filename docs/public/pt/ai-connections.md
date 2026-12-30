@@ -4,10 +4,10 @@ category: IA e MCP
 title: Ligações a serviços de IA (O seu servidor)
 description: Ligue o ChatGPT ou o Claude ao seu Renderer e faça a gestão dos acessos.
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "e4dace7e32ef"
-translatedFrom: "51219c030024"
+revision: "4765d24c6be3"
+translatedFrom: "8ed97135de9f"
 ---
 
 Use este guia para se ligar ao seu servidor através do gateway público. [Ligações a serviços de IA (Este site)](/pt/docs/mcp/)
@@ -16,7 +16,16 @@ O gateway alojado encaminha os pedidos. Para processar documentos, precisa de um
 
 ## Adicionar a aplicação {#アプリを追加する}
 
-O administrador só precisa de ativar uma vez a retransmissão por HTTPS ou o agente. Use o URL do gateway público nas duas aplicações. Para HTTPS, introduza depois o endereço do seu servidor na página do gateway.
+O administrador só precisa de ativar uma vez a retransmissão por HTTPS ou o agente.
+
+### Adicionar a partir do diretório do Claude {#claude-のディレクトリから追加する}
+
+1. Abra o [LaTeX Renderer no diretório do Claude](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) e adicione-o. Inclui uma skill que mostra ao Claude como o utilizar.
+2. Ligue o conector incluído. Quando a página do gateway abrir, continue em [Escolher a ligação ao Renderer](#renderer-への接続方式を選ぶ).
+
+### Registar manualmente {#手動で登録する}
+
+Para o ChatGPT, ou se não puder usar o diretório do Claude, registe o URL do gateway público. Para HTTPS, introduza depois o endereço do seu servidor na página do gateway.
 
 | Campo | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ O administrador só precisa de ativar uma vez a retransmissão por HTTPS ou o ag
 | Cliente OAuth | — | `Claude's OAuth client (CIMD)` |
 | Cabeçalhos adicionais | — | Nenhum |
 
-A integração ainda não consta de nenhum dos diretórios. Verifique o plano e as definições da área de trabalho.
+A integração ainda não está no diretório do ChatGPT. Verifique o plano e as definições da área de trabalho.
 
 ## Escolher a ligação ao Renderer {#renderer-への接続方式を選ぶ}
 

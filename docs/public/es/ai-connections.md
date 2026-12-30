@@ -4,10 +4,10 @@ category: IA y MCP
 title: Conexiones con IA (Tu propio servidor)
 description: Conecta ChatGPT o Claude a tu propio Renderer y gestiona el acceso.
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "e2acc806dceb"
-translatedFrom: "51219c030024"
+revision: "197f0f1d6c11"
+translatedFrom: "8ed97135de9f"
 ---
 
 Usa esta guía para conectarte a tu propio servidor a través de la pasarela pública. [Conexiones con IA (Este sitio)](/es/docs/mcp/)
@@ -16,7 +16,16 @@ La pasarela alojada reenvía las solicitudes. Para procesar documentos necesitas
 
 ## Añadir la aplicación {#アプリを追加する}
 
-El administrador debe activar una sola vez el relé HTTPS o el agente. Usa la URL de la pasarela pública en ambas aplicaciones. Para HTTPS, indica después la dirección de tu servidor en la página de la pasarela.
+El administrador debe activar una sola vez el relé HTTPS o el agente.
+
+### Añadir desde el directorio de Claude {#claude-のディレクトリから追加する}
+
+1. Abre [LaTeX Renderer en el directorio de Claude](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) y añádelo. Incluye una skill que enseña a Claude a usarlo.
+2. Conecta el conector incluido. Cuando se abra la página de la pasarela, continúa con [Elegir cómo conectar con Renderer](#renderer-への接続方式を選ぶ).
+
+### Registrar manualmente {#手動で登録する}
+
+Para ChatGPT, o si no puedes usar el directorio de Claude, registra la URL de la pasarela pública. Para HTTPS, indica después la dirección de tu servidor en la página de la pasarela.
 
 | Campo | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ El administrador debe activar una sola vez el relé HTTPS o el agente. Usa la UR
 | Cliente OAuth | — | `Claude's OAuth client (CIMD)` |
 | Cabeceras adicionales | — | Ninguna |
 
-La integración aún no aparece en ninguno de los dos directorios. Si no puedes añadirla, revisa el plan y los ajustes del espacio de trabajo.
+La integración aún no aparece en el directorio de ChatGPT. Si no puedes añadirla, revisa el plan y los ajustes del espacio de trabajo.
 
 ## Elegir cómo conectar con Renderer {#renderer-への接続方式を選ぶ}
 

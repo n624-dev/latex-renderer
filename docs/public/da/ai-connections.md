@@ -4,10 +4,10 @@ category: AI og MCP
 title: AI-forbindelser (Egen server)
 description: Slut ChatGPT eller Claude til din egen Renderer, og administrer adgang.
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "aa4ac7f20502"
-translatedFrom: "51219c030024"
+revision: "316389a6c184"
+translatedFrom: "8ed97135de9f"
 ---
 
 Brug denne vejledning til at oprette forbindelse til din egen server via den offentlige gateway. [AI-forbindelser (Dette websted)](/da/docs/mcp/)
@@ -16,7 +16,16 @@ Den centrale gateway videresender forespørgsler. Dokumenterne behandles på din
 
 ## Tilføj appen {#アプリを追加する}
 
-Administratoren skal kun aktivere HTTPS-relæet eller agenten én gang. Brug den offentlige gateways URL i begge apps. Ved HTTPS angiver du din egen serveradresse på gatewayens side bagefter.
+Administratoren skal kun aktivere HTTPS-relæet eller agenten én gang.
+
+### Tilføj fra Claudes katalog {#claude-のディレクトリから追加する}
+
+1. Åbn [LaTeX Renderer i Claudes katalog](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory), og tilføj den. Der følger en færdighed med, som viser Claude, hvordan den bruges.
+2. Tilslut den medfølgende connector. Når gatewayens side åbner, skal du fortsætte med [Vælg forbindelsesmetode](#renderer-への接続方式を選ぶ).
+
+### Registrer manuelt {#手動で登録する}
+
+Til ChatGPT, eller hvis du ikke kan bruge Claudes katalog, skal du registrere den offentlige gateways URL. Ved HTTPS angiver du din egen serveradresse på gatewayens side bagefter.
 
 | Felt | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ Administratoren skal kun aktivere HTTPS-relæet eller agenten én gang. Brug den
 | OAuth-klient | — | `Claude's OAuth client (CIMD)` |
 | Ekstra HTTP-headere | — | Ingen |
 
-Integrationen står endnu ikke i nogen af katalogerne. Tjek abonnementet og arbejdsområdets indstillinger.
+Integrationen findes endnu ikke i ChatGPT's katalog. Tjek abonnementet og arbejdsområdets indstillinger.
 
 ## Vælg forbindelsesmetode {#renderer-への接続方式を選ぶ}
 

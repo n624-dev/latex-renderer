@@ -106,6 +106,7 @@
   "cliUse": "Converteer lokale bestanden met één opdracht.",
   "externalName": "AI-verbindingen",
   "externalUse": "Maak en converteer documenten in ondersteunde apps.",
+  "claudeUse": "Voeg het toe vanuit de Claude-directory en verbind je eigen server.",
   "apiUse": "Start de conversie vanuit uw eigen programma.",
   "os": "Besturingssysteem",
   "method": "Methode",

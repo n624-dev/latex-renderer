@@ -106,6 +106,7 @@
   "cliUse": "Konwertuj lokalne pliki jednym poleceniem.",
   "externalName": "Połączenia z usługami AI",
   "externalUse": "Twórz i konwertuj dokumenty w obsługiwanych aplikacjach.",
+  "claudeUse": "Dodaj z katalogu Claude i połącz z własnym serwerem.",
   "apiUse": "Uruchamiaj konwersję we własnym programie.",
   "os": "System operacyjny",
   "method": "Metoda",

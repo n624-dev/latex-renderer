@@ -4,10 +4,10 @@ category: KI und MCP
 title: KI-Verbindungen (Eigener Server)
 description: ChatGPT oder Claude mit dem eigenen Renderer verbinden und Zugriffe verwalten.
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "bf91fe85c5fa"
-translatedFrom: "51219c030024"
+revision: "e18fcd8e95b7"
+translatedFrom: "8ed97135de9f"
 ---
 
 So verbinden Sie Ihren eigenen Server über das öffentliche Gateway. [KI-Verbindungen (Diese Website)](/de/docs/mcp/)
@@ -16,7 +16,16 @@ Das gehostete Gateway leitet Anfragen weiter. Für die Verarbeitung benötigen S
 
 ## App hinzufügen {#アプリを追加する}
 
-Die Administration muss einmalig das HTTPS-Relay oder den Agenten aktivieren. Tragen Sie in beiden Apps die URL des öffentlichen Gateways ein. Bei HTTPS geben Sie Ihre Serveradresse danach auf der Gateway-Seite an.
+Die Administration muss einmalig das HTTPS-Relay oder den Agenten aktivieren.
+
+### Aus dem Claude-Verzeichnis hinzufügen {#claude-のディレクトリから追加する}
+
+1. Öffnen Sie [LaTeX Renderer im Claude-Verzeichnis](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) und fügen Sie die Integration hinzu. Ein Skill, der Claude die Verwendung erklärt, ist enthalten.
+2. Verbinden Sie den enthaltenen Konnektor. Sobald sich die Gateway-Seite öffnet, fahren Sie mit [Verbindung zum Renderer wählen](#renderer-への接続方式を選ぶ) fort.
+
+### Manuell registrieren {#手動で登録する}
+
+Tragen Sie für ChatGPT, oder wenn Sie das Claude-Verzeichnis nicht nutzen können, die URL des öffentlichen Gateways ein. Bei HTTPS geben Sie Ihre Serveradresse danach auf der Gateway-Seite an.
 
 | Feld | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ Die Administration muss einmalig das HTTPS-Relay oder den Agenten aktivieren. Tr
 | OAuth-Client | — | `Claude's OAuth client (CIMD)` |
 | Zusätzliche Header | — | Keine |
 
-Die Einträge in beiden Verzeichnissen stehen noch aus. Prüfen Sie bei Bedarf Tarif und Arbeitsbereich.
+Im ChatGPT-Verzeichnis ist die Integration noch nicht enthalten. Prüfen Sie bei Bedarf Tarif und Arbeitsbereich.
 
 ## Verbindung zum Renderer wählen {#renderer-への接続方式を選ぶ}
 

@@ -4,10 +4,10 @@ category: AI i MCP
 title: Połączenia z usługami AI (Własny serwer)
 description: Połącz ChatGPT lub Claude z własnym serwerem Renderer i zarządzaj dostępem.
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "9a3273245cd7"
-translatedFrom: "51219c030024"
+revision: "7d83dca01e51"
+translatedFrom: "8ed97135de9f"
 ---
 
 Ten poradnik opisuje łączenie się z własnym serwerem przez publiczną bramę. [Połączenia z usługami AI (Ta strona)](/pl/docs/mcp/)
@@ -16,7 +16,16 @@ Hostowana brama przekazuje żądania. Do przetwarzania dokumentów potrzebne jes
 
 ## Dodawanie aplikacji {#アプリを追加する}
 
-Administrator musi raz włączyć usługę przekazywania przez HTTPS lub agenta. W obu aplikacjach użyj adresu URL publicznej bramy. Przy połączeniu HTTPS adres swojego serwera podasz później na stronie bramy.
+Administrator musi raz włączyć usługę przekazywania przez HTTPS lub agenta.
+
+### Dodawanie z katalogu Claude {#claude-のディレクトリから追加する}
+
+1. Otwórz [LaTeX Renderer w katalogu Claude](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) i dodaj go. W zestawie jest umiejętność, która pokazuje Claude, jak z niego korzystać.
+2. Połącz dołączony konektor. Gdy otworzy się strona bramy, przejdź do sekcji [Wybór sposobu połączenia](#renderer-への接続方式を選ぶ).
+
+### Rejestracja ręczna {#手動で登録する}
+
+W przypadku ChatGPT lub gdy nie możesz użyć katalogu Claude, zarejestruj adres URL publicznej bramy. Przy połączeniu HTTPS adres swojego serwera podasz później na stronie bramy.
 
 | Pole | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ Administrator musi raz włączyć usługę przekazywania przez HTTPS lub agenta.
 | Klient OAuth | — | `Claude's OAuth client (CIMD)` |
 | Dodatkowe nagłówki | — | Brak |
 
-Integracji nie ma jeszcze w żadnym katalogu. Sprawdź plan i ustawienia obszaru roboczego.
+Integracji nie ma jeszcze w katalogu ChatGPT. Sprawdź plan i ustawienia obszaru roboczego.
 
 ## Wybór sposobu połączenia {#renderer-への接続方式を選ぶ}
 

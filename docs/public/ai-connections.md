@@ -4,9 +4,9 @@ category: AIとMCP
 title: AI連携（自分のサーバー）
 description: ChatGPT や Claude から自分の Renderer に接続し、権限や接続方式を管理します。
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "51219c030024"
+revision: "8ed97135de9f"
 ---
 
 自分のサーバーに公開ゲートウェイ経由で接続する方の手順です。 [AI連携（このサイト）](/docs/mcp/)
@@ -15,7 +15,16 @@ revision: "51219c030024"
 
 ## アプリを追加する
 
-管理者が最初に一度だけ、HTTPS リレーかエージェントを有効にします。どちらのアプリにも公開ゲートウェイの URL を登録します。自分のサーバーのアドレスは HTTPS 接続のときにゲートウェイ画面で入力します。
+管理者が最初に一度だけ、HTTPS リレーかエージェントを有効にします。
+
+### Claude のディレクトリから追加する
+
+1. [Claude のディレクトリにある LaTeX Renderer](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) を開いて追加します。Claude 向けの使い方のスキルも一緒に入ります。
+2. 付属のコネクタを接続します。ゲートウェイの画面が開いたら、「[Renderer への接続方式を選ぶ](#renderer-への接続方式を選ぶ)」へ進みます。
+
+### 手動で登録する
+
+ChatGPT と、ディレクトリから追加できない Claude では、公開ゲートウェイの URL を登録します。自分のサーバーのアドレスは HTTPS 接続のときにゲートウェイ画面で入力します。
 
 | 項目 | ChatGPT | Claude |
 | --- | --- | --- |
@@ -27,7 +36,7 @@ revision: "51219c030024"
 | OAuth クライアント | — | `Claude's OAuth client (CIMD)` |
 | 追加のヘッダー | — | なし |
 
-どちらもまだディレクトリには掲載されていません。追加できない場合はプランと組織の設定を確認してください。
+ChatGPT のディレクトリにはまだ掲載されていません。追加できない場合はプランと組織の設定を確認してください。
 
 ## Renderer への接続方式を選ぶ
 

@@ -4,10 +4,10 @@ category: AI och MCP
 title: AI-anslutningar (Egen server)
 description: Anslut ChatGPT eller Claude till din egen Renderer och hantera åtkomsten.
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "da1512aec95d"
-translatedFrom: "51219c030024"
+revision: "41c5187ee427"
+translatedFrom: "8ed97135de9f"
 ---
 
 Använd den här guiden för att ansluta till din egen server via den offentliga gatewayen. [AI-anslutningar (Den här webbplatsen)](/sv/docs/mcp/)
@@ -16,7 +16,16 @@ Den centrala gatewayen vidarebefordrar förfrågningar. För att bearbeta dokume
 
 ## Lägg till appen {#アプリを追加する}
 
-Administratören behöver bara aktivera HTTPS-reläet eller agenten en gång. Använd den offentliga gatewayens URL i båda apparna. Vid HTTPS anger du sedan din egen serveradress på gatewayens sida.
+Administratören behöver bara aktivera HTTPS-reläet eller agenten en gång.
+
+### Lägg till från Claudes katalog {#claude-のディレクトリから追加する}
+
+1. Öppna [LaTeX Renderer i Claudes katalog](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) och lägg till den. En färdighet som visar Claude hur den används följer med.
+2. Anslut den medföljande kopplingen. När gatewayens sida öppnas fortsätter du med [Välj anslutningssätt](#renderer-への接続方式を選ぶ).
+
+### Registrera manuellt {#手動で登録する}
+
+För ChatGPT, eller om du inte kan använda Claudes katalog, registrerar du den offentliga gatewayens URL. Vid HTTPS anger du sedan din egen serveradress på gatewayens sida.
 
 | Fält | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ Administratören behöver bara aktivera HTTPS-reläet eller agenten en gång. An
 | OAuth-klient | — | `Claude's OAuth client (CIMD)` |
 | Extra rubrikfält | — | Inga |
 
-Integrationen finns ännu inte i någon av katalogerna. Kontrollera abonnemang och arbetsytans inställningar.
+Integrationen finns ännu inte i ChatGPT:s katalog. Kontrollera abonnemang och arbetsytans inställningar.
 
 ## Välj anslutningssätt {#renderer-への接続方式を選ぶ}
 

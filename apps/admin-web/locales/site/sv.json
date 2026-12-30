@@ -106,6 +106,7 @@
   "cliUse": "Konvertera lokala filer med ett kommando.",
   "externalName": "AI-anslutningar",
   "externalUse": "Skapa och konvertera dokument i appar som stöds.",
+  "claudeUse": "Lägg till från Claudes katalog och anslut din egen server.",
   "apiUse": "Starta konverteringen från ditt eget program.",
   "os": "Operativsystem",
   "method": "Metod",

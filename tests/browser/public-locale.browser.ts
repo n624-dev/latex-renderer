@@ -198,7 +198,7 @@ it("keeps public links, direct downloads and the way home usable on a phone", as
   try {
     await page.setViewportSize({ width: 320, height: 700 });
     await page.goto(origin + "/de/");
-    expect(await page.locator(".defs dt a").count()).toBe(4);
+    expect(await page.locator(".defs dt a").count()).toBe(5);
     expect(await page.locator("main .primary").getAttribute("href")).toBe(
       "/app/",
     );

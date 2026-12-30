@@ -4,10 +4,10 @@ category: IA e MCP
 title: Connessioni ai servizi di IA (Il tuo server)
 description: Collega ChatGPT o Claude al tuo Renderer e gestisci gli accessi.
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "a224c88377c4"
-translatedFrom: "51219c030024"
+revision: "05fab84172ca"
+translatedFrom: "8ed97135de9f"
 ---
 
 Usa questa guida per connetterti al tuo server tramite il gateway pubblico. [Connessioni ai servizi di IA (Questo sito)](/it/docs/mcp/)
@@ -16,7 +16,16 @@ Il gateway ospitato inoltra le richieste. Per elaborare i documenti serve un acc
 
 ## Aggiungere l’app {#アプリを追加する}
 
-L’amministratore deve attivare una sola volta il relay HTTPS o l’agente. Usa l’URL del gateway pubblico in entrambe le app. Per HTTPS inserisci poi l’indirizzo del tuo server nella pagina del gateway.
+L’amministratore deve attivare una sola volta il relay HTTPS o l’agente.
+
+### Aggiungere dalla directory di Claude {#claude-のディレクトリから追加する}
+
+1. Apri [LaTeX Renderer nella directory di Claude](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) e aggiungilo. È inclusa una skill che spiega a Claude come usarlo.
+2. Collega il connettore incluso. Quando si apre la pagina del gateway, continua con [Scegliere come raggiungere Renderer](#renderer-への接続方式を選ぶ).
+
+### Registrare manualmente {#手動で登録する}
+
+Per ChatGPT, o se non puoi usare la directory di Claude, registra l’URL del gateway pubblico. Per HTTPS inserisci poi l’indirizzo del tuo server nella pagina del gateway.
 
 | Campo | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ L’amministratore deve attivare una sola volta il relay HTTPS o l’agente. Usa
 | Client OAuth | — | `Claude's OAuth client (CIMD)` |
 | Intestazioni aggiuntive | — | Nessuna |
 
-L’integrazione non è ancora presente nei due cataloghi. Controlla il piano e le impostazioni dell’area di lavoro.
+L’integrazione non è ancora presente nella directory di ChatGPT. Controlla il piano e le impostazioni dell’area di lavoro.
 
 ## Scegliere come raggiungere Renderer {#renderer-への接続方式を選ぶ}
 
