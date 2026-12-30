@@ -1,3 +1,4 @@
+import { checkTextReflow } from "../helpers/browser-layout.js";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { Browser, Page } from "playwright";
@@ -30,7 +31,7 @@ afterAll(async () => {
   await browser.close();
 });
 
-async function open(locale: "en" | "ja", value = fontUpdateFixture()) {
+async function open(locale: "en" | "ja" | "de", value = fontUpdateFixture()) {
   const state = {
     value,
     tag: '"first"',
@@ -132,7 +133,7 @@ async function refresh() {
   );
 }
 
-for (const locale of ["en", "ja"] as const)
+for (const locale of ["en", "ja", "de"] as const)
   it(`shows saved preferences, quota and bounded history in ${locale}`, async ({
     annotate,
   }) => {
@@ -154,6 +155,8 @@ for (const locale of ["en", "ja"] as const)
       finishedAt: "2026-12-26T10:02:00.000Z",
     });
     const { panel } = await open(locale, value);
+    if (locale === "de")
+      await page.setViewportSize({ width: 320, height: 844 });
     const t = adminCatalog(locale);
     expect(
       await panel
@@ -224,6 +227,15 @@ for (const locale of ["en", "ja"] as const)
     expect(await panel.getByText(t.fontRecent, { exact: false }).count()).toBe(
       2,
     );
+    if (locale === "de") {
+      await checkTextReflow(panel, { stackedValues: true });
+      await panel.locator("[data-font-edit]").click();
+      const dialog = page.locator("dialog[open]");
+      await dialog.getByRole("checkbox", { name: t.fontWeekly }).waitFor();
+      expect(await dialog.innerText()).toContain(t.fontPinned);
+      await checkTextReflow(dialog);
+      await page.keyboard.press("Escape");
+    }
     if (process.env.CI)
       await annotate(
         "System font updates with past deferral and retired version " + locale,

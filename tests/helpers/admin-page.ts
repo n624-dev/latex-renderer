@@ -1,3 +1,4 @@
+import type { DisplayLocale } from "../../packages/shared/src/locale.js";
 import type { Browser, BrowserContextOptions, Route } from "playwright";
 import { expect } from "vitest";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
@@ -22,7 +23,7 @@ const web = createWebApp({
 /** Serves the real administration pages; `api` answers their API requests. */
 export async function openAdminPage(
   browser: Browser | undefined,
-  locale: "en" | "ja",
+  locale: DisplayLocale,
   api: (route: Route, path: string) => Promise<void> | undefined,
   options: BrowserContextOptions = {},
 ) {

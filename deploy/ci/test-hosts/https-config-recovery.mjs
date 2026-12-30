@@ -36,6 +36,7 @@ import {
 } from "../../scripts/server-install-files.mjs";
 import { installationSnapshotDigest as digest } from "../../scripts/server-install-transaction.mjs";
 import { UpdaterSlots } from "../../scripts/updater-slots.mjs";
+import { phaseTimeLeft } from "../installed-update-apply.mjs";
 import { ciCertificate, ciPrivateKey } from "../standalone-fixture.mjs";
 import { installedRelease, requirePairGuest } from "./https-pair-guest.mjs";
 import { reviewedPair, sha256 } from "./https-pair.mjs";
@@ -485,19 +486,13 @@ async function retained(scope, pending) {
   const { proof, evidence } = await sample(scope, true);
   assert.equal(await capture(), journal);
   await proof.confirm();
-  assert.equal(
-    show(
-      "latex-renderer-ingress-completion.service",
-      "ExecMainStartTimestampMonotonic",
-    ),
-    "0",
-  );
+  completionCheck("unstarted");
   return { boot, lock, journal, ...evidence };
 }
 
-function scheduledCompletion() {
-  // Reuse the installed unit, profile, ordering and timer assertions. Do not
-  // retain the mutation lock while the scheduled owner needs it.
+function completionCheck(phase) {
+  const unstarted = phase === "unstarted";
+  assert(unstarted || phase === "scheduled");
   execFileSync(
     "/usr/bin/python3",
     [
@@ -505,9 +500,15 @@ function scheduledCompletion() {
       "-B",
       "-S",
       "-c",
-      "import runpy; m=runpy.run_path('/usr/local/lib/ingress_evidence.py'); m['scheduled_result'](m['runtime'](),expired=False)",
+      "import runpy; m=runpy.run_path('/usr/local/lib/ingress_evidence.py'); " +
+        (unstarted
+          ? "m['require_unstarted'](m['run'])"
+          : "m['scheduled_result'](m['runtime'](),expired=False)"),
     ],
-    { stdio: "ignore", timeout: 180000 },
+    {
+      stdio: "ignore",
+      timeout: unstarted ? Math.min(120000, phaseTimeLeft()) : 180000,
+    },
   );
 }
 
@@ -589,7 +590,7 @@ export async function observeConfigRecovery(sourceRef, pending, sampled) {
     const started = await locked((scope) => retained(scope, pending));
     // Notify the independent deadline watcher only after releasing mutation.
     sampled?.();
-    scheduledCompletion();
+    completionCheck("scheduled");
     const finished = await locked(async (scope) => {
       const { boot, lock, setup, gid } = scope;
       const idle = async () => {

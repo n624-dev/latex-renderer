@@ -2,6 +2,44 @@ import { expect } from "vitest";
 import type { Locator, Page } from "playwright";
 import { browserSettings } from "./browser-engine.js";
 
+/** Check the visible translation surface, including controls inside scrollable panels. */
+export async function checkTextReflow(
+  panel: Locator,
+  { stackedValues = false } = {},
+) {
+  await panel.waitFor();
+  const issues = await panel.evaluate(async (root, stacked) => {
+    await document.fonts.ready;
+    const width = document.documentElement.clientWidth;
+    const failures: string[] = [];
+    if (document.documentElement.scrollWidth > width) failures.push("page");
+    for (const node of [
+      root,
+      ...root.querySelectorAll(
+        "h2,h3,p,dt,dd,summary,label,button,a,li,.state",
+      ),
+    ]) {
+      const box = node.getBoundingClientRect();
+      if (!box.width || !box.height) continue;
+      if (
+        stacked &&
+        node.matches(".kv dt") &&
+        node.nextElementSibling &&
+        node.nextElementSibling.getBoundingClientRect().top < box.bottom - 1
+      )
+        failures.push("value beside " + node.textContent);
+      if (
+        box.left < -1 ||
+        box.right > width + 1 ||
+        (node.clientWidth && node.scrollWidth > node.clientWidth + 1)
+      )
+        failures.push(node.tagName + " " + (node.getAttribute("class") ?? ""));
+    }
+    return failures;
+  }, stackedValues);
+  expect(issues).toEqual([]);
+}
+
 // DOMRect coordinates can carry floating-point noise when subtracted.
 // Keep precision finer than a browser layout unit (1/64 or 1/60 CSS px).
 export function cssPixels(value: number) {

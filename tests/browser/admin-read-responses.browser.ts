@@ -1,3 +1,8 @@
+import { checkTextReflow } from "../helpers/browser-layout.js";
+import {
+  displayLocales,
+  type DisplayLocale,
+} from "../../packages/shared/src/locale.js";
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
@@ -58,9 +63,13 @@ const answers: Record<string, unknown> = {
 const brokenJson = Symbol();
 const unavailable = Symbol();
 const serviceUnavailable = Symbol();
-async function open(path: string, changes: Record<string, unknown>) {
+async function open(
+  path: string,
+  changes: Record<string, unknown>,
+  locale: DisplayLocale = "ja",
+) {
   const errors: string[] = [];
-  page = await openAdminPage(browser, "ja", (route, url) => {
+  page = await openAdminPage(browser, locale, (route, url) => {
     const key = url.slice("/admin/api/v1".length);
     const json = Object.hasOwn(changes, key)
       ? changes[key]
@@ -91,7 +100,7 @@ async function open(path: string, changes: Record<string, unknown>) {
     );
   }
   const url = new URL("/admin/" + path, origin);
-  url.searchParams.set("locale", "ja");
+  url.searchParams.set("locale", locale);
   await page.goto(url.href);
   return errors;
 }
@@ -159,6 +168,84 @@ it.each([
 const messages = adminCatalog("ja");
 const refresh = () =>
   page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+it.each(displayLocales)(
+  "distinguishes pending HTTPS setup and reload in %s",
+  async (locale) => {
+    const t = adminCatalog(locale);
+    const httpsManagement = {
+      policy: "unavailable",
+      eligibility: "unavailable",
+      recovery: "setup-pending",
+    };
+    const errors = await open(
+      "system/",
+      {
+        "/system/status": {
+          maintenance: "normal",
+          worker: "running",
+          writeEnabled: false,
+          httpsManagement,
+        },
+      },
+      locale,
+    );
+    await page.setViewportSize({ width: 320, height: 844 });
+    const panel = page.locator("#overview section").filter({
+      has: page.getByRole("heading", { name: t.httpsManagement, exact: true }),
+    });
+    await expect.poll(() => panel.innerText()).toContain(t.httpsSetupPending);
+    expect(await panel.innerText()).not.toContain(t.httpsReloadPending);
+    await checkTextReflow(panel);
+    httpsManagement.recovery = "reload-pending";
+    await refresh();
+    await expect.poll(() => panel.innerText()).toContain(t.httpsReloadPending);
+    const text = await panel.innerText();
+    expect(text).not.toContain(t.httpsSetupPending);
+    expect(text).not.toContain(t.httpsClear);
+    for (const item of [t.httpsRoot, t.httpsRecover, t.httpsConflict])
+      expect(text).toContain(item);
+    expect(await panel.locator("code").last().textContent()).toBe(
+      "n624-latex server config recover",
+    );
+    await checkTextReflow(panel);
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(displayLocales)(
+  "separates current TeX protection from the last check in %s",
+  async (locale) => {
+    const t = adminCatalog(locale);
+    const checked = "2026-12-03T12:00:00.000Z";
+    const errors = await open(
+      "tex-environment/",
+      {
+        "/tex-environment/state": {
+          updatePolicy: {
+            effectiveNormalAutoUpdateMode: "weekly",
+            securityAutoUpdateEnabled: true,
+            securityAutoUpdateStatus: "awaiting-trusted-evidence",
+            lastSecurityCheckStatus: "no-applicable-advisory",
+            securityCheckedAt: checked,
+          },
+        },
+      },
+      locale,
+    );
+    await page.setViewportSize({ width: 320, height: 844 });
+    const policy = page.locator("#tex-policy");
+    await expect
+      .poll(() => policy.innerText())
+      .toContain(t.texSecurityAwaitingEvidence);
+    const last = policy.locator("dl.kv dl.kv");
+    expect(await last.innerText()).toContain(t.lastVerification);
+    expect(await last.innerText()).toContain(t.texSecurityNoApplicableAdvisory);
+    expect(await last.locator("time").getAttribute("datetime")).toBe(checked);
+    await checkTextReflow(policy, { stackedValues: true });
+    expect(errors).toEqual([]);
+  },
+);
 
 it("keeps HTTPS policy separate from routing through System refreshes", async () => {
   const base = {

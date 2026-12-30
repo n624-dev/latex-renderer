@@ -72,6 +72,21 @@ def show(unit, name):
     return run("/usr/bin/systemctl", "show", "--property=" + name, "--value", unit)
 
 
+def monotonic_usec(query, unit, field):
+    # systemctl can format USec properties as durations. Keep the D-Bus uint64.
+    interface = {"timer": "Timer", "service": "Service", "target": "Unit"}[unit.rsplit(".", 1)[1]]
+    path = "/org/freedesktop/systemd1/unit/" + unit.replace("-", "_2d").replace(".", "_2e")
+    value = json.loads(query("/usr/bin/busctl", "--system", "--json=short", "get-property",
+                             "org.freedesktop.systemd1", path, "org.freedesktop.systemd1." + interface, field))
+    require(type(value) is dict and set(value) == {"type", "data"} and value["type"] == "t")
+    require(type(value["data"]) is int and 0 <= value["data"] < 2**64)
+    return value["data"]
+
+
+def require_unstarted(query):
+    require(monotonic_usec(query, ONLINE, "ExecMainStartTimestampMonotonic") == 0)
+
+
 def record(phase, **fields):
     boot = show("stage0-record.service", "InvocationID")
     require(re.fullmatch("[0-9a-f]{32}", boot))
@@ -328,6 +343,8 @@ def scheduled_result(guard, *, expired):
     # enqueue the job before multi-user.target, but ExecStart must wait.
     deadline = time.monotonic() + 145
     state = "failed" if expired else "inactive"
+    if not expired:
+        stage("timer-elapsed")
     while True:
         active = show(ONLINE, "ActiveState")
         if not expired and active == "failed":
@@ -345,22 +362,28 @@ def scheduled_result(guard, *, expired):
     stage("timer-trigger")
     require(show(TIMER, "Triggers") == ONLINE and show(ONLINE, "TriggeredBy") == TIMER)
     require({"multi-user.target", AUTH} <= set(show(ONLINE, "After").split()))
+    stage("timer-read")
+    trigger = monotonic_usec(run, TIMER, "LastTriggerUSecMonotonic")
+    ready = monotonic_usec(run, "multi-user.target", "ActiveEnterTimestampMonotonic")
+    start = monotonic_usec(run, ONLINE, "ExecMainStartTimestampMonotonic")
+    recovered = monotonic_usec(run, AUTH, "ExecMainExitTimestampMonotonic")
     stage("timer-order")
-    trigger = int(show(TIMER, "LastTriggerUSecMonotonic"))
-    ready = int(show("multi-user.target", "ActiveEnterTimestampMonotonic"))
-    start = int(show(ONLINE, "ExecMainStartTimestampMonotonic"))
     require(0 < trigger <= start and 0 < ready <= start)
+    require(0 < recovered <= start)
     if not expired:
         stage("online-result")
         require(show(ONLINE, "Result") == "success" and show(ONLINE, "ExecMainStatus") == "0")
-        require(show(ONLINE, "ExecMainCode") == "1" and int(show(ONLINE, "ExecMainExitTimestampMonotonic")) > start)
+        require(show(ONLINE, "ExecMainCode") == "1")
         require(show(AUTH, "Result") == "success" and show(AUTH, "ActiveState") == "active")
+        stage("listener")
         listener = "latex-renderer-ingress.service"
         require(show(listener, "ActiveState") == "active" and show(listener, "SubState") == "running")
-        require(0 < int(show(AUTH, "ExecMainExitTimestampMonotonic")) <=
-                int(show(listener, "ExecMainStartTimestampMonotonic")) <= start)
+        stage("timer-read")
+        finished = monotonic_usec(run, ONLINE, "ExecMainExitTimestampMonotonic")
+        listening = monotonic_usec(run, listener, "ExecMainStartTimestampMonotonic")
+        stage("timer-order")
+        require(recovered <= listening <= start < finished)
         return dict(timer=TIMER, service=ONLINE, afterTarget=True, status=0)
-    require(0 < int(show(AUTH, "ExecMainExitTimestampMonotonic")) <= start)
     stage("service-refusal")
     require(show(ONLINE, "Result") == "exit-code" and show(ONLINE, "ExecMainStatus") == str(os.EX_CONFIG))
     return dict(timer=TIMER, service=ONLINE, afterTarget=True, status=os.EX_CONFIG)
@@ -504,10 +527,13 @@ def online(guard):
         guard.exclude(lock, guard.MUTATION_PATH)
         guard.require_restore_complete()
         guard.require_updater_journals_idle()
+        stage("selection")
         with guard.open_sealed(CURRENT, stat.S_ISDIR, links=guard.release_links()) as (release, _):
             check_build(guard, release, candidate)
+        stage("current-pair")
         current = pair_identity(guard, lock)
         require(current["pair"] == prior["pair"] and current["lock"] != prior["lock"])
+    stage("online-after")
     record("ingress-online", cleared=True, **result, **current)
 
 

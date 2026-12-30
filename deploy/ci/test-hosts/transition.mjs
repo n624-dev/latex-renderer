@@ -41,6 +41,7 @@ import {
 import { standaloneSmokeArgs } from "../standalone-fixture.mjs";
 import { transitionBaselineTag } from "../update-baseline.mjs";
 import { retryCiMutation } from "../retry-ci-mutation.mjs";
+import { stage } from "./transition-stage.mjs";
 import { prepareUnregisteredRuntime } from "../host-runtime.mjs";
 import {
   listBackupArchives,
@@ -65,7 +66,7 @@ const image = "latex-renderer-image-manager.service";
 const local = "/usr/local/bin/gh";
 const system = "/usr/bin/gh";
 const sentinel = "/var/lib/latex-renderer/storage/update-e2e-sentinel";
-export const stage = (name) => writeFile("/run/transition-stage", name);
+export { stage };
 const mode = process.env.TRANSITION_MODE;
 const tag = transitionBaselineTag();
 export const baseline = {

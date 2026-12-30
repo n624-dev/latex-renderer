@@ -1,14 +1,17 @@
 """Observe one fresh boot without holding up the installed completion timer."""
 import json
 import os
+from pathlib import Path
+import runpy
 import select
 import subprocess
 import sys
 import time
 
+EVIDENCE = runpy.run_path(str(Path(__file__).with_name("ingress_evidence.py")))
 LISTENER = "latex-renderer-ingress.service"
-TIMER = "latex-renderer-ingress-completion.timer"
-SERVICE = "latex-renderer-ingress-completion.service"
+TIMER = EVIDENCE["TIMER"]
+SERVICE = EVIDENCE["ONLINE"]
 NODE = ["/usr/local/bin/node", "--use-system-ca", "--input-type=module", "-e",
         'import {resumeRecovery} from "./deploy/ci/test-hosts/https-recovery-guest.mjs"; await resumeRecovery()']
 
@@ -30,19 +33,14 @@ def show(unit, field):
 def untriggered():
     jobs = query("/usr/bin/systemctl", "list-jobs", "--no-legend", "--no-pager", "--full")
     require(SERVICE not in jobs.split())
-    require(show(SERVICE, "ExecMainStartTimestampMonotonic") == "0")
+    EVIDENCE["require_unstarted"](query)
     require(show(TIMER, "SubState") == "waiting")
-    require(show(TIMER, "LastTriggerUSecMonotonic") == "0")
+    require(EVIDENCE["monotonic_usec"](query, TIMER, "LastTriggerUSecMonotonic") == 0)
 
 
 def deadline():
     # Use the manager's monotonic deadline. The kernel clock spans restarts.
-    value = json.loads(query("/usr/bin/busctl", "--system", "--json=short", "get-property",
-                             "org.freedesktop.systemd1",
-                             "/org/freedesktop/systemd1/unit/latex_2drenderer_2dingress_2dcompletion_2etimer",
-                             "org.freedesktop.systemd1.Timer", "NextElapseUSecMonotonic"))
-    require(value["type"] == "t" and type(value["data"]) is int)
-    due = value["data"] / 1_000_000
+    due = EVIDENCE["monotonic_usec"](query, TIMER, "NextElapseUSecMonotonic") / 1_000_000
     require(time.monotonic() < due <= time.monotonic() + 15)
     return due
 

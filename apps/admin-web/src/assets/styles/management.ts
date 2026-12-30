@@ -33,6 +33,10 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
 .over { color: var(--text); font-weight: 500; }
 .filter.audit { display: grid; grid-template-columns: repeat(4, minmax(0, 14rem)); }
 @media (min-width: 721px) { .set .val { inline-size: 7rem; white-space: nowrap; } .set td:nth-child(3) { inline-size: 13rem; } .set td:nth-child(4) { inline-size: 10rem; } .auditlist .main { inline-size: 34%; } }
+@media (max-width: 420px) {
+  :is(#tex-policy,#font-updates) .kv { grid-template-columns:minmax(0,1fr); row-gap:0; }
+  :is(#tex-policy,#font-updates) .kv dd + dt, #tex-policy .kv .kv { margin-block-start:.5rem; }
+}
 @media (max-width: 720px) {
   .lead-state { grid-template-columns: auto minmax(0, 1fr); }
   .lead-state > .actions { grid-column: 1 / -1; margin-block-start: 0.5rem; }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Narrow Admin screens now stack font update and TeX policy values below their labels. Japanese status messages clarify which backup leases and security advisories were checked.
+
 - Update minimatch to 11.0.25 for ESLint and typescript-eslint (GHSA-p9q2-3w37-w9wr).
 
 - [Permission changes since v1.12.2 Stable](docs/public/en/updates.md) are available in all 18 languages. Both personal font permissions default to off. Skipping them keeps the corresponding tools hidden even after release. Production retrieval, registration, old version cleanup and tool publication remain disabled for this feature.

@@ -25,6 +25,7 @@ import {
 } from "../apps/admin-web/src/editor/messages.js";
 import { editorContent } from "../apps/admin-web/src/editor/template.js";
 import japanese from "../apps/admin-web/src/editor/locales/ja.js";
+import { kinds } from "../deploy/scripts/notification-settings.mjs";
 import { setupTexts } from "../deploy/scripts/setup-messages.mjs";
 import { menuCatalog } from "../apps/cli/src/menu-messages.js";
 import { adminCliCatalog } from "../apps/admin-cli/src/messages.js";
@@ -566,6 +567,55 @@ describe("display locale", () => {
       );
     }
   });
+
+  it.each(displayLocales)(
+    "keeps font events and status messages distinct in %s",
+    (locale) => {
+      const admin = adminCatalog(locale);
+      const app = appCatalog(locale);
+      const setup = setupTexts(locale);
+      const events = kinds.filter((key) => key.startsWith("font_"));
+      expect(events).toHaveLength(9);
+      for (const key of events) expect(setup[key], key).toBe(admin[key]);
+      for (const group of [
+        events.map((key) => admin[key]),
+        [
+          admin.httpsSetupPending,
+          admin.httpsReloadPending,
+          admin.httpsClear,
+          admin.httpsUnavailable,
+        ],
+        [
+          admin.texSecurityAwaitingEvidence,
+          admin.texSecurityNoApplicableAdvisory,
+          admin.texSecurityBaseUnidentified,
+          admin.texSecurityUpdateApplied,
+          admin.texAdvisoryFailed,
+          admin.texFixFailed,
+        ],
+        [
+          admin.fontActive,
+          admin.fontLastGood,
+          admin.fontPinned,
+          admin.fontRetained,
+          admin.fontRetired,
+        ],
+        [app.fontVersionsUnknown, app.notRecorded, app.noExtraFontsSaved],
+        [
+          app.fontMissingGlyphs,
+          app.fontAbsent,
+          app.fontChoose,
+          app.fontNoDiagnosis,
+          app.fontTexAdvice,
+        ],
+      ]) {
+        expect(new Set(group).size, group.join(" / ")).toBe(group.length);
+        for (const text of group) expect(text).not.toMatch(/[・·]/);
+      }
+      expect(app.fontSample).toContain("32");
+      expect(app.fontSample).toContain("UTF-16");
+    },
+  );
 
   it("uses the Admin font policy and destination in every setup language", () => {
     for (const locale of displayLocales) {

@@ -6,7 +6,10 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { PreviewRecovery } from "../../packages/contracts/src/index.js";
 import { storageDiagnosticsPreference } from "../../packages/contracts/src/storage-diagnostics.js";
-import type { DisplayLocale } from "../../packages/shared/src/locale.js";
+import {
+  displayLocales,
+  type DisplayLocale,
+} from "../../packages/shared/src/locale.js";
 import {
   DEFAULT_RESOURCE_LIMITS,
   effectiveResourceLimits,
@@ -15,7 +18,12 @@ import {
 import { createWebApp } from "../../apps/admin-web/src/app.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import { createServer, type Server } from "node:http";
-import { checkScreenSpacing, cssPixels } from "../helpers/browser-layout.js";
+import { appCatalog } from "../../apps/admin-web/src/app-messages.js";
+import {
+  checkScreenSpacing,
+  checkTextReflow,
+  cssPixels,
+} from "../helpers/browser-layout.js";
 import type { Browser, Locator, Page } from "playwright";
 import {
   sourceArchiveBenchmarkFiles,
@@ -856,6 +864,18 @@ it("keeps the old pin after a 404 and adds faces only for the same visible regis
   expect(await old.innerText()).toContain(fontIds[0]);
   expect(await pins.innerText()).not.toMatch(/Hidden|v2/);
   expect(reads).toEqual(fontIds);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto(new URL("?locale=de", page.url()).href);
+  const de = appCatalog("de");
+  await pins.getByText("Allowed Bold").waitFor();
+  for (const label of [
+    de.pinnedFonts,
+    de.rerunFontPins,
+    de.fontVersion + " v1",
+    "Old.ttf",
+  ])
+    expect(await pins.innerText()).toContain(label);
+  await checkTextReflow(pins);
   expect(errors).toEqual([]);
 });
 
@@ -2009,6 +2029,43 @@ describe("Independent Source upload", () => {
     expect(state.projects).toEqual([]);
     expect(errors).toEqual([]);
   });
+  it.each(displayLocales)(
+    "renders Source font findings without private review in %s",
+    async (locale) => {
+      const { page, errors } = await fixture(undefined, locale);
+      const t = appCatalog(locale);
+      await page.setViewportSize({ width: 320, height: 844 });
+      await page.route("**/app/api/v1/fonts/check", (route) =>
+        route.fulfill({ json: fontCheckFixture() }),
+      );
+      await page.goto(
+        new URL("/app/sources/source_" + "e".repeat(32) + "/", page.url()).href,
+      );
+      const panel = page.locator(".font-check");
+      await panel
+        .getByRole("textbox", { name: t.fontSample })
+        .fill("A字e\u0301");
+      await panel
+        .getByRole("button", { name: t.checkFonts, exact: true })
+        .click();
+      const findings = panel.locator(":scope > [role=status]");
+      await findings.getByText(/U\+5B57/).waitFor();
+      const text = await findings.innerText();
+      for (const label of [
+        t.fontCheckLimits,
+        t.fontChecked.replace("{count}", "2"),
+        t.fontMissingGlyphs,
+        t.fontChoose,
+        t.fontTexAdvice,
+        "unicode-math",
+        "U+0065, U+0301",
+      ])
+        expect(text).toContain(label);
+      expect(await findings.locator("button,section").count()).toBe(0);
+      await checkTextReflow(panel);
+      expect(errors).toEqual([]);
+    },
+  );
   it("drops stale results and keeps errors, samples and names out of links and stored data", async () => {
     const { page, errors } = await fixture(undefined, "en");
     const sourceId = "source_" + "e".repeat(32);

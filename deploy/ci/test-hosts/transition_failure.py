@@ -10,11 +10,11 @@ import sys
 # property value, child diagnostic or arbitrary observer label into stage.
 EXPIRY_STAGES = ("ingress-expired-retained", "ingress-expired-boot", "ingress-expired-wait", "ingress-expired-stopped")
 INGRESS_STAGE = re.compile(
-    r"ingress-(?:fixture|listener|access|helper|stopped|expired-(?:before|after)"
+    r"ingress-(?:fixture|lock|preflight|ledger|seed|listener|access|helper|stopped|retained|expired-(?:before|after)"
     r"|selection|profile|rollback-refusal|current-pair|candidate(?:-after)?|online-(?:pending|boot|result|after)"
     r"|(?:timer|service|observer)-(?:fragment|dropins|stale|loaded|bytes)"
     r"|(?:timer|service)-(?:manual|requires|wants|before)"
-    r"|timer-(?:link|elapsed|trigger|order)"
+    r"|timer-(?:link|elapsed|trigger|read|order)"
     r"|service-(?:user|group|protectsystem|nonewprivileges|readwritepaths|refusal)"
     r"|observer(?:-(?:runtime|cat|profile|create|reload|inactive|start|access|result|record))?"
     r"|(?:before|after)-(?:user|group|protectsystem|protecthome|readwritepaths|privatenetwork|privatetmp"

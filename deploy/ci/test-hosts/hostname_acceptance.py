@@ -80,6 +80,11 @@ def terminal(name, operation, refusal):
         os.close(master)
 
 
+def case_phase(dual, case):
+    require(case in ("change", "return", "wrong-owner", "expired"))
+    return ("dual-" if dual else "hostname-") + case
+
+
 def decide(tty, operation, sign_in, seen, dual=False, refusal=None):
     global STAGE
     require(refusal is None or (dual and operation == "change" and refusal in ("wrong-owner", "expired")))
@@ -97,7 +102,8 @@ def decide(tty, operation, sign_in, seen, dual=False, refusal=None):
         if answer:
             tty.answer(f"{verb} {target} {match[1]}")
 
-    STAGE = operation + "-plan"
+    phase = case_phase(dual, refusal or operation)
+    STAGE = phase + "-plan"
     if operation == "change":
         expect("Enter the new HTTPS origin including any nondefault port. Input is hidden.")
         tty.answer(target)
@@ -112,7 +118,7 @@ def decide(tty, operation, sign_in, seen, dual=False, refusal=None):
            "No credentials are collected here.")
     started = time.monotonic_ns()
     approve(operation.upper())
-    STAGE = operation + "-activation"
+    STAGE = phase + "-activation"
     armed = tty.line()
     match = re.fullmatch(r"By (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z), open " + re.escape(target) +
                          r" from the intended network\. Sign in as the same owner with each method in separate "
@@ -126,9 +132,9 @@ def decide(tty, operation, sign_in, seen, dual=False, refusal=None):
     if dual:
         expect("OIDC  " + target + "/auth/oidc/start")
     expect("GET " + target + ME)
-    STAGE = operation + "-owner"
+    STAGE = phase + "-owner"
     sign_in()
-    STAGE = operation + "-confirmation"
+    STAGE = phase + "-confirmation"
     def rollback():
         # Only observation of a failed command may outlive the decision.
         # Never send a terminal answer after the deadline.
@@ -285,6 +291,8 @@ def run(name, package):
             methods = ["password", "oidc"] if dual else ["password"]
             cases = ["wrong-owner", "expired"] if dual else []
             for case in cases + ["change", "return"]:
+                phase = case_phase(dual, case)
+                STAGE = phase
                 refusal = case if case in cases else None
                 operation = "return" if case == "return" else "change"
                 target = BEFORE if operation == "return" else AFTER
@@ -302,7 +310,7 @@ def run(name, package):
                 with credentials(action, client, password_session, refusal, restored if refusal else None):
                     with terminal(cid, operation, refusal) as tty:
                         generation, elapsed = decide(tty, operation, login, seen, dual, refusal)
-                    STAGE = case + "-installed"
+                    STAGE = phase + "-installed"
                     installed = inspect()
                     origin = BEFORE if refusal else target
                     require(installed["origin"] == origin and
@@ -319,12 +327,11 @@ def run(name, package):
                                     installed["prior"]["generation"] == generation)
                         else:
                             require(installed["prior"] is None)
-                        STAGE = case + "-remote"
+                        STAGE = phase + "-remote"
                         result = dict(confirmationMs=elapsed, authorized="create_render", denied="INSUFFICIENT_SCOPE",
                                       **render(client, version))
                     require(inspect() == installed)
-                    STAGE = case + "-revocation"
-                phase = ("dual-" if dual else "hostname-") + case
+                    STAGE = phase + "-revocation"
                 records.append(dict(phase=phase, origin=origin, generation=digest(generation.encode()),
                                     commit=commit, tag=tag, digest=applied["digest"], package=package,
                                     boot=applied["boot"], slot=applied["slot"], image=env["HOST_LABEL"],

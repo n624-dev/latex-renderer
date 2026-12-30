@@ -349,6 +349,7 @@ describe("unified web", () => {
         ["/admin/render/", "admin-render"],
         ["/app/", "render"],
         ["/app/history/", "history"],
+        [`/app/sources/source_${"a".repeat(32)}/`, "source"],
         [`/app/jobs/job_${"a".repeat(32)}/`, "history"],
         ["/app/projects/", "projects"],
         ["/app/storage/", "storage"],
@@ -412,6 +413,62 @@ describe("unified web", () => {
         expect(labels).toEqual(
           Object.fromEntries(keys.map((key) => [key, catalog[key]])),
         );
+        // A missing key in the generated subset is invisible to catalogue parity checks.
+        if (view === "source" || view === "projects" || view === "render")
+          expect(keys).toEqual(
+            expect.arrayContaining([
+              "checkFonts",
+              "fontSample",
+              "fontCoverage",
+              "fontChecked",
+              "fontMissingGlyphs",
+              "fontChoose",
+              "fontTexAdvice",
+              "fontNoDiagnosis",
+            ]),
+          );
+        if (view === "history" || view === "projects" || view === "render")
+          expect(keys).toEqual(
+            expect.arrayContaining([
+              "pinnedFonts",
+              "fontVersionsUnknown",
+              "rerunFontPins",
+              "fontVersion",
+              "notRecorded",
+            ]),
+          );
+        if (view === "system")
+          expect(keys).toEqual(
+            expect.arrayContaining([
+              "fontUpdatesOff",
+              "fontPinned",
+              "fontLease",
+              "fontRetired",
+              "fontLastDeferral",
+              "fontStored",
+              "fontConflict",
+              "httpsSetupPending",
+              "httpsReloadPending",
+              "httpsConflict",
+              "httpsRecover",
+            ]),
+          );
+        if (view === "notifications")
+          expect(keys).toEqual(
+            expect.arrayContaining(
+              Object.keys(catalog).filter((key) => key.startsWith("font_")),
+            ),
+          );
+        if (view === "tex")
+          expect(keys).toEqual(
+            expect.arrayContaining([
+              "texSecurityAwaitingEvidence",
+              "texSecurityNoApplicableAdvisory",
+              "texAdvisoryFailed",
+              "texFixFailed",
+              "texRecoveryPause",
+            ]),
+          );
         if (view === "admin-render")
           expect(keys).toEqual(adminRenderMessageKeys);
         if (isApp && locale !== "en")

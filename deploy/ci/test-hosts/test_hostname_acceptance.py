@@ -112,6 +112,7 @@ class TerminalTest(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             ci.decide(tty, "change", login, set(), True, case)
                 login.assert_called_once()
+                self.assertEqual(ci.STAGE, "dual-" + case + "-confirmation")
                 self.assertEqual(tty.answer.call_count, 2)
         tty = Mock(deadline=float("inf"))
         tty.line.side_effect = lines
@@ -357,6 +358,35 @@ class EvidenceTest(unittest.TestCase):
             rows[3][key] = value
             with self.subTest(key=key):
                 self.assertFalse(self.accepted(rows))
+
+    def test_cleanup_reports_only_guest_and_volume_removal_results(self):
+        source = (ROOT / "container-restart.sh").read_text()
+        cleanup = source[source.index("cleanup() {"):source.index("trap cleanup EXIT")]
+        script = cleanup + """
+            HOSTNAME_ACCEPTANCE=true RUNNER_TEMP=$1 name=private image=private stage=hostname
+            run_docker() {
+                echo private >&2
+                case "$2" in
+                    rm) return "$guest_status" ;;
+                    volume) return "$volume_status" ;;
+                    image) return 0 ;;
+                esac
+            }
+            guest_status=$2 volume_status=$3
+            cleanup
+        """
+        for guest, volumes in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            with tempfile.TemporaryDirectory() as runner:
+                result = subprocess.run(["bash", "-euc", script, "fixture", runner, str(guest), str(volumes)],
+                                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, guest or volumes)
+                self.assertEqual(result.stdout + result.stderr, "")
+                record = Path(runner, "transition.jsonl")
+                if guest or volumes:
+                    self.assertEqual(json.loads(record.read_text()), dict(phase="failed", stage="destroy",
+                                                                         status=1, guest=not guest, volumes=not volumes))
+                else:
+                    self.assertFalse(record.exists())
 
     def test_runner_relay_requires_branch_opt_in_and_propagates_client_failure(self):
         with tempfile.TemporaryDirectory() as runner:

@@ -1,6 +1,9 @@
 import type { HostnameStatus } from "../../deploy/scripts/server-setup-hostname.mjs";
 import { publish } from "../fixtures/installation-return.js";
-import { checkScreenSpacing } from "../helpers/browser-layout.js";
+import {
+  checkScreenSpacing,
+  checkTextReflow,
+} from "../helpers/browser-layout.js";
 import type { Browser, Page } from "playwright";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import {
@@ -128,6 +131,7 @@ async function changeLanguage(page: Page, locale: "en" | "ja" | "de") {
 }
 
 for (const [locale, width] of [
+  ["de", 320],
   ["ja", 390],
   ["en", 1200],
 ] as const) {
@@ -177,6 +181,7 @@ for (const [locale, width] of [
     expect(
       await box.evaluate((node) => node.scrollWidth <= node.clientWidth),
     ).toBe(true);
+    await checkTextReflow(box);
     if (process.env.CI === "true" || process.env.CI === "1")
       await annotate(`setup-font-status-${locale}-${width}`, {
         contentType: "image/png",
@@ -2592,6 +2597,16 @@ it.each([
     expect(await tools.innerText()).toContain(
       setupText("ja")("httpsPolicy-" + before),
     );
+    if (action === "adopt") {
+      await page.setViewportSize({ width: 320, height: 844 });
+      await changeLanguage(page, "de");
+      const de = setupText("de");
+      expect(await tools.innerText()).toContain(de("httpsPolicy-" + before));
+      await tools
+        .getByRole("button", { name: de("httpsPolicy-adopt") })
+        .waitFor();
+      await checkTextReflow(tools);
+    }
     await changeLanguage(page, "en");
     const t = setupText("en");
     const label = (name: string) => t("httpsPolicy-" + name);
@@ -3348,16 +3363,26 @@ for (const [locale, width] of [
   });
 }
 
-it("offers eight independent font events with delivery off", async ({
+it("offers eight independent font events and the existing availability warning with delivery off", async ({
   annotate,
 }) => {
   const { page, settings } = await deliveryFixture();
+  await page.setViewportSize({ width: 320, height: 844 });
+  await changeLanguage(page, "de");
+  const t = setupText("de");
   for (const channel of ["webhook", "smtp"]) {
     const choices = page.locator(
       "#kinds-" + channel + ' input[value^="font_"]',
     );
     await choices.first().waitFor({ state: "attached" });
     expect(await choices.count()).toBe(9);
+    for (const choice of await choices.all()) {
+      const key = await choice.inputValue();
+      expect(
+        await choice.evaluate((input) => input.closest("label")?.textContent),
+      ).toBe(t(key));
+    }
+    await checkTextReflow(page.locator("#kinds-" + channel));
     expect(
       await page.locator("#kinds-" + channel + " input:checked").count(),
     ).toBe(0);

@@ -1,3 +1,6 @@
+import { appCatalog } from "../../apps/admin-web/src/app-messages.js";
+import { styles } from "../../apps/admin-web/src/assets/styles.js";
+import { personalFontMessages } from "../../packages/client-core/src/personal-font-messages.js";
 import { build } from "esbuild";
 import { expect, it } from "vitest";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
@@ -5,10 +8,24 @@ import { privatePlan } from "../fixtures/personal-fonts.js";
 import { fontCheckFixture } from "../fixtures/fonts.js";
 import type { PersonalFontClient } from "../../packages/client-core/src/personal-fonts.js";
 
-it("reviews the current diagnosis, invalidates old controls and only reports an explicit committed lookup", async () => {
+it.each(["en", "de"] as const)(
+  "reviews the current diagnosis, invalidates old controls and only reports an explicit committed lookup in %s",
+  review,
+);
+
+async function review(locale: "en" | "de") {
+  const messages = appCatalog(locale);
+  const m = personalFontMessages[locale];
+  if (locale === "en")
+    expect(m).toMatchObject({
+      preview: "Review personal fonts",
+      confirm: "Confirm private registration",
+      result: "Check registration",
+    });
   const bundle = await build({
     stdin: {
       contents: `
+ export {setAppMessages} from "./apps/admin-web/src/browser/app/messages.ts";
  export {fontCheck} from "./apps/admin-web/src/browser/app/font-check.ts";
  export {personalFontPanel} from "./apps/admin-web/src/browser/app/personal-fonts.ts";
  export {establishSession} from "./apps/admin-web/src/browser/app/api.ts";
@@ -24,20 +41,30 @@ it("reviews the current diagnosis, invalidates old controls and only reports an 
   if (!script) throw new Error("Missing script");
   const browser = await launchTestBrowser();
   try {
-    const page = await newTestPage(browser);
+    const page = await newTestPage(browser, {
+      viewport: { width: 320, height: 844 },
+    });
     await page.setContent(
-      '<html lang="en"><body><main><select><option>lualatex</option></select><details><input type="checkbox"></details><dialog open></dialog></main></body></html>',
+      `<!doctype html><html lang="${locale}"><body><main class="page"><select><option>lualatex</option></select><details><input type="checkbox"></details><dialog open></dialog></main></body></html>`,
     );
+    await page.addStyleTag({ content: styles });
     await page.addScriptTag({ content: script.text });
     const state = await page.evaluate(
-      async ({ report, plan }) => {
-        const { fontCheck, personalFontPanel, establishSession } = (
+      async ({ report, plan, m, messages }) => {
+        const {
+          fontCheck,
+          personalFontPanel,
+          establishSession,
+          setAppMessages,
+        } = (
           window as unknown as {
-            offlineFonts: typeof import("../../apps/admin-web/src/browser/app/font-check.js") &
+            offlineFonts: typeof import("../../apps/admin-web/src/browser/app/messages.js") &
+              typeof import("../../apps/admin-web/src/browser/app/font-check.js") &
               typeof import("../../apps/admin-web/src/browser/app/personal-fonts.js") &
               typeof import("../../apps/admin-web/src/browser/app/api.js");
           }
         ).offlineFonts;
+        setAppMessages(messages);
         const calls: string[] = [];
         const checkInputs: unknown[] = [];
         const previews: unknown[] = [];
@@ -172,11 +199,11 @@ it("reviews the current diagnosis, invalidates old controls and only reports an 
         main.append(source.root);
         async function open(root: HTMLElement) {
           await diagnose(root);
-          const preview = button(root, "Review personal fonts");
-          if (!preview) throw failure(root, "Missing Review personal fonts");
+          const preview = button(root, m.preview);
+          if (!preview) throw failure(root, "Missing " + m.preview);
           preview.click();
           preview.click();
-          return waitForButton(root, "Confirm private registration");
+          return waitForButton(root, m.confirm);
         }
         const old = await open(source.root);
         choice.click();
@@ -197,10 +224,24 @@ it("reviews the current diagnosis, invalidates old controls and only reports an 
         );
         next.click();
         const confirm = await open(source.root);
+        const reviewText = required(
+          source.root.querySelector("section"),
+        ).innerText;
+        const missing = [m.scope, m.confirm, m.cancel].filter(
+          (label) => !reviewText.includes(label),
+        );
+        const overflow = [
+          source.root,
+          ...source.root.querySelectorAll("p,button,a"),
+        ].some(
+          (node) =>
+            node.scrollWidth > node.clientWidth + 1 ||
+            node.getBoundingClientRect().right > innerWidth + 1,
+        );
         const planText = source.root.querySelector("section")?.innerHTML;
         confirm.click();
         confirm.click();
-        const lookup = await waitForButton(source.root, "Check registration");
+        const lookup = await waitForButton(source.root, m.result);
         const unknown = source.root.querySelector("section")?.textContent;
         lookup.click();
         lookup.click();
@@ -210,7 +251,7 @@ it("reviews the current diagnosis, invalidates old controls and only reports an 
           () =>
             !!source.root
               .querySelector("section")
-              ?.textContent.includes("Select the fonts and check again"),
+              ?.textContent.includes(m.committed),
         );
         const committed = source.root.querySelector("section")?.textContent;
         source.dispose();
@@ -237,6 +278,8 @@ it("reviews the current diagnosis, invalidates old controls and only reports an 
         return {
           calls,
           ordinaryCount,
+          missing,
+          overflow,
           checkInputs,
           previews,
           planText,
@@ -244,7 +287,7 @@ it("reviews the current diagnosis, invalidates old controls and only reports an 
           committed,
         };
       },
-      { report: fontCheckFixture(), plan: privatePlan() },
+      { report: fontCheckFixture(), plan: privatePlan(), messages, m },
     );
     expect(state.ordinaryCount).toBe(1);
     expect(state.calls).toEqual([
@@ -278,12 +321,18 @@ it("reviews the current diagnosis, invalidates old controls and only reports an 
       revisionId: "revision_" + "4".repeat(32),
       diagnosis: { characters: "A字e\u0301" },
     });
+    expect(state.overflow).toBe(false);
+    expect(state.missing).toEqual([]);
     expect(state.planText).toContain("Example.ttc");
     expect(state.planText).not.toMatch(/secret|source_|font_|R{43}|a{64}/);
-    expect(state.unknown).toContain("Registration is unknown");
+    expect(state.unknown).toContain(m.unknown);
+    expect(state.committed).toContain(m.committed);
+    if (locale === "en") {
+      expect(state.unknown).toContain("Registration is unknown");
+      expect(state.committed).toContain("Select the fonts and check again");
+    }
     expect(state.unknown).not.toContain("secret");
-    expect(state.committed).toContain("Select the fonts and check again");
   } finally {
     await browser.close();
   }
-});
+}

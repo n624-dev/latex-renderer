@@ -87,9 +87,10 @@ cleanup() {
         run_docker 10s logs --tail 80 "$name" >&2 || true
         guest journalctl -b -u stage0-prepare -u stage0-record --no-pager -n 40 >&2 || true
     fi
-    local removed=true
-    run_docker 10s rm -f "$name" >/dev/null 2>&1 || removed=false
-    run_docker 30s volume rm "$name-opt" "$name-etc" "$name-var" >/dev/null 2>&1 || removed=false
+    local removed=true guest_removed=true volumes_removed=true
+    run_docker 10s rm -f "$name" >/dev/null 2>&1 || guest_removed=false
+    run_docker 30s volume rm "$name-opt" "$name-etc" "$name-var" >/dev/null 2>&1 || volumes_removed=false
+    if [[ $guest_removed == false || $volumes_removed == false ]]; then removed=false; fi
     if [[ ${HTTPS_PREDECESSOR_GUEST:-false} == true || ${HTTPS_CONFIG_RECOVERY:-false} == true ]]; then
         run_docker 10s image rm "$image" >/dev/null 2>&1 || removed=false
         if [[ ${HTTPS_CONFIG_RECOVERY:-false} == true ]]; then
@@ -105,7 +106,12 @@ cleanup() {
         exit "$status"
     fi
     run_docker 10s image rm "$image" >/dev/null 2>&1 || true
-    if [[ (${HOSTNAME_ACCEPTANCE:-false} == true || $stage == font-inspection) && $removed == false ]]; then
+    if [[ ${HOSTNAME_ACCEPTANCE:-false} == true && $removed == false ]]; then
+        printf '{"phase":"failed","stage":"destroy","status":1,"guest":%s,"volumes":%s}\n' \
+            "$guest_removed" "$volumes_removed" >> "$RUNNER_TEMP/transition.jsonl"
+        exit 1
+    fi
+    if [[ $stage == font-inspection && $removed == false ]]; then
         echo '{"phase":"failed","stage":"destroy","status":1}' >> "$RUNNER_TEMP/transition.jsonl"
         exit 1
     fi

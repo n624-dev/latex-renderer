@@ -25,6 +25,7 @@ import {
   installationStore,
 } from "../../scripts/server-install-files.mjs";
 import { installationSnapshotDigest } from "../../scripts/server-install-transaction.mjs";
+import { stage as mark } from "./transition-stage.mjs";
 
 const unit = "latex-renderer-ingress.service";
 const python = "/usr/local/lib/ingress_evidence.py";
@@ -74,12 +75,23 @@ function committed(environment, rendererGid, certificate, privateKey) {
   return journal;
 }
 
-function fixtureStore() {
+export async function withFixtureLock(stage, action) {
+  await stage("ingress-lock");
+  // Stopping the GC timer leaves an already running collection in flight.
+  const lock = await acquireMutationLock({ waitSeconds: 5 });
+  try {
+    await stage("ingress-preflight");
+    await action(lock);
+  } finally {
+    await lock.release();
+  }
+}
+
+function fixtureStore(stage) {
   const rendererGid = applicationRuntimeGroup();
   const setup = installationStore(rendererGid);
-  const locked = async (action) => {
-    const lock = await acquireMutationLock();
-    try {
+  const locked = (action) =>
+    withFixtureLock(stage, async (lock) => {
       const { checks } = ingressRuntimeChecks(lock);
       await checks.heldMutationIdentity("self", lock.fd);
       await checks.authenticationChangeStatus();
@@ -88,11 +100,10 @@ function fixtureStore() {
       const reload = ingressReloadStore(rendererGid, setup, { fresh: true });
       assert((await reload.journal()) === null);
       await action();
-    } finally {
-      await lock.release();
-    }
-  };
+    });
   async function seed(journal) {
+    // The separate recording control keeps its config-recording marker.
+    if (journal.phase === "committed") await stage("ingress-seed");
     await setup.checkSetupJournals();
     const path = installationJournalRoot + "/ingress-reload.json";
     const slot = { ...setup.journalSlot(), path, maximum: 192 * 1024 };
@@ -141,6 +152,11 @@ function retain() {
 // Only the first custom PEM cell resumes here. Require successful real
 // completion before touching the listener or creating the expiry fixture.
 export async function afterOnlineBoot() {
+  let detail = "ingress-fixture";
+  const stage = (name) => {
+    detail = name;
+    return mark(name);
+  };
   try {
     assert(
       process.getuid() === 0 &&
@@ -155,10 +171,14 @@ export async function afterOnlineBoot() {
           "file:///home/runner/work/transition/deploy/ci/test-hosts/ingress-fixture.mjs",
     );
     assert((await lstat("/.dockerenv")).isFile());
+    detail = "ingress-online";
     run("/usr/bin/python3", "-I", "-B", "-S", python, "online");
+    await stage("ingress-listener");
     run("/usr/bin/systemctl", "stop", unit);
-    const { rendererGid, setup, locked, seed } = fixtureStore();
+    await stage("ingress-stopped");
+    const { rendererGid, setup, locked, seed } = fixtureStore(stage);
     await locked(async () => {
+      await stage("ingress-stopped");
       const read = (name) => setup.read(setup.slot(name));
       assert((await read("lanConfig")) === null);
       await seed(
@@ -170,9 +190,10 @@ export async function afterOnlineBoot() {
         ),
       );
     });
+    await stage("ingress-retained");
     retain();
   } catch {
-    throw new Error("Restricted online rehearsal failed");
+    throw new Error(`Restricted online rehearsal failed at ${detail}`);
   }
 }
 
@@ -188,9 +209,10 @@ export async function rehearseIngress(rollback, stage, ownerId, recovery) {
           "/home/runner/work/transition/deploy/ci/update-e2e.mjs",
     );
     assert((await lstat("/.dockerenv")).isFile());
-    const { rendererGid, setup, locked, seed } = fixtureStore();
+    const { rendererGid, setup, locked, seed } = fixtureStore(stage);
     let journal, hostname;
     await locked(async () => {
+      await stage("ingress-ledger");
       const ledger = validateLedger(
         JSON.parse(
           await setup.read({
@@ -211,12 +233,14 @@ export async function rehearseIngress(rollback, stage, ownerId, recovery) {
         releases + ledger.successful[0].id ===
           (await realpath("/opt/latex-renderer/current")),
       );
+      await stage("ingress-preflight");
       const original = await setup.read(setup.slot("environment"));
       if (process.env.HOSTNAME_ACCEPTANCE === "true") {
         await stage("hostname-setup");
         hostname = await import("./hostname-fixture.mjs");
       }
       const initial = hostname && (await hostname.preparePair(original, run));
+      await stage("ingress-seed");
       const certificate = await readFile(
         initial?.cert ?? ciCertificate,
         "utf8",
@@ -287,6 +311,7 @@ export async function rehearseIngress(rollback, stage, ownerId, recovery) {
     ).trim();
     assert(!worker || /^[a-f0-9]{64}$/.test(worker));
     async function prepareRuntime() {
+      await stage(recovery ? "config-runtime" : "ingress-stopped");
       // Enable only the guest listener while both journals are idle.
       // The installed timer and its dependencies stay untouched.
       // Preserve ExecStartEx on the running master until the negative control.
@@ -311,7 +336,6 @@ export async function rehearseIngress(rollback, stage, ownerId, recovery) {
     }
     if (recovery) {
       assert(!worker);
-      await stage("config-runtime");
       await locked(prepareRuntime);
       await stage("config-recording");
       await recovery(journal, seed);

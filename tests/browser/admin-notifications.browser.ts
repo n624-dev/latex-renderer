@@ -1,3 +1,4 @@
+import { checkTextReflow } from "../helpers/browser-layout.js";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { Browser, Page } from "playwright";
@@ -41,6 +42,7 @@ const fontCauses = [
   "font_compatibility_changed",
   "font_auto_update_failed",
   "font_auto_repair_failed",
+  "font_unavailable",
 ] as const;
 let browser: Browser | undefined;
 const pages: Page[] = [];
@@ -479,14 +481,15 @@ it("wraps long labels on a phone and opens the server storage section", async ()
   expect(new URL(page.url()).hash).toBe("#storage");
 });
 
-it("shows font notices only to owners with separate information and critical badges", async ({
+it("shows font notices only to owners with information, warning and critical badges", async ({
   annotate,
 }) => {
   const { page, state } = await fixture();
   state.entries = fontCauses.map((cause, i) => ({
     cause,
     id: entryId(i),
-    severity: i < 2 ? "info" : "critical",
+    severity:
+      cause === "font_unavailable" ? "warning" : i < 2 ? "info" : "critical",
     openedAt: opened,
     seenAt: null,
     closedAt: null,
@@ -498,16 +501,32 @@ it("shows font notices only to owners with separate information and critical bad
     expect(await row.locator("strong").first().textContent()).toBe(
       labels[cause],
     );
+    const unavailable = cause === "font_unavailable";
     expect(await row.locator(".state").textContent()).toBe(
-      i < 2 ? labels.notificationInfo : labels.notificationCritical,
+      unavailable
+        ? labels.notificationWarning
+        : i < 2
+          ? labels.notificationInfo
+          : labels.notificationCritical,
     );
-    expect(await row.locator("a").getAttribute("href")).toBe("/app/fonts/");
+    expect(await row.locator("a").getAttribute("href")).toBe(
+      unavailable ? "/admin/jobs/" : "/app/fonts/",
+    );
   }
   if (process.env.CI)
     await annotate("Font notifications", {
       body: await page.screenshot({ fullPage: true }),
       contentType: "image/png",
     });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto("/admin/notifications/?locale=de");
+  const de = adminCatalog("de");
+  for (const [i, cause] of fontCauses.entries()) {
+    const row = page.locator("#entry-" + entryId(i));
+    await row.getByText(de[cause], { exact: true }).waitFor();
+    await row.getByRole("button", { name: de.notificationMark }).waitFor();
+  }
+  await checkTextReflow(page.locator('[aria-labelledby="notificationOpen"]'));
   state.role = "admin";
   await page.reload();
   await page.locator("#notificationOpen").waitFor();

@@ -23,21 +23,27 @@ class RecoveryWatchTest(unittest.TestCase):
         self.child.wait.return_value = 0
         self.child.poll.return_value = None
         self.triggers = iter(["0", "0"])
+        self.started = "0"
         self.due = 109000000
         self.jobs = ""
         self.output = self.enterContext(redirect_stdout(io.StringIO()))
 
     def query_value(self, command, *args):
         if command == "/usr/bin/busctl":
+            self.assertEqual(args[:4], ("--system", "--json=short", "get-property", "org.freedesktop.systemd1"))
+            path = "/org/freedesktop/systemd1/unit/latex_2drenderer_2dingress_2dcompletion_2e"
+            if args[-1] == "ExecMainStartTimestampMonotonic":
+                self.assertEqual(args[4:6], (path + "service", "org.freedesktop.systemd1.Service"))
+                return '{"type":"t","data":%s}' % self.started
+            self.assertEqual(args[4:6], (path + "timer", "org.freedesktop.systemd1.Timer"))
+            if args[-1] == "LastTriggerUSecMonotonic":
+                return '{"type":"t","data":%s}' % next(self.triggers)
             self.assertEqual(args[-1], "NextElapseUSecMonotonic")
             return '{"type":"t","data":%d}' % self.due
         if args[0] == "list-jobs":
             return self.jobs
         self.assertEqual((command, args[0]), ("/usr/bin/systemctl", "show"))
-        if args[2] == "--property=LastTriggerUSecMonotonic":
-            return next(self.triggers)
-        if args[2] == "--property=ExecMainStartTimestampMonotonic":
-            return "0"
+        self.assertFalse(args[2].endswith("Monotonic"))
         if args[1] == "stage0-record.service":
             return "active"
         return "waiting" if args[1].endswith(".timer") else "running"
@@ -62,6 +68,17 @@ class RecoveryWatchTest(unittest.TestCase):
         self.jobs = "13 latex-renderer-ingress-completion.service start waiting"
         with self.assertRaises(ValueError):
             self.watch()
+        self.launch.assert_not_called()
+
+    def test_both_untriggered_properties_require_integer_zero(self):
+        for self.started in ("1", "false", "0.0", '"0"'):
+            with self.assertRaises(ValueError):
+                self.watch()
+        self.started = "0"
+        self.triggers = iter(["false", "0.0", '"0"'])
+        for _ in range(3):
+            with self.assertRaises(ValueError):
+                self.watch()
         self.launch.assert_not_called()
 
     def test_interrupted_or_late_sample_never_retries(self):

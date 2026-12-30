@@ -9,6 +9,7 @@ import {
   requireHostnameAdmission,
 } from "../deploy/scripts/public-address-return-host.mjs";
 import { installationStore } from "../deploy/scripts/server-install-files.mjs";
+import * as locks from "../deploy/scripts/mutation-lock.mjs";
 import { provider } from "../deploy/ci/test-hosts/hostname-provider.mjs";
 import {
   candidateRoutes,
@@ -19,6 +20,7 @@ import {
 import {
   afterOnlineBoot,
   rehearsalJournal,
+  withFixtureLock,
 } from "../deploy/ci/test-hosts/ingress-fixture.mjs";
 import {
   hostnamePair,
@@ -268,10 +270,41 @@ it("requires exact two-way service membership and readable cross-user procfs", (
   expect(inspect).toThrow();
 });
 
+it("waits only for fixture lock acquisition and never replays a failed mutation", async () => {
+  const busy = Object.assign(new Error("busy"), { code: "MUTATION_LOCK_BUSY" });
+  const stage = vi.fn().mockResolvedValue(undefined);
+  const release = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const lock = { fd: 42, release };
+  const acquire = vi
+    .spyOn(locks, "acquireMutationLock")
+    .mockResolvedValue(lock);
+  const action = vi.fn().mockRejectedValue(busy);
+  try {
+    acquire.mockRejectedValueOnce(busy);
+    await expect(withFixtureLock(stage, action)).rejects.toBe(busy);
+    expect(acquire.mock.calls).toEqual([[{ waitSeconds: 5 }]]);
+    expect(stage.mock.calls).toEqual([["ingress-lock"]]);
+    expect(action).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+
+    stage.mockClear();
+    acquire.mockClear();
+    await expect(withFixtureLock(stage, action)).rejects.toBe(busy);
+    expect(acquire.mock.calls).toEqual([[{ waitSeconds: 5 }]]);
+    expect(stage.mock.calls).toEqual([["ingress-lock"], ["ingress-preflight"]]);
+    expect(action.mock.calls).toEqual([[lock]]);
+    expect(release).toHaveBeenCalledTimes(1);
+  } finally {
+    acquire.mockRestore();
+  }
+});
+
 it("keeps fixture execution out of source checkouts and release dispatch", async () => {
   await expect(helperAccess()).rejects.toThrow();
   await expect(candidateRoutes()).rejects.toThrow();
-  await expect(afterOnlineBoot()).rejects.toThrow();
+  await expect(afterOnlineBoot()).rejects.toThrow(
+    /^Restricted online rehearsal failed at ingress-fixture$/,
+  );
   const denied = onlineAccess();
   await expect(denied).rejects.toThrow(/^Restricted ingress access failed$/);
   await expect(denied).rejects.toMatchObject({ stage: "guest" });

@@ -201,9 +201,11 @@ class RestrictedIngressTest(unittest.TestCase):
         with (patch.object(transition_failure, "Path", return_value=self.marker),
               patch.object(transition_failure, "output", return_value="")):
             for phase in ("apply", "ingress-online", "ingress-expiry"):
-                for detail in ("ingress-service-fragment", "ingress-after-capabilityboundingset",
+                for detail in ("ingress-timer-read", "ingress-timer-order",
+                               "ingress-lock", "ingress-preflight", "ingress-ledger", "ingress-seed",
+                               "ingress-service-fragment", "ingress-after-capabilityboundingset",
                                "ingress-observer-start", "ingress-access-compare-sample",
-                               "ingress-candidate", "ingress-online-result"):
+                               "ingress-candidate", "ingress-online-result", "ingress-retained"):
                     self.marker.read_text.return_value = detail
                     record = json.loads(transition_failure.collect(phase, 1))
                     self.assertEqual(record["stage"], phase + "/" + detail)
@@ -212,7 +214,8 @@ class RestrictedIngressTest(unittest.TestCase):
                     self.marker.read_text.return_value = detail
                     expected = phase + "/" + detail if phase == "ingress-expiry" else phase
                     self.assertEqual(json.loads(transition_failure.collect(phase, 1))["stage"], expected)
-                for detail in ("ingress-access-private", "ingress-observer-/home", "ingress-secret",
+                for detail in ("ingress-lock-private", "ingress-seed\nprivate",
+                               "ingress-access-private", "ingress-observer-/home", "ingress-secret",
                                "ingress-expired-stopped-private", "ingress-expired-wait\nprivate"):
                     self.marker.read_text.return_value = detail
                     self.assertEqual(json.loads(transition_failure.collect(phase, 1))["stage"], phase)
@@ -227,6 +230,48 @@ class RestrictedIngressTest(unittest.TestCase):
                  (ci.TIMER, "LastTriggerUSecMonotonic"): "100", (ci.TIMER, "ActiveState"): "active",
                  (ci.TIMER, "SubState"): "elapsed", ("multi-user.target", "ActiveEnterTimestampMonotonic"): "200"}
 
+    def mock_properties(self, props):
+        paths = {
+            "latex_2drenderer_2dingress_2dcompletion_2etimer": (ci.TIMER, "Timer"),
+            "multi_2duser_2etarget": ("multi-user.target", "Unit"),
+            "latex_2drenderer_2dingress_2dcompletion_2eservice": (ci.ONLINE, "Service"),
+            "latex_2drenderer_2dauthentication_2drecovery_2eservice": (ci.AUTH, "Service"),
+            "latex_2drenderer_2dingress_2eservice": ("latex-renderer-ingress.service", "Service"),
+        }
+
+        def bus(*args):
+            self.assertTrue(args[-3].startswith("/org/freedesktop/systemd1/unit/"))
+            unit, interface = paths[args[-3].removeprefix("/org/freedesktop/systemd1/unit/")]
+            self.assertEqual(args[:-3], ("/usr/bin/busctl", "--system", "--json=short", "get-property",
+                                         "org.freedesktop.systemd1"))
+            self.assertEqual(args[-2], "org.freedesktop.systemd1." + interface)
+            return json.dumps(dict(type="t", data=int(props[unit, args[-1]])))
+
+        def show(unit, key):
+            self.assertFalse(key.endswith("Monotonic"))
+            return props[unit, key]
+
+        self.enterContext(patch.object(ci, "show", side_effect=show))
+        self.enterContext(patch.object(ci, "run", side_effect=bus))
+
+    def test_timer_read_rejects_untyped_or_out_of_range_times_before_order_check(self):
+        props = self.expiry_properties()
+        self.mock_properties(props)
+        with patch.object(ci, "installed_profile"):
+            for value in ("1min 2s", "100", True, 1.0, -1, 2**64, None):
+                with (patch.object(ci, "run", return_value=json.dumps(dict(type="t", data=value))),
+                      self.assertRaises(ValueError)):
+                    ci.scheduled_refusal(None)
+                self.assertEqual(self.last_stage(), "ingress-timer-read")
+            with patch.object(ci, "run", return_value='{"type":"s","data":100}'), self.assertRaises(ValueError):
+                ci.scheduled_refusal(None)
+            self.assertEqual(self.last_stage(), "ingress-timer-read")
+            for unit, field, value in ((ci.TIMER, "LastTriggerUSecMonotonic", "301"),
+                                       ("multi-user.target", "ActiveEnterTimestampMonotonic", "0")):
+                with patch.dict(props, {(unit, field): value}), self.assertRaises(ValueError):
+                    ci.scheduled_refusal(None)
+                self.assertEqual(self.last_stage(), "ingress-timer-order")
+
     def test_boot_marker_can_precede_stopped_refusal(self):
         props = {("stage0-record.service", "InvocationID"): "2",
                  (ci.AUTH, "ActiveState"): "activating", (ci.AUTH, "Result"): "success",
@@ -237,8 +282,8 @@ class RestrictedIngressTest(unittest.TestCase):
             self.assertEqual(self.marker.write_text.call_args.args[0], "ingress-expired-wait")
             props.update(self.expiry_properties())
 
+        self.mock_properties(props)
         with (patch.object(ci, "EVIDENCE") as evidence, patch.object(ci, "installed_profile"),
-              patch.object(ci, "show", side_effect=lambda unit, key: props[unit, key]),
               patch.object(ci.time, "monotonic", side_effect=[0, 1, 146]),
               patch.object(ci.time, "sleep", side_effect=finish_boot) as sleep,
               patch.object(ci, "handoff", return_value=dict(lock="new", files="same")),
@@ -251,8 +296,8 @@ class RestrictedIngressTest(unittest.TestCase):
 
     def test_requires_real_timer_after_boot_and_specific_handoff_refusal(self):
         props = self.expiry_properties()
-        with (patch.object(ci, "installed_profile") as profile,
-              patch.object(ci, "show", side_effect=lambda unit, key: props[unit, key])):
+        self.mock_properties(props)
+        with patch.object(ci, "installed_profile") as profile:
             self.assertEqual(ci.scheduled_refusal(None)["status"], 78)
             profile.assert_called_once_with(None)
             timer = (ci.TIMER, "SubState")
@@ -278,6 +323,9 @@ class RestrictedIngressTest(unittest.TestCase):
                         (ci.ONLINE, "ExecMainStartTimestampMonotonic", "0"), (ci.TIMER, "Triggers", ci.AUTH)):
                     with patch.dict(props, {(unit, key): value}), self.assertRaises(ValueError):
                         ci.scheduled_result(None, expired=False)
+                    if unit == listener:
+                        self.assertEqual(self.last_stage(), "ingress-listener" if key == "SubState"
+                                         else "ingress-timer-order")
             for unit, key, value in (
                     (ci.AUTH, "ExecMainExitTimestampMonotonic", "0"), (ci.AUTH, "ExecMainExitTimestampMonotonic", "301"),
                     (ci.TIMER, "LastTriggerUSecMonotonic", "0"), (ci.TIMER, "SubState", "waiting"),
@@ -442,10 +490,12 @@ class RestrictedIngressTest(unittest.TestCase):
                 sample.return_value = observed
                 with self.assertRaises(ValueError):
                     ci.online(guard)
+                self.assertEqual(self.last_stage(), "ingress-current-pair")
             sample.return_value = dict(pair="p", lock="fresh")
             guard.require_updater_journals_idle.side_effect = ValueError("still pending")
             with self.assertRaises(ValueError):
                 ci.online(guard)
+            self.assertEqual(self.last_stage(), "ingress-online-after")
             record.assert_not_called()
             guard.require_updater_journals_idle.side_effect = None
             ci.online(guard)

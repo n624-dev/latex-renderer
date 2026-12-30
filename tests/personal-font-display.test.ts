@@ -57,6 +57,22 @@ it("uses the same fields and actions in every display language", async () => {
       expect(text.trim()).not.toBe("");
       expect(text).not.toMatch(/[・·]/);
     }
+    if (locale !== "en") {
+      for (const key of [
+        "preview",
+        "scope",
+        "confirm",
+        "result",
+        "unknown",
+        "committed",
+        "expired",
+        "stopped",
+      ] as const)
+        expect(m[key], locale + " " + key).not.toBe(
+          personalFontMessages.en[key],
+        );
+    }
+    expect(m.unknown).not.toBe(m.committed);
     const f = setup(locale);
     try {
       expect(f.screen().actions[0]?.label).toBe(m.preview);
