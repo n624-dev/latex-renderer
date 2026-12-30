@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "latex-renderer": {
+      "type": "http",
+      "url": "https://latex-mcp.n624.jp/mcp"
+    }
+  }
+}

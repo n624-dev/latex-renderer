@@ -11,7 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -316,6 +316,65 @@ describe("ChatGPT plugin package", () => {
         { path: "deploy/.env", data: Buffer.from("x") },
       ]),
     ).toThrow(/must not be packaged/);
+  });
+});
+
+describe("Claude directory submission", () => {
+  const directory = "integrations/claude-directory";
+
+  it("matches the generated files and the package version", async () => {
+    await promisify(execFile)(
+      process.execPath,
+      ["client/build-claude-directory.mjs", "--check"],
+      { timeout: 10_000 },
+    );
+    const metadata = JSON.parse(await readFile("package.json", "utf8")) as Json;
+    const manifest = JSON.parse(
+      await readFile(join(directory, ".claude-plugin/plugin.json"), "utf8"),
+    ) as Json;
+    expect(manifest).toMatchObject({
+      version: metadata.version,
+      icon: "./.claude-plugin/icon.png",
+    });
+  });
+
+  it("contains only small, self-contained hosted plugin files", async () => {
+    const files = new Map<string, Buffer>();
+    for (const entry of await readdir(directory, {
+      recursive: true,
+      withFileTypes: true,
+    })) {
+      if (entry.isDirectory()) continue;
+      expect(entry.isFile(), entry.name).toBe(true);
+      const path = resolve(entry.parentPath, entry.name);
+      files.set(path, await readFile(path));
+    }
+    let bytes = 0;
+    for (const [path, data] of files) {
+      expect(data.subarray(0, 2).toString(), path).not.toBe("#!");
+      if (path === resolve(directory, ".claude-plugin/icon.png")) continue;
+      expect(
+        path === resolve(directory, "LICENSE") || /\.(md|json)$/.test(path),
+        path,
+      ).toBe(true);
+      bytes += data.length;
+      const body = data.toString();
+      expect(body, path).not.toMatch(
+        /(?:assets|agents|scripts)\/|workflow\.md|(?:japanese-[\w-]+|tikz-figure)\.tex|\w+\.(?:sh|ps1|mjs|mts)\b|openai\.yaml|n624-latex|\bCLI\b|Local (?:MCP|workflow)/i,
+      );
+      expect(body, path).not.toMatch(
+        /(?:^|[\s`])(?:bash|sh|zsh|pwsh|powershell|node|python\d*|ruby|perl)\s+[^\n`]*\.\w+/im,
+      );
+      for (const match of body.matchAll(/\]\(([^)]+)\)/g)) {
+        const target = match[1]?.split("#")[0];
+        if (!target || target.startsWith("https://")) continue;
+        expect(
+          files.has(resolve(dirname(path), target)),
+          `${path} -> ${target}`,
+        ).toBe(true);
+      }
+    }
+    expect(bytes).toBeLessThanOrEqual(500 * 1024);
   });
 });
 

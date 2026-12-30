@@ -28,6 +28,8 @@ import { readZipTextFiles } from "./fixtures/zip-text-files.mjs";
 
 const claudeManifestPath =
   "integrations/latex-renderer/.claude-plugin/plugin.json";
+const directoryManifestPath =
+  "integrations/claude-directory/.claude-plugin/plugin.json";
 
 describe("initial Debian server setup version", () => {
   it("uses the installed Stable package by default", () => {
@@ -79,6 +81,7 @@ describe("application release versions", () => {
     const root = mkdtempSync(join(tmpdir(), "release-authoring-plugin-"));
     const version = "7.8.9-rc.4";
     const build = "client/build-authoring-plugin.mjs";
+    const generate = "client/build-claude-directory.mjs";
     const references = [claudeManifestPath, "package.json"];
     try {
       runGit(root, "init", "--quiet");
@@ -86,6 +89,7 @@ describe("application release versions", () => {
       writeFileSync(join(root, "package.json"), JSON.stringify({ version }));
       mkdirSync(join(root, "client"));
       cpSync(build, join(root, build));
+      cpSync(generate, join(root, generate));
       cpSync(
         "client/plugin-package-checks.mjs",
         join(root, "client/plugin-package-checks.mjs"),
@@ -113,14 +117,16 @@ describe("application release versions", () => {
         "junction",
       );
 
-      const result = spawnSync(process.execPath, [build], {
-        cwd: root,
-        encoding: "utf8",
-        timeout: 10_000,
-      });
-      expect(result.status, result.error?.message ?? result.stderr).toBe(0);
+      for (const script of [generate, build]) {
+        const result = spawnSync(process.execPath, [script], {
+          cwd: root,
+          encoding: "utf8",
+          timeout: 10_000,
+        });
+        expect(result.status, result.error?.message ?? result.stderr).toBe(0);
+      }
       const paths = activeReleaseReferences(root, version);
-      expect(paths).toEqual(references);
+      expect(paths).toEqual([directoryManifestPath, ...references]);
       expectAllowedReleaseReferences(paths);
 
       const archive = await readZipTextFiles(
@@ -375,12 +381,15 @@ describe("application release versions", () => {
 
 function expectAllowedReleaseReferences(paths: string[]): void {
   expect(paths).toContain("package.json");
+  expect(paths).toContain(claudeManifestPath);
+  expect(paths).toContain(directoryManifestPath);
   for (const path of paths) {
     const allowed =
       path === "CHANGELOG.md" ||
       path === "client/mcpb/manifest.json" ||
       path === "docs/public/self-hosting.md" ||
       path === claudeManifestPath ||
+      path === directoryManifestPath ||
       path === "openapi/admin.openapi.yaml" ||
       path === "package.json" ||
       path === "packages/shared/src/version.ts" ||
