@@ -91,14 +91,17 @@ export function installationTransport(
         host: string;
         servername: string;
         rejectUnauthorized: boolean;
-      }) =>
-        Object.assign(transport.tlsConnect(), {
-          getPeerX509Certificate: () =>
-            fault === "later leaf" && transport.requests.length >= 4
-              ? undefined
-              : leaf,
+      }) => {
+        // A second lookup on this socket has no certificate. Each new
+        // request still has to observe its own peer, including owner probes.
+        const read = vi.fn((): X509Certificate | undefined => undefined);
+        if (fault !== "later leaf" || transport.requests.length < 4)
+          read.mockReturnValueOnce(leaf);
+        return Object.assign(transport.tlsConnect(), {
+          getPeerX509Certificate: read,
           servername: options.servername,
-        }),
+        });
+      },
     ),
     interfaces: () =>
       fault === "interface" ? {} : { lo: [{ address: "127.0.0.1" }] },

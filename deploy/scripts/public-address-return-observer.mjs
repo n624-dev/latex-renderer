@@ -14,6 +14,7 @@ import {
 } from "./ingress-legacy-reload.mjs";
 import {
   requestServingHttps,
+  servingPeerFingerprint,
   verifyServingRoutes,
 } from "./ingress-serving-routes.mjs";
 import { serving } from "./ingress-worker-evidence.mjs";
@@ -293,9 +294,9 @@ export function installationDestinationObserver(
           const socket = options.createConnection();
           requireProof(socket.authorized === true);
           mark?.("peer-read");
-          const peer = socket.getPeerX509Certificate();
+          const fingerprint = servingPeerFingerprint(options);
           mark?.("peer-match");
-          requireProof(peer?.fingerprint256 === leaf.fingerprint256);
+          requireProof(fingerprint === leaf.fingerprint256);
           mark?.("send");
           return io.request(options);
         },

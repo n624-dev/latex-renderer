@@ -1,8 +1,13 @@
+import { X509Certificate } from "node:crypto";
+import { rootCertificates } from "node:tls";
 import { EventEmitter } from "node:events";
 import { expect, it, vi } from "vitest";
 import { verifyReturnDestination } from "../deploy/scripts/public-address-return-health.mjs";
 import { installationDestinationObserver } from "../deploy/scripts/public-address-return-observer.mjs";
-import { verifyServingRoutes } from "../deploy/scripts/ingress-serving-routes.mjs";
+import {
+  servingPeerFingerprint,
+  verifyServingRoutes,
+} from "../deploy/scripts/ingress-serving-routes.mjs";
 import { remoteMcpChallenge } from "../deploy/scripts/check-remote-mcp.mjs";
 import { standaloneTemplateVersion } from "../packages/server-setup-core/src/public-routing-nginx.mjs";
 import { generateManagedIngressFiles } from "../packages/server-setup-core/src/ingress-management.mjs";
@@ -98,8 +103,9 @@ it.each([
   ["tls", "routes-health-tls"],
   ["leaf-read", "routes-health-leaf-read"],
   ["leaf-match", "routes-health-leaf-match"],
-  ["peer-read", "routes-health-peer-read"],
-  ["peer-match", "routes-health-peer-match"],
+  ["leaf-mismatch", "routes-health-leaf-match"],
+  ["peer-expectation", "routes-health-peer-match"],
+  ["peer-socket", "routes-health-peer-read"],
   ["send", "routes-health-send"],
   ["end-error", "routes-health-end-error"],
   ["call-error", "routes-health-call-error"],
@@ -151,22 +157,43 @@ it.each([
           return Promise.resolve();
         });
     const send = vi.spyOn(f.io, "request");
-    if (
-      ["leaf-read", "leaf-match", "peer-read", "peer-match"].includes(fault)
-    ) {
+    const journal = structuredClone(f.journal);
+    let observer = f.observer;
+    if (fault.startsWith("leaf-")) {
       const connect = f.io.tlsConnect.getMockImplementation();
       if (!connect) throw new Error("Missing TLS fixture");
       f.io.tlsConnect.mockImplementationOnce((options) => {
         const socket = connect(options);
-        const read = socket.getPeerX509Certificate;
-        let reads = 0;
-        socket.getPeerX509Certificate = () => {
-          if (++reads === 1 && fault.startsWith("peer-")) return read();
-          if (fault.endsWith("-read")) throw new Error("private");
-          return undefined;
-        };
+        socket.getPeerX509Certificate.mockReset().mockImplementation(() => {
+          if (fault === "leaf-read") throw new Error("private");
+          return fault === "leaf-mismatch"
+            ? new X509Certificate(rootCertificates[1] ?? "")
+            : undefined;
+        });
         return socket;
       });
+    }
+    if (fault === "peer-expectation") {
+      // The locked observer has a different pin from the health journal.
+      Object.assign(f.journal.after, { certificate: rootCertificates[1] });
+      observer = { ...f.observer, open: () => f.observer.open(f.journal) };
+    }
+    if (fault === "peer-socket") {
+      const io = f.scope.serving(origin) as {
+        request(
+          options: { createConnection(): object },
+          mark?: (step: string) => void,
+        ): unknown;
+      };
+      const request = io.request.bind(io);
+      io.request = (options, mark) => {
+        options.createConnection = () => ({
+          authorized: true,
+          getPeerX509Certificate: () => new X509Certificate(certificate),
+        });
+        return request(options, mark);
+      };
+      observer = { ...f.observer, open: () => f.scope };
     }
     if (
       [
@@ -211,9 +238,9 @@ it.each([
     const stages: string[] = [];
     await expect(
       verifyReturnDestination(
-        f.journal,
+        journal,
         {
-          observer: f.observer,
+          observer,
           ownerSha256: "f".repeat(64),
           confirm: undefined,
         },
@@ -231,6 +258,30 @@ it.each([
     f.closed();
   },
 );
+
+it("rejects caller-supplied TLS evidence and expires the observation after dispatch", async () => {
+  const f = await fixture();
+  const send = vi.spyOn(f.io, "request");
+  const peer = new X509Certificate(certificate);
+  const read = vi.fn(() => peer);
+  expect(() => {
+    servingPeerFingerprint({
+      createConnection: () => ({
+        authorized: true,
+        getPeerX509Certificate: read,
+      }),
+      fingerprint: peer.fingerprint256,
+    });
+  }).toThrow();
+  expect(read).not.toHaveBeenCalled();
+  await f.verify();
+  expect(send).toHaveBeenCalledTimes(4);
+  for (const [options] of send.mock.calls)
+    expect(() => {
+      servingPeerFingerprint(options);
+    }).toThrow();
+  f.closed();
+});
 
 it("uses the selected listener with verified destination SNI for every fresh request", async () => {
   const f = await fixture();

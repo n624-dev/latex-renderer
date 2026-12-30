@@ -354,6 +354,15 @@ are allowed. Both test names resolve directly inside the guest. The
 runner uses the inspected address, verifies the name and pins the same
 disposable TLS leaf on every connection. No port is published.
 
+During activation the guest reads the peer leaf once per HTTPS request
+from the authorized socket whose ownership it verified. The health check
+and the installation observer each compare that fingerprint with their
+own expected leaf. The observation expires when the synchronous send
+returns. Later probes must verify their own connection. The regression
+fixture returns no certificate on a second lookup so a successful change
+requires both checks to use the first observation. A missing first leaf,
+a different socket or a mismatch with either pin must stop the request.
+
 Require `hostname-evidence.jq` to accept the three transition records
 followed by all six hostname records in order.
 

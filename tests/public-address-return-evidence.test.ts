@@ -410,6 +410,11 @@ describe.skipIf(process.platform !== "linux")("hostname owner evidence", () => {
     await gate.beforeRename();
     gate.atRename();
     expect(probes.size).toBe(4);
+    expect(t.io.tlsConnect.mock.results.length).toBeGreaterThan(4);
+    for (const result of t.io.tlsConnect.mock.results) {
+      if (result.type !== "return") throw new Error("Missing TLS socket");
+      expect(result.value.getPeerX509Certificate).toHaveBeenCalledOnce();
+    }
     expect(ready).toHaveBeenCalledExactlyOnceWith({
       origin,
       generation: journal.id,

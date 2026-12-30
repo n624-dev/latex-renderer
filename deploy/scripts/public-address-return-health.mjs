@@ -6,7 +6,10 @@ import { profileRecord } from "../../packages/server-setup-core/src/profile-shap
 import { standaloneTemplateVersion } from "../../packages/server-setup-core/src/public-routing-nginx.mjs";
 import { importServerSetupReview } from "../../packages/server-setup-core/src/runtime-review.mjs";
 import { checkRemoteMcp } from "./check-remote-mcp.mjs";
-import { verifyServingRoutes } from "./ingress-serving-routes.mjs";
+import {
+  servingPeerFingerprint,
+  verifyServingRoutes,
+} from "./ingress-serving-routes.mjs";
 import { installationSnapshotDigest } from "./server-install-transaction.mjs";
 
 function requireProof(value) {
@@ -229,10 +232,9 @@ export async function verifyReturnDestination(
         // require the installed leaf on every actual request socket.
         request(options, mark = undefined) {
           mark?.("leaf-read");
-          const socket = options.createConnection();
-          const peer = socket.getPeerX509Certificate();
+          const fingerprint = servingPeerFingerprint(options);
           mark?.("leaf-match");
-          requireProof(peer && peer.fingerprint256 === leaf.fingerprint256);
+          requireProof(fingerprint === leaf.fingerprint256);
           mark?.("send");
           return mark && observer.open
             ? io.request(options, mark)

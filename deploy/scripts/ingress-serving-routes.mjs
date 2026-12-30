@@ -35,6 +35,24 @@ function requireProof(value) {
   if (!value) throw new Error("Unverified serving route");
 }
 
+// Only the synchronous send on the accepted TLS socket can share a leaf.
+// Neither the HTTP options nor a caller can supply the observed fingerprint.
+const sending = new WeakMap();
+
+export function servingPeerFingerprint(options) {
+  const entry = sending.get(options);
+  requireProof(
+    entry &&
+      options.createConnection === entry.connect &&
+      options.createConnection() === entry.socket &&
+      entry.socket.authorized === true &&
+      !entry.socket.destroyed,
+  );
+  if (!Object.hasOwn(entry, "fingerprint"))
+    entry.fingerprint = entry.socket.getPeerX509Certificate()?.fingerprint256;
+  return entry.fingerprint;
+}
+
 // Inject the locked host's routeWorker, procfs and transport. Each HTTP
 // request uses the exact socket checked below, with no Agent or retry.
 /** @param {AbortSignal} [cancellation] */
@@ -172,7 +190,18 @@ async function probeServing(input, version, io, cancellation, request) {
         stage?.(name + "-request");
         const mark = stage ? (step) => stage(name + "-" + step) : undefined;
         const response = await boundedIngressRequest(
-          mark ? (options) => io.request(options, mark) : io.request,
+          (options) => {
+            if (secure)
+              sending.set(options, {
+                socket: secure,
+                connect: options.createConnection,
+              });
+            try {
+              return mark ? io.request(options, mark) : io.request(options);
+            } finally {
+              sending.delete(options);
+            }
+          },
           {
             hostname: host,
             port,
