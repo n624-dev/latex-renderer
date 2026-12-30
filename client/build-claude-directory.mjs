@@ -107,6 +107,17 @@ replace(
   " Otherwise read the downloaded `compile.log`.",
   "",
 );
+// Claude passes attachments through the gateway's own upload tools.
+replace(
+  refs + "/workflow-remote.md",
+  "To inspect an attached PDF, use `request_attached_pdf_inspection` when the connected server lists it. Reuse the request key after an interrupted reply.",
+  "To inspect an attached PDF, use `inspect_attached_pdf` when the connected server lists it. Otherwise use `request_attached_pdf_inspection` if it is listed and you can supply the attachment reference it requires, and reuse its request key after an interrupted reply. If neither can take the file, say that the PDF cannot be inspected on this connection.",
+);
+replace(
+  refs + "/workflow-remote.md",
+  "- For a new document, use `create_source` for small multi-file input",
+  "- For attached TeX files, use `import_attached_tex_zip` or `import_attached_source_files` when the connected server lists them.\n- For a new document, use `create_source` for small multi-file input",
+);
 const review = refs + "/quality-review.md";
 replace(review, "Remote or Local workflow", "Remote MCP workflow");
 replace(
