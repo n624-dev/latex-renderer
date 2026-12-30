@@ -106,6 +106,7 @@
   "cliUse": "Konverter lokale filer med én kommando.",
   "externalName": "KI-tilkoblinger",
   "externalUse": "Opprett og konverter dokumenter i støttede apper.",
+  "claudeUse": "Legg til fra Claude-katalogen og koble til din egen server.",
   "apiUse": "Start konverteringen fra ditt eget program.",
   "os": "Operativsystem",
   "method": "Metode",

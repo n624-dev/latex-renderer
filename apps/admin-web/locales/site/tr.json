@@ -106,6 +106,7 @@
   "cliUse": "Yerel dosyaları tek komutla dönüştürün.",
   "externalName": "Yapay zekâ bağlantıları",
   "externalUse": "Desteklenen uygulamalarda belge oluşturun ve dönüştürün.",
+  "claudeUse": "Claude dizininden ekleyin ve kendi sunucunuza bağlayın.",
   "apiUse": "Kendi programınızdan dönüştürme başlatın.",
   "os": "İşletim sistemi",
   "method": "Yöntem",

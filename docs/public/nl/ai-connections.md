@@ -4,10 +4,10 @@ category: AI en MCP
 title: AI-verbindingen (Je eigen server)
 description: Verbind ChatGPT of Claude met je eigen Renderer en beheer de toegang.
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "b878f4309a3f"
-translatedFrom: "51219c030024"
+revision: "3b6bc17c5ef7"
+translatedFrom: "8ed97135de9f"
 ---
 
 Gebruik deze handleiding om via de openbare gateway verbinding te maken met je eigen server. [AI-verbindingen (Deze site)](/nl/docs/mcp/)
@@ -16,7 +16,16 @@ De beheerde gateway stuurt verzoeken door. Voor de verwerking heb je een account
 
 ## De app toevoegen {#アプリを追加する}
 
-De beheerder hoeft de HTTPS-relay of de agent maar één keer in te schakelen. Gebruik in beide apps de URL van de openbare gateway. Bij HTTPS vul je daarna op de gatewaypagina je eigen serveradres in.
+De beheerder hoeft de HTTPS-relay of de agent maar één keer in te schakelen.
+
+### Toevoegen vanuit de Claude-directory {#claude-のディレクトリから追加する}
+
+1. Open [LaTeX Renderer in de Claude-directory](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) en voeg het toe. Er zit een skill bij die Claude uitlegt hoe het werkt.
+2. Verbind de meegeleverde connector. Ga verder met [Een verbinding met Renderer kiezen](#renderer-への接続方式を選ぶ) zodra de gatewaypagina opent.
+
+### Handmatig registreren {#手動で登録する}
+
+Registreer voor ChatGPT, of als je de Claude-directory niet kunt gebruiken, de URL van de openbare gateway. Bij HTTPS vul je daarna op de gatewaypagina je eigen serveradres in.
 
 | Veld | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ De beheerder hoeft de HTTPS-relay of de agent maar één keer in te schakelen. G
 | OAuth-client | — | `Claude's OAuth client (CIMD)` |
 | Extra headers | — | Geen |
 
-De koppeling staat nog in geen van beide catalogi. Controleer je abonnement en de instellingen van je werkruimte.
+De integratie staat nog niet in de ChatGPT-directory. Controleer je abonnement en de instellingen van je werkruimte.
 
 ## Een verbinding met Renderer kiezen {#renderer-への接続方式を選ぶ}
 

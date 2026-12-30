@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections (Your own server)
 description: Connect ChatGPT or Claude to your own Renderer and manage access.
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "9c4199154691"
-translatedFrom: "51219c030024"
+revision: "71e5a1e20d11"
+translatedFrom: "8ed97135de9f"
 ---
 
 Use this guide to connect to your own server through the public gateway. [AI connections (This site)](/en/docs/mcp/)
@@ -16,7 +16,16 @@ The hosted gateway relays requests from your AI app. You need an account on a se
 
 ## Add the app {#アプリを追加する}
 
-An administrator needs to enable the HTTPS relay or the agent once. Register the public gateway URL in either app. For HTTPS, enter your own server address later on the gateway page.
+An administrator needs to enable the HTTPS relay or the agent once.
+
+### Add it from the Claude directory {#claude-のディレクトリから追加する}
+
+1. Open [LaTeX Renderer in the Claude directory](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) and add it. This includes a skill that shows Claude how to use it.
+2. Connect the included connector. When the gateway page opens, continue with [Choose how to reach Renderer](#renderer-への接続方式を選ぶ).
+
+### Register it manually {#手動で登録する}
+
+For ChatGPT, or if you cannot use the Claude directory, register the public gateway URL. For HTTPS, enter your own server address later on the gateway page.
 
 | Field | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ An administrator needs to enable the HTTPS relay or the agent once. Register the
 | OAuth client | — | `Claude's OAuth client (CIMD)` |
 | Extra headers | — | None |
 
-Neither directory lists the integration yet. If you cannot add it, check your plan and workspace settings.
+The ChatGPT directory does not list the integration yet. If you cannot add it, check your plan and workspace settings.
 
 ## Choose how to reach Renderer {#renderer-への接続方式を選ぶ}
 

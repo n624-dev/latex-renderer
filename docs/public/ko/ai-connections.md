@@ -4,10 +4,10 @@ category: AI 및 MCP
 title: AI 연동 (자체 서버)
 description: ChatGPT 또는 Claude를 자체 Renderer에 연결하고 접근 권한을 관리합니다.
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "0ce1773535c6"
-translatedFrom: "51219c030024"
+revision: "f3ff4740b10d"
+translatedFrom: "8ed97135de9f"
 ---
 
 공개 게이트웨이를 통해 자체 서버에 연결하는 방법입니다. [AI 연동 (이 사이트)](/ko/docs/mcp/)
@@ -16,7 +16,16 @@ translatedFrom: "51219c030024"
 
 ## 앱 추가 {#アプリを追加する}
 
-관리자가 처음 한 번만 HTTPS 릴레이나 에이전트를 활성화하면 됩니다. 두 앱 모두 공개 게이트웨이 URL을 등록합니다. HTTPS로 연결할 때는 다음 게이트웨이 화면에 내 서버 주소를 입력합니다.
+관리자가 처음 한 번만 HTTPS 릴레이나 에이전트를 활성화하면 됩니다.
+
+### Claude 디렉터리에서 추가 {#claude-のディレクトリから追加する}
+
+1. [Claude 디렉터리의 LaTeX Renderer](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) 페이지를 열어 추가합니다. Claude에 사용법을 알려 주는 스킬도 함께 추가됩니다.
+2. 포함된 커넥터를 연결합니다. 게이트웨이 화면이 열리면 [연결 방식 선택](#renderer-への接続方式を選ぶ) 단계로 진행하세요.
+
+### 직접 등록 {#手動で登録する}
+
+ChatGPT를 사용하거나 Claude 디렉터리를 이용할 수 없으면 공개 게이트웨이 URL을 등록합니다. HTTPS로 연결할 때는 다음 게이트웨이 화면에 내 서버 주소를 입력합니다.
 
 | 항목 | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ translatedFrom: "51219c030024"
 | OAuth 클라이언트 | — | `Claude's OAuth client (CIMD)` |
 | 추가 헤더 | — | 없음 |
 
-아직 두 디렉터리 모두에 등록되지 않았습니다. 추가할 수 없으면 요금제와 작업 공간 설정을 확인하세요.
+ChatGPT 디렉터리에는 아직 등록되지 않았습니다. 추가할 수 없으면 요금제와 작업 공간 설정을 확인하세요.
 
 ## 연결 방식 선택 {#renderer-への接続方式を選ぶ}
 

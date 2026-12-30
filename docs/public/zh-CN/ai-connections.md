@@ -4,10 +4,10 @@ category: AI 和 MCP
 title: AI 连接（自己的服务器）
 description: 将 ChatGPT 或 Claude 连接到自己的 Renderer 并管理访问权限。
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "73ad024de429"
-translatedFrom: "51219c030024"
+revision: "07b8f804270a"
+translatedFrom: "8ed97135de9f"
 ---
 
 如果你要通过公共网关连接自己的服务器，请按以下步骤操作。 [AI 连接（本站）](/zh-CN/docs/mcp/)
@@ -16,7 +16,16 @@ translatedFrom: "51219c030024"
 
 ## 添加应用 {#アプリを追加する}
 
-管理员只需启用一次 HTTPS 中继或代理。两个应用都填公共网关的网址。使用 HTTPS 时，稍后在网关页面填写自己的服务器地址。
+管理员只需启用一次 HTTPS 中继或代理。
+
+### 从 Claude 目录添加 {#claude-のディレクトリから追加する}
+
+1. 打开 [Claude 目录中的 LaTeX Renderer](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) 并添加。其中还包含一个技能，用来告诉 Claude 如何使用它。
+2. 连接附带的连接器。网关页面打开后，继续阅读“[选择连接 Renderer 的方式](#renderer-への接続方式を選ぶ)”。
+
+### 手动注册 {#手動で登録する}
+
+使用 ChatGPT，或无法使用 Claude 目录时，请注册公共网关的网址。使用 HTTPS 时，稍后在网关页面填写自己的服务器地址。
 
 | 字段 | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ translatedFrom: "51219c030024"
 | OAuth 客户端 | — | `Claude's OAuth client (CIMD)` |
 | 额外的请求头 | — | 无 |
 
-两个目录都尚未收录此集成。如果无法添加，请检查套餐和工作区设置。
+ChatGPT 目录尚未收录此集成。如果无法添加，请检查套餐和工作区设置。
 
 ## 选择连接 Renderer 的方式 {#renderer-への接続方式を選ぶ}
 

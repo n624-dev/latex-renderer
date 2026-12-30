@@ -4,10 +4,10 @@ category: Yapay zekâ ve MCP
 title: Yapay zekâ bağlantıları (Kendi sunucunuz)
 description: ChatGPT veya Claude’u kendi Renderer sunucunuza bağlayın ve erişimi yönetin.
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "15532af61ebd"
-translatedFrom: "51219c030024"
+revision: "4e7c56b967d5"
+translatedFrom: "8ed97135de9f"
 ---
 
 Bu kılavuz, ortak ağ geçidi üzerinden kendi sunucunuza bağlanmanız içindir. [Yapay zekâ bağlantıları (Bu site)](/tr/docs/mcp/)
@@ -16,7 +16,16 @@ Ortak ağ geçidi istekleri iletir. Belgeleri işlemek için kendi barındırdı
 
 ## Uygulamayı ekleme {#アプリを追加する}
 
-Yöneticinin HTTPS aktarım hizmetini veya aracıyı bir kez etkinleştirmesi gerekir. Her iki uygulamada da genel ağ geçidinin URL’sini kullanın. HTTPS bağlantısı için kendi sunucunuzun adresini sonraki ağ geçidi sayfasında girin.
+Yöneticinin HTTPS aktarım hizmetini veya aracıyı bir kez etkinleştirmesi gerekir.
+
+### Claude dizininden ekleme {#claude-のディレクトリから追加する}
+
+1. [Claude dizinindeki LaTeX Renderer](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) sayfasını açıp ekleyin. Claude’a nasıl kullanılacağını gösteren bir beceri de birlikte gelir.
+2. Birlikte gelen bağlayıcıyı bağlayın. Ağ geçidi sayfası açılınca [Bağlantı yöntemini seçme](#renderer-への接続方式を選ぶ) bölümüne geçin.
+
+### Elle kaydetme {#手動で登録する}
+
+ChatGPT için veya Claude dizinini kullanamıyorsanız genel ağ geçidinin URL’sini kaydedin. HTTPS bağlantısı için kendi sunucunuzun adresini sonraki ağ geçidi sayfasında girin.
 
 | Alan | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ Yöneticinin HTTPS aktarım hizmetini veya aracıyı bir kez etkinleştirmesi ge
 | OAuth istemcisi | — | `Claude's OAuth client (CIMD)` |
 | Ek başlıklar | — | Yok |
 
-Entegrasyon henüz iki dizinde de listelenmiyor. Planınızı ve çalışma alanı ayarlarını kontrol edin.
+Entegrasyon henüz ChatGPT dizininde yok. Planınızı ve çalışma alanı ayarlarını kontrol edin.
 
 ## Bağlantı yöntemini seçme {#renderer-への接続方式を選ぶ}
 

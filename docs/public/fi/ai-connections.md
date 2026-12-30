@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Oma palvelin)
 description: Yhdistä ChatGPT tai Claude omaan Rendereriin ja hallitse käyttöoikeuksia.
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "c52b3c34e4e5"
-translatedFrom: "51219c030024"
+revision: "966847feae09"
+translatedFrom: "8ed97135de9f"
 ---
 
 Tämä ohje on sinulle, jos muodostat yhteyden omaan palvelimeesi julkisen yhdyskäytävän kautta. [Tekoäly-yhteydet (Tämä sivusto)](/fi/docs/mcp/)
@@ -16,7 +16,16 @@ Yhteinen yhdyskäytävä välittää pyynnöt. Asiakirjojen käsittelyyn tarvits
 
 ## Lisää sovellus {#アプリを追加する}
 
-Ylläpitäjän tarvitsee ottaa HTTPS-välitys tai agentti käyttöön vain kerran. Käytä kummassakin sovelluksessa julkisen yhdyskäytävän URL-osoitetta. Anna HTTPS-yhteyden palvelinosoite vasta yhdyskäytävän sivulla.
+Ylläpitäjän tarvitsee ottaa HTTPS-välitys tai agentti käyttöön vain kerran.
+
+### Lisää Clauden hakemistosta {#claude-のディレクトリから追加する}
+
+1. Avaa [LaTeX Renderer Clauden hakemistossa](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) ja lisää se. Mukana tulee taito, joka opastaa Claudea sen käytössä.
+2. Yhdistä mukana tuleva liitin. Kun yhdyskäytävän sivu avautuu, jatka kohdasta [Valitse yhteystapa](#renderer-への接続方式を選ぶ).
+
+### Rekisteröi käsin {#手動で登録する}
+
+Jos käytät ChatGPT:tä tai et voi käyttää Clauden hakemistoa, rekisteröi julkisen yhdyskäytävän URL-osoite. Anna HTTPS-yhteyden palvelinosoite vasta yhdyskäytävän sivulla.
 
 | Kenttä | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ Ylläpitäjän tarvitsee ottaa HTTPS-välitys tai agentti käyttöön vain kerra
 | OAuth-asiakas | — | `Claude's OAuth client (CIMD)` |
 | Lisäotsakkeet | — | Ei mitään |
 
-Integraatiota ei vielä ole kummassakaan hakemistossa. Tarkista tilauksesi ja työtilan asetukset.
+Integraatio ei ole vielä ChatGPT:n hakemistossa. Tarkista tilauksesi ja työtilan asetukset.
 
 ## Valitse yhteystapa {#renderer-への接続方式を選ぶ}
 

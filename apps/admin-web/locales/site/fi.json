@@ -106,6 +106,7 @@
   "cliUse": "Muunna paikalliset tiedostot yhdellä komennolla.",
   "externalName": "Tekoäly-yhteydet",
   "externalUse": "Luo ja muunna asiakirjoja tuetuissa sovelluksissa.",
+  "claudeUse": "Lisää Clauden hakemistosta ja yhdistä oma palvelimesi.",
   "apiUse": "Käynnistä muunnos omasta ohjelmasta.",
   "os": "Käyttöjärjestelmä",
   "method": "Tapa",

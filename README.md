@@ -16,6 +16,7 @@ for equations and TikZ figures.
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | Convert a document in my browser           | [Open the Web app](https://latex-render.n624.jp/app/), [Web guide](https://latex-render.n624.jp/docs/web/) |
 | Render from a terminal                     | [Install the CLI on Windows, macOS, or Linux](https://latex-render.n624.jp/docs/client/)                    |
+| Use my own server from Claude              | [Add the Claude plugin](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory), [connection guide](https://latex-render.n624.jp/docs/ai-connections/) |
 | Connect an MCP client                      | [MCP setup and workflows](https://latex-render.n624.jp/docs/mcp/)                                           |
 | Integrate rendering into my application    | [HTTP API guide](https://latex-render.n624.jp/docs/api/)                                                    |
 | Run my own server                          | [Self-hosting guide](https://latex-render.n624.jp/docs/self-hosting/)                                       |

@@ -4,10 +4,10 @@ category: KI og MCP
 title: KI-tilkoblinger (Egen server)
 description: Koble ChatGPT eller Claude til din egen Renderer og administrer tilgang.
 navOrder: 46
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "cab88484ff14"
-translatedFrom: "51219c030024"
+revision: "25800481b803"
+translatedFrom: "8ed97135de9f"
 ---
 
 Bruk denne veiledningen for å koble til din egen server via den offentlige gatewayen. [KI-tilkoblinger (Dette nettstedet)](/no/docs/mcp/)
@@ -16,7 +16,16 @@ Den sentrale gatewayen videresender forespørsler. Dokumentene behandles på din
 
 ## Legg til appen {#アプリを追加する}
 
-Administratoren trenger bare å aktivere HTTPS-releet eller agenten én gang. Bruk URL-en til den offentlige gatewayen i begge appene. Ved HTTPS oppgir du deretter din egen serveradresse på gatewayens side.
+Administratoren trenger bare å aktivere HTTPS-releet eller agenten én gang.
+
+### Legg til fra Claude-katalogen {#claude-のディレクトリから追加する}
+
+1. Åpne [LaTeX Renderer i Claude-katalogen](https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory) og legg den til. En ferdighet som viser Claude hvordan den brukes, følger med.
+2. Koble til den medfølgende koblingen. Når gatewayens side åpnes, fortsetter du med [Velg tilkoblingsmåte](#renderer-への接続方式を選ぶ).
+
+### Registrer manuelt {#手動で登録する}
+
+For ChatGPT, eller hvis du ikke kan bruke Claude-katalogen, registrerer du URL-en til den offentlige gatewayen. Ved HTTPS oppgir du deretter din egen serveradresse på gatewayens side.
 
 | Felt | ChatGPT | Claude |
 | --- | --- | --- |
@@ -28,7 +37,7 @@ Administratoren trenger bare å aktivere HTTPS-releet eller agenten én gang. Br
 | OAuth-klient | — | `Claude's OAuth client (CIMD)` |
 | Ekstra HTTP-hoder | — | Ingen |
 
-Integrasjonen står ennå ikke i noen av katalogene. Sjekk abonnementet og innstillingene for arbeidsområdet.
+Integrasjonen er ikke i ChatGPT-katalogen ennå. Sjekk abonnementet og innstillingene for arbeidsområdet.
 
 ## Velg tilkoblingsmåte {#renderer-への接続方式を選ぶ}
 
