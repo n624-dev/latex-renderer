@@ -364,7 +364,13 @@ describe.skipIf(process.platform !== "linux")("hostname owner evidence", () => {
       installed.attest,
       t.io,
     );
-    installed.bind({ assertReturnLock: f.lock, returnDestination: observer });
+    const stages: (string | null)[] = [];
+    const host = {
+      assertReturnLock: f.lock,
+      returnDestination: observer,
+      activationStage: (stage: string | null) => stages.push(stage),
+    };
+    installed.bind(host);
     await expect(
       installed.available({ origin, generation: journal.id }, signal),
     ).resolves.toBe(true);
@@ -383,6 +389,16 @@ describe.skipIf(process.platform !== "linux")("hostname owner evidence", () => {
     );
     await Promise.race([armed, pendingGate]);
     expect(ready).toHaveBeenCalledOnce();
+    expect(stages).toEqual([
+      "attest",
+      "addresses",
+      "reader",
+      "listen",
+      "probe",
+      "armed",
+      "ready",
+      null,
+    ]);
     const first = await f.login();
     await f.request(me, { Cookie: first });
     expect(f.guard).toHaveBeenCalledOnce();

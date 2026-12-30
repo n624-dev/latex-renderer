@@ -299,15 +299,21 @@ async function savePendingReturn(store, host, pending, envelope, request) {
   return { journal, address, destination };
 }
 
-async function activateAndVerify(store, host, journal) {
+async function activateAndVerify(store, host, journal, stage) {
+  stage?.("published");
   await host.validatePublished(journal.after);
+  stage?.("services");
   await host.prepareServices?.(journal.after, journal.units);
   await host.activateEngine?.(journal.after, journal.units);
+  stage?.("start");
   for (const unit of journal.units) await host.start(unit);
+  stage?.("active");
   for (const unit of journal.units)
     if (!(await host.active(unit))) throw new Error("Consumer did not start");
   await host.finishServices?.(journal.after, journal.units);
+  stage?.("health");
   await host.health(journal.after);
+  stage?.("installed");
   for (const unit of journal.units)
     if (!(await host.active(unit)))
       throw new Error("Consumer stopped during health checks");
@@ -327,12 +333,18 @@ async function finish(store, host, journal, recover = false, approved) {
   // Also covers a crash between SQLite commit and the owner's phase update.
   if (address) {
     // applyInstallation has already saved owner-ready under the same lock.
+    if (approved) host.activationStage?.("replace");
     await store.replace(journal.after, address.compatible, address.compatible);
   } else {
     await store.saveJournal({ ...journal, phase: "owner-ready" });
     journal = await publishInitialInstallation(store, host, journal, recover);
   }
-  await activateAndVerify(store, host, journal);
+  await activateAndVerify(
+    store,
+    host,
+    journal,
+    approved && host.activationStage,
+  );
   const committed = { ...journal, phase: "committed" };
   if (address) {
     const { beforeRename, atRename } = await verify();
@@ -667,6 +679,7 @@ export async function applyInstallation(
   }
   using refresh = host.refreshTimers;
   try {
+    host.activationStage?.("pause");
     refresh?.pause(journal.units);
   } catch (error) {
     // Nothing else has changed yet. Keep the record of an earlier attempt;
@@ -679,9 +692,11 @@ export async function applyInstallation(
   }
   let restoredReviewFailure = false;
   try {
+    host.activationStage?.("stop");
     await stop(host, journal.units);
     if (verifyQuiesced) {
       try {
+        host.activationStage?.("quiesced");
         await verifyQuiesced(before);
       } catch (error) {
         // No configuration has been published. Restore service activation
@@ -702,11 +717,13 @@ export async function applyInstallation(
       await host.ensureSecrets(envelope.candidate, credentials);
       await host.createOwner(journal.id, envelope.candidate, credentials);
     }
+    host.activationStage?.("owner");
     if ((await host.ownerState(journal.id)) !== "ours")
       throw new Error("Initial owner was not committed");
     const ready = { ...journal, phase: "owner-ready" };
     if (address) await store.saveJournal(ready, address.unpublished);
     else await store.saveJournal(ready);
+    host.activationStage?.("destination");
     await finish(store, host, ready, false, destination);
   } catch (error) {
     if (restoredReviewFailure) throw error;

@@ -66,7 +66,7 @@ const protocolFiles = [
   "authentication-owner-readiness.mjs",
 ];
 const protocolDigest =
-  "225c4bc475e224a0c6dd6f26c209a29d4f05b8f50951e7d0124e8ce1e96692c5";
+  "a4b0af1ac3839b8b96c5a28db2a2fb24501ceaf647f02fe425cd08098844935d";
 // The independently installed helper, not controller state, enforces the
 // schema veto and checks both journals after acquiring its own lock.
 const switchFiles = [

@@ -136,8 +136,18 @@ function probe(origin, url, options) {
 function response(url, { status, headers, body }) {
   const fields = new globalThis.Headers();
   for (const [name, values] of Object.entries(headers)) {
-    requireProof(values.length === 1 && !fields.has(name));
-    fields.set(name, values[0]);
+    // Admin and Remote MCP set HSTS via secureHeaders. Managed Nginx
+    // appends its own policy. Pin both layers in wire order, including
+    // on the private owner probe. Passive health has no upstream policy.
+    const layered =
+      name === "strict-transport-security" &&
+      !url.endsWith("/health/rendering") &&
+      isDeepStrictEqual(values, [
+        "max-age=15552000; includeSubDomains",
+        "max-age=63072000",
+      ]);
+    requireProof(!fields.has(name) && (values.length === 1 || layered));
+    for (const value of values) fields.append(name, value);
   }
   for (const name of [
     "location",

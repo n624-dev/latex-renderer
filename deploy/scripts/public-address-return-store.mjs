@@ -370,13 +370,16 @@ export async function prepareInstallationReturn(
     });
 
     async function checkHost(change) {
+      if (change) host.activationStage?.("compatibility");
       const support = await compatibility(review);
       profileRecord(support, "Installation return support", [
         "destinationHealth",
       ]);
       requireEvidence(support.destinationHealth === true);
       await host.assertReturnLock(setup);
+      if (change) host.activationStage?.("readers");
       requireEvidence((await readReaders()) === readersSha256);
+      if (change) host.activationStage?.("snapshot");
       requireEvidence(
         (await readSetupMachineId()) === machineId &&
           installationSnapshotDigest(
@@ -387,16 +390,23 @@ export async function prepareInstallationReturn(
           matchesReview(),
       );
       if (change) await records.assertState(context, change, "prior");
+      if (change) host.activationStage?.("binding");
       await binding.recheck();
     }
 
     await checkHost();
+    host.activationStage?.("approval");
     requireEvidence((await approve(review)) === review.reviewSha256);
+    host.activationStage?.("record");
     const change =
       operation === "consume"
         ? await records.prepareConsumption(context, prior.reviewSha256)
         : await records.preparePublication(context, review.recordSha256);
-    const beforeRename = () => checked(() => checkHost(change));
+    const beforeRename = () =>
+      checked(async () => {
+        await checkHost(change);
+        host.activationStage?.("pending");
+      });
     await beforeRename();
     return { change, beforeRename, destination: binding };
   });
@@ -485,6 +495,7 @@ export async function installationReturnRecovery(setup, host, journal) {
               binding,
               start,
               installed,
+              host.activationStage,
             );
             if (retry) return;
             return {

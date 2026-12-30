@@ -95,7 +95,15 @@ function checkSessions(db, challenge, report) {
 // A service group peer can connect, but only the Admin process reached on
 // this attempt's pinned HTTPS request receives the fresh correlation nonce.
 // No challenge, event, cookie or session lookup key is returned over HTTP.
-async function exchange(endpoint, challenge, signal, operation, probe, ready) {
+async function exchange(
+  endpoint,
+  challenge,
+  signal,
+  operation,
+  probe,
+  ready,
+  stage,
+) {
   const nonce = randomBytes(32).toString("hex");
   let close, cancel, timer;
   try {
@@ -131,9 +139,12 @@ async function exchange(endpoint, challenge, signal, operation, probe, ready) {
         complete();
         return "received\n";
       }
+      stage?.("listen");
       close = listenForRecovery(endpoint, respond, cancel, async () => {
         signal.throwIfAborted();
+        stage?.("probe");
         trustedLeaf = await probe(nonce, signal);
+        stage?.("armed");
         requireEvidence(
           armed && trustedLeaf && (operation === "collect" || report),
         );
@@ -150,7 +161,13 @@ async function exchange(endpoint, challenge, signal, operation, probe, ready) {
 
 // Create a reader per locked operation. The gate supplies its own private
 // transport, and checks the exact configured methods, issuer/client and leaf.
-export function hostnameEvidenceReader(identity, assertLock, fixture, ready) {
+export function hostnameEvidenceReader(
+  identity,
+  assertLock,
+  fixture,
+  ready,
+  stage,
+) {
   let previous, database, snapshot, transport;
   let state = "new";
   return async function attest(challenge, signal, operation, probe) {
@@ -191,6 +208,7 @@ export function hostnameEvidenceReader(identity, assertLock, fixture, ready) {
         operation,
         probe,
         ready,
+        stage,
       );
       await assertLock();
       current();

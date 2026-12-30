@@ -138,6 +138,7 @@ it("refuses an ordinary checkout before any hostname write, even for the reserve
     dual.replace("AUTH_PASSWORD_ENABLED=true", "AUTH_PASSWORD_ENABLED=false"),
   ]) {
     read.mockResolvedValue(input);
+    const rehearsal = vi.fn();
     for (const command of [
       {
         operation: "publish",
@@ -146,8 +147,9 @@ it("refuses an ordinary checkout before any hostname write, even for the reserve
       { operation: "consume" },
     ] as const)
       await expect(
-        requireHostnameAdmission(store, process.cwd(), command),
+        requireHostnameAdmission(store, process.cwd(), command, rehearsal),
       ).rejects.toMatchObject({ code: "HOSTNAME_METHODS_UNPROVEN" });
+    expect(rehearsal).not.toHaveBeenCalled();
   }
   expect(write).not.toHaveBeenCalled();
   expect(read).toHaveBeenCalledTimes(6);

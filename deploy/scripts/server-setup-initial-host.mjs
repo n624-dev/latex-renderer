@@ -2165,12 +2165,27 @@ async function createInitialServerSetupHost(
       locked(async (host) => {
         checkRelease();
         hostname.terminal.check();
+        let stage;
         if (!recovery) {
           await host.assertReturnLock(store);
-          await requireHostnameAdmission(store, release, command);
+          await requireHostnameAdmission(store, release, command, () => {
+            host.activationStage = (name) => {
+              if (stage !== null) stage = name;
+            };
+          });
         }
         provider.bind(host);
-        return operation(host);
+        try {
+          return await operation(host);
+        } catch (error) {
+          // Only the admitted disposable pair can record a pre-login failure.
+          if (stage)
+            await writeFile("/run/hostname-activation-stage", stage, {
+              flag: "wx",
+              mode: 0o600,
+            }).catch(() => undefined);
+          throw error;
+        }
       }, recovery);
     if (command.operation === "recover") {
       return bind(async (host) => {

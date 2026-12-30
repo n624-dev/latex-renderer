@@ -126,6 +126,19 @@ export function installationTransport(
               result.headers.forEach((value, name) => {
                 headers[name] = [value];
               });
+              const hsts = "strict-transport-security";
+              const nginx = "max-age=63072000";
+              const upstream = "max-age=15552000; includeSubDomains";
+              headers[hsts] =
+                options.path === "/health/rendering"
+                  ? [nginx]
+                  : [upstream, nginx];
+              if (fault === "reversed HSTS") headers[hsts] = [nginx, upstream];
+              if (fault === "extra HSTS")
+                headers[hsts] = [upstream, nginx, nginx];
+              if (fault === "changed HSTS")
+                headers[hsts] = ["max-age=0", nginx];
+              if (fault === "passive HSTS") headers[hsts] = [upstream, nginx];
               if (fault === "duplicate")
                 headers["content-type"] = [
                   "application/json",

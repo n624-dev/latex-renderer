@@ -59,7 +59,12 @@ export function rehearsalPair(manifest, deployment, target, bridge) {
   );
 }
 
-export async function requireHostnameAdmission(store, release, command) {
+export async function requireHostnameAdmission(
+  store,
+  release,
+  command,
+  rehearsal,
+) {
   const environment = await store.read(store.slot("environment"));
   const { deployment } = importServerSetupReview(environment);
   if (hostnameMethodsProven(deployment.authentication.authentication)) return;
@@ -107,7 +112,10 @@ export async function requireHostnameAdmission(store, release, command) {
               environment,
             ),
           ).previousOrigin;
-    if (rehearsalPair(manifest, deployment, target, bridge)) return;
+    if (rehearsalPair(manifest, deployment, target, bridge)) {
+      rehearsal?.();
+      return;
+    }
   } catch {
     // A missing or unverifiable validation installation grants nothing.
   }
@@ -235,6 +243,7 @@ export function hostnameOperation(store, identity, terminal, io = system) {
       return true;
     },
     async attest(challenge, backend, operation, probe) {
+      host.activationStage?.("attest");
       const signal = globalThis.AbortSignal.any([terminal.signal, backend]);
       await check();
       const journal = await store.journal();
@@ -256,6 +265,7 @@ export function hostnameOperation(store, identity, terminal, io = system) {
         );
         const before = importServerSetupReview(journal.before.environment)
           .deployment.ingress;
+        host.activationStage?.("addresses");
         await routes(before, challenge.origin, signal);
       }
       if (operation === "collect") {
@@ -264,20 +274,29 @@ export function hostnameOperation(store, identity, terminal, io = system) {
         );
         previous = challenge.challengeSha256;
         const { passwordEnabled, oidcEnabled } = authentication.authentication;
-        reader = hostnameEvidenceReader(identity, check, io.endpoint, () => {
-          signal.throwIfAborted();
-          terminal.ready({
-            committed,
-            origin: challenge.origin,
-            generation: challenge.generation,
-            expiresAt: challenge.expiresAt,
-            accessScope: challenge.accessScope,
-            methods: [
-              ...(passwordEnabled ? ["password"] : []),
-              ...(oidcEnabled ? ["oidc"] : []),
-            ],
-          });
-        });
+        host.activationStage?.("reader");
+        reader = hostnameEvidenceReader(
+          identity,
+          check,
+          io.endpoint,
+          () => {
+            host.activationStage?.("ready");
+            signal.throwIfAborted();
+            terminal.ready({
+              committed,
+              origin: challenge.origin,
+              generation: challenge.generation,
+              expiresAt: challenge.expiresAt,
+              accessScope: challenge.accessScope,
+              methods: [
+                ...(passwordEnabled ? ["password"] : []),
+                ...(oidcEnabled ? ["oidc"] : []),
+              ],
+            });
+            host.activationStage?.(null);
+          },
+          host.activationStage,
+        );
       }
       return reader(challenge, signal, operation, probe);
     },

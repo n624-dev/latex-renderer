@@ -6,4 +6,5 @@ export function hostnameEvidenceReader(
   assertLock: () => void | Promise<void>,
   fixture?: ReturnType<typeof hostnameEvidenceEndpoint>,
   ready?: () => void,
+  stage?: (name: string) => void,
 ): DestinationObserver["attest"];

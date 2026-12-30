@@ -136,7 +136,9 @@ export async function verifyReturnDestination(
   { observer, ownerSha256, confirm },
   start,
   installed,
+  stage = undefined,
 ) {
+  stage?.("routes");
   const files = journal.after;
   const { ingress, authentication } = importServerSetupReview(
     files.environment,
@@ -230,6 +232,7 @@ export async function verifyReturnDestination(
         routes.templateVerified &&
         routes.generationSha256 === worker.generationSha256,
     );
+    stage?.("config");
     const response = await request(origin + "/auth/config");
     const config = await json(response, 200);
     requireProof(
@@ -248,12 +251,15 @@ export async function verifyReturnDestination(
     // ADMIN_API_URL controls publication. Both standalone aliases must
     // still reach the protected Admin API even when the URL is omitted.
     for (const path of ["/admin/api/v1/me", "/admin/v1/me"]) {
+      stage?.(path === "/admin/api/v1/me" ? "admin" : "legacy-admin");
       const denial = await json(await request(origin + path), 401);
       requireProof(denial.error?.code === "LOGIN_REQUIRED");
     }
+    stage?.("mcp");
     requireProof((await checkRemoteMcp(origin, request)).ok);
     // Passive readiness includes an idle worker with no demand. Neither
     // running nor idle is evidence of an actual successful render.
+    stage?.("rendering");
     const rendering = await json(
       await request(origin + "/health/rendering"),
       200,

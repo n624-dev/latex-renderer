@@ -101,6 +101,20 @@ class TerminalTest(unittest.TestCase):
             self.assertEqual(ci.STAGE, phase + "-plan-operation-failed-" + detail)
             self.assertEqual(self.actions, [ci.AFTER])
 
+    def test_activation_failure_only_reads_fixed_stage_and_preserves_rejection(self):
+        for result in ("readers", "stop", "health", "config", "listen", "probe", "armed", "ready",
+                       "private", subprocess.CalledProcessError(1, "private")):
+            action = Mock(side_effect=[result, {}])
+            lines = dialogue(True)
+            lines[6] = json.dumps(dict(format=1, ok=False, error=dict(code="OPERATION_FAILED", message="private")))
+            with (self.assertRaisesRegex(ValueError, "^Hostname terminal failed$"),
+                  ci.credentials(action, Mock()), ci.diagnose_plan(action, "hostname-change")):
+                self.decide(True, lines)
+            detail = result if isinstance(result, str) and result != "private" else "unavailable"
+            self.assertEqual(ci.STAGE, "hostname-change-activation-operation-failed-" + detail)
+            self.assertEqual([call.args for call in action.call_args_list], [("activation-stage",), ("revoke",)])
+            self.assertEqual(self.actions, [ci.AFTER, "CHANGE " + ci.AFTER + " " + "a" * 12])
+
     def test_no_second_inspection_for_success_other_errors_or_partial_plan(self):
         action = Mock()
         with ci.diagnose_plan(action, "hostname-change"):

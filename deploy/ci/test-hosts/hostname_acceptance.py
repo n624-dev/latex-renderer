@@ -146,6 +146,19 @@ def diagnose_plan(action, phase):
     try:
         yield
     except ValueError:
+        if STAGE == phase + "-activation-operation-failed":
+            detail = "unavailable"
+            try:
+                result = action("activation-stage")
+                if result in ("approval", "record", "compatibility", "readers", "snapshot", "binding", "pending",
+                              "pause", "stop", "quiesced", "owner", "destination", "replace", "published",
+                              "services", "start", "active", "health", "installed", "routes", "config", "admin",
+                              "legacy-admin", "mcp", "rendering", "attest", "addresses", "reader", "listen",
+                              "probe", "armed", "ready"):
+                    detail = result
+            except (ValueError, OSError, subprocess.SubprocessError):
+                pass
+            STAGE += "-" + detail
         if STAGE == phase + "-plan-operation-failed":
             detail = "unavailable"
             try:
@@ -337,6 +350,8 @@ def run(name, package):
         return docker("exec", cid, *args)
 
     def action(command):
+        if command == "activation-stage":
+            return guest("/usr/bin/head", "-c", "32", "/run/hostname-activation-stage")
         trust = ("-e", "NODE_USE_SYSTEM_CA=1") if command == "diagnose-plan" else ()
         return json.loads(docker("exec", "-e", "GITHUB_RUN_ID=" + run_id, *trust, cid,
                                  "/usr/local/bin/node", FIXTURE, command))

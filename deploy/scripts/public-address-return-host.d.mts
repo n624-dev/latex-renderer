@@ -19,6 +19,7 @@ export function requireHostnameAdmission(
   store: ServerInstallStore,
   release: string,
   command: import("./public-address-return-terminal.mjs").HostnameCommand,
+  rehearsal?: () => void,
 ): Promise<void>;
 export function hostnameOrigin(origin: string): URL;
 export function hostnameAddresses(
@@ -48,6 +49,7 @@ export function hostnameOperation(
   },
 ): {
   bind(host: {
+    activationStage?: (name: string | null) => void;
     assertReturnLock: () => void | Promise<void>;
     returnDestination: InstallationDestination;
   }): void;

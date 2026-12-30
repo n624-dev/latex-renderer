@@ -111,6 +111,13 @@ it("uses the selected listener with verified destination SNI for every fresh req
   f.closed();
 });
 
+it("rejects an upstream HSTS layer on passive health", async () => {
+  const f = await fixture("passive HSTS");
+  await f.verify();
+  await expect(f.read("/health/rendering")).rejects.toThrow();
+  f.closed();
+});
+
 it("refuses arbitrary requests, redirects, credentials and changed MCP messages before connecting", async () => {
   const f = await fixture();
   await f.verify();
@@ -200,6 +207,9 @@ it.each(["lock", "journal", "files", "worker", "master", "group", "inode"])(
 
 it.each([
   "later leaf",
+  "reversed HSTS",
+  "extra HSTS",
+  "changed HSTS",
   "cookie",
   "session",
   "duplicate",
