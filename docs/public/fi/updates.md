@@ -4,13 +4,48 @@ category: Oma palvelin
 title: Palvelimen päivittäminen ja edellisen version palauttaminen
 description: Ota vakaa versio käyttöön, tarkista päivityksen tulos ja valitse palautustapa, jos päivitys epäonnistuu.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "6580b64a98bb"
-translatedFrom: "62db26115570"
+revision: "3cc76ef70891"
+translatedFrom: "0197dee4d0f3"
 ---
 
+## Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen {#permission-changes}
+
+Kaksi valinnaista oikeutta koskee vain omien yksityisten fonttien lataamista ja rekisteröintiä. Jaetut ja muiden käyttäjien fontit eivät kuulu niihin. Molemmat ovat oletuksena pois käytöstä. Päivitys, uudelleenyhdistäminen tai avaimen vaihto ei lisää niitä automaattisesti aiempiin suostumuksiin, vanhoihin `mcp`-valtuutuksiin tai avaimiin.
+
+- Jos käytät Remote MCP:tä tai julkista MCP:tä, muodosta yhteys uudelleen, valitse `mcp:fonts:prepare` Rendererin suostumussivulla, hyväksy ja päivitä työkaluluettelo.
+- Jos käytät Local MCP:tä, pyydä ylläpitäjältä uusi renderöinnin API-avain, jolla on `render:fonts:prepare` ja neljä nykyistä oikeutta (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Aseta avain yhteyden asetuksiin.
+
+Ilman oikeutta työkalu pysyy piilossa julkaisun jälkeenkin. Vain valinta tallennetaan. Lataus, rekisteröinti, vanhojen versioiden poisto ja työkalun julkaisu ovat edelleen pois käytöstä tuotannossa.
+
+Palvelimen ylläpitäjille näytetään seuraavan automaattisen varmuuskopion aika. Vain `backup request` saa tätä varten lukuoikeuden ajastimen `latex-renderer-backup.timer` neljään ominaisuuteen (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`). Se ei voi muuttaa ajastimia, lukea muita ajastimia tai luetella töitä. Vanhoilla säännöillä aika voi puuttua.
+
+Käynnistyksen jälkeen `latex-renderer-ingress-completion.service` tarkistaa HTTPS-palautuksen. Ainoa kirjoitusoikeuden poikkeus on `/etc/latex-renderer/installation-transaction`. Käyttäjät eivät saa uusia oikeuksia.
+
 ## Ennen päivitystä {#更新する前に}
+
+Ylläpitäjät voivat tarkistaa omat fonttipäivitysasetuksensa, tallennustilansa ja viimeisimmät toimintonsa.
+
+**[Järjestelmä](/admin/system/) → Tarkista omat fonttipäivityksesi**
+
+Valitse kohteen kohdalla Muokkaa. Tee kolme valintaa erikseen. Molemmat päivitysvalinnat säilyvät, kun poistat kohteen käytöstä. Lukittua versiota ei voi muuttaa. Anna lokiin syy (enintään 500 merkkiä) ja tallenna. Jos ilmenee ristiriita tai tulos jää epäselväksi, tarkista uudelleen ladatut asetukset.
+
+Lähteitä ei ole määritetty. Lataus, päivitys, käyttöönotto ja automaattinen korjaus ovat poissa käytöstä. Fonttien käyttövalmiutta ja päivitysten saatavuutta ei ole tarkistettu. Tilin käyttömäärä sisältää varaukset. Jäljellä oleva kiintiö ei takaa vapaata levytilaa.
+
+Jos päivitys peruttiin tallennuspaikan muutoksen vuoksi, syy näkyy tapahtumahistoriassa.
+
+Onnistunut päivitys säilyy historiassa. Jos versio on poistettu, historiassa kerrotaan, ettei siihen voi palata.
+
+Vanhojen versioiden poisto on pois käytöstä. Vaikka historia olisi lyhennetty, kunkin kohteen viimeisin kirjattu lykkäyksen syy ja tarkistusaika (UTC) voivat näkyä. Varmuuskopioinnin nykytila ei käy ilmi. Puuttuva tieto ei osoita lykkäystä eikä poiston turvallisuutta.
+
+`n624-latex admin system font-updates --format text`
+
+Valitse oma olemassa oleva kohde. Esimerkki ottaa kohteen ja tietoturvapäivitykset käyttöön ja poistaa tavalliset viikkopäivitykset käytöstä. Kaikki kolme ovat oletuksena pois käytöstä. Vaihda tunnus, versio (revision) ja syy. Tarkista tiedot uudelleen ristiriitatilanteessa. Tallennus ei käynnistä päivityksiä.
+
+`admin:system:write`
+
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
 
 | Päivitettävä kohde | Päivityspaikka |
 | --- | --- |

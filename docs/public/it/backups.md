@@ -4,10 +4,10 @@ category: Hosting in proprio
 title: Creare, verificare e ripristinare i backup
 description: Confronta backup periodici e punti di recupero degli aggiornamenti, verifica un archivio e ripristina i dati.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "4c5a084d761f"
-translatedFrom: "9d05a7a14185"
+revision: "463491ff240a"
+translatedFrom: "55bbddd07aed"
 ---
 
 ## Che cosa viene salvato {#何が保存されるか}
@@ -40,7 +40,19 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-La pagina di amministrazione e il terminale mostrano gli orari dei prossimi backup, verifiche e pulizie del sistema previsti da systemd. Per le attività in attesa appare lo stato al posto dell’orario. La verifica è manuale per impostazione predefinita.
+La pagina di amministrazione e il terminale mostrano gli orari dei prossimi backup, verifiche e pulizie del sistema previsti da systemd. La verifica è manuale per impostazione predefinita. [Modifiche ai permessi da v1.12.2 Stable](/it/docs/updates/#permission-changes)
+
+I proprietari vedono il motivo nella pagina dei backup e nelle notifiche aperte. L’errore resta visibile durante l’attesa e il backup successivo. Scompare dopo un backup riuscito. L’ora del prossimo avvio automatico appare solo se nota.
+
+| Campo | Significato |
+| --- | --- |
+| `insufficient_space` | Lo spazio libero era insufficiente. |
+| `timeout` | Il tempo per il backup è scaduto. |
+| `mismatch` | Il confronto ha rilevato una differenza. |
+| `key` | Si è verificato un problema con la chiave di backup. |
+| `conflict` | Un’altra operazione è entrata in conflitto con il backup. |
+| `data_growth` | La quantità di dati è aumentata durante il backup. |
+| `other` | Il backup non è riuscito per un altro motivo. |
 
 Al termine esegui `n624-latex admin backup verify`. Con `n624-latex admin backup status` controlla nome del file e ora in `latestVerification`. Il server salva il backup in `BACKUP_DIRECTORY`, per impostazione predefinita `/var/lib/latex-renderer/backups`. Nei client meno recenti privi del comando `backup` usa la pagina di amministrazione indicata sopra.
 
@@ -125,6 +137,12 @@ Usa solo un archivio locale proveniente da una posizione attendibile. La decifra
 Sostituisce database, account, lavori e file di input. Le modifiche successive e i file esclusi dal backup andranno persi. Sul server indica il nome di un backup locale della stessa versione. Controlla `lostOrChanged` e sostituisci `ID` con il valore di `approval`. Dopo un’interruzione esegui `recover`. Verifica gli accessi prima dello sblocco.
 
 `server restore` sostituisce `storage/fonts/` con i caratteri registrati e verificati dello stesso backup del database. Se un vecchio backup non contiene caratteri, l’anteprima mostra `restoreFonts: false` e i caratteri attuali restano invariati.
+
+Se il risultato indica `fontsourcePaused: true`, potrebbero mancare alcuni dati della prima verifica. Sono sospesi solo i download e gli aggiornamenti da Fontsource. I caratteri e i documenti ripristinati restano utilizzabili.
+
+Potrebbero mancare registrazioni successive al backup. Se non resta alcuna registrazione per una versione di un file, il prossimo download che supera la verifica conta come primo. Tutti gli hash conservati devono ancora corrispondere.
+
+In Amministrazione, apri Sistema e verifica i file salvati oppure esegui `n624-latex admin system preview-fontsource`. Dopo una verifica riuscita, conferma una sola volta nella stessa interfaccia. Nella CLI, usa `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` con il token ricevuto. Qualsiasi discrepanza impedisce la conferma.
 
 `BACKUP_INPUT_UNAVAILABLE` — Il lavoro è stato annullato perché i dati di input non erano inclusi nel backup.
 

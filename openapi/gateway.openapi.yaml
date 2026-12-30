@@ -1255,6 +1255,7 @@ paths:
       description: Requires the render:create scope and ownership of the Project. Uses the saved engine and pinned fonts on the current Runtime. An output override applies only to this Job. Job details include previousRuntimeDigest when the preceding recorded Runtime differs. A new render returns 503 STORAGE_PRESSURE if free storage falls below the configured minimum. It returns 503 RESOURCE_SHORTAGE while the optional automatic limit is active.
       security: [{ renderApiKey: [] }]
       parameters:
+        - { $ref: "#/components/parameters/RenderFontReceiptPreference" }
         - in: header
           name: Idempotency-Key
           required: true
@@ -1701,6 +1702,7 @@ paths:
       description: Requires the render:create scope and the Job's active render key or a rotated successor. Queues a new Job with the original Source, entrypoint, engine and outputs. After automatic one-off output cleanup, whole-Job retry remains available while the original Source and Job history are retained. Explicitly deleted Jobs and ambiguous older deletion records are excluded. Reusing the same idempotency key and original Job ID within 24 hours returns the existing retry Job.
       security: [{ renderApiKey: [] }]
       parameters:
+        - { $ref: "#/components/parameters/RenderFontReceiptPreference" }
         - {
             in: path,
             name: jobId,
@@ -1719,7 +1721,14 @@ paths:
       responses:
         "200":
           description: "The queued or replayed Job summary under job"
-          content: { application/json: { schema: { type: object, required: [job], properties: { job: { type: object, required: [id, status], properties: { id: { type: string }, status: { type: string } } } } } } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  fontReceipt: { $ref: "#/components/schemas/RenderFontReceipt" }
+                  job: { type: object, required: [id, status], properties: { id: { type: string }, status: { type: string } } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
@@ -2042,6 +2051,11 @@ paths:
     summary: Compatibility alias for /api/v1/job-tickets/{jobId}
 components:
   parameters:
+    RenderFontReceiptPreference:
+      in: header
+      name: Prefer
+      description: Request fontReceipt for the accepted Job. Omitted without render:read:own or confirmed Job ownership. The preference does not affect admission or idempotency.
+      schema: { type: string, const: render-font-receipt-v1 }
     StorageDiagnosticsPreference:
       in: header
       name: Prefer
@@ -2694,10 +2708,36 @@ components:
         entrypoint: { type: string }
         outputs: { $ref: "#/components/schemas/RenderOutputs" }
         engine: { $ref: "#/components/schemas/RenderEngine" }
+    RenderFontReceipt:
+      type: object
+      additionalProperties: false
+      description: Fixed registrations from the accepted Job manifest. A recorded empty list confirms no selection. Older Jobs without evidence use not_recorded. Hidden, inconsistent or unreadable evidence uses unavailable. Neither state includes any items.
+      required: [status, items]
+      properties:
+        status: { type: string, enum: [recorded, not_recorded, unavailable] }
+        items:
+          type: array
+          maxItems: 16
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, version]
+            properties:
+              id: { type: string }
+              version: { type: string }
+      if:
+        properties:
+          status: { enum: [not_recorded, unavailable] }
+      then:
+        properties:
+          items: { maxItems: 0 }
     ProjectRender:
       allOf:
         - { $ref: "#/components/schemas/SourceRenderResponse" }
         - { type: object, required: [projectId, revisionId], properties: { projectId: { type: string }, revisionId: { type: string }, projectRevisionId: { type: string } } }
+        - type: object
+          properties:
+            fontReceipt: { $ref: "#/components/schemas/RenderFontReceipt" }
     RenewedJobTicket:
       { type: object, required: [jobTicket, expiresAt], properties: { jobTicket: { type: string }, expiresAt: { type: string, format: date-time } } }
     PreviewLimits:
@@ -2970,6 +3010,27 @@ components:
       properties:
         usedBytes: { $ref: "#/components/schemas/StorageBytes" }
         quotaBytes: { $ref: "#/components/schemas/StorageBytes" }
+    LocalFontPreparationDiagnostic:
+      description: Only for HTTP 403 INSUFFICIENT_SCOPE during private font preparation. Ask an administrator for a new render API key with all five permissions and configure Local MCP to use it.
+      type: object
+      additionalProperties: false
+      required: [purpose, missingScopes, alternative]
+      properties:
+        purpose: { type: string, const: local_font_preparation }
+        missingScopes:
+          type: array
+          minItems: 1
+          maxItems: 5
+          uniqueItems: true
+          items:
+            type: string
+            enum: ["render:fonts:prepare", "render:create", "render:project:read", "render:fonts:read", "render:fonts:write"]
+        alternative:
+          type: object
+          additionalProperties: false
+          required: [surface]
+          properties:
+            surface: { type: string, const: api_key }
     StorageQuotaDiagnostic:
       type: object
       required: [storageGuidance]
@@ -3654,7 +3715,10 @@ components:
               minimum: 0
               description: When provided with DRAFT_VERSION_CONFLICT or DOCUMENT_CONDITIONS_CONFLICT, read and compare the current state before submitting another edit.
             cleanupRetention: { $ref: "#/components/schemas/CleanupRetention" }
-            details: { $ref: "#/components/schemas/StorageQuotaDiagnostic" }
+            details:
+              oneOf:
+                - { $ref: "#/components/schemas/StorageQuotaDiagnostic" }
+                - { $ref: "#/components/schemas/LocalFontPreparationDiagnostic" }
   headers:
     RequestId:
       description: Request identifier returned on success and failure. Matches error.requestId in standard JSON errors.
@@ -3673,3 +3737,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: lrk
+      description: >-
+        Existing operations keep their current scopes. The optional render:fonts:prepare
+        scope is reserved for Local MCP retrieval and registration of the owner's
+        private fonts. It enables no operation on this API.

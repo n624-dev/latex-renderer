@@ -6,8 +6,8 @@ description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf eine
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "a224fbc1a758"
-translatedFrom: "0c4b176dd757"
+revision: "fed05dbe3ad6"
+translatedFrom: "ea1c78a5bb23"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -264,9 +264,23 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Wiederherstellung ausstehend — `sudo n624-latex server config recover`
 
+## Status der Schriftupdates {#font-status}
+
+Bei bestehenden Installationen zeigen die Browserübersicht und das Terminalmenü die gemeinsamen Regeln dieser Version.
+
+Keine Quellen eingerichtet. Downloads, Updates, Aktivierung und automatische Reparatur sind deaktiviert. Nutzbarkeit und verfügbare Updates sind ungeprüft.
+
+Die Einrichtung kann Ihre Identität als Administrator nicht prüfen und ruft daher Ihre Ziele, Ihr Kontingent und Ihren Verlauf nicht ab.
+
+- **Als Administrator anmelden → [System](/admin/system/) → Eigene Schriftupdates prüfen**
+- CLI mit eigenem Administratorschlüssel verwenden (`admin:system:read`)
+  `n624-latex admin system font-updates --format text`
+
 ## Benachrichtigungsversand {#notification-delivery}
 
 Der Versand ist standardmäßig deaktiviert. Nach der Installation kann der Serverinhaber im Browser oder Terminal Ereignisse je Ziel auswählen, speichern und einen Test senden. Verwenden Sie HTTPS mit einem HMAC-Schlüssel von mindestens 32 Zeichen oder SMTP. Wählen Sie für SMTP TLS ab Verbindungsbeginn (meist Port 465) oder STARTTLS (meist Port 587).
+
+Wählen Sie jedes Schriftereignis einzeln aus. Namen persönlicher Schriften, Dateien, Dokumente und Projekte werden nicht gesendet.
 
 Ereignisse auswählen. Alle Zielfelder leer lassen, um das Ziel zu behalten. Ändern oder Deaktivieren löscht wartende Nachrichten. Bleibt das Ziel gleich, werden nur wartende Nachrichten zu abgewählten Ereignissen gelöscht.
 
@@ -277,6 +291,22 @@ Ein Test in der Warteschlange wurde vom Server angenommen. Prüfen Sie den Einga
 Ändern sich während der Prüfung das gespeicherte Ziel oder die Ereignisse dieses Kanals, bricht der Assistent das Speichern, Deaktivieren oder Testen ab. Öffnen Sie den Benachrichtigungsversand erneut und prüfen Sie die aktuellen Einstellungen.
 
 Der Server meldet Beginn und Ende einer Störung und versucht den Versand bis zu fünfmal. Inhaber können Fehler und Warteschlange prüfen, die Einstellungen korrigieren und einen Test senden.
+
+**Webhook (JSON)**
+
+| Feld | Bedeutung |
+| --- | --- |
+| `id` | Ereignis-ID |
+| `kind` | Benachrichtigungstyp |
+| `state` | Status |
+| `severity` | Schweregrad |
+| `time` | Zeitpunkt |
+| `text` | Nachricht |
+| `link` | Link zu Benachrichtigungen |
+| `backupFailure` | [Fehlergrund (optional)](/de/docs/backups/). Beispiel — `data_growth` (Die Datenmenge nahm während der Sicherung zu) |
+| `nextBackupAt` | Nächste automatische Sicherung (UTC, optional) |
+
+Die letzten beiden Felder sind nur bei `backup_failed` im Status `opened` möglich.
 
 ```sh
 sudo n624-latex server notifications status

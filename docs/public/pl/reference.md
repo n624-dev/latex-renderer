@@ -4,10 +4,10 @@ category: Administracja i programowanie
 title: Dokumentacja dla administratorów i programistów
 description: Zapis i odzyskiwanie wyników klienta, uwierzytelnianie MCP i procedury migracji.
 navOrder: 90
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "3ffb0909705e"
-translatedFrom: "f43191573d43"
+revision: "778c78e2d5bf"
+translatedFrom: "568277fbfeac"
 ---
 
 ## Zapis i odzyskiwanie wyników {#成果物の保存-復旧の仕様}
@@ -228,6 +228,8 @@ Edytor obsługuje angielski, japoński, chiński uproszczony, koreański, hiszpa
 ## Dziennik audytu {#監査ログ}
 
 Panel administracyjny pokazuje wykonawcę, cel i wynik każdej operacji. Szczegóły zawierają obie godziny. Brak wyniku nie oznacza błędu.
+
+Jako właściciel odfiltruj w dzienniku audytu nieudane próby tworzenia kopii zapasowej. Jeśli serwer potwierdził przyrost danych podczas tworzenia kopii, przy wyniku pojawi się przyczyna.
 
 `GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
 

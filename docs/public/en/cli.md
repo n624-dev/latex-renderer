@@ -6,8 +6,8 @@ description: Compile TeX in a terminal and download PDFs, logs, and previews.
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "6534474eec2f"
-translatedFrom: "ca9cf22eac4c"
+revision: "0970554b2ef1"
+translatedFrom: "7c18f08b9f64"
 ---
 
 Run `n624-latex main.tex` in the folder containing `main.tex` to save the PDF in that folder. If this is your first run, [install the CLI and configure the connection](/en/docs/client/).
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Read inputs, conditions and stage measurements. Use `--limit` and pass `page.nextOffset` as `--offset` for the next page. With `render:pdf:inspect`, you can also read saved qpdf messages. The PDF may still open even if the structure check fails.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Read inputs, conditions and stage measurements. Use `--limit` and pass `page.nextOffset` as `--offset` for the next page. With `render:pdf:inspect`, you can also read saved qpdf messages. The PDF may still open even if the structure check fails. After `projects render` or `jobs retry`, use `jobs manifest <jobId>` on the same connection with the returned Job ID. `fontEvidence.pinned` shows the pinned versions and IDs. If the server returns these details on acceptance, the CLI shows them automatically on stderr in a terminal or in the menu result, without another request. A selection does not prove use in the PDF.
   - **PDF structure check**
     - `passed` — Passed
     - `failed` — Failed
@@ -434,3 +434,5 @@ Use LuaLaTeX for variable fonts. Colour fonts are unsupported. `fonts show <id>`
 ## Audit log {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` lists failures, including rejections and timeouts. JSON keeps each event and adds `outcome`.
+
+With an owner key that can read both audit logs and system status, text output can show “The data grew during the backup” beside a failed backup request.

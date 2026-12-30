@@ -4,10 +4,10 @@ category: Web uygulaması
 title: Belgeleri tarayıcıda dönüştürme
 description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönüşümlerin sonuçlarını görüntüleyin.
 navOrder: 12
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "031873a72b70"
-translatedFrom: "f62e1d84895e"
+revision: "d9bc55b068f3"
+translatedFrom: "d58ec8f66dff"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -33,6 +33,10 @@ LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri 
 **Yazı tiplerini kontrol et** Yüklenen kaynağı veya kayıtlı bir sürümün menüsünü açın. Denetim seçilen motoru ve yazı tiplerini kullanır. Yazı tiplerini indirmez veya değiştirmez. Değişiklikleri yeni bir sürüm olarak kaydedin. **Örnek metin (isteğe bağlı, en çok 32 UTF-16 birimi)** — Çalışma ortamında tek bir yazı tipi çeşidi belirlenebilirse yalnızca tek başına duran karakterler denetlenir. Denetlenmeyen karakterler desteklenebilir. Kayıt tek başına yüklemeyi, glif biçimlendirmeyi veya PDF’ye gömmeyi doğrulamaz. Günlüğü ve PDF’yi kontrol edin.
 
 **[Ek yazı tipleri](/app/fonts/)** — Yüklerken sürümü, lisans adını ve tam metni girin. Yazı tiplerini dönüştürme seçeneklerinde veya düzenleyicide sürüm kaydederken seçin. Yalnızca yöneticiler paylaşabilir. LuaLaTeX veya XeLaTeX gerekir. Değişken yazı tipleri için LuaLaTeX gerekir. En fazla 16 dosya ve toplam 64 MiB. Sonraki önizlemede kullanmak için sürümü kaydedin. Mevcut işler bu sürümü korur. Devre dışı bırakmak yeni dönüştürmeleri engeller. Bir iş veya kayıtlı sürüm kullanıyorsa silinemez.
+
+Yeniden dönüştürmeden önce kayıtlı sürümün menüsünde yazı tipi dosya adlarını, sürümlerini ve kimliklerini kontrol edin.
+
+Yeniden dönüştürmeden önce sonuçta veya geçmiş menüsünde sabitlenen yazı tiplerinin dosya adlarını, sürümlerini ve kimliklerini kontrol edin. İlk PDF değişmez. Doğrulanamayan sürümler güncel sürümlerle değiştirilmez. Varsa yazı tipi ailesi ve stili de dönüştürme ayrıntılarında gösterilir. PDF içinde kullanılan yazı tipleri için üretim ayrıntılarına bakın.
 
 Yeni paylaşımlar için paylaşma ve özgün dosyayı dağıtma izinleri de dahil olmak üzere gerekli haklar kayıtlı olmalıdır. Yükleme ve imzasız paketleri içe aktarma sırasında bu izinler henüz kaydedilemiyor. Önceden paylaşılan yazı tipleri kullanılabilir durumda kalır.
 

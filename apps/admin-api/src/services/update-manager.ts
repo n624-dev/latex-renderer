@@ -127,6 +127,9 @@ export class UpdateManagerClient {
     observation?: AbortSignal,
   ): Promise<unknown> {
     const serialized = body === undefined ? undefined : JSON.stringify(body);
+    const startsUpdate =
+      method === "POST" &&
+      ["/v1/apply", "/v1/rollback", "/v1/refresh"].includes(path);
     return new Promise((resolve, reject) => {
       const request = httpRequest({
         socketPath: this.socketPath,
@@ -144,7 +147,7 @@ export class UpdateManagerClient {
         },
         ...(observation
           ? { signal: observation, timeout: 1000, agent: false as const }
-          : { timeout: 30_000 }),
+          : { timeout: startsUpdate ? 90_000 : 30_000 }),
       });
       request.on("timeout", () =>
         request.destroy(

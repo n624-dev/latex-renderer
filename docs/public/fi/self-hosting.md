@@ -4,10 +4,10 @@ category: Oma palvelin
 title: LaTeX Rendererin ylläpito omalla palvelimella
 description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön palvelu päivityksineen ja varmuuskopioineen.
 navOrder: 63
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.2.0"
-revision: "c9d3c9b77430"
-translatedFrom: "f29039b51758"
+revision: "35714f2cfeab"
+translatedFrom: "177a5a6c6278"
 ---
 
 ## Asennusvaihtoehdot {#現在の提供状況}
@@ -99,6 +99,56 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 ```
 
 Avaa osoitteessa `/admin/` kohta **API-avaimet** ja etsi avain nimen ja etuliitteen perusteella. Tarkista kohdasta **Tiedot** avaimen tunnus, palvelutili ja oikeudet. Valitse kyseisellä rivillä **Mitätöi** ja vahvista. Valitse sitten **Myönnä API-avain**, palvelutili, avaimen tyyppi ja tarkoitetut oikeudet, anna nimi ja valitse **Myönnä**. Valitse **Kopioi**, tallenna avain turvallisesti ja valitse **Sulje**. Avain näytetään vain kerran. Toimita se turvallista kanavaa pitkin.
+
+## Rendererin yhdistäminen julkiseen yhdyskäytävään {#ai-relay}
+
+Ylläpitäjän tarvitsee ottaa HTTPS-välitys tai agentti käyttöön vain kerran.
+
+**HTTPS**
+
+Avaa palvelimen asetuksista **HTTPS-välitys** ja tarkista julkinen osoite. Polkujen `/mcp` ja `/.well-known/oauth-protected-resource/mcp` on oltava käytettävissä HTTPS-portissa 443.
+
+Voit tarkistaa tilan myös komennolla `sudo n624-latex server ai https status --json`. Esikatsele muutos komennolla `sudo n624-latex server ai https enable` tai `sudo n624-latex server ai https disable` ja vahvista toistamalla komento lisäyksellä `--approval ID`. Tavallisesti Remote MCP käynnistyy uudelleen. Jos palvelu on pysäytetty tai se on kaatunut, asetus tallennetaan käynnistämättä palvelua. Välitys pysyy poissa käytöstä seuraavalla käynnistyskerralla. Välityksen poistaminen käytöstä säilyttää agentin kanssa yhteisen avaimen.
+
+**Agentti**
+
+`server ai` toimii myös vanhalla nimellä `server chatgpt`. Valinta `--skip` lykkää määritystä. Rekisteröi agentti komennolla `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Määritä ja käynnistä palvelu erikseen. Tarkista tila komennolla `sudo n624-latex server ai --status`.
+
+`--stop` pysäyttää palvelun ja poistaa sen käytöstä. `--retire-key` mitätöi ensin avaimen ja sen jälkeen pysäyttää palvelun ja poistaa sen käytöstä. Vaihda avain lisäämällä rekisteröintikomentoon `--rotate-agent-key`. Kun avaimen vaihto on onnistunut, käynnistä agenttipalvelu uudelleen. Jos rekisteröit uudelleen `--retire-key`-valinnan jälkeen, suorita sen sijaan `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+
+[Lisää sovellus](/fi/docs/ai-connections/#アプリを追加する)
+
+### ChatGPT:n liitteet {#chatgpt-attachments}
+
+Suorassa Remote MCP -yhteydessä ja HTTPS-välityksessä Renderer hakee tiedostot. Jos `REMOTE_MCP_FILE_ORIGINS` puuttuu tai on tyhjä, tuonti on pois käytöstä. Katso agenttia varten [yhdyskäytävän asetukset](#public-mcp-gateway).
+
+OpenAI ei ilmoita tiedostoja toimittavia palvelimia. Niiden vaihtuessa kiinteä luettelo voi estää tuonnin (`ATTACHMENT_ORIGIN_INVALID`). ChatGPT:tä varten kannattaa asettaa `REMOTE_MCP_FILE_ORIGINS=*` tiedostoon `/etc/latex-renderer/renderer.env`.
+
+> [!WARNING]
+> Käytä merkkiä `*` yksinään. Sekaluettelo estää käynnistyksen. Kirjautunut käyttäjä, jolla on `mcp:render`, voi tällöin pyytää palvelua hakemaan julkisia HTTPS-osoitteita portista 443 ajan, koon ja samanaikaisten kutsujen rajoissa.
+>
+> Molemmat vaihtoehdot estävät tunnistetiedot, fragmentit, uudelleenohjaukset, suorat IP-osoitteet, muut kuin julkiset osoitteet sekä Rendererin ja yhdyskäytävän tunnetut nimet. Tuntematon rinnakkaisnimi voi jäädä huomaamatta. Älä kirjaa allekirjoitettuja URL-osoitteita tai palvelinnimiä lokiin.
+
+Suorita `sudo systemctl restart latex-renderer-remote-mcp.service`. Päivitä ChatGPT:n työkalut, tarkista `attachmentImport` työkalulla `get_renderer_capabilities` ja kokeile ZIP-tuontia ja PDF-tarkastusta. Poista tuonti käytöstä tyhjentämällä `REMOTE_MCP_FILE_ORIGINS`, käynnistämällä palvelu uudelleen ja päivittämällä työkalut.
+
+Vain tarkkaa luetteloa varten kutsu työkalua `get_profile` suoran Remote MCP -yhteyden testitilillä. Aseta tilin tunniste kohtaan `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`, käynnistä palvelu uudelleen ja päivitä työkalut. Liitä esimerkki ChatGPT:hen ja kutsu työkalua `verify_attachment_delivery_origin`. Se palauttaa vain HTTPS-alkuperän hakematta tiedostoa. Julkinen yhdyskäytävä ei tarjoa työkalua.
+
+Anna tarkistetut HTTPS-alkuperät (DNS-nimet, portti 443) pilkuilla erotettuina kohdassa `REMOTE_MCP_FILE_ORIGINS`. Poista `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`, käynnistä palvelu uudelleen ja päivitä työkalut.
+
+### Oman julkisen yhdyskäytävän ylläpito {#public-mcp-gateway}
+
+Muokkaa tiedostoa `/etc/latex-renderer-mcp-gateway/gateway.env`. Keskeytä uudet lähetykset. Anna kutsujen, lähetysten ja viimeistelyn uusintayritysten päättyä samassa prosessissa ennen yhdyskäytävän uudelleenkäynnistystä.
+
+Kun agentti muodostaa yhteyden ulospäin, yhdyskäytävä hakee tiedostot. Jos `GATEWAY_FILE_ORIGINS` puuttuu, vain `https://files.oaiusercontent.com` sallitaan. Tyhjä arvo estää tuonnin. Anna tarkistetut alkuperät pilkuilla erotettuina tai käytä ChatGPT:lle asetusta `GATEWAY_FILE_ORIGINS=*`. Samat [käyttörajat ja estot](#chatgpt-attachments) pätevät. Päivitä työkalut käynnistyksen jälkeen ja kokeile ZIP- ja PDF-tiedostoja.
+
+- [Liitteiden rajat](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Välitys agentin kautta (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
+- Kutsuilla on yhteiset rajat `GATEWAY_MAX_OPERATIONS` (256 prosessia kohti) ja `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (yleensä 32 profiilia kohti). `0` poistaa kyseisen rajan. Suurenna aiempaa arvoa `GATEWAY_MAX_OPERATIONS=2` tai poista rivi, jos tarvitset yli kaksi kutsua.
+- `GATEWAY_QUEUE_WAIT_MS` sallii yleensä 10000 ms odotusta. `0` hylkää heti. Jonon rajat ovat `GATEWAY_MAX_QUEUED` (yhteensä 16) ja `GATEWAY_MAX_QUEUED_PER_PROFILE` (yleensä 4 profiilia kohti). Kun jono on täynnä tai odotusaika päättyy, yhdyskäytävä palauttaa virheen `gateway_busy`.
+- Rajan `GATEWAY_ORDINARY_RESPONSE_BYTES` (oletus 160 KiB) ylittävät vastaukset lasketaan kokonaan kiintiöön `GATEWAY_LARGE_BUDGET_BYTES` (oletus 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` rajoittaa yhtä vastausta (esimerkissä 24 MiB). Kun yleinen tai profiilikohtainen raja (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) täyttyy, uudet kutsut ja lukeminen HTTPS-yhteyden ja agentin tiedostokanavan kautta odottavat. Toimintoja voi yhä perua. Jos vastaus varaa suorituspaikan tai muistia, sen toimittamiseen on koosta riippumatta oletuksena 60 sekuntia siitä, kun se on valmis (`GATEWAY_REPLY_DELIVERY_MS`). Katso [palvelujen muistirajat](#service-memory-limits) ja [kaikki asetukset](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+
+`GATEWAY_NATIVE_UPLOADS=off` piilottaa suorat lähetykset oletuksena. `test` sallii ne luetelluille profiileille ja `on` kaikille. Molemmat vaativat oikeuden `mcp:render`. Täysillä oikeuksilla työkaluja on oletuksena 74 ja lähetykset käytössä 77. Lataukset ja URL-tuonti ovat erillisiä.
+
+Kun käytät asetusta `test`, kutsu työkalua `get_profile` yhdyskäytävän kautta kullakin tilillä. Kopioi `structuredContent.id` kohtaan `GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS` (vähintään yksi yksilöllinen tunniste, pilkut ilman välilyöntejä). Jätä luettelo tyhjäksi asetuksilla `off` ja `on`.
 
 ## Päivitykset ja palauttaminen {#更新とロールバック}
 
@@ -265,13 +315,13 @@ Isäntäkonekohtaiset asetukset ja salaisuudet säilytetään sovelluksen ja Git
 
 ## Tar-arkiston käsinasennus ja aiemmat versiot {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjattu määritys hoitaa tai opastaa purkamisen, isäntäkoneen valmistelun ja omistajan rekisteröinnin. Avaa seuraavat ohjeet, jos otat `v1.11.0`-jakelun käyttöön käsin tai tarkistat käyttöoikeusrajat tai tunnistautumisen vaihdon.
+Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjattu määritys hoitaa tai opastaa purkamisen, isäntäkoneen valmistelun ja omistajan rekisteröinnin. Avaa seuraavat ohjeet, jos otat `v1.12.2`-jakelun käyttöön käsin tai tarkistat käyttöoikeusrajat tai tunnistautumisen vaihdon.
 
-> [!DETAILS] Version v1.11.0 lataaminen, tarkistaminen ja käyttöönotto sekä omistajan rekisteröinti
+> [!DETAILS] Version v1.12.2 lataaminen, tarkistaminen ja käyttöönotto sekä omistajan rekisteröinti
 >
-> Käytä uudessa käsinasennuksessa vakaan julkaisun [v1.11.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.11.0) arkistoa `latex-renderer-server-1.11.0-managed.tar.gz`. Julkaisun tunniste ja tiedostot ovat julkaisun jälkeen muuttumattomia. Suoraa käyttöönottoa kehityshaarasta `main` ja paikallista TeX-toimintoa `docker build` ei tueta normaalissa käytössä.
+> Käytä uudessa käsinasennuksessa vakaan julkaisun [v1.12.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.12.2) arkistoa `latex-renderer-server-1.12.2-managed.tar.gz`. Julkaisun tunniste ja tiedostot ovat julkaisun jälkeen muuttumattomia. Suoraa käyttöönottoa kehityshaarasta `main` ja paikallista TeX-toimintoa `docker build` ei tueta normaalissa käytössä.
 >
-> ### Version v1.11.0 lataaminen ja tarkistaminen {#v1-6-9をダウンロードして検証}
+> ### Version v1.12.2 lataaminen ja tarkistaminen {#v1-6-9をダウンロードして検証}
 >
 > Muuta `asset=` vastaamaan arvoa `version=`. Käytä versiosta v1.8 alkaen tiedostoa `latex-renderer-server-$version-managed.tar.gz`. Jätä aiemmissa versioissa `-managed` pois.
 >
@@ -280,7 +330,7 @@ Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjatt
 > Suorita seuraavat komennot tavallisella käyttäjätilillä samassa Bash-istunnossa. Ne tarkistavat sekä GitHub Releasesin SHA-256-tiivisteen että GitHub Actionsin alkuperätodistuksen allekirjoituksen. Alkuperätiedot välitetään julkisesta API:sta komennolle `gh` ilman GitHub-tiliä tai -tunnistetta. Jos jokin vaihe epäonnistuu, `bundle_root` jää määrittämättä. Korjaa syy ja yritä uudelleen.
 >
 > ```bash
-> version=1.11.0
+> version=1.12.2
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

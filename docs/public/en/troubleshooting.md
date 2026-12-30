@@ -4,10 +4,10 @@ category: Troubleshooting and security
 title: Troubleshooting
 description: Diagnose problems with sign-in, installation, conversion, and downloads.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "e1da52b915bd"
-translatedFrom: "2692697dfa8b"
+revision: "257e52b04514"
+translatedFrom: "f40fa9b80af6"
 ---
 
 ## Where to start {#確認する順序}
@@ -17,6 +17,8 @@ translatedFrom: "2692697dfa8b"
 3. **Read the diagnostics and log.** In the web app, open **Diagnostics** on the results page. In the CLI, check `.render/errors.json` and the detailed log at `.render/compile.log`.
 
 Open [Notifications](/admin/notifications/) in the administration menu to see open issues and history. The number counts unseen open issues. Follow the link in each entry to investigate. Marking an entry as seen for everyone leaves the issue open.
+
+Only owners see font notices. A temporary failure in the last 24 hours is separate from confirmed damage. Licence and security alerts stay open until reviewed. Damage and compatibility alerts need a successful recheck. Automatic failures need a successful retry or explicit action.
 
 Administrators can run `n624-latex admin notifications list` or choose `notifications` in the `n624-latex admin` menu. Add `--all` for history. `n624-latex admin notifications get ID` shows one entry. `n624-latex admin notifications seen ID --yes` marks it seen for everyone. It closes after recovery. Only owners see backup alerts.
 

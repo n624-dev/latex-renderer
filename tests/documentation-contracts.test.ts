@@ -55,6 +55,31 @@ describe("documentation implementation contracts", () => {
     expect(read("DEPLOYMENT.md")).toContain(`Migration ${latest}`);
   });
 
+  it("links the numbered font retention migration and its recovery policy", () => {
+    const name = readdirSync(
+      new URL("../deploy/migrations/", import.meta.url),
+    ).find((file) => file.endsWith("_font_generation_retention.sql"));
+    if (!name) throw new Error("Missing font retention migration");
+    const number = name.slice(0, 3);
+    expect(read("MIGRATIONS.md")).toContain(
+      `## Migration ${number}: Font generation retention`,
+    );
+    for (const path of ["DEPLOYMENT.md", "deploy/migrations/README.md"])
+      expect(read(path)).toContain(
+        `MIGRATIONS.md#migration-${number}-font-generation-retention`,
+      );
+    for (const path of ["MIGRATIONS.md", "BACKUP_RESTORE.md"])
+      expect(read(path)).toContain(
+        "docs/font-supply-contract.md#b19-final-reference-accounting",
+      );
+    expect(read("docs/font-supply-contract.md")).toContain(
+      "30 continuous days",
+    );
+    expect(read("BACKUP_RESTORE.md")).toContain(
+      "Daily backups leave the 30-day clock running",
+    );
+  });
+
   it("documents every canonical Gateway Worker route", () => {
     const routes = gatewayWorkerPatterns().filter((pattern) =>
       pattern.startsWith("latex.example.com/api/v1/"),

@@ -184,6 +184,12 @@ describe("public MCP connection storage", () => {
       true,
     );
     expect(canSwitchScopes(["mcp:delete"], ["mcp:delete"])).toBe(true);
+    expect(
+      canSwitchScopes(["mcp:read"], ["mcp:read", "mcp:fonts:prepare"]),
+    ).toBe(false);
+    expect(
+      canSwitchScopes(["mcp:read", "mcp:fonts:prepare"], ["mcp:read"]),
+    ).toBe(true);
   });
   it("removes an expired approval after seven days and keeps the profile ID", () => {
     const { store, https, profile, input } = fixture();

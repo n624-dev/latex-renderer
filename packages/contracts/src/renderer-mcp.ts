@@ -2,13 +2,30 @@ import { z } from "zod";
 
 // The scopes below are the individual grants used by the renderer.
 // The direct connection also accepts its existing legacy "mcp" grant.
-export const rendererMcpScopes = [
+const legacyMcpScopes = [
   "mcp:render",
   "mcp:read",
   "mcp:cancel",
   "mcp:delete",
 ] as const;
+export const prepareFontsScope = "mcp:fonts:prepare";
+export const rendererMcpScopes = [
+  ...legacyMcpScopes,
+  prepareFontsScope,
+] as const;
 export type RendererMcpScope = (typeof rendererMcpScopes)[number];
+
+// The legacy alias is frozen at the original direct permissions.
+export function hasRemoteMcpScope(
+  scopes: readonly string[],
+  required: RendererMcpScope | "mcp",
+): boolean {
+  return (
+    scopes.includes(required) ||
+    (scopes.includes("mcp") &&
+      legacyMcpScopes.some((scope) => scope === required))
+  );
+}
 
 export const publicMcpDefaultScopes = [
   "mcp:read",
@@ -20,7 +37,11 @@ export function hasMcpBase(scopes: readonly string[]): boolean {
 }
 
 export function optionalMcpScope(scope: string): boolean {
-  return scope === "mcp:cancel" || scope === "mcp:delete";
+  return (
+    scope === "mcp:cancel" ||
+    scope === "mcp:delete" ||
+    scope === prepareFontsScope
+  );
 }
 
 // Only a new consent can offer more than the request. Read and render
@@ -29,11 +50,14 @@ export function optionalMcpScope(scope: string): boolean {
 export function mcpConsentOptions(
   requested: readonly RendererMcpScope[],
   canDelete = hasMcpBase(requested),
+  canPrepareFonts = false,
 ): RendererMcpScope[] {
   const options = new Set(requested);
   options.add("mcp:cancel");
   if (canDelete) options.add("mcp:delete");
   else options.delete("mcp:delete");
+  if (canPrepareFonts) options.add(prepareFontsScope);
+  else options.delete(prepareFontsScope);
   return [...options];
 }
 
@@ -394,7 +418,7 @@ export function mayUseRendererTool(
 ): boolean {
   if (!Object.hasOwn(rendererMcpToolPolicies, name)) return false;
   const scope = rendererMcpToolPolicies[name as RendererMcpTool].scope;
-  return scope === null || scopes.includes("mcp") || scopes.includes(scope);
+  return scope === null || hasRemoteMcpScope(scopes, scope);
 }
 
 export const localMcpCapabilitiesPreference = "renderer-mcp-capabilities";

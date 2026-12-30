@@ -6,8 +6,8 @@ description: Configure authentication, HTTPS, and execution limits on a prepared
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "c9e402ab6142"
-translatedFrom: "0c4b176dd757"
+revision: "d516f1fc1450"
+translatedFrom: "ea1c78a5bb23"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -264,9 +264,23 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Recovery pending — `sudo n624-latex server config recover`
 
+## Font update status {#font-status}
+
+On an existing server, the browser overview and terminal menu show the shared policy for this release.
+
+Sources are not configured. Downloads, updates, activation and automatic repair are disabled. Readiness and available updates are unknown.
+
+Setup cannot verify your administrator identity, so it does not fetch your targets, quota or history.
+
+- **Sign in as an administrator → [System](/admin/system/) → Check your font updates**
+- Use the CLI with your own admin key (`admin:system:read`)
+  `n624-latex admin system font-updates --format text`
+
 ## Notification delivery {#notification-delivery}
 
 Delivery is off by default. After installation, the host owner can select events per destination in the browser or terminal, save and send a test. Use HTTPS with an HMAC key of at least 32 characters or SMTP. For SMTP, choose TLS from the start (usually port 465) or STARTTLS (usually port 587).
+
+Choose each font event separately. Messages omit personal font names, filenames, documents and projects.
 
 Select events. Leave all destination fields blank to keep the saved destination. Replacing or disabling it clears pending messages. If you keep the destination, only pending messages for deselected events are deleted.
 
@@ -277,6 +291,22 @@ Queued means the server accepted the test. Check the destination for receipt. If
 If the saved destination or events for this channel change during review, setup cancels the save, disable or test request. Reopen notification delivery and check the current settings.
 
 The server sends openings and resolutions and tries up to five times. Owners can check failures and queue counts, correct the settings and send a test.
+
+**Webhook (JSON)**
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Event ID |
+| `kind` | Notification type |
+| `state` | State |
+| `severity` | Severity |
+| `time` | Event time |
+| `text` | Message |
+| `link` | Link to notifications |
+| `backupFailure` | [Failure reason (optional)](/en/docs/backups/). Example — `data_growth` (The data grew during the backup) |
+| `nextBackupAt` | Next automatic backup (UTC, optional) |
+
+Only `backup_failed` events in the `opened` state can include the last two fields.
 
 ```sh
 sudo n624-latex server notifications status

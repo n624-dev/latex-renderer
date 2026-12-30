@@ -46,11 +46,15 @@ Sign in to Administration and choose **Clear**, or run `n624-latex admin mainten
 
 In **Administration → Audit log**, choose an action and an outcome. Open Details for the original event, request time and completion time. A missing result means the server has no confirmed result or current activity for that operation. Names come from current records. Automatic work appears under **This server**.
 
+Owners can filter by **Backup requested** and **Failed**. When the server confirms that data grew during that backup, the result includes “The data grew during the backup”.
+
 Use `GET /admin/api/v1/audit-logs?view=operations&outcome=failed` for one row per operation. The default view and encrypted JSONL export keep separate events. Match the completion’s `metadata_json.requestId` to the original ID after parsing the metadata. Exported outcomes reflect evidence available at export time. Later results are appended separately.
 
 The Web UI covers dashboard/client registration, users, service accounts, API keys, jobs, worker control, maintenance, and audit logs. Admin CLI remains available for automation and advanced remote operations. Admin Local remains for break-glass recovery when network or Access authentication is unavailable.
 
-Run `n624-latex admin notifications list` to review server problems. Only owners see backup, recent font failure and delivery notices. Open **Administration → Notifications** or run `n624-latex admin notifications list --all` for destination status and queue counts. Delivery is off by default. A host owner can choose events, configure one HTTPS webhook and one SMTP recipient, or send a fixed test in [server setup](docs/public/en/server-setup.md#notification-delivery). Marking a [notification](docs/notifications.md) as seen updates the shared record. It does not resolve the problem.
+Run `n624-latex admin notifications list` to review server problems. Only owners see backup, font and delivery notices. Font notices group repeated findings by target and cause. A temporary failure expires after 24 hours. Confirmed damage stays open until a successful recheck. Open **Administration → Notifications** or run `n624-latex admin notifications list --all` for destination status and queue counts. Delivery is off by default. A host owner can choose events, configure one HTTPS webhook and one SMTP recipient, or send a fixed test in [server setup](docs/public/en/server-setup.md#notification-delivery). Marking a [notification](docs/notifications.md) as seen updates the shared record. It does not resolve the problem.
+
+Owners can check **Backups** and open **Notifications** for the last confirmed backup failure and the next automatic start, when known. The failure stays visible while another run waits or runs and clears on success. See the [failure categories](docs/public/en/backups.md) and [webhook fields](docs/public/en/server-setup.md#notification-delivery).
 
 ## User authentication and registration
 
@@ -151,6 +155,14 @@ name and prefix. Open **Details** to verify the key ID, service account, and
 scopes. Click **Revoke** on that row and confirm with **Revoke**. Then choose
 **Issue API key**, select the service account, key type, and intended scopes,
 enter a name, and click **Issue**. Use **Copy and close** to capture the secret.
+
+Leave `render:fonts:prepare` unchecked for existing workflows. This optional
+Local MCP permission covers only retrieval and registration of the key owner's
+private fonts. The tool is not available yet and will stay off the list without
+this grant. To grant it explicitly, select it on a new render key or include it
+in `api-keys create --scope` alongside `render:create`, `render:project:read`,
+`render:fonts:read` and `render:fonts:write`. Each scope grants its usual access
+independently. Rotating a key preserves its scopes.
 
 ## Control access to Web and Remote MCP
 
@@ -301,6 +313,64 @@ limits. `backup retention set` confirms the limits and prunes local
 archives immediately. See the preview and confirmation commands in the
 [backup and restore guide](BACKUP_RESTORE.md#local-retention).
 
+### Font update status
+
+The existing server setup overview and terminal menu show only the shared
+policy for this release. Setup cannot identify your Admin account. Sign in
+separately in Admin Web or use your authenticated Admin CLI profile.
+
+Open **System → Check your font updates** or use
+`n624-latex admin system font-updates --format text` or
+`GET /admin/api/v1/system/font-updates` with `admin:system:read`.
+Even owners see only their own targets and account quota. Usage includes
+pending preparation reservations. Remaining quota does not guarantee disk space.
+
+Version retirement is disabled. Each target can show the last recorded reason
+for deferral and the UTC check time even if the operation is outside recent
+history. The check describes past conditions. A missing record tells you
+neither whether retirement was deferred nor whether it would be safe.
+
+If a storage change interrupted an update, the history shows the recorded
+reason alongside the cancellation. A cancellation alone does not identify its cause.
+A successful update stays in history after its version is removed. The entry
+explains why you cannot roll back to it. The API marks it with `retired: true`.
+
+In System, choose **Edit** for one of your existing targets. Enter a reason
+for the audit log (up to 500 characters) and save. The panel reloads your
+settings. Check them after a conflict or an unconfirmed save before editing
+again. You can also use the [Admin CLI](CLI_GUIDE.md#check-your-font-updates) or
+`PATCH /admin/api/v1/system/font-updates` with `admin:system:write` to
+save your preferences. Target enablement, weekly normal updates and security
+updates are independent and default to off. Manual registrations are
+excluded. A save preserves pins, selections and the Fontsource pause.
+
+No production source is configured. Downloads, automatic repair, updates and
+activation are disabled. A past success or active selection cannot confirm
+current Worker readiness or update availability. Saved settings have no effect.
+The panel shows up to ten targets and ten recent operations per target.
+Each list indicates when older entries are omitted. Active and last good
+revisions can be older than the displayed history. Open **Notifications** or use `n624-latex admin notifications list` for
+existing notices. Only owners see font alerts.
+
+### Fontsource after restore
+
+If **System** shows a Fontsource pause, select **Check stored Fontsource files**.
+The server rehashes remaining files locally. A mismatch or missing required
+file blocks confirmation. Do not edit files or database rows to clear the pause.
+
+Records made after the backup may be missing. For a versioned file with
+no remaining record, the next download that passes inspection counts as
+its first. Every surviving hash still has to match. Existing fonts, saved
+documents and other sources are unaffected.
+
+An administrator or owner can select **Lift the Fontsource pause** once,
+or use the [CLI](CLI_GUIDE.md#fontsource-after-restore) instead. Both steps
+require the same session with CSRF protection or the same administrator key
+with `admin:system:write`. Read-only mode and lockdown block both steps.
+If the response is lost, check System before starting a new review.
+The change records `fontsource.continuity.confirmed` in the audit log.
+It grants no download permission and leaves external acquisition disabled.
+
 ## External sign-in requests
 
 In **Administration → Users → Create user**, copy the site address. Ask the
@@ -325,3 +395,25 @@ n624-latex admin users requests decline "$request_id" --yes
 The queue holds up to 500 requests. At most 60 new requests per hour and
 one per identity per hour are accepted. Requests expire after 14 days.
 Declining blocks resubmission for 7 days. Manual registration remains possible.
+
+## Outbound font requests
+
+Fontsource acquisition is disabled. Keep it off until the licence review,
+font inspection and Worker isolation checks pass. The approved outbound
+destinations use HTTPS on port 443.
+
+| Host | Purpose |
+| --- | --- |
+| `api.fontsource.org` | Read metadata for one selected font ID under `/v1/fonts/`. |
+| `cdn.jsdelivr.net` | Download the exact reviewed file under `/npm/@fontsource/` or `/npm/@fontsource-variable/` at a fixed package version. |
+
+Only an explicit administrator selection, an enabled update for that font
+or a pack build can request a download. Rendering and user documents cannot
+trigger requests. Both hosts can see the server IP and requested path.
+Requests carry no credentials, installation name or telemetry and follow
+no redirects.
+
+Fontsource files are unsigned. The server retains the first inspected
+SHA-256 for each versioned package file and rejects changed bytes. Preserve
+these records with the database. Official packs still require their attested
+file list.

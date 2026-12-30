@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RendererDatabase } from "@latex-renderer/database";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RemoteOAuthService, RemoteRenderService } from "./index.js";
+import { requireScope } from "./oauth.js";
+import {
+  RemoteOAuthService,
+  RemoteRenderService,
+  requirePersonalFontPreparation,
+} from "./index.js";
 
 const databases: RendererDatabase[] = [];
 const temporary: string[] = [];
@@ -21,6 +26,46 @@ afterEach(async () => {
 });
 
 describe("Remote MCP core", () => {
+  it("keeps the legacy grant limited to its original operations", () => {
+    for (const scope of [
+      "mcp:render",
+      "mcp:read",
+      "mcp:delete",
+      "mcp:cancel",
+    ] as const)
+      expect(() => requireScope(["mcp"], scope)).not.toThrow();
+    const own = {
+      ownerUserId: "user",
+      scope: "private",
+      thirdParty: false,
+    } as const;
+    for (const scopes of [
+      [],
+      ["mcp"],
+      ["mcp:read", "mcp:render", "mcp:delete", "mcp:cancel"],
+    ] as const)
+      expect(() =>
+        requirePersonalFontPreparation({ userId: "user", scopes }, own),
+      ).toThrow(
+        expect.objectContaining({
+          code: "INSUFFICIENT_SCOPE",
+          message: expect.stringMatching(
+            /mcp:fonts:prepare.*Reconnect/,
+          ) as unknown,
+        }),
+      );
+    const identity = { userId: "user", scopes: ["mcp:fonts:prepare"] } as const;
+    expect(() => requirePersonalFontPreparation(identity, own)).not.toThrow();
+    for (const target of [
+      { ...own, ownerUserId: "other" },
+      { ...own, scope: "shared" },
+      { ...own, thirdParty: true },
+      { ...own, thirdParty: undefined },
+    ] as const)
+      expect(() => requirePersonalFontPreparation(identity, target)).toThrow(
+        expect.objectContaining({ code: "FORBIDDEN" }),
+      );
+  });
   it("bounds reply retention to 128 families without revoking an evicted family", () => {
     const f = refreshFixture(),
       first = f.refresh(f.tokens.refresh_token);

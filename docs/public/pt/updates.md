@@ -4,13 +4,48 @@ category: Hospedagem própria
 title: Atualizar o servidor ou voltar à versão anterior
 description: Aplique uma versão estável, confira o resultado e escolha uma forma de recuperação se a atualização falhar.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "cfc06abc7fc3"
-translatedFrom: "62db26115570"
+revision: "606f42631c36"
+translatedFrom: "0197dee4d0f3"
 ---
 
+## Alterações de permissões desde a v1.12.2 Stable {#permission-changes}
+
+Duas permissões opcionais abrangem apenas o download e o registro das suas fontes privadas. Fontes compartilhadas ou de outras pessoas ficam de fora. Ambas vêm desativadas. Atualizações, reconexões e trocas de chaves não as adicionam automaticamente a consentimentos existentes, concessões antigas de `mcp` ou chaves.
+
+- Para Remote MCP e MCP público, reconecte-se, marque `mcp:fonts:prepare` na página de consentimento do Renderer, aprove e atualize a lista de ferramentas.
+- Para Local MCP, peça ao administrador uma nova chave de API de renderização com `render:fonts:prepare` e as quatro permissões existentes (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Configure a conexão com essa chave.
+
+Sem a permissão, a ferramenta continuará oculta mesmo após o lançamento. Só a escolha é salva. O download, o registro, a remoção de versões antigas e a publicação da ferramenta continuam desativados em produção.
+
+Para administradores do servidor, apenas `backup request` passa a ler quatro propriedades de `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) para mostrar o horário do próximo backup automático. Não pode alterar temporizadores, consultar outros nem listar tarefas. Com políticas antigas, o horário pode não aparecer.
+
+Após a inicialização, `latex-renderer-ingress-completion.service` verifica a recuperação do HTTPS. A única exceção de gravação é `/etc/latex-renderer/installation-transaction`. Os usuários não ganham permissões.
+
 ## Antes de atualizar {#更新する前に}
+
+Os administradores podem consultar as suas definições de atualização de fontes, o armazenamento e as operações recentes.
+
+**[Sistema](/admin/system/) → Verificar as suas atualizações de fontes**
+
+Escolha Editar no destino. Defina cada opção em separado. Desativar o destino mantém ambas as preferências de atualização. A versão fixada é só de leitura. Indique um motivo para o registo (até 500 caracteres) e guarde. Em caso de conflito ou dúvida, verifique as definições após o recarregamento.
+
+Não há origens configuradas. Transferências, atualizações, ativação e reparação automática estão desativadas. Não se sabe se as fontes estão prontas ou se há atualizações. O espaço usado pela conta inclui reservas ativas. A quota restante não garante espaço livre no disco.
+
+Se uma atualização foi cancelada por alteração do local de armazenamento, o histórico apresenta esse motivo.
+
+A atualização bem-sucedida permanece no histórico. Se a versão foi removida, o histórico indica que já não é possível voltar a ela.
+
+A remoção de versões antigas está desativada. Mesmo com o histórico abreviado, cada destino pode mostrar o último motivo de adiamento registado e a hora da verificação (UTC). O estado atual do backup é desconhecido. A ausência de registo não confirma um adiamento nem a segurança da remoção.
+
+`n624-latex admin system font-updates --format text`
+
+Escolha um destino existente que lhe pertença. O exemplo ativa o destino e as atualizações de segurança e desativa as normais semanais. As três opções estão desativadas por predefinição. Substitua o ID, a revisão e o motivo. Em caso de conflito, volte a consultar. Guardar não inicia atualizações.
+
+`admin:system:write`
+
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
 
 | O que você quer alterar | Onde alterar |
 | --- | --- |

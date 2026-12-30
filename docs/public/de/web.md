@@ -4,10 +4,10 @@ category: Webanwendung
 title: Dokumente im Browser umwandeln
 description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie frühere Ergebnisse ab.
 navOrder: 12
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "893d4ed2b0d0"
-translatedFrom: "f62e1d84895e"
+revision: "341baf30f381"
+translatedFrom: "d58ec8f66dff"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}
@@ -33,6 +33,10 @@ Um einen anderen Satzmotor als LuaLaTeX zu verwenden, wählen Sie ihn unter **Zi
 **Schriften prüfen** Öffnen Sie die hochgeladene Quelle oder das Menü einer gespeicherten Revision. Die Prüfung verwendet die gewählte Engine und Schriftauswahl. Sie lädt keine Schriften herunter und ersetzt keine. Speichern Sie Änderungen als neue Revision. **Beispieltext (optional, bis zu 32 UTF-16-Einheiten)** — Nur einzeln stehende Zeichen werden bei eindeutigem Schriftschnitt in der Laufzeitumgebung geprüft. Ungeprüfte Zeichen können verfügbar sein. Die Registrierung allein bestätigt weder das Laden noch die Formung der Zeichen oder die Einbettung ins PDF. Prüfen Sie Protokoll und PDF.
 
 **[Zusätzliche Schriften](/app/fonts/)** — Version, Lizenzname und Volltext beim Hochladen angeben. Schriften in den Konvertierungsoptionen oder beim Speichern einer Revision im Editor auswählen. Nur Administratoren dürfen Schriften teilen. Erfordert LuaLaTeX oder XeLaTeX. Variable Schriften nur mit LuaLaTeX. Bis zu 16 Dateien, insgesamt 64 MiB. Revision speichern, um die Schriften in der nächsten Vorschau zu verwenden. Bestehende Jobs behalten diese Version. Deaktivieren sperrt neue Konvertierungen. Verwendete Versionen lassen sich erst löschen, wenn kein Job und keine Revision mehr darauf verweist.
+
+Prüfen Sie vor der erneuten Konvertierung im Revisionsmenü die gespeicherten Dateinamen, Versionen und IDs der Schriftarten.
+
+Prüfen Sie vor der erneuten Konvertierung die Dateinamen, Versionen und IDs der festgelegten Schriften im Ergebnis oder im Verlaufsmenü. Das ursprüngliche PDF bleibt unverändert. Aktuelle Versionen ersetzen keine ungeprüften Versionen. Die Umwandlungsdetails zeigen auch Schriftfamilie und Stil an, sofern verfügbar. Die im PDF verwendeten Schriften stehen in den Erstellungsdetails.
 
 Für neue Freigaben müssen unter anderem die Rechte zur Freigabe und zur Weitergabe des Originals erfasst sein. Beim Hochladen und beim Import unsignierter Pakete ist das derzeit nicht möglich. Bereits freigegebene Schriften bleiben verfügbar.
 

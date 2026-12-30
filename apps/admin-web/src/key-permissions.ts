@@ -11,6 +11,7 @@ export function keyPermissions(adminMessage: (key: AdminMessage) => string) {
     ["render:draft:write", adminMessage("editSharedDrafts"), false],
     ["render:fonts:read", adminMessage("readFonts"), false],
     ["render:fonts:write", adminMessage("writeFonts"), false],
+    ["render:fonts:prepare", adminMessage("preparePrivateFonts"), false],
     ["render:fonts:share", adminMessage("shareFonts"), false],
     ["render:pdf:inspect", adminMessage("inspectOwnedPdfs"), false],
     [

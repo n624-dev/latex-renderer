@@ -1,17 +1,24 @@
+import { isDeepStrictEqual } from "node:util";
 import { fontEngines } from "@latex-renderer/contracts";
 import {
   fontBlobSchema,
   fontInspectionSchema,
   type FontBlob,
   type FontInspection,
+  type FontPackOperation,
   type OfficialFontPackManifest,
 } from "@latex-renderer/contracts/font-supply";
-import { assertDistinctFontFaces } from "@latex-renderer/database";
+import {
+  assertDistinctFontFaces,
+  assertMinimumFreeStorage,
+} from "@latex-renderer/database";
+import { unavailable } from "@latex-renderer/database/font-handoff";
 import { sha256Hex } from "@latex-renderer/shared";
 import {
   stageFontPackContents,
   type FontPackSource,
 } from "./font-pack-retrieval.js";
+import { inspectDirectBatch } from "./font-preparation-inspector.js";
 
 interface CacheTarget {
   runtimeDigest: string;
@@ -49,6 +56,80 @@ export interface FontPackPreparation extends FontPackSource, CacheTarget {
 }
 
 type Staged = Awaited<ReturnType<typeof stageFontPackContents>>;
+
+interface PackWorker {
+  workerUid: number;
+  minFreeStorageBytes: number;
+  operation: FontPackOperation;
+  loader: {
+    storageRoot: string;
+    signal: AbortSignal;
+    current: () => FontPackOperation | undefined;
+    load: (
+      operation: FontPackOperation,
+      inspections: readonly FontInspection[],
+      input: CacheInput,
+      signal: AbortSignal,
+      check: () => void,
+    ) => ReturnType<FontPackPreparation["generateAndLoad"]>;
+  };
+}
+
+type Adapters =
+  Pick<FontPackPreparation, "inspect" | "generateAndLoad"> | PackWorker;
+
+// Only called with the private result of stageFontPackContents. Keep one
+// authenticated batch even though the cache consumes inspections one by one.
+async function packInspector(
+  { workerUid, minFreeStorageBytes, operation }: PackWorker,
+  storageRoot: string,
+  staged: Staged,
+  caller: AbortSignal,
+  check: () => void,
+): Promise<FontPackPreparation["inspect"]> {
+  const { files, releases, blobs } = staged;
+  if (
+    releases.at(-1)?.attestation.subject.manifestSha256 !==
+      operation.manifestSha256 ||
+    sha256Hex(JSON.stringify(files)) !== operation.filesSha256 ||
+    files.reduce((count, file) => count + file.faces.length, 0) > 32 ||
+    (operation.engine === "xelatex" &&
+      files.some((file) => /\.ttc$/i.test(file.filename)))
+  )
+    throw unavailable();
+  const digest = sha256Hex(
+    JSON.stringify([operation, releases.map((r) => r.attestation)]),
+  );
+  const { results } = await inspectDirectBatch(
+    workerUid,
+    caller,
+    check,
+    {
+      storageRoot,
+      checkSpace(bytes) {
+        const minimum = minFreeStorageBytes + bytes;
+        if (!Number.isSafeInteger(minimum)) throw unavailable();
+        assertMinimumFreeStorage(storageRoot, minimum);
+      },
+    },
+    () => ({
+      userId: operation.ownerId,
+      header: Buffer.from("font-pack-inspection-v1 " + digest + "\n"),
+      files,
+      snapshot: () => blobs,
+    }),
+  );
+  if (results.length !== files.length) throw unavailable();
+  let index = 0;
+  return (filename, input, signal) => {
+    const result = results[index++];
+    if (!result || signal !== caller || result.inspection.filename !== filename)
+      throw unavailable();
+    const bytes = blobs.get(result.inspection.original.sha256);
+    if (!bytes || !bytes.equals(input)) throw unavailable();
+    return Promise.resolve({ bytes, inspection: result.inspection });
+  };
+}
 
 function copy(bytes: Uint8Array) {
   const result = Buffer.alloc(bytes.byteLength);
@@ -98,7 +179,7 @@ async function prepareCache(
   staged: Staged,
   target: CacheTarget,
   inspect: FontPackPreparation["inspect"],
-  generateAndLoad: FontPackPreparation["generateAndLoad"],
+  adapters: Adapters,
   signal: AbortSignal,
   check: () => void,
 ) {
@@ -118,9 +199,19 @@ async function prepareCache(
     target,
     inspections,
     (hash) => copyBlob(staged.blobs, hash),
-    generateAndLoad,
+    "loader" in adapters
+      ? (input, caller) =>
+          adapters.loader.load(
+            adapters.operation,
+            inspections,
+            input,
+            caller,
+            check,
+          )
+      : adapters.generateAndLoad,
     signal,
     check,
+    "loader" in adapters ? adapters.operation.challenge : undefined,
   );
   return {
     blobs: staged.blobs,
@@ -205,17 +296,60 @@ export class FontPackCache {
   }
 
   async prepare(request: FontPackPreparation) {
+    const { inspect } = request;
+    if (typeof inspect !== "function") throw unavailable();
+    return this.#prepare(request, {
+      inspect,
+      generateAndLoad: request.generateAndLoad,
+    });
+  }
+
+  async prepareWithWorker(
+    request: Omit<FontPackPreparation, "inspect" | "generateAndLoad">,
+    worker: PackWorker,
+  ) {
+    const { workerUid, minFreeStorageBytes, loader } = worker;
+    const { isCurrent, ...source } = request;
+    const operation = structuredClone(worker.operation);
+    const { operationId, ownerId, targetId, revision } = operation;
+    if (
+      source.storageRoot !== loader.storageRoot ||
+      typeof operationId !== "string" ||
+      !/^updop_[A-Za-z0-9_-]{1,80}$/.test(operationId) ||
+      typeof ownerId !== "string" ||
+      !ownerId.trim() ||
+      ownerId.length > 128 ||
+      !Number.isSafeInteger(targetId) ||
+      targetId <= 0 ||
+      !Number.isSafeInteger(revision) ||
+      revision < 0 ||
+      !Number.isSafeInteger(minFreeStorageBytes) ||
+      minFreeStorageBytes < 0 ||
+      source.runtimeDigest !== operation.runtimeDigest ||
+      source.engine !== operation.engine ||
+      source.recipeSha256 !== operation.recipeSha256
+    )
+      throw unavailable();
+    return this.#prepare(
+      {
+        ...source,
+        signal: AbortSignal.any([source.signal, loader.signal]),
+        isCurrent: () =>
+          Object.is(isCurrent(), true) &&
+          isDeepStrictEqual(operation, loader.current()),
+      },
+      { workerUid, minFreeStorageBytes, operation, loader },
+    );
+  }
+
+  async #prepare(
+    request: Omit<FontPackPreparation, "inspect" | "generateAndLoad">,
+    adapters: Adapters,
+  ) {
     if (this.#busy) throw new Error("Font cache preparation in progress");
     this.#busy = true;
     try {
-      const {
-        runtimeDigest,
-        engine,
-        recipeSha256,
-        isCurrent,
-        inspect,
-        generateAndLoad,
-      } = request;
+      const { runtimeDigest, engine, recipeSha256, isCurrent } = request;
       if (
         !["lualatex", "xelatex"].includes(engine) ||
         !fontBlobSchema.shape.sha256.safeParse(recipeSha256).success
@@ -244,11 +378,22 @@ export class FontPackCache {
         signal,
         check,
       );
+      check();
+      const inspect =
+        "inspect" in adapters
+          ? adapters.inspect
+          : await packInspector(
+              adapters,
+              request.storageRoot,
+              staged,
+              signal,
+              check,
+            );
       const generation = await prepareCache(
         staged,
         { runtimeDigest, engine, recipeSha256 },
         inspect,
-        generateAndLoad,
+        adapters,
         signal,
         check,
       );

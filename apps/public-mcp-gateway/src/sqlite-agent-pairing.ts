@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   hasMcpBase,
   mcpConsentOptions,
+  prepareFontsScope,
   type RendererMcpScope,
 } from "@latex-renderer/contracts";
 import { callbackHost } from "./oauth-redirects.js";
@@ -97,6 +98,7 @@ export class SqliteAgentPairing implements AgentPairingStore {
     now: number,
     limits: PairingAttemptLimits,
     permissionChoices = false,
+    prepareFonts = false,
   ): ClaimedPairing | undefined {
     return this.write(() => {
       if (!this.#activeAgent(agent) || !this.#takeAttempt(agent, now, limits))
@@ -120,6 +122,9 @@ export class SqliteAgentPairing implements AgentPairingStore {
       // Keep switches capped at their original grant. A new Renderer and
       // agent negotiate the wider offer before the one-time local approval.
       let scopes = decodeStoredScopes(row.scopes);
+      if (!permissionChoices || !prepareFonts)
+        scopes = scopes.filter((scope) => scope !== prepareFontsScope);
+      if (!scopes.length) return undefined;
       if (
         !this.db
           .prepare("SELECT 1 FROM switch_pairings WHERE consent_id = ?")
@@ -132,6 +137,7 @@ export class SqliteAgentPairing implements AgentPairingStore {
               scopes,
               hasMcpBase(scopes) ||
                 this.hasBaseAccess(agent.instanceId, profileId, now),
+              prepareFonts,
             )
           : scopes.filter((scope) => scope !== "mcp:delete");
         if (!scopes.length) return undefined;

@@ -1,48 +1,37 @@
+import { lookup } from "node:dns/promises";
 import { once } from "node:events";
 import type { IncomingMessage } from "node:http";
 import { get } from "node:https";
-import { isIP } from "node:net";
 import { AppError } from "./index.js";
 import { pinPublicHttps } from "./public-https.js";
+import { attachmentSettingDefinitions } from "../../server-setup-core/src/runtime-settings.mjs";
+import { parseAttachmentUrl } from "../../server-setup-core/src/attachment-origins.mjs";
+export { attachmentOrigins } from "../../server-setup-core/src/attachment-origins.mjs";
 
-export function attachmentOrigins(
-  value: string | undefined,
-): ReadonlySet<string> {
-  const values =
-    value
-      ?.split(",")
-      .map((item) => item.trim())
-      .filter(Boolean) ?? [];
-  return new Set(
-    values.map((origin) => {
-      const url = new URL(origin);
-      if (
-        url.protocol !== "https:" ||
-        url.username ||
-        url.password ||
-        url.pathname !== "/" ||
-        url.search ||
-        url.hash ||
-        url.port ||
-        isIP(url.hostname.replace(/^\[|\]$/g, ""))
-      )
-        throw new Error(
-          "Remote attachment origins must be exact HTTPS DNS origins",
-        );
-      return url.origin;
-    }),
-  );
+function checkedAttachmentUrl(value: string, ownUrls: readonly string[]) {
+  const url = parseAttachmentUrl(value);
+  if (!url) throw invalidOrigin();
+  const name = url.hostname.replace(/\.$/, "");
+  // A service can have a different public port or share its environment
+  // with the other transport. Never derive exclusions from request headers.
+  for (const own of [
+    ...ownUrls,
+    process.env.PUBLIC_ORIGIN,
+    process.env.RENDERER_PUBLIC_URL,
+    process.env.GATEWAY_PUBLIC_ORIGIN,
+    process.env.RENDERER_RELAY_GATEWAY_ORIGIN,
+  ]) {
+    if (own && URL.parse(own)?.hostname.replace(/\.+$/, "") === name)
+      throw invalidOrigin();
+  }
+  return url;
 }
 
-export function attachmentOriginForVerification(value: string): string {
-  try {
-    const url = new URL(value);
-    if (url.username || url.password || url.hash) throw invalidOrigin();
-    if (!attachmentOrigins(url.origin).has(url.origin)) throw invalidOrigin();
-    return url.origin;
-  } catch {
-    throw invalidOrigin();
-  }
+export function attachmentOriginForVerification(
+  value: string,
+  ownUrls: readonly string[] = [],
+): string {
+  return checkedAttachmentUrl(value, ownUrls).origin;
 }
 
 function invalidOrigin() {
@@ -53,7 +42,12 @@ function invalidOrigin() {
   );
 }
 
-export const attachmentTimeoutMs = 30_000;
+export const attachmentTimeoutMs =
+  attachmentSettingDefinitions.REMOTE_MCP_ATTACHMENT_TIMEOUT_MS.fallback;
+export {
+  attachmentSetting,
+  attachmentSettings,
+} from "../../server-setup-core/src/runtime-settings.mjs";
 export type AttachmentFormat = "ZIP" | "PDF" | "loose";
 
 export async function openAttachment(
@@ -64,20 +58,10 @@ export async function openAttachment(
   signal: AbortSignal,
   delivery: "direct" | "relay",
   onPendingLookup?: (pending: Promise<unknown>) => void,
+  ownUrls: readonly string[] = [],
 ): Promise<AsyncGenerator<Buffer>> {
-  let url: URL;
-  try {
-    url = new URL(source);
-  } catch {
-    throw invalidOrigin();
-  }
-  if (
-    !origins.has(url.origin) ||
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.hash
-  )
+  const url = checkedAttachmentUrl(source, ownUrls);
+  if (!origins.has(url.origin) && !(origins.size === 1 && origins.has("*")))
     throw invalidOrigin();
 
   const tooLarge = () =>
@@ -88,11 +72,23 @@ export async function openAttachment(
         : `Attachment exceeds the ${format} upload limit`,
       413,
     );
+  // The Azure platform virtual IP is outside the special-use subnets.
+  // Keep the original OS lookup for cancellation accounting.
+  let pending: Promise<unknown> | undefined;
   const connection = await pinPublicHttps(
     url,
     url.origin,
     signal,
-    onPendingLookup,
+    (lookupResult) => onPendingLookup?.(pending ?? lookupResult),
+    (name) => {
+      const result = lookup(name, { all: true });
+      pending = result;
+      return result.then((addresses) =>
+        addresses
+          .filter(({ address }) => address !== "168.63.129.16")
+          .map(({ address, family }) => ({ address, family })),
+      );
+    },
   ).catch((error: unknown) => {
     if (signal.aborted)
       throw new AppError(
@@ -156,6 +152,8 @@ export async function openAttachment(
   if (
     status !== 200 ||
     headers["content-range"] !== undefined ||
+    (headers["transfer-encoding"] !== undefined &&
+      headers["transfer-encoding"].toLowerCase() !== "chunked") ||
     ![undefined, "identity"].includes(headers["content-encoding"]) ||
     (delivery === "relay" &&
       ((declared === undefined &&
@@ -177,11 +175,20 @@ export async function openAttachment(
     response.destroy();
     throw tooLarge();
   }
+  // A relay reader may be paused between pulls when the deadline expires.
+  const stop = () => response.destroy();
+  if (signal.aborted) {
+    stop();
+    throw unavailable();
+  }
+  signal.addEventListener("abort", stop, { once: true });
+  response.once("close", () => signal.removeEventListener("abort", stop));
   return chunks();
 
   async function* chunks() {
     let received = 0;
     for await (const chunk of response as AsyncIterable<Buffer>) {
+      signal.throwIfAborted();
       received += chunk.length;
       if (received > maxBytes) throw tooLarge();
       yield chunk;

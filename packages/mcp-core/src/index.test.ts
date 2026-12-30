@@ -390,6 +390,24 @@ describe("MCP core", () => {
     });
   });
 
+  it("keeps preview recovery when unrelated permission fields are present", () => {
+    const error = new AppError("PREVIEW_FAILED", "Preview failed", 500, {
+      previewErrorCode: "PREVIEW_TIMEOUT",
+      retryable: true,
+      missingScopes: ["render:create"],
+      alternative: { surface: "api_key" },
+      purpose: "preview",
+      extra: "private-host",
+    });
+    expect(mcpFailure("download_render_artifacts", error).error).toEqual({
+      code: "PREVIEW_FAILED",
+      status: 500,
+      message: "Preview failed",
+      previewErrorCode: "PREVIEW_TIMEOUT",
+      retryable: true,
+    });
+  });
+
   it("redacts credentials from structured failures", () => {
     const secret = `lrk_${"a".repeat(32)}_${"B".repeat(43)}`;
     const result = mcpFailure(

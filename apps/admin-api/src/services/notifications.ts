@@ -1,11 +1,25 @@
+import {
+  fontFingerprint,
+  fontSignal,
+  type FontEvidence,
+} from "./font-notifications.js";
+import {
+  RendererFontStore,
+  type FontRecheck,
+} from "@latex-renderer/renderer-core";
 import type { NotificationDelivery } from "./notification-delivery.js";
+import {
+  backupDetails,
+  backupFields,
+  type BackupDetails,
+} from "./notification-transport.js";
 import { randomUUID } from "node:crypto";
 import type { RendererDatabase } from "@latex-renderer/database";
 import { AppError, nowIso } from "@latex-renderer/shared";
 import { z } from "zod";
 import type { AdminActor } from "../types.js";
 
-const causes = {
+const generalCauses = {
   delivery_failed: { severity: "critical", audience: "owner" },
   font_unavailable: { severity: "warning", audience: "owner" },
   sign_in_pending: { severity: "warning", audience: "users" },
@@ -22,20 +36,55 @@ const causes = {
   updater_unavailable: { severity: "critical", audience: "update" },
 } as const;
 
+const causes = {
+  ...generalCauses,
+  font_update_available: { severity: "info", audience: "owner" },
+  font_pack_update_available: { severity: "info", audience: "owner" },
+  font_license_changed: { severity: "critical", audience: "owner" },
+  font_security_issue: { severity: "critical", audience: "owner" },
+  font_original_damaged: { severity: "critical", audience: "owner" },
+  font_compatibility_changed: { severity: "critical", audience: "owner" },
+  font_auto_update_failed: { severity: "critical", audience: "owner" },
+  font_auto_repair_failed: { severity: "critical", audience: "owner" },
+} as const;
 type Cause = keyof typeof causes;
 export type Observations = Partial<
-  Record<Exclude<Cause, "worker_unavailable">, boolean | undefined>
-> & { worker_unavailable?: boolean | "output_unavailable" | undefined };
+  Record<
+    Exclude<keyof typeof generalCauses, "worker_unavailable">,
+    boolean | undefined
+  >
+> &
+  BackupDetails & {
+    backupRetrying?: true;
+    fonts?: readonly FontEvidence[];
+    worker_unavailable?: boolean | "output_unavailable" | undefined;
+  };
 const causeSchema = z.enum(Object.keys(causes) as Cause[]);
-const entry = z.object({
-  id: z.uuid(),
-  cause: causeSchema,
-  openedAt: z.iso.datetime(),
-  seenAt: z.iso.datetime().nullable(),
-  closedAt: z.iso.datetime().nullable(),
-});
+const entry = z
+  .object({
+    id: z.uuid(),
+    cause: causeSchema,
+    fingerprint: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    openedAt: z.iso.datetime(),
+    seenAt: z.iso.datetime().nullable(),
+    closedAt: z.iso.datetime().nullable(),
+    ...backupFields,
+  })
+  .transform((item) => {
+    if (item.cause !== "backup_failed" || item.closedAt) {
+      delete item.backupFailure;
+      delete item.nextBackupAt;
+    }
+    return item;
+  });
 type Entry = z.infer<typeof entry>;
 const stateSchema = z.object({
+  fontVersions: z
+    .record(z.string().regex(/^[a-f0-9]{64}$/), z.int().nonnegative())
+    .optional(),
   versions: z.partialRecord(causeSchema, z.int().nonnegative()),
   entries: z.array(entry),
 });
@@ -57,7 +106,16 @@ function visible(actor: AdminActor, cause: Cause) {
 }
 
 function present(item: Entry) {
-  return { ...item, severity: causes[item.cause].severity };
+  const { id, cause, openedAt, seenAt, closedAt } = item;
+  return {
+    id,
+    cause,
+    openedAt,
+    seenAt,
+    closedAt,
+    severity: causes[cause].severity,
+    ...(cause === "backup_failed" && !closedAt && backupDetails(item)),
+  };
 }
 
 export class Notifications {
@@ -67,9 +125,10 @@ export class Notifications {
   ) {}
 
   open(cause: Cause) {
-    return this.read().entries.find(
+    const item = this.read().entries.find(
       (item) => item.cause === cause && !item.closedAt,
     );
+    return item && present(item);
   }
 
   hasOpen(cause: Cause) {
@@ -93,15 +152,90 @@ export class Notifications {
   }
 
   observe(version: number, observations: Observations) {
-    this.database.transaction(() => {
+    this.#record(version, observations);
+  }
+
+  recheckFont(
+    root: string,
+    owner: string,
+    request: Omit<FontRecheck, "observe">,
+  ) {
+    const { fontId, signal, expiresAt, currentPack } = request;
+    const cause = "font_original_damaged";
+    const fingerprint = fontFingerprint(cause, fontId);
+    const previous = this.read().fontVersions?.[fingerprint];
+    const store = new RendererFontStore(this.database, root, 0, 0);
+    return store.diagnose(owner, undefined, {
+      fontId,
+      signal,
+      expiresAt,
+      ...(currentPack && { currentPack }),
+      authorizationRevision: (user: string, id: string) => {
+        const revision = request.authorizationRevision(user, id);
+        if (
+          request.fontId === id &&
+          request.currentPack === currentPack &&
+          request.signal === signal &&
+          request.expiresAt === expiresAt
+        )
+          return revision;
+        return undefined;
+      },
+      observe: (result, order) => {
+        this.#record(
+          0,
+          {},
+          { fingerprint, previous, order, active: result !== "verified" },
+        );
+      },
+    });
+  }
+
+  #record(
+    version: number,
+    observations: Observations,
+    recheck?: {
+      fingerprint: string;
+      previous: number | undefined;
+      order: number;
+      active: boolean;
+    },
+  ) {
+    const apply = () => {
       const state = this.read();
       const at = nowIso();
       let changed = false;
-      for (const cause of causeSchema.options) {
+      const signals: {
+        cause: Cause;
+        active: boolean | "output_unavailable";
+        fingerprint?: string;
+      }[] = [];
+      if (recheck) {
+        const { fingerprint, previous, order, active } = recheck;
+        const versions: Record<string, number> = (state.fontVersions ??= {});
+        if (versions[fingerprint] !== previous || order <= (previous ?? -1))
+          throw new AppError("FONT_CONFLICT", "Font observation changed", 409);
+        versions[fingerprint] = order;
+        signals.push({ cause: "font_original_damaged", fingerprint, active });
+      }
+      for (const cause of Object.keys(
+        generalCauses,
+      ) as (keyof typeof generalCauses)[]) {
         const active = observations[cause];
         if (active === undefined || (state.versions[cause] ?? 0) >= version)
           continue;
         state.versions[cause] = version;
+        signals.push({ cause, active });
+      }
+      for (const evidence of observations.fonts ?? []) {
+        const signal = fontSignal(evidence);
+        if (!signal) continue;
+        const versions: Record<string, number> = (state.fontVersions ??= {});
+        if ((versions[signal.fingerprint] ?? -1) >= signal.order) continue;
+        versions[signal.fingerprint] = signal.order;
+        signals.push(signal);
+      }
+      for (const { cause, active, fingerprint } of signals) {
         changed = true;
         // Storage already explains this outage. Preserve any existing Worker
         // incident and reject older replies without opening a second one.
@@ -113,15 +247,39 @@ export class Notifications {
         )
           continue;
         const open = state.entries.find(
-          (item) => item.cause === cause && !item.closedAt,
+          (item) =>
+            item.cause === cause &&
+            item.fingerprint === fingerprint &&
+            !item.closedAt,
         );
+        const details: BackupDetails =
+          cause === "backup_failed" && active
+            ? backupDetails(observations)
+            : {};
+        // Decide under the same lock as the opening. A retry can reveal a
+        // missed failure, but cannot revise an already observed incident.
+        if (
+          cause === "backup_failed" &&
+          observations.backupRetrying &&
+          (open || !details.backupFailure)
+        )
+          continue;
+        if (open && cause === "backup_failed") {
+          // Replace both fields together, including omissions. The queued
+          // opening remains a snapshot of the first observation.
+          delete open.backupFailure;
+          delete open.nextBackupAt;
+          Object.assign(open, details);
+        }
         if (Boolean(active) === Boolean(open)) continue;
         const item = open ?? {
           id: randomUUID(),
           cause,
+          ...(fingerprint ? { fingerprint } : {}),
           openedAt: at,
           seenAt: null,
           closedAt: null,
+          ...details,
         };
         if (open) {
           open.closedAt = at;
@@ -140,6 +298,7 @@ export class Notifications {
             severity: causes[cause].severity,
             state: active ? "opened" : "resolved",
             time: at,
+            ...details,
           });
         }
       }
@@ -149,7 +308,10 @@ export class Notifications {
         (item) => !item.closedAt || ++closed <= historyLimit,
       );
       this.database.settings.upsert(key, state, "system", at);
-    });
+    };
+    // The scoped scan already holds BEGIN IMMEDIATE through its final checks.
+    if (recheck) apply();
+    else this.database.transaction(apply);
   }
 
   list(actor: AdminActor, all = false) {

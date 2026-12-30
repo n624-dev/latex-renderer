@@ -600,3 +600,74 @@ it("keeps each permission value below its name on phones", async () => {
     await page.close();
   }
 });
+
+for (const role of ["owner", "admin"])
+  it(
+    "limits backup growth in audit results for " + role,
+    async ({ annotate }) => {
+      const event = {
+        id: "end",
+        created_at: "2026-12-30T10:00:00Z",
+        actor_type: "system",
+        target_type: "system",
+        target_id: "backup_create_" + "a".repeat(32),
+        action: "backup.create_requested",
+        result: "failed",
+        outcome: "failed",
+        backupFailure: "data_growth",
+        metadata_json: '{"error":"/private/path"}',
+      };
+      const { page, origin } = await open(
+        {
+          "/admin/api/v1/me": {
+            userId: "user",
+            displayName: "Pat",
+            role,
+            requestCount: 0,
+          },
+          "/admin/api/v1/audit-logs": {
+            items: [
+              {
+                id: "start",
+                created_at: "2026-12-30T09:55:00Z",
+                actor_type: event.actor_type,
+                action: event.action,
+                target_type: event.target_type,
+                target_id: event.target_id,
+                result: "requested",
+                outcome: "failed",
+                completion: event,
+              },
+            ],
+            total: 1,
+            page: 1,
+            pageSize: 50,
+            totalPages: 1,
+          },
+        },
+        "ja-JP",
+      );
+      try {
+        await page.goto(origin + "/admin/audit-logs/?locale=ja");
+        const result = page.locator("#audit-table tbody .state");
+        expect(await result.innerText()).toBe(
+          role === "owner" ? "失敗 (実行中にデータが増えた)" : "失敗",
+        );
+        expect(
+          await page
+            .locator('#audit-filter [name="outcome"] [value="failed"]')
+            .innerText(),
+        ).toBe("失敗");
+        expect(await page.locator("#audit-table").innerText()).not.toMatch(
+          /data_growth|private|backup_create_/,
+        );
+        if (process.env.CI && role === "owner")
+          await annotate("Backup failure in audit history", {
+            body: await page.screenshot({ fullPage: true }),
+            contentType: "image/png",
+          });
+      } finally {
+        await page.close();
+      }
+    },
+  );

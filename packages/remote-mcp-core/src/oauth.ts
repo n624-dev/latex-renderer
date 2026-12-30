@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import { rendererMcpScopes } from "@latex-renderer/contracts";
+import {
+  hasRemoteMcpScope,
+  prepareFontsScope,
+  rendererMcpScopes,
+} from "@latex-renderer/contracts";
 import type {
   RemoteMcpAuthorizationCodeRow,
   RemoteMcpTokenRow,
@@ -638,12 +642,34 @@ export function requireScope(
   scopes: readonly RemoteMcpScope[],
   required: RemoteMcpScope,
 ): void {
-  if (!scopes.includes("mcp") && !scopes.includes(required))
+  if (!hasRemoteMcpScope(scopes, required))
     throw new AppError(
       "INSUFFICIENT_SCOPE",
-      `Scope ${required} is required`,
+      required === prepareFontsScope
+        ? `Scope ${required} is required. Reconnect and allow personal font downloads and registration.`
+        : `Scope ${required} is required`,
       403,
     );
+}
+
+// Check the authenticated identity and a server-resolved target before
+// preparation and again before registration. This grants no document access.
+export function requirePersonalFontPreparation(
+  identity: RemoteMcpIdentity,
+  target: {
+    ownerUserId: string;
+    scope: "private" | "shared";
+    thirdParty: boolean | undefined;
+  },
+): void {
+  requireScope(identity.scopes, prepareFontsScope);
+  if (
+    !identity.userId ||
+    target.ownerUserId !== identity.userId ||
+    target.scope !== "private" ||
+    target.thirdParty !== false
+  )
+    throw new AppError("FORBIDDEN", "Personal font access denied", 403);
 }
 
 function requiredParam(params: URLSearchParams, name: string): string {

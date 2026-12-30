@@ -4,10 +4,10 @@ category: API
 title: Public API
 description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "2dbad93ae152"
-translatedFrom: "e5dd6271ebed"
+revision: "5e61ea7ebb4e"
+translatedFrom: "a7644271da94"
 ---
 
 ## Workflow {#利用の流れ}
@@ -35,6 +35,7 @@ Send all credentials in the HTTP header `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Read the shared draft metadata and files.
   - `render:draft:write` — Open, edit, and save shared drafts.
   - `render:pdf:inspect` — Request and read PDF inspections for jobs owned by that key.
+  - `render:fonts:prepare` — Local MCP will fetch and register only the key owner's private fonts. Without this permission the tool stays off the list. It is not available yet. An administrator must select this permission when issuing a new render API key. The tool also requires `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Existing keys never gain this permission through rotation, updates or reconnection. [Permission changes since v1.12.2 Stable](/en/docs/updates/#permission-changes)
 - **Short-lived tokens (`uploadTicket` and `jobTicket`).** Use these to upload a ZIP, read job status, cancel a job, retrieve artifacts, or delete a job. To cancel or delete a Job with a renewed ticket, the key also needs `render:create`.
 
 Select the scopes for reading or changing document state and applying revision cleanup explicitly when issuing a key.

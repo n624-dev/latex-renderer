@@ -1027,7 +1027,7 @@ export const projectRevisionChangeSchema = z.object({
     .nullable()
     .optional()
     .describe(
-      "The document conditions version used for the edit. Use null for no conditions. Omit to use the version current when the save starts.",
+      "Conditions version for this edit. Null means none. Defaults to the version at save time.",
     ),
 });
 export type ProjectRevisionChangeInput = z.infer<
@@ -1345,8 +1345,68 @@ export const renderApiScopes = [
   "render:fonts:read",
   "render:fonts:write",
   "render:fonts:share",
+  "render:fonts:prepare",
 ] as const;
 export type RenderApiScope = (typeof renderApiScopes)[number];
+export const fontPreparationScopes = [
+  "render:create",
+  "render:project:read",
+  "render:fonts:read",
+  "render:fonts:write",
+] as const satisfies readonly RenderApiScope[];
+export const localFontPreparationScopes = [
+  "render:fonts:prepare",
+  ...fontPreparationScopes,
+] as const satisfies readonly RenderApiScope[];
+
+export const localFontPreparationMessage =
+  "Missing permissions ({missing}). Ask an administrator to issue a new render API key with {required} and configure Local MCP to use it.";
+
+export const localFontPreparationPurpose = "local_font_preparation";
+
+const localFontPreparationDetails = z.strictObject({
+  purpose: z.literal(localFontPreparationPurpose),
+  missingScopes: z
+    .array(z.enum(localFontPreparationScopes))
+    .min(1)
+    .max(localFontPreparationScopes.length)
+    .refine((scopes) => new Set(scopes).size === scopes.length),
+  alternative: z.strictObject({ surface: z.literal("api_key") }),
+});
+
+export function localFontPreparationGuidance(
+  missing: readonly (typeof localFontPreparationScopes)[number][],
+  translate: (message: string) => string,
+) {
+  return translate(localFontPreparationMessage)
+    .replace("{missing}", missing.join(", "))
+    .replace("{required}", localFontPreparationScopes.join(", "));
+}
+
+export function localFontPreparationDiagnostic(
+  code: string,
+  status: number,
+  details: unknown,
+  translate: (message: string) => string = (message) => message,
+) {
+  // Other operations also report missing scopes and API key alternatives.
+  if (
+    typeof details !== "object" ||
+    details === null ||
+    !Object.hasOwn(details, "purpose") ||
+    !("purpose" in details) ||
+    details.purpose !== localFontPreparationPurpose
+  )
+    return;
+  const parsed = localFontPreparationDetails.safeParse(details);
+  if (code !== "INSUFFICIENT_SCOPE" || status !== 403 || !parsed.success)
+    return { details: undefined, message: translate("The operation failed.") };
+  return {
+    details: parsed.data,
+    message: localFontPreparationGuidance(parsed.data.missingScopes, translate),
+  };
+}
+
 export const sourceLimitsSchema = z.object({
   maxUploadBytes: z.int().positive(),
   maxExtractedBytes: z.int().positive(),

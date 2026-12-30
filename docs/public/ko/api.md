@@ -4,10 +4,10 @@ category: API
 title: 공개 API
 description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF를 받습니다.
 navOrder: 70
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "8d49760596e8"
-translatedFrom: "e5dd6271ebed"
+revision: "778494e83462"
+translatedFrom: "a7644271da94"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -35,6 +35,7 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
   - `render:draft:read` — 공유 초안의 메타데이터와 파일을 읽습니다.
   - `render:draft:write` — 공유 초안을 열고 편집하고 저장합니다.
   - `render:pdf:inspect` — 해당 키가 소유한 작업의 PDF 검사를 요청하고 읽습니다.
+  - `render:fonts:prepare` — Local MCP에서 키 소유자의 개인용 글꼴만 가져와 등록합니다. 선택하지 않으면 도구 목록에 표시되지 않습니다. 이 도구는 아직 제공되지 않습니다. 관리자가 새 렌더링 API 키를 발급할 때 직접 선택해야 합니다. 이 도구에는 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` 권한도 필요합니다. 키 교체, 업데이트 또는 재연결로 기존 키에 이 권한이 추가되지 않습니다. [v1.12.2 Stable 이후 권한 변경](/ko/docs/updates/#permission-changes)
 - **단기 토큰(`uploadTicket`, `jobTicket`) 사용.** ZIP 업로드, 작업 상태 조회, 취소, 결과 다운로드 및 삭제에 사용합니다. 갱신한 티켓으로 작업을 취소하거나 삭제하려면 키에 `render:create` 권한도 필요합니다.
 
 문서 상태를 읽거나 변경하는 권한과 버전 정리를 실행하는 권한은 키를 발급할 때 명시적으로 선택하세요.

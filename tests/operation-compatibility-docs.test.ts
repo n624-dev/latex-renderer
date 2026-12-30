@@ -111,6 +111,7 @@ it("documents each MCP tool and its connection support", () => {
   ];
   for (const path of ["docs/mcp-operation-compatibility.md", ...guides]) {
     const guide = read(path);
+    expect(guide, path).toContain("`destructiveHint`");
     expect(guide, path).toContain("`search_fonts.registered`");
     expect(guide, path).toContain("`search_fonts.check`");
     expect(guide, path).toContain("`report.diagnosis.items`");

@@ -4,10 +4,10 @@ category: AI en MCP
 title: AI-verbindingen (Je eigen server)
 description: Verbind ChatGPT of Claude met je eigen Renderer en beheer de toegang.
 navOrder: 46
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "63c9c9244abe"
-translatedFrom: "acc261bc6bd8"
+revision: "e3fcad948a44"
+translatedFrom: "c8b74e2519c7"
 ---
 
 Gebruik deze handleiding om via de openbare gateway verbinding te maken met je eigen server. [AI-verbindingen (Deze site)](/nl/docs/mcp/)
@@ -16,34 +16,35 @@ De beheerde gateway stuurt verzoeken door. Voor de verwerking heb je een account
 
 ## De app toevoegen {#アプリを追加する}
 
-De beheerder hoeft de HTTPS-relay of de agent maar één keer in te schakelen. De URL in beide tabellen hoort bij de **openbare gateway**.
+De beheerder hoeft de HTTPS-relay of de agent maar één keer in te schakelen. Bij HTTPS vul je daarna op de gatewaypagina je eigen serveradres in.
 
-**ChatGPT** — Schakel in de appinstellingen op het web de ontwikkelaarsmodus in en maak een app.
+**Openbare catalogus van Claude**
 
-| Veld | Waarde |
-| --- | --- |
-| Naam | Een naam die je nog niet hebt gebruikt |
-| URL van de MCP-server | `https://latex-mcp.n624.jp/mcp` |
-| Authenticatie | OAuth |
-| Client-ID en clientgeheim | Laat beide velden leeg |
+Open `Connectors` → `Discover` en selecteer `LaTeX Renderer`. Kies `Connect` of `Install` om verbinding te maken.
 
-**Claude** — Open bij de plug-ins het menu om er een toe te voegen en kies een aangepaste connector.
+**Alternatief in Claude**
 
-| Veld | Waarde |
-| --- | --- |
-| Server-URL | `https://latex-mcp.n624.jp/mcp` |
-| Naam | Een naam naar keuze |
-| Aanmeldmethode | OAuth (automatisch herkend) |
-| OAuth-client | `Claude's OAuth client (CIMD)` |
-| Extra headers | Geen |
+1. Kies op de connectorpagina `Add` → `Custom` → `Web` om een aangepaste connector toe te voegen.
+2. Voer een naam en de URL van de openbare gateway `https://latex-mcp.n624.jp/mcp` in en kies `Continue`.
+3. Behoud de gedetecteerde OAuth-instellingen. Kies bij `OAuth client` voor `Use Claude’s published identity (Recommended)`. Kies `Add` zonder extra headers toe te voegen.
 
-De koppeling staat nog in geen van beide catalogi. Controleer je abonnement en de instellingen van je werkruimte.
+LaTeX Renderer staat nog niet in de catalogus van ChatGPT. Gebruik de tabel om ChatGPT of een aangepaste connector in Claude handmatig in te stellen.
 
-Bij beide apps vraagt de gateway vervolgens om **het adres van je eigen LaTeX Renderer**, bijvoorbeeld `latex.example.com`. Meld je aan met je LaTeX Renderer-account. Gebruik voor een besloten server een verbindingscode.
+| Veld | ChatGPT | Claude |
+| --- | --- | --- |
+| Eerste stap | Schakel in de appinstellingen op het web de ontwikkelaarsmodus in en maak een app. | Kies op de connectorpagina `Add` → `Custom` → `Web` om een aangepaste connector toe te voegen. |
+| Naam | Een naam die je nog niet hebt gebruikt | Een naam naar keuze |
+| URL van de MCP-server | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
+| Authenticatie | OAuth | OAuth (automatisch herkend) |
+| Client-ID en clientgeheim | Laat beide velden leeg | — |
+| OAuth client | — | `Use Claude’s published identity (Recommended)` |
+| Extra headers | — | Geen |
 
-Controleer wie toegang vraagt en waar je browser naartoe terugkeert. Als de domeinen hetzelfde zijn, zie je het domein maar één keer. Ga niet alleen af op **Naam opgegeven door de app (niet geverifieerd)**. Kies **Annuleren** bij een onverwacht verzoek of een onverwachte terugkeer naar een lokale app.
+Controleer je abonnement en de instellingen van je werkruimte.
 
 ## Een verbinding met Renderer kiezen {#renderer-への接続方式を選ぶ}
+
+Controleer wie toegang vraagt en waar je browser naartoe terugkeert. Als de domeinen hetzelfde zijn, zie je het domein maar één keer. Ga niet alleen af op **Naam opgegeven door de app (niet geverifieerd)**. Kies **Annuleren** bij een onverwacht verzoek of een onverwachte terugkeer naar een lokale app.
 
 ### HTTPS {#https}
 
@@ -59,12 +60,15 @@ Controleer of je Renderer kunt bereiken, bijvoorbeeld via je lokale netwerk of V
 
 ### Machtigingen {#権限}
 
-Standaard gelden `mcp:read` en `mcp:render`. Kies in Renderer apart of de app taken mag annuleren of opgeslagen projecten en resultaten mag verwijderen. Beide opties staan standaard uit. Voor verwijderen is lees- of rendertoegang nodig. Die kun je tegelijk geven. Maak opnieuw verbinding om rechten toe te voegen. Je ziet alleen toegestane tools. Vernieuw de lijst in de app als die verouderd is.
+Standaard gelden `mcp:read` en `mcp:render`.
 
 - **Documenten en resultaten bekijken** (`mcp:read`) — De app kan ook logboeken en instellingen lezen en bestanden downloaden.
 - **Documenten maken, bewerken en converteren** (`mcp:render`) — De app kan ook bestanden aan een document toevoegen en eruit verwijderen.
 - **De app toestaan conversies te stoppen** (`mcp:cancel`) — De app kan wachtende en lopende conversies stoppen.
 - **Verwijderen van projecten en conversieresultaten toestaan** (`mcp:delete`) — De app kan ook revisies verwijderen, de bewaartermijn van resultaten wijzigen en de definitieve versie kiezen.
+- **Persoonlijke lettertypen downloaden en registreren toestaan** (`mcp:fonts:prepare`) — De app mag alleen uw eigen lettertypen downloaden en registreren. Als u dit vakje niet aanvinkt, verschijnen de bijbehorende hulpmiddelen niet in de lijst. Standaard uitgeschakeld. Deze versie bewaart alleen uw keuze en downloadt of registreert geen lettertypen. [Gewijzigde rechten sinds v1.12.2 Stable](/nl/docs/updates/#permission-changes)
+
+Kies in Renderer apart of de app taken mag annuleren of opgeslagen projecten en resultaten mag verwijderen. Beide opties staan standaard uit. Voor verwijderen is lees- of rendertoegang nodig. Die kun je tegelijk geven. Maak opnieuw verbinding om rechten toe te voegen. Je ziet alleen toegestane tools. Vernieuw de lijst in de app als die verouderd is.
 
 Bij oudere Renderers via HTTPS toont de gateway het lege selectievakje voor annuleren alleen als de app daarom vraagt. Verwijderen vereist een uitdrukkelijk verzoek en eerder verleende lees- of renderrechten.
 
@@ -78,13 +82,19 @@ Controleer **Server**, **Account** en **Machtigingen** op de gateway. Kies **Ver
 
 ## Bijlagen en downloads {#添付とダウンロード}
 
-Als importeren vanuit ChatGPT is ingeschakeld, voeg je één TeX-zipbestand, 2–100 losse bestanden of één te controleren pdf toe (maximaal 20 MiB). De pdf en het rapport blijven na acceptatie een uur toegankelijk.
+Voor **ChatGPT** moet import via bestands-URL’s aanstaan. Bij HTTPS haalt Renderer de bijlagen op. Bij de agent doet de gateway dat.
+
+Voeg één TeX-zipbestand, 2–100 losse bestanden of één te controleren pdf toe (maximaal 20 MiB). De pdf en het rapport blijven na acceptatie een uur toegankelijk.
+
+[Het resultaat van een bijlage-import ophalen](/nl/docs/mcp/#添付の取り込み結果を確認する) / [Een pdf-bijlage in ChatGPT controleren](/nl/docs/mcp/#chatgptに添付したpdfを検査する)
+
+Voor rechtstreekse bestandsoverdracht in **Claude** zijn een vermelding in de catalogus, een goedgekeurde host en een geschikt account nodig. Een aangepaste connector alleen volstaat niet. Zet bestandsoverdracht aan in Claude. Rechtstreekse uploads staan standaard uit en vereisen een door de gateway toegelaten profiel met `mcp:render`.
+
+Indien ingeschakeld accepteert Claude per upload één zipbestand, 1–10 niet-lege bestanden of één pdf ter controle en biedt het maximaal tien downloads per antwoord.
+
+Kun je geen bestanden meesturen, upload dan een ZIP in [de webapp van Renderer](/nl/docs/web/) of [stuur die in delen](/nl/docs/mcp/#chunked-upload).
 
 Standaard staat Renderer 20 MiB per zipbestand toe en na uitpakken in totaal 100 MiB voor maximaal 500 bestanden.
-
-Bij HTTPS haalt Renderer de bijlagen op. Bij de agent doet de gateway dat.
-
-Voor rechtstreekse bestandsoverdracht in Claude zijn een vermelding in de catalogus, een goedgekeurde host en een geschikt account nodig. Indien ingeschakeld accepteert Claude per upload één zipbestand, 1–10 niet-lege bestanden of één pdf ter controle en biedt het maximaal tien downloads per antwoord.
 
 De voorbeeldconfiguratie staat in totaal 20 MiB per import via de agent en 200 MiB per download toe. Ook de limieten van client en server gelden. Open beveiligde pdf- en ziplinks in de browser waarin je toestemming gaf. Deel ze niet. Vraag na afloop (standaard tien minuten) een nieuwe link aan. Gebruik voor grote bestanden de webapp van Renderer.
 
@@ -100,19 +110,21 @@ De gateway bewaart verbindingsgegevens, account-ID’s, eventuele weergavenamen 
 
 ## Problemen oplossen {#接続できないとき}
 
+- Als na het aanmelden via HTTPS twee identieke bevestigingspagina’s tegelijk openen, bevestig de verbinding dan op één van beide pagina’s.
 - **De verbinding met Renderer kon niet worden geverifieerd** — Controleer de openbare HTTPS-URL, de Renderer-versie en de relayinstellingen en probeer het opnieuw.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Vraag de beheerder de agent en Renderer bij te werken.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Vraag de beheerder de importinstellingen te controleren. Kijk bij een verlopen link eerst of de import gelukt is voordat je dezelfde bestanden opnieuw toevoegt.
+- `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — Importeren staat uit. Vraag de beheerder om het aan te zetten. [Bijlagen in ChatGPT](/nl/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_ORIGIN_INVALID` — Controleer of de oorsprong van het bestand is toegestaan. [Bijlagen in ChatGPT](/nl/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_EXPIRED` — Kijk bij een verlopen link eerst of de import gelukt is voordat je dezelfde bestanden opnieuw toevoegt. [Het resultaat van een bijlage-import ophalen](/nl/docs/mcp/#添付の取り込み結果を確認する)
+- Wacht bij `gateway_busy` `retryAfterSeconds` seconden. Controleer bij een ontbrekend antwoord het resultaat voordat je een schrijfactie herhaalt.
+- `SVG_NOT_RETRYABLE` — Probeer SVG alleen opnieuw als de PDF is gemaakt en SVG is mislukt.
+- `RETENTION_CONFLICT` — Controleer de opslagmodus en bestaande beveiligingen. Alleen in de individuele modus kun je onbeveiligde resultaten vastzetten. Hef alleen bestaande beveiligingen op. Wijzig de vervaldatum alleen voor beschikbare, onbeveiligde resultaten die niet meer in gebruik zijn.
 - Controleer bij `invalid_client` het adres en registreer de app opnieuw.
 - Begin opnieuw bij een ongeldige code. Laat bij **Offline** de agent controleren.
 - Wacht bij **In onderhoud** of `429`. Controleer na een onderbreking de taak voordat je deze opnieuw indient.
 
 ## Serverbeheer {#管理者向けの操作}
 
-Open **HTTPS-relay** in de serverinstellingen om het openbare adres te controleren. `/mcp` en `/.well-known/oauth-protected-resource/mcp` moeten via HTTPS op poort 443 bereikbaar zijn.
-
-Je kunt de status ook opvragen met `sudo n624-latex server ai https status --json`. Bekijk de wijziging met `sudo n624-latex server ai https enable` of `sudo n624-latex server ai https disable` en herhaal de opdracht met `--approval ID` om te bevestigen. Normaal start Remote MCP opnieuw. Als de service is gestopt of uitgevallen, wordt de uitschakeling opgeslagen zonder de service te starten. Bij de volgende start blijft de relay uit. Bij uitschakelen blijft de gedeelde sleutel voor de agent behouden.
-
-`server ai` accepteert ook de oude naam `server chatgpt`. Stel de configuratie uit met `--skip`. Registreer de agent met `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Configureer en start de dienst apart en controleer deze met `sudo n624-latex server ai --status`.
-
-`--stop` stopt de dienst en schakelt deze uit. `--retire-key` trekt eerst de sleutel in, stopt daarna de dienst en schakelt deze uit. Voeg `--rotate-agent-key` toe aan de registratieopdracht om de sleutel te roteren. Start de agentservice opnieuw zodra de sleutel is geroteerd. Als je na `--retire-key` opnieuw registreert, voer dan in plaats daarvan `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` uit.
+- [Renderer verbinden met de openbare gateway](/nl/docs/self-hosting/#ai-relay)
+- [Bijlagen in ChatGPT](/nl/docs/self-hosting/#chatgpt-attachments)
+- [Je eigen openbare gateway beheren](/nl/docs/self-hosting/#public-mcp-gateway)

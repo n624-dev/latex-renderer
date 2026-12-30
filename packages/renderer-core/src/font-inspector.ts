@@ -407,6 +407,11 @@ async function inspect() {
     size > maxFontBytes
   )
     throw new Error("Invalid inspection environment");
+  if (format.startsWith("load-")) {
+    const { probeFont } = await import("./font-load-probe.js");
+    probeFont(format.slice(5), size);
+    return;
+  }
   const prefix =
     format === "zip"
       ? 32

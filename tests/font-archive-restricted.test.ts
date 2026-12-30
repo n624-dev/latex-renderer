@@ -1,8 +1,15 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { inspectFontArchiveIsolated } from "../apps/renderer-worker/src/font-inspection.js";
+import {
+  absent,
+  config,
+  image,
+  required,
+  results,
+  worker,
+} from "./helpers/restricted-font.js";
+import { defined } from "./helpers/assert-defined.js";
 import {
   zipSourceFiles,
   zipStoredFiles,
@@ -12,28 +19,27 @@ import { declaration, identity, wrapFixture } from "./helpers/web-font.js";
 
 // Same exclusive disposable daemon and pinned image as the B2/B4 suite.
 // Build archives here. Only the restricted entry point opens any of them.
-const image = process.env.FONT_INSPECTION_TEST_IMAGE;
-const config = {
-  image: image ?? "",
-  containerUid: 10000,
-  containerGid: 10000,
-  jobTimeoutMs: 60000,
-  seccompProfile: resolve("deploy/security/seccomp.json"),
-  apparmorProfile: undefined,
-};
-const inspect = (
+const { inspectFontArchiveIsolated } = worker;
+const inspect = async (
   bytes: Buffer,
   supply: Parameters<typeof inspectFontArchiveIsolated>[1] = declaration(
     "Fonts.zip",
     bytes,
   ),
-) =>
-  inspectFontArchiveIsolated(
-    config,
-    supply,
-    bytes,
-    new AbortController().signal,
-  );
+) => {
+  const original = identity(bytes);
+  try {
+    return await inspectFontArchiveIsolated(
+      config,
+      supply,
+      bytes,
+      new AbortController().signal,
+    );
+  } finally {
+    await absent();
+    expect(identity(bytes)).toEqual(original);
+  }
+};
 const axis = readFileSync("tests/fixtures/managed-fonts/Axis.ttf");
 const inside = "fonts/Axis.ttf";
 const font = { name: inside, bytes: axis };
@@ -41,7 +47,46 @@ const stored = (...names: string[]) =>
   Buffer.from(zipStoredFiles(names.map((name) => ({ name, bytes: axis }))));
 const invalid = { code: "INVALID_FONT" };
 
+// Only the later API process receives these opaque inputs. Keep them out
+// of the receipts copied to result.json.
+function saveHandoff(format: "zip" | "debian", bytes: Buffer) {
+  writeFileSync(
+    results + "handoff-" + format + ".json",
+    JSON.stringify({ image, input: bytes.toString("base64") }),
+    { flag: "wx", mode: 0o600 },
+  );
+}
+
 describe.skipIf(image === undefined)("restricted font ZIP", () => {
+  it("unpacks transformed WOFF2 in ZIP with the same original and output as B4", async () => {
+    const web = wrapFixture(axis, "woff2", false, "both");
+    const name = "fonts/Axis.woff2";
+    const zip = Buffer.from(zipStoredFiles([{ name, bytes: web }]));
+    const result = await inspect(zip);
+    expect(result.artifactBytes).toEqual(zip);
+    expect(result.files).toHaveLength(1);
+    const file = defined(result.files[0]);
+    expect(file.member).toBe(name);
+    expect(file.originalBytes).toEqual(web);
+    const options: unknown = JSON.parse(defined(file.optionsBytes).toString());
+    expect(options).toMatchObject({ transforms: "glyf+loca+hmtx" });
+    if (required) {
+      saveHandoff("zip", zip);
+      writeFileSync(
+        results + "zip.json",
+        JSON.stringify({
+          image,
+          member: file.member,
+          artifact: identity(result.artifactBytes),
+          original: identity(file.originalBytes),
+          output: identity(file.bytes),
+          options,
+        }),
+        { flag: "wx" },
+      );
+    }
+  }, 90000);
+
   it("inspects a mixed batch and keeps the archive, originals, options and all collection faces", async () => {
     const web = wrapFixture(axis, "woff2");
     const pair = readFileSync("tests/fixtures/managed-fonts/Pair.otc");
@@ -334,6 +379,7 @@ describe.skipIf(image === undefined)("restricted Debian data member", () => {
     for (const compression of ["", "gz", "xz"]) {
       const archive = deb(data, compression);
       const result = await official(archive);
+      expect(result.artifactBytes).toEqual(archive);
       expect(result.files).toMatchObject([
         {
           member: path,
@@ -342,6 +388,24 @@ describe.skipIf(image === undefined)("restricted Debian data member", () => {
           inspection: { filename: "Published.ttf", unpack: null },
         },
       ]);
+      if (required && compression === "xz") {
+        const file = defined(result.files[0]);
+        if (!("frame" in file) || !Buffer.isBuffer(file.frame))
+          throw new Error("Missing reviewed Debian inspection frame");
+        saveHandoff("debian", archive);
+        writeFileSync(
+          results + "debian.json",
+          JSON.stringify({
+            image,
+            member: file.member,
+            artifact: identity(result.artifactBytes),
+            original: identity(file.originalBytes),
+            output: identity(file.bytes),
+            frameSha256: identity(file.frame).sha256,
+          }),
+          { flag: "wx" },
+        );
+      }
     }
   }, 270000);
 
@@ -354,7 +418,22 @@ describe.skipIf(image === undefined)("restricted Debian data member", () => {
     data.copy(oversized);
     const wrongLength = Buffer.from(archive);
     wrongLength.write("9999999999", 8 + 48);
+    const brokenXz = deb(data, "xz");
+    brokenXz[brokenXz.length - 1] = 0;
+    await expect(
+      inspect(
+        archive,
+        reviewAxis(
+          archive,
+          "usr/share/fonts/Axis.ttf",
+          axis,
+          axis,
+          "debian-main",
+        ),
+      ),
+    ).rejects.toMatchObject(invalid);
     for (const input of [
+      brokenXz,
       deb(oversized),
       wrongLength,
       data,

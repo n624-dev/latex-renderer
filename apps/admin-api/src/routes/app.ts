@@ -12,6 +12,7 @@ import {
   RendererDrafts,
   RendererEnvironment,
   readRenderJobManifest,
+  recordedPinnedFonts,
   compareOwnedJobPdfs,
   RendererSourceStore,
   describeSourceDownload,
@@ -454,6 +455,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
         job.error_code?.startsWith("SVG_"),
       ),
       fontIds: pinnedFontIds(deps.database, id),
+      fontEvidence: ownerFontEvidence(deps, job),
       sourceId: source?.id ?? null,
       retryOfJobId:
         original?.user_id === actor.userId && inHistory(original)
@@ -1246,10 +1248,21 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
         z.string().regex(/^revision_[a-f0-9]{32}$/),
         c.req.param("revisionId"),
       );
+    const options = {
+      cursor: c.req.query("cursor"),
+      limit: pageSize(c.req.query("pageSize")),
+    };
+    if (c.req.query("includeFonts") !== "true" || options.cursor)
+      return c.json(projects.jobs(actor, id, revisionId, options));
     return c.json(
-      projects.jobs(actor, id, revisionId, {
-        cursor: c.req.query("cursor"),
-        limit: pageSize(c.req.query("pageSize")),
+      deps.database.readSnapshot(() => {
+        const page = projects.jobs(actor, id, revisionId, options);
+        return {
+          ...page,
+          projectId: id,
+          revisionId,
+          fontEvidence: revisionFontEvidence(deps, revisionId, actor.userId),
+        };
       }),
     );
   });
@@ -1370,6 +1383,54 @@ function assertOwnedJob(deps: AdminDependencies, actor: AppActor, id: string) {
   if (row === undefined || row.user_id !== actor.userId)
     throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
   return row;
+}
+
+// Management access to disabled shared registrations does not grant
+// visibility in a rerun readout. Reject the entire selection.
+function ownerPins(
+  deps: AdminDependencies,
+  pinned: ReturnType<typeof recordedPinnedFonts>,
+) {
+  if (
+    pinned.items.length &&
+    deps.database.raw
+      .prepare(
+        `SELECT 1 FROM font_versions WHERE scope='shared' AND state='disabled'
+     AND id IN (SELECT value FROM json_each(?)) LIMIT 1`,
+      )
+      .get(JSON.stringify(pinned.items.map((item) => item.id)))
+  )
+    return;
+  return { pinned };
+}
+
+function revisionFontEvidence(
+  deps: AdminDependencies,
+  revisionId: string,
+  userId: string,
+) {
+  try {
+    const items = deps.database.fonts.recordedRevisionSelection(
+      revisionId,
+      userId,
+    );
+    if (items) return ownerPins(deps, { status: "recorded", items });
+    // Only a consistent empty legacy selection can mean no record.
+    if (!revisionFontIds(deps.database, revisionId).length)
+      return { pinned: { status: "not_recorded", items: [] } };
+  } catch {
+    // Optional evidence must not break history or paging.
+    return;
+  }
+}
+
+function ownerFontEvidence(deps: AdminDependencies, job: JobRow) {
+  try {
+    return ownerPins(deps, recordedPinnedFonts(deps.database, job));
+  } catch {
+    // An optional readout must not prevent access to a retained result.
+    return;
+  }
 }
 
 function inHistory(row: JobRow) {

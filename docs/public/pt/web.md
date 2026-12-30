@@ -4,10 +4,10 @@ category: Aplicativo web
 title: Converter documentos no navegador
 description: Crie um PDF a partir de um arquivo TeX ou ZIP e consulte resultados atuais e anteriores.
 navOrder: 12
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "a160a40a3a89"
-translatedFrom: "f62e1d84895e"
+revision: "27b2a1e402f4"
+translatedFrom: "d58ec8f66dff"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}
@@ -33,6 +33,10 @@ Para usar outro mecanismo além do LuaLaTeX, abra **Destino e opções de saída
 **Verificar fontes** Abra o original enviado ou o menu de uma revisão salva. A verificação usa o mecanismo e as fontes selecionados. Nenhuma fonte é baixada ou substituída. Salve as alterações em uma nova revisão. **Texto de exemplo (opcional, até 32 unidades UTF-16)** — Só são verificados caracteres isolados quando há uma única variante identificada no Runtime. Caracteres não verificados podem estar disponíveis. O cadastro por si só não confirma o carregamento, a composição dos glifos ou a incorporação no PDF. Confira o log e o PDF.
 
 **[Fontes adicionais](/app/fonts/)** — Informe a versão, o nome e o texto completo da licença ao enviar. Escolha as fontes nas opções de conversão ou ao salvar uma revisão no editor. Só administradores podem compartilhá-las. Requer LuaLaTeX ou XeLaTeX. Fontes variáveis exigem LuaLaTeX. Até 16 arquivos e 64 MiB no total. Salve a revisão para usar as fontes na próxima prévia. Os trabalhos existentes mantêm esta versão. Desativá-la impede novas conversões. Não é possível excluir se um trabalho ou revisão a utiliza.
+
+Antes de converter novamente, confira no menu da revisão os nomes dos arquivos, as versões e os IDs das fontes salvas.
+
+Antes de converter novamente, confira os nomes dos arquivos, as versões e os IDs das fontes fixadas no resultado ou no menu do histórico. O PDF original permanece intacto. As versões atuais não substituem as que não podem ser verificadas. Os detalhes da conversão também mostram a família e o estilo da fonte quando disponíveis. Veja as fontes usadas no PDF nos detalhes da produção.
 
 Para novos compartilhamentos, é preciso registrar, entre outras, as permissões de compartilhamento e distribuição do original. O envio de arquivos e a importação de pacotes sem assinatura ainda não permitem esse registro. As fontes já compartilhadas continuam disponíveis.
 

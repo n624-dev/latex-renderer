@@ -56,6 +56,7 @@ function fixture(renew = true, lifetimeMs = 120_000) {
     account: "local-user",
     scope: scopes.join(" "),
     permissionChoices: false,
+    prepareFonts: false,
     legacy: false,
     identityConfigured: true,
     mcpAccount: null as string | null,
@@ -109,6 +110,9 @@ function fixture(renew = true, lifetimeMs = 120_000) {
       case "/.well-known/oauth-authorization-server":
         return {
           issuer: renderer,
+          ...(localKeys.prepareFonts && {
+            scopes_supported: ["mcp:fonts:prepare"],
+          }),
           ...(localKeys.permissionChoices && {
             renderer_permission_choices: true,
           }),
@@ -207,6 +211,21 @@ function fixture(renew = true, lifetimeMs = 120_000) {
   const request = vi.fn<HttpsJsonClient>((input) =>
     Promise.resolve(rendererResponse(input)),
   );
+  function holdExchange() {
+    let release!: () => void;
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const started = new Promise<AbortSignal>((resolve) => {
+      request.mockImplementationOnce(async (input) => {
+        resolve(input.signal);
+        await wait;
+        input.signal.throwIfAborted();
+        return rendererResponse(input);
+      });
+    });
+    return { started, release };
+  }
   const pairing = new GatewayAgentPairing(
     store.agentPairing,
     key,
@@ -223,6 +242,7 @@ function fixture(renew = true, lifetimeMs = 120_000) {
     keys,
     request,
     clock,
+    ordinaryBytes: 4096,
     timeoutMs: 1000,
     maxResponseBytes: 8192,
   });
@@ -305,6 +325,7 @@ function fixture(renew = true, lifetimeMs = 120_000) {
     references,
     revokeHttps,
     callbackFor,
+    holdExchange,
     authorization,
     browser,
     clock,
@@ -325,6 +346,85 @@ function fixture(renew = true, lifetimeMs = 120_000) {
       browser.handle(new Request(url, { headers: { Cookie: cookie } })),
     [Symbol.dispose]: () => store.close(),
   };
+}
+
+async function overlappingReviews(
+  f: ReturnType<typeof fixture>,
+  { url, cookie, flowCookie, flow }: ReturnType<typeof f.callbackFor>,
+  action: "approve" | "confirm-reauthentication" | "switch-confirm",
+) {
+  const managed = action !== "approve";
+  const proof = managed ? cookie : flowCookie;
+  const controller = new AbortController();
+  const exchange = f.holdExchange();
+  using timeout = vi.spyOn(AbortSignal, "timeout");
+  const first = f.browser.handle(
+    new Request(url, { headers: { Cookie: proof }, signal: controller.signal }),
+  );
+  const signal = await exchange.started;
+  expect(f.request.mock.calls.at(-1)?.[0].url.pathname).toBe("/oauth/token");
+  controller.abort();
+  const received = vi.fn();
+  const second = f.readCallback(url, proof).then((response) => {
+    received();
+    return response;
+  });
+  try {
+    const invalid = [
+      new Request(url),
+      new Request(url, {
+        headers: { Cookie: proof.replace(flowCookie, flowCookie + "x") },
+      }),
+    ];
+    if (managed)
+      for (const partial of [flowCookie, f.manageCookie, cookie + "x"])
+        invalid.push(new Request(url, { headers: { Cookie: partial } }));
+    for (const [key, value] of [
+      ["state", "different"],
+      ["code", "different"],
+      ["iss", "https://other.example.com"],
+      ["error", "access_denied"],
+      ["extra", "1"],
+    ] as const) {
+      const other = new URL(url);
+      if (key === "error") other.searchParams.delete("code");
+      other.searchParams.set(key, value);
+      invalid.push(new Request(other, { headers: { Cookie: proof } }));
+    }
+    for (const request of invalid) {
+      const refused = await f.browser.handle(request);
+      expect(refused?.status).toBe(400);
+      expect(await refused?.text()).toContain(
+        browserMessages.en.requestExpired,
+      );
+    }
+    expect(received).not.toHaveBeenCalled();
+    expect(signal.aborted).toBe(false);
+  } finally {
+    exchange.release();
+  }
+  const [original, duplicate] = await Promise.all([first, second]);
+  expect(timeout).toHaveBeenCalledExactlyOnceWith(1000);
+  expect(original?.status).toBe(200);
+  expect(duplicate?.status).toBe(200);
+  expect(duplicate).not.toBe(original);
+  const html = await original?.text();
+  expect(await duplicate?.text()).toBe(html);
+  expect(html).toContain(`name="flow" value="${flow}"`);
+  expect(html).toContain(`value="${action}"`);
+  expect((await f.readCallback(url, proof))?.status).toBe(400);
+  for (const path of [
+    "/oauth/token",
+    rendererRelayPublicIdentityPath,
+    "/mcp",
+  ]) {
+    const calls = f.request.mock.calls.filter(
+      ([input]) => input.url.pathname === path,
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.[0].signal).toBe(signal);
+  }
+  return html;
 }
 
 async function openConsent(
@@ -531,24 +631,46 @@ describe("starting a connection in the browser", () => {
     },
   );
 
-  it.each([false, true])(
-    "uses only the verified HTTPS grant, permission choices supported %s",
-    async (supported) => {
+  it.each([
+    { supported: false, fonts: false, selected: false },
+    { supported: true, fonts: false, selected: false },
+    { supported: false, fonts: true, selected: false },
+    { supported: true, fonts: true, selected: false },
+    { supported: true, fonts: true, selected: true },
+  ])(
+    "uses only verified HTTPS choices ($supported, fonts $fonts, selected $selected)",
+    async ({ supported, fonts, selected }) => {
       using f = fixture(false);
       f.localKeys.permissionChoices = supported;
       if (supported) f.localKeys.scope += " mcp:delete";
-      const { consent, submit } = await openConsent(f);
+      f.localKeys.prepareFonts = fonts;
+      const font = "mcp:fonts:prepare";
+      if (selected) f.localKeys.scope += " " + font;
+      const { consent, submit } = await openConsent(
+        f,
+        "en",
+        fonts && !supported ? [...scopes, font] : scopes,
+      );
       const callback = f.callbackFor(
         await submit("https", renderer),
         consent,
         supported
-          ? [...scopes, "mcp:cancel", "mcp:delete"].join(" ")
+          ? [
+              ...scopes,
+              "mcp:cancel",
+              "mcp:delete",
+              ...(fonts ? [font] : []),
+            ].join(" ")
           : scopes.join(" "),
       );
       const review = await f.readCallback(callback.url, callback.cookie);
       expect(review?.status).toBe(200);
       const reviewHtml = await review?.text();
       expect(reviewHtml).not.toContain("allow_cancel");
+      expect(reviewHtml).not.toContain("allow_fonts_prepare");
+      expect(reviewHtml?.includes(browserMessages.en.prepareFontsHint)).toBe(
+        selected,
+      );
       expect(reviewHtml).toContain(browserMessages.en.renderHint);
       expect(reviewHtml?.includes(browserMessages.en.deleteHint)).toBe(
         supported,
@@ -556,6 +678,7 @@ describe("starting a connection in the browser", () => {
       const approved = await submit("approve", "", {
         allow_cancel: "1",
         allow_delete: "1",
+        allow_fonts_prepare: "1",
       });
       const code =
         new URL(approved.headers.get("Location") ?? "").searchParams.get(
@@ -583,71 +706,84 @@ describe("starting a connection in the browser", () => {
         supported,
       );
       expect(overview?.includes(browserMessages.en.deleteHint)).toBe(supported);
+      expect(overview?.includes(browserMessages.en.prepareFontsScope)).toBe(
+        selected,
+      );
     },
   );
 
-  it("checks the local grant again before issuing optional permissions through a code", async () => {
-    using f = fixture(false);
-    const { submit } = await openConsent(f);
-    const code = connectionCode(await (await submit("pair")).text());
-    const channel = {
-      instanceId: f.instance.id,
-      transportId: f.store.addTransport(f.instance.id, {
-        kind: "agent",
+  it.each(["mcp:cancel", "mcp:fonts:prepare"] as const)(
+    "checks the local grant again before issuing %s through a code",
+    async (scope) => {
+      using f = fixture(false);
+      const { submit } = await openConsent(f);
+      const code = connectionCode(await (await submit("pair")).text());
+      const channel = {
+        instanceId: f.instance.id,
+        transportId: f.store.addTransport(f.instance.id, {
+          kind: "agent",
+          publicKey: "agent-key",
+        }).id,
         publicKey: "agent-key",
-      }).id,
-      publicKey: "agent-key",
-    };
-    const claim = f.pairing.claim(channel, "local-user", code, true);
-    if (!claim) throw new Error("Missing claim");
-    expect(
-      f.pairing.approve(channel, {
-        id: claim.id,
-        nonce: claim.nonce,
-        localProfileId: "local-user",
-        localGrantId: "agent-grant",
-        scopes: [...scopes, "mcp:cancel"],
-      }),
-    ).toBe(true);
-    f.verifyAgentGrant.mockResolvedValueOnce(false);
-    expect((await submit("approve")).status).toBe(503);
-    const approval = await submit("approve", "", { allow_delete: "1" });
-    expect(approval.status).toBe(303);
-    const cookie = approval.headers.get("Set-Cookie")?.split(";")[0] ?? "";
-    const managed = await f.browser.handle(
-      new Request(manage, { headers: { Cookie: cookie } }),
-    );
-    expect(await managed?.text()).toContain(browserMessages.en.renderScope);
-    const codeValue =
-      new URL(approval.headers.get("Location") ?? "").searchParams.get(
-        "code",
-      ) ?? "";
-    expect(
-      f.tokens.exchangeCode(
-        "https://client.example.com/client.json",
-        new URLSearchParams({
-          code: codeValue,
-          resource: f.tokens.resource,
-          redirect_uri: "https://client.example.com/callback",
-          code_verifier: "a".repeat(43),
+      };
+      const claim = f.pairing.claim(
+        channel,
+        "local-user",
+        code,
+        true,
+        scope === "mcp:fonts:prepare",
+      );
+      if (!claim) throw new Error("Missing claim");
+      expect(
+        f.pairing.approve(channel, {
+          id: claim.id,
+          nonce: claim.nonce,
+          localProfileId: "local-user",
+          localGrantId: "agent-grant",
+          scopes: [...scopes, scope],
         }),
-      ).scope,
-    ).toBe("mcp:read mcp:render mcp:cancel");
-  });
+      ).toBe(true);
+      f.verifyAgentGrant.mockResolvedValueOnce(false);
+      expect((await submit("approve")).status).toBe(503);
+      const approval = await submit("approve", "", { allow_delete: "1" });
+      expect(approval.status).toBe(303);
+      const cookie = approval.headers.get("Set-Cookie")?.split(";")[0] ?? "";
+      const managed = await f.browser.handle(
+        new Request(manage, { headers: { Cookie: cookie } }),
+      );
+      expect(await managed?.text()).toContain(browserMessages.en.renderScope);
+      const codeValue =
+        new URL(approval.headers.get("Location") ?? "").searchParams.get(
+          "code",
+        ) ?? "";
+      expect(
+        f.tokens.exchangeCode(
+          "https://client.example.com/client.json",
+          new URLSearchParams({
+            code: codeValue,
+            resource: f.tokens.resource,
+            redirect_uri: "https://client.example.com/callback",
+            code_verifier: "a".repeat(43),
+          }),
+        ).scope,
+      ).toBe("mcp:read mcp:render " + scope);
+    },
+  );
 
-  it("shows a safe profile name and stores it only on confirmation", async () => {
+  it("shows the same safe profile in overlapping callbacks and stores it only on confirmation", async () => {
     using f = fixture(false);
     f.localKeys.displayName = "  Ana\u202e <A> & B  ";
     const { consent, submit } = await openConsent(f);
     const callback = f.callbackFor(await submit("https", renderer), consent);
-    const review = await (
-      await f.readCallback(callback.url, callback.cookie)
-    )?.text();
+    const review = await overlappingReviews(f, callback, "approve");
     const label = "<dt>Account</dt><dd><bdi>Ana &lt;A&gt; &amp; B</bdi></dd>";
     expect(review).toContain(label);
     expect(f.store.profile(f.profile.id)?.displayName).toBeNull();
     const approved = await submit("approve");
     expect(approved.status).toBe(303);
+    expect(
+      (await f.readCallback(callback.url, callback.flowCookie))?.status,
+    ).toBe(400);
     const cookie = approved.headers.get("Set-Cookie")?.split(";")[0] ?? "";
     const list = await f.browser.handle(
       new Request(manage, { headers: { Cookie: cookie } }),
@@ -657,6 +793,29 @@ describe("starting a connection in the browser", () => {
       ...f.profile,
       displayName: "Ana <A> & B",
     });
+  });
+
+  it("discards both callbacks if the browser declines during exchange", async () => {
+    using f = fixture(false);
+    const { consent, submit } = await openConsent(f);
+    const { url, flowCookie } = f.callbackFor(
+      await submit("https", renderer),
+      consent,
+    );
+    const exchange = f.holdExchange();
+    const first = f.readCallback(url, flowCookie);
+    await exchange.started;
+    const second = f.readCallback(url, flowCookie);
+    const denied = await submit("deny");
+    exchange.release();
+    expect(denied.headers.get("Location")).toContain("error=access_denied");
+    for (const response of await Promise.all([first, second])) {
+      expect(response?.status).toBe(400);
+      expect(await response?.text()).toContain(
+        browserMessages.en.requestExpired,
+      );
+    }
+    expect((await submit("approve")).status).toBe(400);
   });
 
   it("keeps the address on transport, relay and version errors and permits a corrected retry", async () => {
@@ -681,7 +840,15 @@ describe("starting a connection in the browser", () => {
       await submit("https", address),
       consent,
     );
-    const legacy = await (await f.readCallback(url, cookie))?.text();
+    const exchange = f.holdExchange();
+    const first = f.readCallback(url, cookie);
+    await exchange.started;
+    const second = f.readCallback(url, cookie);
+    exchange.release();
+    const legacy = await (await first)?.text();
+    expect(await (await second)?.text()).toContain(
+      browserMessages.en.requestExpired,
+    );
     expect(legacy).toContain(browserMessages.en.updateHint);
     expect(legacy).toContain(`value="${address}"`);
     expect((await f.readCallback(url, cookie))?.status).toBe(400);
@@ -708,6 +875,70 @@ describe("starting a connection in the browser", () => {
 });
 
 describe("renewing an HTTPS connection", () => {
+  it("consumes a denial without exchanging a code or sharing a review", async () => {
+    using f = fixture();
+    const { url, cookie } = await f.start();
+    const denied = new URL(url);
+    denied.searchParams.delete("code");
+    denied.searchParams.set("error", "access_denied");
+    const [first, second] = await Promise.all([
+      f.readCallback(denied, cookie),
+      f.readCallback(denied, cookie),
+    ]);
+    expect(first?.status).toBe(400);
+    expect(await first?.text()).toContain(
+      browserMessages.en.rendererNotVerified,
+    );
+    expect(second?.status).toBe(400);
+    expect(await second?.text()).toContain(browserMessages.en.requestExpired);
+    expect((await f.readCallback(url, cookie))?.status).toBe(400);
+    expect(
+      f.request.mock.calls.some(
+        ([input]) => input.url.pathname === "/oauth/token",
+      ),
+    ).toBe(false);
+  });
+
+  it.each(["expiry", "revocation", "account mismatch"])(
+    "withholds the review after %s during code exchange",
+    async (change) => {
+      using f = fixture();
+      const { url, cookie, flow } = await f.start();
+      const exchange = f.holdExchange();
+      const first = f.readCallback(url, cookie);
+      await exchange.started;
+      const second = f.readCallback(url, cookie);
+      if (change === "expiry") f.advance(120_000);
+      if (change === "revocation")
+        f.store.revokeAuthorization(f.authorization.id, f.clock());
+      if (change === "account mismatch") f.localKeys.account = "other";
+      if (change !== "account mismatch")
+        expect((await f.readCallback(url, cookie))?.status).toBe(400);
+      exchange.release();
+      expect((await first)?.status).toBe(
+        change === "account mismatch" ? 409 : 400,
+      );
+      expect((await second)?.status).toBe(400);
+      expect(
+        (await f.post("confirm-reauthentication", cookie, flow))?.status,
+      ).toBe(400);
+      expect(
+        f.request.mock.calls.filter(
+          ([input]) => input.url.pathname === "/oauth/token",
+        ),
+      ).toHaveLength(1);
+    },
+  );
+
+  it("does not expand an existing grant when the Renderer adds font support", async () => {
+    using f = fixture();
+    f.localKeys.permissionChoices = true;
+    f.localKeys.prepareFonts = true;
+    const { url, cookie } = await f.start();
+    f.localKeys.scope += " mcp:fonts:prepare";
+    expect((await f.readCallback(url, cookie))?.status).toBe(400);
+    expect(f.store.authorization(f.authorization.id)?.scopes).toEqual(scopes);
+  });
   it.each(displayLocales)(
     "renders consent and managed status in %s",
     async (locale) => {
@@ -841,7 +1072,7 @@ describe("renewing an HTTPS connection", () => {
     expect(f.store.profile(f.profile.id)?.displayName).toBe("Mika");
   });
 
-  it("requires both browser proofs and preserves the original grant, profile and expiry", async () => {
+  it("requires both browser proofs on overlapping callbacks and preserves the original grant, profile and expiry", async () => {
     using f = fixture();
     const index = await f.browser.handle(
       new Request(manage, { headers: { Cookie: f.manageCookie } }),
@@ -866,12 +1097,16 @@ describe("renewing an HTTPS connection", () => {
     expect(f.request).not.toHaveBeenCalled();
 
     f.localKeys.displayName = "Renée";
-    const { url, cookie, flow, flowCookie } = await f.start();
+    const session = await f.start();
+    const { url, cookie, flow, flowCookie } = session;
     expect((await f.readCallback(url, f.manageCookie))?.status).toBe(400);
     expect((await f.readCallback(url, flowCookie))?.status).toBe(400);
     expect(f.request).toHaveBeenCalledTimes(3);
-    const review = await f.readCallback(url, cookie);
-    const reviewHtml = await review?.text();
+    const reviewHtml = await overlappingReviews(
+      f,
+      session,
+      "confirm-reauthentication",
+    );
     expect(reviewHtml).toContain("Confirm Renderer sign-in");
     expect(reviewHtml).toContain("<bdi>Renée</bdi>");
     expect(f.store.profile(f.profile.id)?.displayName).toBeNull();
@@ -1249,7 +1484,7 @@ describe("changing the connection method", () => {
     expect(agent.mock.calls[0]?.[0].authorization).toEqual(updated);
   });
 
-  it("changes back to HTTPS only after the verified account and reduced permissions are confirmed", async () => {
+  it("shares overlapping HTTPS reviews and switches only after confirmation of the account and reduced permissions", async () => {
     using f = switchFixture();
     const original = await f.toAgent();
     const s = await f.toHttps();
@@ -1257,8 +1492,7 @@ describe("changing the connection method", () => {
     f.localKeys.scope = "mcp:read";
     expect((await f.readCallback(s.url, s.flowCookie))?.status).toBe(400);
     expect((await f.readCallback(s.url, f.manageCookie))?.status).toBe(400);
-    const review = await f.readCallback(s.url, s.cookie);
-    const reviewHtml = await review?.text();
+    const reviewHtml = await overlappingReviews(f, s, "switch-confirm");
     expect(reviewHtml).toContain("Agent → HTTPS");
     expect(reviewHtml).toContain("<bdi>Alex</bdi>");
     expect(f.store.profile(f.profile.id)?.displayName).toBeNull();
@@ -1362,6 +1596,26 @@ describe("changing the connection method", () => {
     expect(f.request.mock.calls.at(-1)?.[0].bearer).toBe("new-access");
     expect(f.revokeHttps).toHaveBeenCalledTimes(2);
     expect(f.store.dueHttpsRevocations(f.clock())).toEqual([]);
+  });
+
+  it("retires one staged grant if a switch is cancelled during overlapping callbacks", async () => {
+    using f = switchFixture();
+    const original = await f.toAgent();
+    const s = await f.toHttps();
+    f.revokeHttps.mockClear();
+    const exchange = f.holdExchange();
+    const first = f.readCallback(s.url, s.cookie);
+    await exchange.started;
+    const second = f.readCallback(s.url, s.cookie);
+    const cancelled = await s.send("cancel");
+    exchange.release();
+    expect(cancelled?.status).toBe(303);
+    expect((await first)?.status).toBe(409);
+    expect((await second)?.status).toBe(400);
+    expect(f.revokeHttps).toHaveBeenCalledOnce();
+    expect(f.store.dueHttpsRevocations(f.clock() + 120_000)).toEqual([]);
+    expect(f.tokens.authenticate(f.token)).toEqual(original);
+    expect((await s.send("confirm"))?.status).toBe(400);
   });
 
   it("retires the credentials of an abandoned HTTPS switch when it expires", async () => {
@@ -1511,6 +1765,10 @@ describe("changing the connection method", () => {
       })
       .mockRejectedValueOnce(new Error("Delivery interrupted"));
     await session.send("confirm");
+    expect(f.request.mock.calls.at(-2)?.[0]).toMatchObject({
+      readOAuthError: true,
+      maxResponseBytes: 4096,
+    });
     expect(report).toHaveBeenCalledOnce();
     expect(f.store.httpsCredentials(id, f.clock())).toBeUndefined();
     const s = await f.toHttps();

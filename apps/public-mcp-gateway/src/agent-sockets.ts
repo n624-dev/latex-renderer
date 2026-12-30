@@ -1,3 +1,7 @@
+import type {
+  OfflineFontRoute,
+  OfflineFontRevoke,
+} from "./font-relay-transport.js";
 import { randomBytes } from "node:crypto";
 import type { Server } from "node:http";
 import WebSocket, { WebSocketServer } from "ws";
@@ -7,7 +11,7 @@ import {
   attachmentRelayVersion,
   isAttachmentCall,
   rendererRelayAgentPaths,
-  rendererRelayScopeSchema,
+  rendererRelayScopesSchema,
   rendererRelaySocketMessage,
   rendererRelaySocketProofSchema,
   rendererRelayVersion,
@@ -16,6 +20,7 @@ import {
 import { RelayRpc, RelayRpcError } from "@latex-renderer/shared/relay-rpc";
 import { registeredClientLabel } from "./oauth-clients.js";
 import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
+import { recordCapacity } from "./request-context.js";
 import { AttachmentRelay } from "./attachment-relay.js";
 import { ConnectedAgents } from "./agent-channels.js";
 import type { ApprovedPairing, GatewayAgentPairing } from "./agent-pairing.js";
@@ -25,8 +30,69 @@ import {
   DispatchFailure,
   type DispatchTransport,
 } from "./renderer-dispatch.js";
+import type { ReplyAccount, ResponseBudget } from "./dispatch-capacity.js";
+
+// A socket cannot skip a frame to reach another profile's reply. Stop only
+// while a saturated profile still has work outstanding on this channel.
+export function agentFlow(
+  ws: Pick<WebSocket, "pause" | "resume" | "ping">,
+  budget?: ResponseBudget,
+) {
+  const pending = new Set<{ reply: ReplyAccount; attachment: boolean }>();
+  let paused = false;
+  let alive = true;
+  let closed = false;
+  function refresh() {
+    if (closed || !budget) return;
+    // An active transfer may need another frame to release its own buffers.
+    const calls = [...pending];
+    const stop =
+      (budget.full() ||
+        calls.some(({ reply }) => budget.profileFull(reply.profile))) &&
+      !calls.some(
+        ({ reply, attachment }) =>
+          (reply.continuation || (attachment && reply.buffering)) &&
+          budget.canContinue(reply.profile),
+      );
+    if (paused === stop) return;
+    paused = stop;
+    if (paused) ws.pause();
+    else {
+      alive = true;
+      ws.resume();
+    }
+  }
+  const unsubscribe = budget?.subscribe(refresh);
+  return {
+    track(reply?: ReplyAccount, attachment = false) {
+      if (!budget || !reply || closed) return;
+      const call = { reply, attachment };
+      pending.add(call);
+      refresh();
+      return () => {
+        pending.delete(call);
+        refresh();
+      };
+    },
+    pong() {
+      alive = true;
+    },
+    heartbeat() {
+      if (closed || (!paused && !alive)) return false;
+      alive = false;
+      ws.ping();
+      return true;
+    },
+    close() {
+      closed = true;
+      unsubscribe?.();
+      pending.clear();
+    },
+  };
+}
 
 interface Channel {
+  flow: ReturnType<typeof agentFlow>;
   close(): void;
   rpc: RelayRpc;
   generation: string;
@@ -40,6 +106,7 @@ const pairClaim = z
   .object({
     clientLabel: z.literal(true).optional(),
     permissionChoices: z.literal(true).optional(),
+    prepareFonts: z.literal(true).optional(),
     code: z.string().regex(/^\d{8}$/),
     localProfileId: z.string().max(256).min(1),
   })
@@ -50,7 +117,7 @@ const pairApprove = z
     nonce: z.string().max(128),
     localProfileId: z.string().max(256).min(1),
     localGrantId: z.string().max(256).min(1),
-    scopes: z.array(rendererRelayScopeSchema).min(1).max(4),
+    scopes: rendererRelayScopesSchema,
   })
   .strict();
 
@@ -59,21 +126,30 @@ export function createGatewayAgentSockets(options: {
   store: ConnectionStore;
   pairing: GatewayAgentPairing;
   maxFrameBytes: number;
+  replies?: ResponseBudget;
   maxSourceBytes?: number;
   fileOrigins?: string | undefined;
   capacity: number;
+  attachmentCapacity?: number;
+  attachmentTimeoutMs?: number;
+  cancellations?: number;
   maxSockets: number;
   timeoutMs: number;
   heartbeatMs: number;
+  offlineChannels?: ConnectedAgents<Channel, Channel>;
 }) {
   const attachments = new AttachmentRelay(
     options.store,
-    options.capacity,
+    options.attachmentCapacity ?? options.capacity,
     options.maxSourceBytes ?? DEFAULT_RESOURCE_LIMITS.maxUploadBytes,
     options.fileOrigins,
+    options.origin,
+    options.attachmentTimeoutMs,
   );
   const fitsAttachment = options.maxFrameBytes >= attachmentFrameBytes;
-  const agents = new ConnectedAgents<Channel, Channel>(options.store);
+  const agents =
+    options.offlineChannels ??
+    new ConnectedAgents<Channel, Channel>(options.store);
   const sockets = new WebSocketServer({
     noServer: true,
     perMessageDeflate: false,
@@ -82,7 +158,10 @@ export function createGatewayAgentSockets(options: {
   const expectedHost = new URL(options.origin).host;
   const delivering = new Set<string>();
 
-  async function deliverRevocations(transportId: string): Promise<void> {
+  async function deliverRevocations(
+    transportId: string,
+    observe?: OfflineFontRevoke,
+  ): Promise<void> {
     const channel = agents.control(transportId);
     if (!channel || delivering.has(transportId)) return;
     delivering.add(transportId);
@@ -103,6 +182,17 @@ export function createGatewayAgentSockets(options: {
           result.revoked !== true
         )
           return;
+        if (options.offlineChannels && agents.control(transportId) === channel)
+          observe?.(
+            {
+              kind: "agent",
+              control: channel,
+              generation: channel.generation,
+              transportId,
+              grant,
+            },
+            result,
+          );
         options.store.acknowledgeAgentRevocation(transportId, grant);
       }
     } catch {
@@ -140,10 +230,15 @@ export function createGatewayAgentSockets(options: {
     ).unref();
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     let disconnect: (() => void) | undefined;
-    ws.on("error", () => ws.terminate());
+    let flow: ReturnType<typeof agentFlow> | undefined;
+    ws.on("error", () => {
+      flow?.close();
+      ws.terminate();
+    });
     ws.on("close", () => {
       clearTimeout(deadline);
       clearInterval(heartbeat);
+      flow?.close();
       disconnect?.();
     });
     ws.once("message", (raw, binary) => {
@@ -192,6 +287,8 @@ export function createGatewayAgentSockets(options: {
               ws.bufferedAmount + Buffer.byteLength(message) >
                 options.maxFrameBytes
             ) {
+              if (ws.readyState === WebSocket.OPEN)
+                recordCapacity({ capacityRefusal: "transport" });
               if (channel.attachmentRelay && replyTo === "attachment.read.v1")
                 ws.terminate();
               throw new Error("Relay output is full");
@@ -205,14 +302,16 @@ export function createGatewayAgentSockets(options: {
             }).catch(() => channel.close());
           },
           options.maxFrameBytes,
-          options.capacity,
+          // The control socket also carries one serial revocation loop.
+          kind === "control"
+            ? Math.max((options.cancellations ?? 0) + 1, options.capacity)
+            : options.capacity,
           async (method, payload, signal) => {
             if (
               method === "attachment.read.v1" &&
               channel.attachmentRelay &&
               fileChannel(transport.id) === channel
             ) {
-              await drain();
               signal.throwIfAborted();
               return attachments.read(
                 transport.id,
@@ -225,13 +324,19 @@ export function createGatewayAgentSockets(options: {
             if (kind !== "control" || agents.control(transport.id) !== channel)
               throw new Error("Agent control is unavailable");
             if (method === "pair.claim") {
-              const { code, localProfileId, clientLabel, permissionChoices } =
-                pairClaim.parse(payload);
+              const {
+                code,
+                localProfileId,
+                clientLabel,
+                permissionChoices,
+                prepareFonts,
+              } = pairClaim.parse(payload);
               const claim = options.pairing.claim(
                 identity,
                 localProfileId,
                 code,
                 permissionChoices,
+                prepareFonts,
               );
               // Older Renderers expect the original strict response shape.
               if (!claim) return Promise.resolve(undefined);
@@ -274,7 +379,9 @@ export function createGatewayAgentSockets(options: {
             throw new Error("Unsupported agent request");
           },
         );
+        flow = agentFlow(ws, kind === "files" ? options.replies : undefined);
         const channel: Channel = {
+          flow,
           rpc,
           generation: proof.generation ?? "",
           attachmentRelay:
@@ -286,6 +393,7 @@ export function createGatewayAgentSockets(options: {
           jobArchives: kind === "files" && proof.jobArchives === true,
           sourceDownloads: kind === "files" && proof.sourceDownloads === true,
           close: () => {
+            channel.flow.close();
             rpc.close();
             ws.terminate();
           },
@@ -303,6 +411,7 @@ export function createGatewayAgentSockets(options: {
           };
         } else {
           if (!agents.attachFiles(identity, channel.generation, channel)) {
+            flow.close();
             ws.close(1008, "agent generation required");
             return;
           }
@@ -312,22 +421,18 @@ export function createGatewayAgentSockets(options: {
           };
         }
         clearTimeout(deadline);
-        let alive = true;
         ws.on("pong", () => {
-          alive = true;
+          channel.flow.pong();
           if (kind === "control") void deliverRevocations(transport.id);
         });
         heartbeat = setInterval(() => {
           if (
-            !alive ||
             !agents.control(transport.id) ||
-            ws.readyState !== WebSocket.OPEN
+            ws.readyState !== WebSocket.OPEN ||
+            !channel.flow.heartbeat()
           ) {
             channel.close();
-            return;
           }
-          alive = false;
-          ws.ping();
         }, options.heartbeatMs).unref();
         ws.on("message", (message, isBinary) => {
           if (isBinary) {
@@ -340,13 +445,18 @@ export function createGatewayAgentSockets(options: {
           JSON.stringify({
             generation: channel.generation,
             ...(kind === "control"
-              ? { clientLabel: true, permissionChoices: true }
+              ? {
+                  clientLabel: true,
+                  permissionChoices: true,
+                  prepareFonts: true,
+                }
               : {}),
             version: rendererRelayVersion,
           }),
         );
         if (kind === "control") void deliverRevocations(transport.id);
       } catch {
+        flow?.close();
         ws.close(1008, "agent handshake rejected");
       }
     });
@@ -374,10 +484,12 @@ export function createGatewayAgentSockets(options: {
   }
 
   const dispatch: DispatchTransport = async ({
+    offlineFont,
     authorization,
     transport,
     operation,
     signal,
+    reply,
   }) => {
     const channel =
       operation.method === "tools/call" && operation.name === "cancel_render"
@@ -395,8 +507,36 @@ export function createGatewayAgentSockets(options: {
     if (attachment && !attachments.enabled)
       throw new DispatchFailure("attachment_unsupported");
     const transfer = attachment
-      ? attachments.begin(authorization, channel.rpc, operation, deadline)
+      ? attachments.begin(
+          authorization,
+          channel.rpc,
+          operation,
+          deadline,
+          reply,
+        )
       : undefined;
+    if (offlineFont) {
+      const control = agents.control(transport.id);
+      if (
+        !options.offlineChannels ||
+        !control ||
+        control.generation !== channel.generation ||
+        agents.files(transport.id, control.generation) !== channel
+      )
+        throw new DispatchFailure("connection_offline");
+      offlineFont.check(
+        {
+          kind: "agent",
+          control,
+          generation: control.generation,
+          transportId: transport.id,
+          grant: authorization.localGrantId,
+        },
+        authorization.scopes,
+        channel,
+      );
+    }
+    const untrack = channel.flow.track(reply, Boolean(transfer));
     const result = await channel.rpc
       .call(
         transfer ? "renderer.attachment.v1" : "renderer.call",
@@ -406,11 +546,16 @@ export function createGatewayAgentSockets(options: {
           grant: authorization.localGrantId,
           scopes: authorization.scopes,
           operation: transfer?.operation ?? operation,
+          ...(offlineFont?.fontRpcId && { fontRpcId: offlineFont.fontRpcId }),
         },
         deadline,
         Boolean(transfer),
+        reply?.complete,
       )
-      .finally(() => transfer?.close())
+      .finally(() => {
+        untrack?.();
+        transfer?.close();
+      })
       .catch((error: unknown) => {
         if (error instanceof RelayRpcError && error.code === "busy")
           throw new DispatchFailure("gateway_busy");
@@ -461,6 +606,38 @@ export function createGatewayAgentSockets(options: {
 
   return {
     listen,
+    offlineFontRoute(
+      transportId: string,
+      grant: string,
+    ): OfflineFontRoute | undefined {
+      if (!options.offlineChannels) return;
+      const control = agents.control(transportId);
+      if (!control) return;
+      const generation = control.generation;
+      const files = agents.files(transportId, generation);
+      if (
+        !files ||
+        files.generation !== generation ||
+        control.rpc.closed ||
+        files.rpc.closed
+      )
+        return;
+      return {
+        connectionId: generation,
+        files,
+        source: { kind: "agent", transportId, grant, control, generation },
+        current() {
+          return (
+            !control.rpc.closed &&
+            !files.rpc.closed &&
+            agents.control(transportId) === control &&
+            control.generation === generation &&
+            agents.files(transportId, generation) === files &&
+            files.generation === generation
+          );
+        },
+      };
+    },
     dispatch,
     async verifyGrant(approved: ApprovedPairing, signal: AbortSignal) {
       const channel = fileChannel(approved.transportId);
@@ -511,6 +688,7 @@ export function createGatewayAgentSockets(options: {
       transportId: string,
       request: RendererRelayDownloadRequest,
       signal: AbortSignal,
+      reply?: ReplyAccount,
     ) {
       const files = fileChannel(transportId);
       if (!files) throw new DispatchFailure("connection_offline");
@@ -520,11 +698,21 @@ export function createGatewayAgentSockets(options: {
         (request.target.kind === "one_off_source" && !files.sourceDownloads)
       )
         throw new DispatchFailure("renderer_upgrade_required");
-      return files.rpc.call(
-        "renderer.download",
-        request,
-        AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]),
-      );
+      const untrack = files.flow.track(reply);
+      return files.rpc
+        .call(
+          "renderer.download",
+          request,
+          AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]),
+          false,
+          reply?.complete,
+        )
+        .finally(untrack)
+        .catch((error: unknown) => {
+          if (error instanceof RelayRpcError && error.code === "busy")
+            recordCapacity({ capacityRefusal: "transport" });
+          throw error;
+        });
     },
     close() {
       for (const client of sockets.clients) client.terminate();
@@ -535,6 +723,10 @@ export function createGatewayAgentSockets(options: {
 
 function wireText(data: WebSocket.RawData): string {
   return (
-    Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as Uint8Array)
+    Array.isArray(data)
+      ? Buffer.concat(data)
+      : Buffer.isBuffer(data)
+        ? data
+        : Buffer.from(data)
   ).toString("utf8");
 }

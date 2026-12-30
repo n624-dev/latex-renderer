@@ -1,5 +1,6 @@
 import {
   fontIdsSchema,
+  fontPreparationScopes,
   fontReportSchema,
   fontSummarySchema,
   jobResponseSchema,
@@ -10,8 +11,10 @@ import {
 import {
   fontBlobSchema,
   fontCatalogueEntrySchema,
+  fontInspectionSchema,
   type FontBlob,
   type FontCatalogueEntry,
+  type FontInspection,
   type FontRights,
   type FontSource,
 } from "@latex-renderer/contracts/font-supply";
@@ -28,6 +31,13 @@ type Review = {
   archive: boolean;
   output: FontBlob;
   chargedBytes: number;
+  // Offline approvals cover source metadata in addition to the B6 entry.
+  reviewSha256?: string;
+  // Staging also requires the reviewed full inspection and, for B5, the
+  // digest of the exact member name from the approved source record.
+  inspection?: FontInspection;
+  frameSha256?: string;
+  memberSha256?: string;
 };
 
 // Trusted local observations for one immutable input and one prospective Job.
@@ -47,7 +57,10 @@ export interface FontPreparationSnapshot {
   report: ReturnType<typeof fontReportSchema.parse>;
   local: LocalFontEvidence;
   selected: readonly { id: string; output: FontBlob }[];
+  selectedFaceCount?: number;
+  deadline?: number;
   remainingBytes: number;
+  authorizationDigest?: string;
   // Exactly one approved local record for this full pin, otherwise absent.
   reviewed(pin: FontSource): Review | undefined;
 }
@@ -55,9 +68,13 @@ export interface FontPreparationSnapshot {
 interface Boundary {
   current(): FontPreparationSnapshot | undefined;
   // Atomic across all handles to this preparation, including failed attempts.
-  claim(preparationId: string): boolean;
+  claim(
+    preparationId: string,
+    request: { digest: string; userId: string; charge: number },
+    current: () => boolean,
+  ): boolean | { release(): void; committed?(): boolean };
   attempt(
-    plan: Plan,
+    plan: FontPreparationPlan,
     signal: AbortSignal,
     stillValid: () => boolean,
   ): Promise<void>;
@@ -115,10 +132,7 @@ function authorized(s: FontPreparationSnapshot) {
     s.phase !== "preparation" ||
     s.origin !== "document" ||
     !fontSummarySchema.shape.scope.safeParse(scope).success ||
-    !scopes.has("render:create") ||
-    !scopes.has("render:project:read") ||
-    !scopes.has("render:fonts:read") ||
-    !scopes.has("render:fonts:write") ||
+    !fontPreparationScopes.every((grant) => scopes.has(grant)) ||
     (scope === "shared" &&
       (typeof s.administrator !== "boolean" ||
         !s.administrator ||
@@ -131,7 +145,7 @@ function authorized(s: FontPreparationSnapshot) {
   return true;
 }
 
-function planFor(preparationId: string, s: FontPreparationSnapshot) {
+export function planFor(preparationId: string, s: FontPreparationSnapshot) {
   const { actor, scope, local, selected, policy = "confirm" } = s;
   if (
     !preparationId ||
@@ -186,7 +200,12 @@ function planFor(preparationId: string, s: FontPreparationSnapshot) {
     const parsedEntry = fontCatalogueEntrySchema.safeParse(choice.entry);
     if (!parsedEntry.success) return;
     const entry = parsedEntry.data;
-    if (!s.enabledSources.includes(entry.source.source)) return;
+    // A document can never supply a Fontsource operation grant.
+    if (
+      entry.source.source === "fontsource" ||
+      !s.enabledSources.includes(entry.source.source)
+    )
+      return;
     // A different artifact for the same item and version is a conflict.
     const key = JSON.stringify([
       entry.source.source,
@@ -200,11 +219,34 @@ function planFor(preparationId: string, s: FontPreparationSnapshot) {
       if (!review) return;
       const approved = fontCatalogueEntrySchema.safeParse(review.entry);
       if (!approved.success || !allowed(s, review)) return;
+      const inspection = fontInspectionSchema
+        .optional()
+        .safeParse(review.inspection);
+      const member = fontBlobSchema.shape.sha256
+        .optional()
+        .safeParse(review.memberSha256);
+      const digest = fontBlobSchema.shape.sha256
+        .optional()
+        .safeParse(review.reviewSha256);
+      const frame = fontBlobSchema.shape.sha256
+        .optional()
+        .safeParse(review.frameSha256);
+      if (
+        !inspection.success ||
+        !member.success ||
+        !digest.success ||
+        !frame.success
+      )
+        return;
       file = {
         entry: approved.data,
         archive: review.archive,
         output: fontBlobSchema.parse(review.output),
         chargedBytes: review.chargedBytes,
+        ...(digest.data && { reviewSha256: digest.data }),
+        ...(inspection.data && { inspection: inspection.data }),
+        ...(frame.data && { frameSha256: frame.data }),
+        ...(member.data && { memberSha256: member.data }),
       };
       jobBytes += file.output.size;
       charge += file.chargedBytes;
@@ -229,6 +271,9 @@ function planFor(preparationId: string, s: FontPreparationSnapshot) {
   return structuredClone({
     preparationId,
     actor: { userId: actor.userId, type: actor.type, id: actor.id },
+    ...(s.authorizationDigest && {
+      authorizationDigest: s.authorizationDigest,
+    }),
     policy,
     inputDigest: s.inputDigest,
     engine: report.engine,
@@ -237,6 +282,9 @@ function planFor(preparationId: string, s: FontPreparationSnapshot) {
     thirdParty: s.thirdParty,
     outputs: s.outputs,
     selected,
+    ...(s.selectedFaceCount !== undefined && {
+      selectedFaceCount: s.selectedFaceCount,
+    }),
     requests,
     files: [...files.values()],
     jobBytes,
@@ -244,8 +292,9 @@ function planFor(preparationId: string, s: FontPreparationSnapshot) {
   });
 }
 
-type Plan = NonNullable<ReturnType<typeof planFor>>;
-const fingerprint = (plan: Plan) => sha256Hex(JSON.stringify(plan));
+export type FontPreparationPlan = NonNullable<ReturnType<typeof planFor>>;
+export const fontPreparationDigest = (plan: FontPreparationPlan) =>
+  sha256Hex(JSON.stringify(plan));
 type Result = "blocked" | "cancelled" | "failed" | "attempted";
 
 // The confirmation capability stays local. The digest alone cannot authorize a call.
@@ -261,7 +310,7 @@ export async function prepareFonts(
   if (initial.policy === "manual") return "manual" as const;
   const preview = planFor(preparationId, initial);
   if (!preview) return "blocked" as const;
-  const digest = fingerprint(preview);
+  const digest = fontPreparationDigest(preview);
   const owner = { ...preview.actor };
   let consumed = false;
   const confirm = async (actor: Actor, accepted: string): Promise<Result> => {
@@ -279,16 +328,30 @@ export async function prepareFonts(
       if (cancelled()) return;
       const snapshot = boundary.current();
       const fresh = snapshot && planFor(preparationId, snapshot);
-      if (fresh && fingerprint(fresh) === digest && !cancelled()) return fresh;
+      if (fresh && fontPreparationDigest(fresh) === digest && !cancelled())
+        return fresh;
     }
     try {
-      if (fingerprint(preview) !== digest) return "blocked";
-      if (!refresh() || !boundary.claim(preparationId))
-        return cancelled() ? "cancelled" : "blocked";
+      if (fontPreparationDigest(preview) !== digest) return "blocked";
       const fresh = refresh();
       if (!fresh) return cancelled() ? "cancelled" : "blocked";
-      await boundary.attempt(fresh, signal, () => !!refresh());
-      return cancelled() ? "cancelled" : "attempted";
+      const valid = () =>
+        fontPreparationDigest(fresh) === digest && !!refresh();
+      const claim = boundary.claim(
+        preparationId,
+        { digest, userId: owner.userId, charge: fresh.charge },
+        valid,
+      );
+      if (!claim) return cancelled() ? "cancelled" : "blocked";
+      try {
+        if (!valid()) return cancelled() ? "cancelled" : "blocked";
+        await boundary.attempt(fresh, signal, valid);
+        if (typeof claim === "object" && claim.committed?.())
+          return "attempted";
+        return cancelled() ? "cancelled" : valid() ? "attempted" : "failed";
+      } finally {
+        if (typeof claim === "object") claim.release();
+      }
     } catch {
       return cancelled() ? "cancelled" : "failed";
     }

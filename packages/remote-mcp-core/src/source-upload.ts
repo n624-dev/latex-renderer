@@ -238,8 +238,10 @@ export class RemoteSourceUploads {
     uploadId: string,
     path: string,
     maxBytes: number,
+    signal = requestSignal(),
   ): Promise<void> {
     requireScope(identity.scopes, "mcp:render");
+    signal.throwIfAborted();
     const source = this.sources.assertOwnedSource(identity.userId, uploadId);
     if (
       source.native_attachment !== 1 ||
@@ -257,8 +259,12 @@ export class RemoteSourceUploads {
       this.sourceUploadChunkRoot(source),
       path,
       source.size,
+      signal,
     );
-    if ((await sha256File(path)) !== source.sha256)
+    signal.throwIfAborted();
+    const digest = await sha256File(path, signal);
+    signal.throwIfAborted();
+    if (digest !== source.sha256)
       throw new AppError(
         "SOURCE_UPLOAD_MISMATCH",
         "Attachment SHA-256 does not match",
@@ -835,16 +841,19 @@ async function assembleUploadChunks(
   root: string,
   archive: string,
   expectedBytes: number,
+  caller?: AbortSignal,
 ): Promise<string> {
   // A failed exclusive open must never unlink another writer's archive.
   const output = await open(archive, "wx", 0o660);
-  const signal = requestSignal();
+  const signal = requestSignal(caller);
   let offset = 0;
   try {
     try {
       while (offset < expectedBytes) {
+        signal.throwIfAborted();
         const path = join(root, String(offset)),
           metadata = await stat(path);
+        signal.throwIfAborted();
         if (
           !metadata.isFile() ||
           !Number.isSafeInteger(metadata.size) ||
@@ -858,14 +867,17 @@ async function assembleUploadChunks(
             422,
           );
         for await (const chunk of createReadStream(path, { signal })) {
-          await output.writeFile(chunk as Buffer);
+          signal.throwIfAborted();
+          await output.writeFile(chunk as Buffer, { signal });
         }
         offset += metadata.size;
       }
+      signal.throwIfAborted();
       await output.sync();
     } finally {
       await output.close();
     }
+    signal.throwIfAborted();
     return archive;
   } catch (error) {
     await rm(archive, { force: true });

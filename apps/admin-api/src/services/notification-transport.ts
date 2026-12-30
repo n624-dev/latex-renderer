@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { z } from "zod";
 import {
   matchesPinnedHttpsPeer,
   pinConfiguredHttps,
@@ -14,19 +15,67 @@ import type {
   Kind,
 } from "../../../../deploy/scripts/notification-settings.mjs";
 
-export interface DeliveryEvent {
+// A bad optional field must not discard the incident or its queue.
+const detailSchema = z.object({
+  backupFailure: z
+    .enum([
+      "insufficient_space",
+      "data_growth",
+      "timeout",
+      "mismatch",
+      "key",
+      "conflict",
+      "other",
+    ])
+    .optional()
+    .catch(undefined),
+  nextBackupAt: z.iso.datetime({ precision: 3 }).optional().catch(undefined),
+});
+export type BackupDetails = z.infer<typeof detailSchema>;
+
+// Omit rejected fields even on the in-memory object, before serialization.
+export function backupDetails(value: unknown): BackupDetails {
+  const { backupFailure, nextBackupAt } = detailSchema.parse(value);
+  return {
+    ...(backupFailure && { backupFailure }),
+    ...(nextBackupAt && { nextBackupAt }),
+  };
+}
+
+export const backupFields = detailSchema.shape;
+
+export interface DeliveryEvent extends BackupDetails {
   id: string;
   kind: Kind | "test";
   state: "opened" | "resolved" | "test";
   severity: "critical" | "warning" | "info";
   time: string;
 }
+
+export function isBackupOpening(event: DeliveryEvent) {
+  return event.kind === "backup_failed" && event.state === "opened";
+}
+
+function messageFields(event: DeliveryEvent, text: string, link: string) {
+  const { id, kind, state, severity, time } = event;
+  return {
+    id,
+    kind,
+    state,
+    severity,
+    time,
+    text,
+    link,
+    ...(isBackupOpening(event) && backupDetails(event)),
+  };
+}
+
 export function deliveryMessage(
   event: DeliveryEvent,
   origin: string,
   locale = "en",
 ) {
-  const { id, kind, state, severity, time } = event;
+  const { kind, state } = event;
   const labels = setupTexts(resolveDisplayLocale({ selected: locale }));
   const text =
     kind === "test"
@@ -35,15 +84,11 @@ export function deliveryMessage(
           labels[state === "opened" ? "deliveryOpen" : "deliveryResolved"],
           labels[kind],
         ].join(": ");
-  return {
-    id,
-    kind,
-    state,
-    severity,
-    time,
+  return messageFields(
+    event,
     text,
-    link: new URL("/admin/notifications/", origin).href,
-  };
+    new URL("/admin/notifications/", origin).href,
+  );
 }
 type Message = ReturnType<typeof deliveryMessage>;
 
@@ -70,7 +115,9 @@ export async function postWebhook(target: Webhook, message: Message) {
   const signal = AbortSignal.timeout(15000);
   const endpoint = await pinConfiguredHttps(url, target.privateHost, signal);
   if (!endpoint?.hostname) throw failed();
-  const body = JSON.stringify(message);
+  const body = JSON.stringify(
+    messageFields(message, message.text, message.link),
+  );
   await new Promise<void>((resolve, reject) => {
     let submitted = false;
     const req = request(
@@ -121,7 +168,26 @@ export async function postWebhook(target: Webhook, message: Message) {
   });
 }
 
-export function sendMail(target: Smtp, message: Message) {
+export function mailBody(message: Message, locale = "en") {
+  const lines = [message.text];
+  if (isBackupOpening(message)) {
+    const { backupFailure, nextBackupAt } = backupDetails(message);
+    const labels = setupTexts(resolveDisplayLocale({ selected: locale }));
+    if (backupFailure) {
+      const reason = labels[`deliveryBackup_${backupFailure}`];
+      if (reason) lines.push(reason);
+    }
+    if (nextBackupAt && labels.deliveryNextBackup)
+      lines.push(labels.deliveryNextBackup.replace("{time}", nextBackupAt));
+  }
+  lines.push(
+    message.kind + " / " + message.severity + " / " + message.time,
+    message.link,
+  );
+  return lines.join("\r\n");
+}
+
+export function sendMail(target: Smtp, message: Message, locale = "en") {
   const { host, port, from, to, login, password, plainLoopback } = target;
   if (
     plainLoopback &&
@@ -130,13 +196,7 @@ export function sendMail(target: Smtp, message: Message) {
       !["127.0.0.1", "::1"].includes(host))
   )
     throw failed();
-  const content = Buffer.from(
-    [
-      message.text,
-      message.kind + " / " + message.severity + " / " + message.time,
-      message.link,
-    ].join("\r\n"),
-  ).toString("base64");
+  const content = Buffer.from(mailBody(message, locale)).toString("base64");
   const mail = [
     "From: <" + from + ">",
     "To: <" + to + ">",

@@ -4,10 +4,10 @@ category: Auto-hébergement
 title: Administrer LaTeX Renderer sur son serveur
 description: Choisissez une configuration compatible, préparez l’hôte et installez le service avec ses mises à jour et sauvegardes.
 navOrder: 63
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.2.0"
-revision: "4c8f126a7350"
-translatedFrom: "f29039b51758"
+revision: "b132fdb4a279"
+translatedFrom: "177a5a6c6278"
 ---
 
 ## Options d’installation {#現在の提供状況}
@@ -99,6 +99,56 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 ```
 
 Dans `/admin/`, ouvrez **Clés API** et repérez la clé par son nom et son préfixe. Sous **Détails**, vérifiez l’ID de la clé, le compte de service et les autorisations. Cliquez sur **Révoquer** dans cette ligne et confirmez. Choisissez ensuite **Émettre une clé API**, le compte de service, le type de clé et les autorisations prévues, saisissez un nom et cliquez sur **Émettre**. Cliquez sur **Copier**, enregistrez la clé en lieu sûr, puis cliquez sur **Fermer**. La clé ne s’affiche qu’une fois. Transmettez-la par un canal sécurisé.
+
+## Relier Renderer à la passerelle publique {#ai-relay}
+
+L’administrateur doit activer une seule fois le relais HTTPS ou l’agent.
+
+**HTTPS**
+
+Dans la configuration du serveur, ouvrez **Relais HTTPS** pour vérifier l’adresse publique. `/mcp` et `/.well-known/oauth-protected-resource/mcp` doivent être accessibles en HTTPS sur le port 443.
+
+Vous pouvez aussi vérifier l’état avec `sudo n624-latex server ai https status --json`. Affichez les modifications avec `sudo n624-latex server ai https enable` ou `sudo n624-latex server ai https disable`, puis répétez la commande avec `--approval ID` pour confirmer. Remote MCP redémarre normalement. Si le service est arrêté ou en panne, la configuration enregistre la désactivation sans le démarrer. Le relais restera désactivé au prochain démarrage. La désactivation conserve la clé partagée avec l’agent.
+
+**Agent**
+
+`server ai` accepte encore l’ancien nom `server chatgpt`. `--skip` permet de différer la configuration. Enregistrez l’agent avec `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, puis configurez et démarrez le service séparément. Vérifiez son état avec `sudo n624-latex server ai --status`.
+
+`--stop` arrête et désactive le service. `--retire-key` révoque d’abord la clé, puis arrête et désactive le service. Pour renouveler la clé, ajoutez `--rotate-agent-key` à la commande d’enregistrement. Une fois la clé renouvelée, redémarrez le service de l’agent. Si vous l’enregistrez de nouveau après `--retire-key`, exécutez plutôt `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+
+[Ajouter l’application](/fr/docs/ai-connections/#アプリを追加する)
+
+### Pièces jointes de ChatGPT {#chatgpt-attachments}
+
+Avec Remote MCP en direct ou le relais HTTPS, Renderer récupère les fichiers. Si `REMOTE_MCP_FILE_ORIGINS` est absent ou vide, l’import est désactivé. Pour un agent, consultez les [réglages de la passerelle](#public-mcp-gateway).
+
+OpenAI ne précise pas les hôtes de distribution. S’ils changent, une liste fixe peut bloquer l’import (`ATTACHMENT_ORIGIN_INVALID`). Pour ChatGPT, utilisez de préférence `REMOTE_MCP_FILE_ORIGINS=*` dans `/etc/latex-renderer/renderer.env`.
+
+> [!WARNING]
+> Utilisez `*` seul. Une liste mixte empêche le démarrage. Un utilisateur connecté disposant de `mcp:render` peut alors demander au service de récupérer des URL HTTPS publiques sur le port 443 dans les limites de durée, de taille et de simultanéité.
+>
+> Les deux modes refusent les identifiants, fragments, redirections, adresses IP littérales, adresses non publiques et noms connus de Renderer et de la passerelle. Certains alias inconnus peuvent échapper au contrôle. Ne consignez ni URL signées ni noms d’hôtes.
+
+Exécutez `sudo systemctl restart latex-renderer-remote-mcp.service`. Actualisez les outils dans ChatGPT, vérifiez `attachmentImport` dans `get_renderer_capabilities` et testez l’import d’un ZIP et l’examen d’un PDF. Pour désactiver l’import, videz `REMOTE_MCP_FILE_ORIGINS`, redémarrez et actualisez les outils.
+
+Pour une liste précise uniquement, appelez `get_profile` avec un compte de test connecté directement à Remote MCP. Affectez son identifiant à `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`, redémarrez et actualisez les outils. Joignez un exemple dans ChatGPT et appelez `verify_attachment_delivery_origin`. Cet outil renvoie uniquement l’origine HTTPS sans télécharger le fichier. La passerelle publique ne le propose pas.
+
+Indiquez dans `REMOTE_MCP_FILE_ORIGINS` les origines HTTPS vérifiées (noms DNS, port 443) séparées par des virgules. Supprimez `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`, redémarrez et actualisez les outils.
+
+### Exploiter sa propre passerelle publique {#public-mcp-gateway}
+
+Modifiez `/etc/latex-renderer-mcp-gateway/gateway.env`. Suspendez les nouveaux envois. Avant de redémarrer la passerelle, laissez les appels, les envois et les nouvelles tentatives de finalisation se terminer dans le même processus.
+
+Avec un agent sortant, la passerelle récupère les fichiers. Si `GATEWAY_FILE_ORIGINS` est absent, seul `https://files.oaiusercontent.com` est autorisé. Une valeur vide désactive l’import. Indiquez les origines vérifiées séparées par des virgules ou utilisez `GATEWAY_FILE_ORIGINS=*` pour ChatGPT. Les mêmes [règles d’accès et exclusions](#chatgpt-attachments) s’appliquent. Après redémarrage, actualisez les outils et testez un ZIP et un PDF.
+
+- [Limites des pièces jointes](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Relais par agent (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
+- Les appels courants partagent `GATEWAY_MAX_OPERATIONS` (256 par processus) et `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (en général 32 par profil). `0` désactive la limite correspondante. Augmentez ou supprimez l’ancien réglage `GATEWAY_MAX_OPERATIONS=2` pour dépasser deux appels.
+- `GATEWAY_QUEUE_WAIT_MS` autorise normalement 10000 ms d’attente. `0` impose un refus immédiat. `GATEWAY_MAX_QUEUED` (16 au total) et `GATEWAY_MAX_QUEUED_PER_PROFILE` (généralement 4 par profil) limitent la file. Si la file est pleine ou le délai écoulé, la passerelle renvoie `gateway_busy`.
+- Les réponses dépassant `GATEWAY_ORDINARY_RESPONSE_BYTES` (160 KiB par défaut) comptent intégralement dans `GATEWAY_LARGE_BUDGET_BYTES` (48 MiB par défaut). `GATEWAY_MAX_RESPONSE_BYTES` limite chaque réponse (24 MiB dans cet exemple). À la limite globale ou par profil (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`), les nouveaux appels et les lectures HTTPS et sur le canal de fichiers de l’agent attendent. L’annulation reste possible. Si la réponse occupe une place ou de la mémoire, le délai d’envoi par défaut est de 60 secondes dès qu’elle est prête, quelle que soit sa taille (`GATEWAY_REPLY_DELIVERY_MS`). Consultez les [limites mémoire des services](#service-memory-limits) et le [tableau complet des réglages](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+
+`GATEWAY_NATIVE_UPLOADS=off` masque les envois natifs par défaut. `test` vise les profils indiqués et `on` tous les profils. Les deux exigent `mcp:render`. Avec toutes les autorisations, vous disposez de 74 outils par défaut et de 77 avec les envois. Les téléchargements et imports par URL sont indépendants.
+
+Pour `test`, appelez `get_profile` via la passerelle avec chaque compte. Copiez `structuredContent.id` dans `GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS` (au moins un identifiant, sans doublons, séparés par des virgules sans espaces). Laissez la liste vide pour `off` et `on`.
 
 ## Mises à jour et retour arrière {#更新とロールバック}
 
@@ -265,13 +315,13 @@ Les paramètres propres à l’hôte et les secrets sont stockés hors de l’ap
 
 ## Installation manuelle depuis une archive tar et anciennes versions {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Avec APT et `sudo /usr/bin/n624-latex server setup`, l’assistant réalise ou guide l’extraction, la préparation de l’hôte et l’inscription du propriétaire. Dépliez la section suivante si vous déployez manuellement `v1.11.0` ou devez examiner les limites d’accès ou le changement d’authentification.
+Avec APT et `sudo /usr/bin/n624-latex server setup`, l’assistant réalise ou guide l’extraction, la préparation de l’hôte et l’inscription du propriétaire. Dépliez la section suivante si vous déployez manuellement `v1.12.2` ou devez examiner les limites d’accès ou le changement d’authentification.
 
-> [!DETAILS] Télécharger, vérifier, déployer et inscrire le propriétaire avec la v1.11.0
+> [!DETAILS] Télécharger, vérifier, déployer et inscrire le propriétaire avec la v1.12.2
 >
-> Pour une nouvelle installation manuelle, utilisez la version stable [v1.11.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.11.0), archive `latex-renderer-server-1.11.0-managed.tar.gz`. Son étiquette et ses fichiers sont immuables après publication. Le déploiement direct depuis la branche de développement `main` et le `docker build` local de TeX ne sont pas pris en charge en exploitation.
+> Pour une nouvelle installation manuelle, utilisez la version stable [v1.12.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.12.2), archive `latex-renderer-server-1.12.2-managed.tar.gz`. Son étiquette et ses fichiers sont immuables après publication. Le déploiement direct depuis la branche de développement `main` et le `docker build` local de TeX ne sont pas pris en charge en exploitation.
 >
-> ### Télécharger et vérifier la v1.11.0 {#v1-6-9をダウンロードして検証}
+> ### Télécharger et vérifier la v1.12.2 {#v1-6-9をダウンロードして検証}
 >
 > Adaptez `asset=` à `version=`. À partir de la version v1.8, utilisez `latex-renderer-server-$version-managed.tar.gz`. Pour les versions antérieures, omettez `-managed`.
 >
@@ -280,7 +330,7 @@ Avec APT et `sudo /usr/bin/n624-latex server setup`, l’assistant réalise ou g
 > Avec un compte ordinaire, exécutez les étapes suivantes dans la même session Bash. Le SHA-256 de GitHub Releases et la signature de provenance de GitHub Actions sont vérifiés. Les données de provenance sont transmises de l’API publique à `gh` sans compte ni jeton GitHub. En cas d’échec d’une étape, `bundle_root` reste indéfini. Corrigez la cause et réessayez.
 >
 > ```bash
-> version=1.11.0
+> version=1.12.2
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

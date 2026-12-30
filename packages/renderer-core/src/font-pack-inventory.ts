@@ -69,16 +69,9 @@ function spdxInventory(
   return bytes;
 }
 
-// Resolve the entire graph before looking up even the first blob. Upstream
-// artifacts constrain sizes and identities but are never retrieval targets.
-export function requiredFontPackBlobs(
-  manifests: (ReviewedPack & { inventory?: FontBlob })[],
-) {
+export function fontContentBudget() {
   const sizes = new Map<string, number>();
   const required = new Map<string, number>();
-  const licenses = new Set<string>();
-  const inventories = new Set<string>();
-  const originals = new Map<string, string>();
   let total = 0;
   function record({ sha256, size }: FontBlob, requiredBlob = true) {
     if (sizes.has(sha256) && sizes.get(sha256) !== size)
@@ -91,6 +84,18 @@ export function requiredFontPackBlobs(
         throw new RangeError("Oversized font pack contents");
     }
   }
+  return { record, required, total: () => total };
+}
+
+// Resolve the entire graph before looking up even the first blob. Upstream
+// artifacts constrain sizes and identities but are never retrieval targets.
+export function requiredFontPackBlobs(
+  manifests: (Pick<ReviewedPack, "files"> & { inventory?: FontBlob })[],
+) {
+  const { record, required, total } = fontContentBudget();
+  const licenses = new Set<string>();
+  const inventories = new Set<string>();
+  const originals = new Map<string, string>();
   for (const { inventory, files } of manifests) {
     if (inventory) {
       if (inventory.size > maxInventoryBytes)
@@ -114,7 +119,7 @@ export function requiredFontPackBlobs(
       licenses.add(file.license.licenseText.sha256);
     }
   }
-  return { required, licenses, inventories, total };
+  return { required, licenses, inventories, total: total() };
 }
 
 function verifyBlobs(

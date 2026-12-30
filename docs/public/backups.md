@@ -4,9 +4,9 @@ category: セルフホスト
 title: バックアップを作成、検証、復旧する
 description: 定期バックアップと更新時の復旧点の違い、確認方法、データ復旧の流れです。
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "9d05a7a14185"
+revision: "55bbddd07aed"
 ---
 
 ## 何が保存されるか
@@ -39,7 +39,19 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-管理画面と端末には、systemd が予定するバックアップ、検証、システム整理の次回日時が表示されます。待機中は日時の代わりに待機状態が表示されます。検証は標準では手動です。
+管理画面と端末には、systemd が予定するバックアップ、検証、システム整理の次回日時が表示されます。検証は標準では手動です。 [v1.12.2 Stable からの権限変更](/docs/updates/#permission-changes)
+
+所有者はバックアップ画面と未解決の通知で失敗理由を確認できます。次の処理が待機中でも実行中でも前回の失敗は残り、成功すると消えます。次回の自動実行日時は判明している場合だけ表示します。
+
+| 項目 | 内容 |
+| --- | --- |
+| `insufficient_space` | 空き容量が不足しています。 |
+| `timeout` | バックアップが時間切れになりました。 |
+| `mismatch` | 照合した内容が一致しませんでした。 |
+| `key` | バックアップの鍵に問題がありました。 |
+| `conflict` | ほかの処理と競合しました。 |
+| `data_growth` | 実行中にデータが増えた |
+| `other` | その他の理由でバックアップに失敗しました。 |
 
 作成が終わったら `n624-latex admin backup verify` を実行し、`n624-latex admin backup status` の `latestVerification` に対象のファイル名と検証時刻が載ることを確認します。バックアップはサーバーの `BACKUP_DIRECTORY` に保存します。既定値は `/var/lib/latex-renderer/backups` です。`backup` コマンドに未対応の版では上記の管理画面を使えます。
 
@@ -124,6 +136,12 @@ sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 DB、アカウント、ジョブ、入力を置き換えます。新しい変更とバックアップに含まれないファイルは失われます。 サーバー上で同じ版のローカルバックアップ名を指定します。`lostOrChanged` を確認し、`ID` を `approval` の値に置き換えてください。中断後は `recover` を実行します。緊急停止の解除前にアクセス権を確認してください。
 
 `server restore` は DB と同じバックアップから検証済みの登録フォントを `storage/fonts/` に復元します。フォントを含まない古いバックアップでは、プレビューに `restoreFonts: false` と表示し、現在のフォントを残します。
+
+復元結果に `fontsourcePaused: true` と表示された場合は、初回検査の記録に欠落の可能性があり、Fontsource からのダウンロードと更新だけが停止します。復元したフォントと文書は引き続き使えます。
+
+バックアップ後の記録が失われている場合があります。指定バージョンのファイルに記録が残っていない場合、次に検査に合格したダウンロードを初回とします。残っているハッシュ値との一致は引き続き必須です。
+
+管理画面の「システム」で保存済みのファイルを検査するか、`n624-latex admin system preview-fontsource` を実行します。検査に合格したら、同じ画面または CLI で一度だけ承認します。CLI では返されたトークンを `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` に指定します。不一致があると承認できません。
 
 `BACKUP_INPUT_UNAVAILABLE`：入力がバックアップに含まれないため、ジョブをキャンセルしました。
 

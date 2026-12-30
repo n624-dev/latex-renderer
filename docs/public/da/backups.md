@@ -4,10 +4,10 @@ category: Egen server
 title: Opret, verificer og gendan sikkerhedskopier
 description: Sammenlign periodiske sikkerhedskopier og gendannelsespunkter ved opdatering, verificer et arkiv, og gendan data.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "d3c82d428c21"
-translatedFrom: "9d05a7a14185"
+revision: "1311518a0a73"
+translatedFrom: "55bbddd07aed"
 ---
 
 ## Hvad gemmes? {#何が保存されるか}
@@ -40,7 +40,19 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-Administrationssiden og terminalen viser tidspunkterne for næste sikkerhedskopiering, kontrol og systemoprydning fra systemd. Ventende opgaver viser status i stedet for tid. Som standard starter du kontrollen manuelt.
+Administrationssiden og terminalen viser tidspunkterne for næste sikkerhedskopiering, kontrol og systemoprydning fra systemd. Som standard starter du kontrollen manuelt. [Ændrede tilladelser siden v1.12.2 Stable](/da/docs/updates/#permission-changes)
+
+Ejere ser årsagen på siden med sikkerhedskopier og i åbne beskeder. Fejlen vises, mens næste kørsel venter eller er i gang. Den forsvinder efter en vellykket kørsel. Næste automatiske start vises kun, hvis tidspunktet er kendt.
+
+| Felt | Betydning |
+| --- | --- |
+| `insufficient_space` | Der var ikke nok ledig plads. |
+| `timeout` | Tidsfristen for sikkerhedskopieringen udløb. |
+| `mismatch` | Sammenligningen viste en forskel. |
+| `key` | Der var et problem med nøglen til sikkerhedskopien. |
+| `conflict` | En anden handling var i konflikt med sikkerhedskopieringen. |
+| `data_growth` | Datamængden voksede under sikkerhedskopieringen. |
+| `other` | Sikkerhedskopieringen mislykkedes af en anden grund. |
 
 Kør `n624-latex admin backup verify`, når kopien er oprettet. Brug `n624-latex admin backup status` til at kontrollere filnavn og tidspunkt i `latestVerification`. Serveren gemmer kopien i `BACKUP_DIRECTORY`, som standard `/var/lib/latex-renderer/backups`. På ældre klienter uden kommandoen `backup` skal du bruge administrationssiden ovenfor.
 
@@ -125,6 +137,12 @@ Brug kun et lokalt arkiv fra en placering, du har tillid til. Dekryptering med `
 Erstatter database, konti, job og input. Senere ændringer og filer uden for kopien går tabt. Angiv navnet på en lokal kopi fra samme version på serveren. Tjek `lostOrChanged`, og erstat `ID` med værdien af `approval`. Kør `recover` efter afbrydelse. Kontrollér adgang før oplåsning.
 
 `server restore` erstatter `storage/fonts/` med kontrollerede registrerede skrifttyper fra samme sikkerhedskopi som databasen. Ved en ældre kopi uden skrifttyper viser forhåndsvisningen `restoreFonts: false`, og de nuværende skrifttyper bevares.
+
+Hvis resultatet viser `fontsourcePaused: true`, kan der mangle oplysninger fra den første kontrol. Kun download og opdateringer fra Fontsource er sat på pause. Du kan stadig bruge gendannede skrifttyper og dokumenter.
+
+Poster oprettet efter sikkerhedskopieringen kan mangle. Hvis der ikke er en post tilbage for en filversion, tæller den næste download, der består kontrollen, som den første. Alle gemte hashværdier skal stadig stemme overens.
+
+Åbn System i administrationen, og kontrollér de gemte filer, eller kør `n624-latex admin system preview-fontsource`. Bekræft én gang i samme grænseflade efter en vellykket kontrol. Brug `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` med det modtagne token på kommandolinjen. Afvigelser forhindrer bekræftelse.
 
 `BACKUP_INPUT_UNAVAILABLE` — Jobbet blev annulleret, fordi sikkerhedskopien manglede inputtet.
 

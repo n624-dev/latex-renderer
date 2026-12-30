@@ -3,10 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, it, expect, vi } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
+import { ApiKeyService } from "@latex-renderer/auth";
+import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { recordOperations } from "../apps/admin-api/src/services/audit-operations.js";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import { describeAudit } from "@latex-renderer/shared/audit";
 import { auditLabels } from "@latex-renderer/shared/audit-messages";
+import { responseContract } from "./helpers/openapi-response.js";
 
 const labels = auditLabels("en", []);
 const page = { page: 1, pageSize: 10, view: "operations" } as const;
@@ -234,6 +237,238 @@ it("gives a second backup run its own entry instead of the first request", () =>
       { actor_name: "Operations", outcome: "succeeded" },
     ],
   });
+});
+
+const invocationId = "a".repeat(32);
+const backup = { active: "failed", result: "exit-code", invocationId };
+const failed = {
+  id: "backup_create_" + invocationId,
+  type: "create",
+  status: "failed",
+  startedAt,
+  finishedAt,
+};
+const growth = {
+  backup,
+  backupFailure: "data_growth",
+  auditOperations: [failed],
+};
+const later = {
+  ...failed,
+  id: "backup_create_" + "b".repeat(32),
+  startedAt: new Date(Date.parse(finishedAt) + 1000).toISOString(),
+  finishedAt: new Date(Date.parse(finishedAt) + 2000).toISOString(),
+  status: "succeeded",
+};
+const backupRequest = (targetId: string) =>
+  db.audit({
+    ...actor,
+    action: "backup.create_requested",
+    targetType: "system",
+    targetId,
+    result: "requested",
+  });
+const details = () =>
+  db.raw
+    .prepare(
+      "SELECT * FROM system_settings WHERE key GLOB 'audit_backup_failure:*'",
+    )
+    .all();
+
+it("keeps a late confirmed reason on its exact completion across success, replay and restart", () => {
+  start();
+  backupRequest(failed.id);
+  recordOperations(db, "backup", { auditOperations: [failed] });
+  const legacy = db.auditLogs.list();
+  expect(details()).toEqual([]);
+  backupRequest(later.id);
+  recordOperations(db, "backup", {
+    backup: { active: "inactive", result: "success" },
+    auditOperations: [later, failed],
+  });
+  for (let i = 0; i < 2; i++)
+    recordOperations(db, "backup", {
+      ...growth,
+      message: "private",
+      auditOperations: [{ ...failed, path: "/private", bytes: 123, count: 4 }],
+    });
+  db.close();
+  open();
+  expect(
+    db.auditLogs.list().filter((row) => row.target_id === failed.id),
+  ).toEqual(legacy);
+  const result = db.auditLogs.search(page, [], true);
+  expect(result.total).toBe(2);
+  const completion = result.items.find(
+    (row) => row.target_id === failed.id,
+  )?.completion;
+  expect(completion).toMatchObject({
+    result: "failed",
+    backupFailure: "data_growth",
+  });
+  if (!completion) throw new Error("Missing completion");
+  expect(
+    result.items.find((row) => row.target_id === later.id)?.completion,
+  ).not.toHaveProperty("backupFailure");
+  expect(JSON.stringify(result)).not.toMatch(/private|bytes|count/);
+  expect(JSON.stringify(db.auditLogs.search(page))).not.toMatch(
+    /backupFailure|data_growth/,
+  );
+  expect(details()).toEqual([
+    {
+      key: "audit_backup_failure:" + completion.id,
+      value_json: '"data_growth"',
+      updated_by: "system",
+      updated_at: finishedAt,
+    },
+  ]);
+  expect(JSON.stringify(db.settings.listMutable())).not.toContain(
+    "data_growth",
+  );
+  db.raw.prepare("DELETE FROM audit_logs WHERE id=?").run(completion.id);
+  expect(details()).toEqual([]);
+});
+
+it("skips incomplete, conflicting, stale and unrelated growth observations", () => {
+  start();
+  backupRequest(failed.id);
+  recordOperations(db, "backup", { auditOperations: [failed] });
+  for (const change of [
+    { backupFailure: "other" },
+    { backupFailure: ["data_growth"] },
+    { backup: undefined },
+    { backup: { ...backup, invocationId: undefined } },
+    { backup: { ...backup, invocationId: "b".repeat(32) } },
+    {
+      backup: { ...backup, invocationId: "0".repeat(32) },
+      auditOperations: [{ ...failed, id: "backup_create_" + "0".repeat(32) }],
+    },
+    { backup: { ...backup, active: "activating" } },
+    { backup: { ...backup, result: "timeout" } },
+    { backup: { ...backup, active: "inactive", result: "success" } },
+    { auditOperations: undefined, items: [failed] },
+    { auditOperations: [failed, failed] },
+    { auditOperations: [failed, { ...failed, status: "succeeded" }] },
+    { auditOperations: [failed, { ...failed, id: later.id }] },
+    {
+      auditOperations: [
+        failed,
+        { ...later, status: "running", finishedAt: undefined },
+      ],
+    },
+    { auditOperations: [later, failed] },
+    { auditOperations: [{ ...failed, startedAt: later.startedAt }] },
+    { auditOperations: [{ ...failed, startedAt: undefined }] },
+    { auditOperations: [{ ...failed, finishedAt: undefined }] },
+    { auditOperations: [{ ...failed, finishedAt: later.finishedAt }] },
+    { auditOperations: [{ ...failed, type: "verify" }] },
+    { auditOperations: [{ ...failed, status: "succeeded" }] },
+    { auditOperations: [{ ...failed, status: "unconfirmed" }] },
+    { auditOperations: [{ ...failed, status: "running" }] },
+  ]) {
+    recordOperations(db, "backup", { ...growth, ...change });
+    expect(details(), JSON.stringify(change)).toEqual([]);
+  }
+  recordOperations(db, "application_update", growth);
+  expect(details()).toEqual([]);
+});
+
+it("never labels a time-matched request or replaces a previously successful result", () => {
+  start();
+  backupRequest("backup");
+  const at = new Date().toISOString();
+  recordOperations(db, "backup", {
+    ...growth,
+    auditOperations: [{ ...failed, startedAt: at, finishedAt: at }],
+  });
+  expect(db.auditLogs.search(page, [], true)).toMatchObject({
+    total: 1,
+    items: [{ target_id: "backup", outcome: "failed" }],
+  });
+  backupRequest(failed.id);
+  recordOperations(db, "backup", {
+    auditOperations: [{ ...failed, status: "succeeded" }],
+  });
+  recordOperations(db, "backup", growth);
+  expect(details()).toEqual([]);
+  expect(db.auditLogs.search({ ...page, outcome: "succeeded" }).total).toBe(1);
+});
+
+it("only exposes scheduled creation details to owners with both read permissions", async () => {
+  start();
+  const apiKeys = new ApiKeyService(
+    db,
+    new Map([["test", Buffer.alloc(32, 1)]]),
+    "test",
+  );
+  const app = createAdminApp({
+    database: db,
+    allowedOrigins: new Set(),
+    writeEnabled: true,
+    storageRoot: root,
+    apiKeys,
+    browserAuth: {
+      authenticate: () => Promise.resolve({ user: db.users.get("owner") }),
+    },
+    backupControls: { status: () => Promise.resolve(growth) },
+  } as never);
+  const key = (scopes: string[]) => {
+    const credential = apiKeys.create("admin");
+    db.apiKeys.insert({
+      ...credential,
+      serviceAccountId: "service",
+      name: scopes.join(" "),
+      scopes,
+      createdAt: startedAt,
+      createdBy: "owner",
+    });
+    return credential.token;
+  };
+  const conform = responseContract("admin");
+  const read = async (view: string, token?: string) =>
+    conform(
+      "GET /audit-logs",
+      await app.request("/admin/api/v1/audit-logs?view=" + view, {
+        headers: token ? { Authorization: "Bearer " + token } : {},
+      }),
+      200,
+    );
+  const limited = key(["admin:audit:read"]);
+  const both = key(["admin:audit:read", "admin:system:read"]);
+  const all = key(["admin:*"]);
+  await conform(
+    "GET /audit-logs",
+    await app.request("/admin/api/v1/audit-logs", {
+      headers: { Authorization: "Bearer " + key(["admin:system:read"]) },
+    }),
+    403,
+  );
+  for (const token of [undefined, both, all]) {
+    await expect(read("operations", token)).resolves.toMatchObject({
+      total: 1,
+      items: [
+        { actor_type: "system", completion: { backupFailure: "data_growth" } },
+      ],
+    });
+    const entries = await read("entries", token);
+    expect(entries).toMatchObject({
+      total: 2,
+      items: [
+        { result: "failed", backupFailure: "data_growth" },
+        { result: "requested" },
+      ],
+    });
+  }
+  for (const view of ["entries", "operations"])
+    expect(JSON.stringify(await read(view, limited))).not.toMatch(
+      /backupFailure|data_growth/,
+    );
+  db.raw.exec("UPDATE users SET role='admin' WHERE id='owner'");
+  for (const token of [undefined, both, all])
+    for (const view of ["entries", "operations"])
+      expect(JSON.stringify(await read(view, token))).not.toMatch(
+        /backupFailure|data_growth/,
+      );
 });
 
 it("waits for the caller before recording an operation as scheduled", () => {

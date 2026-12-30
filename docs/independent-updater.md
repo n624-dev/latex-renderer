@@ -316,6 +316,28 @@ restarting management. Busy/failed activation is
 retried at most three times, 30 seconds apart. Application operation success and
 Updater activation success are distinct: inspect both results.
 
+The installed guard checks setup and ingress recovery twice under the
+mutation lock. `updater-activation-step` checks before the socket and
+controller can stop. Exit 76 releases the lock and pins. `updater-activate`
+acquires the lock again and repeats the check before bootstrap can back up
+state or select a slot. Either journal, either `.server-setup-tmp` entry
+or uncertain metadata blocks that attempt before generation pinning.
+The guard leaves the evidence and nomination intact. Resolve the conflict
+locally before retrying. A durable conflict skips the two-hour retry loop.
+
+If evidence appears between the two checks, the parent still runs
+`updater-recover` before starting management. A committed slot needs only
+read-only verification. Pending slot recovery still requires admission
+and pauses on conflicting evidence. Failed recovery prevents restart.
+On interruption, systemd runs recovery and then `updater-resume` in
+`ExecStopPost`. Resume restores transport for the committed slot and
+cannot select a candidate. With conflicting or unreadable evidence it
+leaves a running controller alone, even if idle. It can still restore
+the compact listener or classic service when management is stopped.
+If the parent already restarted the service, socket supervision can wait
+until the next clean activation. These checks grant no ingress actions
+and do not request application rollback.
+
 New controllers expose both outcomes in the management API/UI. New helpers also
 acquire bounded, decrypt-verified full-data recovery points before deployment.
 See [update recovery points](update-recovery.md) for limits, migration and failure
@@ -731,6 +753,18 @@ commands accept only the defined host operations and argument lists.
 Nested Node verification uses the checked executable and module snapshot.
 The helper starts isolated builds with the selected runtime and uses
 absolute system commands for service management, files and archives.
+
+In v1.13, only `backup request` gains one read-only command to check the
+next automatic backup time. The dispatcher requires this exact argument order
+and property list.
+
+```sh
+/usr/bin/systemctl show --property=LoadState,UnitFileState,ActiveState,NextElapseUSecRealtime latex-renderer-backup.timer
+```
+
+The request cannot list jobs, query other timers or change timers. Existing
+permissions to start and inspect the backup and verification services stay
+the same. Older host policies can leave the next backup time unavailable.
 
 The signed APT launcher can provision an empty host with its bundled tools.
 For an installed host it enters the guard for root commands and forwards

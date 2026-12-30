@@ -476,3 +476,215 @@ it("retains a valid TeX view across a bad refresh and recovers on the next read"
   await expect.poll(() => page.locator("#error").textContent()).toBe("");
   expect(errors).toEqual([]);
 });
+
+const fontsourceStatus = {
+  maintenance: "normal",
+  worker: "running",
+  writeEnabled: true,
+  fontsourcePaused: true,
+};
+const fontsourceToken = "f".repeat(64);
+
+it("shows one pause and asks only after checking files, then submits the reviewed token once", async ({
+  annotate,
+}) => {
+  const changes: Record<string, unknown> = {
+    "/system/status": fontsourceStatus,
+  };
+  const errors = await open("system/", changes);
+  const notice = page
+    .locator("#overview .notice")
+    .filter({ hasText: messages.fontsourcePaused });
+  const check = page.locator("#fontsource-preview");
+  const dialog = page.locator("dialog[open]");
+  await check.waitFor();
+  expect(await notice.count()).toBe(1);
+  expect(await dialog.count()).toBe(0);
+  const calls: unknown[] = [];
+  let allowPreview = () => {};
+  const pending = new Promise<void>((resolve) => {
+    allowPreview = resolve;
+  });
+  await page.route("**/admin/api/v1/system/fontsource/*", async (route) => {
+    const request = route.request();
+    expect(request.method()).toBe("POST");
+    expect(request.headers()["x-csrf-token"]).toBe("fixture-csrf");
+    calls.push(request.postDataJSON());
+    if (request.url().endsWith("/preview")) {
+      await pending;
+      return route.fulfill({ json: { previewToken: fontsourceToken } });
+    }
+    expect(request.url()).toMatch(/\/confirm$/);
+    changes["/system/status"] = answers["/system/status"];
+    return route.fulfill({ json: { fontsourcePaused: false } });
+  });
+  if (process.env.CI)
+    await annotate("Fontsource system notice", {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+  await check.click();
+  await expect.poll(() => calls.length).toBe(1);
+  expect(await check.isDisabled()).toBe(true);
+  expect(await dialog.count()).toBe(0);
+  allowPreview();
+  await dialog.waitFor();
+  expect(await dialog.textContent()).toContain(messages.fontsourceRisk);
+  expect(await dialog.textContent()).not.toContain(fontsourceToken);
+  if (process.env.CI)
+    await annotate("Fontsource confirmation", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+  await dialog.locator("[data-dialog-cancel]").click();
+  expect(calls).toEqual([{}]);
+  await check.click();
+  await dialog
+    .getByRole("button", { name: messages.fontsourceConfirm, exact: true })
+    .click();
+  await dialog.waitFor({ state: "detached" });
+  await expect.poll(() => notice.count()).toBe(0);
+  expect(await check.count()).toBe(0);
+  expect(calls).toEqual([{}, {}, { previewToken: fontsourceToken }]);
+  expect(errors).toEqual([]);
+});
+
+it("keeps the pause until fresh status arrives after dialog close, then removes it despite a caret", async () => {
+  const errors = await open("system/", {
+    "/system/status": fontsourceStatus,
+    "/system/fontsource/preview": { previewToken: fontsourceToken },
+    "/system/fontsource/confirm": { fontsourcePaused: false },
+  });
+  const check = page.locator("#fontsource-preview");
+  const notice = page.locator("#fontsource-review .notice");
+  await check.click();
+  const dialog = page.locator("dialog.admin-dialog");
+  await dialog.waitFor();
+  const status = "**/admin/api/v1/system/status";
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(status, async (route) => {
+    await pending;
+    return route.fulfill({ json: answers["/system/status"] });
+  });
+  const read = page.waitForRequest(status);
+  try {
+    await dialog
+      .getByRole("button", { name: messages.fontsourceConfirm, exact: true })
+      .click();
+    await dialog.waitFor({ state: "detached" });
+    expect((await read).headers()["x-background-refresh"]).toBe("1");
+    expect(await notice.isVisible()).toBe(true);
+    expect(await check.isDisabled()).toBe(true);
+    await notice.evaluate((node) => document.getSelection()?.collapse(node, 0));
+  } finally {
+    release();
+  }
+  await notice.waitFor({ state: "detached" });
+  expect(await check.count()).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+it.each(["focus", "selection"])(
+  "preserves %s in the notice when another administrator confirms",
+  async (state) => {
+    const changes: Record<string, unknown> = {
+      "/system/status": fontsourceStatus,
+    };
+    const errors = await open("system/", changes);
+    const check = page.locator("#fontsource-preview");
+    const notice = page.locator("#fontsource-review .notice");
+    await check.waitFor();
+    if (state === "focus") await check.focus();
+    else
+      await notice.evaluate((node) =>
+        document.getSelection()?.selectAllChildren(node),
+      );
+    changes["/system/status"] = {
+      ...fontsourceStatus,
+      worker: "paused",
+      fontsourcePaused: false,
+    };
+    await refresh();
+    await page.locator("#overview [data-worker=resume]").waitFor();
+    expect(await notice.isVisible()).toBe(true);
+    if (state === "focus")
+      expect(
+        await check.evaluate((node) => node === document.activeElement),
+      ).toBe(true);
+    else
+      expect(
+        await page.evaluate(() => document.getSelection()?.toString()),
+      ).toContain(messages.fontsourcePaused);
+    expect(errors).toEqual([]);
+  },
+);
+
+it("refuses invalid previews and requires new review after a conflict", async () => {
+  const changes: Record<string, unknown> = {
+    "/system/status": fontsourceStatus,
+    "/system/fontsource/preview": { previewToken: "bad" },
+  };
+  const errors = await open("system/", changes);
+  const check = page.locator("#fontsource-preview");
+  const dialog = page.locator("dialog[open]");
+  await check.click();
+  await expect
+    .poll(() => page.locator("#error").textContent())
+    .toBe(messages.fontsourceFailed);
+  expect(await dialog.count()).toBe(0);
+  changes["/system/fontsource/preview"] = { previewToken: fontsourceToken };
+  let writes = 0;
+  await page.route("**/admin/api/v1/system/fontsource/confirm", (route) => {
+    writes++;
+    return route.fulfill({
+      status: 409,
+      json: { error: { code: "FONTSOURCE_REVIEW_FAILED" } },
+    });
+  });
+  await check.click();
+  const submit = dialog.locator("[type=submit]");
+  await submit.click();
+  await expect
+    .poll(() => dialog.textContent())
+    .toContain(messages.fontsourceFailed);
+  expect(await submit.isDisabled()).toBe(true);
+  await dialog
+    .locator("form")
+    .evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await dialog.locator("[data-dialog-cancel]").click();
+  await check.click();
+  await submit.waitFor();
+  changes["/system/status"] = answers["/system/status"];
+  await refresh();
+  await expect.poll(() => submit.isDisabled()).toBe(true);
+  expect(writes).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+it("keeps a single pause notice without an action while writes are blocked", async () => {
+  const changes: Record<string, unknown> = {
+    "/system/status": { ...fontsourceStatus, maintenance: "lockdown" },
+  };
+  const errors = await open("system/", changes);
+  await page.locator("#overview").waitFor();
+  expect(await page.locator("#fontsource-preview").count()).toBe(0);
+  expect(
+    await page
+      .locator("#overview .notice")
+      .filter({ hasText: messages.fontsourcePaused })
+      .count(),
+  ).toBe(1);
+  changes["/system/status"] = fontsourceStatus;
+  await refresh();
+  await page.locator("#fontsource-preview").waitFor();
+  expect(
+    await page
+      .locator("#overview .notice")
+      .filter({ hasText: messages.fontsourcePaused })
+      .count(),
+  ).toBe(1);
+  expect(errors).toEqual([]);
+});

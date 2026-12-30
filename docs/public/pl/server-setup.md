@@ -6,8 +6,8 @@ description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotow
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "779a39ccaf1a"
-translatedFrom: "0c4b176dd757"
+revision: "95e0a6bc15f7"
+translatedFrom: "ea1c78a5bb23"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -264,9 +264,23 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Oczekujące odzyskiwanie — `sudo n624-latex server config recover`
 
+## Stan aktualizacji czcionek {#font-status}
+
+Na zainstalowanym serwerze przegląd w przeglądarce i menu terminala pokazują wspólne zasady dla tej wersji.
+
+Nie skonfigurowano źródeł. Pobieranie, aktualizacje, aktywacja i automatyczna naprawa są wyłączone. Nie sprawdzono gotowości czcionek ani dostępności aktualizacji.
+
+Kreator nie może potwierdzić tożsamości administratora, więc nie pobiera Twoich celów, limitu ani historii.
+
+- **Zaloguj się jako administrator → [System](/admin/system/) → Sprawdź aktualizacje swoich czcionek**
+- Użyj CLI z własnym kluczem administratora (`admin:system:read`)
+  `n624-latex admin system font-updates --format text`
+
 ## Wysyłanie powiadomień {#notification-delivery}
 
 Wysyłanie jest domyślnie wyłączone. Po instalacji właściciel serwera może w przeglądarce lub terminalu wybrać zdarzenia dla każdego celu, zapisać ustawienia i wysłać test. Użyj HTTPS z kluczem HMAC o długości co najmniej 32 znaków lub SMTP. Dla SMTP wybierz TLS od początku połączenia (zwykle port 465) lub STARTTLS (zwykle port 587).
+
+Wybierz każde zdarzenie dotyczące czcionek osobno. Nazwy prywatnych czcionek, plików, dokumentów i projektów są pomijane.
 
 Wybierz zdarzenia. Pozostaw wszystkie pola celu puste, aby go zachować. Zmiana lub wyłączenie celu usuwa oczekujące wiadomości. Jeśli zachowasz cel, usunięte zostaną tylko oczekujące wiadomości dotyczące odznaczonych zdarzeń.
 
@@ -277,6 +291,22 @@ Test w kolejce oznacza, że serwer go przyjął. Sprawdź odbiór u adresata. Je
 Jeśli podczas sprawdzania zmieni się zapisany cel lub wybór zdarzeń dla tego kanału, kreator anuluje zapis, wyłączenie lub test. Otwórz ponownie ustawienia wysyłania powiadomień i sprawdź aktualne wartości.
 
 Serwer zgłasza wystąpienie i rozwiązanie problemu, podejmując do pięciu prób. Właściciele mogą sprawdzić błędy i długość kolejki, poprawić ustawienia i wysłać test.
+
+**Webhook (JSON)**
+
+| Pole | Znaczenie |
+| --- | --- |
+| `id` | ID zdarzenia |
+| `kind` | Typ powiadomienia |
+| `state` | Stan |
+| `severity` | Waga |
+| `time` | Czas zdarzenia |
+| `text` | Treść |
+| `link` | Link do powiadomień |
+| `backupFailure` | [Przyczyna błędu (opcjonalnie)](/pl/docs/backups/). Przykład — `data_growth` (Podczas tworzenia kopii zapasowej przybyło danych) |
+| `nextBackupAt` | Następna automatyczna kopia (UTC, opcjonalnie) |
+
+Dwa ostatnie pola mogą wystąpić tylko dla `backup_failed` w stanie `opened`.
 
 ```sh
 sudo n624-latex server notifications status

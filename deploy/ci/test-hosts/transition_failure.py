@@ -8,8 +8,10 @@ import sys
 
 # This collector is streamed to the guest in isolation. Never copy a
 # property value, child diagnostic or arbitrary observer label into stage.
+EXPIRY_STAGES = ("ingress-expired-retained", "ingress-expired-boot", "ingress-expired-wait", "ingress-expired-stopped")
 INGRESS_STAGE = re.compile(
     r"ingress-(?:fixture|listener|access|helper|stopped|expired-(?:before|after)"
+    r"|selection|profile|rollback-refusal|current-pair|candidate(?:-after)?|online-(?:pending|boot|result|after)"
     r"|(?:timer|service|observer)-(?:fragment|dropins|stale|loaded|bytes)"
     r"|(?:timer|service)-(?:manual|requires|wants|before)"
     r"|timer-(?:link|elapsed|trigger|order)"
@@ -39,10 +41,10 @@ def redact(line):
 
 def collect(stage, status):
     marker = Path("/run/transition-stage")
-    if stage in ("pause", "apply", "recovered", "ingress-expiry") and marker.is_file():
+    if stage in ("pause", "apply", "recovered", "ingress-online", "ingress-expiry") and marker.is_file():
         detail = marker.read_text().strip()
-        if detail.startswith("ingress-") or stage == "ingress-expiry":
-            if INGRESS_STAGE.fullmatch(detail):
+        if detail.startswith("ingress-") or stage in ("ingress-online", "ingress-expiry"):
+            if INGRESS_STAGE.fullmatch(detail) or (stage == "ingress-expiry" and detail in EXPIRY_STAGES):
                 stage += "/" + detail
         elif re.fullmatch("[a-z-]{1,48}", detail):
             stage += "/" + detail

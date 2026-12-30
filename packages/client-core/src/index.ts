@@ -31,6 +31,7 @@ import type {
   PreviewResolutionInput,
   PreviewVariant,
   SourceRenderResponse,
+  RenderFontReceipt,
   SourceTicketResponse,
   RenderOutput,
   RenderEngine,
@@ -715,6 +716,9 @@ export async function readAcceptedJob(
   }
 }
 
+type ReceiptRequest = { requestFontReceipt?: boolean };
+type ReceiptResult = { fontReceipt?: RenderFontReceipt };
+
 export function submitProjectRevisionRender(
   client: {
     renderProjectRevision(
@@ -722,20 +726,19 @@ export function submitProjectRevisionRender(
       revisionId: string,
       idempotencyKey: string,
       outputs?: readonly RenderOutput[],
-      options?: { signal: AbortSignal | undefined },
-    ): Promise<SourceRenderResponse>;
+      options?: ReceiptRequest & { signal: AbortSignal | undefined },
+    ): Promise<SourceRenderResponse & ReceiptResult>;
   },
   projectId: string,
   revisionId: string,
   {
     idempotencyKey = randomUUID(),
+    requestFontReceipt,
     outputs,
     signal,
-  }: Pick<
-    RenderSubmissionOptions,
-    "idempotencyKey" | "outputs" | "signal"
-  > = {},
-): Promise<SourceRenderResponse> {
+  }: ReceiptRequest &
+    Pick<RenderSubmissionOptions, "idempotencyKey" | "outputs" | "signal"> = {},
+): Promise<SourceRenderResponse & ReceiptResult> {
   return submitRenderAdmission(
     { idempotencyKey, projectId, revisionId },
     signal,
@@ -747,6 +750,7 @@ export function submitProjectRevisionRender(
         outputs,
         {
           signal,
+          ...(requestFontReceipt && { requestFontReceipt }),
         },
       ),
   );
@@ -1291,18 +1295,27 @@ export async function retryJob(
     retryJob(
       jobId: string,
       idempotencyKey: string,
-      options: { signal: AbortSignal | undefined },
-    ): Promise<{
-      jobId: string;
-      retryOfJobId: string;
-      status: JobResponse["status"];
-    }>;
+      options: ReceiptRequest & { signal: AbortSignal | undefined },
+    ): Promise<
+      ReceiptResult & {
+        jobId: string;
+        retryOfJobId: string;
+        status: JobResponse["status"];
+      }
+    >;
   },
   retryOfJobId: string,
-  { idempotencyKey = randomUUID(), signal }: RenderSubmissionOptions = {},
+  {
+    idempotencyKey = randomUUID(),
+    signal,
+    requestFontReceipt,
+  }: RenderSubmissionOptions & ReceiptRequest = {},
 ) {
   return submitRenderAdmission({ idempotencyKey, retryOfJobId }, signal, () =>
-    client.retryJob(retryOfJobId, idempotencyKey, { signal }),
+    client.retryJob(retryOfJobId, idempotencyKey, {
+      signal,
+      ...(requestFontReceipt && { requestFontReceipt }),
+    }),
   );
 }
 

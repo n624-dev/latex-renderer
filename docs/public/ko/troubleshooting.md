@@ -4,10 +4,10 @@ category: 문제 해결 및 보안
 title: 문제 해결
 description: 로그인, 설치, 변환 또는 다운로드가 중단되었을 때 점검할 사항입니다.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "6d10aa774450"
-translatedFrom: "2692697dfa8b"
+revision: "6be9c10b6b3d"
+translatedFrom: "f40fa9b80af6"
 ---
 
 ## 확인 순서 {#確認する順序}
@@ -17,6 +17,8 @@ translatedFrom: "2692697dfa8b"
 3. **진단과 로그 확인.** 웹 결과 화면의 진단을 열거나, CLI에서 `.render/errors.json`과 상세 로그 `.render/compile.log`를 확인합니다.
 
 관리 메뉴의 [알림](/admin/notifications/)에서 미해결 문제와 기록을 확인하세요. 숫자는 미해결 알림 중 읽지 않은 개수입니다. 각 알림의 링크에서 문제를 조사할 수 있습니다. 모두에게 읽음으로 표시해도 문제는 해결 상태로 바뀌지 않습니다.
+
+소유자만 글꼴 알림을 볼 수 있습니다. 지난 24시간의 일시적 오류는 확인된 손상과 별개입니다. 라이선스와 보안 문제는 검토를 마쳐야 하며 손상과 호환성 문제는 재검사를 통과해야 합니다. 자동 작업 실패 시 재시도에 성공하거나 직접 조치해야 합니다.
 
 관리자는 `n624-latex admin notifications list` 를 실행하거나 `n624-latex admin` 메뉴에서 `notifications` 를 선택해 미해결 알림을 확인할 수 있습니다. 기록을 보려면 `--all` 을 추가하세요. `n624-latex admin notifications get ID` 으로 상세 정보를 보고 `n624-latex admin notifications seen ID --yes` 으로 모두에게 읽음으로 표시합니다. 복구되면 자동으로 닫힙니다. 백업 알림은 소유자만 볼 수 있습니다.
 

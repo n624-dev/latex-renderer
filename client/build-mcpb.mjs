@@ -55,6 +55,10 @@ const repository = resolve(import.meta.dirname, ".."),
       repository,
       "packages/contracts/src/authoring-guide.ts",
     ),
+    "@latex-renderer/contracts/font-preparation": join(
+      repository,
+      "packages/contracts/src/font-preparation.ts",
+    ),
     "@latex-renderer/contracts/renderer-mcp-definitions": join(
       repository,
       "packages/contracts/src/renderer-mcp-definitions.ts",

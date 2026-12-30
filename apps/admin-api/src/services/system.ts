@@ -107,7 +107,7 @@ function requireOwnerToRaiseLimit(
     );
 }
 
-function userLimit(
+export function userLimit(
   database: AdminDependencies["database"],
   userId: string,
   key: UserLimitKey,
@@ -223,10 +223,17 @@ export class AdminSystemService {
       ),
     };
   }
-  async audit(query: AuditLogQuery) {
+  async audit(query: AuditLogQuery, actor?: AdminActor) {
+    const includeBackupFailure =
+      actor?.role === "owner" &&
+      (actor.type === "user" ||
+        actor.scopes?.includes("admin:*") === true ||
+        actor.scopes?.includes("admin:system:read") === true);
     const ids = await liveOperations(this.deps);
     const { database } = this.deps;
-    return database.readSnapshot(() => database.auditLogs.search(query, ids));
+    return database.readSnapshot(() =>
+      database.auditLogs.search(query, ids, includeBackupFailure),
+    );
   }
   ticketKeys() {
     return {

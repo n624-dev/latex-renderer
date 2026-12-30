@@ -51,6 +51,7 @@ import {
   previewRecoverySchema,
   previewLimitsSchema,
   previewResolutionFields,
+  localFontPreparationDiagnostic,
   storageQuotaDiagnosticSchema,
   sourceDownloadTargetSchema,
   projectDisplayNameSchema,
@@ -107,7 +108,7 @@ export type McpToolName = (typeof MCP_TOOL_NAMES)[number];
 export const mcpJobIdSchema = renderRecoverySchema.shape.jobId.unwrap();
 export const renderIdempotencyKeySchema =
   renderRecoverySchema.shape.idempotencyKey.describe(
-    "After a lost reply, reuse the key with the same inputs within 24 hours of submission. Use a new key for a new Job.",
+    "The same key and inputs replay a lost reply for 24 hours from submission. A new Job needs a new key.",
   );
 export const renderProjectInputSchema = z
   .object({
@@ -1069,6 +1070,12 @@ export function mcpFailure<
   error: z.infer<typeof errorSchema>;
 } {
   const normalized = safeError(error);
+  const font = localFontPreparationDiagnostic(
+    normalized.code,
+    normalized.status,
+    error instanceof AppError ? error.details : undefined,
+    diagnostic,
+  );
   const quota = quotaDiagnostic(error);
   const recovery = renderFailureRecovery(error);
   const connectionCause = reportedConnectionCause(error);
@@ -1082,7 +1089,15 @@ export function mcpFailure<
     else if (message !== "Preview metadata is not available")
       message = "Preview is not ready; retry shortly";
   }
-  if (diagnostic) {
+  if (font) {
+    message = font.message;
+  } else if (
+    normalized.code === "INSUFFICIENT_SCOPE" ||
+    normalized.code === "FORBIDDEN"
+  ) {
+    const fallback = "The operation failed.";
+    message = diagnostic?.(fallback) ?? fallback;
+  } else if (diagnostic) {
     const translated = diagnostic(message);
     message =
       translated === message ? diagnostic("The operation failed.") : translated;

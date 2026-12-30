@@ -1,4 +1,10 @@
-export type { FontEvidence, FontDiff } from "@latex-renderer/contracts";
+export {
+  type RenderFontReceipt,
+  fontEvidenceSchema,
+  manifestPageSchema,
+  type FontEvidence,
+  type FontDiff,
+} from "@latex-renderer/contracts";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, rename, rm } from "node:fs/promises";
@@ -6,13 +12,16 @@ import { Readable, Transform, type Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/draft-reply-quota";
 import {
-  type fontDeclarationSchema,
   fontSearchResult,
   fontCheckRequestSchema,
   fontCheckResponseSchema,
   fontExportSchema,
   fontDiagnosisSchema,
   fontIdSchema,
+  fontDeclarationSchema,
+  renderFontReceiptPreference,
+  renderFontReceiptSchema,
+  type RenderFontReceipt,
   fontDetailSchema,
   fontPageSchema,
   registeredFontDetail,
@@ -57,6 +66,7 @@ import {
   previewResolutionQuery,
   sourceTicketResponseSchema,
   ticketResponseSchema,
+  localFontPreparationDiagnostic,
   storageQuotaDiagnosticSchema,
   type JobResponse,
   type PreviewResolution,
@@ -94,6 +104,12 @@ import {
 } from "@latex-renderer/shared";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { z } from "zod";
+
+import { personalFontClient } from "./personal-fonts.js";
+export type {
+  FontPreparationView,
+  FontPreparationResult,
+} from "@latex-renderer/contracts/font-preparation";
 
 export class RendererClient {
   readonly #baseUrl: URL;
@@ -159,12 +175,13 @@ export class RendererClient {
   async retryJob(
     jobId: string,
     idempotencyKey: string,
-    options?: RendererRequestOptions,
+    options?: RerenderOptions,
   ) {
-    const value = await this.runAuthoringOperation(
+    const value = await this.#authoringOperation(
       "retry_render",
       { jobId, idempotencyKey },
-      options,
+      options ?? {},
+      options?.requestFontReceipt,
     );
     const parsed = renderRetryResponseSchema.safeParse(value);
     if (
@@ -178,7 +195,12 @@ export class RendererClient {
         502,
       );
     const { id, status, retryOf } = parsed.data.job;
-    return { jobId: id, retryOfJobId: retryOf, status };
+    return {
+      jobId: id,
+      retryOfJobId: retryOf,
+      status,
+      ...receiptFields(value, options),
+    };
   }
   async upload(
     ticket: TicketResponse,
@@ -350,8 +372,59 @@ export class RendererClient {
     );
   }
 
-  private fontPost(action: string, body: unknown, signal?: AbortSignal) {
-    return transportFetch(
+  // Test harness only. There is no network fallback for this operation.
+  static offlineFontPreparation(
+    apiKey: string,
+    dispatch: (url: URL, init: RequestInit) => Promise<Response>,
+  ) {
+    if (typeof dispatch !== "function") throw new TypeError();
+    const client = new RendererClient("https://renderer.invalid", apiKey);
+    return async (body: unknown, signal?: AbortSignal) =>
+      responseJson(
+        await client.fontPost("preparation", body, signal, dispatch),
+      );
+  }
+
+  static offlinePersonalFonts(
+    auth: { apiKey: string } | { csrfToken: string },
+    dispatch: (url: URL, init: RequestInit) => Promise<Response>,
+  ) {
+    if (typeof dispatch !== "function") throw new TypeError();
+    const origin = "https://renderer.invalid";
+    const path = "personal-preparation";
+    if ("apiKey" in auth) {
+      const client = new RendererClient(origin, auth.apiKey);
+      return personalFontClient(async (body, signal) =>
+        responseJson(await client.fontPost(path, body, signal, dispatch)),
+      );
+    }
+    return personalFontClient(async (body, signal) =>
+      responseJson(
+        await dispatch(new URL("/app/api/v1/fonts/" + path, origin), {
+          method: "POST",
+          credentials: "same-origin",
+          redirect: "error",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": auth.csrfToken,
+          },
+          body: JSON.stringify(body),
+          ...(signal && { signal }),
+        }),
+      ),
+    );
+  }
+
+  private fontPost(
+    action: string,
+    body: unknown,
+    signal?: AbortSignal,
+    dispatch: (
+      url: URL,
+      init: RequestInit,
+    ) => Promise<Response> = transportFetch,
+  ) {
+    return dispatch(
       new URL(`${PUBLIC_API_PREFIX}/fonts/${action}`, this.#baseUrl),
       {
         method: "POST",
@@ -601,6 +674,14 @@ export class RendererClient {
     input: Readonly<Record<string, unknown>>,
     options: RendererRequestOptions & { includeUserLimits?: boolean } = {},
   ): Promise<unknown> {
+    return this.#authoringOperation(operation, input, options);
+  }
+  async #authoringOperation(
+    operation: RendererApiAuthoringTool,
+    input: Readonly<Record<string, unknown>>,
+    options: RendererRequestOptions & { includeUserLimits?: boolean },
+    requestFontReceipt = false,
+  ): Promise<unknown> {
     if (operation === "search_fonts" && input.check) {
       const report = await this.checkFonts(
         fontCheckRequestSchema.parse(input.check),
@@ -822,10 +903,12 @@ export class RendererClient {
           return result;
       }
     const response = await request(
-      evidence?.prefer ??
-        (storageDiagnostics === "v2"
-          ? storageDiagnosticsPreference
-          : undefined),
+      operation === "retry_render" && requestFontReceipt
+        ? renderFontReceiptPreference
+        : (evidence?.prefer ??
+            (storageDiagnostics === "v2"
+              ? storageDiagnosticsPreference
+              : undefined)),
     );
     const value = await authoringResponse(response, route.resource === "job");
     if (
@@ -1229,7 +1312,7 @@ export class RendererClient {
     revisionId: string,
     idempotencyKey: string,
     outputs?: readonly RenderOutput[],
-    options?: RendererRequestOptions,
+    options?: RerenderOptions,
   ) {
     const response = await transportFetch(
       new URL(
@@ -1241,19 +1324,24 @@ export class RendererClient {
         headers: this.headers({
           "Content-Type": "application/json",
           "Idempotency-Key": idempotencyKey,
+          ...(options?.requestFontReceipt
+            ? { Prefer: renderFontReceiptPreference }
+            : {}),
         }),
         body: JSON.stringify(outputs === undefined ? {} : { outputs }),
         redirect: "error",
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
       },
     );
-    return parseJobAdmission(
-      await responseJson(response),
+    const value = await responseJson(response);
+    const admission = parseJobAdmission(
+      value,
       sourceRenderResponseSchema.extend({
         projectId: projectIdSchema,
         revisionId: projectRevisionIdSchema,
       }),
     );
+    return { ...admission, ...receiptFields(value, options) };
   }
   async job(
     ...args:
@@ -1667,6 +1755,38 @@ async function writeVerifiedDownload(
 export interface RendererRequestOptions {
   readonly signal?: AbortSignal | undefined;
 }
+interface RerenderOptions extends RendererRequestOptions {
+  requestFontReceipt?: boolean;
+}
+
+// A missing or malformed extension cannot invalidate an accepted Job.
+function receiptFields(
+  value: unknown,
+  options?: RerenderOptions,
+): { fontReceipt?: RenderFontReceipt } {
+  if (
+    !options?.requestFontReceipt ||
+    !value ||
+    typeof value !== "object" ||
+    !("fontReceipt" in value)
+  )
+    return {};
+  const parsed = renderFontReceiptSchema.safeParse(value.fontReceipt);
+  if (!parsed.success) return {};
+  const { items } = parsed.data;
+  if (
+    items.some(
+      ({ id, version }) =>
+        !fontIdSchema.safeParse(id).success ||
+        !fontDeclarationSchema.shape.version.safeParse(version).success ||
+        !version.trim() ||
+        /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(version),
+    ) ||
+    new Set(items.map(({ id }) => id)).size !== items.length
+  )
+    return {};
+  return { fontReceipt: parsed.data };
+}
 export interface RendererClientOptions {
   readonly trustedRendererOrigins?: readonly string[];
   readonly displayLocale?: DisplayLocale;
@@ -1804,6 +1924,13 @@ function throwFromValue(status: number, value: unknown): never {
       }
     ).error;
     if (typeof error?.code === "string" && typeof error.message === "string") {
+      const font = localFontPreparationDiagnostic(
+        error.code,
+        status,
+        error.details,
+      );
+      if (font?.details)
+        throw new AppError(error.code, font.message, status, font.details);
       const quota =
         error.code === "USER_STORAGE_QUOTA" ||
         isDraftReplyQuotaErrorCode(error.code) ||
@@ -1813,7 +1940,7 @@ function throwFromValue(status: number, value: unknown): never {
           : undefined;
       throw new AppError(
         error.code,
-        error.message,
+        font?.message ?? error.message,
         status,
         error.code === "PREVIEW_FAILED" &&
           typeof error.previewErrorCode === "string" &&

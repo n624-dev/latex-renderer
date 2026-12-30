@@ -10,6 +10,7 @@ import { createAgentEnrollmentKeys } from "../apps/public-mcp-agent/src/enrollme
 import { createGateway } from "../apps/public-mcp-gateway/src/gateway.js";
 import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-credential-keys.js";
 import { verifyHttpsRenderer } from "../apps/public-mcp-gateway/src/https-dispatch.js";
+import { RelayReferences } from "../apps/public-mcp-gateway/src/relay-references.js";
 import { discoverRendererHttps } from "../apps/public-mcp-gateway/src/renderer-https-discovery.js";
 import { RendererHttpsOAuth } from "../apps/public-mcp-gateway/src/renderer-https-oauth.js";
 import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-connections.js";
@@ -22,7 +23,7 @@ import {
 } from "../packages/remote-mcp-core/src/index.js";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
-import { publicGatewayBearer } from "./helpers/public-mcp.js";
+import { publicGatewaySession } from "./helpers/public-mcp.js";
 
 vi.mock("@latex-renderer/shared/public-https", () => ({
   pinPublicHttps: vi.fn(),
@@ -33,7 +34,7 @@ const resource = `${issuer}/mcp`;
 const gatewayOrigin = "https://gateway.example.com";
 const redirectUri = `${gatewayOrigin}/oauth/renderer/callback`;
 
-it("recovers a stale HTTPS bearer through the gateway and prompts for sign-in after real grant revocation", async () => {
+it("recovers a stale HTTPS bearer and handles overlapping sign-in callbacks after real grant revocation", async () => {
   const tls = ingressTlsFixture({
     subjectAltName: `DNS:${new URL(issuer).hostname}`,
   });
@@ -92,6 +93,7 @@ it("recovers a stale HTTPS bearer through the gateway and prompts for sign-in af
       }),
     });
     let rejectRefresh = false;
+    let holdTokenReply = false;
     server.on("request", (incoming, outgoing) => {
       void (async () => {
         const url = new URL(incoming.url ?? "/", issuer);
@@ -99,6 +101,8 @@ it("recovers a stale HTTPS bearer through the gateway and prompts for sign-in af
         for (const [name, value] of Object.entries(incoming.headers))
           if (value !== undefined)
             headers.set(name, Array.isArray(value) ? value.join(",") : value);
+        if (url.pathname === "/oauth/register")
+          headers.set("X-Latex-Renderer-Client-IP", "192.0.2.10");
         const body = await text(incoming);
         const response =
           rejectRefresh && url.pathname === "/oauth/token"
@@ -112,6 +116,11 @@ it("recovers a stale HTTPS bearer through the gateway and prompts for sign-in af
                   ...(body.length ? { body } : {}),
                 }),
               );
+        if (holdTokenReply && url.pathname === "/oauth/token") {
+          holdTokenReply = false;
+          server.emit("codeConsumed");
+          await once(server, "sendToken");
+        }
         outgoing.writeHead(
           response.status,
           Object.fromEntries(response.headers),
@@ -213,7 +222,10 @@ it("recovers a stale HTTPS bearer through the gateway and prompts for sign-in af
       allowRegistration: () => false,
     });
     try {
-      const token = publicGatewayBearer(gateway.tokens, authorization);
+      const { token, auth } = publicGatewaySession(
+        gateway.tokens,
+        authorization,
+      );
       async function call() {
         const response = await gateway.fetch(
           new Request(`${gatewayOrigin}/mcp`, {
@@ -272,6 +284,46 @@ it("recovers a stale HTTPS bearer through the gateway and prompts for sign-in af
         expect.stringContaining(`${gatewayOrigin}/oauth/connection`),
       );
       expect(store.authorization(authorization.id)?.reauthRequired).toBe(true);
+
+      const references = new RelayReferences(key);
+      const manage = `relay_manage_${auth.id}=${references.seal(auth, "manage-connection", auth.id)}`;
+      const start = await gateway.fetch(
+        new Request(`${gatewayOrigin}/oauth/connection`, {
+          method: "POST",
+          headers: { Cookie: manage, Origin: gatewayOrigin },
+          body: new URLSearchParams({ id: auth.id, action: "reauthenticate" }),
+        }),
+      );
+      expect(start.status).toBe(303);
+      const consent = start.headers.get("Set-Cookie")?.split(";")[0] ?? "";
+      const location = new URL(start.headers.get("Location") ?? "");
+      const callback = oauth.authorize(
+        userId,
+        oauth.validateAuthorizationRequest(location.searchParams),
+      );
+      const read = () =>
+        gateway.fetch(
+          new Request(callback, {
+            headers: { Cookie: `${manage}; ${consent}` },
+          }),
+        );
+      using exchange = vi.spyOn(oauth, "exchangeAuthorizationCode");
+      // Hold the actual HTTPS response after the Renderer has spent the code.
+      holdTokenReply = true;
+      const consumed = once(server, "codeConsumed");
+      const first = read();
+      await consumed;
+      const second = read();
+      server.emit("sendToken");
+      const [left, right] = await Promise.all([first, second]);
+      expect(left.status).toBe(200);
+      expect(right.status).toBe(200);
+      const html = await left.text();
+      expect(await right.text()).toBe(html);
+      expect(html).toContain('value="confirm-reauthentication"');
+      expect(store.authorization(auth.id)?.reauthRequired).toBe(true);
+      expect((await read()).status).toBe(400);
+      expect(exchange).toHaveBeenCalledOnce();
       const logs = JSON.stringify([...info.mock.calls, ...error.mock.calls]);
       for (const secret of [
         token,
@@ -279,6 +331,8 @@ it("recovers a stale HTTPS bearer through the gateway and prompts for sign-in af
         credentials.refreshToken,
         renewed.accessToken,
         renewed.refreshToken,
+        callback.searchParams.get("code"),
+        callback.searchParams.get("state"),
       ])
         if (secret !== null) expect(logs).not.toContain(secret);
     } finally {

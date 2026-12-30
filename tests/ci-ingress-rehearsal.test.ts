@@ -11,11 +11,15 @@ import {
 import { installationStore } from "../deploy/scripts/server-install-files.mjs";
 import { provider } from "../deploy/ci/test-hosts/hostname-provider.mjs";
 import {
+  candidateRoutes,
   checkMembers,
   helperAccess,
   onlineAccess,
 } from "../deploy/ci/test-hosts/ingress-access.mjs";
-import { rehearsalJournal } from "../deploy/ci/test-hosts/ingress-fixture.mjs";
+import {
+  afterOnlineBoot,
+  rehearsalJournal,
+} from "../deploy/ci/test-hosts/ingress-fixture.mjs";
 import {
   hostnamePair,
   dualEnvironment,
@@ -266,6 +270,8 @@ it("requires exact two-way service membership and readable cross-user procfs", (
 
 it("keeps fixture execution out of source checkouts and release dispatch", async () => {
   await expect(helperAccess()).rejects.toThrow();
+  await expect(candidateRoutes()).rejects.toThrow();
+  await expect(afterOnlineBoot()).rejects.toThrow();
   const denied = onlineAccess();
   await expect(denied).rejects.toThrow(/^Restricted ingress access failed$/);
   await expect(denied).rejects.toMatchObject({ stage: "guest" });
@@ -301,13 +307,20 @@ it("keeps fixture execution out of source checkouts and release dispatch", async
 });
 
 it("requires expiry on branch rehearsal and keeps ordinary restore when false", () => {
-  const driver = (workflow: string, rehearsal = "true", refuse = false) =>
+  const driver = (
+    workflow: string,
+    rehearsal = "true",
+    refuse = false,
+    image = "ubuntu",
+    online = "pass",
+  ) =>
     spawnSync(
       "bash",
       [
         "-euc",
         `
-      name=fixture mode=compact label=ubuntu CI_ARCHITECTURE=amd64 RUNNER_TEMP=unused
+      name=fixture mode=compact label=$4 CI_ARCHITECTURE=amd64 RUNNER_TEMP=unused
+      TRANSITION_BASELINE=earliest HOSTNAME_ACCEPTANCE=false online=$5
       RELEASE_TAG=v1 SOURCE_COMMIT=fake fixture_dir=. INGRESS_REHEARSAL=$2
       GITHUB_WORKFLOW_REF=$1 GITHUB_REF=refs/heads/branch
       wait_for_boot() { echo boot; }
@@ -319,7 +332,13 @@ it("requires expiry on branch rehearsal and keeps ordinary restore when false", 
         if [[ $* == *TRANSITION_PHASE=* ]]; then
           [[ $* == *"INGRESS_REHEARSAL=$INGRESS_REHEARSAL"* ]] || return 2
         fi
-        if [[ $* == *--workdir* ]]; then echo "$stage"
+        if [[ $* == *afterOnlineBoot* ]]; then
+          [[ $stage == ingress-online && $1 == 360s && $* == *"HOSTNAME_ACCEPTANCE=false"* ]] || return 2
+          echo online
+          [[ $online != fail ]] || return 75
+        elif [[ $* == *--workdir* ]]; then
+          echo "$stage"
+          if [[ $stage == apply && $online == exhausted ]]; then SECONDS=$((SECONDS + limit)); fi
         elif [[ $* == *"ingress_evidence.py expired" ]]; then echo expired; return "$failure"
         fi
       }
@@ -330,6 +349,8 @@ it("requires expiry on branch rehearsal and keeps ordinary restore when false", 
         workflow,
         rehearsal,
         refuse ? "1" : "0",
+        image,
+        online,
       ],
       { encoding: "utf8", timeout: 5000 },
     );
@@ -347,6 +368,19 @@ it("requires expiry on branch rehearsal and keeps ordinary restore when false", 
   ]);
   expect(success.stdout).toContain("ingress-evidence.jq");
   expect(success.stdout).not.toContain("recovered");
+  const first = driver(branch, "true", false, "debian");
+  expect(first.status, first.stderr).toBe(0);
+  expect(first.stdout).toContain("apply\nrestart\nonline\nrestart\nexpired\n");
+  expect(first.stdout).toContain("ingress-evidence.jq");
+  expect(first.stdout).not.toMatch(/recovered|font-guest/);
+  for (const fault of ["fail", "exhausted"]) {
+    const failed = driver(branch, "true", false, "debian", fault);
+    expect(failed.status).toBe(fault === "fail" ? 75 : 1);
+    expect(failed.stdout).not.toMatch(/expired|evidence.jq/);
+  }
+  const expiryFailure = driver(branch, "true", true, "debian");
+  expect(expiryFailure.status).toBe(1);
+  expect(expiryFailure.stdout).not.toContain("evidence.jq");
   for (const workflow of [branch, "release"]) {
     const ordinary = driver(workflow, "false");
     expect(ordinary.status, ordinary.stderr).toBe(0);
@@ -369,6 +403,7 @@ it.skipIf(!process.env.CI || process.platform !== "linux")(
   () => {
     for (const pattern of [
       "test_ingress_evidence.py",
+      "test_https_recovery_watch.py",
       "test_transition.py",
       "test_hostname_acceptance.py",
     ]) {

@@ -77,7 +77,23 @@ export function waitForStart(options: {
 }>;
 export function readWorkRecords(
   path: string,
-): Partial<Record<ScheduledWork, WorkRecord>>;
+  expectedUid?: number,
+): Partial<Record<ScheduledWork, WorkRecord>> & { backupFailure?: unknown };
+export function saveWorkRecord(
+  path: string,
+  work: "backupFailure",
+  record: {
+    invocationId: string;
+    reason:
+      | "insufficient_space"
+      | "data_growth"
+      | "timeout"
+      | "mismatch"
+      | "key"
+      | "conflict"
+      | "other";
+  } | null,
+): boolean;
 export function saveWorkRecord(
   path: string,
   work: ScheduledWork,

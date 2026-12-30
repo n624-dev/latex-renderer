@@ -4,13 +4,48 @@ category: Hosting in proprio
 title: Aggiornare il server o tornare alla versione precedente
 description: Applica una versione stabile, verifica il risultato e scegli una procedura di recupero in caso di errore.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "41ba07238579"
-translatedFrom: "62db26115570"
+revision: "02b765f65d67"
+translatedFrom: "0197dee4d0f3"
 ---
 
+## Modifiche ai permessi da v1.12.2 Stable {#permission-changes}
+
+Due permessi facoltativi riguardano solo il download e la registrazione dei tuoi font privati. Sono esclusi quelli condivisi o di altri utenti. Entrambi sono disattivati per impostazione predefinita. Aggiornamenti, riconnessioni e rotazioni delle chiavi non li aggiungono automaticamente ai consensi esistenti, ai vecchi permessi `mcp` o alle chiavi.
+
+- Per Remote MCP e MCP pubblico, riconnettiti, seleziona `mcp:fonts:prepare` nella pagina di consenso di Renderer, approva e aggiorna l’elenco degli strumenti.
+- Per Local MCP, chiedi all’amministratore una nuova chiave API di rendering con `render:fonts:prepare` e i quattro permessi esistenti (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Impostala nella connessione.
+
+Senza il permesso, lo strumento resterà nascosto anche dopo la pubblicazione. Si salva solo la scelta. In produzione restano disattivati download, registrazione, rimozione delle vecchie versioni e pubblicazione dello strumento.
+
+Per chi amministra il server, solo `backup request` ottiene la lettura di quattro proprietà di `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) per mostrare l’ora del prossimo backup automatico. Non può modificare timer, consultarne altri o elencare i lavori. Con le vecchie regole l’orario può mancare.
+
+Dopo l’avvio `latex-renderer-ingress-completion.service` verifica il ripristino HTTPS. L’unica eccezione di scrittura è `/etc/latex-renderer/installation-transaction`. Gli utenti non acquisiscono permessi.
+
 ## Prima dell’aggiornamento {#更新する前に}
+
+Gli amministratori possono consultare le proprie impostazioni di aggiornamento dei font, lo spazio e le operazioni recenti.
+
+**[Sistema](/admin/system/) → Controlla gli aggiornamenti dei tuoi font**
+
+Scegli Modifica per la destinazione. Imposta le tre opzioni separatamente. Disattivando la destinazione mantieni entrambe le preferenze di aggiornamento. La versione fissata è di sola lettura. Inserisci un motivo per il registro (massimo 500 caratteri) e salva. In caso di conflitto o dubbi controlla le impostazioni ricaricate.
+
+Nessuna origine configurata. Download, aggiornamenti, attivazione e riparazione automatica sono disattivati. Usabilità dei font e disponibilità di aggiornamenti da verificare. Lo spazio usato dall’account include le prenotazioni attive. La quota residua non garantisce spazio libero su disco.
+
+Se un aggiornamento è stato annullato perché è cambiato il percorso di archiviazione, la cronologia mostra il motivo.
+
+L’aggiornamento riuscito resta nella cronologia. Se la versione è stata rimossa, la cronologia indica che non puoi più ripristinarla.
+
+Il ritiro delle vecchie versioni è disattivato. Anche con la cronologia ridotta, ogni destinazione può mostrare l’ultimo motivo di rinvio registrato e l’ora della verifica (UTC). Lo stato attuale del backup resta ignoto. Senza una registrazione non si può dedurre né un rinvio né la sicurezza del ritiro.
+
+`n624-latex admin system font-updates --format text`
+
+Scegli una destinazione esistente di tua proprietà. L’esempio attiva la destinazione e gli aggiornamenti di sicurezza e disattiva quelli ordinari settimanali. Le tre opzioni sono disattivate per impostazione predefinita. Sostituisci ID, revisione e motivo. In caso di conflitto ricontrolla. Il salvataggio non avvia aggiornamenti.
+
+`admin:system:write`
+
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
 
 | Cosa vuoi cambiare | Dove intervenire |
 | --- | --- |

@@ -299,7 +299,7 @@ class EvidenceTest(unittest.TestCase):
         common = dict(commit="a"*40, digest="sha256:" + "b"*64, mode="compact", architecture="amd64",
                       slot="c"*64, boot="d"*32)
         setup = dict(common, baseline=dict(tag="v1.7.4"), policy="complete")
-        host = dict(common, tag="v1.13.0-rc.1", run="8/2", image="debian", package="e"*64, scope="lan",
+        host = dict(common, tag="v9.2.0-rc.1", run="8/2", image="debian", package="e"*64, scope="lan",
                     leaf="f"*64, policy="0"*64, methods=["password"], admin=200, confirmationMs=41, authorized="create_render",
                     denied="INSUFFICIENT_SCOPE", revoked=True, callback=None)
         self.rows = [
@@ -325,7 +325,7 @@ class EvidenceTest(unittest.TestCase):
     def accepted(self, rows, script="hostname-evidence.jq"):
         result = subprocess.run(["jq", "-se", "--arg", "sha", "a"*40, "--arg", "digest", "sha256:" + "b"*64,
                                  "--arg", "mode", "compact", "--arg", "arch", "amd64", "--arg", "baseline", "earliest",
-                                 "--arg", "tag", "v1.13.0-rc.1", "--arg", "run", "8/2", "--arg", "image", "debian",
+                                 "--arg", "tag", "v9.2.0-rc.1", "--arg", "run", "8/2", "--arg", "image", "debian",
                                  "--arg", "package", "e"*64, "-f", ROOT / script],
                                 input="\n".join(map(json.dumps, rows)), capture_output=True, text=True, timeout=5)
         self.assertIn(result.returncode, (0, 1), result.stderr)

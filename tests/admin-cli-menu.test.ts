@@ -169,7 +169,7 @@ it("keeps secrets out of command arguments and requires explicit confirmation", 
   expect(run).toHaveBeenCalledTimes(1);
 });
 
-it("explains render:read:own in issuance help and the existing scope prompt", async () => {
+it("explains job access and private font preparation in issuance help and the scope prompt", async () => {
   const keys = defined(program.commands.find((c) => c.name() === "api-keys"));
   const create = defined(keys.commands.find((c) => c.name() === "create"));
   const io = terminal([
@@ -189,6 +189,11 @@ it("explains render:read:own in issuance help and the existing scope prompt", as
   for (const text of [defined(prompt)[0], create.helpInformation()]) {
     expect(text).toContain("render:read:own");
     expect(text.replace(/\s/g, "")).toContain(note.replace(/\s/g, ""));
+    expect(text.replace(/\s/g, "")).toContain(
+      (
+        "(render:fonts:prepare)" + adminCatalog(locale).preparePrivateFonts
+      ).replace(/\s/g, ""),
+    );
   }
   expect(io.ask).toHaveBeenCalledTimes(7);
 });
@@ -1164,4 +1169,69 @@ it("offers named audit actions and four outcome choices", async () => {
     "--action=render.completed",
     "--outcome=failed",
   ]);
+});
+
+it("checks Fontsource files without a prompt and explains the gap before a single approval", async () => {
+  const system = defined(program.commands.find((c) => c.name() === "system"));
+  const select = (name: string) => [
+    String(program.commands.indexOf(system) + 1),
+    String(system.commands.findIndex((c) => c.name() === name) + 1),
+  ];
+  const review = terminal(select("preview-fontsource"));
+  expect((await chooseAdminInvocation(program, review, false))?.args).toEqual([
+    "system",
+    "preview-fontsource",
+  ]);
+  const token = "d".repeat(64);
+  for (const reply of ["n", "y"]) {
+    const io = terminal([...select("confirm-fontsource"), token, reply]);
+    const invocation = await chooseAdminInvocation(program, io, false);
+    expect(io.write).toHaveBeenCalledWith(
+      adminCatalog(locale).fontsourceRisk + "\n",
+    );
+    expect(invocation?.args).toEqual(
+      reply === "n"
+        ? undefined
+        : ["system", "confirm-fontsource", "--preview-token=" + token, "--yes"],
+    );
+  }
+});
+
+it("explains the disabled policy before confirming all three font preferences", async () => {
+  const system = defined(program.commands.find((c) => c.name() === "system"));
+  for (const reply of ["n", "y"]) {
+    const io = terminal([
+      String(program.commands.indexOf(system) + 1),
+      String(
+        system.commands.findIndex((c) => c.name() === "set-font-updates") + 1,
+      ),
+      "42",
+      "7",
+      "on",
+      "off",
+      "on",
+      "Review",
+      reply,
+    ]);
+    const result = await chooseAdminInvocation(program, io, false);
+    expect(io.write).toHaveBeenCalledWith(
+      adminCatalog(locale).fontUpdatesOff + "\n",
+    );
+    expect(result?.args).toEqual(
+      reply === "n"
+        ? undefined
+        : [
+            "system",
+            "set-font-updates",
+            "--expected-revision=7",
+            "--enabled=on",
+            "--normal-updates=off",
+            "--security-updates=on",
+            "--reason=Review",
+            "--yes",
+            "--",
+            "42",
+          ],
+    );
+  }
 });

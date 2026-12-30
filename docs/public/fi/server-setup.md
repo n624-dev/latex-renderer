@@ -6,8 +6,8 @@ description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla 
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "06c2960fff21"
-translatedFrom: "0c4b176dd757"
+revision: "94aca84540d4"
+translatedFrom: "ea1c78a5bb23"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -264,9 +264,23 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Palautus odottaa — `sudo n624-latex server config recover`
 
+## Fonttipäivitysten tila {#font-status}
+
+Asennetun palvelimen selainyhteenvedossa ja päätevalikossa näkyvät tämän version yhteiset käytännöt.
+
+Lähteitä ei ole määritetty. Lataus, päivitys, käyttöönotto ja automaattinen korjaus ovat poissa käytöstä. Fonttien käyttövalmiutta ja päivitysten saatavuutta ei ole tarkistettu.
+
+Asennus ei voi vahvistaa ylläpitäjän henkilöllisyyttä, joten se ei hae päivityskohteitasi, kiintiötäsi tai historiaasi.
+
+- **Kirjaudu ylläpitäjänä → [Järjestelmä](/admin/system/) → Tarkista omat fonttipäivityksesi**
+- Käytä komentoriviä omalla ylläpitäjäavaimellasi (`admin:system:read`)
+  `n624-latex admin system font-updates --format text`
+
 ## Ilmoitusten lähetys {#notification-delivery}
 
 Lähetys on oletuksena pois käytöstä. Asennuksen jälkeen palvelimen omistaja voi valita tapahtumat kohteittain selaimessa tai päätteessä, tallentaa asetukset ja lähettää testin. Käytä HTTPS-yhteyttä ja vähintään 32 merkin HMAC-avainta tai SMTP-yhteyttä. Valitse SMTP-yhteydelle TLS heti alusta (yleensä portti 465) tai STARTTLS (yleensä portti 587).
+
+Valitse kukin fonttitapahtuma erikseen. Henkilökohtaisten fonttien, tiedostojen, asiakirjojen ja projektien nimiä ei lähetetä.
 
 Valitse tapahtumat. Säilytä kohde jättämällä kaikki kohdekentät tyhjiksi. Kohteen vaihtaminen tai poistaminen käytöstä tyhjentää jonon. Jos säilytät kohteen, jonosta poistetaan vain niiden tapahtumien viestit, joiden valinnan poistat.
 
@@ -277,6 +291,22 @@ Jonossa oleva testi on hyväksytty palvelimella. Tarkista perillemeno kohteesta.
 Jos kanavan tallennettu kohde tai valitut tapahtumat muuttuvat tarkistuksen aikana, tallennus, käytöstä poisto tai testi peruuntuu. Avaa ilmoitusten lähetysasetukset uudelleen ja tarkista nykyiset asetukset.
 
 Palvelin ilmoittaa ongelman alkamisesta ja ratkeamisesta ja yrittää lähetystä enintään viisi kertaa. Omistajat voivat tarkistaa virheet ja jonon pituuden, korjata asetukset ja lähettää testin.
+
+**Webhook (JSON)**
+
+| Kenttä | Merkitys |
+| --- | --- |
+| `id` | Tapahtuman tunnus |
+| `kind` | Ilmoituksen tyyppi |
+| `state` | Tila |
+| `severity` | Vakavuus |
+| `time` | Ajankohta |
+| `text` | Viesti |
+| `link` | Linkki ilmoituksiin |
+| `backupFailure` | [Virheen syy (valinnainen)](/fi/docs/backups/). Esimerkki — `data_growth` (Tietomäärä kasvoi varmuuskopioinnin aikana) |
+| `nextBackupAt` | Seuraava automaattinen varmuuskopiointi (UTC, valinnainen) |
+
+Vain `backup_failed` tilassa `opened` voi sisältää kaksi viimeistä kenttää.
 
 ```sh
 sudo n624-latex server notifications status

@@ -10,6 +10,8 @@ import { CommanderError } from "commander";
 import { parserDiagnostic } from "../../../packages/server-setup-core/src/terminal-help.mjs";
 import { wrapTerminal } from "../../../packages/server-setup-core/src/text-view.mjs";
 import { locale, words as t } from "./terminal.js";
+import { fontLabels } from "./font-updates.js";
+import { fontsourceLabels } from "./system-status.js";
 import { humanDiagnostic } from "./messages.js";
 
 export function record(value: unknown): Record<string, unknown> {
@@ -97,6 +99,10 @@ function readable({
   message,
   operationId,
 }: ReturnType<typeof describeError>) {
+  if (code === "FONT_PREFERENCES_CONFLICT")
+    return fontLabels.fontConflict + " (system font-updates)";
+  if (code === "FONTSOURCE_REVIEW_FAILED")
+    return fontsourceLabels.fontsourceFailed;
   if (locale === "en") return humanDiagnostic(message);
   if (code === "INVALID_ARGUMENTS")
     return parserDiagnostic(message, t, "n624-latex admin --help");

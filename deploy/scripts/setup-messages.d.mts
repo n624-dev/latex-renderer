@@ -1,5 +1,6 @@
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 
+export const fontStatusCommand: string;
 export function setupTexts(
   locale: DisplayLocale,
 ): Readonly<Record<string, string>>;

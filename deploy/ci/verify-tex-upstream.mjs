@@ -1,8 +1,7 @@
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { verifyDetachedSignature } from "../scripts/verify-detached.mjs";
 import { TextDecoder } from "node:util";
 import {
   isTexPackageName,
@@ -46,95 +45,6 @@ function primaryPin() {
   if (pins.length !== 1 || !pin)
     throw new Error("Invalid TeX Live signing pin");
   return pin;
-}
-
-function status(home, program, args, input) {
-  const result = spawnSync(
-    program,
-    ["--homedir", home, "--status-fd", "1", ...args],
-    {
-      input,
-      cwd: home,
-      env: { HOME: home, GNUPGHOME: home, LC_ALL: "C" },
-      encoding: "utf8",
-      timeout: 10_000,
-      killSignal: "SIGKILL",
-      maxBuffer: 64 * 1024,
-    },
-  );
-  if (result.error || result.status !== 0)
-    throw new Error("TeX Live signature verification failed");
-  const records = result.stdout.split("\n").map((line) => line.split(" "));
-  return function one(tag) {
-    const matches = records.filter(
-      ([marker, name]) => marker === "[GNUPG:]" && name === tag,
-    );
-    if (matches.length !== 1)
-      throw new Error("Missing or ambiguous TeX Live signature status");
-    return matches[0].slice(2);
-  };
-}
-
-function verifySignature(publicKey, signature, checksum) {
-  const primaryFingerprint = primaryPin();
-  const home = mkdtempSync(resolve(tmpdir(), "tex-verify-"));
-  try {
-    const keyring = join(home, "texlive.gpg");
-    // Import into an empty keyring so GnuPG validates subkey bindings before
-    // gpgv treats the keyring as trusted. Reject bundles even if the pin is first.
-    const imported = status(
-      home,
-      "/usr/bin/gpg",
-      [
-        "--no-options",
-        "--batch",
-        "--no-tty",
-        "--no-autostart",
-        "--disable-dirmngr",
-        "--no-auto-key-retrieve",
-        "--no-default-keyring",
-        "--keyring",
-        keyring,
-        "--import",
-      ],
-      publicKey,
-    );
-    // IMPORT_RES fields 1 and 10 count processed keys and secret keys read.
-    const summary = imported("IMPORT_RES");
-    if (
-      summary[0] !== "1" ||
-      summary[9] !== "0" ||
-      imported("IMPORT_OK")[1] !== primaryFingerprint
-    )
-      throw new Error("Unexpected TeX Live public key");
-
-    writeFileSync(join(home, "checksum.sig"), signature, { mode: 0o600 });
-    const verified = status(
-      home,
-      "/usr/bin/gpgv",
-      ["--keyring", keyring, "checksum.sig", "-"],
-      checksum,
-    );
-    // VALIDSIG gives the signing key first and its primary key last. GOODSIG
-    // excludes expired/revoked statuses that can also accompany VALIDSIG.
-    verified("NEWSIG");
-    verified("GOODSIG");
-    const valid = verified("VALIDSIG");
-    if (
-      valid.length !== 10 ||
-      !/^[A-F0-9]{40}$/.test(valid[0]) ||
-      valid[8] !== "00" ||
-      valid[9] !== primaryFingerprint
-    )
-      throw new Error("Unexpected TeX Live signer");
-    return {
-      primaryFingerprint,
-      signerFingerprint: valid[0],
-      signedAt: new Date(Number(valid[2]) * 1000).toISOString(),
-    };
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
 }
 
 function revisions(database, expectedRelease) {
@@ -219,11 +129,14 @@ export function verifyTexDatabase({
   checksum = bounded(checksum, texLiveLimits.checksum);
   database = bounded(database, texLiveLimits.database);
 
-  const { signedAt, ...signer } = verifySignature(
-    publicKey,
-    signature,
-    checksum,
-  );
+  const { signedAt, primaryFingerprint, signerFingerprint } =
+    verifyDetachedSignature({
+      label: "TeX Live",
+      primaryFingerprint: primaryPin(),
+      publicKey,
+      signature,
+      data: checksum,
+    });
   const digest = checksum
     .toString("latin1")
     .match(/^([a-fA-F0-9]{128}) [ *]texlive\.tlpdb(?:\r?\n)?$/)?.[1];
@@ -233,7 +146,8 @@ export function verifyTexDatabase({
   return {
     signedAt,
     metadata: {
-      ...signer,
+      primaryFingerprint,
+      signerFingerprint,
       databaseSha512,
       ...revisions(database, expectedRelease),
     },

@@ -4,13 +4,48 @@ category: Egen server
 title: Uppdatera servern eller återgå till föregående version
 description: Installera en stabil version, verifiera resultatet och välj en återställningsmetod vid fel.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "eb01ab8679f3"
-translatedFrom: "62db26115570"
+revision: "f2f722260946"
+translatedFrom: "0197dee4d0f3"
 ---
 
+## Ändrade behörigheter sedan v1.12.2 Stable {#permission-changes}
+
+Två valfria behörigheter gäller bara hämtning och registrering av dina egna privata teckensnitt. Delade teckensnitt och andras teckensnitt ingår inte. Båda är avstängda som standard. Uppdateringar, återanslutning och nyckelbyten lägger inte automatiskt till dem i befintliga samtycken, äldre `mcp`-behörigheter eller nycklar.
+
+- För Remote MCP och offentlig MCP ansluter du igen, markerar `mcp:fonts:prepare` på Renderers samtyckessida, godkänner och uppdaterar verktygslistan.
+- För Local MCP ber du administratören om en ny API-nyckel för rendering med `render:fonts:prepare` och de fyra befintliga behörigheterna (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Ange nyckeln i anslutningen.
+
+Utan behörigheten förblir verktyget dolt även efter lanseringen. Bara ditt val sparas. Hämtning, registrering, rensning av gamla versioner och publicering av verktyget är fortfarande avstängda i produktion.
+
+För serveradministratörer får bara `backup request` läsåtkomst till fyra egenskaper för `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) för att visa tiden för nästa automatiska säkerhetskopiering. Den kan inte ändra tidtagare, läsa andra tidtagare eller lista jobb. Med äldre regler kan tiden saknas.
+
+Efter start kontrollerar `latex-renderer-ingress-completion.service` HTTPS-återställningen. Det enda undantaget för skrivåtkomst är `/etc/latex-renderer/installation-transaction`. Användarna får inga nya behörigheter.
+
 ## Före uppdateringen {#更新する前に}
+
+Administratörer kan granska sina egna inställningar för teckensnittsuppdateringar, lagringsutrymme och senaste åtgärder.
+
+**[System](/admin/system/) → Kontrollera dina teckensnittsuppdateringar**
+
+Välj Redigera vid målet. Ställ in varje alternativ för sig. Båda uppdateringsvalen behålls när målet stängs av. Den låsta versionen kan inte ändras. Ange en orsak för loggen på högst 500 tecken och spara. Kontrollera inställningarna efter omladdning vid konflikt eller osäkerhet.
+
+Inga källor har konfigurerats. Hämtning, uppdatering, aktivering och automatisk reparation är avstängda. Det är okänt om teckensnitten kan användas eller om uppdateringar finns. Kontots användning inkluderar reservationer. Återstående kvot garanterar inte ledigt diskutrymme.
+
+Om en uppdatering avbröts för att lagringsplatsen ändrades visas orsaken i historiken.
+
+En lyckad uppdatering finns kvar i historiken. Om versionen har tagits bort visar historiken att det inte går att gå tillbaka till den.
+
+Borttagning av gamla versioner är avstängd. Även med förkortad historik kan varje mål visa den senast registrerade orsaken till uppskov och kontrolltiden (UTC). Aktuell status för säkerhetskopiering är okänd. En saknad post visar varken att borttagningen sköts upp eller att den är säker.
+
+`n624-latex admin system font-updates --format text`
+
+Välj ett befintligt mål som du äger. Exemplet aktiverar målet och säkerhetsuppdateringar och stänger av vanliga veckovisa uppdateringar. Alla tre är avstängda som standard. Byt ut id, revision och orsak. Kontrollera igen vid konflikt. Inga uppdateringar startar när du sparar.
+
+`admin:system:write`
+
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
 
 | Vad vill du ändra? | Var? |
 | --- | --- |

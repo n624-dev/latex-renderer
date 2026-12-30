@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { fontUpdateFixture } from "../helpers/font-update-view.js";
 import { fontPage } from "./fonts.js";
 
 const hex = (letter: string) => letter.repeat(32);
@@ -398,6 +399,7 @@ const adminApi: Record<string, unknown> = {
       setting("source_retention_hours", "hours", 168),
     ],
   },
+  "/system/font-updates": { ...fontUpdateFixture(), fontsourcePaused: false },
   "/system/ticket-keys": { activeKid: "first", verificationKids: ["second"] },
   "/backups/status": {
     backup: { active: "inactive", result: "success" },

@@ -1,6 +1,6 @@
-// Static copy of apps/admin-web/public/favicon.svg for standalone consent pages.
+// Static copy of apps/admin-web/public/favicon.svg for the standalone gateway.
 // tests/neutral-web-theme.test.ts checks that the artwork stays in sync.
-export const productIcon = `<svg width="22" height="22" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254">
+export const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254">
   <title>LaTeX Renderer</title>
   <defs>
     <linearGradient id="paper" x2="0" y2="1">
@@ -31,3 +31,8 @@ export const productIcon = `<svg width="22" height="22" aria-hidden="true" xmlns
   </g>
 </svg>
 `;
+
+export const productIcon = faviconSvg.replace(
+  "<svg",
+  '<svg width="22" height="22" aria-hidden="true"',
+);

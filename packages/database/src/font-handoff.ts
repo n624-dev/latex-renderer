@@ -1,7 +1,11 @@
 import { acquireMutationLockOnHandle } from "../../../deploy/scripts/mutation-lock.mjs";
 import type { FileHandle } from "node:fs/promises";
+import { fontIdsSchema, type RenderEngine } from "@latex-renderer/contracts";
+import type { FontUpdates } from "./font-updates.js";
 import {
+  fontArchiveDispatchSchema,
   fontDispatchSchema,
+  fontSupplyDispatchSchema,
   type FontDispatch,
 } from "@latex-renderer/contracts/font-supply";
 import {
@@ -9,18 +13,45 @@ import {
   maxFontUploadBytes,
   maxFontHeaderBytes,
 } from "@latex-renderer/contracts/font-upload";
-import { AppError, sha256Hex } from "@latex-renderer/shared";
+import { sha256Hex } from "@latex-renderer/shared";
 import { intakeSlots } from "@latex-renderer/zip-validation";
 import { openDirectoryFile, openStorageDirectory } from "./storage-file.js";
-import { maxInspectionResponseBytes } from "./font-inspection-result.js";
+import {
+  maxInspectionResponseBytes,
+  unavailable,
+} from "./font-inspection-result.js";
 
 export * from "./font-inspection-result.js";
+export * from "./font-supply-inspection.js";
+export * from "./font-supply-handoff.js";
+export { prepareFontArchive } from "./font-archive-inspection.js";
+export {
+  fontSupplyGeneration,
+  fontSupplyPrincipal,
+  fontSupplyIdentity,
+  issueFontSupply,
+  fontSupplyAdmission,
+  type FontSupplyOwner,
+} from "./font-supply-claims.js";
+export {
+  preparationCandidate,
+  presentPreparationLease,
+  purgePreparationDispatches,
+} from "./font-preparation-dispatch.js";
+export * from "./font-preparation-approvals.js";
+export {
+  hasFontPreparationHold,
+  preparationFiles,
+  preparationRegistrations,
+  takePreparationLoad,
+  type PreparationLoadApproval,
+  type PreparationLoadBatch,
+} from "./font-preparation-claims.js";
 
 export const requestLimit = 8192;
+export const maxFontTransferBytes = maxFontUploadBytes - maxFontHeaderBytes - 1;
 export const replyLimit = (count: number) =>
   128 + count * (maxInspectionResponseBytes + 1);
-export const unavailable = () =>
-  new AppError("FONT_UNAVAILABLE", "Font inspection unavailable", 503);
 
 export async function openFontWorkspace(
   root: string,
@@ -111,16 +142,85 @@ export function dispatchBytes(dispatch: FontDispatch) {
   return Buffer.from(JSON.stringify(dispatch));
 }
 
+type Registration = {
+  fontId: string;
+  scope: "private" | "shared";
+};
+
+export type FontSwitchSelection = Parameters<
+  FontUpdates["switchSelection"]
+>[1] & {
+  owner: string;
+  engine: RenderEngine;
+  runtimeDigest: string;
+} & (
+    | (Registration & { registrations?: never })
+    | {
+        registrations: readonly Readonly<Registration>[];
+        fontId?: never;
+        scope?: never;
+      }
+  );
+
+export function fontSwitchRegistrations(selection: FontSwitchSelection) {
+  const batch = selection.registrations;
+  if (
+    batch !== undefined &&
+    (!Array.isArray(batch) ||
+      batch.length < 2 ||
+      batch.length > 16 ||
+      "fontId" in selection ||
+      "scope" in selection)
+  )
+    throw unavailable();
+  const members: readonly Registration[] =
+    selection.registrations === undefined
+      ? [selection]
+      : selection.registrations;
+  const ids = fontIdsSchema.parse(members.map((member) => member.fontId));
+  if (
+    new Set(ids).size !== members.length ||
+    members.some((member) => !["private", "shared"].includes(member.scope))
+  )
+    throw unavailable();
+  return members;
+}
+
+// Bind the exact selection to the B3 transfer. The Worker computes this from
+// its separate admission. It never deserializes authority from the upload.
+export function fontSwitchHeader(selection: FontSwitchSelection) {
+  const { id, revision, expectedActive, action, owner, engine, runtimeDigest } =
+    selection;
+  const members = fontSwitchRegistrations(selection);
+  return Buffer.from(
+    JSON.stringify([
+      selection.registrations ? "font-load-v2" : "font-load-v1",
+      id,
+      revision,
+      expectedActive,
+      action,
+      owner,
+      ...members.flatMap(({ fontId, scope }) => [fontId, scope]),
+      engine,
+      runtimeDigest,
+    ]) + "\n",
+  );
+}
+
+const requestSchema = fontDispatchSchema
+  .or(fontSupplyDispatchSchema)
+  .or(fontArchiveDispatchSchema);
+
 export function parseDispatch(data: Buffer) {
   if (data.length > requestLimit) throw unavailable();
-  const request = fontDispatchSchema.parse(JSON.parse(data.toString("utf8")));
+  const request = requestSchema.parse(JSON.parse(data.toString("utf8")));
   const remaining = request.expires - Date.now();
   if (
     !data.equals(dispatchBytes(request)) ||
     remaining <= 0 ||
     remaining > fontUploadTimeoutMs ||
     request.files.reduce((sum, file) => sum + file.size, 0) >
-      maxFontUploadBytes - maxFontHeaderBytes - 1
+      maxFontTransferBytes
   )
     throw unavailable();
   return request;
@@ -130,6 +230,7 @@ export async function readFontTransfer(
   directory: FileHandle,
   owner: number,
   dispatch: FontDispatch,
+  expectedHeader?: Buffer,
 ) {
   const data = await readOwnedFile(
     directory,
@@ -139,7 +240,11 @@ export async function readFontTransfer(
   );
   if (sha256Hex(data) !== dispatch.transfer) throw unavailable();
   let offset = data.subarray(0, maxFontHeaderBytes + 1).indexOf(10) + 1;
-  if (!offset) throw unavailable();
+  if (
+    !offset ||
+    (expectedHeader && !data.subarray(0, offset).equals(expectedHeader))
+  )
+    throw unavailable();
   const files = dispatch.files.map(({ size, sha256 }) => {
     const bytes = data.subarray(offset, offset + size);
     offset += size;

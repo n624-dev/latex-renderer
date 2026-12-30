@@ -5,6 +5,7 @@ import { localizedAdminScript } from "../../apps/admin-web/src/assets/admin-scri
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { previewPng } from "../fixtures/preview-png.js";
+import { fontUpdateFixture } from "../helpers/font-update-view.js";
 import {
   launchTestBrowser,
   newTestPage,
@@ -845,6 +846,10 @@ async function fixture(
         ],
       },
       "/system/ticket-keys": { activeKid: "fixture", verificationKids },
+      "/system/font-updates": {
+        ...fontUpdateFixture(),
+        fontsourcePaused: false,
+      },
       "/backups/status": {
         nextRuns: {
           backup: "2030-01-01T02:27:43.000Z",
@@ -2384,8 +2389,17 @@ it.each(["server", "user"])(
     await page.locator("[data-retention]").click();
     await dialog.locator('[name="kind"]').selectOption(target.kind);
     await dialog.locator('[name="scope"]').selectOption(scope);
-    if (individual) await dialog.locator('[name="userId"]').fill(userId);
-    await preview.click();
+    if (individual) {
+      const owner = dialog.locator('[name="userId"]');
+      await owner.fill(userId);
+      expect(await owner.inputValue()).toBe(userId);
+    }
+    const [firstPreview] = await Promise.all([
+      page.waitForResponse(origin + "/admin/api/v1/system/retention"),
+      preview.click(),
+    ]);
+    expect(firstPreview.status()).toBe(200);
+    expect(requests).toEqual([target]);
     if (individual) {
       await apply(1).waitFor();
       await skip.click();
@@ -2699,6 +2713,14 @@ it("selects an explicit account outside the first page and keeps scope labels al
   await page.locator("#key-create").click();
   expect(await page.locator('[name="account"]').inputValue()).toBe(requestedId);
   expect(await page.locator('[name="scope"]:checked').count()).toBe(2);
+  const prepare = page.locator('input[value="render:fonts:prepare"]');
+  expect(await prepare.isChecked()).toBe(false);
+  expect(
+    await page.getByText(messages("preparePrivateFonts")).isVisible(),
+  ).toBe(true);
+  await prepare.check();
+  expect(await page.locator('[name="scope"]:checked').count()).toBe(3);
+  await prepare.uncheck();
   expect(await page.locator('[data-key-kind="admin"]').isVisible()).toBe(false);
   const readOwn = page.locator('input[value="render:read:own"]');
   const note = page.getByText(messages("renderReadOwnNote"));

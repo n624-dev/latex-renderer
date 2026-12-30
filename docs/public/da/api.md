@@ -4,10 +4,10 @@ category: API
 title: Offentligt API
 description: Send et ZIP-arkiv via HTTP, kontroller konverteringens status, og hent PDF-filen.
 navOrder: 70
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "ab723d3b4607"
-translatedFrom: "e5dd6271ebed"
+revision: "7f4e7ac26b70"
+translatedFrom: "a7644271da94"
 ---
 
 ## Arbejdsgang {#利用の流れ}
@@ -35,6 +35,7 @@ Send alle loginoplysninger i HTTP-headeren `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Læs den delte kladdes metadata og filer.
   - `render:draft:write` — Åbn, rediger og gem delte kladder.
   - `render:pdf:inspect` — Anmod om og læs PDF-kontroller for job, der ejes af nøglen.
+  - `render:fonts:prepare` — Local MCP må kun hente og registrere nøgleejerens private skrifttyper. Uden dette valg vises værktøjet ikke på listen. Det er endnu ikke tilgængeligt. En administrator skal vælge tilladelsen, når der udstedes en ny API-nøgle til gengivelse. Værktøjet kræver også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøgler får ikke tilladelsen ved nøgleskift, opdatering eller genoprettelse af forbindelsen. [Ændrede tilladelser siden v1.12.2 Stable](/da/docs/updates/#permission-changes)
 - **Kortlivede tokens (`uploadTicket` og `jobTicket`).** Bruges til at uploade ZIP, kontrollere status, annullere, hente filer eller slette et job. For at annullere eller slette med en fornyet billet skal nøglen også have `render:create`.
 
 Vælg udtrykkeligt rettighederne til at læse eller ændre dokumenttilstand og udføre oprydning af versioner, når nøglen udstedes.

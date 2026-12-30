@@ -16,6 +16,7 @@ import { URL } from "node:url";
 import { parseEnv } from "node:util";
 import { generateManagedIngressFiles } from "../../../packages/server-setup-core/src/ingress-management.mjs";
 import { importServerSetupReview } from "../../../packages/server-setup-core/src/runtime-review.mjs";
+import { httpServiceStatus } from "../../scripts/http-services.mjs";
 import {
   acquireMutationLock,
   applicationRuntimeGroup,
@@ -127,10 +128,25 @@ export function hostnamePair(original, bridge) {
   };
 }
 
-export async function startPair(ownerId, run) {
+function restartArguments() {
+  // An upgraded guest can still own port 3101 through admin-web.socket,
+  // even while its service is idle. Resolve it again for each policy.
+  const units = setupRuntimeUnits.map((unit) =>
+    unit === "latex-renderer-web.service"
+      ? httpServiceStatus(unit).service
+      : unit,
+  );
+  return ["restart", ...units, setupIngressUnit];
+}
+
+export async function startPair(ownerId, run, stage) {
   const host = await guest();
   assert(/^user_[0-9a-f]{32}$/.test(ownerId));
-  run("/usr/bin/systemctl", "restart", ...setupRuntimeUnits, setupIngressUnit);
+  await stage("hostname-web-selection");
+  const args = restartArguments();
+  await stage("hostname-restart");
+  run("/usr/bin/systemctl", ...args);
+  await stage("hostname-marker");
   await writeFile(
     marker,
     JSON.stringify({ ...host, ownerId, bridge: process.env.HOSTNAME_BRIDGE }),
@@ -306,11 +322,10 @@ async function action() {
   if (command === "dual") return provisionDual(bridge, ownerId);
   if (command === "activate") {
     assert((await inspect(bridge)).oidcEnabled);
-    execFileSync(
-      "/usr/bin/systemctl",
-      ["restart", ...setupRuntimeUnits, setupIngressUnit],
-      { stdio: "ignore", timeout: 90000 },
-    );
+    execFileSync("/usr/bin/systemctl", restartArguments(), {
+      stdio: "ignore",
+      timeout: 90000,
+    });
     return { activated: true };
   }
   assert(command === "revoke" || command === "retire");

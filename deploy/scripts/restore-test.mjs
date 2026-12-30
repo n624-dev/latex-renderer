@@ -12,6 +12,7 @@ import {
   availableUnbackedArtifactSql,
   projectFinalArtifactRows,
   fontBackupRows,
+  verifyBackupPacks,
   projectSourceRows,
   projectSourceStorageKey,
   validateBackupArchive,
@@ -107,6 +108,7 @@ export async function extractVerifiedBackup({
       throw new Error("Font manifest does not match the database");
     for (const font of fonts)
       await verifyStorageFile(work, font.storagePath, font, "Font backup");
+    await verifyBackupPacks(database, work);
     const artifacts = projectFinalArtifactRows(database);
     if (
       !isDeepStrictEqual(manifest.projectFinalArtifacts ?? [], artifacts) ||

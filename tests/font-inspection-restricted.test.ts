@@ -1,66 +1,42 @@
+import { fixtureInspection } from "../deploy/ci/test-hosts/font-load-proof.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "@latex-renderer/shared";
-import * as source from "../apps/renderer-worker/src/font-inspection.js";
 import {
   rendererIsolationArguments,
   rendererProcessLimits,
   runDocker,
 } from "../apps/renderer-worker/src/docker.js";
 import { declaration, identity, wrapFixture } from "./helpers/web-font.js";
+import {
+  absent,
+  config,
+  image,
+  proof,
+  required,
+  results,
+  worker,
+} from "./helpers/restricted-font.js";
 
-// Explicit disposable rootless CI only. Missing restrictions or compiled
-// inputs must fail a requested run. Never build, fetch or relax isolation here.
-const image = process.env.FONT_INSPECTION_TEST_IMAGE;
-const required = process.env.FONT_INSPECTION_REQUIRED !== undefined;
-if (required && (!image || !/^sha256:[a-f0-9]{64}$/.test(image)))
-  throw new Error("Missing verified font inspection image");
-// Load the same compiled Worker as the guest handoff. The ordinary source
-// suite can still be collected before a workspace build.
-const { inspectFontIsolated, inspectFontSupplyIsolated } = required
-  ? ((await import(
-      pathToFileURL(resolve("apps/renderer-worker/dist/font-inspection.js"))
-        .href
-    )) as typeof source)
-  : source;
-const proof = "/var/lib/font-proof/";
-const results = "/var/lib/font-test/results/";
-const config = {
-  image: image ?? "",
-  containerUid: 10000,
-  containerGid: 10000,
-  jobTimeoutMs: 60000,
-  seccompProfile: resolve("deploy/security/seccomp.json"),
-  apparmorProfile: undefined,
-};
+const { inspectFontIsolated, inspectFontSupplyIsolated } = worker;
 const fixture = (name: string) =>
   readFileSync("tests/fixtures/managed-fonts/" + name);
 const inspect = (name: string, bytes: Buffer) =>
   inspectFontIsolated(config, name, bytes, new AbortController().signal);
-async function absent() {
-  expect(
-    (
-      await runDocker([
-        "ps",
-        "-aq",
-        "--filter",
-        "name=^/latex-render-font-inspection-g0$",
-      ])
-    ).trim(),
-  ).toBe("");
-}
 
 // A separate observation for the artifact. Every real reader independently
 // checks the effective sandbox before it accepts any input.
 if (required) {
   it("measures the packaged Node under the reader limits", async () => {
-    expect(config.image).toBe(
-      readFileSync(proof + "candidate.id", "utf8").trim(),
-    );
-    expect(process.execPath).toBe("/usr/lib/n624-latex/runtime/bin/node");
-    await absent();
+    const expected = JSON.parse(
+      readFileSync(proof + "images.json", "utf8"),
+    ) as {
+      mounted: Record<string, string>;
+      mountHashes: Record<string, string>;
+      xz: { sha256: string };
+    };
+    expect(Object.keys(expected.mounted)).toHaveLength(7);
+    expect(expected.mounted.node).toBe(process.execPath);
     const data = await runDocker(
       [
         "run",
@@ -84,8 +60,10 @@ if (required) {
         ...rendererProcessLimits(0),
         "--ulimit",
         "core=0:0",
-        "--mount",
-        `type=bind,src=${process.execPath},dst=/work/node,readonly`,
+        ...Object.entries(expected.mounted).flatMap(([name, path]) => [
+          "--mount",
+          `type=bind,src=${path},dst=/work/${name},readonly`,
+        ]),
         "--entrypoint",
         "/usr/bin/timeout",
         config.image,
@@ -102,18 +80,26 @@ if (required) {
       const field = key => status.split("\\n").find(line => line.startsWith(key + ":")).split(":")[1].trim();
       const limit = key => limits.split("\\n").find(line => line.startsWith(key)).slice(key.length).trim().split(/\\s+/).slice(0,2);
       const cgroup = name => read("/sys/fs/cgroup/" + name);
+      const paths = process.argv.slice(1);
+      const hash = file => require("node:crypto").createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+      fs.accessSync("/usr/bin/xz", fs.constants.X_OK);
       console.log(JSON.stringify({
+        mountHashes:Object.fromEntries(paths.map(name => [name,hash("/work/"+name)])),
+        xzSha256:hash("/usr/bin/xz"),
         uid:process.geteuid(),gid:process.getegid(),node:process.versions.node,arch:process.arch,
-        readOnly:["/","/work/node"].every(path=>mounts.some(m=>m[1]===path && m[3].split(",").includes("ro"))),
+        readOnly:["/",...paths.map(name => "/work/"+name)].every(path=>mounts.some(m=>m[1]===path && m[3].split(",").includes("ro"))),
         interfaces:fs.readdirSync("/sys/class/net"),seccomp:field("Seccomp"),noNewPrivileges:field("NoNewPrivs"),
         capabilities:["CapEff","CapBnd","CapPrm","CapAmb"].map(field),
         memory:cgroup("memory.max"),swap:cgroup("memory.swap.max"),cpu:cgroup("cpu.max"),pids:cgroup("pids.max"),
         files:limit("Max open files"),fileSize:limit("Max file size"),core:limit("Max core file size")
       }));`,
+        ...Object.keys(expected.mounted),
       ],
       20000,
     );
     expect(JSON.parse(data)).toStrictEqual({
+      mountHashes: expected.mountHashes,
+      xzSha256: expected.xz.sha256,
       uid: 10000,
       gid: 10000,
       node: process.versions.node,
@@ -150,31 +136,7 @@ describe.skipIf(image === undefined)("one-shot restricted font reader", () => {
         expect(await inspect(name, bytes)).toStrictEqual({
           bytes,
           engines,
-          inspection: {
-            filename: name,
-            original,
-            output: original,
-            unpack: null,
-            faces: families.map((family, index) => ({
-              index,
-              family,
-              postScriptName: family + "-Regular",
-              style: "Regular",
-              version: "Version 1.0",
-              width: 5,
-              weight: 400,
-              slant: "upright",
-              fsType: 0,
-              math: false,
-              verticalMetrics: false,
-              outlines: name === "Features.otf" ? "cff" : "truetype",
-              colorTables: name === "Colour.ttf" ? ["COLR"] : [],
-              variable: name === "Axis.ttf",
-              ...(name === "Axis.ttf" && {
-                axes: [{ tag: "wght", min: 400, default: 400, max: 900 }],
-              }),
-            })),
-          },
+          inspection: fixtureInspection(name, families, original),
         });
         await absent();
       },
@@ -214,6 +176,29 @@ const supply = (name: string, bytes: Buffer) =>
     bytes,
     new AbortController().signal,
   );
+
+// Private inputs for the later two-account rehearsal. Pin the actual B4
+// response, including the reader's original field order and binary payload.
+function saveHandoff(
+  format: "woff" | "woff2",
+  bytes: Buffer,
+  result: Awaited<ReturnType<typeof supply>>,
+) {
+  if (!result.optionsBytes) throw new Error("Missing web font recipe");
+  writeFileSync(
+    results + "handoff-" + format + ".json",
+    JSON.stringify({
+      image,
+      input: bytes.toString("base64"),
+      original: identity(bytes),
+      output: identity(result.bytes),
+      recipe: result.optionsBytes.toString(),
+      responseSha256: sha256Hex(result.response),
+      glyphs: result.glyphs,
+    }),
+    { flag: "wx" },
+  );
+}
 
 describe.skipIf(image === undefined)(
   "restricted web fonts and collections",
@@ -281,6 +266,7 @@ describe.skipIf(image === undefined)(
               first.optionsBytes?.toString() ?? "null",
             ) as { decoder: unknown };
             expect(options.decoder).toStrictEqual(expected.decoder);
+            if (mode === "both") saveHandoff("woff2", original, first);
             writeFileSync(
               results + mode + ".json",
               JSON.stringify({
@@ -389,6 +375,8 @@ describe.skipIf(image === undefined)(
             expect(result.glyphs).toEqual([
               { index: 0, count: 7, cmapSha256: sha256Hex(cmap) },
             ]);
+            if (required && file === "Axis.ttf" && format === "woff")
+              saveHandoff("woff", bytes, result);
             await absent();
           },
           90000,

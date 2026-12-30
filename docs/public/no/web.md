@@ -4,10 +4,10 @@ category: Nettapp
 title: Konverter dokumenter i nettleseren
 description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra tidligere konverteringer.
 navOrder: 12
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "71b4a80df4d3"
-translatedFrom: "f62e1d84895e"
+revision: "0bd3f8f94370"
+translatedFrom: "d58ec8f66dff"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
@@ -33,6 +33,10 @@ Hvis du vil bruke en annen motor enn LuaLaTeX, velger du den under **Mål og utd
 **Sjekk skrifter** Åpne den opplastede kilden eller menyen for en lagret versjon. Kontrollen bruker valgt motor og valgte skrifter. Ingen skrifter lastes ned eller erstattes. Lagre endringene som en ny versjon. **Eksempeltekst (valgfritt, opptil 32 UTF-16-enheter)** — Bare frittstående tegn kontrolleres når én skriftvariant kan identifiseres i kjøremiljøet. Ukontrollerte tegn kan være støttet. Registrering alene bekrefter ikke innlasting, tegnforming eller innbygging i PDF-filen. Kontroller loggen og PDF-filen.
 
 **[Ekstra skrifter](/app/fonts/)** — Oppgi versjon, lisensnavn og hele lisensen når du laster opp. Velg skrifter i konverteringsvalgene eller når du lagrer en versjon i redigeringsverktøyet. Bare administratorer kan dele skrifter. Krever LuaLaTeX eller XeLaTeX. Variable skrifter krever LuaLaTeX. Maks 16 filer og 64 MiB totalt. Lagre versjonen for å bruke skriftene i neste forhåndsvisning. Eksisterende jobber beholder versjonen. Deaktivering hindrer nye konverteringer. Versjoner som brukes av jobber eller versjoner kan ikke slettes.
+
+Åpne revisjonsmenyen før ny konvertering for å se lagrede filnavn, versjoner og ID-er for skrifter.
+
+Sjekk filnavn, versjoner og ID-er for låste skrifter i resultatet eller historikkmenyen før du konverterer på nytt. Den opprinnelige PDF-filen endres ikke. Gjeldende versjoner erstatter ikke versjoner som ikke kan bekreftes. Konverteringsdetaljene viser også skriftfamilie og stil når disse opplysningene er tilgjengelige. Se produksjonsdetaljene for skriftene som brukes i PDF-filen.
 
 Ny deling krever registrerte rettigheter til blant annet å dele og distribuere originalen. Opplasting og import av usignerte pakker kan foreløpig ikke registrere disse rettighetene. Skrifter som allerede er delt, er fortsatt tilgjengelige.
 

@@ -1,5 +1,8 @@
 import { required } from "../admin/view.js";
-import type { ProjectFinalVersion } from "@latex-renderer/contracts";
+import type {
+  FontEvidence,
+  ProjectFinalVersion,
+} from "@latex-renderer/contracts";
 import { openDialog } from "../dialogs.js";
 import { formatDate } from "../format.js";
 import { type Fetcher, json, parseRender, retryWholeJob } from "./api.js";
@@ -22,6 +25,7 @@ export interface Conversion {
   runtimeDigest?: string | null;
   previousRuntimeDigest?: string;
   fontIds?: string[];
+  fontEvidence?: Pick<FontEvidence, "pinned">;
   sourceId?: string | null;
   retryOfJobId?: string | null;
   canRetry?: boolean;

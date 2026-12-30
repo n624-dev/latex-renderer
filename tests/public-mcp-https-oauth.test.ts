@@ -1,3 +1,7 @@
+import type { RendererMcpScope } from "@latex-renderer/contracts";
+
+import { RendererDispatch } from "../apps/public-mcp-gateway/src/renderer-dispatch.js";
+import { dispatchLimits } from "../apps/public-mcp-gateway/src/dispatch-capacity.js";
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { createDownloads } from "../apps/public-mcp-gateway/src/downloads.js";
@@ -61,6 +65,7 @@ function dispatchFixture(
   request: HttpsJsonClient,
   clock: () => number,
   monotonicClock = () => 0,
+  allowFonts = false,
 ) {
   const store = new SqliteConnectionStore(":memory:");
   const instanceId = `instance_${"a".repeat(32)}`;
@@ -72,13 +77,15 @@ function dispatchFixture(
   });
   const key = Buffer.alloc(32, 4);
   const keys = new HttpsCredentialKeys("test", new Map([["test", key]]));
+  const scopes: RendererMcpScope[] = ["mcp:read", "mcp:render"];
+  if (allowFonts) scopes.push("mcp:fonts:prepare");
   const authorization = store.createAuthorization(
     {
       profileId: profile.id,
       transportId: transport.id,
       localGrantId: "fixture",
       expiresAt: 2_000_000,
-      scopes: ["mcp:read", "mcp:render"],
+      scopes,
     },
     0,
     (id) =>
@@ -86,7 +93,7 @@ function dispatchFixture(
         clientId,
         accessToken: "stale-token",
         refreshToken: "test-refresh",
-        scopes: ["mcp:read", "mcp:render"],
+        scopes,
         expiresAt: originalExpiry,
       }),
   );
@@ -112,6 +119,7 @@ function dispatchFixture(
   return {
     store,
     authorization,
+    dispatcher,
     lastContact: () => store.transport(transport.id)?.lastContactAt,
     call: (name = "get_renderer_capabilities") =>
       dispatcher.dispatch({
@@ -140,6 +148,79 @@ function dispatchFixture(
 }
 
 describe("downstream HTTPS OAuth", () => {
+  it("requires the current peer and the refreshed HTTPS token to confirm font access", async () => {
+    let now = 1000;
+    const all = ["mcp:read", "mcp:render", "mcp:fonts:prepare"];
+    const request = vi
+      .fn<HttpsJsonClient>()
+      .mockResolvedValueOnce({ available: true })
+      .mockResolvedValueOnce({ available: true, scopes: all })
+      .mockResolvedValueOnce(approved)
+      .mockResolvedValueOnce({ available: true, scopes: all });
+    using f = dispatchFixture(request, () => now, undefined, true);
+    const probe = () => f.call("check_renderer_availability");
+    expect(await probe()).toEqual({
+      available: true,
+      scopes: ["mcp:read", "mcp:render"],
+    });
+    expect(await probe()).toEqual({ available: true, scopes: all });
+    now = originalExpiry + 1;
+    expect(await probe()).toEqual({ available: true, scopes: ["mcp:read"] });
+  });
+
+  it("delivers concurrent writes over HTTPS after budget waits without replay", async () => {
+    const start = deferred<undefined>();
+    const crossed = deferred<undefined>();
+    let arrivals = 0;
+    const request = vi.fn<HttpsJsonClient>(
+      async ({ reply, maxResponseBytes, signal }) => {
+        await start.promise;
+        if (!reply) throw new Error("Missing response accounting");
+        expect(maxResponseBytes).toBe(8192);
+        const wait = reply.read(512, 8192, signal);
+        if (++arrivals === 3) crossed.resolve(undefined);
+        if (wait) await wait;
+        reply.complete(8192);
+        return { accepted: true };
+      },
+    );
+    using fixture = dispatchFixture(request, () => 1000);
+    const dispatch = new RendererDispatch(
+      fixture.store,
+      {
+        https: (input) => fixture.dispatcher.dispatch(input),
+        agent: () => Promise.reject(new Error("unexpected agent")),
+      },
+      dispatchLimits(
+        {
+          GATEWAY_ORDINARY_RESPONSE_BYTES: "128",
+          GATEWAY_LARGE_BUDGET_BYTES: "8192",
+          GATEWAY_QUEUE_WAIT_MS: "0",
+        },
+        8192,
+      ),
+      () => 1000,
+    );
+    const call = () =>
+      dispatch.serve(fixture.authorization, signal, async () =>
+        Response.json(
+          await dispatch.call(
+            fixture.authorization,
+            { method: "tools/call", name: "create_project", arguments: {} },
+            signal,
+          ),
+        ),
+      );
+    const answers = [call(), call(), call()];
+    start.resolve(undefined);
+    await crossed.promise;
+    expect(dispatch.responseBytes).toBe(8192 + 2 * 512);
+    for (const answer of answers)
+      expect(await (await answer).json()).toEqual({ accepted: true });
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(dispatch.responseBytes).toBe(0);
+  });
+
   it("records reported maintenance and recovers on normal contact without requiring sign-in", async () => {
     let now = 1000;
     const request = vi
@@ -774,24 +855,27 @@ describe("downstream HTTPS OAuth", () => {
     },
   );
 
-  it("does not let the downstream OAuth response expand scopes", async () => {
-    const request = vi
-      .fn<HttpsJsonClient>()
-      .mockResolvedValue({ ...approved, scope: "mcp:read mcp:delete" });
-    const oauth = new RendererHttpsOAuth(connection, 8192, request);
-    await expect(
-      oauth.refresh(
-        {
-          clientId,
-          accessToken: "test-access",
-          refreshToken: "test-refresh",
-          expiresAt: 0,
-          scopes: ["mcp:read"],
-        },
-        signal,
-      ),
-    ).rejects.toThrow("invalid permissions");
-  });
+  it.each(["mcp:delete", "mcp:fonts:prepare"])(
+    "does not let the downstream OAuth response add %s",
+    async (extra) => {
+      const request = vi
+        .fn<HttpsJsonClient>()
+        .mockResolvedValue({ ...approved, scope: "mcp:read " + extra });
+      const oauth = new RendererHttpsOAuth(connection, 8192, request);
+      await expect(
+        oauth.refresh(
+          {
+            clientId,
+            accessToken: "test-access",
+            refreshToken: "test-refresh",
+            expiresAt: 0,
+            scopes: ["mcp:read"],
+          },
+          signal,
+        ),
+      ).rejects.toThrow("invalid permissions");
+    },
+  );
 
   it.each([null, 42, {}, " \u200b "])(
     "ignores an unusable optional profile name %j",

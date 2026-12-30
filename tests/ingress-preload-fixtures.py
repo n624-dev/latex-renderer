@@ -185,7 +185,8 @@ export function createIngressReload(run, checks) {
 
 class PreloadFixture(fixtures["RuntimeFixture"]):
     guard = runtime
-    review = ("runtime-review", "idle-review", "operator-settings", "psi-limit", "production-profile",
+    release_id = "first"
+    review = ("runtime-review", "idle-review", "operator-settings", "psi-limit", "production-profile", "attachment-origins", "attachment-settings", "runtime-settings",
               "output-mode", "backup-preflight", "backup-schedule", "deployment-review",
               "authentication-review", "profile-model", "browser-auth-selection")
 
@@ -197,7 +198,7 @@ class PreloadFixture(fixtures["RuntimeFixture"]):
     def setUp(self):
         super().setUp()
         self.trusted = self.root / "server"
-        self.release = self.root / "releases/first"
+        self.release = self.root / "releases" / self.release_id
         self.before = self.write("inject.mjs", INJECT)
         self.core = ("ingress-nginx", "ingress-review", "profile-shape", "lan-https",
                      "public-routing-nginx", "public-routing", "public-static-nginx")
@@ -213,7 +214,7 @@ class PreloadFixture(fixtures["RuntimeFixture"]):
             "ingress-serving-routes", "ingress-route-evidence", "ingress-transport"))
         self.copy_modules(self.trusted, "packages/shared/src", ("standalone-probe",))
         if automatic:
-            self.copy_modules(self.trusted, "deploy/scripts", ("ingress-lan-bridge", "ingress-lan-configuration"))
+            self.copy_modules(self.trusted, "deploy/scripts", ("ingress-lan-bridge", "ingress-lan-configuration", "environment"))
             self.copy_modules(self.trusted, "deploy/lan-https", ("binary", "configuration"))
             self.copy_modules(self.trusted, "packages/server-setup-core/src", self.review)
 
@@ -488,7 +489,7 @@ class ReleaseFixture(PreloadFixture):
         store = ("server-install-files", "server-install-store", "server-install-transaction")
         self.copy_modules(self.trusted, "deploy/scripts", store)
         self.copy_modules(self.release, "deploy/scripts", store + (
-            "ingress-reload-entry", "ingress-reload", "ingress-reload-store", "ingress-reload-observer",
+            "environment", "ingress-reload-entry", "ingress-reload", "ingress-reload-store", "ingress-reload-observer",
             "ingress-installation", "ingress-lan-configuration", "ingress-legacy-reload", "ingress-worker-evidence",
             "ingress-candidate-host", "ingress-socket-evidence", "mutation-lock", "server-setup-units"))
         self.copy_modules(self.release, "deploy/lan-https", ("configuration",))
@@ -1748,6 +1749,22 @@ export function createIngressReload(veto, io, fd) {
         self.assertNotIn("unit", events)
         self.assertEqual(self.state(), before)
 
+    def test_custom_handoff_survives_stopped_refusal_then_scheduled_expiry(self):
+        self.custom()
+        self.assertIn("journal", self.start())
+        before = self.state()
+        version = self.guard.boot_journals()[2]
+        self.mount.f_fsid += 1
+        stopped = self.start(refused=True)
+        self.assertIn("exec", stopped)
+        self.assertNotIn("unit", stopped)
+        self.assertEqual(self.guard.boot_journals()[2], version)
+        self.assertEqual(self.state(), before)
+        events = self.start(complete=True, expired=True)
+        self.assertNotIn("unit", events)
+        self.assertEqual(self.guard.boot_journals()[2], version)
+        self.assertEqual(self.state(), before)
+
     def test_post_start_is_private_nonblocking_and_requires_the_stopped_owner(self):
         self.assertNotIn("unit", self.start(complete=True, refused=True))
         with patch.object(self.host, "fork") as fork:
@@ -2166,6 +2183,9 @@ class InheritedHost(InheritedFixture):
 class UpdateHost(InheritedFixture):
     """Only the controller deployment and host qualification are synthetic."""
 
+    release_id = "v1.12.99-rc.1-bbbbbbbbbbbb"
+    bundle = "deploy/scripts/host-tools.mjs"
+
     def setUp(self):
         super().setUp()
         self.managed(automatic=True)
@@ -2179,13 +2199,15 @@ class UpdateHost(InheritedFixture):
         self.current.symlink_to(self.release)
         self.target = self.root / "releases/v1.13.0-aaaaaaaaaaaa"
         self.compatible_release(self.release)
-        helper = ("update-manager-helper.mjs", "updater-slot-entry.mjs", "server-install-store.mjs",
-                  "mutation-lock.mjs", "release-retention.mjs", "prepare-host.sh", "deploy-production-release.sh",
-                  "privileged-runtime.py")
-        files = {"deploy/scripts/" + name: (scripts / name).read_text() for name in helper}
-        self.next_slot = self.slot_fixture(extra={**files, "package.json": '{"version":"1.13.0"}'})
-        self.slot = self.slot_fixture(extra=files)
-        for name in (*helper, *runtime._UPDATE_GUARDS):
+        # Use the real packageUpdaterTools and UpdaterSlots output. The
+        # synthetic deployment below nominates the second slot at cutover.
+        updater = shutil.copytree(os.environ["FIXTURE_UPDATER"], self.root / "updater")
+        state = runtime.updater_state()
+        self.slot = updater / "slots" / state["current"]
+        self.next_slot = updater / "slots" / state["candidate"]
+        self.write("updater/state.json", self.encode(dict(state, candidate=None)))
+        for name in (*runtime._UPDATE_GUARDS, "update-manager-helper.mjs", "prepare-host.sh",
+                     "deploy-production-release.sh", "privileged-runtime.py", "install-github-cli.py"):
             path = self.entry.with_name(name)
             if not path.exists():
                 self.write(path, (scripts / name).read_text())
@@ -2201,15 +2223,19 @@ class UpdateHost(InheritedFixture):
             self.write(self.release / "deploy/systemd" / name, contents)
             self.write("systemd/" + name, contents)
         shutil.copytree(self.release, self.target)
-        self.write(self.target / ".latex-renderer-updater.json", (self.next_slot / "envelope.json").read_text())
-        self.write(self.target / ".latex-renderer-release.json", self.encode(dict(version="1.13.0", commit="a"*40)))
+        for release, slot, version, commit in ((self.release, self.slot, "1.12.99-rc.1", "b"*40),
+                                               (self.target, self.next_slot, "1.13.0", "a"*40)):
+            shutil.copyfile(slot / "envelope.json", release / ".latex-renderer-updater.json")
+            shutil.copyfile(slot / self.bundle, release / self.bundle)
+            self.write(release / ".latex-renderer-release.json",
+                       self.encode(dict(version=version, tag="v" + version, commit=commit)))
         fixture = self.root / "ingress-online-host.mjs"
         fixture.write_text(fixture.read_text().replace("releases/first/", "releases/" + self.target.name + "/"))
         generation = "node-24.20.0-corepack-0.34.6"
         self.write("host-runtime/" + generation + "/bin/node", "fixture", 0o755)
         for name in ("active", "confirmed"):
             (self.root / "host-runtime" / name).symlink_to(generation)
-        self.request = dict(verb="apply-locked", lockProtocol=2, version="1.13.0", expectedReleaseId="first")
+        self.request = dict(verb="apply-locked", lockProtocol=2, version="1.13.0", expectedReleaseId=self.release.name)
 
     def deploy(self, result, *, change=None, status=0):
         data = (self.encode(self.request) + "\n").encode()
@@ -2220,7 +2246,8 @@ class UpdateHost(InheritedFixture):
             if action != "helper" or pins is not self.pins or os.read(0, 32769) != data or os.read(0, 1):
                 os._exit(88)
             state = runtime.updater_state()
-            self.write("updater/state.json", self.encode(dict(state, candidate=self.next_slot.name)))
+            candidate = None if state["current"] == self.next_slot.name else self.next_slot.name
+            self.write("updater/state.json", self.encode(dict(state, candidate=candidate)))
             self.current.unlink()
             self.current.symlink_to(self.target)
             ledger = dict(format=1, previous=self.release.name, deleting=[],
@@ -2252,6 +2279,16 @@ class UpdateHost(InheritedFixture):
         self.assertEqual(self.nginx.read_text(), self.snapshot["after"]["nginx"])
         self.assertEqual(self.record.read_text(), self.snapshot["after"]["ingressManagement"])
         self.assertFalse(self.journal.exists())
+
+    def test_already_running_target_uses_its_own_release_evidence(self):
+        state = dict(runtime.updater_state(), current=self.next_slot.name)
+        self.write("updater/state.json", self.encode(state))
+        with patch.object(runtime, "_run_nested_ingress") as apply:
+            self.deploy("verified")
+            apply.assert_called_once()
+            update = apply.call_args.kwargs["update"]
+            self.assertIs(update.slot, update.nominated)
+            self.assertEqual(update.slot.root, str(self.next_slot))
 
     def test_custom_failure_restores_route_without_an_application_rollback(self):
         self.managed()
@@ -2288,6 +2325,137 @@ class UpdateHost(InheritedFixture):
             self.deploy("updater-incompatible", change=lambda: (
                 self.next_slot / "deploy/scripts/mutation-lock.mjs").write_text("// changed"))
             apply.assert_not_called()
+
+    def test_running_bundle_replaced_after_admission(self):
+        path = self.slot / self.bundle
+        replacement = self.write("replacement", path.read_text())
+        with patch.object(runtime, "_run_nested_ingress") as apply:
+            self.deploy("updater-incompatible", change=lambda: replacement.replace(path))
+            apply.assert_not_called()
+
+    def test_unverified_nominated_bundle_never_reaches_the_decoder(self):
+        with (patch.object(runtime, "_run_nested_ingress") as apply,
+              patch.object(runtime, "_checked_update_bytes", wraps=runtime._checked_update_bytes) as read):
+            self.deploy("updater-incompatible", change=lambda: (
+                self.next_slot / self.bundle).write_text("export default {};\n"))
+            self.assertEqual([call.args[0].root for call in read.call_args_list if call.args[1] == self.bundle],
+                             [str(self.slot), str(self.release)])
+            apply.assert_not_called()
+
+    def guard_inputs(self, slot):
+        return (runtime.check_recovery_release(str(self.target))[0],
+                runtime.check_recovery_release(str(self.release))[0],
+                runtime._checked_slot(self.pins, slot.name), runtime.check_code_tree(runtime.SERVER))
+
+    def rebind(self, release, slot, raw):
+        # Recompute both IDs so the tests reach the inner checks with a
+        # sealed, independently hashed slot and matching release envelope.
+        changed = slot.with_name(hashlib.sha256(raw).hexdigest())
+        shutil.copytree(slot, changed)
+        (changed / "envelope.json").write_bytes(raw)
+        (release / ".latex-renderer-updater.json").write_bytes(raw)
+        return changed
+
+    def test_only_exact_packed_tools_pass_even_with_matching_outer_digests(self):
+        for release, slot in ((self.release, self.slot), (self.target, self.next_slot)):
+            self.assertIsNone(runtime._update_guard_refusal(*self.guard_inputs(slot)))
+            guard, installer = "privileged-runtime.py", "install-github-cli.py"
+            for name in (guard, installer):
+                self.assertFalse((slot / "deploy/scripts" / name).exists())
+            packed = (slot / self.bundle).read_bytes()
+            tools = json.loads(packed[len(b"export default "):-2])
+
+            def pack(value):
+                return b"export default " + self.encode(value).encode() + b";\n"
+
+            cases = {
+                "missing guard": pack({installer: tools[installer]}),
+                "missing installer": pack({guard: tools[guard]}),
+                "duplicate guard": packed.replace(b'{"privileged', b'{"privileged-runtime.py":"x","privileged', 1),
+                "duplicate installer": packed.replace(b'{"privileged', b'{"install-github-cli.py":"x","privileged', 1),
+                "changed guard": pack({**tools, guard: tools[guard] + "# changed\n"}),
+                "changed installer": pack({**tools, installer: tools[installer] + "# changed\n"}),
+                "extra": pack(dict(tools, extra="tool")),
+                "order": pack({installer: tools[installer], guard: tools[guard]}),
+                "escaped key": packed.replace(b"privileged", b"\\u0070rivileged", 1),
+                "prefix": b" " + packed,
+                "terminator": packed[:-1],
+                "trailing code": packed + b"throw Error();\n",
+                "invalid UTF-8": packed[:-3] + b"\xff};\n",
+            }
+            envelope = json.loads((slot / "envelope.json").read_bytes())
+            for fault, data in cases.items():
+                with self.subTest(slot=release.name, fault=fault):
+                    envelope["files"][self.bundle] = dict(sha256=hashlib.sha256(data).hexdigest(), bytes=len(data))
+                    changed = self.rebind(release, slot, (self.encode(envelope) + "\n").encode())
+                    (changed / self.bundle).write_bytes(data)
+                    (release / self.bundle).write_bytes(data)
+                    self.assertEqual(runtime._update_guard_refusal(*self.guard_inputs(changed)), "updater-incompatible")
+            shutil.copyfile(slot / "envelope.json", release / ".latex-renderer-updater.json")
+            shutil.copyfile(slot / self.bundle, release / self.bundle)
+            self.assertIsNone(runtime._update_guard_refusal(*self.guard_inputs(slot)))
+
+    def test_envelope_must_identify_one_checked_release_and_its_full_commit(self):
+        for release, slot in ((self.release, self.slot), (self.target, self.next_slot)):
+            path = release / ".latex-renderer-updater.json"
+            raw = path.read_bytes()
+            envelope = json.loads(raw)
+            commit = envelope["commit"].encode()
+            descriptor = envelope["files"][self.bundle]
+            for fault, data in (
+                    ("commit suffix", raw.replace(commit, commit[:12] + b"c"*28)),
+                    ("duplicate commit", b'{"commit":"' + commit + b'",' + raw[1:]),
+                    ("wrong digest", raw.replace(descriptor["sha256"].encode(), b"0"*64)),
+                    ("wrong size", raw.replace(str(descriptor["bytes"]).encode(), b"1")),
+                    ("missing descriptor", raw.replace(b"host-tools.mjs", b"other.mjs")),
+                    ("invalid envelope", raw[:-2])):
+                with self.subTest(slot=release.name, fault=fault):
+                    changed = self.rebind(release, slot, data)
+                    self.assertEqual(runtime._update_guard_refusal(*self.guard_inputs(changed)), "updater-incompatible")
+            path.write_bytes(raw)
+            metadata = release / ".latex-renderer-release.json"
+            original = metadata.read_bytes()
+            for data in (original.replace(commit, commit[:12] + b"c"*28),
+                         b'{"commit":"' + commit + b'",' + original[1:], b"{}"):
+                metadata.write_bytes(data)
+                self.assertEqual(runtime._update_guard_refusal(*self.guard_inputs(slot)), "updater-incompatible")
+            metadata.write_bytes(original)
+            path.unlink()
+            self.assertEqual(runtime._update_guard_refusal(*self.guard_inputs(slot)), "updater-incompatible")
+            path.write_bytes(raw)
+        shutil.copyfile(self.slot / "envelope.json", self.target / ".latex-renderer-updater.json")
+        self.assertEqual(runtime._update_guard_refusal(*self.guard_inputs(self.slot)), "updater-incompatible")
+
+    def test_missing_stale_and_ambiguous_tool_evidence_refuses(self):
+        for release, slot in ((self.release, self.slot), (self.target, self.next_slot)):
+            application, rollback, checked, host = self.guard_inputs(slot)
+            self.assertEqual(runtime._update_guard_refusal(application, rollback, checked._replace(versions={}), host),
+                             "updater-incompatible")
+            for name in ("privileged-runtime.py", "install-github-cli.py"):
+                path = release / "deploy/scripts" / name
+                original = path.read_bytes()
+                inputs = self.guard_inputs(slot)
+                replacement = self.root / "replacement"
+                replacement.write_bytes(original)
+                replacement.replace(path)
+                self.assertEqual(runtime._update_guard_refusal(*inputs), "updater-incompatible")
+                path.write_bytes(original + b"# edited\n")
+                self.assertIsNotNone(runtime._update_guard_refusal(*self.guard_inputs(slot)))
+                path.unlink()
+                self.assertIsNotNone(runtime._update_guard_refusal(*self.guard_inputs(slot)))
+                path.write_bytes(original)
+                standalone = slot / "deploy/scripts" / name
+                standalone.write_bytes(original)
+                self.assertEqual(runtime._update_guard_refusal(*self.guard_inputs(slot)), "updater-incompatible")
+                standalone.unlink()
+            (slot / self.bundle).unlink()
+            self.assertEqual(runtime._update_guard_refusal(*self.guard_inputs(slot)), "updater-incompatible")
+
+    def test_matching_slots_cannot_replace_host_or_template_checks(self):
+        self.provider.write_text("// changed")
+        self.assertEqual(runtime._update_guard_refusal(*self.guard_inputs(self.slot)), "host-incompatible")
+        (self.trusted / "packages/server-setup-core/src/ingress-nginx.mjs").unlink()
+        self.assertEqual(runtime._update_guard_refusal(*self.guard_inputs(self.next_slot)), "template-incompatible")
 
     def test_unverified_switch_preserves_the_pair(self):
         before = self.state()

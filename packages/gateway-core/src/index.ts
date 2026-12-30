@@ -290,7 +290,10 @@ export async function proxyGatewayJson(input: {
     /^\/internal\/v1\/projects\/project_[a-f0-9]{32}\/revision-cleanup\/(apply|status)$/.test(
       upstreamUrl.pathname,
     ) ||
-    /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/(diagnostics|manifest)$/.test(
+    /^\/internal\/v1\/projects\/project_[a-f0-9]{32}\/revisions\/revision_[a-f0-9]{32}\/render$/.test(
+      upstreamUrl.pathname,
+    ) ||
+    /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/(diagnostics|manifest|retry)$/.test(
       upstreamUrl.pathname,
     )
   ) {

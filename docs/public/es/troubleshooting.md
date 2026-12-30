@@ -4,10 +4,10 @@ category: Solución de problemas y seguridad
 title: Solución de problemas
 description: Diagnostica fallos de inicio de sesión, instalación, conversión y descarga.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "40cc0ec0e6e6"
-translatedFrom: "2692697dfa8b"
+revision: "b7a3311d8efd"
+translatedFrom: "f40fa9b80af6"
 ---
 
 ## Por dónde empezar {#確認する順序}
@@ -17,6 +17,8 @@ translatedFrom: "2692697dfa8b"
 3. **Revisa los diagnósticos y el registro.** En la web, abre los diagnósticos de la página de resultados. En la CLI, consulta `.render/errors.json` y el registro detallado `.render/compile.log`.
 
 Abra [Notificaciones](/admin/notifications/) en el menú de administración para ver los problemas abiertos y el historial. El número indica cuántas notificaciones abiertas siguen sin leer. Siga el enlace de cada una para investigar. Marcarla como leída para todos no cierra el problema.
+
+Solo los propietarios ven los avisos de fuentes. Los fallos temporales de las últimas 24 horas se distinguen de los daños confirmados. Las alertas de licencia y seguridad requieren revisión. Los daños y cambios de compatibilidad requieren superar otra comprobación. Los fallos automáticos requieren un reintento exitoso o una intervención explícita.
 
 Los administradores pueden ejecutar `n624-latex admin notifications list` o elegir `notifications` en el menú `n624-latex admin`. Añade `--all` para ver el historial. `n624-latex admin notifications get ID` muestra los detalles. `n624-latex admin notifications seen ID --yes` marca la notificación como leída para todos. Se cierra al resolverse el problema. Solo los propietarios ven los avisos de copias de seguridad.
 

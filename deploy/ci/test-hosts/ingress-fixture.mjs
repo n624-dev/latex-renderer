@@ -42,7 +42,19 @@ export function rehearsalJournal(
 ) {
   assert(original && !/^\s*INGRESS_/m.test(original));
   const environment = managedIngressFixtureEnvironment(original, ":8443");
+  return {
+    environment,
+    journal: committed(environment, rendererGid, certificate, privateKey),
+  };
+}
+
+function committed(environment, rendererGid, certificate, privateKey) {
   const ingress = validateInstallationLanFiles({ environment });
+  assert(
+    ingress.tlsProvider === "custom" &&
+      ingress.publicOrigin === "https://latex-renderer-ci.test:8443" &&
+      ingress.listenAddress === "127.0.0.1",
+  );
   const nginx = renderLegacyIngressNginx(ingress);
   const journal = validateIngressReloadJournal({
     format: 1,
@@ -59,10 +71,112 @@ export function rehearsalJournal(
     before: { nginx, ingressManagement: matchingIngressRecord(ingress, nginx) },
     after: generateManagedIngressFiles(ingress),
   });
-  return { environment, journal };
+  return journal;
 }
 
-export async function rehearseIngress(rollback, stage, ownerId) {
+function fixtureStore() {
+  const rendererGid = applicationRuntimeGroup();
+  const setup = installationStore(rendererGid);
+  const locked = async (action) => {
+    const lock = await acquireMutationLock();
+    try {
+      const { checks } = ingressRuntimeChecks(lock);
+      await checks.heldMutationIdentity("self", lock.fd);
+      await checks.authenticationChangeStatus();
+      await setup.checkSetupJournals();
+      await mkdir(installationJournalRoot, { recursive: true, mode: 0o700 });
+      const reload = ingressReloadStore(rendererGid, setup, { fresh: true });
+      assert((await reload.journal()) === null);
+      await action();
+    } finally {
+      await lock.release();
+    }
+  };
+  async function seed(journal) {
+    await setup.checkSetupJournals();
+    const path = installationJournalRoot + "/ingress-reload.json";
+    const slot = { ...setup.journalSlot(), path, maximum: 192 * 1024 };
+    const bytes =
+      JSON.stringify({
+        journal,
+        sha256: installationSnapshotDigest(journal),
+      }) + "\n";
+    // Create only a new intent or commit. Never replace a pending transaction.
+    assert((await setup.read(slot)) === null);
+    for (const [name, value] of Object.entries(journal.after))
+      assert((await setup.read(setup.slot(name))) === value);
+    await setup.write(
+      slot,
+      bytes,
+      async () => {
+        assert((await setup.read(slot)) === null);
+        await assert.rejects(lstat(installationJournalRoot + "/journal.json"), {
+          code: "ENOENT",
+        });
+        await assert.rejects(
+          lstat(installationJournalRoot + "/journal.json.server-setup-tmp"),
+          { code: "ENOENT" },
+        );
+      },
+      undefined,
+      { exclusive: true },
+    );
+
+    const reload = ingressReloadStore(rendererGid, setup, { fresh: true });
+    assert.deepEqual(await reload.journal(), journal);
+  }
+  return { rendererGid, setup, locked, seed };
+}
+
+function retain() {
+  run(
+    "/usr/bin/systemctl",
+    "restart",
+    "latex-renderer-authentication-recovery.service",
+  );
+
+  run("/usr/bin/python3", "-I", "-B", "-S", python, "retained");
+}
+
+// Only the first custom PEM cell resumes here. Require successful real
+// completion before touching the listener or creating the expiry fixture.
+export async function afterOnlineBoot() {
+  try {
+    assert(
+      process.getuid() === 0 &&
+        process.env.GITHUB_ACTIONS === "true" &&
+        process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+        process.env.GITHUB_WORKFLOW_REF?.includes(
+          "/server-update-validation.yml@refs/heads/",
+        ) &&
+        process.env.INGRESS_REHEARSAL === "true" &&
+        process.env.HOSTNAME_ACCEPTANCE === "false" &&
+        import.meta.url ===
+          "file:///home/runner/work/transition/deploy/ci/test-hosts/ingress-fixture.mjs",
+    );
+    assert((await lstat("/.dockerenv")).isFile());
+    run("/usr/bin/python3", "-I", "-B", "-S", python, "online");
+    run("/usr/bin/systemctl", "stop", unit);
+    const { rendererGid, setup, locked, seed } = fixtureStore();
+    await locked(async () => {
+      const read = (name) => setup.read(setup.slot(name));
+      assert((await read("lanConfig")) === null);
+      await seed(
+        committed(
+          await read("environment"),
+          rendererGid,
+          await read("certificate"),
+          await read("privateKey"),
+        ),
+      );
+    });
+    retain();
+  } catch {
+    throw new Error("Restricted online rehearsal failed");
+  }
+}
+
+export async function rehearseIngress(rollback, stage, ownerId, recovery) {
   try {
     assert(
       process.getuid() === 0 &&
@@ -74,23 +188,7 @@ export async function rehearseIngress(rollback, stage, ownerId) {
           "/home/runner/work/transition/deploy/ci/update-e2e.mjs",
     );
     assert((await lstat("/.dockerenv")).isFile());
-    const rendererGid = applicationRuntimeGroup();
-    const setup = installationStore(rendererGid);
-    const locked = async (action) => {
-      const lock = await acquireMutationLock();
-      try {
-        const { checks } = ingressRuntimeChecks(lock);
-        await checks.heldMutationIdentity("self", lock.fd);
-        await checks.authenticationChangeStatus();
-        await setup.checkSetupJournals();
-        await mkdir(installationJournalRoot, { recursive: true, mode: 0o700 });
-        const reload = ingressReloadStore(rendererGid, setup, { fresh: true });
-        assert((await reload.journal()) === null);
-        await action();
-      } finally {
-        await lock.release();
-      }
-    };
+    const { rendererGid, setup, locked, seed } = fixtureStore();
     let journal, hostname;
     await locked(async () => {
       const ledger = validateLedger(
@@ -171,16 +269,29 @@ export async function rehearseIngress(rollback, stage, ownerId) {
     });
     if (hostname) {
       await stage("hostname-listener");
-      return await hostname.startPair(ownerId, run);
+      return await hostname.startPair(ownerId, run, stage);
     }
     await stage("ingress-listener");
     run("/usr/bin/python3", "-I", "-B", "-S", python, "prepare-observer");
     run("/usr/bin/systemctl", "start", unit);
     await stage("ingress-access");
-    run("/usr/bin/python3", "-I", "-B", "-S", python, "access", rollback);
-    await stage("ingress-stopped");
-    run("/usr/bin/systemctl", "stop", unit);
-    await locked(async () => {
+    const worker = execFileSync(
+      "/usr/bin/python3",
+      ["-I", "-B", "-S", python, "access", rollback],
+      {
+        timeout: 180000,
+        stdio: ["ignore", "pipe", "ignore"],
+        encoding: "utf8",
+        maxBuffer: 128,
+      },
+    ).trim();
+    assert(!worker || /^[a-f0-9]{64}$/.test(worker));
+    async function prepareRuntime() {
+      // Enable only the guest listener while both journals are idle.
+      // The installed timer and its dependencies stay untouched.
+      // Preserve ExecStartEx on the running master until the negative control.
+      if (recovery) run("/usr/bin/systemctl", "--no-reload", "enable", unit);
+      else if (worker) run("/usr/bin/systemctl", "enable", unit);
       // The historical transition uses registered tools. Give just the boot
       // fixture confirmed selectors without replacing any installed launcher.
       const root = "/opt/latex-renderer/host-runtime";
@@ -197,42 +308,34 @@ export async function rehearseIngress(rollback, stage, ownerId) {
       });
       for (const name of ["confirmed", "active"])
         await symlink(generation, root + "/" + name);
-      await setup.checkSetupJournals();
-      const path = installationJournalRoot + "/ingress-reload.json";
-      const slot = { ...setup.journalSlot(), path, maximum: 192 * 1024 };
-      const bytes =
-        JSON.stringify({
-          journal,
-          sha256: installationSnapshotDigest(journal),
-        }) + "\n";
-      // Seed a durable commit directly. No publication, reload or HTTP probe.
-      assert((await setup.read(slot)) === null);
-      for (const [name, value] of Object.entries(journal.after))
-        assert((await setup.read(setup.slot(name))) === value);
-      await setup.write(
-        slot,
-        bytes,
-        async () => {
-          assert((await setup.read(slot)) === null);
-          await assert.rejects(
-            lstat(installationJournalRoot + "/journal.json"),
-            { code: "ENOENT" },
-          );
-          await assert.rejects(
-            lstat(installationJournalRoot + "/journal.json.server-setup-tmp"),
-            { code: "ENOENT" },
-          );
-        },
-        undefined,
-        { exclusive: true },
+    }
+    if (recovery) {
+      assert(!worker);
+      await stage("config-runtime");
+      await locked(prepareRuntime);
+      await stage("config-recording");
+      await recovery(journal, seed);
+      await stage("config-stop");
+      run("/usr/bin/systemctl", "stop", unit);
+      return;
+    }
+    await stage("ingress-stopped");
+    run("/usr/bin/systemctl", "stop", unit);
+    await locked(async () => {
+      await prepareRuntime();
+      await seed(
+        worker
+          ? validateIngressReloadJournal({
+              ...journal,
+              previousGeneration: worker,
+            })
+          : journal,
       );
     });
-    run(
-      "/usr/bin/systemctl",
-      "restart",
-      "latex-renderer-authentication-recovery.service",
-    );
-    run("/usr/bin/python3", "-I", "-B", "-S", python, "retained");
+    if (worker) {
+      // Leave the journal unsealed for the two installed boot owners.
+      run("/usr/bin/python3", "-I", "-B", "-S", python, "pending");
+    } else retain();
   } catch {
     throw new Error("Restricted ingress rehearsal failed");
   }

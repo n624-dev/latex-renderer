@@ -657,7 +657,16 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       key,
     );
     return c.json(
-      { ...result.value, projectId: id, revisionId: revision },
+      {
+        ...result.value,
+        projectId: id,
+        revisionId: revision,
+        ...service.fontReceipt(
+          identity,
+          result.value.jobId,
+          c.req.header("Prefer"),
+        ),
+      },
       result.status,
     );
   });

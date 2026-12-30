@@ -172,3 +172,64 @@ it("uses only valid archive timestamps for local display", () => {
   ).toBeUndefined();
   expect(archiveTime("other.tar.age")).toBeUndefined();
 });
+
+it.each([
+  ["insufficient_space", "backupFailureSpace"],
+  ["timeout", "backupFailureTimeout"],
+  ["mismatch", "backupFailureMismatch"],
+  ["key", "backupFailureKey"],
+  ["conflict", "backupFailureConflict"],
+  ["data_growth", "backupFailureDataGrowth"],
+  ["other", "backupFailureOther"],
+] as const)(
+  "shows the confirmed %s failure while waiting without guessing a time",
+  async (backupFailure, key) => {
+    const root = await renderBackups((path) =>
+      Promise.resolve(
+        path === "/backups/status"
+          ? {
+              backup: { active: "failed", result: "exit-code" },
+              verification: { active: "inactive", result: "success" },
+              latestVerification: null,
+              nextRuns: { backup: "waiting" },
+              backupFailure,
+            }
+          : retentionStatus,
+      ),
+    );
+    const labels = adminCatalog("en");
+    expect(root.innerHTML).toContain(labels[key]);
+    expect(root.innerHTML).toContain(labels.workWaiting);
+    expect(root.innerHTML).not.toContain(labels.nextAutomaticBackup);
+    expect(root.innerHTML).not.toContain("exit-code");
+  },
+);
+
+it("ignores malformed details independently and keeps older responses usable", async () => {
+  const idle = { active: "inactive", result: "success" };
+  for (const [backupFailure, nextBackupAt] of [
+    ["constructor", "2030-02-30T00:00:00.000Z"],
+    [["key"], "2030-01-01T00:00:00Z"],
+    ["<private>", {}],
+    [undefined, undefined],
+  ]) {
+    const root = await renderBackups((path) =>
+      Promise.resolve(
+        path === "/backups/status"
+          ? {
+              backup: { active: "failed", result: "timeout" },
+              verification: idle,
+              latestVerification: null,
+              backupFailure,
+              nextBackupAt,
+            }
+          : retentionStatus,
+      ),
+    );
+    expect(root.innerHTML).toContain(adminCatalog("en").backupCreateTimeout);
+    expect(root.innerHTML).not.toContain(
+      adminCatalog("en").nextAutomaticBackup,
+    );
+    expect(root.innerHTML).not.toMatch(/private|constructor|2030-02-30/);
+  }
+});

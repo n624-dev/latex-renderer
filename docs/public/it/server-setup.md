@@ -6,8 +6,8 @@ description: Configura autenticazione, HTTPS e limiti di esecuzione su un server
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "24e04ab3c145"
-translatedFrom: "0c4b176dd757"
+revision: "c4b09df3647b"
+translatedFrom: "ea1c78a5bb23"
 ---
 
 ## Scegliere una procedura {#どの手順を使うか}
@@ -264,9 +264,23 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Ripristino in sospeso — `sudo n624-latex server config recover`
 
+## Stato degli aggiornamenti dei font {#font-status}
+
+Su un server già installato, la panoramica nel browser e il menu del terminale mostrano le regole comuni di questa versione.
+
+Nessuna origine configurata. Download, aggiornamenti, attivazione e riparazione automatica sono disattivati. Usabilità dei font e disponibilità di aggiornamenti da verificare.
+
+La procedura non può verificare la tua identità di amministratore, quindi non recupera i tuoi obiettivi, la quota o la cronologia.
+
+- **Accedi come amministratore → [Sistema](/admin/system/) → Controlla gli aggiornamenti dei tuoi font**
+- Usa la CLI con la tua chiave di amministratore (`admin:system:read`)
+  `n624-latex admin system font-updates --format text`
+
 ## Invio delle notifiche {#notification-delivery}
 
 L’invio è disattivato per impostazione predefinita. Dopo l’installazione il proprietario del server può scegliere gli eventi per destinazione nel browser o nel terminale, salvare e inviare una prova. Usa HTTPS con una chiave HMAC di almeno 32 caratteri o SMTP. Per SMTP, scegli TLS fin dall’inizio (di solito sulla porta 465) o STARTTLS (di solito sulla porta 587).
+
+Seleziona separatamente gli eventi dei caratteri. I messaggi omettono i nomi di caratteri personali, file, documenti e progetti.
 
 Scegli gli eventi. Lascia vuoti tutti i campi della destinazione per mantenerla. Modificarla o disattivarla elimina i messaggi in attesa. Se mantieni la destinazione, vengono eliminati solo i messaggi in attesa per gli eventi deselezionati.
 
@@ -277,6 +291,22 @@ Se il test è in coda, il server lo ha accettato. Verifica la ricezione a destin
 Se la destinazione salvata o gli eventi del canale cambiano durante la verifica, la procedura guidata annulla il salvataggio, la disattivazione o la prova. Riapri le impostazioni di invio delle notifiche e controlla i valori attuali.
 
 Il server segnala l’apertura e la risoluzione dei problemi con un massimo di cinque tentativi. I proprietari possono controllare errori e coda, correggere le impostazioni e inviare una prova.
+
+**Webhook (JSON)**
+
+| Campo | Significato |
+| --- | --- |
+| `id` | ID evento |
+| `kind` | Tipo di notifica |
+| `state` | Stato |
+| `severity` | Gravità |
+| `time` | Data e ora |
+| `text` | Messaggio |
+| `link` | Link alle notifiche |
+| `backupFailure` | [Motivo dell’errore (facoltativo)](/it/docs/backups/). Esempio — `data_growth` (La quantità di dati è aumentata durante il backup) |
+| `nextBackupAt` | Prossimo backup automatico (UTC, facoltativo) |
+
+Solo gli eventi `backup_failed` nello stato `opened` possono includere gli ultimi due campi.
 
 ```sh
 sudo n624-latex server notifications status

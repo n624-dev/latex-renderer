@@ -2,6 +2,7 @@ import {
   aiMessages,
   operationMessages,
   permissionList,
+  missingMcpPermission,
 } from "../packages/shared/src/ai-messages.js";
 import { cliCatalog } from "../apps/cli/src/messages.js";
 import { readdir, readFile } from "node:fs/promises";
@@ -232,7 +233,12 @@ describe("display locale", () => {
         "mcp:render",
         "mcp:cancel",
         "mcp:delete",
+        "mcp:fonts:prepare",
       ] as const;
+      const missing = missingMcpPermission(t, "mcp:fonts:prepare");
+      expect(missing).toContain("mcp:fonts:prepare");
+      expect(missing).toContain(t.prepareFontsScope);
+      expect(missing).toContain(t.missingPermission);
       const approval = permissionList(
         scopes,
         locale,
@@ -245,7 +251,13 @@ describe("display locale", () => {
         (value) => value,
         "overview",
       );
-      for (const key of ["read", "render", "cancel", "delete"] as const) {
+      for (const key of [
+        "read",
+        "render",
+        "cancel",
+        "delete",
+        "prepareFonts",
+      ] as const) {
         const label = t[`${key}Scope`];
         const hint = t[`${key}Hint`];
         expect(approval).toContain(label);
@@ -552,6 +564,16 @@ describe("display locale", () => {
       expect(catalog.messages.undefinedCommand).toBe(
         adminCatalog(name).dailyUndefined,
       );
+    }
+  });
+
+  it("uses the Admin font policy and destination in every setup language", () => {
+    for (const locale of displayLocales) {
+      const setup = setupTexts(locale);
+      const admin = adminCatalog(locale);
+      expect(setup.fontPolicy, locale).toBe(admin.fontUpdatesOff);
+      expect(setup.fontAdmin, locale).toContain(admin.fontUpdates);
+      expect(setup.fontCli, locale).toContain("admin:system:read");
     }
   });
 

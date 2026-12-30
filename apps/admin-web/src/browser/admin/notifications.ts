@@ -1,3 +1,8 @@
+import {
+  backupReason,
+  backupTime,
+  type BackupDetails,
+} from "./backup-details.js";
 import type { AdminMessage } from "../../admin-messages.js";
 import { statusBadge } from "../status.js";
 import { hasText, readPage } from "./list-responses.js";
@@ -14,8 +19,17 @@ import {
 const updates = ["softwareUpdates", "/admin/updates/"] as const;
 const tex = ["texEnvironment", "/admin/tex-environment/"] as const;
 const backups = ["backups", "/admin/backups/"] as const;
+const fonts = ["fonts", "/app/fonts/"] as const;
 const destinations = {
   delivery_failed: ["delivery", "/admin/notifications/#delivery"],
+  font_update_available: fonts,
+  font_pack_update_available: fonts,
+  font_license_changed: fonts,
+  font_security_issue: fonts,
+  font_original_damaged: fonts,
+  font_compatibility_changed: fonts,
+  font_auto_update_failed: fonts,
+  font_auto_repair_failed: fonts,
   font_unavailable: ["jobs", "/admin/jobs/"],
   sign_in_pending: ["users", "/admin/users/"],
   update_failed: updates,
@@ -31,10 +45,10 @@ const destinations = {
   updater_unavailable: updates,
 } as const satisfies Record<string, readonly [AdminMessage, string]>;
 
-interface Entry {
+interface Entry extends BackupDetails {
   id: string;
   cause: keyof typeof destinations;
-  severity: "critical" | "warning";
+  severity: "critical" | "warning" | "info";
   openedAt: string;
   closedAt: string | null;
   seenAt: string | null;
@@ -45,7 +59,9 @@ function isEntry(value: unknown): value is Entry {
     hasText(value, "id", "cause", "severity", "openedAt") &&
     !!value.id &&
     Object.hasOwn(destinations, value.cause) &&
-    (value.severity === "critical" || value.severity === "warning") &&
+    (value.severity === "critical" ||
+      value.severity === "warning" ||
+      value.severity === "info") &&
     isReceipt(value)
   );
 }
@@ -93,19 +109,43 @@ export function createNotifications(view: AdminView) {
     const invalid = t("theServerReturnedAnInvalidResponse");
     const time = (key: AdminMessage, value: string) =>
       `<span>${label(key)} <time datetime="${esc(value)}">${esc(fmt(value))}</time></span>`;
+    function backupSummary(item: Entry) {
+      if (
+        me.role !== "owner" ||
+        item.cause !== "backup_failed" ||
+        item.closedAt !== null
+      )
+        return "";
+      const reason = backupReason(item.backupFailure);
+      const next = backupTime(item.nextBackupAt);
+      return (
+        (reason ? `<div>${label(reason)}</div>` : "") +
+        (next
+          ? `<div class="meta">${time("nextAutomaticBackup", next)}</div>`
+          : "")
+      );
+    }
+    let inspected: Entry | undefined;
     function row(item: Entry) {
       const [page, href] = destinations[item.cause];
       const id = esc(item.id);
       const critical = item.severity === "critical";
       const severity = statusBadge(
-        critical ? "failed" : "warning",
-        t(critical ? "notificationCritical" : "notificationWarning"),
+        critical ? "failed" : item.severity,
+        t(
+          critical
+            ? "notificationCritical"
+            : item.severity === "info"
+              ? "notificationInfo"
+              : "notificationWarning",
+        ),
       );
       const seen = item.seenAt
         ? time("notificationSeen", item.seenAt)
         : `<strong>${label("notificationUnseen")}</strong>`;
       return `<li id="entry-${id}" data-row="${id}">
         <div><strong id="cause-${id}">${label(item.cause)}</strong>
+        ${backupSummary(item)}
         <div class="meta">${severity}${seen}</div>
         <div class="meta">${time("started", item.openedAt)}${item.closedAt ? time("finished", item.closedAt) : ""}</div></div>
         <div class="actions"><a class="btn quiet" href="${href}">${label(page)}</a>
@@ -156,7 +196,32 @@ export function createNotifications(view: AdminView) {
       const item = items.find((entry) => entry.id === id);
       if (!item) return;
       if (button.dataset.notificationDetails) {
-        view.details(item, t(item.cause));
+        inspected = item.cause === "backup_failed" ? item : undefined;
+        const {
+          id,
+          cause,
+          severity,
+          openedAt,
+          seenAt,
+          closedAt,
+          backupFailure,
+          nextBackupAt,
+        } = item;
+        const summary = backupSummary(item);
+        view.details(
+          {
+            id,
+            cause,
+            severity,
+            openedAt,
+            seenAt,
+            closedAt,
+            ...(summary && backupReason(backupFailure) && { backupFailure }),
+            ...(summary && backupTime(nextBackupAt) && { nextBackupAt }),
+          },
+          t(item.cause),
+          summary || undefined,
+        );
         return;
       }
       if (!writable || item.seenAt || pending.has(item.id)) return;
@@ -198,6 +263,7 @@ export function createNotifications(view: AdminView) {
 
     function clear() {
       view.closeAdminDialog();
+      inspected = undefined;
       writable = false;
       items = [];
       delivery = "";
@@ -221,8 +287,20 @@ export function createNotifications(view: AdminView) {
                 me.role === "owner" ||
                 (destinations[item.cause] !== backups &&
                   item.cause !== "delivery_failed" &&
-                  item.cause !== "font_unavailable"),
+                  !item.cause.startsWith("font_")),
             );
+            if (inspected) {
+              const current = items.find((item) => item.id === inspected?.id);
+              if (
+                !current ||
+                current.closedAt !== inspected.closedAt ||
+                current.backupFailure !== inspected.backupFailure ||
+                current.nextBackupAt !== inspected.nextBackupAt
+              ) {
+                view.closeAdminDialog();
+                inspected = undefined;
+              }
+            }
             delivery = nextDelivery;
             return display();
           }),

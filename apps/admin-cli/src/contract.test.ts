@@ -97,6 +97,36 @@ const config = {
     { key: "max_queue_length", value: 40, fallback: 60, source: "database" },
   ],
 };
+const fontUpdates = {
+  sources: "unconfigured",
+  fontsourcePaused: false,
+  effective: {
+    acquisition: "disabled",
+    normalUpdates: "disabled",
+    securityUpdates: "disabled",
+    automaticRepair: "disabled",
+    activation: "disabled",
+  },
+  readiness: "unknown",
+  updateAvailability: "unknown",
+  capacity: { usedBytes: 7, limitBytes: 10, remainingBytes: 3 },
+  truncated: false,
+  targets: [],
+};
+const savedPreferences = {
+  id: 1,
+  revision: 1,
+  configured: {
+    enabled: true,
+    normalUpdates: false,
+    securityUpdates: true,
+    pinned: false,
+  },
+  effective: fontUpdates.effective,
+  sources: fontUpdates.sources,
+  fontsourcePaused: false,
+};
+const fontsourcePreview = { previewToken: "b".repeat(64) };
 const retentionPreview = {
   key: "source_retention_hours",
   currentValue: 168,
@@ -319,6 +349,22 @@ const cases: Record<string, Case | null> = {
   "worker drain": api("POST /worker/drain", "--yes"),
   system: null,
   "system status": api("GET /system/status"),
+  "system font-updates": api("GET /system/font-updates", "", fontUpdates),
+  "system set-font-updates": api(
+    "PATCH /system/font-updates",
+    "1 --expected-revision 0 --enabled on --normal-updates off --security-updates on --reason Review --yes",
+    savedPreferences,
+  ),
+  "system preview-fontsource": api("POST /system/fontsource/preview", "", {
+    ...fontsourcePreview,
+    message:
+      "Records made after the backup may be missing. If a versioned file has no remaining record, its next successfully inspected download counts as its first. All remaining hashes still apply.",
+  }),
+  "system confirm-fontsource": api(
+    "POST /system/fontsource/confirm",
+    `--preview-token ${fontsourcePreview.previewToken} --yes`,
+    { fontsourcePaused: false },
+  ),
   "system config": api("GET /system/config", "", {
     ...config,
     effective: [{ ...config.effective[0], hostDefault: 60, adminOverride: 40 }],
@@ -498,7 +544,10 @@ async function fixture(
         "POST /tex-environment/update-policy",
         "POST /tex-environment/apply",
         "POST /tex-environment/rollback",
+        "PATCH /system/font-updates",
         "PATCH /system/config",
+        "POST /system/fontsource/preview",
+        "POST /system/fontsource/confirm",
         "POST /system/retention",
         `POST /sources/${source}/download`,
         `POST /jobs/${job}/download`,
@@ -517,6 +566,13 @@ async function fixture(
     if (reply) return reply(call, res);
     if (req.headers.authorization !== "Bearer fixture-admin")
       return send(res, { error: { code: "UNAUTHENTICATED" } }, 401);
+    if (call === "PATCH /system/font-updates")
+      return send(res, savedPreferences);
+    if (call === "GET /system/font-updates") return send(res, fontUpdates);
+    if (call === "POST /system/fontsource/preview")
+      return send(res, fontsourcePreview);
+    if (call === "POST /system/fontsource/confirm")
+      return send(res, { fontsourcePaused: false });
     if (call === "GET /system/config") return send(res, config);
     if (call === retentionPreviewRequest) return send(res, retentionPreview);
     if (
@@ -644,6 +700,18 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
         err.mockRestore();
       }
     }
+    for (const args of [
+      [],
+      ["--yes"],
+      ["--preview-token", fontsourcePreview.previewToken],
+      ["--yes", "--preview-token", "stale"],
+    ]) {
+      expect(
+        (await invoke(["system", "confirm-fontsource", ...args, "--json"]))
+          .code,
+      ).toBe(1);
+      expect(requests.splice(0)).toEqual([]);
+    }
     const project = join(directory, "project");
     const destination = join(directory, "result.pdf");
     const sourceDestination = join(directory, "main.tex");
@@ -710,6 +778,21 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
         expect(texBodies.splice(0)).toEqual([
           { reason: "Support", file: "main.tex" },
         ]);
+      if (path === "system set-font-updates")
+        expect(texBodies.splice(0)).toEqual([
+          {
+            id: 1,
+            expectedRevision: 0,
+            enabled: true,
+            normalUpdates: false,
+            securityUpdates: true,
+            reason: "Review",
+          },
+        ]);
+      if (path === "system preview-fontsource")
+        expect(texBodies.splice(0)).toEqual([{}]);
+      if (path === "system confirm-fontsource")
+        expect(texBodies.splice(0)).toEqual([fontsourcePreview]);
       if (path === "system plan-retention")
         expect(texBodies.splice(0)).toEqual([{ kind: "outputs" }]);
       if (path === "system apply-retention")
@@ -1388,6 +1471,50 @@ it("shows grouped audit text in the terminal locale and keeps raw JSON", async (
   );
 });
 
+it("keeps the owner's backup failure code in JSON and explains it in audit text", async () => {
+  const entry = {
+    id: "end",
+    created_at: "2026-12-30T10:00:00Z",
+    actor_type: "system",
+    action: "backup.create_requested",
+    target_type: "system",
+    target_id: "backup_create_" + "a".repeat(32),
+    outcome: "failed",
+    result: "failed",
+    backupFailure: "data_growth",
+  };
+  const data = {
+    page: 1,
+    pageSize: 50,
+    total: 1,
+    totalPages: 1,
+    items: [entry],
+  };
+  await fixture(
+    async (env, _path, requests) => {
+      const options = { ...env, LC_ALL: "ja_JP.UTF-8", LANGUAGE: "ja" };
+      const args = [
+        "audit",
+        "list",
+        "--view",
+        "entries",
+        "--outcome",
+        "failed",
+      ];
+      const text = await run([...args, "--format", "text"], options);
+      expect(text.stdout).toContain("失敗 (実行中にデータが増えた)");
+      expect(text.stdout).not.toMatch(
+        /backupFailure|data_growth|backup_create_/,
+      );
+      expect(
+        JSON.parse((await run([...args, "--json"], options)).stdout),
+      ).toEqual(data);
+      expect(requests).toHaveLength(2);
+    },
+    (_call, res) => send(res, data),
+  );
+});
+
 it("keeps HTTPS status JSON stable and shows localized read-only guidance in text", async () => {
   const httpsManagement = {
     policy: "managed",
@@ -1422,5 +1549,269 @@ it("keeps HTTPS status JSON stable and shows localized read-only guidance in tex
       expect(requests).toEqual(Array<string>(4).fill("GET /system/status"));
     },
     (_call, res) => send(res, status),
+  );
+});
+
+it("shows a single localized Fontsource pause and never retries a refused approval", async () => {
+  const status = { fontsourcePaused: true };
+  await fixture(
+    async (env, _path, requests) => {
+      const args = ["system", "status"];
+      const value = await run([...args, "--json"], env);
+      expect(JSON.parse(value.stdout)).toEqual(status);
+      const text = await run([...args, "--format", "text"], {
+        ...env,
+        LC_ALL: "ja_JP.UTF-8",
+      });
+      expect(text.stdout.match(/Fontsource/g)).toHaveLength(1);
+      expect(text.stdout).toContain("system preview-fontsource");
+      const denied = await run(
+        [
+          "system",
+          "confirm-fontsource",
+          "--preview-token",
+          fontsourcePreview.previewToken,
+          "--yes",
+          "--json",
+        ],
+        env,
+      );
+      expect(denied.code).toBe(1);
+      expect(JSON.parse(denied.stderr)).toMatchObject({
+        error: { code: "FONTSOURCE_REVIEW_FAILED" },
+      });
+      expect(requests).toEqual([
+        "GET /system/status",
+        "GET /system/status",
+        "POST /system/fontsource/confirm",
+      ]);
+    },
+    (call, res) =>
+      call === "GET /system/status"
+        ? send(res, status)
+        : send(res, { error: { code: "FONTSOURCE_REVIEW_FAILED" } }, 409),
+  );
+});
+
+it("localizes font status and rejects unexpected fields before printing JSON", async () => {
+  let malformed = false;
+  await fixture(
+    async (env, _path, requests) => {
+      const args = ["system", "font-updates"];
+      const result = await run([...args, "--format", "text"], {
+        ...env,
+        LC_ALL: "ja_JP.UTF-8",
+      });
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain("配布元は未設定");
+      expect(result.stdout).toContain("7 / 10 / 3 B");
+      expect(result.stdout).toContain("保存済みの設定");
+      expect(result.stdout).toContain("notifications list");
+      malformed = true;
+      const invalid = await run([...args, "--json"], env);
+      expect(invalid.code).toBe(1);
+      expect(invalid.stdout).toBe("");
+      expect(invalid.stderr).not.toContain("private/path");
+      expect(requests).toEqual([
+        "GET /system/font-updates",
+        "GET /system/font-updates",
+      ]);
+    },
+    (_call, res) =>
+      send(res, {
+        ...fontUpdates,
+        targets: [
+          {
+            id: 1,
+            provider: "official-pack",
+            revision: 2,
+            configured: {
+              enabled: true,
+              normalUpdates: true,
+              securityUpdates: false,
+              pinned: true,
+            },
+            activeRevision: null,
+            lastGoodRevision: null,
+            historyTruncated: false,
+            history: [
+              {
+                type: "automatic-apply",
+                status: "failed",
+                role: null,
+                startedAt: "2026-02-01T00:00:00.000Z",
+                finishedAt: "2026-02-01T00:00:01.000Z",
+                failure: "validation",
+                ...(malformed ? { error: "private/path" } : {}),
+              },
+            ],
+          },
+        ],
+      }),
+  );
+});
+
+it("prints a past font check once per target and keeps the optional fields in JSON", async () => {
+  const checkedAt = "2026-12-29T01:02:03.004Z";
+  const lastDeferral = { reason: "backup_running", checkedAt };
+  const target = {
+    id: 1,
+    provider: "official-pack",
+    revision: 2,
+    configured: savedPreferences.configured,
+    activeRevision: null,
+    lastGoodRevision: null,
+    historyTruncated: false,
+    history: [],
+  };
+  const view = {
+    ...fontUpdates,
+    targets: [
+      {
+        ...target,
+        id: 3,
+        retirement: { collection: "disabled", lastDeferral },
+      },
+      {
+        ...target,
+        id: 2,
+        retirement: { collection: "disabled", lastDeferral: null },
+      },
+      target,
+    ],
+  };
+  await fixture(
+    async (env) => {
+      const args = ["system", "font-updates"];
+      const text = await run([...args, "--format", "text"], {
+        ...env,
+        LC_ALL: "ja_JP.UTF-8",
+      });
+      expect(text.code).toBe(0);
+      expect(text.stdout.match(/旧版の回収/g)).toHaveLength(2);
+      expect(text.stdout.match(/前回の回収見送りの理由/g)).toHaveLength(1);
+      expect(text.stdout).toContain("確認時にバックアップが実行中でした");
+      expect(text.stdout.split(checkedAt)).toHaveLength(2);
+      expect(text.stdout).not.toContain("backup_running");
+      const json = await run([...args, "--json"], env);
+      expect(JSON.parse(json.stdout)).toEqual(view);
+      lastDeferral.reason = "private/path";
+      for (const flags of [["--format", "text"], ["--json"]]) {
+        const invalid = await run([...args, ...flags], env);
+        expect(invalid.code).toBe(1);
+        expect(invalid.stdout).toBe("");
+        expect(invalid.stderr).not.toContain("private/path");
+      }
+    },
+    (_call, res) => send(res, view),
+  );
+});
+
+it("preserves font history in JSON and explains only recorded storage changes and retirements in text", async () => {
+  const cancelled = {
+    type: "apply",
+    status: "failed",
+    role: null,
+    failure: "cancelled",
+    startedAt: "2026-02-01T00:00:00.000Z",
+    finishedAt: "2026-02-01T00:00:01.000Z",
+  };
+  const changed = { ...cancelled, cancellationReason: "storage_changed" };
+  const success = {
+    ...cancelled,
+    status: "succeeded",
+    role: "retained",
+    failure: null,
+  };
+  const retired = { ...success, retired: true };
+  const view = {
+    ...fontUpdates,
+    targets: [
+      {
+        id: 1,
+        provider: "official-pack",
+        revision: 8,
+        configured: savedPreferences.configured,
+        activeRevision: null,
+        lastGoodRevision: null,
+        historyTruncated: false,
+        history: [changed, cancelled, success, retired],
+      },
+    ],
+  };
+  await fixture(
+    async (env) => {
+      const args = ["system", "font-updates"];
+      const text = await run([...args, "--format", "text"], {
+        ...env,
+        LC_ALL: "ja_JP.UTF-8",
+      });
+      expect(text.code).toBe(0);
+      expect(text.stdout.match(/保存先が変わったため中断/g)).toHaveLength(1);
+      expect(text.stdout.match(/cancelled/g)).toHaveLength(2);
+      expect(
+        text.stdout.match(/回収済みのため、この版には戻せません/g),
+      ).toHaveLength(1);
+      expect(text.stdout.match(/retained/g)).toHaveLength(1);
+      expect(text.stdout).not.toContain("storage_changed");
+      const json = await run([...args, "--json"], env);
+      expect(json.code).toBe(0);
+      expect(JSON.parse(json.stdout)).toEqual(view);
+      retired.role = "active";
+      const inconsistent = await run([...args, "--json"], env);
+      expect(inconsistent.code).toBe(1);
+      expect(inconsistent.stdout).toBe("");
+      retired.role = "retained";
+      changed.failure = "validation";
+      const invalid = await run([...args, "--json"], env);
+      expect(invalid.code).toBe(1);
+      expect(invalid.stdout).toBe("");
+      expect(invalid.stderr).not.toContain("storage_changed");
+    },
+    (_call, res) => send(res, view),
+  );
+});
+
+it("validates preferences before sending and binds the receipt before printing", async () => {
+  const args =
+    "system set-font-updates 1 --expected-revision 0 --enabled on --normal-updates off --security-updates on --reason Review --yes".split(
+      " ",
+    );
+  let reply: unknown = savedPreferences;
+  await fixture(
+    async (env, _path, requests) => {
+      for (const invalid of [
+        args.slice(0, -1),
+        args.map((x) => (x === "1" ? "1e0" : x)),
+        args.map((x) => (x === "0" ? "-1" : x)),
+        args.map((x) => (x === "off" ? "false" : x)),
+      ]) {
+        expect((await run(invalid, env)).code).not.toBe(0);
+      }
+      expect(requests).toEqual([]);
+      const text = await run([...args, "--format", "text"], {
+        ...env,
+        LC_ALL: "ja_JP.UTF-8",
+      });
+      expect(text.code).toBe(0);
+      expect(text.stdout).toContain("保存済みの設定");
+      expect(text.stdout).toContain("自動修復は無効");
+      expect(requests.splice(0)).toEqual(["PATCH /system/font-updates"]);
+      for (const patch of [
+        { revision: 2 },
+        { id: 2 },
+        { configured: { ...savedPreferences.configured, enabled: false } },
+        { pin: "private/path" },
+        { effective: { ...fontUpdates.effective, securityUpdates: "enabled" } },
+      ]) {
+        reply = { ...savedPreferences, ...patch };
+        const result = await run([...args, "--json"], env);
+        expect(result.code).toBe(1);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).not.toContain("private/path");
+      }
+      expect(requests).toEqual(Array(5).fill("PATCH /system/font-updates"));
+    },
+    (_call, res) => send(res, reply),
   );
 });

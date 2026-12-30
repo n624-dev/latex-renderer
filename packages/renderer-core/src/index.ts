@@ -1,4 +1,15 @@
+export {
+  confirmFontsourceContinuity,
+  previewFontsourceConfirmation,
+  type FontsourceConfirmation,
+} from "./fontsource-continuity.js";
 export { checkFonts } from "./font-check.js";
+export { bindPersonalFontPreparation } from "./personal-font-preparation.js";
+export {
+  createOfflinePersonalFonts,
+  type OfflinePersonalFontSupply,
+} from "./offline-personal-fonts.js";
+export type { FontRecheck } from "./font-repair.js";
 export {
   checkFontSelection,
   fontStoreForRequest,
@@ -53,6 +64,7 @@ export {
   jobQualityReport,
   inspectJobPdf,
   parseStoredReport,
+  recordedPinnedFonts,
   requestJobPdfCropPair,
   requireMatchingJobPdf,
 } from "./pdf-inspection.js";
@@ -91,3 +103,9 @@ export {
   type RenderJobSummary,
 } from "./render-job-metadata.js";
 export { retryRenderJob } from "./retry-render.js";
+export { createFontPreparationViews } from "./font-preparation-view.js";
+export {
+  planFor,
+  fontPreparationDigest,
+  type FontPreparationSnapshot,
+} from "./font-preparation.js";

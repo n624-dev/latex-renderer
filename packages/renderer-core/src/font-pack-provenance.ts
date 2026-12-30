@@ -48,14 +48,12 @@ function expectedClaims(pin: FontPackReleasePin) {
   };
 }
 
-export async function verifyFontPackProvenance(
-  pin: FontPackReleasePin,
+// Archive validation checks framing and byte identity only.
+export function checkDetachedProof(
+  { subject, bundle }: FontPackReleasePin,
   manifest: Uint8Array,
   provenance: Uint8Array,
-  verify: VerifyFontProvenance,
-): Promise<FontPackAttestation> {
-  const { subject, bundle } = pin;
-  const expected = expectedClaims(pin);
+) {
   if (
     !(provenance instanceof Uint8Array) ||
     provenance.byteLength !== bundle.size ||
@@ -79,6 +77,18 @@ export async function verifyFontPackProvenance(
   if (!record || typeof record !== "object" || !Object.keys(record).length)
     throw new Error("Empty font pack proof");
 
+  return bytes;
+}
+
+export async function verifyFontPackProvenance(
+  pin: FontPackReleasePin,
+  manifest: Uint8Array,
+  provenance: Uint8Array,
+  verify: VerifyFontProvenance,
+): Promise<FontPackAttestation> {
+  const { subject, bundle } = pin;
+  const expected = expectedClaims(pin);
+  const bytes = checkDetachedProof(pin, manifest, provenance);
   const claims = await verify(manifest, bytes);
   const signed = claims.subject[0];
   if (

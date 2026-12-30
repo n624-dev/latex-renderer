@@ -1,6 +1,7 @@
 import { mcpJobWait } from "@latex-renderer/contracts/host-resource-wait";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import {
+  isRendererMcpScope,
   previewFileName,
   previewRelativePath,
   type JobPdfTarget,
@@ -11,6 +12,7 @@ import {
 import { requestedPreviewResolution } from "@latex-renderer/database";
 import {
   aiMessages,
+  missingMcpPermission,
   operationMessages,
 } from "@latex-renderer/shared/ai-messages";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
@@ -154,6 +156,10 @@ function toolFailure(
   extendedStorageDiagnostics = false,
 ) {
   const safe = safeError(error),
+    requiredScope =
+      safe.code === "INSUFFICIENT_SCOPE"
+        ? /^Scope (\S+) is required(?:\.|$)/.exec(safe.message)?.[1]
+        : undefined,
     message =
       operation === "import_source_attachment" &&
       safe.code === "ATTACHMENT_EXPIRED"
@@ -173,7 +179,10 @@ function toolFailure(
           ? mcpText(identity.locale, "toolOperationFailed")
           : translated,
       ...(safe.code === "INSUFFICIENT_SCOPE" && {
-        message: aiMessages[identity.locale].missingPermission,
+        message: missingMcpPermission(
+          aiMessages[identity.locale],
+          requiredScope,
+        ),
       }),
       ...(message ? { message: mcpText(identity.locale, message) } : {}),
       ...(quota?.storageQuota && {
@@ -206,7 +215,7 @@ function toolFailure(
   });
   return {
     isError: true,
-    ...authenticationFailure(identity, safe),
+    ...authenticationFailure(identity, requiredScope),
     structuredContent: output,
     content: modelReadableFailure(
       identity.locale,
@@ -217,16 +226,12 @@ function toolFailure(
   };
 }
 
-function authenticationFailure(
+export function authenticationFailure(
   identity: RemoteMcpIdentity,
-  error: { code: string; message: string },
+  scope: string | undefined,
 ) {
-  if (error.code !== "INSUFFICIENT_SCOPE" || identity.resource === undefined)
+  if (identity.resource === undefined || !scope || !isRendererMcpScope(scope))
     return {};
-  const scope = /^Scope (mcp:(?:read|render|cancel|delete)) is required$/.exec(
-    error.message,
-  )?.[1];
-  if (scope === undefined) return {};
   const metadata = new URL(
     "/.well-known/oauth-protected-resource/mcp",
     identity.resource,

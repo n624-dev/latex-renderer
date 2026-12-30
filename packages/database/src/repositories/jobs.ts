@@ -1,3 +1,4 @@
+import { pendingPreparationBytesSql } from "../font-preparation-claims.js";
 import type { DatabaseSync } from "node:sqlite";
 import { projectLinkedJobIdsSql, userJobSql } from "../user-visible.js";
 import { readySourceSql } from "../source-lifecycle.js";
@@ -544,10 +545,14 @@ export class JobsRepository {
       : (this.db
           .prepare(
             `SELECT COALESCE(SUM(reserved_bytes),0) AS bytes,
-              (SELECT COALESCE(SUM(charged_bytes),0) FROM font_versions WHERE owner_user_id=:id) AS fontBytes
+              (SELECT COALESCE(SUM(charged_bytes),0) FROM font_versions WHERE owner_user_id=:id) +
+              (${pendingPreparationBytesSql} AND owner_user_id=:id) AS fontBytes
               FROM source_trees WHERE owner_user_id=:id`,
           )
-          .get({ id }) as { bytes: number; fontBytes: number });
+          .get({ id, now: Date.now() }) as {
+          bytes: number;
+          fontBytes: number;
+        });
     const draftWork = this.db
       .prepare(
         "SELECT COALESCE(SUM(bytes),0) AS bytes FROM draft_work_cache WHERE user_id=?",

@@ -4,10 +4,10 @@ category: Fehlerbehebung und Sicherheit
 title: Fehlerbehebung
 description: Finden Sie die Ursache von Problemen bei Anmeldung, Installation, Umwandlung und Download.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "8cada23ea950"
-translatedFrom: "2692697dfa8b"
+revision: "8377c5ad4de8"
+translatedFrom: "f40fa9b80af6"
 ---
 
 ## Erste Prüfungen {#確認する順序}
@@ -17,6 +17,8 @@ translatedFrom: "2692697dfa8b"
 3. **Lesen Sie Diagnose und Protokoll.** Öffnen Sie im Web die Diagnose der Ergebnisseite. In der CLI finden Sie sie in `.render/errors.json` und im ausführlichen Protokoll `.render/compile.log`.
 
 Öffnen Sie [Benachrichtigungen](/admin/notifications/) im Verwaltungsmenü für offene Probleme und den Verlauf. Die Zahl gibt an, wie viele offene Meldungen ungelesen sind. Folgen Sie dem Link in der Meldung, um die Ursache zu prüfen. Wenn Sie sie für alle als gelesen markieren, bleibt das Problem offen.
+
+Nur Eigentümer sehen Schrifthinweise. Vorübergehende Ausfälle der letzten 24 Stunden werden getrennt von bestätigten Schäden angezeigt. Lizenz- und Sicherheitsmeldungen erfordern eine Prüfung. Schäden und Kompatibilitätsänderungen erfordern eine erfolgreiche Nachprüfung. Bei automatischen Fehlern ist ein erfolgreicher neuer Versuch oder ein gezielter Eingriff nötig.
 
 Administratoren können `n624-latex admin notifications list` ausführen oder im Menü `n624-latex admin` den Eintrag `notifications` wählen. `--all` zeigt auch den Verlauf. `n624-latex admin notifications get ID` zeigt Details. `n624-latex admin notifications seen ID --yes` markiert die Meldung für alle als gelesen. Nach Behebung schließt sie sich automatisch. Nur Eigentümer sehen Meldungen zu Sicherungen.
 

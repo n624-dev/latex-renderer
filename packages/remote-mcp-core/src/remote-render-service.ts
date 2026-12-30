@@ -172,6 +172,7 @@ export class RemoteRenderService {
       storageRoot,
       sourceStore,
       resourceLimits,
+      publicOrigin,
     );
     this.projects = new RemoteProjects(
       database,
@@ -334,6 +335,7 @@ export class RemoteRenderService {
     idempotencyKey: string,
     staged = false,
     relay?: ReadRelayedAttachment,
+    signal?: AbortSignal,
   ) {
     return this.completeAttachments(
       identity,
@@ -345,6 +347,7 @@ export class RemoteRenderService {
           idempotencyKey,
           readStaged,
           relay,
+          signal,
         ),
     );
   }
@@ -361,8 +364,14 @@ export class RemoteRenderService {
     };
     let result: T;
     try {
-      result = await complete((uploadId, path, maxBytes) =>
-        this.uploads.copyStagedAttachment(identity, uploadId, path, maxBytes),
+      result = await complete((uploadId, path, maxBytes, signal) =>
+        this.uploads.copyStagedAttachment(
+          identity,
+          uploadId,
+          path,
+          maxBytes,
+          signal,
+        ),
       );
     } catch (error) {
       // The gateway keeps the same upload state for retryable failures.
@@ -383,6 +392,7 @@ export class RemoteRenderService {
     idempotencyKey: string,
     staged = false,
     relay?: ReadRelayedAttachment,
+    signal?: AbortSignal,
   ) {
     return this.completeAttachments(
       identity,
@@ -394,6 +404,7 @@ export class RemoteRenderService {
           idempotencyKey,
           readStaged,
           relay,
+          signal,
         ),
     );
   }

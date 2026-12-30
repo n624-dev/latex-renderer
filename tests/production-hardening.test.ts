@@ -82,6 +82,26 @@ describe("production hardening", () => {
       );
     }
   });
+  it("allows update admission to finish through the CLI and Caddy", () => {
+    const cli = read("apps/admin-cli/src/index.ts");
+    const proxy = read("deploy/reverse-proxy/Caddyfile.example");
+    expect(cli).toContain("UPDATE_START_TIMEOUT_MS = 100_000");
+    expect(cli.replace(/\s+/g, "")).toContain(
+      'method==="POST"&&["/updates/apply","/updates/rollback","/updates/refresh"].includes(path)?UPDATE_START_TIMEOUT_MS:REQUEST_TIMEOUT_MS',
+    );
+    const start = proxy.slice(
+      proxy.indexOf("@updateStart {"),
+      proxy.indexOf("@admin path"),
+    );
+    expect(start).toContain("method POST");
+    for (const base of ["/admin/v1", "/admin/api/v1"])
+      for (const verb of ["apply", "rollback", "refresh"])
+        expect(start).toContain(`${base}/updates/${verb}`);
+    expect(start).toContain("response_header_timeout 100s");
+    expect(proxy).toMatch(
+      /reverse_proxy @admin [^}]*response_header_timeout 60s/,
+    );
+  });
   it("lets backup controls finish a complete check before their callers give up", () => {
     const seconds = (path: string, pattern: RegExp) => {
       const value = pattern.exec(read(path))?.[1];

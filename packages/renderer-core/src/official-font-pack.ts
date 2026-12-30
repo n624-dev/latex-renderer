@@ -11,6 +11,7 @@ import { sha256Hex } from "@latex-renderer/shared";
 import { assembleInventory, verifyContents } from "./font-pack-inventory.js";
 import {
   verifyFontPackProvenance,
+  checkDetachedProof,
   type FontPackReleasePin,
   type VerifyFontProvenance,
 } from "./font-pack-provenance.js";
@@ -103,6 +104,25 @@ export async function verifyFontPackReleases(
   packs: ReadonlyMap<string, DetachedPack>,
   verify: VerifyFontProvenance,
 ) {
+  if (typeof verify !== "function") throw new Error("Missing offline verifier");
+  return readReleases(pins, runtimeDigest, packs, verify);
+}
+
+// Reconstruct an archive without asserting authenticity or refreshing trust.
+export function inspectArchivedReleases(
+  pins: readonly FontPackReleasePin[],
+  runtimeDigest: string,
+  packs: ReadonlyMap<string, DetachedPack>,
+) {
+  return readReleases(pins, runtimeDigest, packs, null);
+}
+
+async function readReleases(
+  pins: readonly FontPackReleasePin[],
+  runtimeDigest: string,
+  packs: ReadonlyMap<string, DetachedPack>,
+  verify: VerifyFontProvenance | null,
+) {
   const root = pins[0];
   if (!root || pins.length > 17 || packs.size !== pins.length)
     throw new Error("Invalid font pack set");
@@ -152,12 +172,15 @@ export async function verifyFontPackReleases(
     // input after returning. These bytes will determine every blob request.
     const bytes = Uint8Array.from(pack.manifest);
     const sourceCommit = pin.sourceCommit;
-    const attestation = await verifyFontPackProvenance(
-      pin,
-      Buffer.from(bytes),
-      pack.provenance,
-      verify,
-    );
+    if (verify)
+      await verifyFontPackProvenance(
+        pin,
+        Buffer.from(bytes),
+        pack.provenance,
+        verify,
+      );
+    else checkDetachedProof(pin, bytes, pack.provenance);
+    const attestation = { subject: pin.subject, bundle: pin.bundle };
     const manifest = parseManifest(bytes);
     if (
       manifest.pack.id !== id ||

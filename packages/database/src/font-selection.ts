@@ -37,13 +37,20 @@ export function revisionFontIds(db: RendererDatabase, revisionId: string) {
   const revision = db.raw
     .prepare("SELECT font_selection FROM project_revisions WHERE id=?")
     .get(revisionId);
-  if (revision && revision.font_selection !== ids.join(","))
+  if (revision) assertRevisionFontSelection(revision.font_selection, ids);
+  return ids;
+}
+
+export function assertRevisionFontSelection(
+  selection: unknown,
+  ids: readonly string[],
+) {
+  if (selection !== ids.join(","))
     throw new AppError(
       "FONT_REVISION",
       "Selected font is missing or unavailable",
       409,
     );
-  return ids;
 }
 
 // New renders always recheck the selection under the admission write lock.

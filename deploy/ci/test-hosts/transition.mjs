@@ -48,6 +48,10 @@ import {
 } from "../../scripts/backup-retention.mjs";
 import { UpdaterSlots } from "../../scripts/updater-slots.mjs";
 import { RecoveryStore } from "../../scripts/update-recovery.mjs";
+import {
+  requireRegularVerifier,
+  servingBinding,
+} from "./https-builds-guest.mjs";
 
 const app = "/opt/latex-renderer";
 const current = app + "/current";
@@ -304,11 +308,13 @@ export async function pauseTransition({
   run,
   slots,
   target,
+  httpsBuilds,
   fixture,
   data,
   maintenance,
   baseline: published,
 }) {
+  const serving = servingBinding(httpsBuilds, process.env);
   const { state } = await verifySelectedUpdater(slots, baseline);
   await stage("installed-latest");
   await checkAutomaticPolicy(run, published, "up-to-date");
@@ -329,8 +335,11 @@ export async function pauseTransition({
     await assert.rejects(lstat(app + "/host-runtime"), { code: "ENOENT" });
   }
   await stage("fence");
-  await rename(local, system);
-  if (mode === "classic") await symlink(system, local);
+  if (serving) await requireRegularVerifier();
+  else {
+    await rename(local, system);
+    if (mode === "classic") await symlink(system, local);
+  }
   // Stop the public process after its durable fence, before the first
   // policy publication. No installed file or production code path changes.
   await retryHostJob((options) =>
@@ -381,6 +390,7 @@ with subprocess.Popen(["${cli}", "server", "update-preflight"]) as child:
     "/etc/latex-renderer/ci/transition.json",
     JSON.stringify({
       before,
+      serving,
       data,
       schema: fixture.schema,
       fixtureHash: hash(JSON.stringify(fixture)),
@@ -394,11 +404,12 @@ with subprocess.Popen(["${cli}", "server", "update-preflight"]) as child:
     managedLatest: "unavailable",
     before: before.units,
     version: output("/usr/bin/dpkg-query", "-W", "-f=${Version}", "n624-latex"),
-    verifier: mode === "classic" ? "symlink" : "system",
+    verifier: serving ? "regular" : mode === "classic" ? "symlink" : "system",
+    serving,
   });
 }
 
-async function ready(slots, installed, target) {
+export async function ready(slots, installed, target) {
   const { state } = await verifySelectedUpdater(slots, target);
   const info = await waitForInstalledController(await installedController());
   verifyControllerIdentity(info, installed, state.current, {
@@ -454,7 +465,7 @@ async function rollbackRequest(call, refusal) {
   const { id } = await retryCiMutation(
     () => {
       assert(
-        phaseTimeLeft() > 30_000,
+        phaseTimeLeft() > 90_000,
         "Too little phase time to start rollback",
       );
       return call("/v1/rollback", {}, 202);
@@ -757,13 +768,16 @@ export async function resumeTransition({
   root,
   run,
   target,
+  httpsBuilds,
   maintenance,
   completeDeferredRuntimeRebuild,
 }) {
   const slots = new UpdaterSlots(app + "/updater", 0);
-  const { before, data, schema, fixtureHash } = await json(
+  const { before, data, schema, fixtureHash, serving } = await json(
     "/etc/latex-renderer/ci/transition.json",
   );
+  assert.deepEqual(servingBinding(httpsBuilds, process.env), serving);
+  if (serving) assert.equal(process.env.TRANSITION_PHASE, "apply");
   assert.equal(await readFile(sentinel, "utf8"), data);
   if (process.env.TRANSITION_PHASE === "recovered") {
     await stage("final-boot");
@@ -814,6 +828,30 @@ export async function resumeTransition({
   );
   const fixture = readPredecessorFixture(schema);
   assert.equal(hash(JSON.stringify(fixture)), fixtureHash);
+  if (serving) {
+    const { servePredecessor } = await import("./https-serving-guest.mjs");
+    const result = await servePredecessor({
+      root,
+      run,
+      stage,
+      target,
+      httpsBuilds,
+      maintenance,
+      historical: baselineRoot,
+      fixture,
+      data,
+      completeDeferredRuntimeRebuild,
+    });
+    return evidence(target, "serving-a", result.slot, {
+      serving,
+      result,
+      notify: true,
+      render: true,
+      routesVerified: true,
+      recoveryVerified: true,
+      listenerStopped: true,
+    });
+  }
   const databaseBefore = readRecoveryDatabase(undefined, fixture.job.id);
   let host, resumeTriggers;
   await stage("bootstrap");
@@ -852,8 +890,25 @@ export async function resumeTransition({
   await verifyPredecessorFixture(fixture, await expectedSchema(target.source));
   assert.equal(await readFile(sentinel, "utf8"), data);
   run("/usr/bin/env", standaloneSmokeArgs);
+  // Recovery restores the predecessor's Manager state. Keep only the
+  // candidate's public identity in the already bounded applied record.
+  let fontRuntime;
+  if (
+    target.sourceRef &&
+    process.env.INGRESS_REHEARSAL === "false" &&
+    mode === "classic" &&
+    tag === transitionBaselineTag("earliest") &&
+    /^ID=debian$/m.test(await readFile("/etc/os-release", "utf8"))
+  ) {
+    const { captureRuntime } = await import("./font-images.mjs");
+    fontRuntime = await captureRuntime(imageRoot, target.source);
+  }
   maintenance.resume();
-  await evidence(target, "applied", slot, { data: true, render: true });
+  await evidence(target, "applied", slot, {
+    data: true,
+    render: true,
+    fontRuntime,
+  });
   await maintenance.pause();
   if (process.env.INGRESS_REHEARSAL === "true") {
     assert(
@@ -862,8 +917,29 @@ export async function resumeTransition({
           "/server-update-validation.yml@refs/heads/",
         ),
     );
+    let control;
+    if (
+      mode === "classic" &&
+      tag === transitionBaselineTag("earliest") &&
+      process.env.HOSTNAME_ACCEPTANCE === "false" &&
+      /^ID=debian$/m.test(await readFile("/etc/os-release", "utf8"))
+    ) {
+      await stage("https-pair");
+      const { rehearsePair } = await import("./https-pair-guest.mjs");
+      control = await rehearsePair(target, slot, baselineRoot, stage);
+    }
     await stage("ingress-fixture");
     const { rehearseIngress } = await import("./ingress-fixture.mjs");
+    if (process.env.HTTPS_CONFIG_RECOVERY === "true") {
+      assert(control);
+      const { recoveryContext } = await import("./https-recovery-guest.mjs");
+      return rehearseIngress(
+        baselineRoot,
+        stage,
+        fixture.owner.id,
+        recoveryContext(target, slot, baselineRoot, control),
+      );
+    }
     return rehearseIngress(baselineRoot, stage, fixture.owner.id);
   }
   if (idleBackup) await verifyIdleBackup(run);

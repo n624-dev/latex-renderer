@@ -4,10 +4,10 @@ category: API
 title: Publikt API
 description: Skicka ett ZIP-arkiv via HTTP, kontrollera konverteringen och hämta PDF-filen.
 navOrder: 70
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "9c70f36d5403"
-translatedFrom: "e5dd6271ebed"
+revision: "f738d9d62684"
+translatedFrom: "a7644271da94"
 ---
 
 ## Arbetsgång {#利用の流れ}
@@ -35,6 +35,7 @@ Skicka alla åtkomstuppgifter i HTTP-huvudet `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Läsa det delade utkastets metadata och filer.
   - `render:draft:write` — Öppna, redigera och spara delade utkast.
   - `render:pdf:inspect` — Begära och läsa PDF-kontroller för jobb som ägs av nyckeln.
+  - `render:fonts:prepare` — Local MCP får bara hämta och registrera nyckelägarens privata teckensnitt. Utan detta val visas inte verktyget i listan. Det är ännu inte tillgängligt. En administratör måste välja behörigheten när en ny API-nyckel för rendering utfärdas. Även `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` krävs. Befintliga nycklar får inte behörigheten vid nyckelbyte, uppdatering eller återanslutning. [Ändrade behörigheter sedan v1.12.2 Stable](/sv/docs/updates/#permission-changes)
 - **Kortlivade token (`uploadTicket` och `jobTicket`).** För att ladda upp ZIP, kontrollera status, avbryta, hämta filer eller ta bort ett jobb. För att avbryta eller ta bort med en förnyad biljett behöver nyckeln även `render:create`.
 
 Välj uttryckligen behörigheterna för att läsa eller ändra dokumentets tillstånd och för att rensa versioner när nyckeln utfärdas.

@@ -31,6 +31,8 @@ The reusable Source flow separates long-lived authorization from upload capabili
 
 Select the document-state read, document-state write, and revision cleanup scopes explicitly when issuing a key. Existing keys retain their issued scopes.
 
+The optional Local MCP scope `render:fonts:prepare` is reserved for retrieving and registering only the key owner's private fonts. The tool is not yet available. It will require explicit grants of this scope, `render:create`, `render:project:read`, `render:fonts:read` and `render:fonts:write` on the same render key. No existing operation requires the new scope. Rotation preserves the original grants. Updates and reconnection never add it.
+
 The legacy render-ticket flow remains compatible: `POST /api/v1/render-tickets` with ZIP size/SHA-256 reserves a Job and returns a Job-scoped upload ticket for `PUT /api/v1/jobs/:jobId/source`.
 
 API keys are HMAC-SHA-256 protected with a server-side pepper. Tickets include subject security versions, are revalidated against account/key state, and support JTI/KID revocation. Upload tickets are scoped to the reserved Source or Job and must not be reused as general API credentials.

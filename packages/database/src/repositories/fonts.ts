@@ -1,9 +1,16 @@
+import {
+  fontStagingLifetimeMs,
+  pendingPreparationBytesSql,
+} from "../font-preparation-claims.js";
 import type { DatabaseSync } from "node:sqlite";
 import { fontEngines } from "@latex-renderer/contracts";
 import type { FontRegistrationEvidence } from "@latex-renderer/contracts/font-supply";
 import { AppError, nowIso } from "@latex-renderer/shared";
 import { prepareFontEvidence, registrationRights } from "../font-evidence.js";
-import { selectableFont } from "../font-selection.js";
+import {
+  assertRevisionFontSelection,
+  selectableFont,
+} from "../font-selection.js";
 import { withWriteTransaction } from "../write-transaction.js";
 import type { UserRow } from "./users.js";
 export interface FontFace {
@@ -52,12 +59,16 @@ export interface FontVersion extends FontDeclaration {
   faces: FontFace[];
 }
 
+// Keep the legacy upload collector away from operation-owned rows. The
+// original, shorter deadline is enforced via font_update_staging.
+export const fontUpdateHold = "9999-12-31T23:59:59.999Z";
 const fields = `id,origin,version,filename,scope,state,sha256,size,created_at AS createdAt,
   license_name AS licenseName,license_text AS licenseText,faces_json`;
 // Any administrator can manage a shared font, so it stays manageable when its uploader leaves.
 const accessible = `(owner_user_id=? OR (scope='shared' AND (state='ready'
   OR EXISTS (SELECT 1 FROM users WHERE id=? AND role<>'user')))) AND state IN ('ready','disabled')`;
 const visible = `${accessible} AND ${selectableFont()}`;
+const pinned = `${accessible} AND ${selectableFont(true)}`;
 function version(row: unknown): FontVersion {
   const { faces_json, ...record } = row as Omit<FontVersion, "faces"> & {
     faces_json: string;
@@ -134,7 +145,7 @@ export class FontsRepository {
         size,
         charge,
         nowIso(),
-        new Date(Date.now() + 600000).toISOString(),
+        new Date(Date.now() + fontStagingLifetimeMs).toISOString(),
       );
   }
   rights(userId: string, id: string) {
@@ -142,11 +153,15 @@ export class FontsRepository {
     return registrationRights(this.db, userId, id);
   }
   pendingBytes() {
+    // Verified files already occupy disk. Their full user quota charge
+    // remains in font_versions until collection.
     const row = this.db
       .prepare(
-        "SELECT COALESCE(sum(charged_bytes),0) AS bytes FROM font_versions WHERE state='staging'",
+        `SELECT COALESCE(sum(charged_bytes),0) + (${pendingPreparationBytesSql}) AS bytes
+         FROM font_versions WHERE state='staging' AND NOT EXISTS (
+           SELECT 1 FROM font_update_staging WHERE font_id=font_versions.id AND stage_prepared=1)`,
       )
-      .get();
+      .get({ now: Date.now() });
     return Number(row?.bytes);
   }
   finish(id: string, state: "ready" | "deleting") {
@@ -157,13 +172,20 @@ export class FontsRepository {
       .run(state, id);
   }
   requireStaging(id: string) {
-    if (
-      !this.db
-        .prepare(
-          "SELECT 1 FROM font_versions WHERE id=? AND state='staging' AND expires_at>?",
-        )
-        .get(id, nowIso())
-    )
+    const row = this.db
+      .prepare(
+        "SELECT expires_at FROM font_versions WHERE id=? AND state='staging'",
+      )
+      .get(id);
+    const deadline =
+      row?.expires_at === fontUpdateHold
+        ? this.db
+            .prepare(
+              "SELECT stage_expires_at FROM font_update_staging WHERE font_id=?",
+            )
+            .get(id)?.stage_expires_at
+        : row?.expires_at;
+    if (typeof deadline !== "string" || deadline <= nowIso())
       throw new AppError("FONT_EXPIRED", "Font upload expired", 409);
   }
   // The original font store migration backfilled empty selections. Only
@@ -181,7 +203,7 @@ export class FontsRepository {
     const rows = this.db
       .prepare(
         `SELECT jf.font_id, f.filename, f.version FROM job_fonts jf
-      LEFT JOIN (SELECT id,filename,version FROM font_versions WHERE ${accessible} AND ${selectableFont(true)}) f ON f.id=jf.font_id
+      LEFT JOIN (SELECT id,filename,version FROM font_versions WHERE ${pinned}) f ON f.id=jf.font_id
       WHERE jf.job_id=? ORDER BY jf.font_id LIMIT 17`,
       )
       .all(userId, userId, jobId);
@@ -198,6 +220,64 @@ export class FontsRepository {
       id: String(row.font_id),
       version: String(row.version),
     }));
+  }
+
+  // Read ownership, the selection and its visible registrations in one snapshot.
+  // A hidden registration still occupies its slot in the saved selection.
+  revisionSelection(revisionId: string, userId: string) {
+    const rows = this.db
+      .prepare(
+        `SELECT r.font_selection, rf.font_id, f.*,
+        r.created_at >= (SELECT applied_at FROM schema_migrations WHERE version=55) AS recorded
+       FROM project_revisions r JOIN projects p ON p.id=r.project_id
+       LEFT JOIN revision_fonts rf ON rf.revision_id=r.id
+       LEFT JOIN (SELECT ${fields} FROM font_versions WHERE ${pinned}) f ON f.id=rf.font_id
+       WHERE r.id=? AND p.owner_user_id=? AND p.deleted_at IS NULL
+       ORDER BY rf.font_id`,
+      )
+      .all(userId, userId, revisionId, userId);
+    const first = rows[0];
+    if (!first)
+      throw new AppError(
+        "PROJECT_REVISION_NOT_FOUND",
+        "Project revision does not exist",
+        404,
+      );
+    const fonts = new Map<string, FontVersion | null>();
+    for (const { font_selection, font_id, recorded, ...row } of rows) {
+      if (font_id == null) {
+        assertRevisionFontSelection(font_selection, []);
+        return { fonts, recorded: Boolean(recorded) };
+      }
+      fonts.set(String(font_id), row.id == null ? null : version(row));
+    }
+    assertRevisionFontSelection(first.font_selection, [...fonts.keys()]);
+    return { fonts, recorded: true };
+  }
+
+  recordedRevisionSelection(revisionId: string, userId: string) {
+    try {
+      const { fonts, recorded } = this.revisionSelection(revisionId, userId);
+      if (!recorded || fonts.size > 16) return null;
+      const selection = [];
+      for (const font of fonts.values()) {
+        if (!font) return null;
+        selection.push({
+          name: font.filename,
+          id: font.id,
+          version: font.version,
+        });
+      }
+      return selection;
+    } catch (error) {
+      if (
+        error instanceof AppError &&
+        (error.code === "FONT_REVISION" ||
+          error.code === "PROJECT_REVISION_NOT_FOUND")
+      )
+        return null;
+      throw error;
+    }
   }
 
   forJob(jobId: string) {

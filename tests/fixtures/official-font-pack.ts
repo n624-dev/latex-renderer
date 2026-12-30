@@ -110,7 +110,12 @@ export function signed(claims: Claims, key = fixtureKey(1)) {
   ).toString("base64");
   return Buffer.from(JSON.stringify({ claims, signature }) + "\n");
 }
-export const verifyFixture: VerifyFontProvenance = (_manifest, bytes) => {
+export const verifyFixture: VerifyFontProvenance = (_manifest, bytes) =>
+  verifyFixtureProof(bytes, trusted);
+export function verifyFixtureProof(
+  bytes: Uint8Array,
+  key: ReturnType<typeof createPublicKey>,
+) {
   const line = Buffer.from(bytes).toString();
   const proof = JSON.parse(line) as { claims: Claims; signature: string };
   const { claims, signature } = proof;
@@ -119,13 +124,13 @@ export const verifyFixture: VerifyFontProvenance = (_manifest, bytes) => {
     !verify(
       null,
       Buffer.from(JSON.stringify(claims)),
-      trusted,
+      key,
       Buffer.from(signature, "base64"),
     )
   )
     throw new Error("Invalid fixture signature");
   return Promise.resolve(claims);
-};
+}
 export function release(
   manifest: Uint8Array = assembled.manifest,
   changes: Partial<Claims> = {},

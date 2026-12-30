@@ -4,10 +4,10 @@ category: Yapay zekâ ve MCP
 title: Yapay zekâ bağlantıları (Kendi sunucunuz)
 description: ChatGPT veya Claude’u kendi Renderer sunucunuza bağlayın ve erişimi yönetin.
 navOrder: 46
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "930f8da0771a"
-translatedFrom: "acc261bc6bd8"
+revision: "a9402f87b70a"
+translatedFrom: "c8b74e2519c7"
 ---
 
 Bu kılavuz, ortak ağ geçidi üzerinden kendi sunucunuza bağlanmanız içindir. [Yapay zekâ bağlantıları (Bu site)](/tr/docs/mcp/)
@@ -16,34 +16,35 @@ Ortak ağ geçidi istekleri iletir. Belgeleri işlemek için kendi barındırdı
 
 ## Uygulamayı ekleme {#アプリを追加する}
 
-Yöneticinin HTTPS aktarım hizmetini veya aracıyı bir kez etkinleştirmesi gerekir. Her iki tablodaki URL **genel ağ geçidine** aittir.
+Yöneticinin HTTPS aktarım hizmetini veya aracıyı bir kez etkinleştirmesi gerekir. HTTPS bağlantısı için kendi sunucunuzun adresini sonraki ağ geçidi sayfasında girin.
 
-**ChatGPT** — Web sürümünde uygulama ayarlarından geliştirici modunu açın ve bir uygulama oluşturun.
+**Claude’un herkese açık dizini**
 
-| Alan | Değer |
-| --- | --- |
-| Ad | Daha önce kullanmadığınız bir ad |
-| MCP sunucusunun URL’si | `https://latex-mcp.n624.jp/mcp` |
-| Kimlik doğrulama | OAuth |
-| İstemci kimliği ve gizli anahtarı | İkisini de boş bırakın |
+`Connectors` → `Discover` yolunu izleyip `LaTeX Renderer` seçeneğini bulun ve seçin. Bağlanmak için `Connect` veya `Install` düğmesine basın.
 
-**Claude** — Eklentiler bölümünde ekleme menüsünü açın ve özel bir bağlayıcı seçin.
+**Claude için alternatif yöntem**
 
-| Alan | Değer |
-| --- | --- |
-| Sunucu URL’si | `https://latex-mcp.n624.jp/mcp` |
-| Ad | İstediğiniz bir ad |
-| Oturum açma yöntemi | OAuth (otomatik algılanır) |
-| OAuth istemcisi | `Claude's OAuth client (CIMD)` |
-| Ek başlıklar | Yok |
+1. Özel bir bağlayıcı eklemek için bağlayıcılar sayfasında `Add` → `Custom` → `Web` yolunu izleyin.
+2. Bir ad ve genel ağ geçidinin URL’sini (`https://latex-mcp.n624.jp/mcp`) girip `Continue` düğmesine basın.
+3. Otomatik algılanan OAuth ayarlarını koruyun. `OAuth client` alanında `Use Claude’s published identity (Recommended)` seçeneğini belirleyin. Ek başlık girmeden `Add` düğmesine basın.
 
-Entegrasyon henüz iki dizinde de listelenmiyor. Planınızı ve çalışma alanı ayarlarını kontrol edin.
+LaTeX Renderer henüz ChatGPT dizininde yer almıyor. ChatGPT’yi veya Claude’da özel bir bağlayıcıyı elle yapılandırmak için aşağıdaki tabloyu kullanın.
 
-Her iki uygulamada da ağ geçidi sayfasına **kendi LaTeX Renderer adresinizi** girin, örneğin `latex.example.com`. LaTeX Renderer hesabınızla oturum açın. Özel bir sunucu için bağlantı kodu kullanın.
+| Alan | ChatGPT | Claude |
+| --- | --- | --- |
+| İlk adım | Web sürümünde uygulama ayarlarından geliştirici modunu açın ve bir uygulama oluşturun. | Özel bir bağlayıcı eklemek için bağlayıcılar sayfasında `Add` → `Custom` → `Web` yolunu izleyin. |
+| Ad | Daha önce kullanmadığınız bir ad | İstediğiniz bir ad |
+| MCP sunucusunun URL’si | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
+| Kimlik doğrulama | OAuth | OAuth (otomatik algılanır) |
+| İstemci kimliği ve gizli anahtarı | İkisini de boş bırakın | — |
+| OAuth client | — | `Use Claude’s published identity (Recommended)` |
+| Ek başlıklar | — | Yok |
 
-Kimin erişim istediğini ve tarayıcının hangi siteye döneceğini kontrol edin. Alan adları aynıysa yalnızca bir kez gösterilir. Yalnızca **Uygulamanın bildirdiği ad (doğrulanmadı)** bilgisine güvenmeyin. İsteği veya yerel bir uygulamaya dönüşü beklemiyorsanız **İptal** seçeneğini kullanın.
+Planınızı ve çalışma alanı ayarlarını kontrol edin.
 
 ## Bağlantı yöntemini seçme {#renderer-への接続方式を選ぶ}
+
+Kimin erişim istediğini ve tarayıcının hangi siteye döneceğini kontrol edin. Alan adları aynıysa yalnızca bir kez gösterilir. Yalnızca **Uygulamanın bildirdiği ad (doğrulanmadı)** bilgisine güvenmeyin. İsteği veya yerel bir uygulamaya dönüşü beklemiyorsanız **İptal** seçeneğini kullanın.
 
 ### HTTPS {#https}
 
@@ -59,12 +60,15 @@ Yönetici 443 numaralı bağlantı noktasında herkese açık HTTPS erişimini y
 
 ### İzinler {#権限}
 
-Varsayılan izinler `mcp:read` ve `mcp:render` seçenekleridir. Renderer’da görevleri iptal etme ve kayıtlı projelerle sonuçları silme izinlerini ayrı ayrı seçin. İkisi de başlangıçta kapalıdır. Silme için okuma veya işleme izni gerekir. Bu izni aynı anda verebilirsiniz. İzin eklemek için yeniden bağlanın. Yalnızca izin verilen araçlar listelenir. Liste eskiyse uygulamada yenileyin.
+Varsayılan izinler `mcp:read` ve `mcp:render` seçenekleridir.
 
 - **Belgeleri ve sonuçları görüntüleme** (`mcp:read`) — Uygulama günlükleri ve ayarları da okuyabilir, dosyaları indirebilir.
 - **Belge oluşturma, düzenleme ve dönüştürme** (`mcp:render`) — Belgeye dosya da ekleyebilir ve belgeden dosya silebilir.
 - **Dönüştürmeleri durdurmaya izin ver** (`mcp:cancel`) — Sırada bekleyen ve devam eden dönüştürmeleri durdurabilir.
 - **Projelerin ve dönüştürme sonuçlarının silinmesine izin ver** (`mcp:delete`) — Revizyonları da silebilir, sonuçların saklama süresini ve son sürümü değiştirebilir.
+- **Kişisel yazı tiplerini indirmeye ve kaydetmeye izin ver** (`mcp:fonts:prepare`) — Uygulama yalnızca size ait kişisel yazı tiplerini indirip kaydedebilir. Bu seçeneği işaretlemezseniz ilgili araçlar listede görünmez. Varsayılan olarak kapalıdır. Bu sürüm yalnızca seçiminizi saklar. Yazı tipi indirmez veya kaydetmez. [v1.12.2 Stable sonrasındaki izin değişiklikleri](/tr/docs/updates/#permission-changes)
+
+Renderer’da görevleri iptal etme ve kayıtlı projelerle sonuçları silme izinlerini ayrı ayrı seçin. İkisi de başlangıçta kapalıdır. Silme için okuma veya işleme izni gerekir. Bu izni aynı anda verebilirsiniz. İzin eklemek için yeniden bağlanın. Yalnızca izin verilen araçlar listelenir. Liste eskiyse uygulamada yenileyin.
 
 Eski Renderer sürümlerine HTTPS ile bağlanırken ağ geçidi yalnızca uygulama isterse işaretlenmemiş iptal kutusunu gösterir. Silme için açık bir istek ve önceden verilmiş okuma veya işleme izni gerekir.
 
@@ -78,13 +82,19 @@ Ağ geçidinde **Sunucu**, **Hesap** ve **İzinler** bilgilerini kontrol edip **
 
 ## Ekler ve indirmeler {#添付とダウンロード}
 
-ChatGPT’den içe aktarma etkinse bir TeX ZIP arşivi, 2–100 ayrı dosya veya inceleme için bir PDF (en fazla 20 MiB) ekleyin. PDF ve rapora kabulden itibaren bir saat erişebilirsiniz.
+**ChatGPT** için dosya URL’lerinden içe aktarma açık olmalıdır. HTTPS bağlantısında ekleri Renderer, aracı bağlantısında ağ geçidi alır.
+
+Bir TeX ZIP arşivi, 2–100 ayrı dosya veya inceleme için bir PDF (en fazla 20 MiB) ekleyin. PDF ve rapora kabulden itibaren bir saat erişebilirsiniz.
+
+[Ek içe aktarma sonucunu alma](/tr/docs/mcp/#添付の取り込み結果を確認する) / [ChatGPT’ye eklenen PDF’yi inceleme](/tr/docs/mcp/#chatgptに添付したpdfを検査する)
+
+**Claude**’un yerleşik dosya aktarımı için dizin kaydı, sunucu onayı ve uygun bir hesap gerekir. Özel bağlayıcı tek başına yetmez. Claude’da dosya aktarımını açın. Doğrudan yükleme varsayılan olarak kapalıdır ve ağ geçidinin izin verdiği, `mcp:render` yetkili bir profil gerektirir.
+
+Aktarım açıksa Claude tek seferde bir ZIP, 1–10 boş olmayan dosya veya inceleme için bir PDF kabul eder. Yanıt başına en fazla on dosya indirilebilir.
+
+Dosya ekleyemiyorsanız ZIP arşivini [Renderer web uygulamasından](/tr/docs/web/) yükleyin veya [parçalar hâlinde gönderin](/tr/docs/mcp/#chunked-upload).
 
 Renderer varsayılan olarak ZIP başına 20 MiB, açıldıktan sonra toplam 100 MiB ve en fazla 500 dosya kabul eder.
-
-HTTPS bağlantısında ekleri Renderer, aracı bağlantısında ağ geçidi alır.
-
-Claude’un yerleşik dosya aktarımı için dizin kaydı, sunucu onayı ve uygun bir hesap gerekir. Aktarım açıksa Claude tek seferde bir ZIP, 1–10 boş olmayan dosya veya inceleme için bir PDF kabul eder. Yanıt başına en fazla on dosya indirilebilir.
 
 Örnek ayarlarda aracı üzerinden tek seferde toplam 20 MiB içe aktarılabilir ve dosya başına 200 MiB indirilebilir. İstemci ve sunucu sınırları da geçerlidir. Korumalı PDF ve ZIP bağlantılarını onay verdiğiniz tarayıcıda açın ve paylaşmayın. Süre dolunca (varsayılan on dakika) yeni bağlantı isteyin. Büyük dosyalar için Renderer web uygulamasını kullanın.
 
@@ -100,19 +110,21 @@ Ağ geçidi bağlantı bilgilerini, hesap kimliklerini, Renderer sağlarsa gör�
 
 ## Sorun giderme {#接続できないとき}
 
+- HTTPS üzerinden oturum açtıktan sonra aynı anda iki özdeş onay sayfası açılırsa bağlantıyı yalnızca birinde onaylayın.
 - **Renderer bağlantısı doğrulanamadı** — Herkese açık HTTPS adresini, Renderer sürümünü ve aktarma ayarlarını kontrol edip yeniden deneyin.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Yöneticiden aracıyı ve Renderer’ı güncellemesini isteyin.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Yöneticiden içe aktarma ayarlarını kontrol etmesini isteyin. Bağlantı süresi dolarsa aynı dosyaları yeniden eklemeden önce içe aktarmanın tamamlanıp tamamlanmadığını kontrol edin.
+- `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — İçe aktarma kapalı. Yöneticiden açmasını isteyin. [ChatGPT ekleri](/tr/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_ORIGIN_INVALID` — Dosya kaynağına izin verilip verilmediğini kontrol edin. [ChatGPT ekleri](/tr/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_EXPIRED` — Bağlantı süresi dolarsa aynı dosyaları yeniden eklemeden önce içe aktarmanın tamamlanıp tamamlanmadığını kontrol edin. [Ek içe aktarma sonucunu alma](/tr/docs/mcp/#添付の取り込み結果を確認する)
+- `gateway_busy` durumunda `retryAfterSeconds` saniye bekleyin. Yanıt gelmezse yazma işlemini yinelemeden önce sonucu kontrol edin.
+- `SVG_NOT_RETRYABLE` — Yalnızca PDF oluşturulduysa ve SVG başarısız olduysa SVG’yi yeniden deneyin.
+- `RETENTION_CONFLICT` — Depolama modunu ve mevcut korumaları kontrol edin. Yalnızca bireysel modda korumasız sonuçları sabitleyebilir ve mevcut korumaları kaldırabilirsiniz. Son kullanma süresini yalnızca erişilebilir, korumasız ve artık kullanılmayan sonuçlar için değiştirin.
 - `invalid_client` hatasında adresi kontrol edip uygulamayı yeniden kaydedin.
 - Kod geçersizse baştan başlayın. **Çevrimdışı** durumunda yöneticiden aracıyı kontrol etmesini isteyin.
 - **Bakımda** veya `429` durumunda bekleyin. Kesintiden sonra yeniden göndermeden önce işi kontrol edin.
 
 ## Sunucu yönetimi {#管理者向けの操作}
 
-Genel adresi kontrol etmek için sunucu ayarlarında **HTTPS aktarma** bölümünü açın. `/mcp` ve `/.well-known/oauth-protected-resource/mcp` yollarına 443 numaralı bağlantı noktasından HTTPS ile erişilebilmelidir.
-
-Durumu `sudo n624-latex server ai https status --json` ile de kontrol edebilirsiniz. Değişikliği `sudo n624-latex server ai https enable` veya `sudo n624-latex server ai https disable` ile inceleyin ve onaylamak için komutu `--approval ID` ekleyerek tekrarlayın. Normalde Remote MCP yeniden başlar. Hizmet durdurulmuşsa veya hata nedeniyle durmuşsa kapatma ayarı hizmet başlatılmadan kaydedilir. Sonraki başlatmada aktarım kapalı kalır. Aktarımı kapattığınızda aracıyla paylaşılan anahtar korunur.
-
-`server ai` için eski `server chatgpt` adı da geçerlidir. `--skip` ile kurulumu erteleyin. Aracıyı `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` ile kaydedin. Hizmeti ayrıca yapılandırıp başlatın ve `sudo n624-latex server ai --status` ile kontrol edin.
-
-`--stop` hizmeti durdurur ve devre dışı bırakır. `--retire-key` önce anahtarı iptal eder, ardından hizmeti durdurur ve devre dışı bırakır. Anahtarı yenilemek için kayıt komutuna `--rotate-agent-key` ekleyin. Anahtar başarıyla yenilendikten sonra aracı hizmetini yeniden başlatın. `--retire-key` sonrasında yeniden kaydolursanız bunun yerine `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` komutunu çalıştırın.
+- [Renderer’ı genel ağ geçidine bağlama](/tr/docs/self-hosting/#ai-relay)
+- [ChatGPT ekleri](/tr/docs/self-hosting/#chatgpt-attachments)
+- [Kendi genel ağ geçidinizi yönetme](/tr/docs/self-hosting/#public-mcp-gateway)

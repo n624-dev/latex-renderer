@@ -10,6 +10,12 @@ import {
   OPERATOR_SETTINGS,
 } from "./operator-settings.mjs";
 
+export {
+  attachmentSetting,
+  attachmentSettingDefinitions,
+  attachmentSettings,
+} from "./attachment-settings.mjs";
+
 export const defaultMaxUserActiveJobs = 20;
 export const defaultMaxServiceAccountActiveJobs = 5;
 const orphan = OPERATOR_SETTINGS.sourceOrphanRetentionMinutes;

@@ -6,8 +6,8 @@ description: Nastavte přihlášení, HTTPS a provozní limity připraveného se
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "a2a0afae1007"
-translatedFrom: "0c4b176dd757"
+revision: "5a750af47bcf"
+translatedFrom: "ea1c78a5bb23"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -264,9 +264,23 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Čeká se na obnovu — `sudo n624-latex server config recover`
 
+## Stav aktualizací písem {#font-status}
+
+Na nainstalovaném serveru najdete společná pravidla této verze v přehledu v prohlížeči a v nabídce terminálu.
+
+Zdroje nejsou nastaveny. Stahování, aktualizace, aktivace a automatické opravy jsou vypnuté. Připravenost písem a dostupnost aktualizací nebyly ověřeny.
+
+Průvodce nemůže ověřit vaši totožnost správce, proto nenačítá vaše cíle, kvótu ani historii.
+
+- **Přihlaste se jako správce → [Systém](/admin/system/) → Zkontrolovat aktualizace vlastních písem**
+- Použijte CLI s vlastním klíčem správce (`admin:system:read`)
+  `n624-latex admin system font-updates --format text`
+
 ## Odesílání oznámení {#notification-delivery}
 
 Odesílání je ve výchozím nastavení vypnuté. Po instalaci může vlastník serveru v prohlížeči nebo terminálu vybrat události pro každý cíl, uložit nastavení a odeslat test. Použijte HTTPS s klíčem HMAC o délce alespoň 32 znaků nebo SMTP. Pro SMTP zvolte TLS od začátku spojení (obvykle port 465) nebo STARTTLS (obvykle port 587).
+
+Každou událost písma vyberte zvlášť. Názvy osobních písem, souborů, dokumentů a projektů se neposílají.
 
 Vyberte události. Chcete-li zachovat cíl, nechte všechna jeho pole prázdná. Změna nebo vypnutí cíle smaže čekající zprávy. Pokud cíl ponecháte, odstraní se pouze čekající zprávy pro události, jejichž výběr zrušíte.
 
@@ -277,6 +291,22 @@ Zařazení do fronty znamená, že server test přijal. Doručení ověřte v c�
 Pokud se během kontroly změní uložený cíl nebo události tohoto kanálu, průvodce zruší ukládání, vypnutí nebo test. Znovu otevřete nastavení odesílání oznámení a zkontrolujte aktuální hodnoty.
 
 Server hlásí vznik i vyřešení problému a provede až pět pokusů. Vlastníci mohou zkontrolovat chyby a délku fronty, opravit nastavení a odeslat test.
+
+**Webhook (JSON)**
+
+| Pole | Význam |
+| --- | --- |
+| `id` | ID události |
+| `kind` | Typ oznámení |
+| `state` | Stav |
+| `severity` | Závažnost |
+| `time` | Čas události |
+| `text` | Zpráva |
+| `link` | Odkaz na oznámení |
+| `backupFailure` | [Důvod chyby (volitelné)](/cs/docs/backups/). Příklad — `data_growth` (Během zálohování přibylo dat) |
+| `nextBackupAt` | Další automatická záloha (UTC, volitelné) |
+
+Poslední dvě pole může obsahovat jen událost `backup_failed` ve stavu `opened`.
 
 ```sh
 sudo n624-latex server notifications status

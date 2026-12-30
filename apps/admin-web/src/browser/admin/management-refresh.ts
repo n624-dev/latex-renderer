@@ -75,6 +75,19 @@ export function updatePanel(root: HTMLElement, html: string) {
   template.innerHTML = html;
   let applied = true;
   const selection = document.getSelection();
+  // A caret left by a click can intersect a notice even after focus moves.
+  // Protect actual selections, focus and open disclosures on every removal.
+  function inUse(node: Node) {
+    return (
+      (selection &&
+        !selection.isCollapsed &&
+        selection.containsNode(node, true)) ||
+      node.contains(document.activeElement) ||
+      (node instanceof Element &&
+        (node.matches("details[open]") ||
+          node.querySelector("details[open]") !== null))
+    );
+  }
   function patch(current: Node, next: Node) {
     if (current.isEqualNode(next)) return;
     if (
@@ -83,6 +96,11 @@ export function updatePanel(root: HTMLElement, html: string) {
       current.tagName === next.tagName &&
       current.id === next.id
     ) {
+      // Hiding a wrapper would lose focus before the child removal guard runs.
+      if (next.hidden && !current.hidden && inUse(current)) {
+        applied = false;
+        return;
+      }
       for (const key of current.getAttributeNames()) {
         if (key !== "open" && !next.hasAttribute(key))
           current.removeAttribute(key);
@@ -110,13 +128,7 @@ export function updatePanel(root: HTMLElement, html: string) {
       } else children(current, next);
       return;
     }
-    if (
-      (selection?.containsNode(current, true) && !selection.isCollapsed) ||
-      current.contains(document.activeElement) ||
-      (current instanceof Element &&
-        (current.matches("details[open]") ||
-          current.querySelector("details[open]")))
-    ) {
+    if (inUse(current)) {
       applied = false;
       return;
     }
@@ -147,8 +159,7 @@ export function updatePanel(root: HTMLElement, html: string) {
         old &&
         following instanceof HTMLElement &&
         following.id === node.id &&
-        !old.contains(document.activeElement) &&
-        !selection?.containsNode(old, true)
+        !inUse(old)
       ) {
         old.remove();
         patch(following, node);
@@ -158,14 +169,7 @@ export function updatePanel(root: HTMLElement, html: string) {
       else patch(old, node);
     }
     for (const node of [...current.childNodes].slice(incoming.length)) {
-      if (
-        (node instanceof Element &&
-          (node.matches("details[open]") ||
-            node.querySelector("details[open]"))) ||
-        node.contains(document.activeElement) ||
-        selection?.containsNode(node, true)
-      )
-        applied = false;
+      if (inUse(node)) applied = false;
       else node.remove();
     }
   }
@@ -220,7 +224,7 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
         (e.target.closest("dialog.admin-dialog") ||
           (button?.closest("#content") &&
             button.matches(
-              "[data-config],[data-retention],[data-maint],[data-worker],#ticket-revoke,[data-backup],#retention-edit,[data-tex-action],#tex-country,[data-update-action]",
+              "[data-config],[data-font-edit],[data-retention],[data-maint],[data-worker],#fontsource-preview,#ticket-revoke,[data-backup],#retention-edit,[data-tex-action],#tex-country,[data-update-action]",
             )))) ||
       (e.target.closest("dialog[data-changed]") &&
         !button?.matches("[data-review]"))

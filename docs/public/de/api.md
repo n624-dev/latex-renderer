@@ -4,10 +4,10 @@ category: API
 title: Öffentliche API
 description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung ab und laden Sie das PDF herunter.
 navOrder: 70
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "e7d66d224a9c"
-translatedFrom: "e5dd6271ebed"
+revision: "6aa6e8474cae"
+translatedFrom: "a7644271da94"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -35,6 +35,7 @@ OpenAPI-Definitionen beschreiben [Reservierungen und Auftragserstellung (gateway
   - `render:draft:read` — Metadaten und Dateien des gemeinsamen Entwurfs lesen.
   - `render:draft:write` — Gemeinsame Entwürfe öffnen, bearbeiten und speichern.
   - `render:pdf:inspect` — PDF-Untersuchungen für Aufträge dieses Schlüssels anfordern und lesen.
+  - `render:fonts:prepare` — Local MCP darf nur private Schriften des Schlüsselinhabers abrufen und registrieren. Ohne Auswahl bleibt das Werkzeug in der Liste ausgeblendet. Es ist noch nicht verfügbar. Ein Administrator muss diese Berechtigung beim Ausstellen eines neuen Render-API-Schlüssels auswählen. Zusätzlich sind `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` erforderlich. Durch Schlüsselwechsel, Updates oder erneutes Verbinden erhalten bestehende Schlüssel diese Berechtigung nicht. [Geänderte Berechtigungen seit v1.12.2 Stable](/de/docs/updates/#permission-changes)
 - **Kurzlebige Token (`uploadTicket` und `jobTicket`).** Für ZIP-Upload, Statusabfrage, Abbruch, Dateidownload und Löschung eines Auftrags. Zum Abbrechen oder Löschen mit einem erneuerten Ticket braucht der Schlüssel auch `render:create`.
 
 Wählen Sie die Berechtigungen zum Lesen oder Ändern des Dokumentstatus und zum Ausführen der Revisionsbereinigung beim Ausstellen des Schlüssels ausdrücklich aus.

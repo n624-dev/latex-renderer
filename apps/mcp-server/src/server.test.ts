@@ -574,6 +574,12 @@ describe("local MCP v2", () => {
         });
       },
     });
+    const tools = asRecordArray(
+      asRecord(await server.request("tools/list", {})).tools,
+    );
+    expect(
+      tools.find((tool) => tool.name === "search_fonts")?.description,
+    ).toContain("check.diagnosis");
     const reply = asRecord(
       await server.request("tools/call", {
         name: "search_fonts",
@@ -591,6 +597,9 @@ describe("local MCP v2", () => {
     const { instructions } = asRecord(initialization);
     expect(instructions).toMatch(
       /ask which document.*just one project.*without asking when the document is clear or the user requests a new one.*PDF download.*pending/,
+    );
+    expect(instructions).toMatch(
+      /Read a file completely, following nextOffset until it is null, before replacing it.*Cancel a Job, delete a Job or Project, .*only when the user explicitly requests it.*deleting a Project, explain that its draft.*permanently deleted, and offer to save any revision Source ZIPs.*then wait for the user's confirmation.*replacing a draft and discarding its edits.*revision cleanup, changing output retention, or replacing or clearing a Project final version, explain the effect, show exactly which .*wait for the user's confirmation/,
     );
     expect(instructions).toContain(
       "The bundled body returned by get_authoring_guide provides workflow guidance.",
@@ -1178,9 +1187,9 @@ describe("local MCP v2", () => {
     const listing = asRecordArray(
       asRecord(await server.request("tools/list", {})).tools,
     );
-    expect(
-      listing.find((t) => t.name === "delete_project")?.description,
-    ).toContain(notice);
+    expect(listing.find((t) => t.name === "delete_project")?.description).toBe(
+      "Hides a saved Project and ends access to revision Source ZIP downloads. Its draft, change descriptions and PDF review notes are permanently deleted. Source and Job retention is unchanged.",
+    );
     const deny = () =>
       Promise.reject(new AppError("FORBIDDEN", "Permission denied", 403));
     const blocked = await connect({
@@ -1684,11 +1693,30 @@ describe("local MCP v2", () => {
         .map(({ name }) => String(name))
         .sort(),
     );
-    expect(
-      listed.find(({ name }) => name === "apply_project_revision_cleanup"),
-    ).toMatchObject({
-      annotations: { destructiveHint: true },
-    });
+    for (const tool of listed) {
+      expect(tool.title).toEqual(expect.any(String));
+      expect(asRecord(tool.annotations).title).toBe(tool.title);
+      const properties = asRecord(asRecord(tool.inputSchema).properties ?? {});
+      for (const [name, field] of Object.entries(properties)) {
+        const property = asRecord(field);
+        const path = `${String(tool.name)}.${name}`;
+        expect(property, path).not.toHaveProperty("$ref");
+        if (property.anyOf || property.oneOf)
+          expect(property, path).not.toHaveProperty("type");
+        else expect(property, path).toHaveProperty("type");
+      }
+    }
+    for (const operation of [
+      "apply_project_revision_cleanup",
+      "rename_project",
+    ])
+      expect(listed.find(({ name }) => name === operation)).toMatchObject({
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: true,
+          openWorldHint: false,
+        },
+      });
     expect(
       listed.find(({ name }) => name === "get_project_revision_diff"),
     ).toMatchObject({
@@ -2973,17 +3001,31 @@ describe("local MCP v2", () => {
     const listed = await connection.request("tools/list", {});
     const tools = asRecordArray(asRecord(listed).tools);
 
+    for (const name of ["create_render_job", "render_project"]) {
+      expect(tools.find((tool) => tool.name === name)).toMatchObject({
+        inputSchema: {
+          properties: {
+            outputs: {
+              description:
+                'outputs is an optional array, default ["pdf"]. pdf is required, svg is optional. No duplicates.',
+            },
+          },
+        },
+      });
+    }
     expect(
       tools.find((tool) => tool.name === "list_projects")?.description,
     ).toMatch(
-      /^List projects, or set sources=true for your Sources\..*omit project and sources.*displayName.*nextCursor as cursor.*project.*sources=true/,
+      /^Lists projects with displayName when project and sources are absent\. nextCursor is the next cursor\. sources=true lists owned Sources by fileName, project and UTC date/,
     );
     expect(tools.map((tool) => tool.name)).toEqual([
       ...MCP_TOOL_NAMES,
       "get_authoring_guide",
     ]);
-    for (const tool of tools)
+    for (const tool of tools) {
       expect(asRecord(tool.outputSchema).type).toBe("object");
+      expect(asRecord(tool.annotations).title).toBe(tool.title);
+    }
     const guide = asRecord(
       await connection.request("tools/call", {
         name: "get_authoring_guide",

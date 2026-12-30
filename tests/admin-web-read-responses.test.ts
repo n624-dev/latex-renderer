@@ -96,6 +96,7 @@ it("checks services, controls, audit entries and sign-in requests before display
     }),
   ).toBe(true);
   for (const fields of [
+    { fontsourcePaused: "true" },
     { jobs: [{ status: "queued", count: "1" }] },
     { health: {} },
     { managementWork: [null] },

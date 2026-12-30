@@ -60,6 +60,8 @@ async function record(host, name) {
       entry.units.every((unit) => host.units.includes(unit)) &&
       (entry.restoreFonts === undefined ||
         typeof entry.restoreFonts === "boolean") &&
+      (entry.fontsourcePaused === undefined ||
+        (entry.phase === "committed" && entry.fontsourcePaused === true)) &&
       Array.isArray(entry.original) &&
       entry.original.every((name) =>
         restoreTargets(entry.restoreFonts).targets.includes(name),
@@ -198,7 +200,12 @@ async function finish(host) {
   await host.complete?.();
   if (staged) await rmdir(work);
   await host.step?.("complete");
-  return { phase: entry.phase, approval: entry.approval };
+  return {
+    phase: entry.phase,
+    approval: entry.approval,
+    ...(entry.phase === "committed" &&
+      entry.fontsourcePaused === true && { fontsourcePaused: true }),
+  };
 }
 
 async function apply(host, work, candidate) {
@@ -273,6 +280,7 @@ async function apply(host, work, candidate) {
   await save(host, {
     ...entry,
     phase: "committed",
+    ...(staged.fontsourcePaused && { fontsourcePaused: true }),
     original: current.original,
   });
 }

@@ -95,6 +95,7 @@ const preparationFailures = [
 type FailurePoint =
   | (typeof preparationFailures)[number][0]
   | "backup-restart"
+  | "manager-restart"
   | "deployment"
   | "rollback-backup"
   | "rollback-deployment"
@@ -106,6 +107,7 @@ type FailurePoint =
   | "automatic-rollback";
 
 function fixture({
+  lockBusyMs = 0,
   controllerEnvironment = {},
   guarded = undefined as
     | { source: string; status: UpdaterStatus; pendingAtHelper: boolean }
@@ -340,7 +342,12 @@ function fixture({
             return child;
           },
           runLogged,
-          scheduleManagerRestart: () => {},
+          scheduleManagerRestart: () => {
+            if (fails("manager-restart")) {
+              process.exitCode = 75;
+              stderr = "Host operation in progress.";
+            }
+          },
           mkdir: () => {},
           chmod: () => {},
           sealControlTree: () => {},
@@ -428,6 +435,7 @@ function fixture({
       return { code: 1, stderr: String(error) };
     }
   };
+  let elapsed = 0;
   const { deployPrepared, rollbackRelease, startOperation } = runInNewContext(
     `let activeOperation = null, recoveringOperation = null, lastOperationCompleted = 0;
 ${privilegedController}\n${applyController}\n${operationController}
@@ -455,7 +463,22 @@ ${privilegedController}\n${applyController}\n${operationController}
       operationsRoot: "/operations",
       requireWritableState: () => {},
       requireActivationComplete: () => {},
-      acquireMutationLock: () => ({ release: () => Promise.resolve() }),
+      performance: { now: () => elapsed },
+      delay: (ms: number) => {
+        elapsed += ms;
+      },
+      acquireMutationLock: () => {
+        if (elapsed < lockBusyMs)
+          throw Object.assign(
+            new Error(
+              "Another application or TeX environment mutation is already running",
+            ),
+            {
+              code: "MUTATION_LOCK_BUSY",
+            },
+          );
+        return { release: () => Promise.resolve() };
+      },
       cleanupOperationLogs: () => Promise.resolve(),
       markOperationUnconfirmed: (_operation: object, error: unknown) => {
         throw error;
@@ -547,6 +570,35 @@ ${privilegedController}\n${applyController}\n${operationController}
     before,
   };
 }
+
+it.each([0, 15_000, 60_000])(
+  "passes only the remaining lock wait after %i ms to one deployment",
+  async (lockBusyMs) => {
+    const f = fixture({ lockBusyMs });
+    const entry = await f.operate();
+    expect(entry.status).toBe("succeeded");
+    expect(entry).not.toHaveProperty("lockWaitMs");
+    expect(f.readRequest).toHaveBeenCalledTimes(2);
+    expect(f.readRequest).toHaveReturnedWith(
+      expect.objectContaining({
+        verb: "apply-locked",
+        lockWaitMs: 60_000 - lockBusyMs,
+      }),
+    );
+    expect(f.readRequest).toHaveLastReturnedWith({
+      verb: "schedule-manager-restart",
+    });
+  },
+);
+
+it("keeps the successful update and never repeats a restart helper that exits 75", async () => {
+  const f = fixture({ failAt: "manager-restart" });
+  expect(await f.operate()).toMatchObject({ status: "succeeded", error: null });
+  expect(f.readRequest).toHaveBeenCalledTimes(2);
+  expect(f.readRequest).toHaveLastReturnedWith({
+    verb: "schedule-manager-restart",
+  });
+});
 
 it.each([
   [{ UPDATE_REQUIRE_MCPB_SIGNER: "1" }, true],

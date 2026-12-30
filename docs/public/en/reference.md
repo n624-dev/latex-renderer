@@ -4,10 +4,10 @@ category: Operations and development
 title: Operations and developer reference
 description: Look up client storage and recovery behavior, MCP authentication, and migration procedures for older releases.
 navOrder: 90
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "3fd8100a001f"
-translatedFrom: "f43191573d43"
+revision: "11d6de7baadb"
+translatedFrom: "568277fbfeac"
 ---
 
 ## Artifact storage and recovery {#成果物の保存-復旧の仕様}
@@ -228,6 +228,8 @@ The editor supports English, Japanese, Simplified Chinese, Korean, Spanish, Port
 ## Audit log {#監査ログ}
 
 Administration shows one row per operation with the actor, target and outcome. Details show both times. A missing result does not imply failure.
+
+As an owner, filter the audit log for failed backup requests. If the server confirmed that data grew during a backup, the reason appears next to Failed.
 
 `GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
 

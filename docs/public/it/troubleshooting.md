@@ -4,10 +4,10 @@ category: Risoluzione dei problemi e sicurezza
 title: Risoluzione dei problemi
 description: Individua le cause dei problemi di accesso, installazione, conversione e download.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "74050f5b3ffa"
-translatedFrom: "2692697dfa8b"
+revision: "75c8b9a8d0bc"
+translatedFrom: "f40fa9b80af6"
 ---
 
 ## Da dove iniziare {#確認する順序}
@@ -17,6 +17,8 @@ translatedFrom: "2692697dfa8b"
 3. **Consulta la diagnostica e il log.** Sul web apri la diagnostica nella pagina dei risultati. Nella CLI consulta `.render/errors.json` e il log dettagliato `.render/compile.log`.
 
 Apri [Notifiche](/admin/notifications/) nel menu di amministrazione per vedere i problemi aperti e la cronologia. Il numero indica le notifiche aperte non lette. Segui il link in ciascuna notifica per esaminare il problema. Contrassegnarla come letta per tutti non chiude il problema.
+
+Solo i proprietari vedono gli avvisi sui caratteri. I problemi temporanei delle ultime 24 ore sono distinti dai danni confermati. Licenza e sicurezza richiedono una revisione. Danni e modifiche della compatibilità richiedono una nuova verifica positiva. Gli errori automatici richiedono un nuovo tentativo riuscito o un intervento esplicito.
 
 Gli amministratori possono eseguire `n624-latex admin notifications list` o scegliere `notifications` nel menu `n624-latex admin`. Aggiungi `--all` per la cronologia. `n624-latex admin notifications get ID` mostra i dettagli. `n624-latex admin notifications seen ID --yes` contrassegna la notifica come letta per tutti. La notifica si chiude dopo il ripristino. Solo i proprietari vedono gli avvisi sui backup.
 

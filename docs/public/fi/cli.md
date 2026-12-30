@@ -6,8 +6,8 @@ description: Käännä TeX-tiedostoja päätteessä ja lataa PDF:t, lokit ja esi
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "ba658c460866"
-translatedFrom: "ca9cf22eac4c"
+revision: "143c18aa5994"
+translatedFrom: "7c18f08b9f64"
 ---
 
 Aja tiedoston `main.tex` sisältävässä kansiossa `n624-latex main.tex`, niin PDF tallentuu samaan kansioon. [Asenna komentorivityökalu](/fi/docs/client/) ja määritä yhteys ennen ensimmäistä käyttökertaa.
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Tarkista syötteet, ehdot ja vaiheiden mittaukset. Määritä `--limit` ja anna seuraavalla sivulla `page.nextOffset` parametrin `--offset` arvoksi. Oikeudella `render:pdf:inspect` voit lukea myös tallennetut qpdf-viestit. PDF voi avautua, vaikka rakenteen tarkistus epäonnistuisi.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Tarkista syötteet, ehdot ja vaiheiden mittaukset. Määritä `--limit` ja anna seuraavalla sivulla `page.nextOffset` parametrin `--offset` arvoksi. Oikeudella `render:pdf:inspect` voit lukea myös tallennetut qpdf-viestit. PDF voi avautua, vaikka rakenteen tarkistus epäonnistuisi. Suorita komennon `projects render` tai `jobs retry` jälkeen `jobs manifest <jobId>` samalla yhteydellä ja saamallasi työn tunnuksella. `fontEvidence.pinned` näyttää kiinnitetyt versiot ja tunnukset. Jos palvelin palauttaa tiedot työn hyväksymisen yhteydessä, ne näkyvät automaattisesti päätteen virhevirrassa tai valikon tuloksessa ilman lisäpyyntöä. Valinta ei osoita, että fontteja käytetään PDF-tiedostossa.
   - **PDF-rakenteen tarkistus**
     - `passed` — Hyväksytty
     - `failed` — Hylätty
@@ -434,3 +434,5 @@ Käytä muuttuviin fontteihin LuaLaTeXia. Värifontteja ei tueta. `fonts show <i
 ## Tarkastusloki {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` näyttää virheet, myös hylkäykset ja aikakatkaisut. JSON säilyttää jokaisen tapahtuman ja lisää kentän `outcome`.
+
+Kun omistajan avaimella voi lukea sekä valvontalokia että järjestelmän tilaa, tekstituloste voi kertoa tietomäärän kasvaneen epäonnistuneen varmuuskopioinnin aikana.

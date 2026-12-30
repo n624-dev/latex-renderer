@@ -70,6 +70,9 @@
       "@latex-renderer/contracts/font-upload": [
         "./packages/contracts/src/font-upload.ts"
       ],
+      "@latex-renderer/contracts/font-preparation": [
+        "./packages/contracts/src/font-preparation.ts"
+      ],
       "@latex-renderer/contracts/font-supply": [
         "./packages/contracts/src/font-supply.ts"
       ],
@@ -108,6 +111,9 @@
       "@latex-renderer/client-core": ["./packages/client-core/src/index.ts"],
       "@latex-renderer/client-core/browser-refresh": [
         "./packages/client-core/src/browser-refresh.ts"
+      ],
+      "@latex-renderer/client-core/personal-fonts": [
+        "./packages/client-core/src/personal-fonts.ts"
       ],
       "@latex-renderer/client-core/status-interval": [
         "./packages/client-core/src/status-interval.ts"

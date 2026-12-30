@@ -4,13 +4,48 @@ category: 자체 호스팅
 title: 서버 업데이트 및 이전 버전으로 롤백
 description: 정식 버전을 적용하고 결과를 확인하며 실패 시 복구하거나 롤백합니다.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "3573e7d6d038"
-translatedFrom: "62db26115570"
+revision: "4161c29f7a4e"
+translatedFrom: "0197dee4d0f3"
 ---
 
+## v1.12.2 Stable 이후 권한 변경 {#permission-changes}
+
+본인의 비공개 글꼴만 내려받아 등록하는 선택 권한 두 가지가 추가되었습니다. 공유 글꼴과 다른 사람의 글꼴은 제외됩니다. 둘 다 기본으로 꺼져 있으며 업데이트, 재연결, 키 교체만으로 기존 동의, 이전 `mcp` 권한이나 키에 자동 추가되지 않습니다.
+
+- Remote MCP와 공개 MCP는 다시 연결할 때 Renderer 동의 화면에서 `mcp:fonts:prepare` 항목을 선택하고 승인한 뒤 도구 목록을 새로 고치세요.
+- Local MCP는 관리자에게 `render:fonts:prepare` 및 기존 권한 4개(`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`)가 있는 새 렌더링 API 키를 요청해 연결 설정에 입력하세요.
+
+선택하지 않으면 도구가 출시된 후에도 목록에 표시되지 않습니다. 지금은 선택만 저장합니다. 운영 환경에서 다운로드, 등록, 이전 버전 정리와 도구 공개는 비활성화되어 있습니다.
+
+서버 관리자가 다음 자동 백업 시간을 확인할 수 있도록 `backup request` 에만 `latex-renderer-backup.timer` 의 네 항목(`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`)을 읽을 권한이 추가되었습니다. 타이머 변경, 다른 타이머 조회, 작업 목록 조회는 불가능합니다. 이전 정책에서는 시간이 표시되지 않을 수 있습니다.
+
+부팅 후 HTTPS 복구를 확인하는 `latex-renderer-ingress-completion.service` 의 쓰기 예외는 `/etc/latex-renderer/installation-transaction` 뿐입니다. 사용자 권한은 늘어나지 않습니다.
+
 ## 업데이트하기 전에 {#更新する前に}
+
+관리자는 자신의 글꼴 업데이트 설정, 저장 공간 및 최근 작업을 확인할 수 있습니다.
+
+**[시스템](/admin/system/) → 내 글꼴 업데이트 확인**
+
+대상에서 편집을 선택하고 세 항목을 개별적으로 설정하세요. 대상을 비활성화해도 두 업데이트 선택은 유지됩니다. 고정 버전은 변경할 수 없습니다. 감사 기록에 남길 사유를 500자 이내로 입력하고 저장하세요. 충돌이 발생하거나 저장 여부가 불확실하면 다시 불러온 설정을 확인하세요.
+
+공급원이 설정되지 않았습니다. 다운로드, 업데이트, 활성화 및 자동 복구가 꺼져 있습니다. 사용 가능 여부와 새 버전은 확인되지 않았습니다. 계정 사용량에는 예약된 공간이 포함됩니다. 남은 할당량이 디스크의 여유 공간을 보장하지는 않습니다.
+
+저장 위치가 변경되어 업데이트가 취소된 경우 작업 기록에 해당 사유가 표시됩니다.
+
+업데이트 성공 기록은 그대로 남습니다. 회수된 버전은 해당 버전으로 되돌릴 수 없다고 기록에 표시됩니다.
+
+이전 버전 회수는 비활성화되어 있습니다. 이력이 일부만 표시되어도 기록이 있으면 대상별로 최근 보류 사유와 확인 시각(UTC)이 표시됩니다. 현재 백업 상태는 알 수 없습니다. 기록이 없으면 회수 보류 여부나 회수의 안전성을 판단할 수 없습니다.
+
+`n624-latex admin system font-updates --format text`
+
+본인 소유의 기존 대상만 선택하세요. 예시는 대상과 보안 업데이트를 켜고 주간 일반 업데이트를 끕니다. 세 항목 모두 기본값은 꺼짐입니다. ID, 리비전, 사유를 바꾸세요. 충돌이 발생하면 다시 확인하세요. 저장해도 업데이트는 실행되지 않습니다.
+
+`admin:system:write`
+
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
 
 | 변경할 대상 | 변경 위치 |
 | --- | --- |

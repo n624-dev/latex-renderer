@@ -4,10 +4,10 @@ category: Oma palvelin
 title: Varmuuskopioiden luominen, tarkistaminen ja palauttaminen
 description: Vertaile ajastettuja varmuuskopioita ja päivitysten palautuspisteitä, tarkista arkisto ja palauta tiedot.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "c282ca060f77"
-translatedFrom: "9d05a7a14185"
+revision: "fc7ed32c588e"
+translatedFrom: "55bbddd07aed"
 ---
 
 ## Varmuuskopion sisältö {#何が保存されるか}
@@ -40,7 +40,19 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-Hallintasivu ja pääte näyttävät systemd:n ajastamat seuraavan varmuuskopioinnin, tarkistuksen ja järjestelmän siivouksen ajankohdat. Odottaville tehtäville näytetään tila ajan sijaan. Oletuksena tarkistus käynnistetään käsin.
+Hallintasivu ja pääte näyttävät systemd:n ajastamat seuraavan varmuuskopioinnin, tarkistuksen ja järjestelmän siivouksen ajankohdat. Oletuksena tarkistus käynnistetään käsin. [Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen](/fi/docs/updates/#permission-changes)
+
+Omistajat näkevät syyn varmuuskopiosivulla ja avoimissa ilmoituksissa. Virhe näkyy seuraavan ajon odotuksen ja suorituksen ajan. Se poistuu onnistuneen ajon jälkeen. Seuraava automaattinen aloitusaika näkyy vain, jos se tiedetään.
+
+| Kenttä | Merkitys |
+| --- | --- |
+| `insufficient_space` | Vapaata tilaa ei ollut riittävästi. |
+| `timeout` | Varmuuskopioinnin aikaraja ylittyi. |
+| `mismatch` | Vertailussa havaittiin ero. |
+| `key` | Varmuuskopion avaimessa oli ongelma. |
+| `conflict` | Toinen toiminto häiritsi varmuuskopiointia. |
+| `data_growth` | Tietomäärä kasvoi varmuuskopioinnin aikana. |
+| `other` | Varmuuskopiointi epäonnistui muusta syystä. |
 
 Kun kopio on valmis, suorita `n624-latex admin backup verify`. Tarkista komennolla `n624-latex admin backup status` tiedostonimi ja ajankohta kohdasta `latestVerification`. Palvelin tallentaa kopion hakemistoon `BACKUP_DIRECTORY`, joka on oletuksena `/var/lib/latex-renderer/backups`. Jos vanhassa asiakasohjelmassa ei ole komentoa `backup`, käytä yllä mainittua hallintasivua.
 
@@ -125,6 +137,12 @@ Käytä vain luotettavasta sijainnista peräisin olevaa paikallista arkistoa. Sa
 Korvaa tietokannan, tilit, työt ja syötteet. Myöhemmät muutokset ja kopion ulkopuoliset tiedostot menetetään. Anna palvelimella saman version paikallisen varmuuskopion nimi. Tarkista `lostOrChanged` ja korvaa `ID` kentän `approval` arvolla. Suorita keskeytyksen jälkeen `recover`. Tarkista käyttöoikeudet ennen lukituksen poistoa.
 
 `server restore` palauttaa tarkistetut rekisteröidyt fontit hakemistoon `storage/fonts/` samasta varmuuskopiosta kuin tietokannan. Jos vanhassa varmuuskopiossa ei ole fontteja, esikatselussa näkyy `restoreFonts: false` ja nykyiset fontit säilyvät.
+
+Jos tuloksessa näkyy `fontsourcePaused: true`, ensimmäisen tarkistuksen tietoja voi puuttua. Vain Fontsource-lataukset ja -päivitykset keskeytetään. Voit edelleen käyttää palautettuja fontteja ja asiakirjoja.
+
+Varmuuskopioinnin jälkeen luotuja tietueita voi puuttua. Jos tiedostoversiosta ei ole säilynyt tietuetta, seuraava tarkastuksen läpäisevä lataus lasketaan ensimmäiseksi. Kaikkien säilyneiden tiivisteiden on edelleen täsmättävä.
+
+Avaa hallinnassa Järjestelmä ja tarkista tallennetut tiedostot tai suorita `n624-latex admin system preview-fontsource`. Vahvista kerran samassa käyttöliittymässä, kun tarkistus onnistuu. Käytä komentorivillä komentoa `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` ja saamaasi tunnistetta. Poikkeama estää vahvistuksen.
 
 `BACKUP_INPUT_UNAVAILABLE` — Työ peruttiin, koska sen syöte puuttui varmuuskopiosta.
 

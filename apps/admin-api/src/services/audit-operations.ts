@@ -44,6 +44,43 @@ const history = z.object({
   activeOperationId: z.string().nullish(),
 });
 
+// backup-control checks the worker record against the paired create receipts.
+// During a retry the reason can still describe a previous invocation, so only
+// a terminal service result supplies an ID for that reason.
+const growthStatus = z.object({
+  backupFailure: z.literal("data_growth"),
+  backup: z.object({
+    active: z.enum(["failed", "inactive"]),
+    result: z.literal("exit-code"),
+    invocationId: z.string().regex(/^(?!0{32}$)[a-f0-9]{32}$/),
+  }),
+});
+
+function confirmedGrowth(value: unknown, entries: unknown[], cutoff: number) {
+  const parsed = growthStatus.safeParse(value);
+  if (!parsed.success) return;
+  const receipts = z.array(operation).safeParse(entries);
+  if (!receipts.success) return;
+  const id = "backup_create_" + parsed.data.backup.invocationId;
+  const run = receipts.data.find((item) => item.id === id);
+  if (run?.type !== "create" || run.status !== "failed" || !run.finishedAt)
+    return;
+  const start = Date.parse(run.startedAt);
+  if (start < cutoff || Date.parse(run.finishedAt) < start) return;
+  // Reject duplicates, overlaps and newer starts, regardless of receipt order.
+  for (const other of receipts.data) {
+    if (other === run) continue;
+    if (other.id === id) return;
+    if (other.type !== "create") continue;
+    if (
+      Date.parse(other.startedAt) >= start ||
+      (other.finishedAt && Date.parse(other.finishedAt) >= start)
+    )
+      return;
+  }
+  return { id, finishedAt: run.finishedAt };
+}
+
 // Never copy logs, error text, archive names or arbitrary manager fields.
 export function recordOperations(
   database: RendererDatabase,
@@ -123,6 +160,11 @@ export function recordOperations(
     });
   }
   database.auditLogs.observe(batch);
+  if (manager === "backup" && auditOperations) {
+    const growth = confirmedGrowth(value, auditOperations, cutoff);
+    if (growth)
+      database.auditLogs.recordBackupGrowth(growth.id, growth.finishedAt);
+  }
   return [...live];
 }
 

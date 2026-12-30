@@ -6,8 +6,8 @@ description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "ae8dbceff8e0"
-translatedFrom: "ca9cf22eac4c"
+revision: "5f57f467be94"
+translatedFrom: "7c18f08b9f64"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Girdileri, koşulları ve aşama ölçümlerini inceleyin. Sayıyı `--limit` ile ayarlayın ve sonraki sayfa için `page.nextOffset` değerini `--offset` olarak iletin. `render:pdf:inspect` izniyle kayıtlı qpdf iletilerini de okuyabilirsiniz. Yapı denetimi başarısız olsa bile PDF açılabilir.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Girdileri, koşulları ve aşama ölçümlerini inceleyin. Sayıyı `--limit` ile ayarlayın ve sonraki sayfa için `page.nextOffset` değerini `--offset` olarak iletin. `render:pdf:inspect` izniyle kayıtlı qpdf iletilerini de okuyabilirsiniz. Yapı denetimi başarısız olsa bile PDF açılabilir. `projects render` veya `jobs retry` sonrasında aynı bağlantıda dönen iş kimliğiyle `jobs manifest <jobId>` komutunu çalıştırın. `fontEvidence.pinned` sabitlenen sürümleri ve kimlikleri gösterir. Sunucu işi kabul ederken bu bilgileri döndürürse bilgiler ek istek olmadan terminalde standart hata akışında veya menü sonucunda otomatik olarak gösterilir. Seçim, yazı tipinin PDF içinde kullanıldığını kanıtlamaz.
   - **PDF yapı denetimi**
     - `passed` — Başarılı
     - `failed` — Başarısız
@@ -434,3 +434,5 @@ Değişken yazı tipleri için LuaLaTeX kullanın. Renkli yazı tipleri destekle
 ## Denetim günlüğü {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` ret ve zaman aşımı dahil hataları listeler. JSON her kaydı korur ve `outcome` alanını ekler.
+
+Denetim günlüğünü ve sistem durumunu okuyabilen bir sahip anahtarıyla metin çıktısı, başarısız yedekleme sırasında veri miktarının arttığını belirtebilir.

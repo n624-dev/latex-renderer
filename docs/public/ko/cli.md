@@ -6,8 +6,8 @@ description: 터미널에서 TeX를 컴파일하고 PDF, 로그 및 미리 보�
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "974f4682cb33"
-translatedFrom: "ca9cf22eac4c"
+revision: "35b3677229ae"
+translatedFrom: "7c18f08b9f64"
 ---
 
 `main.tex`가 있는 폴더에서 `n624-latex main.tex`을 실행하면 같은 폴더에 PDF가 저장됩니다. 처음이라면 [CLI 설치](/ko/docs/client/)에 따라 연결을 설정하세요.
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — 입력, 조건, 단계별 측정값을 확인합니다. `--limit`로 개수를 지정하고 다음 페이지에서는 `page.nextOffset`을 `--offset`에 전달하세요. `render:pdf:inspect` 권한이 있으면 저장된 qpdf 메시지도 볼 수 있습니다. 구조 검사에 실패해도 PDF가 열릴 수 있습니다.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — 입력, 조건, 단계별 측정값을 확인합니다. `--limit`로 개수를 지정하고 다음 페이지에서는 `page.nextOffset`을 `--offset`에 전달하세요. `render:pdf:inspect` 권한이 있으면 저장된 qpdf 메시지도 볼 수 있습니다. 구조 검사에 실패해도 PDF가 열릴 수 있습니다. `projects render` 또는 `jobs retry` 실행 후 같은 연결에서 반환된 작업 ID로 `jobs manifest <jobId>` 명령을 실행하세요. `fontEvidence.pinned` 항목에 고정된 버전과 ID가 표시됩니다. 서버가 접수할 때 이 정보를 반환하면 추가 요청 없이 터미널의 표준 오류 출력이나 메뉴 결과에 자동으로 표시합니다. 고정된 글꼴이 PDF에서 실제로 사용되었다는 뜻은 아닙니다.
   - **PDF 구조 검사**
     - `passed` — 통과
     - `failed` — 실패
@@ -434,3 +434,5 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 ## 감사 로그 {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` 로 거부와 시간 초과를 포함한 실패를 조회합니다. JSON은 각 기록에 `outcome` 필드를 추가합니다.
+
+감사 로그와 시스템 상태를 모두 읽을 수 있는 소유자 키를 사용하면 텍스트 출력에서 백업 생성 실패 옆에 “백업 중에 데이터가 늘어났습니다”가 표시될 수 있습니다.

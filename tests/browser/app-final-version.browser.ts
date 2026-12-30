@@ -1,4 +1,4 @@
-import { fontCheckFixture, own } from "../fixtures/fonts.js";
+import { fontCheckFixture, own, shared } from "../fixtures/fonts.js";
 import type { Browser } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type {
@@ -8,7 +8,11 @@ import type {
 import { createWebApp } from "../../apps/admin-web/src/app.js";
 import { appCatalog } from "../../apps/admin-web/src/app-messages.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import {
+  holdResponse,
+  launchTestBrowser,
+  newTestPage,
+} from "../helpers/browser-engine.js";
 
 const origin = "https://renderer.invalid";
 const projectId = `project_${"a".repeat(32)}`;
@@ -140,10 +144,169 @@ async function projectPage(fontIds?: string[]) {
   };
 }
 
+const historyUrl = `**/app/api/v1/projects/${projectId}/revisions/${revisionId}/jobs?*`;
+const savedPins = {
+  projectId,
+  revisionId,
+  fontEvidence: {
+    pinned: {
+      status: "recorded",
+      items: [
+        { id: own.id, name: "Earlier.ttf", version: "v1" },
+        { id: shared.id, name: shared.filename, version: shared.version },
+      ],
+    },
+  },
+};
+
+it("shares a single saved selection with history and keeps it after a switch", async ({
+  annotate,
+}) => {
+  const { page } = await projectPage([own.id, shared.id]);
+  try {
+    const reads: string[] = [];
+    await page.route(historyUrl, (route) => {
+      reads.push(new URL(route.request().url()).search);
+      return route.fulfill({ json: savedPins });
+    });
+    await page.route("**/app/api/v1/fonts/*", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      reads.push(path);
+      return path.endsWith(own.id)
+        ? route.fulfill({ status: 404, json: {} })
+        : route.fulfill({ json: shared });
+    });
+    const menu = page.locator("#revisions details");
+    await menu.locator("summary").click();
+    await menu.getByText("Earlier.ttf").waitFor();
+    expect(await menu.innerText()).toContain(own.id);
+    expect(await menu.innerText()).toContain("Version v1");
+    expect(reads).toEqual(["?pageSize=1&includeFonts=true"]);
+    if (process.env.CI)
+      await annotate("Saved revision before rerender", {
+        contentType: "image/png",
+        body: await page.screenshot(),
+      });
+    await menu.locator("[data-history]").click();
+    const pins = page.locator("dialog .pinned-fonts");
+    await pins.locator("summary").click();
+    await pins.getByText("Shared Regular").waitFor();
+    expect(await pins.innerText()).toContain("Earlier.ttf");
+    expect(await pins.innerText()).toContain("Version v1");
+    expect(reads).toEqual([
+      "?pageSize=1&includeFonts=true",
+      "/app/api/v1/fonts/" + own.id,
+      "/app/api/v1/fonts/" + shared.id,
+    ]);
+    if (process.env.CI)
+      await annotate("Saved revision after font switch", {
+        contentType: "image/png",
+        body: await page.screenshot(),
+      });
+  } finally {
+    await page.close();
+  }
+});
+
+it("ignores a late menu read and distinguishes old, absent and empty selections", async () => {
+  const { page } = await projectPage([]);
+  const { wait: pending, release } = holdResponse();
+  try {
+    let count = 0;
+    const empty = (status: string) => ({
+      projectId,
+      revisionId,
+      fontEvidence: { pinned: { status, items: [] } },
+    });
+    const replies = [
+      empty("recorded"),
+      empty("not_recorded"),
+      {},
+      { ...empty("recorded"), revisionId: "other" },
+      savedPins,
+      empty("recorded"),
+    ];
+    await page.route(historyUrl, async (route) => {
+      const index = count++;
+      if (!index) await pending;
+      await route.fulfill({ json: replies[index] });
+    });
+    const menu = page.locator("#revisions details"),
+      toggle = menu.locator("summary"),
+      box = menu.locator(".pinned-fonts");
+    await toggle.click();
+    await expect.poll(() => count).toBe(1);
+    await toggle.click();
+    await toggle.click();
+    await expect.poll(() => box.innerText()).toContain(text.notRecorded);
+    const late = page.waitForResponse(historyUrl);
+    release();
+    await (await late).finished();
+    expect(await box.innerText()).toContain(text.notRecorded);
+    for (const expected of [
+      text.fontVersionsUnknown,
+      text.fontVersionsUnknown,
+      text.fontVersionsUnknown,
+      text.noExtraFontsSaved,
+    ]) {
+      await toggle.click();
+      await toggle.click();
+      await expect.poll(() => box.innerText()).toContain(expected);
+      expect(await box.innerText()).not.toContain("Earlier.ttf");
+    }
+  } finally {
+    release();
+    await page.close();
+  }
+});
+
+it("keeps only known IDs when the owner read is denied", async () => {
+  const { page } = await projectPage([own.id]);
+  try {
+    let lookups = 0;
+    await page.route(historyUrl, (route) =>
+      route.fulfill({ status: 403, json: savedPins }),
+    );
+    await page.route("**/app/api/v1/fonts/*", (route) => {
+      lookups++;
+      return route.fulfill({ json: own });
+    });
+    await page.locator("#revisions summary").click();
+    await page.locator("[data-history]").click();
+    const section = page.locator("dialog .pinned-fonts");
+    await section.locator("summary").click();
+    await expect
+      .poll(() => section.innerText())
+      .toContain(text.fontVersionsUnknown);
+    expect(await section.innerText()).toContain(own.id);
+    expect(await section.innerText()).not.toContain("Earlier.ttf");
+    expect(lookups).toBe(0);
+  } finally {
+    await page.close();
+  }
+});
+
 it("checks saved fonts using only the revision identity and sample", async ({
   annotate,
 }) => {
   const { page, updates } = await projectPage([own.id]);
+  await page.route(historyUrl, (route) =>
+    route.fulfill({
+      json: {
+        projectId,
+        revisionId,
+        fontEvidence: {
+          pinned: {
+            status: "recorded",
+            items: [savedPins.fontEvidence.pinned.items[0]],
+          },
+        },
+      },
+    }),
+  );
+  await page.route("**/app/api/v1/fonts/" + own.id, (route) =>
+    route.fulfill({ json: own }),
+  );
   try {
     const calls: unknown[] = [];
     await page.route("**/app/api/v1/fonts/check", async (route) => {
@@ -154,6 +317,8 @@ it("checks saved fonts using only the revision identity and sample", async ({
     await page.locator("[data-font-check]").press("Enter");
     const dialog = page.locator("dialog[open]");
     await dialog.locator(".pinned-fonts").waitFor();
+    await dialog.locator(".pinned-fonts summary").click();
+    await dialog.getByText("Earlier.ttf").waitFor();
     expect(calls).toEqual([]);
     const sample = dialog.locator(".font-check input");
     await sample.fill("A字e\u0301");
@@ -163,6 +328,10 @@ it("checks saved fonts using only the revision identity and sample", async ({
       { projectId, revisionId, diagnosis: { characters: "A字e\u0301" } },
     ]);
     expect(await dialog.innerText()).toContain(text.fontSelected);
+    const fixed = await dialog.locator(".pinned-fonts").innerText();
+    expect(fixed).toContain("Earlier.ttf");
+    expect(fixed).not.toContain(own.filename);
+    expect(fixed).not.toContain("Sample Bold");
     expect(
       await dialog.locator("a[href*='edit/']").getAttribute("href"),
     ).toContain("?revision=" + revisionId);

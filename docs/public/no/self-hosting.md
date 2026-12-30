@@ -4,10 +4,10 @@ category: Egen server
 title: Drift av LaTeX Renderer på egen server
 description: Velg et støttet oppsett, klargjør verten og installer tjenesten med oppdateringer og sikkerhetskopier.
 navOrder: 63
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.2.0"
-revision: "671fb92e0cfb"
-translatedFrom: "f29039b51758"
+revision: "799ff56918df"
+translatedFrom: "177a5a6c6278"
 ---
 
 ## Installasjonsalternativer {#現在の提供状況}
@@ -99,6 +99,56 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 ```
 
 Åpne **API-nøkler** i `/admin/`, og finn nøkkelen etter navn og prefiks. Kontroller nøkkel-ID, tjenestekonto og tilganger under **Detaljer**. Klikk på **Tilbakekall** i raden, og bekreft. Velg deretter **Utsted API-nøkkel**, tjenestekonto, nøkkeltype og de ønskede tilgangene, skriv inn et navn, og klikk på **Utsted**. Velg **Kopier**, lagre nøkkelen trygt og velg **Lukk**. Nøkkelen vises bare én gang. Send den via en sikker kanal.
+
+## Koble Renderer til den offentlige gatewayen {#ai-relay}
+
+Administratoren trenger bare å aktivere HTTPS-releet eller agenten én gang.
+
+**HTTPS**
+
+Åpne **HTTPS-relé** i serveroppsettet for å sjekke den offentlige adressen. `/mcp` og `/.well-known/oauth-protected-resource/mcp` må være tilgjengelige via HTTPS på port 443.
+
+Du kan også sjekke status med `sudo n624-latex server ai https status --json`. Se gjennom endringen med `sudo n624-latex server ai https enable` eller `sudo n624-latex server ai https disable` og gjenta kommandoen med `--approval ID` for å godkjenne. Vanligvis starter Remote MCP på nytt. Hvis tjenesten er stoppet eller har krasjet, lagres innstillingen uten å starte tjenesten. Reléet er fortsatt slått av ved neste oppstart. Nøkkelen som deles med agenten, beholdes når du slår av reléet.
+
+**Agent**
+
+`server ai` godtar også det gamle navnet `server chatgpt`. Utsett oppsettet med `--skip`. Registrer agenten med `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, konfigurer og start tjenesten separat. Sjekk status med `sudo n624-latex server ai --status`.
+
+`--stop` stopper og deaktiverer tjenesten. `--retire-key` trekker først tilbake nøkkelen og stopper og deaktiverer deretter tjenesten. Legg til `--rotate-agent-key` i registreringskommandoen for å rotere nøkkelen. Start agenttjenesten på nytt når nøkkelen er rotert. Hvis du registrerer på nytt etter `--retire-key`, kjører du i stedet `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+
+[Legg til appen](/no/docs/ai-connections/#アプリを追加する)
+
+### Vedlegg i ChatGPT {#chatgpt-attachments}
+
+Med direkte Remote MCP og HTTPS-relé henter Renderer filene. Hvis `REMOTE_MCP_FILE_ORIGINS` mangler eller er tom, er import slått av. Se [gatewayens innstillinger](#public-mcp-gateway) for agenten.
+
+OpenAI oppgir ikke hvilke verter som leverer filene. Hvis de endres, kan en fast liste hindre import (`ATTACHMENT_ORIGIN_INVALID`). Bruk helst `REMOTE_MCP_FILE_ORIGINS=*` i `/etc/latex-renderer/renderer.env` for ChatGPT.
+
+> [!WARNING]
+> Bruk `*` alene. En blandet liste hindrer oppstart. Innloggede brukere med `mcp:render` kan da få tjenesten til å hente offentlige HTTPS-URL-er på port 443 innenfor grensene for tid, størrelse og samtidige kall.
+>
+> Begge valg avviser påloggingsinformasjon, fragmenter, omdirigeringer, direkte IP-adresser, ikke-offentlige adresser og kjente navn på Renderer og gatewayen. Ukjente aliaser kan unngå kontrollen. Ikke logg signerte URL-er eller vertsnavn.
+
+Kjør `sudo systemctl restart latex-renderer-remote-mcp.service`. Oppdater verktøyene i ChatGPT, sjekk `attachmentImport` i `get_renderer_capabilities` og prøv å importere et ZIP-arkiv og kontrollere en PDF. Slå av import ved å tømme `REMOTE_MCP_FILE_ORIGINS`, starte på nytt og oppdatere verktøyene.
+
+Bare for en fast liste trenger du å kalle `get_profile` med en testkonto direkte på Remote MCP. Sett `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER` til kontoens ID, start på nytt og oppdater verktøyene. Legg ved et eksempel i ChatGPT og kall `verify_attachment_delivery_origin`. Verktøyet returnerer bare HTTPS-opprinnelsen uten å hente filen. Den offentlige gatewayen tilbyr ikke verktøyet.
+
+Oppgi kontrollerte HTTPS-opprinnelser (DNS-navn, port 443) med komma mellom i `REMOTE_MCP_FILE_ORIGINS`. Fjern `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`, start på nytt og oppdater verktøyene.
+
+### Drift av egen offentlig gateway {#public-mcp-gateway}
+
+Rediger `/etc/latex-renderer-mcp-gateway/gateway.env`. Sett nye opplastinger på pause. La pågående kall, opplastinger og nye forsøk på å fullføre dem bli ferdige i samme prosess før du starter gatewayen på nytt.
+
+Med en utgående agent henter gatewayen filene. Mangler `GATEWAY_FILE_ORIGINS`, er bare `https://files.oaiusercontent.com` tillatt. En tom verdi slår av import. Bruk kontrollerte opprinnelser skilt med komma eller `GATEWAY_FILE_ORIGINS=*` for ChatGPT. De samme [tilgangsreglene og unntakene](#chatgpt-attachments) gjelder. Oppdater verktøyene etter omstart og test ZIP og PDF.
+
+- [Grenser for vedlegg](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Videresending via agent (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
+- Kall deler `GATEWAY_MAX_OPERATIONS` (256 per prosess) og `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (vanligvis 32 per profil). `0` fjerner den aktuelle grensen. Øk eller fjern en gammel `GATEWAY_MAX_OPERATIONS=2` for å tillate mer enn to kall.
+- `GATEWAY_QUEUE_WAIT_MS` tillater normalt 10000 ms ventetid. `0` gir avslag med én gang. `GATEWAY_MAX_QUEUED` (16 totalt) og `GATEWAY_MAX_QUEUED_PER_PROFILE` (vanligvis 4 per profil) begrenser køen. Hvis køen er full eller ventetiden utløper, svarer gatewayen med `gateway_busy`.
+- Svar over `GATEWAY_ORDINARY_RESPONSE_BYTES` (vanligvis 160 KiB) teller i sin helhet mot `GATEWAY_LARGE_BUDGET_BYTES` (vanligvis 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` begrenser hvert svar (24 MiB i eksemplet). Når den samlede grensen eller profilgrensen (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) er nådd, venter nye kall og lesinger via HTTPS og agentens filkanal. Du kan fortsatt avbryte. Svar som opptar en plass eller minne, må uansett størrelse som standard leveres innen 60 sekunder fra de er klare (`GATEWAY_REPLY_DELIVERY_MS`). Se [minnegrensene for tjenestene](#service-memory-limits) og [alle innstillinger](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+
+`GATEWAY_NATIVE_UPLOADS=off` skjuler direkte opplasting som standard. `test` gjelder oppførte profiler og `on` alle profiler. Begge krever `mcp:render`. Med alle tillatelser får du som standard 74 verktøy og med opplasting 77. Nedlasting og URL-import er uavhengige.
+
+Kall `get_profile` via gatewayen for hver konto ved `test`. Kopier hver `structuredContent.id` til `GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS` (minst én unik ID, skilt med komma uten mellomrom). La listen være tom ved `off` og `on`.
 
 ## Oppdatering og tilbakerulling {#更新とロールバック}
 
@@ -265,13 +315,13 @@ Vertsspesifikke innstillinger og hemmeligheter oppbevares utenfor applikasjonen 
 
 ## Manuell installasjon fra tar-arkiv og eldre versjoner {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Med APT og `sudo /usr/bin/n624-latex server setup` utfører eller beskriver veiviseren utpakking, klargjøring av vert og registrering av eier. Åpne de følgende avsnittene hvis du ruller ut `v1.11.0` manuelt eller trenger å kontrollere tilgangsgrensene eller endre autentisering.
+Med APT og `sudo /usr/bin/n624-latex server setup` utfører eller beskriver veiviseren utpakking, klargjøring av vert og registrering av eier. Åpne de følgende avsnittene hvis du ruller ut `v1.12.2` manuelt eller trenger å kontrollere tilgangsgrensene eller endre autentisering.
 
-> [!DETAILS] Last ned, verifiser, rull ut og registrer eier med v1.11.0
+> [!DETAILS] Last ned, verifiser, rull ut og registrer eier med v1.12.2
 >
-> Bruk den stabile versjonen [v1.11.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.11.0), arkivet `latex-renderer-server-1.11.0-managed.tar.gz`, ved ny manuell installasjon. Tagg og filer er uforanderlige etter publisering. Direkte utrulling fra utviklingsgrenen `main` og lokal `docker build` for TeX er ikke støttede driftsmetoder.
+> Bruk den stabile versjonen [v1.12.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.12.2), arkivet `latex-renderer-server-1.12.2-managed.tar.gz`, ved ny manuell installasjon. Tagg og filer er uforanderlige etter publisering. Direkte utrulling fra utviklingsgrenen `main` og lokal `docker build` for TeX er ikke støttede driftsmetoder.
 >
-> ### Last ned og verifiser v1.11.0 {#v1-6-9をダウンロードして検証}
+> ### Last ned og verifiser v1.12.2 {#v1-6-9をダウンロードして検証}
 >
 > Tilpass `asset=` til `version=`. Fra og med v1.8 bruker du `latex-renderer-server-$version-managed.tar.gz`. Utelat `-managed` for eldre versjoner.
 >
@@ -280,7 +330,7 @@ Med APT og `sudo /usr/bin/n624-latex server setup` utfører eller beskriver veiv
 > Kjør følgende som vanlig bruker i samme Bash-økt. Både SHA-256 fra GitHub Releases og opphavssignaturen fra GitHub Actions verifiseres. Opphavsdata fra det offentlige API-et sendes til `gh` uten GitHub-konto eller token. Ved feil blir `bundle_root` stående uten verdi. Rett årsaken og prøv på nytt.
 >
 > ```bash
-> version=1.11.0
+> version=1.12.2
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

@@ -1,14 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
+import { withWriteTransaction } from "./write-transaction.js";
 import {
   fontBlobSchema,
   fontInspectionSchema,
   fontRegistrationEvidenceSchema,
   fontRightsSchema,
   fontSourceSchema,
+  type FontBlob,
   type FontRegistrationEvidence,
   type FontRights,
 } from "@latex-renderer/contracts/font-supply";
 import { AppError, sha256Hex } from "@latex-renderer/shared";
+import { parsePackEvidence } from "./font-pack-evidence.js";
 import { brokenFontReferences } from "./font-selection.js";
 import type { FontReservation } from "./repositories/fonts.js";
 
@@ -142,7 +145,7 @@ const registrationSql = `
     FROM font_versions f LEFT JOIN font_registration_evidence e ON e.font_id=f.id`;
 type StoredRegistration = Registration & { record_json: string | null };
 
-function readEvidence(row: StoredRegistration) {
+export function readEvidence(row: StoredRegistration) {
   if (row.record_json === null) return null;
   const prepared = prepareFontEvidence(row, JSON.parse(row.record_json));
   if (prepared.json !== row.record_json) throw invalid();
@@ -167,19 +170,24 @@ export function registrationRights(
   return readEvidence(row)?.result ?? decisions(null);
 }
 
-// Backups select published registrations only. Collection supplies the exact
-// pending ID under the write lock, before its evidence cascades away.
+// Use the same inventory for file leases, pack verification and restoration.
+// A completed preparation remains durable even after its switch deadline.
+export const fontBackupCondition = `(f.state IN ('ready','disabled') OR (f.state='staging' AND f.id IN
+    (SELECT font_id FROM font_update_staging WHERE stage_prepared=1)))`;
+
+// Collection and verification supply an exact ID, including incomplete rows.
 export function* registrationBlobs(db: DatabaseSync, pendingId?: string) {
   if (pendingId === undefined && brokenFontReferences(db).length)
     throw new Error("Invalid saved font selection");
   const registrations =
     pendingId === undefined
-      ? db
-          .prepare(`${registrationSql} WHERE f.state IN ('ready','disabled')`)
-          .iterate()
+      ? db.prepare(`${registrationSql} WHERE ${fontBackupCondition}`).iterate()
       : db.prepare(`${registrationSql} WHERE f.id=?`).iterate(pendingId);
+  const packs = db.prepare(
+    "SELECT record_json FROM font_pack_evidence WHERE font_id=?",
+  );
   const references = db.prepare(
-    "SELECT role,sha256,size FROM font_registration_blobs WHERE font_id=?",
+    "SELECT role,sha256,size FROM font_storage_blobs WHERE font_id=?",
   );
   for (const registration of registrations) {
     const row = registration as unknown as StoredRegistration;
@@ -195,6 +203,11 @@ export function* registrationBlobs(db: DatabaseSync, pendingId?: string) {
         ...fontBlobSchema.parse({ sha256: row.sha256, size: row.size }),
       },
     ];
+    const pack = packs.get(row.id);
+    if (pack) {
+      for (const blob of parsePackEvidence(pack.record_json).blobs)
+        expected.push({ role: "pack", ...blob });
+    }
     // Match every occurrence before collapsing shared digests. The view
     // alone can silently omit malformed optional JSON objects.
     for (const { role, sha256, size } of references.iterate(row.id)) {
@@ -209,4 +222,71 @@ export function* registrationBlobs(db: DatabaseSync, pendingId?: string) {
     }
     if (expected.length) throw invalid();
   }
+}
+
+export function fontsourceContinuity(db: DatabaseSync) {
+  const row = db
+    .prepare(
+      "SELECT generation,paused FROM main.fontsource_continuity WHERE singleton=1",
+    )
+    .get();
+  if (
+    typeof row?.generation !== "string" ||
+    !/^[a-f0-9]{64}$/.test(row.generation) ||
+    (row.paused !== 0 && row.paused !== 1)
+  )
+    throw new Error("Invalid Fontsource continuity state");
+  return { generation: row.generation, paused: row.paused === 1 };
+}
+
+export function requireFontsourceContinuity(db: DatabaseSync) {
+  const state = fontsourceContinuity(db);
+  if (state.paused) throw new Error("Fontsource downloads paused");
+  return state.generation;
+}
+
+// A provider file can have several opaque item IDs and registrations. Use
+// the canonical versioned package path across owners, reviews and restarts.
+export function checkFontsourcePin(
+  db: DatabaseSync,
+  path: string,
+  expected: FontBlob,
+) {
+  const main = db
+    .prepare("SELECT file FROM pragma_database_list WHERE name='main'")
+    .get();
+  if (!main?.file) throw new Error("Missing durable Fontsource authority");
+  const row = db
+    .prepare("SELECT * FROM main.fontsource_pins WHERE path=?")
+    .get(path);
+  if (
+    row &&
+    (row.origin !== "fontsource" ||
+      row.publisher !== "unsigned" ||
+      row.sha256 !== expected.sha256 ||
+      row.size !== expected.size)
+  )
+    throw new Error("Changed Fontsource artifact");
+  return !!row;
+}
+
+export function bindInspectedFontsource(
+  db: DatabaseSync,
+  path: string,
+  expected: FontBlob,
+  review: string,
+  current: () => boolean,
+) {
+  // Never return a provisional binding that an outer transaction can undo.
+  if (db.isTransaction) throw new Error("Uncommitted Fontsource authority");
+  withWriteTransaction(db, () => {
+    if (!current()) throw new Error("Stale Fontsource operation");
+    requireFontsourceContinuity(db);
+    if (!checkFontsourcePin(db, path, expected))
+      db.prepare(
+        "INSERT INTO main.fontsource_pins(path,origin,publisher,sha256,size,review_sha256) VALUES (?,'fontsource','unsigned',?,?,?)",
+      ).run(path, expected.sha256, expected.size, review);
+    if (!checkFontsourcePin(db, path, expected))
+      throw new Error("Missing Fontsource pin");
+  });
 }

@@ -1,3 +1,14 @@
+import { sha256Hex } from "@latex-renderer/shared";
+import { assembleOfficialFontPack } from "../packages/renderer-core/src/official-font-pack.js";
+import { preparePackEvidence } from "../packages/renderer-core/src/font-pack-evidence.js";
+import {
+  created,
+  reviewed,
+  runtime,
+  release,
+  verifyFixture,
+} from "./fixtures/official-font-pack.js";
+import { fontOperationEvidence } from "../apps/admin-api/src/services/font-notifications.js";
 import {
   mkdirSync,
   mkdtempSync,
@@ -8,11 +19,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { RendererDatabase, type FontFace } from "@latex-renderer/database";
 import { fontBackupRows } from "../deploy/scripts/backup-boundary.mjs";
 import { withBackupFontProtection } from "../deploy/scripts/backup-source-protection.mjs";
-import { registrationRights } from "../packages/database/src/font-evidence.js";
+import {
+  latestDatabaseMigration,
+  readNumberedMigration,
+} from "../packages/database/src/migrations.js";
 import { collectFonts } from "../packages/database/src/font-cleanup.js";
 import { FontUpdates } from "../packages/database/src/font-updates.js";
 import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
@@ -30,7 +44,8 @@ const migration = defined(
     name.endsWith("_font_updates.sql"),
   ),
 );
-const previous = Number(migration.slice(0, 3)) - 1;
+const updateVersion = Number(migration.slice(0, 3));
+const releasedVersion = 63;
 const at = "2026-01-01T00:00:00.000Z";
 const policy = { enabled: true, normal: false, security: false, pin: null };
 
@@ -90,24 +105,35 @@ function setup() {
 }
 
 it.each(["numbered", "startup", "interrupted"])(
-  "upgrades a reviewed registration from the preceding schema by %s without opting it in",
+  "keeps published registrations out of updates from v1.12.0 through %s migration",
   (mode) => {
-    const { db } = fixture(previous);
-    const { row } = candidate(db);
+    const { db } = fixture(releasedVersion);
+    const row = registration();
+    db.fonts.reserve(row);
+    db.fonts.finish(row.id, "ready");
     const before = fontBackupRows(db.raw);
-    const rights = registrationRights(db.raw, "alice", row.id);
+    const versions = () => db.raw.prepare("SELECT * FROM font_versions").all();
+    const published = versions();
     const ledger = () =>
       db.raw.prepare("SELECT * FROM schema_migrations ORDER BY version").all();
     const original = ledger();
-    if (mode === "numbered")
-      db.raw.exec(readFileSync(join("deploy/migrations", migration), "utf8"));
+    if (mode === "numbered") {
+      for (
+        let version = releasedVersion + 1;
+        version <= updateVersion;
+        version++
+      )
+        db.raw.exec(readNumberedMigration(version));
+      expect(ledger().at(-1)?.version).toBe(updateVersion);
+      expect(versions()).toEqual(published);
+    }
     if (mode === "interrupted") {
       db.raw
-        .exec(`CREATE TEMP TRIGGER stop_update AFTER INSERT ON schema_migrations WHEN NEW.version=${previous + 1}
+        .exec(`CREATE TEMP TRIGGER stop_update AFTER INSERT ON schema_migrations WHEN NEW.version=${updateVersion}
       BEGIN SELECT RAISE(ABORT,'interruption'); END`);
       expect(() => db.migrate()).toThrow(/interruption/);
       expect(db.raw.isTransaction).toBe(false);
-      expect(ledger()).toEqual(original);
+      expect(ledger().at(-1)?.version).toBe(updateVersion - 1);
       expect(
         db.raw
           .prepare(
@@ -115,33 +141,71 @@ it.each(["numbered", "startup", "interrupted"])(
           )
           .all(),
       ).toEqual([]);
-      expect(fontBackupRows(db.raw)).toEqual(before);
+      expect(versions()).toEqual(published);
+      expect(() => fontBackupRows(db.raw)).toThrow(
+        /Incomplete font backup schema/,
+      );
       db.raw.exec("DROP TRIGGER stop_update");
     }
     db.migrate();
+    const upgraded = ledger();
     db.migrate();
+    expect(ledger()).toEqual(upgraded);
+    expect(upgraded.at(-1)?.version).toBe(latestDatabaseMigration);
     expect(ledger().slice(0, original.length)).toEqual(original);
     expect(
-      ledger().filter((entry) => entry.version === previous + 1),
+      ledger().filter((entry) => entry.version === updateVersion),
     ).toHaveLength(1);
     expect(fontBackupRows(db.raw)).toEqual(before);
-    expect(db.fonts.rights("alice", row.id)).toEqual(rights);
+    expect(versions()).toEqual(published);
+    expect(db.fonts.rights("alice", row.id).record).toBeNull();
     for (const table of ["targets", "operations", "registrations"])
       expect(
         db.raw.prepare(`SELECT * FROM font_update_${table}`).all(),
       ).toEqual([]);
+    expect(
+      db.raw.prepare("PRAGMA integrity_check").get()?.integrity_check,
+    ).toBe("ok");
     expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
   },
 );
 
-it("recovers the prior release with its own database and matching evidence files, then retries startup", () => {
-  const { root, db, updates } = fixture(previous);
-  const { row, request, contents, record } = candidate(db);
+it("requires the deadline and preparation marker to follow the staged role", () => {
+  const { db, updates, target, configure } = setup();
+  configure();
+  const item = candidate();
+  const { id } = item.request;
+  updates.start(target, 1, item.request);
+  const change = (set: string) =>
+    db.raw.exec("UPDATE font_update_operations SET " + set);
+  expect(() => change("stage_prepared=1")).toThrow(/CHECK/);
+  expect(() => change("stage_expires_at='2099-01-01T00:00:00.000Z'")).toThrow(
+    /CHECK/,
+  );
+  updates.stage(id, [item]);
+  expect(() => change("stage_expires_at=NULL")).toThrow(/CHECK/);
+  expect(() => change("stage_expires_at='invalid'")).toThrow(/CHECK/);
+  expect(() => change("stage_prepared=2")).toThrow(/CHECK/);
+  updates.finishStage(id, [item.row.id]);
+  updates.fail(id, "cancelled");
+  expect(
+    db.raw
+      .prepare(
+        "SELECT stage_prepared,stage_expires_at FROM font_update_operations",
+      )
+      .get(),
+  ).toEqual({ stage_prepared: 0, stage_expires_at: null });
+});
+
+it("recovers v1.12.0 with its own database and matching font files, then retries startup", () => {
+  const { root, db, updates } = fixture(releasedVersion);
+  const { row, request, record } = candidate();
+  db.fonts.reserve(registration());
+  db.fonts.finish(row.id, "ready");
   const files = fontBackupRows(db.raw);
   const saved = join(root, "saved");
   mkdirSync(join(saved, "fonts"), { recursive: true });
-  for (const text of contents)
-    writeFileSync(join(saved, "fonts", blob(text).sha256), text);
+  writeFileSync(join(saved, "fonts", row.sha256), "output");
   const copy = join(saved, "snapshot");
   db.raw.prepare("VACUUM INTO ?").run(copy);
   db.migrate();
@@ -159,7 +223,7 @@ it("recovers the prior release with its own database and matching evidence files
       restored.raw
         .prepare("SELECT max(version) AS v FROM schema_migrations")
         .get()?.v,
-    ).toBe(previous);
+    ).toBe(releasedVersion);
     expect(fontBackupRows(restored.raw)).toEqual(files);
     for (const file of files)
       expect(
@@ -222,7 +286,7 @@ it("separates opt-ins, rejects unsupported security priority and consumes one we
   ]);
 });
 
-it("fences concurrent writers and interrupted Manager retries across reopen", () => {
+it("fences concurrent writers and interrupted font retries across reopen", () => {
   const { updates, target, configure, stage, path } = setup();
   configure();
   const item = stage("1");
@@ -317,10 +381,33 @@ it("excludes manual, unsigned transfers, wrong owners, other pins and incomplete
   ]);
 });
 
-it("requires the exact ordered official file plan even for identical bytes", () => {
-  const { db, updates } = fixture();
-  const target = updates.create("alice", "official-pack", "sample");
-  updates.configure(target, 0, policy);
+it("fences a restored Fontsource claim without holding the shared update slot", () => {
+  const { db, updates, target, configure } = setup();
+  configure();
+  const { request } = candidate();
+  const id = updates.create("alice", "fontsource", "sample");
+  updates.configure(id, 0, { ...policy, normal: true });
+  const pin = {
+    ...request.pin,
+    source: "fontsource" as const,
+    version: "1.0.0",
+  };
+  updates.start(id, 1, { ...request, pin }, at);
+  db.raw.exec("UPDATE fontsource_continuity SET paused=1");
+  expect(() =>
+    updates.permitsFontsourceUpdate(request.id, "alice", pin),
+  ).toThrow(/paused/);
+  expect(() => updates.stage(request.id, [candidate()])).toThrow(/paused/);
+  updates.start(target, 1, { ...request, id: "updop_other" }, at);
+  expect(updates.history(id)).toMatchObject([{ interrupted: true }]);
+  updates.fail("updop_other", "cancelled", at);
+  expect(() =>
+    updates.start(id, 2, { ...request, id: "updop_retry", pin }, at),
+  ).toThrow(/paused/);
+  expect(updates.target(id)).toMatchObject({ revision: 2, enabled: 1 });
+});
+
+function officialCandidate() {
   const row = { ...registration(), origin: "fontsource" as const };
   const source = {
     source: row.origin,
@@ -360,6 +447,45 @@ it("requires the exact ordered official file plan even for identical bytes", () 
       manifestSha256: blob("manifest").sha256,
     },
   } as const;
+  return { row, source, record, file, request };
+}
+
+it("rejects a purported official success bound only to its file plan", () => {
+  const { db, updates } = fixture();
+  const target = updates.create("alice", "official-pack", "sample");
+  updates.configure(target, 0, policy);
+  const { row, record, file, request } = officialCandidate();
+  const { id, pin } = request;
+  db.fonts.reserve(row, record);
+  db.fonts.finish(row.id, "ready");
+  updates.start(target, 1, { ...request, files: [file] }, at);
+  // Even a matching digest over the registrations cannot replace the proof.
+  const digest = sha256Hex(
+    JSON.stringify([
+      id,
+      target,
+      JSON.stringify(pin),
+      [db.fonts.rights("alice", row.id).record],
+    ]),
+  );
+  db.raw
+    .prepare("INSERT INTO font_update_registrations VALUES (?,0,?)")
+    .run(id, row.id);
+  db.raw
+    .prepare(
+      "UPDATE font_update_operations SET status='succeeded',finished_at=?,role='active',registrations_sha256=? WHERE id=?",
+    )
+    .run(at, digest, id);
+  expect(() => fontBackupRows(db.raw)).toThrow(/font update/);
+  expect(db.raw.prepare("SELECT * FROM font_pack_evidence").all()).toEqual([]);
+});
+
+it("requires the exact ordered official file plan even for identical bytes", async () => {
+  const { db, updates } = fixture();
+  db.raw.exec("UPDATE fontsource_continuity SET paused=1");
+  const target = updates.create("alice", "official-pack", "sample");
+  updates.configure(target, 0, policy);
+  const { row, source, record, file, request } = officialCandidate();
   expect(() => updates.start(target, 1, request)).toThrow();
   const boldFace = {
     index: 0,
@@ -395,7 +521,35 @@ it("requires the exact ordered official file plan even for identical bytes", () 
     original: boldSource.artifact,
     faces: [boldFace],
   };
-  updates.start(target, 1, { ...request, files: [file, boldFile] });
+  const files = [file, boldFile];
+  const bytes = new Map(
+    [
+      "output",
+      "bold",
+      row.licenseText,
+      "Notice",
+      "Declaration for " + row.id,
+    ].map((text) => [blob(text).sha256, Buffer.from(text)]),
+  );
+  const identity = { id: "sample", version: "1.0.0" };
+  const built = assembleOfficialFontPack(
+    { ...reviewed, pack: identity, files },
+    created,
+    bytes,
+  );
+  bytes.set(sha256Hex(built.inventory), built.inventory);
+  const proof = release(built.manifest, {}, identity);
+  const { evidence } = await preparePackEvidence(
+    {
+      pins: [proof.pin],
+      packs: new Map([["sample", proof.detached]]),
+      runtimeDigest: runtime,
+      verify: verifyFixture,
+    },
+    (hash) => defined(bytes.get(hash)),
+    () => {},
+  );
+  updates.start(target, 1, { ...request, pin: built.subject, files });
   const substitute = { ...row, id: registration("2").id };
   const regular = { row, record };
   const heavier = { row: bold, record: boldRecord };
@@ -407,14 +561,15 @@ it("requires the exact ordered official file plan even for identical bytes", () 
       source: { ...source, itemId: "other" },
     },
   };
+  expect(() => updates.stage(request.id, [regular, heavier])).toThrow();
   for (const inputs of [[wrong, heavier], [heavier, regular], [regular]])
-    expect(() => updates.stage(request.id, inputs)).toThrow();
+    expect(() => updates.stage(request.id, inputs, evidence)).toThrow();
   expect(db.raw.prepare("SELECT id FROM font_versions").all()).toEqual([]);
-  updates.stage(request.id, [regular, heavier]);
+  updates.stage(request.id, [regular, heavier], evidence);
   expect(fontBackupRows(db.raw)).toEqual([]);
   db.raw
-    .exec(`CREATE TEMP TRIGGER interrupt_stage BEFORE UPDATE OF state ON font_versions
-    WHEN OLD.id='${bold.id}' BEGIN SELECT RAISE(ABORT,'interrupted'); END`);
+    .exec(`CREATE TEMP TRIGGER interrupt_stage AFTER UPDATE OF stage_prepared ON font_update_operations
+    WHEN NEW.stage_prepared=1 BEGIN SELECT RAISE(ABORT,'interrupted'); END`);
   expect(() => updates.finishStage(request.id, [row.id, bold.id])).toThrow(
     /interrupted/,
   );
@@ -426,6 +581,85 @@ it("requires the exact ordered official file plan even for identical bytes", () 
   db.raw.exec("DELETE FROM font_update_registrations WHERE position=1");
   expect(() => fontBackupRows(db.raw)).toThrow();
 });
+
+it.each(["preparing", "prepared", "handoff"])(
+  "enforces the original expiry while %s without exposing or collecting the registration",
+  async (point) => {
+    const { db, root, configure, target, updates } = setup();
+    configure();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.setSystemTime(Date.parse(at));
+    const item = candidate();
+    const { request, row, contents } = item;
+    const { id } = request;
+    updates.start(target, 1, request);
+    updates.stage(id, [item]);
+    const charge = db.jobs.storageUsageForUser("alice");
+    expect(charge).toBeGreaterThan(row.charge);
+    expect(db.fonts.pendingBytes()).toBe(charge);
+    const upload = registration("2");
+    db.fonts.reserve(upload);
+    const until = Date.parse(at) + 600_000;
+    vi.setSystemTime(until - 1);
+    db.fonts.requireStaging(row.id);
+    if (point !== "preparing") {
+      mkdirSync(join(root, "fonts"));
+      for (const text of contents)
+        writeFileSync(join(root, "fonts", blob(text).sha256), text);
+      updates.finishStage(id, [row.id]);
+      expect(db.fonts.pendingBytes()).toBe(upload.charge);
+      expect(() => updates.finishStage(id, [row.id])).toThrow();
+    }
+    const adapter = fontUpdateWorker();
+    const load = vi.spyOn(adapter, "loadAndVerify");
+    if (point !== "handoff") vi.setSystemTime(until);
+    await expect(
+      updates.switchSelection(
+        root,
+        { id, revision: 2, action: "activate", expectedActive: null },
+        {
+          ...adapter,
+          recheckHandoff: () => {
+            vi.setSystemTime(until);
+            return Promise.resolve();
+          },
+        },
+      ),
+    ).rejects.toThrow();
+    expect(load).toHaveBeenCalledTimes(point === "handoff" ? 1 : 0);
+    expect(() => db.fonts.requireStaging(row.id)).toThrow(/expired/);
+    // The old collector can still take an ordinary upload with the same
+    // bytes and real expiry, even with a limit of one.
+    const expired = "(state='deleting' OR (state='staging' AND expires_at<=?))";
+    const now = new Date().toISOString();
+    expect(
+      db.raw
+        .prepare(
+          `SELECT id FROM font_versions WHERE ${expired} ORDER BY created_at LIMIT 1`,
+        )
+        .get(now),
+    ).toEqual({ id: upload.id });
+    const remove = db.raw.prepare(
+      `DELETE FROM font_versions WHERE id=? AND sha256=? AND ${expired}`,
+    );
+    expect(remove.run(row.id, row.sha256, now).changes).toBe(0);
+    expect(remove.run(upload.id, upload.sha256, now).changes).toBe(1);
+    if (point === "preparing")
+      expect(() => updates.finishStage(id, [row.id])).toThrow(/expired/);
+    expect(fontBackupRows(db.raw)).toHaveLength(
+      point === "preparing" ? 0 : contents.length,
+    );
+    expect(db.jobs.storageUsageForUser("alice")).toBe(charge);
+    expect(db.fonts.list("alice")).toEqual([]);
+    expect(updates.history(target)[0]?.role).toBe("staged");
+    updates.fail(id, "interrupted");
+    expect(fontBackupRows(db.raw)).toEqual([]);
+    expect(db.fonts.pendingBytes()).toBe(0);
+  },
+);
 
 it("rolls back a partial rotation, fences stale switches and protects every generation from collection", async () => {
   const { db, root, updates, target, configure, stage } = setup();
@@ -480,7 +714,7 @@ it("rolls back a partial rotation, fences stale switches and protects every gene
   ).toThrow(/references/);
   // Even with damaged lifetime metadata the collector must skip these IDs before LIMIT.
   db.raw.exec(
-    "DROP TRIGGER retain_font_update_registration; UPDATE font_versions SET state='deleting'",
+    "DROP TRIGGER retain_font_update_registration; UPDATE font_versions SET state='deleting',expires_at=NULL",
   );
   const unrelated = registration("5");
   db.fonts.reserve(unrelated);
@@ -501,8 +735,10 @@ it.each([
   "UPDATE font_update_registrations SET position=1",
   "UPDATE font_update_registrations SET font_id='font_22222222222222222222222222222222'",
   "UPDATE font_update_operations SET registrations_sha256=printf('%064d',0)",
+  "PRAGMA ignore_check_constraints=ON; UPDATE font_update_operations SET stage_prepared=2",
+  "PRAGMA ignore_check_constraints=ON; UPDATE font_update_operations SET cancellation_reason='storage_changed'",
+  "UPDATE font_update_operations SET stage_expires_at=printf('%024d',0)",
   "UPDATE font_update_targets SET item_id='another'",
-  "DROP INDEX idx_font_update_running",
   "DROP TABLE font_update_registrations",
 ])(
   "rejects an inconsistent saved update before backup or restore (%s)",
@@ -519,12 +755,71 @@ it.each([
   },
 );
 
+it.each([
+  "DROP INDEX idx_font_update_running",
+  "DROP INDEX idx_font_update_slot",
+  "DROP INDEX idx_font_update_version",
+  "DROP TRIGGER immutable_font_update_request",
+  "DROP TRIGGER retain_font_update_registration",
+  "DROP TRIGGER guard_font_update_publication",
+  "DROP VIEW font_update_staging",
+  "DROP TRIGGER guard_font_update_publication; DROP VIEW font_update_staging",
+  "ALTER TABLE font_update_operations RENAME COLUMN stage_prepared TO missing_flag",
+  "ALTER TABLE font_update_operations RENAME COLUMN stage_expires_at TO missing_deadline",
+  "ALTER TABLE font_update_operations RENAME COLUMN directory_id TO missing_directory",
+  "ALTER TABLE font_update_operations RENAME COLUMN cancellation_reason TO missing_reason",
+])(
+  "rejects an incomplete update schema even with no operations (%s)",
+  (damage) => {
+    const { db } = fixture();
+    db.raw.exec(damage);
+    expect(() => fontBackupRows(db.raw)).toThrow(
+      /Incomplete font backup schema/,
+    );
+  },
+);
+
 it("distinguishes an older snapshot from loss of all the update tables", () => {
-  const { db } = fixture(previous);
+  const { db } = fixture(releasedVersion);
   expect(fontBackupRows(db.raw)).toEqual([]);
   db.migrate();
   db.raw.exec(
     "DROP TABLE font_update_registrations; DROP TABLE font_update_operations; DROP TABLE font_update_targets",
   );
   expect(() => fontBackupRows(db.raw)).toThrow(/schema/);
+});
+
+it("reports an automatic failure through staging until a verified switch succeeds", async () => {
+  const { db, root, updates, target, stage } = setup();
+  updates.configure(target, 0, { ...policy, normal: true });
+  const request = {
+    ...candidate().request,
+    type: "automatic-apply",
+    id: "updop_failed",
+  } as const;
+  updates.start(target, 1, request, at);
+  expect(fontOperationEvidence(db)).toEqual([]);
+  updates.fail(request.id, "interrupted", at);
+  const failure = {
+    cause: "font_auto_update_failed",
+    target,
+    revision: 2,
+    result: "failed",
+  };
+  expect(fontOperationEvidence(db)).toEqual([failure]);
+  const retry = stage("2");
+  expect(fontOperationEvidence(db)).toEqual([failure]);
+  await updates.switchSelection(
+    root,
+    {
+      id: retry.request.id,
+      expectedActive: null,
+      revision: 3,
+      action: "activate",
+    },
+    fontUpdateWorker(),
+  );
+  expect(fontOperationEvidence(db)).toEqual([
+    { ...failure, revision: 3, result: "succeeded" },
+  ]);
 });

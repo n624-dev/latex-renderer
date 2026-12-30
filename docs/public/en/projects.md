@@ -4,10 +4,10 @@ category: Projects
 title: Prepare TeX files and ZIP archives
 description: Choose files to upload, check limits, and set up templates and bibliographies for each engine.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "d1c0c5fe1062"
-translatedFrom: "b0625e2488c0"
+revision: "0656c4156a70"
+translatedFrom: "e33ba17897df"
 ---
 
 ## Project layout {#構成}
@@ -62,6 +62,8 @@ pLaTeX and upLaTeX need the Japanese collection. `fontspec` works with LuaLaTeX 
 The document chooses how its bibliography is processed. A traditional bibliography uses `\bibliographystyle{plain}` (`jplain` in the Japanese examples) and `\bibliography{references}`. For Biber, put `\usepackage[backend=biber]{biblatex}` and `\addbibresource{references.bib}` in the preamble and `\printbibliography` in the body. Both need `\cite{sample}` and a `.bib` file with the matching entry. The combinations in the table are the representative ones for which the renderer image CI checks resolved citations and bibliographies.
 
 ## Saved projects and revisions {#保存projectと改訂}
+
+Open a revision’s menu to check the pinned filenames, versions and IDs before converting again. Expand additional fonts in conversion history or the font check to see the family and style when the same registration is accessible. Unverified versions are never replaced with current ones.
 
 The web app (`/app/`) saves converted documents in projects.
 

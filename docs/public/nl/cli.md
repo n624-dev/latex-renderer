@@ -6,8 +6,8 @@ description: Compileer TeX vanuit de terminal en download PDF's, logboeken en vo
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "4c7f19f37627"
-translatedFrom: "ca9cf22eac4c"
+revision: "682112604dbf"
+translatedFrom: "7c18f08b9f64"
 ---
 
 Voer in de map met `main.tex` de opdracht `n624-latex main.tex` uit om de PDF in diezelfde map op te slaan. [Installeer bij het eerste gebruik de CLI](/nl/docs/client/) en stel de verbinding in.
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Bekijk invoer, omstandigheden en metingen per fase. Stel `--limit` in en geef `page.nextOffset` als `--offset` door voor de volgende pagina. Met `render:pdf:inspect` kun je ook opgeslagen qpdf-meldingen lezen. De pdf kan soms nog worden geopend als de structuurcontrole mislukt.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Bekijk invoer, omstandigheden en metingen per fase. Stel `--limit` in en geef `page.nextOffset` als `--offset` door voor de volgende pagina. Met `render:pdf:inspect` kun je ook opgeslagen qpdf-meldingen lezen. De pdf kan soms nog worden geopend als de structuurcontrole mislukt. Voer na `projects render` of `jobs retry` via dezelfde verbinding `jobs manifest <jobId>` uit met het ontvangen taak-ID. `fontEvidence.pinned` toont de vastgezette versies en ID’s. Als de server deze gegevens bij acceptatie terugstuurt, verschijnen ze automatisch op stderr in de terminal of in het menuresultaat, zonder extra verzoek. De selectie bewijst geen gebruik in de PDF.
   - **Controle van de PDF-structuur**
     - `passed` — Geslaagd
     - `failed` — Mislukt
@@ -434,3 +434,5 @@ Gebruik LuaLaTeX voor variabele lettertypen. Kleurenlettertypen worden niet onde
 ## Auditlogboek {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` toont fouten, inclusief weigeringen en time-outs. JSON behoudt elke gebeurtenis en voegt het veld `outcome` toe.
+
+Met een eigenaarssleutel die het auditlogboek en de systeemstatus kan lezen, kan de tekstuitvoer aangeven dat de hoeveelheid gegevens tijdens een mislukte back-up toenam.

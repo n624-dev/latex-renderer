@@ -4,10 +4,10 @@ category: Webapp
 title: Documenten omzetten in de browser
 description: Maak een PDF van een TeX-bestand of ZIP-archief en bekijk de resultaten van eerdere conversies.
 navOrder: 12
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "6782fcdd3ccd"
-translatedFrom: "f62e1d84895e"
+revision: "06ade2c9ce61"
+translatedFrom: "d58ec8f66dff"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}
@@ -33,6 +33,10 @@ Wil je een andere engine dan LuaLaTeX gebruiken, kies die dan onder **Bestemming
 **Lettertypen controleren** Open de geüploade bron of het menu van een opgeslagen revisie. De controle gebruikt de gekozen engine en lettertypen. Er worden geen lettertypen gedownload of vervangen. Sla wijzigingen op als een nieuwe revisie. **Voorbeeldtekst (optioneel, maximaal 32 UTF-16-eenheden)** — Alleen losse tekens worden gecontroleerd als de Runtime één lettertypevariant herkent. Ongecontroleerde tekens kunnen beschikbaar zijn. Registratie alleen bevestigt het laden, de vormgeving van tekens of de insluiting in de PDF niet. Controleer het logboek en de PDF.
 
 **[Extra lettertypen](/app/fonts/)** — Geef bij het uploaden de versie, licentienaam en volledige tekst op. Kies lettertypen in de conversieopties of bij het opslaan van een revisie in de editor. Alleen beheerders kunnen ze delen. Vereist LuaLaTeX of XeLaTeX. Variabele lettertypen vereisen LuaLaTeX. Maximaal 16 bestanden en 64 MiB in totaal. Sla de revisie op om de lettertypen in het volgende voorbeeld te gebruiken. Bestaande taken behouden deze versie. Uitschakelen blokkeert nieuwe conversies. Verwijderen kan alleen als geen taak of revisie deze versie gebruikt.
+
+Controleer vóór de volgende conversie in het revisiemenu de vastgelegde bestandsnamen, versies en ID’s van de lettertypen.
+
+Controleer vóór de nieuwe conversie de bestandsnamen, versies en ID’s van de vastgezette lettertypen in het resultaat of het geschiedenismenu. De oorspronkelijke PDF blijft ongewijzigd. De huidige versies vervangen geen onverifieerbare versies. De conversiedetails tonen ook de lettertypefamilie en stijl als deze beschikbaar zijn. Bekijk de productiedetails voor de lettertypen in de PDF.
 
 Voor nieuwe deelacties moeten onder meer de rechten om het lettertype te delen en het origineel te verspreiden vastliggen. Bij het uploaden en importeren van niet-ondertekende pakketten kan dat nog niet. Eerder gedeelde lettertypen blijven beschikbaar.
 

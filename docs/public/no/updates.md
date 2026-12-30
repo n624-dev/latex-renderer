@@ -4,13 +4,48 @@ category: Egen server
 title: Oppdater serveren eller rull tilbake til forrige versjon
 description: Installer en stabil versjon, kontroller resultatet og velg en gjenopprettingsmetode ved feil.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "6cb8eabd4af4"
-translatedFrom: "62db26115570"
+revision: "5d309278b692"
+translatedFrom: "0197dee4d0f3"
 ---
 
+## Endrede tillatelser siden v1.12.2 Stable {#permission-changes}
+
+To valgfrie tillatelser gjelder bare nedlasting og registrering av dine egne private skrifter. Delte skrifter og andres skrifter er unntatt. Begge er av som standard. Oppdatering, ny tilkobling og nøkkelbytte legger dem ikke automatisk til i eksisterende samtykker, gamle `mcp`-tillatelser eller nøkler.
+
+- For Remote MCP og offentlig MCP kobler du til på nytt, merker av for `mcp:fonts:prepare` på samtykkesiden i Renderer, godkjenner og oppdaterer verktøylisten.
+- For Local MCP ber du administratoren om en ny API-nøkkel for gjengivelse med `render:fonts:prepare` og de fire eksisterende tillatelsene (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Legg inn nøkkelen i tilkoblingen.
+
+Uten tillatelsen forblir verktøyet skjult også etter lansering. Bare valget lagres. Nedlasting, registrering, opprydding i gamle versjoner og publisering av verktøyet er fortsatt deaktivert i produksjon.
+
+For serveradministratorer får bare `backup request` lesetilgang til fire egenskaper for `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) for å vise tidspunktet for neste automatiske sikkerhetskopi. Den kan ikke endre tidtakere, lese andre tidtakere eller liste opp jobber. Eldre regler kan gjøre tidspunktet utilgjengelig.
+
+Etter oppstart kontrollerer `latex-renderer-ingress-completion.service` HTTPS-gjenopprettingen. Det eneste unntaket for skrivetilgang er `/etc/latex-renderer/installation-transaction`. Brukerne får ingen nye rettigheter.
+
 ## Før oppdatering {#更新する前に}
+
+Administratorer kan se egne innstillinger for skriftoppdateringer, lagringsplass og nylige handlinger.
+
+**[System](/admin/system/) → Sjekk dine skriftoppdateringer**
+
+Velg Rediger ved målet. Still inn hvert valg separat. Begge oppdateringsvalgene beholdes når målet slås av. Den låste versjonen kan ikke endres. Oppgi en grunn til loggen på høyst 500 tegn og lagre. Ved konflikt eller tvil må du sjekke innstillingene etter ny innlasting.
+
+Ingen kilder er konfigurert. Nedlasting, oppdatering, aktivering og automatisk reparasjon er slått av. Det er ukjent om skriftene kan brukes eller om oppdateringer finnes. Kontoforbruket inkluderer reservasjoner. Gjenværende kvote garanterer ikke ledig diskplass.
+
+Hvis en oppdatering ble kansellert fordi lagringsstedet ble endret, vises årsaken i historikken.
+
+En vellykket oppdatering blir stående i historikken. Hvis versjonen er fjernet, viser historikken at du ikke kan gå tilbake til den.
+
+Fjerning av gamle versjoner er slått av. Selv med forkortet historikk kan hvert mål vise siste registrerte årsak til utsettelse og kontrolltidspunktet (UTC). Nåværende status for sikkerhetskopiering er ukjent. En manglende oppføring viser verken at fjerningen ble utsatt eller at den er trygg.
+
+`n624-latex admin system font-updates --format text`
+
+Velg et eksisterende mål du eier. Eksemplet slår på målet og sikkerhetsoppdateringer og slår av vanlige ukentlige oppdateringer. Alle tre er av som standard. Bytt ut ID, revisjon og grunn. Sjekk på nytt ved konflikt. Lagring starter ingen oppdateringer.
+
+`admin:system:write`
+
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
 
 | Hva vil du endre? | Hvor? |
 | --- | --- |

@@ -1,3 +1,4 @@
+import type { RenderFontReceipt } from "@latex-renderer/api-client";
 import { operationMessages } from "@latex-renderer/shared/ai-messages";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import { readdir } from "node:fs/promises";
@@ -23,6 +24,8 @@ import {
   jobLines,
   jobLabel,
   manifestLines,
+  pinnedFontLines,
+  receiptLines,
   comparisonLines,
   finalLines,
   versionLine,
@@ -382,6 +385,7 @@ export async function clientMenu(
   }
   type RenderResult = {
     jobId?: string;
+    fontReceipt?: RenderFontReceipt;
     job?: Job;
     source?: { sourceId: string };
     diagnostics?: {
@@ -393,8 +397,13 @@ export async function clientMenu(
     if (last.Job?.id === id) last.Job.label = jobLabel(job);
     return job;
   }
-  async function rendered(value: unknown, parents: string[] = []) {
-    const { jobId, job, source, diagnostics } = value as RenderResult;
+  async function rendered(
+    value: unknown,
+    parents: string[] = [],
+    rerender = false,
+  ) {
+    const { jobId, job, source, diagnostics, fontReceipt } =
+      value as RenderResult;
     const id = job?.id ?? jobId;
     if (!id) return;
     remember("Job", { id, label: job ? jobLabel(job) : id }, parents);
@@ -402,6 +411,7 @@ export async function clientMenu(
     if (sourceId) remember("Source", { id: sourceId, label: sourceId });
     // Keep an accepted Job reachable even if its status cannot be read.
     write(id);
+    if (rerender) lines(receiptLines(fontReceipt));
     let current = job ?? (await jobDetails(id));
     for (;;) {
       write(jobLabel(current));
@@ -410,18 +420,31 @@ export async function clientMenu(
       );
       if (["expired", "deleted", "deleting"].includes(current.status)) return;
       const pending = !failed && current.status !== "succeeded";
-      const options: ("refresh" | "error" | "download")[] = [];
+      const options: ("refresh" | "error" | "download" | "pinnedFonts")[] = [];
       if (pending) options.push("refresh");
       if (failed) options.push("error");
       if (!failed || current.artifacts.length || current.previews.length)
         options.push("download");
+      if (rerender) options.push("pinnedFonts");
       const choice =
         options[
           await choose(
             t.job,
-            options.map((key) => t[key]),
+            options.map((key) =>
+              key === "pinnedFonts" ? t[key] + " (render:read:own)" : t[key],
+            ),
           )
         ];
+      if (choice === "pinnedFonts") {
+        try {
+          lines(pinnedFontLines(await run("jobs manifest", [id]), id));
+          write(t.pinNotice);
+        } catch (error) {
+          report(error);
+          write(resultLine(t.pinnedFonts, t.pinsUnknown));
+        }
+        continue;
+      }
       if (choice === "refresh") {
         current = await jobDetails(id);
         continue;
@@ -789,6 +812,7 @@ export async function clientMenu(
             return rendered(
               await run("projects render", args, await svg()),
               args,
+              true,
             );
           },
         ],
@@ -879,7 +903,11 @@ export async function clientMenu(
           },
         ],
         [t.download, async () => download(await job())],
-        [t.retry, async () => rendered(await run("jobs retry", [await job()]))],
+        [
+          t.retry,
+          async () =>
+            rendered(await run("jobs retry", [await job()]), [], true),
+        ],
         [
           t.retry + " (SVG)",
           async () =>
@@ -890,8 +918,10 @@ export async function clientMenu(
         [t.history, history],
         [
           t.manifest,
-          async () =>
-            lines(manifestLines(await run("jobs manifest", [await job()]))),
+          async () => {
+            const id = await job();
+            lines(manifestLines(await run("jobs manifest", [id]), id));
+          },
         ],
         [t.compare, compare],
       ]),

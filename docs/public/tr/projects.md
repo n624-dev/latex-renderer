@@ -4,10 +4,10 @@ category: Projeler
 title: TeX ve ZIP dosyalarını hazırlama
 description: Gönderilecek dosyaları seçin, sınırları denetleyin ve her motor için şablonları ve kaynakçayı ayarlayın.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "39fb8c046532"
-translatedFrom: "b0625e2488c0"
+revision: "4b33fe99e63c"
+translatedFrom: "e33ba17897df"
 ---
 
 ## Proje yapısı {#構成}
@@ -62,6 +62,8 @@ pLaTeX ve upLaTeX için Japonca koleksiyonu gerekir. `fontspec`, LuaLaTeX ve XeL
 Kaynakçanın nasıl işleneceğini belge belirler. Geleneksel kaynakça `\bibliographystyle{plain}` (Japonca örneklerde `jplain`) ve `\bibliography{references}` komutlarını kullanır. Biber için başlangıç bölümüne `\usepackage[backend=biber]{biblatex}` ve `\addbibresource{references.bib}`, metne ise `\printbibliography` ekleyin. İki yöntem de `\cite{sample}` ve ilgili kaydı içeren bir `.bib` dosyası gerektirir. Tablodaki birleşimler, işleyici imajının CI sürecinde atıfların ve kaynakçanın doğru oluşturulduğu denetlenen temsilî örneklerdir.
 
 ## Kayıtlı projeler ve revizyonlar {#保存projectと改訂}
+
+Yeniden dönüştürmeden önce kayıtlı sürümün menüsünde yazı tipi dosya adlarını, sürümlerini ve kimliklerini kontrol edin. Dönüştürme geçmişinde veya yazı tipi denetiminde ek yazı tiplerini genişletin. Aynı kayda erişilebiliyorsa aile ve stil de görünür. Doğrulanamayan sürümler güncel sürümlerle değiştirilmez.
 
 Web uygulamasında (`/app/`) dönüştürülen belgeler projelere kaydedilir.
 

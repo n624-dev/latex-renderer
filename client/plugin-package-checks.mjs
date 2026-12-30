@@ -248,6 +248,14 @@ export function checkChatGptPackage(entries) {
     label,
   );
   if (auth.type !== "oauth") fail(label, "mcp.json auth.type must be oauth");
+  if (
+    auth.resource !== server.url ||
+    server.url !== "https://latex-mcp.n624.jp/mcp"
+  )
+    fail(
+      label,
+      "mcp.json auth.resource and server URL must both equal https://latex-mcp.n624.jp/mcp",
+    );
   // OpenAI rejects an OAuth block without authorizationUrl and tokenUrl
   // (mcp_auth_incomplete, https://developers.openai.com/plugins/deploy/submission-errors).
   const serverOrigin = new URL(server.url).origin;

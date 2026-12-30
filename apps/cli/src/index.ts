@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { registerFontCheck, selectFont } from "./font-check.js";
 import { operationMessages } from "@latex-renderer/shared/ai-messages";
 import {
   documentExamples,
@@ -20,7 +21,12 @@ import { fileOptions, reviewFiles, type FileOptions } from "./preflight.js";
 import { connectionMenu } from "./connection-menu.js";
 import { clientMenu } from "./menu.js";
 import { menuText } from "./menu-messages.js";
-import { structureCheckLines } from "./menu-results.js";
+import {
+  pinnedFontLines,
+  receiptLines,
+  resultLine,
+  structureCheckLines,
+} from "./menu-results.js";
 import { menuTerminal, terminalText, writeMenuLine } from "./menu-terminal.js";
 import {
   authoringError,
@@ -32,7 +38,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, openAsBlob } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { RendererClient } from "@latex-renderer/api-client";
+import {
+  RendererClient,
+  type RenderFontReceipt,
+} from "@latex-renderer/api-client";
 import {
   sourceSearchNotice,
   terminalDisplayLocale,
@@ -633,25 +642,7 @@ program
     if (result.status !== "healthy") process.exitCode = 2;
   });
 
-function selectFont(id: string, ids: string[] = []) {
-  if (!/^font_[a-f0-9]{32}$/.test(id))
-    throw new AppError("FONT_NOT_FOUND", humanText("fontMissing"), 400);
-  if (ids.length >= 16)
-    throw new AppError("FONT_LIMIT", humanText("fontLimit"), 400);
-  if (ids.includes(id))
-    throw new AppError("FONT_CONFLICT", humanText("fontConflict"), 400);
-  return [...ids, id];
-}
-
 const fonts = program.command("fonts").description(humanText("manageFonts"));
-function invalidFontSample(): never {
-  throw new AppError(
-    "CLI_USAGE_ERROR",
-    `--characters — ${humanText("fontSample")}`,
-    400,
-  );
-}
-
 function explainFontCheck(
   report: Awaited<ReturnType<RendererClient["checkFonts"]>>,
   sampled: boolean,
@@ -677,102 +668,29 @@ function fontResult(action: string, result: unknown, explain?: () => void) {
     explain?.();
   });
 }
-fonts
-  .command("check")
-  .description(humanText("checkFonts"))
-  .argument("<source-project-or-job>")
-  .argument("[revision]")
-  .option("--diagnosis", humanText("fontDiagnosis"))
-  .option(
-    "--characters <text>",
-    humanText("fontSample"),
-    (value: string, previous?: string) => {
-      if (previous !== undefined || !value.length || value.length > 32)
-        invalidFontSample();
-      return value;
-    },
-  )
-  .option("--entrypoint <path>", humanText("texEntrypoint"))
-  .addOption(
-    new Option(
-      "--engine <engine>",
-      humanText("compileATexDocumentWithThis"),
-    ).choices(renderEngineSchema.options),
-  )
-  .option("--font <id>", humanText("selectFont"), selectFont)
-  .action(
-    async (
-      id: string,
-      revisionId: string | undefined,
-      options: {
-        entrypoint?: string;
-        engine?: string;
-        font?: string[];
-        diagnosis?: boolean;
-        characters?: string;
-      },
-    ) => {
-      const sourceOptions =
-        options.engine !== undefined ||
-        options.entrypoint !== undefined ||
-        options.font !== undefined;
-      if (/^job_[a-f0-9]{32}$/.test(id)) {
-        if (
-          revisionId !== undefined ||
-          sourceOptions ||
-          options.diagnosis ||
-          options.characters !== undefined
-        )
-          throw new AppError("CLI_USAGE_ERROR", humanText("fontJobOnly"), 400);
-        const result = await (
-          await configuredClient()
-        ).runAuthoringOperation("get_render_diagnostics", {
-          jobId: id,
-          limit: 25,
-        });
-        return fontResult("check", result);
-      }
-      if (revisionId !== undefined && sourceOptions)
-        throw new AppError("FONT_REVISION", humanText("fontSourceOnly"), 400);
-      const { characters, diagnosis } = options;
-      if (characters !== undefined && !diagnosis) invalidFontSample();
-      if (
-        (id.startsWith("project_") && !revisionId) ||
-        (id.startsWith("source_") && revisionId !== undefined)
-      )
-        throw new AppError(
-          "CLI_USAGE_ERROR",
-          `${humanText("checkFonts")} — fonts check <sourceId> | fonts check <projectId> <revisionId>`,
-          400,
-        );
-      const input =
-        revisionId !== undefined
-          ? { projectId: id, revisionId }
-          : {
-              sourceId: id,
-              entrypoint: options.entrypoint ?? "main.tex",
-              engine: renderEngineSchema.parse(options.engine ?? "lualatex"),
-              fontIds: options.font,
-            };
-      const report = await (
-        await configuredClient()
-      ).checkFonts(
-        diagnosis
-          ? {
-              ...input,
-              diagnosis: characters === undefined ? {} : { characters },
-            }
-          : input,
-      );
-      fontResult(
-        "check",
-        report,
-        diagnosis
-          ? () => explainFontCheck(report, characters !== undefined)
-          : undefined,
-      );
-    },
-  );
+registerFontCheck(
+  fonts,
+  async (input) => {
+    const report = await (await configuredClient()).checkFonts(input);
+    fontResult(
+      "check",
+      report,
+      input.diagnosis
+        ? () =>
+            explainFontCheck(report, input.diagnosis?.characters !== undefined)
+        : undefined,
+    );
+  },
+  async (id) => {
+    const result = await (
+      await configuredClient()
+    ).runAuthoringOperation("get_render_diagnostics", {
+      jobId: id,
+      limit: 25,
+    });
+    return fontResult("check", result);
+  },
+);
 fonts
   .command("import")
   .description(humanText("importFonts"))
@@ -1433,6 +1351,7 @@ projects
           revisionId,
           {
             idempotencyKey: options.idempotencyKey,
+            requestFontReceipt: wantsFontReceipt(),
             ...(options.svg ? { outputs: ["pdf", "svg"] } : {}),
             signal,
           },
@@ -1440,8 +1359,16 @@ projects
       );
       emitSuccess(
         "projects.render",
-        { projectId, revisionId, jobId: result.jobId },
-        () => printLine(result.jobId),
+        {
+          projectId,
+          revisionId,
+          jobId: result.jobId,
+          ...(menuSession && { fontReceipt: result.fontReceipt }),
+        },
+        () => {
+          printLine(result.jobId);
+          showPinnedFontHint(result.jobId, result.fontReceipt);
+        },
       );
     },
   );
@@ -1449,6 +1376,7 @@ projects
 const runAuthoring: Parameters<typeof registerAuthoring>[1] = async (
   name,
   operation,
+  manifestJobId,
 ) => {
   const result = await runLocalRenderOperation(async (signal) =>
     operation(await configuredClient(), signal),
@@ -1458,6 +1386,12 @@ const runAuthoring: Parameters<typeof registerAuthoring>[1] = async (
     if (!menuSession && name === "jobs.manifest")
       for (const line of structureCheckLines(result))
         process.stderr.write(line + "\n");
+    if (!menuSession && interactive && process.stderr.isTTY && manifestJobId)
+      for (const line of [
+        ...pinnedFontLines(result, manifestJobId),
+        menuText.pinNotice,
+      ])
+        process.stderr.write(terminalText(line) + "\n");
   });
 };
 registerAuthoring(program, runAuthoring);
@@ -1636,10 +1570,16 @@ jobs
   .option("--idempotency-key <key>", idempotencyKeyHelp)
   .action(async (id: string, options: { idempotencyKey?: string }) => {
     const result = await runLocalRenderOperation(async (signal) =>
-      retryJob(await configuredClient(), id, { ...options, signal }),
+      retryJob(await configuredClient(), id, {
+        ...options,
+        signal,
+        requestFontReceipt: wantsFontReceipt(),
+      }),
     );
-    emitSuccess("jobs.retry", result, () => {
+    const { fontReceipt, ...admission } = result;
+    emitSuccess("jobs.retry", menuSession ? result : admission, () => {
       printLine(`${result.jobId}: ${humanJobStatus(result.status)}`);
+      showPinnedFontHint(result.jobId, fontReceipt);
     });
   });
 
@@ -1873,6 +1813,27 @@ function emitSuccess(
     if (command !== "connection.list") humanOutput();
   } else if (isJsonMode()) writeJson({ success: true, command, result });
   else humanOutput();
+}
+
+function wantsFontReceipt() {
+  return Boolean(menuSession || (interactive && process.stderr.isTTY));
+}
+
+function showPinnedFontHint(jobId: string, receipt?: RenderFontReceipt) {
+  if (menuSession || !wantsFontReceipt()) return;
+  if (receipt && receipt.status !== "unavailable") {
+    for (const line of receiptLines(receipt))
+      process.stderr.write(terminalText(line) + "\n");
+    return;
+  }
+  const profile = activeProfile() ?? process.env.LATEX_RENDER_PROFILE;
+  const command = profile ? `${commandName} --profile ${profile}` : commandName;
+  process.stderr.write(
+    resultLine(menuText.pinnedFonts, menuText.pinsUnknown) +
+      " (render:read:own)\n" +
+      terminalText(`${command} jobs manifest ${jobId}`) +
+      "\n",
+  );
 }
 
 function showWarningCounts(counts?: {

@@ -24,6 +24,7 @@ function draftVersion(value: string) {
 type Run = (
   name: string,
   operation: (client: RendererClient, signal: AbortSignal) => Promise<unknown>,
+  manifestJobId?: string,
 ) => Promise<void>;
 type Key = { idempotencyKey?: string };
 
@@ -35,12 +36,15 @@ export function registerJobReads(jobs: Command, run: Run) {
     .option("--offset <number>", "0–1000000", version)
     .option("--limit <number>", "1–50", draftVersion)
     .action((jobId: string, page: { offset?: number; limit?: number }) =>
-      run("jobs.manifest", (client, signal) =>
-        client.runAuthoringOperation(
-          "get_render_manifest",
-          { jobId, ...page },
-          { signal },
-        ),
+      run(
+        "jobs.manifest",
+        (client, signal) =>
+          client.runAuthoringOperation(
+            "get_render_manifest",
+            { jobId, ...page },
+            { signal },
+          ),
+        jobId,
       ),
     );
   jobs

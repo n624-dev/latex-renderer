@@ -4,10 +4,10 @@ category: API
 title: 公开 API
 description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "9c27740b61dc"
-translatedFrom: "e5dd6271ebed"
+revision: "df9a8cd9954c"
+translatedFrom: "a7644271da94"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -35,6 +35,7 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
   - `render:draft:read`：读取共享草稿的元数据和文件。
   - `render:draft:write`：打开、编辑和保存共享草稿。
   - `render:pdf:inspect`：为该密钥拥有的作业请求并读取 PDF 检查结果。
+  - `render:fonts:prepare`：Local MCP 仅获取并注册密钥所有者的个人字体。不勾选时，工具不会出现在列表中。该工具尚未推出。管理员须在签发新的渲染 API 密钥时明确选择此权限。该工具还需要 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`。轮换密钥、更新或重新连接不会为现有密钥添加此权限。 [自 v1.12.2 Stable 以来的权限变更](/zh-CN/docs/updates/#permission-changes)
 - **使用短期令牌（`uploadTicket` 和 `jobTicket`）的操作**包括上传 ZIP、查询作业状态、取消作业、获取输出和删除作业。使用续期票据取消或删除任务时，密钥还需要 `render:create` 权限。
 
 读取或更改文档状态以及执行修订版清理的权限，需要在签发密钥时明确选择。

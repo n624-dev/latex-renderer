@@ -1,4 +1,5 @@
 {
+  "Missing permissions ({missing}). Ask an administrator to issue a new render API key with {required} and configure Local MCP to use it.": "Mancano i permessi ({missing}). Chiedi a un amministratore una nuova chiave API di rendering con {required} e configurala in Local MCP.",
   "Accepted fields": "Campi ammessi",
   "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.": "Per i progetti, ometti project e sources. Confronta displayName e passa nextCursor come cursor per continuare. project filtra i sorgenti solo con sources=true.",
   "Chunk does not match the accepted Source data or offset": "I dati o la posizione del blocco non corrispondono alla sorgente ricevuta",

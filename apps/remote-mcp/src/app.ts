@@ -1,3 +1,5 @@
+import type { OfflineRemoteFonts } from "./font-relay.js";
+import { extendedFontRelay } from "@latex-renderer/contracts/font-preparation";
 import { aiMessages, permissionList } from "@latex-renderer/shared/ai-messages";
 import { permissionChoices, chosenScopes } from "./permission-choices.js";
 import { maintenanceMode, ordinaryRequest } from "@latex-renderer/database";
@@ -74,6 +76,7 @@ import { dispatchRelayOperation } from "./relay-operations.js";
 import { localApprovalPath } from "./relay-agent.js";
 
 export interface RemoteMcpAppDependencies {
+  offlineFonts?: OfflineRemoteFonts;
   registrationLimiter?: AnonymousRegistrationLimiter;
   database: RendererDatabase;
   browserAuth: BrowserAuthenticationService;
@@ -607,8 +610,22 @@ export function createRemoteMcpApp(
       return c.json(identity.proof(access, parsed.data.nonce));
     });
     app.post(rendererRelayRevokePath, (c) => {
-      deps.oauth.revokeAccessGrant(parseBearer(c.req.header("Authorization")));
-      return c.json({ revoked: true });
+      const token = parseBearer(c.req.header("Authorization"));
+      const receipt = deps.offlineFonts?.beforeRevoke(() => {
+        const access = deps.oauth.verifyAccessToken(token);
+        if (access.scopes.includes("mcp")) return;
+        return {
+          kind: "https",
+          instanceId: identity.instance.id,
+          publicOrigin: deps.publicOrigin,
+          userId: access.userId,
+          grantId: access.grantId,
+          clientId: access.clientId,
+          accessToken: token,
+        };
+      });
+      deps.oauth.revokeAccessGrant(token);
+      return c.json({ revoked: true, ...receipt?.() });
     });
   }
 
@@ -621,9 +638,11 @@ export function createRemoteMcpApp(
       const access = deps.oauth.verifyAccessToken(
         parseBearer(c.req.header("Authorization")),
       );
-      const parsed = rendererRelayRequestSchema.safeParse(
-        await readJson(c.req.raw, 8 * 1024 * 1024),
-      );
+      const parsed = (
+        deps.offlineFonts
+          ? rendererRelayRequestSchema.or(extendedFontRelay)
+          : rendererRelayRequestSchema
+      ).safeParse(await readJson(c.req.raw, 8 * 1024 * 1024));
       if (!parsed.success)
         throw new AppError(
           "INVALID_RELAY_REQUEST",
@@ -681,6 +700,24 @@ export function createRemoteMcpApp(
       }
       const response = await dispatchRelayOperation({
         handler: deps.mcp,
+        ...(deps.offlineFonts && {
+          offlineFont: {
+            relay: deps.offlineFonts,
+            principal: {
+              kind: "https" as const,
+              instanceId: input.instanceId,
+              publicOrigin: deps.publicOrigin,
+              userId: access.userId,
+              grantId: access.grantId,
+              clientId: access.clientId,
+              accessToken: access.token,
+            },
+            ...("fontRpcId" in input &&
+              typeof input.fontRpcId === "string" && {
+                fontRpcId: input.fontRpcId,
+              }),
+          },
+        }),
         publicOrigin: deps.publicOrigin,
         operation: input.operation,
         userId: access.userId,
@@ -1004,9 +1041,9 @@ function consentBinding(
       request.resource,
       new Date().toISOString(),
     );
-  const offered = (gateway ? base : mcpConsentOptions(base, canDelete)).filter(
-    (scope) => scope !== "mcp:delete" || canDelete,
-  );
+  const offered = (
+    gateway ? base : mcpConsentOptions(base, canDelete, true)
+  ).filter((scope) => scope !== "mcp:delete" || canDelete);
   const binding = JSON.stringify([
     principal.session?.token_hash,
     principal.user.id,

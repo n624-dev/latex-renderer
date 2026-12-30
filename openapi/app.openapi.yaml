@@ -727,11 +727,28 @@ paths:
   /projects/{id}/revisions/{revisionId}/jobs:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }, { $ref: "#/components/parameters/revisionId" }]
     get:
-      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
+      parameters:
+        - { $ref: "#/components/parameters/IfNoneMatch" }
+        - { $ref: "#/components/parameters/BackgroundRefresh" }
+        - { $ref: "#/components/parameters/pageSize" }
+        - { $ref: "#/components/parameters/pageCursor" }
+        - { in: query, name: includeFonts, schema: { type: boolean, default: false }, description: On the first page only return the owner’s project and revision IDs and optional saved font evidence. }
       responses:
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "304": { $ref: "#/components/responses/NotModified" }
-        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectJobsPage" } } } }
+        "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
+          description: Saved revision history. Compare pinned items with the revision’s ordered fontIds. An absent record with remaining IDs is unverifiable.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "gateway.openapi.yaml#/components/schemas/ProjectJobsPage" }
+                  - type: object
+                    properties:
+                      projectId: { type: string }
+                      revisionId: { type: string }
+                      fontEvidence: { $ref: "#/components/schemas/OwnerFontEvidence" }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/revisions/{revisionId}/jobs/{jobId}/bundle.zip:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }, { $ref: "#/components/parameters/revisionId" }, { $ref: "#/components/parameters/jobId" }]
@@ -1419,9 +1436,16 @@ components:
         - type: object
           properties:
             fontIds: { $ref: "gateway.openapi.yaml#/components/schemas/FontIds" }
+            fontEvidence: { $ref: "#/components/schemas/OwnerFontEvidence" }
             runtimeDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
             previousRuntimeDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$", description: Original Job or previous run of the same saved revision when the Runtime changed. }
         - { type: object, required: [canRetry, hasOutputs, retryOfJobId, pdfPageCount, sourceId], properties: { canRetry: { type: boolean }, hasOutputs: { type: boolean, description: Whether the archive route can return outputs of this Job. }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewLimits: { $ref: "#/components/schemas/PreviewLimits" }, previewPageSizes: { $ref: "#/components/schemas/PreviewPageSizes" }, previewVariants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" }, sourceId: { type: [string, "null"], description: Source ID when visible to the signed-in Job owner. } } }
+    OwnerFontEvidence:
+      type: object
+      description: Owner-only selection for reruns. A recorded empty list means no additional fonts. Missing evidence or unverified pins never imply the current version or actual PDF use.
+      required: [pinned]
+      properties:
+        pinned: { $ref: "gateway.openapi.yaml#/components/schemas/PinnedFontList" }
     PreviewLimits:
       type: object
       description: Effective server limits for new PNG sizes. The default 150 DPI preview is independent.

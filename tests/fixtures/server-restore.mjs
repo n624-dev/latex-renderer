@@ -367,6 +367,16 @@ switch (recovering ? "recover" : scenario) {
   case "preview":
     print(await runRestore(host, preview));
     break;
+  case "recoverNotice":
+    assert.equal(
+      await restoreCommand(
+        ["recover"],
+        (line) => print(JSON.parse(line)),
+        host,
+      ),
+      0,
+    );
+    break;
   case "recover":
     host.preflight =
       host.stop =

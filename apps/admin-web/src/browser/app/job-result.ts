@@ -1,5 +1,5 @@
 import { retentionLabel } from "@latex-renderer/shared/retention-labels";
-import { showPinnedFonts } from "./pinned-fonts.js";
+import { showJobPins } from "./pinned-fonts.js";
 import type { AppBrowserPage } from "../../browser-pages.js";
 import { required } from "../admin/view.js";
 import { installRetention, outputState } from "./output-retention.js";
@@ -378,6 +378,7 @@ function frame(
  </div></div><div class="actions fill"><span class="primary-actions actions"></span><details hidden class="menu"><summary class="btn">${m("more")}<span data-icon="expand"></span></summary><div class="options"></div></details></div></div>
  <p class="notice gap runtime" role="status" data-icon="warning" hidden>${m("thisRerunUsedADifferentTex")}</p>
  <div class="notice gap svg-notice" data-icon="warning" hidden></div>
+ <div class="pinned-fonts small" hidden></div>
  <div class="result"><div>
  <div class="wait" hidden><p class="clock num"></p><ol class="steps">${["queued", "validating", "running"].map((s, i) => `<li data-step="${s}" ${i ? 'data-icon="next"' : ""}>${escape(statusLabel(s))}</li>`).join("")}</ol><p class="reason"></p><p class="muted">${m("canClose")}</p></div>
  <p class="explanation"></p><div class="issues"></div><p class="oneoff after-block" hidden>${m("oneOff")}</p>
@@ -408,14 +409,22 @@ export function followJob(
   };
   const sourcePanel = root.parentElement?.querySelector("section[data-source]");
   frame(root, meta, !!detail, retriedFrom);
-  if (detail)
-    showPinnedFonts(
-      fetcher,
-      required(root.querySelector(".result"), "result"),
-      detail.fontIds,
-    );
   const get = (selector: string) =>
     required(root.querySelector<HTMLElement>(selector), selector);
+  const pins = get(".pinned-fonts");
+  let shownPins: string | undefined;
+  function updatePins(owner?: Conversion) {
+    const key = JSON.stringify([
+      owner?.id,
+      owner?.fontIds,
+      owner?.fontEvidence?.pinned,
+    ]);
+    if (key === shownPins) return;
+    shownPins = key;
+    pins.hidden = false;
+    showJobPins(pins, id, owner, detail ? fetcher : undefined);
+  }
+  if (detail) updatePins(detail);
   const primary = get(".primary-actions"),
     options = get(".options"),
     menu = get(".menu");
@@ -561,6 +570,8 @@ export function followJob(
       : appMessage("thisConversionResultHasExpiredAnd");
   }
   function showDeleted() {
+    pins.replaceChildren();
+    pins.hidden = true;
     invalidateConfirmation(id);
     root.setAttribute("data-readonly", "");
     root.dataset.run = "deleted";
@@ -598,7 +609,9 @@ export function followJob(
           },
           url: path,
           change(raw) {
-            const next = { ...(raw as Conversion), id };
+            const owner = raw as Conversion;
+            updatePins(owner);
+            const next = { ...owner, id };
             if (
               next.status === meta.status &&
               next.canRetry === meta.canRetry &&
@@ -672,6 +685,7 @@ export function followJob(
         },
       ],
       event(e) {
+        if (e.status === 401 || e.status === 403) updatePins();
         if (e.status !== 404) return;
         ownerRead?.stop();
         retention?.stop();
@@ -1033,18 +1047,21 @@ export function followJob(
               if (owner) {
                 if (owner.status !== "expired")
                   throw new Error(appMessage("couldNotLoadConversionResult"));
+                updatePins(owner);
                 meta = { ...meta, ...owner, id };
               } else if (!detail || detail.status !== job.status) {
                 try {
                   const updated = (await json(fetcher, path, {
                     headers: { "X-Background-Refresh": "1" },
                   })) as Conversion;
+                  updatePins(updated);
                   if (
                     updated.status === job.status ||
                     updated.status === "expired"
                   )
                     meta = { ...meta, ...updated, id };
                 } catch (error) {
+                  updatePins();
                   if ((error as { status?: number }).status === 404) {
                     showDeleted();
                     end(true);
@@ -1082,8 +1099,10 @@ export function followJob(
           lastSuccess = e.lastSuccess ?? lastSuccess;
           clock();
         }
-        if ((detail && e.state === "signed-out") || e.state === "forbidden")
+        if ((detail && e.state === "signed-out") || e.state === "forbidden") {
+          updatePins();
           end(false);
+        }
       },
     });
     refresh = () => (ownerRead ?? controller).refresh();

@@ -4,13 +4,48 @@ category: Eigen server
 title: De server bijwerken of een vorige versie terugzetten
 description: Installeer een stabiele versie, controleer het resultaat en kies een herstelprocedure als het misgaat.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "f843e1025662"
-translatedFrom: "62db26115570"
+revision: "66aad3bc9a48"
+translatedFrom: "0197dee4d0f3"
 ---
 
+## Gewijzigde rechten sinds v1.12.2 Stable {#permission-changes}
+
+Twee optionele rechten gelden alleen voor het downloaden en registreren van je eigen privélettertypen. Gedeelde lettertypen en die van anderen vallen erbuiten. Beide staan standaard uit. Updates, opnieuw verbinden en sleutelrotatie voegen ze niet automatisch toe aan bestaande toestemmingen, oude `mcp`-rechten of sleutels.
+
+- Maak voor Remote MCP en openbare MCP opnieuw verbinding, vink `mcp:fonts:prepare` aan op de toestemmingspagina van Renderer, geef toestemming en vernieuw de lijst met hulpmiddelen.
+- Vraag voor Local MCP de beheerder om een nieuwe API-sleutel voor rendering met `render:fonts:prepare` en de vier bestaande rechten (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Stel die sleutel in voor de verbinding.
+
+Zonder dit recht blijft het hulpmiddel ook na publicatie verborgen. Alleen je keuze wordt opgeslagen. Downloaden, registreren, oude versies opruimen en het hulpmiddel publiceren blijven uitgeschakeld in productie.
+
+Voor serverbeheerders mag alleen `backup request` nu vier eigenschappen van `latex-renderer-backup.timer` lezen (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) om het tijdstip van de volgende automatische back-up te tonen. Timers wijzigen, andere timers opvragen en taken opsommen kan niet. Bij ouder beleid kan het tijdstip ontbreken.
+
+Na het opstarten controleert `latex-renderer-ingress-completion.service` het HTTPS-herstel. De enige uitzondering voor schrijftoegang is `/etc/latex-renderer/installation-transaction`. Gebruikers krijgen geen extra rechten.
+
 ## Voor het bijwerken {#更新する前に}
+
+Beheerders kunnen hun eigen instellingen voor lettertype-updates, opslagruimte en recente bewerkingen bekijken.
+
+**[Systeem](/admin/system/) → Controleer je lettertype-updates**
+
+Kies Bewerken bij het doel. Stel elke optie afzonderlijk in. Als u het doel uitschakelt, blijven beide updatevoorkeuren bewaard. De vastgezette versie is alleen-lezen. Geef een reden voor het logboek op (maximaal 500 tekens) en sla op. Controleer bij een conflict of twijfel de opnieuw geladen instellingen.
+
+Geen bronnen ingesteld. Downloads, updates, activering en automatisch herstel zijn uitgeschakeld. Het is onbekend of lettertypen bruikbaar zijn en of er updates zijn. Het accountgebruik omvat actieve reserveringen. Het resterende quotum garandeert geen vrije schijfruimte.
+
+Als een update is geannuleerd omdat de opslaglocatie is gewijzigd, staat die reden in de geschiedenis.
+
+De geslaagde update blijft in de geschiedenis staan. Als de versie is verwijderd, zie je daar dat je er niet naar terug kunt.
+
+Het verwijderen van oude versies is uitgeschakeld. Ook bij een ingekorte geschiedenis kan elk doel de laatst vastgelegde reden voor uitstel en de controletijd (UTC) tonen. De huidige back-upstatus blijft onbekend. Een ontbrekende registratie betekent niet dat de verwijdering is uitgesteld of veilig is.
+
+`n624-latex admin system font-updates --format text`
+
+Kies een bestaand eigen doel. Het voorbeeld schakelt het doel en beveiligingsupdates in en gewone wekelijkse updates uit. Alle drie staan standaard uit. Vervang de ID, revisie en reden. Controleer opnieuw bij een conflict. Opslaan start geen updates.
+
+`admin:system:write`
+
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
 
 | Wat wil je wijzigen? | Waar? |
 | --- | --- |

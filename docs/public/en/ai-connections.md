@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections (Your own server)
 description: Connect ChatGPT or Claude to your own Renderer and manage access.
 navOrder: 46
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "592ad163e664"
-translatedFrom: "acc261bc6bd8"
+revision: "7c2f3c653349"
+translatedFrom: "c8b74e2519c7"
 ---
 
 Use this guide to connect to your own server through the public gateway. [AI connections (This site)](/en/docs/mcp/)
@@ -16,34 +16,35 @@ The hosted gateway relays requests from your AI app. You need an account on a se
 
 ## Add the app {#アプリを追加する}
 
-An administrator needs to enable the HTTPS relay or the agent once. The URL in both tables belongs to the **public gateway**.
+An administrator needs to enable the HTTPS relay or the agent once. For HTTPS, enter your own server address later on the gateway page.
 
-**ChatGPT** — In the web app settings, enable developer mode and create an app.
+**Claude’s public directory**
 
-| Field | Value |
-| --- | --- |
-| Name | Any name you haven’t used yet |
-| MCP server URL | `https://latex-mcp.n624.jp/mcp` |
-| Authentication | OAuth |
-| Client ID and secret | Leave both empty |
+Open `Connectors` → `Discover` and select `LaTeX Renderer`. Choose `Connect` or `Install` to connect.
 
-**Claude** — Open **Plugins** → **Add** and choose a custom connector.
+**Alternative for Claude**
 
-| Field | Value |
-| --- | --- |
-| Server URL | `https://latex-mcp.n624.jp/mcp` |
-| Name | Any name |
-| Sign-in method | OAuth (detected automatically) |
-| OAuth client | `Claude's OAuth client (CIMD)` |
-| Extra headers | None |
+1. On the connectors page, choose `Add` → `Custom` → `Web` to add a custom connector.
+2. Enter a name and the public gateway URL `https://latex-mcp.n624.jp/mcp`, then choose `Continue`.
+3. Keep the detected OAuth settings. Under `OAuth client`, select `Use Claude’s published identity (Recommended)`. Leave extra headers empty and choose `Add`.
 
-Neither directory lists the integration yet. If you cannot add it, check your plan and workspace settings.
+LaTeX Renderer isn’t listed in the ChatGPT directory yet. Use this table for manual setup in ChatGPT or for a custom connector in Claude.
 
-For either app, the gateway page asks for **your own LaTeX Renderer address**, for example `latex.example.com`. Sign in with your LaTeX Renderer account. For a private server, use a connection code instead.
+| Field | ChatGPT | Claude |
+| --- | --- | --- |
+| Start | In the web app settings, enable developer mode and create an app. | On the connectors page, choose `Add` → `Custom` → `Web` to add a custom connector. |
+| Name | Any name you haven’t used yet | Any name |
+| MCP server URL | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
+| Authentication | OAuth | OAuth (detected automatically) |
+| Client ID and secret | Leave both empty | — |
+| OAuth client | — | `Use Claude’s published identity (Recommended)` |
+| Extra headers | — | None |
 
-Check who is asking for access and where the browser will return. If the domains match, you’ll see the domain once. The app supplies its own name under **Name given by the app (not verified)**. Choose **Cancel** if you were not expecting this request or a return to an app on this computer.
+If you cannot add it, check your plan and workspace settings.
 
 ## Choose how to reach Renderer {#renderer-への接続方式を選ぶ}
+
+Check who is asking for access and where the browser will return. If the domains match, you’ll see the domain once. The app supplies its own name under **Name given by the app (not verified)**. Choose **Cancel** if you were not expecting this request or a return to an app on this computer.
 
 ### HTTPS {#https}
 
@@ -59,12 +60,15 @@ Make sure you can open your Renderer, for example over your LAN or VPN.
 
 ### Permissions {#権限}
 
-The defaults are `mcp:read` and `mcp:render`. On Renderer, choose separately whether the app can cancel jobs or delete saved projects and results. Both start off. Deletion needs read or render access, which you can grant at the same time. Connect again to add permissions. Only permitted tools are listed. If the app shows an old list, refresh it.
+The defaults are `mcp:read` and `mcp:render`.
 
 - **View documents and results** (`mcp:read`) — The app can also read logs and settings and download files.
 - **Create, edit and convert documents** (`mcp:render`) — The app can also add and remove files within a document.
 - **Allow stopping conversions** (`mcp:cancel`) — The app can stop queued and running conversions.
 - **Allow deleting projects and conversion results** (`mcp:delete`) — The app can also delete revisions, change how long results are kept and choose the final version.
+- **Allow personal font downloads and registration** (`mcp:fonts:prepare`) — The app can only download and register fonts for your personal use. If you skip this option, the related tools won’t appear in the list. Off by default. This version saves your choice only. It does not download or register fonts. [Permission changes since v1.12.2 Stable](/en/docs/updates/#permission-changes)
+
+On Renderer, choose separately whether the app can cancel jobs or delete saved projects and results. Both start off. Deletion needs read or render access, which you can grant at the same time. Connect again to add permissions. Only permitted tools are listed. If the app shows an old list, refresh it.
 
 With older HTTPS Renderers, the gateway shows an unchecked cancellation box only if the app requested it. Deletion requires an explicit request and existing read or render access.
 
@@ -78,13 +82,19 @@ At the gateway, check **Server**, **Account** and **Permissions**. Choose **Conf
 
 ## Attachments and downloads {#添付とダウンロード}
 
-If imports are enabled in ChatGPT, attach one TeX ZIP, 2–100 loose files or one PDF for inspection. PDFs are limited to 20 MiB. The original and report remain accessible for one hour after acceptance.
+For **ChatGPT**, your administrator must enable imports from file URLs. Renderer fetches attachments over the HTTPS route. The gateway fetches them for the agent.
+
+Attach one TeX ZIP, 2–100 loose files or one PDF for inspection. PDFs are limited to 20 MiB. The original and report remain accessible for one hour after acceptance.
+
+[Recover an attachment import](/en/docs/mcp/#添付の取り込み結果を確認する) / [Inspect a PDF attached in ChatGPT](/en/docs/mcp/#chatgptに添付したpdfを検査する)
+
+Native file transfers in **Claude** require a published connector, approved file hosts and an eligible account. A custom connector alone cannot enable transfers. Turn on file transfers in Claude. Native uploads are off by default. Your profile needs gateway approval and `mcp:render`.
+
+Where enabled, Claude accepts one ZIP, 1–10 nonempty loose files or one PDF for inspection per upload, and offers up to ten downloads per reply.
+
+If the app cannot send files, upload a ZIP in the [Renderer web app](/en/docs/web/) or [send it in chunks](/en/docs/mcp/#chunked-upload).
 
 Renderer defaults to 20 MiB per ZIP and 100 MiB across at most 500 extracted files.
-
-Renderer fetches attachments over the HTTPS route. The gateway fetches them for the agent.
-
-Claude native file transfers require a directory listing, host approval and an eligible account. A custom connector alone cannot enable them. Where enabled, Claude accepts one ZIP, 1–10 nonempty loose files or one PDF for inspection per upload, and offers up to ten downloads per reply.
 
 The example configuration allows 20 MiB total per agent import and 200 MiB per download. Client and server limits also apply. Open protected PDF or TeX ZIP links in the approving browser and keep them private. Ask for a fresh link after expiry (ten minutes by default). For larger files use the Renderer web app.
 
@@ -100,19 +110,21 @@ The gateway stores connection details, account IDs, display names when supplied 
 
 ## Troubleshooting {#接続できないとき}
 
+- If two identical confirmation pages open together after you sign in over HTTPS, confirm the connection on only one of them.
 - **Renderer connection could not be verified** — Check the public HTTPS URL, Renderer version and relay settings, then try again.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Ask the administrator to update the agent and Renderer.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Ask your administrator to check the import settings. If an attachment link expires, check whether the import succeeded before attaching the same files again.
+- `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — Imports are disabled. Ask your administrator to enable them. [ChatGPT attachments](/en/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_ORIGIN_INVALID` — Check whether the delivery origin is allowed. [ChatGPT attachments](/en/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_EXPIRED` — If an attachment link expires, check whether the import succeeded before attaching the same files again. [Recover an attachment import](/en/docs/mcp/#添付の取り込み結果を確認する)
+- For `gateway_busy`, wait `retryAfterSeconds` seconds. If you lost the reply, check whether the change took effect before sending it again.
+- `SVG_NOT_RETRYABLE` — Retry SVG only if the PDF succeeded and SVG failed.
+- `RETENTION_CONFLICT` — Check storage mode and current holds. Pin only unheld results in individual mode. Release only existing holds. Change expiry only for available, unprotected results no longer in use.
 - For `invalid_client`, check the URL and register the app again.
 - If the code is invalid, start over. For **Offline**, ask the administrator to check the agent.
 - For **Under maintenance** or `429`, wait before retrying. If the response was interrupted, check the job before resubmitting.
 
 ## For server operators {#管理者向けの操作}
 
-Open **HTTPS relay** in server setup to check your public address. HTTPS on port 443 must serve `/mcp` and `/.well-known/oauth-protected-resource/mcp`.
-
-You can also check with `sudo n624-latex server ai https status --json`. Preview with `sudo n624-latex server ai https enable` or `sudo n624-latex server ai https disable`, then repeat the command with `--approval ID` to approve. Remote MCP normally restarts. If Remote MCP has stopped or failed, you can turn the relay off without starting the service. The relay stays off at the next start. The agent keeps its shared key.
-
-`server ai` also accepts its earlier name `server chatgpt`. Use `--skip` to defer setup. Register with `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, then configure and start the service separately. Check it with `sudo n624-latex server ai --status`.
-
-`--stop` stops and disables the service. `--retire-key` revokes the key first, then stops and disables the service. To rotate the key, add `--rotate-agent-key` to the registration command. After rotation succeeds, restart the agent service. If you register again after `--retire-key`, run `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` instead.
+- [Connect Renderer to the public gateway](/en/docs/self-hosting/#ai-relay)
+- [ChatGPT attachments](/en/docs/self-hosting/#chatgpt-attachments)
+- [Operating your own public gateway](/en/docs/self-hosting/#public-mcp-gateway)

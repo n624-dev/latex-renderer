@@ -78,6 +78,7 @@ export function retentionSelect(
 }
 
 export interface AdminRequestOptions extends RequestInit {
+  expectedStatus?: number;
   allowUnconfirmedOperationReceipt?: boolean;
   retryInitialRead?: boolean;
   download?: boolean;

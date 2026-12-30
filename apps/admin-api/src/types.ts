@@ -43,6 +43,7 @@ export interface AdminDependencies extends RenderStorageLimits {
   >;
   fontInspection?: { workerUid: number };
   backupControls?: ReturnType<typeof createBackupControls>;
+  fontNotificationEvidence?: () => readonly import("./services/font-notifications.js").FontEvidence[];
   notificationDelivery?: import("./services/notification-delivery.js").NotificationDelivery;
   refreshNotifications?: () => Promise<void>;
   workerStatus?: () => WorkerHealth | Promise<WorkerHealth>;

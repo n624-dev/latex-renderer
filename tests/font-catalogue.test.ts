@@ -1,3 +1,17 @@
+import { googleFontFamily } from "../packages/renderer-core/src/google-fonts.js";
+import { fixture as googleFixture } from "./fixtures/google-fonts.js";
+import {
+  RendererDatabase,
+  FontUpdates,
+  bindInspectedFontsource,
+} from "@latex-renderer/database";
+import { authority, sourceFixture } from "./helpers/fontsource.js";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import {
+  confirmFontsourceContinuity,
+  previewFontsourceConfirmation,
+} from "../packages/renderer-core/src/fontsource-continuity.js";
 import { EventEmitter } from "node:events";
 import type { RequestOptions } from "node:https";
 import { Readable } from "node:stream";
@@ -361,7 +375,7 @@ it("rejects partial, encoded, oversized and corrupt responses without retry", as
 });
 
 it("conditions only the same full pin and reuses verified, detached bytes", async () => {
-  const row = record("fontsource");
+  const row = record("google-fonts");
   const headers = { etag: '"v1"' };
   replies.push(
     { headers },
@@ -371,7 +385,7 @@ it("conditions only the same full pin and reuses verified, detached bytes", asyn
   (await fetchRow(row)).bytes.fill(0);
   expect((await fetchRow(row)).bytes.toString()).toBe("data");
   expect(requests[1]?.headers).toMatchObject({ "If-None-Match": headers.etag });
-  await expect(fetchRow(record("fontsource", "other"))).rejects.toThrow();
+  await expect(fetchRow(record("google-fonts", "other"))).rejects.toThrow();
   expect(requests[2]?.headers).not.toHaveProperty("If-None-Match");
 });
 
@@ -472,4 +486,468 @@ it("fails closed on unexpected fields, excessive pins and inconsistent blob size
       entries: [],
       complete: false,
     });
+});
+
+it("prepares only the requested Google style with exact companion files and local evidence", async () => {
+  const { approved, review, bodies } = googleFixture("b".repeat(40));
+  const candidate = googleFontFamily(googleFixture().approved()).update(
+    approved(),
+  );
+  const view = candidate.forActor(() => "acquire", true);
+  const { record, inspection } = defined(review.styles[1]);
+  const { source, license } = record.entry;
+  const signal = new AbortController().signal;
+  const inspect = vi.fn(
+    (filename: string, bytes: Buffer, received: AbortSignal) => {
+      expect(received).toBe(signal);
+      expect(filename).toBe("Bold.ttf");
+      return Promise.resolve({ inspection, bytes });
+    },
+  );
+  replies.push(...bodies.map((body) => ({ body })));
+  const result = await view.prepare(source, signal, inspect);
+  expect(inspect).toHaveBeenCalledOnce();
+  expect(requests.map((request) => request.path)).toEqual(
+    ["METADATA.pb", "OFL.txt", "NOTICE", "Bold.ttf"].map(
+      (name) => "/google/fonts/" + review.commit + "/ofl/test/" + name,
+    ),
+  );
+  expect(
+    requests.every(
+      (request) => request.servername === "raw.githubusercontent.com",
+    ),
+  ).toBe(true);
+  expect(result.input).toEqual({ inspection, source, license, version: "1" });
+  expect(result.blobs.get(defined(license).evidence.sha256)?.toString()).toBe(
+    "Review Bold" + review.commit,
+  );
+  for (const body of bodies)
+    expect(result.blobs.get(blob(body).sha256)?.toString()).toBe(body);
+});
+
+it.each([0, 1, 2, 3, 4])(
+  "refuses Google response or inspection drift at step %i",
+  async (step) => {
+    const { approved, review, bodies } = googleFixture();
+    const { record, inspection } = defined(review.styles[1]);
+    const view = googleFontFamily(approved()).forActor(() => "acquire", true);
+    defined(inspection.faces[0]).weight = 400;
+    replies.push(
+      ...bodies.map((body, i) => ({
+        body: step === i ? "X" + body.slice(1) : body,
+      })),
+    );
+    const inspect = vi.fn((_: string, bytes: Buffer) =>
+      Promise.resolve({ inspection, bytes }),
+    );
+    await expect(
+      view.prepare(record.entry.source, new AbortController().signal, inspect),
+    ).rejects.toThrow();
+    expect(requests).toHaveLength(Math.min(step + 1, 4));
+    expect(inspect).toHaveBeenCalledTimes(step === 4 ? 1 : 0);
+  },
+);
+
+it("discards the staged Google family when inspection is cancelled", async () => {
+  const { approved, review, bodies } = googleFixture();
+  const { record, inspection } = defined(review.styles[1]);
+  const view = googleFontFamily(approved()).forActor(() => "acquire", true);
+  const controller = new AbortController();
+  replies.push(...bodies.map((body) => ({ body })));
+  await expect(
+    view.prepare(record.entry.source, controller.signal, (_, bytes) => {
+      controller.abort(new Error("cancelled during inspection"));
+      return Promise.resolve({ inspection, bytes });
+    }),
+  ).rejects.toThrow("cancelled during inspection");
+});
+
+function acquireSource({ row, operation }: ReturnType<typeof sourceFixture>) {
+  return catalogue(row)(() => "acquire", operation).acquire(
+    row.entry.source,
+    signal,
+  );
+}
+
+it("requires a live Fontsource claim as well as B6 acquisition rights before DNS", async () => {
+  const { db } = authority();
+  const f = sourceFixture(db, record("fontsource"));
+  await expect(fetchRow(f.row)).rejects.toThrow();
+  for (const patch of [
+    { rendering: true },
+    { fromDocument: true },
+    { trigger: "render" },
+    { trigger: "repair" },
+    { adminId: "other" },
+    { securityVersion: 2 },
+    { reviewSha256: "a".repeat(64) },
+  ]) {
+    f.operation.current = () => Object.assign({}, f.grant, patch);
+    await expect(acquireSource(f)).rejects.toThrow();
+  }
+  f.operation.current = () => f.grant;
+  f.operation.now = () => 20;
+  await expect(acquireSource(f)).rejects.toThrow();
+  f.operation.now = () => 15;
+  await expect(
+    catalogue(f.row)(() => "read", f.operation).acquire(
+      f.row.entry.source,
+      signal,
+    ),
+  ).rejects.toThrow();
+  const absent = new RendererDatabase(":memory:");
+  try {
+    absent.migrate();
+    const other = sourceFixture(absent, record("fontsource"));
+    absent.users.insertInvitation({
+      id: "owner",
+      role: "owner",
+      displayName: "Owner",
+      createdBy: "test",
+      timestamp: "date",
+    });
+    await expect(acquireSource(other)).rejects.toThrow();
+  } finally {
+    absent.close();
+  }
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it.each([false, true])(
+  "uses only the reviewed detail and package requests, variable %s",
+  async (variable) => {
+    const { db } = authority();
+    const f = sourceFixture(db, record("fontsource"), variable);
+    const headers = { etag: '"tracking"' };
+    for (let i = 0; i < 2; i++) {
+      replies.push({ body: f.response, headers }, { headers });
+      const result = await acquireSource(f);
+      expect(result.fontsource?.origin).toEqual({
+        source: "fontsource",
+        publisher: "unsigned",
+        path: f.row.path,
+        reviewSha256: f.grant.reviewSha256,
+      });
+      expect(result.fontsource?.outputBytes.toString()).toBe("lossless");
+      expect(result.bytes.toString()).toBe("data");
+    }
+    expect(requests).toHaveLength(4);
+    for (const [index, options] of requests.entries()) {
+      const host = index % 2 ? "cdn.jsdelivr.net" : "api.fontsource.org";
+      expect(options.servername).toBe(host);
+      expect(options.path).toBe(
+        index % 2 ? "/npm/" + f.row.path : "/v1/fonts/demo",
+      );
+      expect(options.headers).toEqual({
+        Host: host,
+        "Accept-Encoding": "identity",
+        Connection: "close",
+      });
+    }
+    expect(f.inspect).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("rejects redirected, oversized, ambiguous and changed API responses before delivery", async () => {
+  const { db } = authority();
+  const f = sourceFixture(db, record("fontsource"));
+  const { detail, response } = f;
+  for (const body of [
+    JSON.stringify({ ...detail, npmVersion: "latest" }),
+    JSON.stringify({ ...detail, version: "2" }),
+    JSON.stringify({ ...detail, variable: true }),
+    JSON.stringify({ ...detail, weights: [400, 400] }),
+    JSON.stringify({ ...detail, styles: ["italic"] }),
+    JSON.stringify({ ...detail, subsets: ["latin-ext"] }),
+    JSON.stringify({ ...detail, variants: {} }),
+    response.replace("cdn.jsdelivr.net", "cdn.jsdelivr.net.evil"),
+    response.replace("{", '{"id":"other",'),
+    "{",
+  ]) {
+    f.approve(body);
+    replies.push({ body });
+    await expect(acquireSource(f)).rejects.toThrow();
+  }
+  f.approve(response);
+  for (const reply of [
+    { body: response + " " },
+    { body: response.replace("demo", "fake") },
+    {
+      status: 302,
+      headers: { location: "https://cdn.jsdelivr.net/npm/" + f.row.path },
+    },
+  ]) {
+    replies.push(reply);
+    await expect(acquireSource(f)).rejects.toThrow();
+  }
+  const count = requests.length;
+  f.approve("x".repeat(256 * 1024 + 1));
+  await expect(acquireSource(f)).rejects.toThrow();
+  expect(requests).toHaveLength(count);
+  expect(requests.every((r) => r.servername === "api.fontsource.org")).toBe(
+    true,
+  );
+  f.approve(response);
+  replies.push(
+    { body: response },
+    {
+      status: 307,
+      headers: { location: "https://api.fontsource.org/v1/fonts/demo" },
+    },
+  );
+  await expect(acquireSource(f)).rejects.toThrow();
+  expect(requests).toHaveLength(count + 2);
+  expect(f.inspect).not.toHaveBeenCalled();
+});
+
+it("rechecks the same operation through DNS, receipt and restricted inspection", async () => {
+  const { db } = authority();
+  const f = sourceFixture(db, record("fontsource"));
+  const pending = acquireSource(f);
+  f.operation.current = () => undefined;
+  await expect(pending).rejects.toThrow();
+  expect(requests).toHaveLength(0);
+  f.operation.current = () => (requests.length ? undefined : f.grant);
+  replies.push({ body: f.response });
+  await expect(acquireSource(f)).rejects.toThrow();
+  expect(requests).toHaveLength(1);
+  f.operation.current = () => f.grant;
+  const verify = defined(f.inspect.getMockImplementation());
+  f.inspect.mockImplementationOnce(async (...args) => {
+    const inspected = await verify(...args);
+    f.operation.current = () => undefined;
+    return inspected;
+  });
+  replies.push({ body: f.response }, {});
+  await expect(acquireSource(f)).rejects.toThrow();
+  expect(f.inspect).toHaveBeenCalledTimes(1);
+  expect(db.raw.prepare("SELECT * FROM fontsource_pins").get()).toBeUndefined();
+});
+
+it("checks the exact running update and pack redistribution approval", async () => {
+  const { db } = authority();
+  const f = sourceFixture(db, record("fontsource"));
+  const updates = new FontUpdates(db.raw);
+  const id = updates.create("owner", "fontsource", "demo");
+  const op = "updop_test";
+  const grant = {
+    operationId: op,
+    reviewSha256: f.grant.reviewSha256,
+    rendering: false,
+    fromDocument: false,
+  } as const;
+  f.operation.current = () => ({
+    ...grant,
+    trigger: "enabled-update",
+    ownerId: "owner",
+  });
+  await expect(acquireSource(f)).rejects.toThrow();
+  updates.configure(id, 0, {
+    enabled: true,
+    normal: true,
+    security: false,
+    pin: null,
+  });
+  updates.start(id, 1, {
+    id: op,
+    type: "automatic-apply",
+    priority: "normal",
+    pin: f.row.entry.source,
+  });
+  replies.push({ body: f.response }, {});
+  await acquireSource(f);
+  updates.fail(op, "cancelled");
+  await expect(acquireSource(f)).rejects.toThrow();
+  f.operation.current = () => ({ ...grant, trigger: "pack-build" });
+  await expect(acquireSource(f)).rejects.toThrow();
+  expect(requests).toHaveLength(2);
+  const row = record("fontsource");
+  defined(row.entry.license).rights.redistributeInPack = "allow";
+  const pack = sourceFixture(db, row);
+  pack.operation.current = () => ({
+    ...grant,
+    trigger: "pack-build",
+    reviewSha256: pack.grant.reviewSha256,
+  });
+  replies.push({ body: pack.response }, {});
+  await acquireSource(pack);
+  expect(requests).toHaveLength(4);
+});
+
+it("pins only inspected originals and rejects a re-reviewed replacement across restarts and item IDs", async () => {
+  const store = authority();
+  const f = sourceFixture(store.db, record("fontsource"));
+  const verify = defined(f.inspect.getMockImplementation());
+  f.inspect.mockImplementationOnce(async (...args) => ({
+    ...(await verify(...args)),
+    bytes: Buffer.from("changed"),
+  }));
+  replies.push({ body: f.response }, {});
+  await expect(acquireSource(f)).rejects.toThrow();
+  expect(
+    store.db.raw.prepare("SELECT * FROM fontsource_pins").get(),
+  ).toBeUndefined();
+  replies.push({ body: f.response }, {});
+  await acquireSource(f);
+  store.restart();
+  const row = record("fontsource", "alias");
+  row.entry.source.artifact = row.entry.original = blob("fake");
+  const changed = sourceFixture(store.db, row);
+  await expect(acquireSource(changed)).rejects.toThrow();
+  expect(requests).toHaveLength(4);
+  expect(store.db.raw.prepare("SELECT * FROM fontsource_pins").all()).toEqual([
+    {
+      path: f.row.path,
+      origin: "fontsource",
+      publisher: "unsigned",
+      ...blob("data"),
+      review_sha256: f.grant.reviewSha256,
+    },
+  ]);
+  expect(() => store.db.raw.exec("DELETE FROM fontsource_pins")).toThrow();
+  expect(() =>
+    store.db.raw.exec("UPDATE fontsource_pins SET size=5"),
+  ).toThrow();
+});
+
+it("blocks before DNS and at binding, then accepts one audited confirmation from two writers", async () => {
+  const store = authority();
+  const { db } = store;
+  const root = dirname(store.path);
+  const f = sourceFixture(db, record("fontsource"));
+  const verify = defined(f.inspect.getMockImplementation());
+  const other = store.open();
+  try {
+    bindInspectedFontsource(
+      db.raw,
+      f.row.path.replace("@1.2.3/", "@1.2.2/"),
+      blob("old"),
+      f.grant.reviewSha256,
+      () => true,
+    );
+    f.inspect.mockImplementationOnce(async (...args) => {
+      const result = await verify(...args);
+      other.raw.exec("UPDATE fontsource_continuity SET paused=1");
+      return result;
+    });
+    replies.push({ body: f.response }, {});
+    await expect(acquireSource(f)).rejects.toThrow();
+    lookup.mockClear();
+    await expect(acquireSource(f)).rejects.toThrow();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(
+      db.raw
+        .prepare("SELECT path FROM fontsource_pins WHERE path=?")
+        .get(f.row.path),
+    ).toBeUndefined();
+    const actor = {
+      type: "user" as const,
+      userId: "owner",
+      id: "owner",
+      securityVersion: 1,
+    };
+    const operation = { db, root, signal, current: () => actor };
+    const preview = () => previewFontsourceConfirmation(operation);
+    const confirm = (token: string) =>
+      confirmFontsourceContinuity(operation, token);
+    await expect(
+      previewFontsourceConfirmation({ ...operation, current: () => undefined }),
+    ).rejects.toThrow();
+    await expect(
+      previewFontsourceConfirmation({
+        ...operation,
+        current: () => ({ ...actor, type: "admin_key", id: "missing" }),
+      }),
+    ).rejects.toThrow();
+    db.raw.exec("UPDATE users SET role='user'");
+    await expect(preview()).rejects.toThrow();
+    db.raw.exec("UPDATE users SET role='owner'");
+    const absent = await preview();
+    mkdirSync(join(root, "fonts"));
+    const path = join(root, "fonts", blob("old").sha256);
+    writeFileSync(path, "bad");
+    await expect(preview()).rejects.toThrow();
+    writeFileSync(path, "old");
+    await expect(confirm(absent)).rejects.toThrow();
+    let checks = 0;
+    await expect(
+      confirmFontsourceContinuity(
+        {
+          ...operation,
+          current: () => {
+            if (++checks === 2) {
+              writeFileSync(path + ".replacement", "bad");
+              renameSync(path + ".replacement", path);
+            }
+            return actor;
+          },
+        },
+        await preview(),
+      ),
+    ).rejects.toThrow();
+    expect(checks).toBe(2);
+    writeFileSync(path, "old");
+    const token = await preview();
+    other.raw.exec("UPDATE users SET security_version=2");
+    await expect(confirm(token)).rejects.toThrow();
+    actor.securityVersion = 2;
+    await expect(confirm(token)).rejects.toThrow();
+    const current = await preview();
+    db.raw.exec(`CREATE TEMP TRIGGER reject_audit BEFORE INSERT ON audit_logs
+      BEGIN SELECT RAISE(ABORT,'audit failed'); END`);
+    await expect(confirm(current)).rejects.toThrow(/audit failed/);
+    db.raw.exec("DROP TRIGGER reject_audit");
+    expect(await preview()).toBe(current);
+    const results = await Promise.allSettled([
+      confirm(current),
+      confirmFontsourceContinuity({ ...operation, db: other }, current),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    await expect(confirm(current)).rejects.toThrow();
+    expect(
+      db.raw
+        .prepare(
+          `SELECT actor_type,actor_id,result FROM audit_logs
+      WHERE action='fontsource.continuity.confirmed'`,
+        )
+        .all(),
+    ).toEqual([{ actor_type: "user", actor_id: "owner", result: "success" }]);
+    f.operation.current = () => ({ ...f.grant, securityVersion: 2 });
+    replies.push({ body: f.response }, {});
+    await acquireSource(f);
+    expect(
+      db.raw
+        .prepare("SELECT sha256 FROM fontsource_pins WHERE path=?")
+        .get(f.row.path),
+    ).toEqual({ sha256: f.row.entry.original.sha256 });
+  } finally {
+    other.close();
+  }
+});
+
+it("does not overwrite another writer winning during inspection", async () => {
+  const store = authority();
+  const other = store.open();
+  const f = sourceFixture(store.db, record("fontsource"));
+  const verify = defined(f.inspect.getMockImplementation());
+  f.inspect.mockImplementationOnce(async (...args) => {
+    const result = await verify(...args);
+    bindInspectedFontsource(
+      other.raw,
+      f.row.path,
+      blob("race"),
+      "a".repeat(64),
+      () => true,
+    );
+    return result;
+  });
+  try {
+    replies.push({ body: f.response }, {});
+    await expect(acquireSource(f)).rejects.toThrow();
+    expect(
+      store.db.raw.prepare("SELECT sha256,size FROM fontsource_pins").get(),
+    ).toEqual(blob("race"));
+  } finally {
+    other.close();
+  }
 });

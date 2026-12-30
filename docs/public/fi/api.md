@@ -4,10 +4,10 @@ category: API
 title: Julkinen API
 description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "e3650a7c4802"
-translatedFrom: "e5dd6271ebed"
+revision: "45c0e155f648"
+translatedFrom: "a7644271da94"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -35,6 +35,7 @@ Lähetä kaikki tunnistetiedot HTTP-otsakkeessa `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Lue jaetun luonnoksen metatiedot ja tiedostot.
   - `render:draft:write` — Avaa, muokkaa ja tallenna jaettuja luonnoksia.
   - `render:pdf:inspect` — Pyydä ja lue avaimen omistamien töiden PDF-tarkistuksia.
+  - `render:fonts:prepare` — Local MCP voi noutaa ja rekisteröidä vain avaimen omistajan yksityisiä fontteja. Ilman tätä valintaa työkalu ei näy luettelossa. Se ei ole vielä käytettävissä. Ylläpitäjän on valittava oikeus, kun hän luo uuden hahmonnuksen API-avaimen. Työkalu vaatii myös oikeudet `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Avaimen vaihto, päivitys tai yhteyden muodostaminen uudelleen ei lisää oikeutta nykyisiin avaimiin. [Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen](/fi/docs/updates/#permission-changes)
 - **Lyhytikäiset tunnisteet (`uploadTicket` ja `jobTicket`).** Niillä lähetetään ZIP, tarkistetaan tila, perutaan työ, ladataan tiedostoja tai poistetaan työ. Peruminen tai poistaminen uusitulla lipulla vaatii avaimelta myös oikeuden `render:create`.
 
 Valitse asiakirjan tilan lukemisen ja muuttamisen sekä versioiden siivouksen oikeudet erikseen avainta myönnettäessä.

@@ -5,7 +5,7 @@ import {
   fontBlobSchema,
   type FontAvailability,
 } from "@latex-renderer/contracts/font-supply";
-import { newId } from "@latex-renderer/shared";
+import { newId, nowIso } from "@latex-renderer/shared";
 import { registrationBlobs } from "./font-evidence.js";
 import type { FontFace } from "./repositories/fonts.js";
 import { verifyStorageFile } from "./storage-file.js";
@@ -31,6 +31,8 @@ interface Challenge extends Lease {
 export interface FontUpdateWorker {
   // Recheck authorization, current Runtime, prepared cache and Worker lease.
   current(): Lease | undefined;
+  // Finish any asynchronous handoff checks before entering the write lock.
+  recheckHandoff?(): Promise<void>;
   loadAndVerify(
     request: Challenge,
     signal: AbortSignal,
@@ -49,13 +51,26 @@ function requireFresh(value: unknown): asserts value {
 }
 
 // A repair loads private candidate bytes before replacing any storage file.
-// Switching an update also requires the published-file checks below.
-export async function verifyFontLoad(
+export function verifyFontLoad(
   db: DatabaseSync,
   operationId: string,
   revision: number,
   ids: string[],
   worker: FontUpdateWorker,
+  caller?: AbortSignal,
+) {
+  return verifyLoad(db, operationId, revision, ids, worker, "repair", caller);
+}
+
+// Only activation can load an unpublished set. Repair and rollback still
+// require ready rows.
+async function verifyLoad(
+  db: DatabaseSync,
+  operationId: string,
+  revision: number,
+  ids: string[],
+  worker: FontUpdateWorker,
+  action: "activate" | "rollback" | "repair",
   caller?: AbortSignal,
 ) {
   const lease = structuredClone(worker.current());
@@ -93,12 +108,23 @@ export async function verifyFontLoad(
     );
   };
   check();
+  const read = (id: string) =>
+    action === "activate"
+      ? db
+          .prepare(
+            `SELECT f.sha256,f.size,f.scope,f.faces_json FROM font_versions f
+        JOIN font_update_staging s ON s.font_id=f.id
+        WHERE f.id=? AND f.state='staging' AND f.scope='private'
+          AND s.operation_id=? AND s.stage_prepared=1 AND s.stage_expires_at>?`,
+          )
+          .get(id, operationId, nowIso())
+      : db
+          .prepare(
+            "SELECT sha256,size,scope,faces_json FROM font_versions WHERE id=? AND state='ready'",
+          )
+          .get(id);
   const expected = ids.flatMap((id) => {
-    const row = db
-      .prepare(
-        "SELECT sha256,size,scope,faces_json FROM font_versions WHERE id=? AND state='ready'",
-      )
-      .get(id);
+    const row = read(id);
     requireFresh(row);
     const faces = JSON.parse(String(row.faces_json)) as FontFace[];
     requireFresh(fontEngines(faces)?.includes(engine));
@@ -146,15 +172,16 @@ export async function verifyFontLoad(
   }
 
   const confirm = () => {
-    for (const { id, scope, faceIndex } of expected)
-      if (faceIndex === 0)
+    for (const { id, scope, output, faceIndex } of expected)
+      if (faceIndex === 0) {
+        const row = read(id);
         requireFresh(
-          db
-            .prepare(
-              "SELECT 1 FROM font_versions WHERE id=? AND state='ready' AND scope=?",
-            )
-            .get(id, scope),
+          row &&
+            row.scope === scope &&
+            row.sha256 === output.sha256 &&
+            row.size === output.size,
         );
+      }
     check();
   };
   return { check, confirm };
@@ -167,13 +194,15 @@ export async function verifyFontUpdate(
   revision: number,
   ids: string[],
   worker: FontUpdateWorker,
+  action: "activate" | "rollback",
 ) {
-  const { check, confirm } = await verifyFontLoad(
+  const { check, confirm } = await verifyLoad(
     db,
     operationId,
     revision,
     ids,
     worker,
+    action,
   );
   // Recheck durable inputs after the asynchronous load. Never keep a SQLite
   // cursor or write lock open across storage or Worker I/O.
@@ -187,5 +216,6 @@ export async function verifyFontUpdate(
     check();
     await verifyStorageFile(root, "fonts/" + sha256, { sha256, size }, "Font");
   }
+  if (worker.recheckHandoff) await worker.recheckHandoff();
   return confirm;
 }

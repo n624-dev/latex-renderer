@@ -4,13 +4,48 @@ category: Vlastní server
 title: Aktualizace serveru a návrat k předchozí verzi
 description: Použijte stabilní vydání, ověřte výsledek a zvolte postup obnovy při selhání.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "7d4a21e4ee76"
-translatedFrom: "62db26115570"
+revision: "5ea7daccd25c"
+translatedFrom: "0197dee4d0f3"
 ---
 
+## Změny oprávnění od v1.12.2 Stable {#permission-changes}
+
+Dvě volitelná oprávnění platí pouze pro stažení a registraci vlastních soukromých písem. Nevztahují se na sdílená ani cizí písma. Obě jsou ve výchozím stavu vypnutá. Aktualizace, opětovné připojení ani výměna klíče je automaticky nepřidají ke stávajícím souhlasům, starším oprávněním `mcp` ani klíčům.
+
+- Pro Remote MCP a veřejné MCP se znovu připojte, na stránce souhlasu v Rendereru zaškrtněte `mcp:fonts:prepare`, potvrďte a obnovte seznam nástrojů.
+- Pro Local MCP požádejte správce o nový vykreslovací klíč API s `render:fonts:prepare` a čtyřmi stávajícími oprávněními (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Zadejte ho v nastavení připojení.
+
+Bez oprávnění zůstane nástroj skrytý i po vydání. Ukládá se jen vaše volba. Stahování, registrace, odstraňování starých verzí a zveřejnění nástroje zůstávají v produkci vypnuté.
+
+Aby správci serveru viděli čas příští automatické zálohy, pouze `backup request` nově smí číst čtyři vlastnosti časovače `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`). Nemůže měnit časovače, číst jiné časovače ani vypisovat úlohy. Se staršími pravidly může čas chybět.
+
+Po spuštění ověří `latex-renderer-ingress-completion.service` obnovu HTTPS. Jedinou výjimkou pro zápis je `/etc/latex-renderer/installation-transaction`. Uživatelé nezískají další práva.
+
 ## Před aktualizací {#更新する前に}
+
+Správci mohou zkontrolovat vlastní nastavení aktualizací písem, úložiště a poslední operace.
+
+**[Systém](/admin/system/) → Zkontrolovat aktualizace vlastních písem**
+
+U cíle vyberte Upravit. Každou možnost nastavte zvlášť. Vypnutí cíle zachová obě volby aktualizací. Připnutou verzi nelze změnit. Zadejte důvod pro protokol (nejvýše 500 znaků) a uložte změny. Při konfliktu nebo nejistém výsledku zkontrolujte znovu načtená nastavení.
+
+Zdroje nejsou nastaveny. Stahování, aktualizace, aktivace a automatické opravy jsou vypnuté. Připravenost písem a dostupnost aktualizací nebyly ověřeny. Využití účtu zahrnuje rezervace. Zbývající kvóta nezaručuje volné místo na disku.
+
+Pokud byla aktualizace zrušena kvůli změně umístění úložiště, uvidíte tento důvod v historii operací.
+
+Úspěšná aktualizace zůstane v historii. Pokud byla verze odstraněna, historie uvádí, že se k ní nelze vrátit.
+
+Vyřazování starých verzí je vypnuté. I při zkrácené historii se u každého cíle může zobrazit poslední zaznamenaný důvod odkladu a čas kontroly (UTC). Aktuální stav zálohování není znám. Chybějící záznam nedokládá odklad ani bezpečnost vyřazení.
+
+`n624-latex admin system font-updates --format text`
+
+Vyberte vlastní existující cíl. Příklad zapne cíl a bezpečnostní aktualizace a vypne běžné týdenní aktualizace. Všechny tři možnosti jsou ve výchozím stavu vypnuté. Nahraďte ID, revizi a důvod. Při konfliktu údaje znovu načtěte. Uložení nespustí aktualizace.
+
+`admin:system:write`
+
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
 
 | Co chcete změnit | Kde |
 | --- | --- |

@@ -1,3 +1,4 @@
+import type { ReplyAccount } from "./dispatch-capacity.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   attachmentChunkBytes,
@@ -40,8 +41,10 @@ export class AttachmentRelay {
     private readonly capacity: number,
     private readonly maxBytes: number,
     origins = defaultAttachmentOrigin,
+    private readonly gatewayOrigin?: string,
+    private readonly timeoutMs = attachmentTimeoutMs,
   ) {
-    this.#origins = attachmentOrigins(origins);
+    this.#origins = attachmentOrigins(origins, "GATEWAY_FILE_ORIGINS");
   }
 
   get enabled() {
@@ -65,6 +68,7 @@ export class AttachmentRelay {
     rpc: RelayRpc,
     operation: Extract<RendererRelayOperation, { method: "tools/call" }>,
     signal: AbortSignal,
+    reply?: ReplyAccount,
   ) {
     const { transportId } = authorization;
     if (!authorization.scopes.includes("mcp:render"))
@@ -97,6 +101,8 @@ export class AttachmentRelay {
         ? { files: args.files.map(bind) }
         : { file: bind(args.file) };
     const stop = new AbortController();
+    const buffers = reply?.streamBuffer();
+    const encoded = reply?.streamBuffer();
     let remaining = this.maxBytes;
     let deadline: AbortSignal | undefined;
     let pendingLookup: Promise<unknown> | undefined;
@@ -138,13 +144,17 @@ export class AttachmentRelay {
 
       reading = true;
       const abort = () => stop.abort();
-      cancel.addEventListener("abort", abort, { once: true });
+      if (cancel.aborted) abort();
+      else cancel.addEventListener("abort", abort, { once: true });
       try {
         deadline ??= AbortSignal.any([
           signal,
           stop.signal,
-          AbortSignal.timeout(attachmentTimeoutMs),
+          AbortSignal.timeout(this.timeoutMs),
         ]);
+        // Validate and claim the single reader before waiting for output.
+        await drain();
+        encoded?.resize(0);
         deadline.throwIfAborted();
         if (!current) {
           const source = sources.get(handle);
@@ -160,12 +170,16 @@ export class AttachmentRelay {
             (pending) => {
               pendingLookup = pending;
             },
+            [
+              ...(this.gatewayOrigin ? [this.gatewayOrigin] : []),
+              ...this.store.rendererUrls(authorization.instanceId),
+            ],
           );
           current = {
             handle,
             offset,
             hash: createHash("sha256"),
-            chunks: frames(stream),
+            chunks: frames(stream, buffers?.resize),
           };
         }
         const next = await current.chunks.next();
@@ -175,6 +189,7 @@ export class AttachmentRelay {
         if (!authorized()) throw new Error("Attachment read is unavailable");
         if (next.done) {
           const sha256 = current.hash.digest("hex");
+          buffers?.resize(0);
           current = undefined;
           delivered = sources.size === 0;
           return { size: offset, sha256 };
@@ -182,7 +197,9 @@ export class AttachmentRelay {
         current.hash.update(next.value);
         current.offset += next.value.length;
         remaining -= next.value.length;
-        return { offset, data: next.value.toString("base64") };
+        const data = next.value.toString("base64");
+        encoded?.resize(data.length);
+        return { offset, data };
       } catch (error) {
         stop.abort();
         return {
@@ -200,6 +217,8 @@ export class AttachmentRelay {
       delivered: () => delivered,
       close: () => {
         stop.abort();
+        buffers?.release();
+        encoded?.release();
         sources.clear();
         // The OS resolver may still occupy a worker after the call ends.
         const release = () => this.#active.delete(transportId);
@@ -211,10 +230,15 @@ export class AttachmentRelay {
 }
 
 // Coalesce small TLS records into one bounded reply per pull.
-async function* frames(stream: AsyncGenerator<Buffer>) {
+async function* frames(
+  stream: AsyncGenerator<Buffer>,
+  resize?: (bytes: number) => void,
+) {
+  resize?.(attachmentChunkBytes);
   let buffer = Buffer.allocUnsafe(attachmentChunkBytes);
   let used = 0;
   for await (const part of stream) {
+    resize?.(attachmentChunkBytes + part.length);
     let start = 0;
     while (start < part.length) {
       const copied = part.copy(buffer, used, start);
@@ -226,6 +250,7 @@ async function* frames(stream: AsyncGenerator<Buffer>) {
         used = 0;
       }
     }
+    resize?.(attachmentChunkBytes);
   }
   if (used) yield buffer.subarray(0, used);
 }

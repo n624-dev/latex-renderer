@@ -42,12 +42,12 @@ async function checkPermissions(page: Page, locale: DisplayLocale) {
     t.readHint,
     t.renderHint,
   ]);
-  for (const key of ["cancel", "delete"] as const) {
+  for (const key of ["cancel", "delete", "prepareFonts"] as const) {
     const box = page.getByRole("checkbox", {
       name: t[`${key}Scope`],
       exact: true,
     });
-    const id = "allow_" + key;
+    const id = key === "prepareFonts" ? "allow_fonts_prepare" : "allow_" + key;
     expect(await box.getAttribute("aria-describedby")).toBe(id + "-hint");
     const label = page.locator("#" + id + "-label");
     const hint = page.locator("#" + id + "-hint");
@@ -117,7 +117,9 @@ function agentPath(input: Parameters<typeof fetch>[0]) {
   return new URL(input instanceof Request ? input.url : input).pathname;
 }
 
-it("approves and revokes relay access through native HTTPS forms with strict Origin and CSRF checks", async () => {
+it("approves and revokes relay access through native HTTPS forms with strict Origin and CSRF checks", async ({
+  annotate,
+}) => {
   const tls = ingressTlsFixture();
   const database = new RendererDatabase(":memory:");
   const grants = new LocalRelayGrants(":memory:");
@@ -183,7 +185,13 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
             id: "claim-fixture",
             nonce: "nonce-fixture",
             clientId: "Browser client",
-            scopes: ["mcp:read", "mcp:render", "mcp:cancel", "mcp:delete"],
+            scopes: [
+              "mcp:read",
+              "mcp:render",
+              "mcp:cancel",
+              "mcp:delete",
+              "mcp:fonts:prepare",
+            ],
             expiresAt: Date.now() + 60_000,
           }),
         );
@@ -282,13 +290,26 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
       await page.goto(url);
       await page.getByLabel("Connection code").fill("12345678");
       expect((await submit("Continue", origin)).status()).toBe(200);
+      if (process.env.CI)
+        await annotate("Connection code permissions before approval", {
+          contentType: "image/png",
+          body: await page.screenshot({ fullPage: true }),
+        });
       await checkPermissions(page, "en");
       expect((await submit("Approve access", origin)).status()).toBe(200);
       expect(await page.locator("body").innerText()).toContain(
         "Access approved",
       );
       expect(grants.list(userId, Date.now())).toMatchObject([
-        { scopes: ["mcp:read", "mcp:render", "mcp:cancel", "mcp:delete"] },
+        {
+          scopes: [
+            "mcp:read",
+            "mcp:render",
+            "mcp:cancel",
+            "mcp:delete",
+            "mcp:fonts:prepare",
+          ],
+        },
       ]);
 
       await page.goto(url);
@@ -306,6 +327,7 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
         t.renderScope,
         t.cancelScope,
         t.deleteScope,
+        t.prepareFontsScope,
       ]);
       expect(await permissions.locator("small").allTextContents()).toEqual([
         t.deleteHint,
@@ -398,6 +420,13 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
             expect(name.x).toBeGreaterThan(width / 2);
             expect(name.x + name.width).toBeLessThanOrEqual(width);
           }
+        }
+        if (process.env.CI && locale === "ja") {
+          await page.setViewportSize({ width: 320, height: 800 });
+          await annotate("Remote MCP permissions before approval", {
+            contentType: "image/png",
+            body: await page.screenshot({ fullPage: true }),
+          });
         }
         await checkPermissions(page, locale);
       }

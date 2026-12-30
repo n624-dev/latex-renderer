@@ -1,6 +1,6 @@
 {
   "name": "latex-renderer",
-  "version": "1.12.0-rc.2",
+  "version": "1.12.2",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -15,6 +15,7 @@
     "build:client": "node client/build-client.mjs && node client/build-mcpb.mjs && node deploy/scripts/build-public-static.mjs",
     "build:mcpb": "node client/build-mcpb.mjs",
     "build:authoring-plugin": "node client/build-authoring-plugin.mjs",
+    "build:claude-directory": "node client/build-claude-directory.mjs",
     "verify:mcpb": "node client/verify-mcpb.mjs",
     "verify:release-draft": "node deploy/scripts/verify-release-draft.mjs",
     "test:mcpb:clean": "node client/test-mcpb-clean-install.mjs",

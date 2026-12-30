@@ -6,8 +6,8 @@ description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalı�
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "7342b4250ec3"
-translatedFrom: "0c4b176dd757"
+revision: "abe7e2a641af"
+translatedFrom: "ea1c78a5bb23"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -264,9 +264,23 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Kurtarma bekliyor — `sudo n624-latex server config recover`
 
+## Yazı tipi güncelleme durumu {#font-status}
+
+Kurulu bir sunucuda tarayıcının genel bakış ekranı ve terminal menüsü bu sürümün ortak kurallarını gösterir.
+
+Kaynaklar yapılandırılmadı. İndirme, güncelleme, etkinleştirme ve otomatik onarım kapalı. Yazı tiplerinin hazır olup olmadığı ve yeni sürümler denetlenmedi.
+
+Kurulum, yönetici kimliğinizi doğrulayamadığı için hedeflerinizi, kotanızı veya geçmişinizi almaz.
+
+- **Yönetici olarak oturum açın → [Sistem](/admin/system/) → Yazı tipi güncellemelerinizi kontrol edin**
+- CLI’yi kendi yönetici anahtarınızla kullanın (`admin:system:read`)
+  `n624-latex admin system font-updates --format text`
+
 ## Bildirim gönderimi {#notification-delivery}
 
 Gönderim varsayılan olarak kapalıdır. Kurulumdan sonra sunucu sahibi tarayıcıda veya terminalde her hedef için olayları seçip kaydedebilir ve test gönderebilir. En az 32 karakterlik HMAC anahtarıyla HTTPS veya SMTP kullanın. SMTP için başlangıçtan itibaren TLS (genellikle 465 numaralı bağlantı noktası) veya STARTTLS (genellikle 587 numaralı bağlantı noktası) seçin.
+
+Her yazı tipi olayını ayrı seçin. Kişisel yazı tipi, dosya, belge ve proje adları gönderilmez.
 
 Olayları seçin. Hedefi korumak için tüm hedef alanlarını boş bırakın. Hedefi değiştirmek veya kapatmak bekleyen iletileri siler. Hedefi korursanız yalnızca seçimini kaldırdığınız olayların bekleyen iletileri silinir.
 
@@ -277,6 +291,22 @@ Testin sıraya alınması, sunucunun isteği kabul ettiği anlamına gelir. Tesl
 İnceleme sırasında bu kanalın kayıtlı hedefi veya seçili olayları değişirse kaydetme, devre dışı bırakma veya test işlemi iptal edilir. Bildirim gönderme ayarlarını yeniden açıp güncel değerleri kontrol edin.
 
 Sunucu sorun başladığında ve çözüldüğünde bildirim gönderir ve en fazla beş kez dener. Sahipler hataları ve kuyruk sayısını kontrol edip ayarları düzeltebilir ve test gönderebilir.
+
+**Webhook (JSON)**
+
+| Alan | Anlamı |
+| --- | --- |
+| `id` | Olay kimliği |
+| `kind` | Bildirim türü |
+| `state` | Durum |
+| `severity` | Önem derecesi |
+| `time` | Olay zamanı |
+| `text` | İleti |
+| `link` | Bildirim bağlantısı |
+| `backupFailure` | [Hata nedeni (isteğe bağlı)](/tr/docs/backups/). Örnek — `data_growth` (Yedekleme sırasında veri miktarı arttı) |
+| `nextBackupAt` | Sonraki otomatik yedekleme (UTC, isteğe bağlı) |
+
+Son iki alan yalnızca `opened` durumundaki `backup_failed` olaylarında bulunabilir.
 
 ```sh
 sudo n624-latex server notifications status

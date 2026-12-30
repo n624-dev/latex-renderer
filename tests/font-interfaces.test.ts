@@ -149,6 +149,58 @@ it("checks the session and CSRF before upload, limits streams and hides private 
   };
   expect(admission.status, JSON.stringify(created)).toBe(201);
   expect(revisionFontIds(database, created.revisionId)).toEqual([id]);
+  const savedPath =
+    "/app/api/v1/projects/" +
+    projectId +
+    "/revisions/" +
+    created.revisionId +
+    "/jobs";
+  const saved = (token = "user", path = savedPath) =>
+    app.request(path + "?pageSize=1&includeFonts=true", {
+      headers: assertion(token),
+    });
+  const recorded = vi.spyOn(database.fonts, "recordedRevisionSelection");
+  expect((await saved("other")).status).toBe(404);
+  expect(
+    (
+      await saved(
+        "user",
+        savedPath.replace(projectId, "project_" + "f".repeat(32)),
+      )
+    ).status,
+  ).toBe(404);
+  expect(
+    await (await app.request(savedPath, { headers })).json(),
+  ).not.toHaveProperty("fontEvidence");
+  expect(recorded).not.toHaveBeenCalled();
+  const savedResponse = await saved();
+  const savedTag = savedResponse.headers.get("ETag");
+  expect(
+    await responseContract("app")(
+      "GET /projects/{id}/revisions/{revisionId}/jobs",
+      savedResponse,
+      200,
+    ),
+  ).toMatchObject({
+    projectId,
+    revisionId: created.revisionId,
+    fontEvidence: {
+      pinned: {
+        status: "recorded",
+        items: [
+          { id, name: declaration.filename, version: declaration.version },
+        ],
+      },
+    },
+  });
+  expect(recorded).toHaveBeenCalledWith(created.revisionId, "user_one");
+  recorded.mockImplementationOnce(() => {
+    throw new Error("read failed");
+  });
+  const failedRead: unknown = await (await saved()).json();
+  expect(failedRead).toMatchObject({ items: [{ id: created.jobId }] });
+  expect(failedRead).not.toHaveProperty("fontEvidence");
+  recorded.mockRestore();
   const draftPath = "/app/api/v1/projects/" + projectId + "/draft";
   const opened = await app.request(draftPath, {
     method: "POST",
@@ -167,10 +219,37 @@ it("checks the session and CSRF before upload, limits streams and hides private 
   expect(
     await (await app.request(draftPath, { headers })).json(),
   ).not.toHaveProperty("fontIds");
-  const detail = await app.request("/app/api/v1/jobs/" + created.jobId, {
-    headers: assertion("user"),
+  const detail = (token = "user") =>
+    app.request("/app/api/v1/jobs/" + created.jobId, {
+      headers: assertion(token),
+    });
+  const pins = vi.spyOn(database.fonts, "recordedSelection");
+  const foreign = await detail("other");
+  expect(foreign.status).toBe(404);
+  expect(await foreign.text()).not.toContain(id);
+  expect(pins).not.toHaveBeenCalled();
+  const original = await detail();
+  const tag = original.headers.get("ETag");
+  const result = await responseContract("app")("GET /jobs/{id}", original, 200);
+  expect(result).toMatchObject({
+    fontIds: [id],
+    fontEvidence: {
+      pinned: {
+        status: "recorded",
+        items: [
+          { id, name: declaration.filename, version: declaration.version },
+        ],
+      },
+    },
   });
-  expect(await detail.json()).toMatchObject({ fontIds: [id] });
+  expect(pins).toHaveBeenCalledWith(created.jobId, "user_one");
+  pins.mockImplementationOnce(() => {
+    throw new Error("read failed");
+  });
+  const unavailable: unknown = await (await detail()).json();
+  expect(unavailable).toMatchObject({ fontIds: [id] });
+  expect(unavailable).not.toHaveProperty("fontEvidence");
+  pins.mockRestore();
   const check = await app.request(path + "/check", {
     method: "POST",
     headers: mutation("user"),
@@ -223,6 +302,40 @@ it("checks the session and CSRF before upload, limits streams and hides private 
   const limited = await app.fetch(post(mutation("user")));
   await conform("POST /fonts", limited, 429);
   expect(limited.headers.get("Retry-After")).toBe("60");
+
+  // Management visibility of disabled shared registrations must not carry
+  // over to the owner result. The legacy IDs remain unchanged.
+  database.raw
+    .prepare(
+      "UPDATE font_versions SET scope='shared',state='disabled' WHERE id=?",
+    )
+    .run(id);
+  const hiddenRevision = await app.request(
+    savedPath + "?pageSize=1&includeFonts=true",
+    {
+      headers: { ...headers, "If-None-Match": defined(savedTag) },
+    },
+  );
+  expect(hiddenRevision.status).toBe(200);
+  expect(await hiddenRevision.json()).not.toHaveProperty("fontEvidence");
+  const changed = await app.request("/app/api/v1/jobs/" + created.jobId, {
+    headers: { ...headers, "If-None-Match": defined(tag) },
+  });
+  expect(changed.status).toBe(200);
+  const disabled: unknown = await changed.json();
+  expect(disabled).toMatchObject({ fontIds: [id] });
+  expect(disabled).not.toHaveProperty("fontEvidence");
+  // If even one reference becomes inaccessible, return no partial names.
+  const other = await app.fetch(post(mutation("other")));
+  expect(other.status).toBe(201);
+  const privateFont = (await other.json()) as { id: string };
+  database.raw
+    .prepare("INSERT INTO job_fonts(job_id,font_id) VALUES (?,?)")
+    .run(created.jobId, privateFont.id);
+  expect(await (await detail()).json()).toMatchObject({
+    fontIds: [id, privateFont.id].sort(),
+    fontEvidence: { pinned: { status: "not_recorded", items: [] } },
+  });
 });
 
 it("streams through the gateway and keeps cursor, administrator and owner boundaries", async () => {

@@ -1,4 +1,4 @@
-import { fontCheck } from "./font-check.js";
+import { fontCheck, type MountFontReview } from "./font-check.js";
 import { fontChoice } from "../font-choice.js";
 import { required } from "../admin/view.js";
 import type { ResourceLimits } from "@latex-renderer/shared/resource-limits";
@@ -53,6 +53,7 @@ export function installRender(
   limits: Readonly<ResourceLimits>,
   jobDetails: string,
   upload: UploadMessages,
+  mountReview?: MountFontReview,
 ) {
   const form = document.querySelector<HTMLFormElement>("#app-render-form"),
     input = document.querySelector<HTMLInputElement>("#app-files"),
@@ -301,6 +302,10 @@ export function installRender(
     },
   );
   let check: ReturnType<typeof fontCheck> | undefined;
+  if (mountReview) {
+    svgOutput.addEventListener("change", () => check?.clear());
+    projectSelect.addEventListener("change", () => check?.clear());
+  }
   const checkFiles = () => {
     void warnings.check(tasks.filter((task) => task.selected));
   };
@@ -464,6 +469,7 @@ export function installRender(
           checkbox.type = "checkbox";
           checkbox.checked = task.selected;
           checkbox.onchange = () => {
+            if (mountReview) check?.clear();
             task.selected = checkbox.checked;
             updateStart();
             checkFiles();
@@ -715,16 +721,20 @@ export function installRender(
             .filter((task) => paths?.includes(task.entrypoint))
             .map((task) => task.entrypoint);
           if (!entries.length) return;
-          check = fontCheck(fetcher, {
-            sourceId: id,
-            paths: entries,
-            render: {
-              engine: engineSelect,
-              picker,
-              options: options ?? null,
-              fonts,
+          check = fontCheck(
+            fetcher,
+            {
+              sourceId: id,
+              paths: entries,
+              render: {
+                engine: engineSelect,
+                picker,
+                options: options ?? null,
+                fonts,
+              },
             },
-          });
+            mountReview,
+          );
           card.append(check.root);
         });
       } catch (error) {

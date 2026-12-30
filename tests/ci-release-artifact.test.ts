@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
 import {
+  copyFile,
   mkdtemp,
   mkdir,
+  readdir,
   writeFile,
   readFile,
   rm,
@@ -10,7 +10,14 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { fixture } from "./fixtures/ci-release-artifact.js";
+import { stageBuilds } from "../deploy/ci/https-builds.mjs";
+import {
+  assertTrustedBuild,
+  recordTrustedBuild,
+} from "../deploy/scripts/release-assembly.mjs";
+import { serverArchive } from "../deploy/scripts/release-build-policy.mjs";
 import { releaseAttestationArgs } from "../deploy/scripts/release-attestation.mjs";
 import {
   verifyCiReleaseArtifact,
@@ -18,51 +25,8 @@ import {
   validationAttestationArgs,
 } from "../deploy/scripts/ci-release-artifact.mjs";
 
-const roots: string[] = [];
 const tag = "v9.2.0-rc.1",
   commit = "a".repeat(40);
-afterEach(async () => {
-  await Promise.all(
-    roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
-  );
-});
-
-async function fixture(overrides: Record<string, unknown> = {}) {
-  const root = await mkdtemp(join(tmpdir(), "ci-release-artifact-"));
-  roots.push(root);
-  const top = `latex-renderer-server-${tag.slice(1)}`;
-  const source = join(root, top);
-  await mkdir(source);
-  await writeFile(
-    join(source, ".latex-renderer-release.json"),
-    JSON.stringify({
-      schemaVersion: 1,
-      tag,
-      commit,
-      version: tag.slice(1),
-      repository: "n624-dev/latex-renderer",
-      requiredNodeMajor: 24,
-      packageManager: "pnpm@11.0.0",
-      validatedCandidateTag: null,
-      provenance: "github-artifact-attestation",
-      ...overrides,
-    }),
-  );
-  await writeFile(
-    join(source, "package.json"),
-    JSON.stringify({
-      version: tag.slice(1),
-      packageManager: "pnpm@11.0.0",
-    }),
-  );
-  const artifact = join(root, "candidate.tar.gz");
-  execFileSync("tar", ["-czf", artifact, "-C", root, top]);
-  const digest = `sha256:${createHash("sha256")
-    .update(await readFile(artifact))
-    .digest("hex")}`;
-  return { artifact, tag, commit, digest };
-}
-
 it("pins both entries to the same repository, workflow, tag and commit", () => {
   const args = releaseAttestationArgs({
     artifact: "/artifact.tar.gz",
@@ -121,6 +85,55 @@ it("never parses or accepts an artifact after signature verification fails", asy
       throw new Error("untrusted signature");
     }),
   ).rejects.toThrow("untrusted signature");
+});
+
+it("binds the exact empty ledger bytes to the attested server archive", async () => {
+  const bytes = await readFile(
+    "packages/renderer-core/font-review-ledger.json",
+  );
+  expect(JSON.parse(bytes.toString())).toEqual({
+    schemaVersion: 1,
+    complete: false,
+    entries: [],
+  });
+  const original = await fixture();
+  const changed = await fixture(
+    {},
+    { tag, commit },
+    Buffer.concat([bytes, Buffer.from(" ")]),
+  );
+  const verify = vi.fn();
+  await expect(
+    verifyCiReleaseArtifact({ ...changed, digest: original.digest }, verify),
+  ).rejects.toThrow("digest");
+  expect(verify).not.toHaveBeenCalled();
+  // Even a successful mock verifier and a recomputed archive pin cannot
+  // substitute JSON-equivalent bytes, or omit the file.
+  await expect(verifyCiReleaseArtifact(changed, verify)).rejects.toThrow(
+    "ledger",
+  );
+  expect(verify).toHaveBeenCalledWith(releaseAttestationArgs(changed));
+  const missing = await fixture({}, { tag, commit }, null);
+  await expect(verifyCiReleaseArtifact(missing, verify)).rejects.toThrow();
+});
+
+it("includes the installed ledger in the existing sealed tree receipt", async () => {
+  const pin = await fixture();
+  await verifyCiReleaseArtifact(pin, vi.fn());
+  const releaseId = tag + "-" + commit.slice(0, 12);
+  await recordTrustedBuild(pin.source, {
+    archiveSha256: pin.digest.slice(7),
+    buildOutputTreeSha256: "b".repeat(64),
+    signerSha256: null,
+  });
+  await assertTrustedBuild(pin.source, releaseId);
+  await writeFile(
+    join(pin.source, "packages/renderer-core/font-review-ledger.json"),
+    "{}\n",
+  );
+  await expect(assertTrustedBuild(pin.source, releaseId)).rejects.toThrow(
+    "recorded build tree",
+  );
 });
 
 it("passes a portable proof to the same source-pinned verifier (mock signature)", async () => {
@@ -246,6 +259,110 @@ it("rejects validation tampering and signature failures before accepting branch 
     "digest",
   );
   expect(verify).not.toHaveBeenCalled();
+});
+
+it("stages only A after independent branch verification of both archives (mock signatures)", async () => {
+  const temp = await mkdtemp(join(tmpdir(), "https-builds-"));
+  onTestFinished(() => rm(temp, { recursive: true, force: true }));
+  const sourceRef = "refs/heads/test/v1.13-hosts";
+  async function build(dir: string, version: string, commit: string) {
+    const root = join(temp, dir);
+    await mkdir(root);
+    const pin = await fixture(
+      { validationOnly: true },
+      { tag: "v" + version, commit },
+    );
+    const name = serverArchive(version);
+    const artifact = join(root, name);
+    const bundle = join(root, "PROVENANCE.jsonl");
+    await copyFile(pin.artifact, artifact);
+    await writeFile(bundle, JSON.stringify({ commit }));
+    await writeFile(
+      join(root, "SHA256SUMS"),
+      pin.digest.slice(7) + "  " + name + "\n",
+    );
+    return {
+      version,
+      commit,
+      name,
+      artifact,
+      bundle,
+      digest: pin.digest,
+      args: validationAttestationArgs({ ...pin, artifact, bundle, sourceRef }),
+    };
+  }
+  const rc = (candidate: number, minor = 13) => `1.${minor}.0-rc.${candidate}`;
+  const a = await build("previous-validation", rc(9), commit);
+  const b = await build("validation-assets", rc(10), "b".repeat(40));
+  const previous = {
+    commit: a.commit,
+    version: a.version,
+    runId: 1,
+    attempt: 1,
+  };
+  const current = {
+    commit: b.commit,
+    version: b.version,
+    runId: 2,
+    attempt: 1,
+  };
+  const output = join(temp, "https-predecessor");
+  const verify = vi.fn();
+  for (const invalid of [
+    { ...previous, commit: b.commit },
+    { ...previous, version: b.version },
+    { ...previous, runId: current.runId },
+    { ...previous, version: rc(11) },
+    { ...previous, version: rc(2, 12) },
+    { ...previous, version: "1.13.0" },
+  ])
+    await expect(stageBuilds(temp, invalid, current, verify)).rejects.toThrow();
+  expect(verify).not.toHaveBeenCalled();
+  await expect(
+    stageBuilds(
+      temp,
+      { ...previous, commit: "c".repeat(40) },
+      current,
+      vi.fn(),
+    ),
+  ).rejects.toThrow("metadata");
+  for (const rejected of [a, b]) {
+    await expect(
+      stageBuilds(temp, previous, current, (args: string[]) => {
+        if (args.includes(rejected.bundle)) throw new Error("bad signature");
+      }),
+    ).rejects.toThrow("bad signature");
+  }
+  const original = await readFile(b.artifact);
+  await copyFile(a.artifact, b.artifact);
+  await expect(stageBuilds(temp, previous, current, vi.fn())).rejects.toThrow(
+    "digest",
+  );
+  await writeFile(b.artifact, original);
+  const proof = await readFile(b.bundle);
+  await copyFile(a.bundle, b.bundle);
+  await expect(stageBuilds(temp, previous, current, vi.fn())).rejects.toThrow();
+  await writeFile(b.bundle, proof);
+  await expect(readdir(output)).rejects.toMatchObject({ code: "ENOENT" });
+
+  const receipt = await stageBuilds(temp, previous, current, verify);
+  expect(verify.mock.calls).toEqual([[a.args], [b.args]]);
+  expect(receipt).toMatchObject({
+    sourceRef,
+    prerequisitesOnly: true,
+    previous: { ...previous, digest: a.digest, name: a.name },
+    current: { ...current, digest: b.digest, name: b.name },
+  });
+  expect((await readdir(output)).sort()).toEqual([
+    "PROVENANCE.jsonl",
+    "builds.json",
+    a.name,
+  ]);
+  expect(await readFile(join(output, "builds.json"), "utf8")).toBe(
+    JSON.stringify(receipt) + "\n",
+  );
+  expect(await readFile(b.artifact)).toEqual(original);
+  expect(await readFile(b.bundle)).toEqual(proof);
 });
 
 it("keeps validation manual, source-pinned, short-lived and unable to publish", async () => {

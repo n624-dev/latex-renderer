@@ -4,10 +4,10 @@ category: Ylläpito ja kehitys
 title: Ylläpidon ja kehityksen viiteopas
 description: Tarkista asiakkaan tallennus ja palautus, MCP-tunnistautuminen sekä versioiden väliset siirtomenettelyt.
 navOrder: 90
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "e260eaaf14db"
-translatedFrom: "f43191573d43"
+revision: "8dd9f626fec9"
+translatedFrom: "568277fbfeac"
 ---
 
 ## Tulosten tallennus ja palautus {#成果物の保存-復旧の仕様}
@@ -228,6 +228,8 @@ Editori tukee englantia, japania, yksinkertaistettua kiinaa, koreaa, espanjaa, p
 ## Tarkastusloki {#監査ログ}
 
 Hallinta näyttää kunkin toiminnon tekijän, kohteen ja tuloksen. Tiedoissa näkyvät molemmat ajat. Puuttuva tulos ei tarkoita virhettä.
+
+Omistajana voit suodattaa valvontalokista epäonnistuneet varmuuskopioinnit. Jos palvelin vahvisti tietomäärän kasvaneen varmuuskopioinnin aikana, syy näkyy tuloksen vieressä.
 
 `GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
 

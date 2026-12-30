@@ -11,3 +11,7 @@ export function fontBackupRows(database: DatabaseSync): Array<{
   sha256: string;
   size: number;
 }>;
+export function verifyBackupPacks(
+  database: DatabaseSync,
+  root: string,
+): Promise<void>;

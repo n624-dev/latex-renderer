@@ -4,13 +4,48 @@ category: Kendi sunucunuzda barındırma
 title: Sunucuyu güncelleme veya önceki sürüme dönme
 description: Kararlı sürümü uygulayın, sonucu doğrulayın ve hata durumunda uygun kurtarma yolunu seçin.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "d4535a769377"
-translatedFrom: "62db26115570"
+revision: "2b75bf85772a"
+translatedFrom: "0197dee4d0f3"
 ---
 
+## v1.12.2 Stable sonrasındaki izin değişiklikleri {#permission-changes}
+
+İsteğe bağlı iki izin yalnızca kendi özel yazı tiplerinizi indirmek ve kaydetmek içindir. Paylaşılan veya başkalarına ait yazı tipleri kapsam dışıdır. İkisi de varsayılan olarak kapalıdır. Güncelleme, yeniden bağlanma ve anahtar değişimi bu izinleri mevcut onaylara, eski `mcp` izinlerine veya anahtarlara otomatik olarak eklemez.
+
+- Remote MCP ve herkese açık MCP için yeniden bağlanın, Renderer onay sayfasında `mcp:fonts:prepare` seçeneğini işaretleyin, onaylayın ve araç listesini yenileyin.
+- Local MCP için yöneticiden `render:fonts:prepare` ile mevcut dört izni (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`) içeren yeni bir işleme API anahtarı isteyin. Anahtarı bağlantı ayarlarına girin.
+
+İzni seçmezseniz araç yayımlandıktan sonra da listede görünmez. Yalnızca seçiminiz kaydedilir. Üretim ortamında indirme, kayıt, eski sürümleri temizleme ve aracı yayımlama hâlâ devre dışıdır.
+
+Sunucu yöneticilerinin bir sonraki otomatik yedekleme saatini görebilmesi için yalnızca `backup request` işlemine `latex-renderer-backup.timer` zamanlayıcısının dört özelliğini (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) okuma izni eklendi. Zamanlayıcıları değiştiremez, diğer zamanlayıcıları sorgulayamaz veya işleri listeleyemez. Eski ilkelerde saat görünmeyebilir.
+
+Açılıştan sonra HTTPS kurtarmasını denetleyen `latex-renderer-ingress-completion.service` için tek yazma istisnası `/etc/latex-renderer/installation-transaction` dizinidir. Kullanıcılar ek izin almaz.
+
 ## Güncellemeden önce {#更新する前に}
+
+Yöneticiler kendi yazı tipi güncelleme ayarlarını, depolama alanını ve son işlemlerini inceleyebilir.
+
+**[Sistem](/admin/system/) → Yazı tipi güncellemelerinizi kontrol edin**
+
+Hedef için Düzenle seçeneğini seçin. Her seçeneği ayrı ayarlayın. Hedefi kapattığınızda iki güncelleme tercihi de korunur. Sabitlenen sürüm değiştirilemez. Denetim kaydı için en fazla 500 karakterlik bir neden girip kaydedin. Çakışma olursa veya sonuç belirsizse yeniden yüklenen ayarları kontrol edin.
+
+Kaynaklar yapılandırılmadı. İndirme, güncelleme, etkinleştirme ve otomatik onarım kapalı. Yazı tiplerinin hazır olup olmadığı ve yeni sürümler denetlenmedi. Hesap kullanımına ayrılmış alan da dahildir. Kalan kota diskte boş alan olduğunu garanti etmez.
+
+Depolama konumu değiştiği için bir güncelleme iptal edildiyse işlem geçmişinde bu neden gösterilir.
+
+Başarılı güncelleme geçmişte kalır. Sürüm kaldırıldıysa geçmişte bu sürüme geri dönemeyeceğiniz belirtilir.
+
+Eski sürümlerin kaldırılması devre dışıdır. Geçmiş kısaltılsa bile her hedef için son kayıtlı erteleme nedeni ve kontrol zamanı (UTC) gösterilebilir. Güncel yedekleme durumu bilinmez. Kayıt olmaması kaldırmanın ertelendiğini veya güvenli olduğunu göstermez.
+
+`n624-latex admin system font-updates --format text`
+
+Size ait mevcut bir hedef seçin. Örnek, hedefi ve güvenlik güncellemelerini açar, haftalık normal güncellemeleri kapatır. Varsayılan olarak üçü de kapalıdır. Kimliği, revizyonu ve nedeni değiştirin. Çakışma olursa yeniden kontrol edin. Kaydetmek güncelleme başlatmaz.
+
+`admin:system:write`
+
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
 
 | Değiştirilecek öğe | Kullanılacak bölüm |
 | --- | --- |

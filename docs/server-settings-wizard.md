@@ -58,6 +58,12 @@ node /opt/latex-renderer/current/deploy/scripts/server-setup.mjs --web --initial
 node /opt/latex-renderer/current/deploy/scripts/server-setup.mjs --web --ingress
 ```
 
+In existing installations the overview and terminal menu show the release’s
+fixed font update policy. Setup cannot authenticate an Admin account. For
+personal status, follow the [Admin instructions](../ADMIN_GUIDE.md#font-update-status)
+outside setup. Selecting an Owner for sign-in preparation has no effect on
+this display.
+
 Existing scope requires a configured database and healthy services. Choose
 Native Password, OIDC, Password and OIDC, or Access on a Cloudflare deployment.
 The wizard shows the applicable provider fields and checks whether an active

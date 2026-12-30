@@ -85,6 +85,7 @@ export function installAdmin(
   async function request(
     path: string,
     {
+      expectedStatus,
       allowUnconfirmedOperationReceipt,
       retryInitialRead,
       download,
@@ -178,6 +179,14 @@ export function installAdmin(
       ? pending.catch(() => null)
       : pending);
     if (response === null) return null;
+    if (
+      expectedStatus !== undefined &&
+      response.ok &&
+      response.status !== expectedStatus
+    ) {
+      void response.body?.cancel().catch(() => undefined);
+      throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
+    }
     if (download && response.ok) {
       if (
         response.status === 200 &&
@@ -190,7 +199,13 @@ export function installAdmin(
     }
     if (allowUnconfirmedOperationReceipt && response.ok)
       return readResponse(response).catch(() => null);
-    return readResponse(response, download);
+    try {
+      return await readResponse(response, download);
+    } catch (error) {
+      if (expectedStatus !== undefined && error instanceof Error)
+        Object.assign(error, { status: response.status });
+      throw error;
+    }
   }
 
   async function readResponse(

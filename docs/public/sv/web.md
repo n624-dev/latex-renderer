@@ -4,10 +4,10 @@ category: Webbapp
 title: Konvertera dokument i webbläsaren
 description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från tidigare konverteringar.
 navOrder: 12
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "7851e344f050"
-translatedFrom: "f62e1d84895e"
+revision: "8dd85ffce7db"
+translatedFrom: "d58ec8f66dff"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -33,6 +33,10 @@ Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**.
 **Kontrollera typsnitt** Öppna den uppladdade källan eller menyn för en sparad version. Kontrollen använder vald motor och valda typsnitt. Inga typsnitt hämtas eller ersätts. Spara ändringarna som en ny version. **Exempeltext (valfritt, högst 32 UTF-16-enheter)** — Endast fristående tecken kontrolleras om en enda typsnittsvariant kan identifieras i körmiljön. Okontrollerade tecken kan ha stöd. Registreringen i sig bekräftar inte inläsning, teckenformning eller inbäddning i PDF-filen. Kontrollera loggen och PDF-filen.
 
 **[Extra teckensnitt](/app/fonts/)** — Ange version, licensnamn och hela licenstexten vid uppladdning. Välj teckensnitt i konverteringsalternativen eller när du sparar en version i redigeraren. Bara administratörer kan dela dem. Kräver LuaLaTeX eller XeLaTeX. Variabla teckensnitt kräver LuaLaTeX. Högst 16 filer, totalt 64 MiB. Spara versionen för att använda teckensnitten i nästa förhandsvisning. Befintliga jobb behåller versionen. Inaktivering blockerar nya konverteringar. Det går inte att ta bort en version som används av jobb eller sparade versioner.
+
+Kontrollera teckensnittens sparade filnamn, versioner och ID:n i versionsmenyn före nästa konvertering.
+
+Kontrollera filnamn, versioner och ID för låsta teckensnitt i resultatet eller historikmenyn innan du konverterar igen. Den ursprungliga PDF-filen ändras inte. Aktuella versioner ersätter inte versioner som inte kan verifieras. Konverteringsinformationen visar även teckensnittsfamilj och stil när uppgifterna är tillgängliga. Produktionsdetaljerna visar vilka teckensnitt som används i PDF-filen.
 
 Ny delning kräver registrerade rättigheter att bland annat dela och distribuera originalet. Vid uppladdning och import av osignerade paket går det ännu inte att registrera dessa rättigheter. Redan delade teckensnitt är fortfarande tillgängliga.
 

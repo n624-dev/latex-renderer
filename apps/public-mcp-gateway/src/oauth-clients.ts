@@ -136,7 +136,8 @@ export interface CimdClient {
   id: string;
   clientName: string;
   redirectUris: readonly string[];
-  /** Set when the document declares private_key_jwt: a signed assertion is then required. */
+  /** Methods permitted by both the document and the operator. */
+  authentication: "none" | "private_key_jwt" | "either";
   verificationKeys: string | JSONWebKeySet | null;
   signingAlgorithm: ClientAssertionAlgorithm | null;
 }
@@ -184,7 +185,8 @@ export function parseCimdDocument(
   blockedHosts?: ReadonlySet<string>,
   legacyPins = false,
 ): CimdClient {
-  const legacy = legacyPins && trust?.jwksUri !== undefined;
+  const keyPinned = trust?.jwksUri !== undefined;
+  const legacy = legacyPins && keyPinned;
   if (
     !validCimdClientId(clientId, gatewayOrigin, legacy) ||
     !isObject(metadata) ||
@@ -196,13 +198,12 @@ export function parseCimdDocument(
   let verificationKeys: string | JSONWebKeySet | null = null;
   let signingAlgorithm: ClientAssertionAlgorithm | null = null;
   if (methods.includes("private_key_jwt")) {
-    // The document, not the token request, decides that a signature is needed.
     const declared = metadata.jwks_uri;
     const algorithm = metadata.token_endpoint_auth_signing_alg;
     if (algorithm !== undefined && !isAssertionAlgorithm(algorithm))
       throw new Error("Unexpected CIMD signature algorithm");
     if (metadata.jwks !== undefined) {
-      if (declared !== undefined || trust?.jwksUri !== undefined)
+      if (declared !== undefined || keyPinned)
         throw new Error("Unexpected CIMD key source");
       verificationKeys = parseClientJwks(metadata.jwks, algorithm);
     } else {
@@ -210,25 +211,24 @@ export function parseCimdDocument(
         typeof declared !== "string" ||
         !safeHttpsUrl(declared, legacy) ||
         new URL(declared).origin !== clientOrigin ||
-        (trust?.jwksUri !== undefined && declared !== trust.jwksUri)
+        (keyPinned && declared !== trust.jwksUri)
       )
         throw new Error("Unexpected CIMD key URL");
       verificationKeys = declared;
     }
     signingAlgorithm = isAssertionAlgorithm(algorithm) ? algorithm : null;
-  } else if (trust?.jwksUri !== undefined || !methods.includes("none")) {
+  } else if (keyPinned || !methods.includes("none")) {
     throw new Error("Unexpected CIMD client metadata");
   }
   // An entry with a pinned key set keeps requiring explicit grant metadata.
-  const explicit = trust?.jwksUri !== undefined;
   if (
     (metadata.grant_types === undefined
-      ? explicit
+      ? keyPinned
       : !Array.isArray(metadata.grant_types) ||
         !metadata.grant_types.every((grant) => typeof grant === "string") ||
         !metadata.grant_types.includes("authorization_code")) ||
     (metadata.response_types === undefined
-      ? explicit
+      ? keyPinned
       : !onlyCode(metadata.response_types))
   )
     throw new Error("Unexpected CIMD client metadata");
@@ -258,6 +258,12 @@ export function parseCimdDocument(
     id: clientId,
     clientName: nonemptyString(metadata.client_name),
     redirectUris: [...new Set(redirectUris)],
+    authentication:
+      verificationKeys === null
+        ? "none"
+        : !keyPinned && methods.includes("none")
+          ? "either"
+          : "private_key_jwt",
     verificationKeys,
     signingAlgorithm,
   };

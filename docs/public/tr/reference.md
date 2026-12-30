@@ -4,10 +4,10 @@ category: İşletim ve geliştirme
 title: İşletim ve geliştirme başvuru kılavuzu
 description: İstemcinin çıktıları saklama ve kurtarma davranışını, MCP kimlik doğrulamasını ve geçiş işlemlerini inceleyin.
 navOrder: 90
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "cc20105a1491"
-translatedFrom: "f43191573d43"
+revision: "a54e1f0706a2"
+translatedFrom: "568277fbfeac"
 ---
 
 ## Çıktıları saklama ve kurtarma {#成果物の保存-復旧の仕様}
@@ -228,6 +228,8 @@ Düzenleyici İngilizce, Japonca, Basitleştirilmiş Çince, Korece, İspanyolca
 ## Denetim günlüğü {#監査ログ}
 
 Yönetim ekranı her işlem için aktörü, hedefi ve sonucu gösterir. Ayrıntılarda iki saat de bulunur. Kayıt eksikliği hata anlamına gelmez.
+
+Sahip olarak denetim günlüğünde başarısız yedekleme isteklerini filtreleyin. Sunucu yedekleme sırasında veri miktarının arttığını doğruladıysa neden sonucun yanında görünür.
 
 `GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
 

@@ -127,6 +127,70 @@ async function changeLanguage(page: Page, locale: "en" | "ja" | "de") {
   await menu.click();
 }
 
+for (const [locale, width] of [
+  ["ja", 390],
+  ["en", 1200],
+] as const) {
+  it(`shows only shared font status on the ${locale} overview at ${width}px`, async ({
+    annotate,
+  }) => {
+    const preview = vi.fn(),
+      apply = vi.fn();
+    const web = await startServerSetupWeb({ current: model, preview, apply });
+    const page = await newTestPage(browser, {
+      locale,
+      viewport: { width, height: 850 },
+    });
+    fixtures.push({ web, page });
+    const unexpected: string[] = [];
+    const allowed = new Set([
+      "/",
+      "/style.css",
+      "/script.js",
+      "/api/session",
+      "/api/status",
+      "/api/network",
+      "/api/overview",
+      "/api/continue",
+      "/favicon.ico",
+    ]);
+    await page.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === web.origin && allowed.has(url.pathname) && !url.search)
+        return route.continue();
+      unexpected.push(url.pathname);
+      return route.abort();
+    });
+    await openSetup(page, web);
+    const box = page.locator("#overview #font-status");
+    await box.waitFor();
+    const labels = setupTexts(locale);
+    expect(await box.locator("h2, p, code").allTextContents()).toEqual([
+      labels.fontStatus,
+      labels.fontPolicy,
+      labels.fontAccount,
+      labels.fontAdmin,
+      labels.fontCli,
+      "n624-latex admin system font-updates --format text",
+    ]);
+    expect(await box.locator("button,a,input,details,form").count()).toBe(0);
+    expect(
+      await box.evaluate((node) => node.scrollWidth <= node.clientWidth),
+    ).toBe(true);
+    if (process.env.CI === "true" || process.env.CI === "1")
+      await annotate(`setup-font-status-${locale}-${width}`, {
+        contentType: "image/png",
+        body: await box.screenshot(),
+      });
+    const next = locale === "ja" ? "en" : "ja";
+    await changeLanguage(page, next);
+    expect(await box.textContent()).toContain(setupTexts(next).fontAccount);
+    expect(unexpected).toEqual([]);
+    expect(preview).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+  });
+}
+
 describe("real server-settings Web flow", () => {
   it.each([320, 1200])(
     "masks multiline keys and credentials across setup steps at %ipx",
@@ -3283,3 +3347,29 @@ for (const [locale, width] of [
     expect(recover).not.toHaveBeenCalled();
   });
 }
+
+it("offers eight independent font events with delivery off", async ({
+  annotate,
+}) => {
+  const { page, settings } = await deliveryFixture();
+  for (const channel of ["webhook", "smtp"]) {
+    const choices = page.locator(
+      "#kinds-" + channel + ' input[value^="font_"]',
+    );
+    await choices.first().waitFor({ state: "attached" });
+    expect(await choices.count()).toBe(9);
+    expect(
+      await page.locator("#kinds-" + channel + " input:checked").count(),
+    ).toBe(0);
+  }
+  await page
+    .locator('#kinds-webhook input[value="font_security_issue"]')
+    .check();
+  expect(await page.locator("#kinds-webhook input:checked").count()).toBe(1);
+  expect(settings()).toEqual({});
+  if (process.env.CI)
+    await annotate("Font delivery settings", {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+});

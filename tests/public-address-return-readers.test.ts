@@ -257,6 +257,10 @@ async function installed(fault = "") {
       const path = join(source, "deploy/scripts/prepare-host.sh");
       await put(path, (await readFile(path, "utf8")) + "# unreviewed\n");
     }
+    if (fault === "changed slot dispatch" && id === currentId) {
+      const path = join(source, "deploy/scripts/updater-slot-entry.mjs");
+      await put(path, (await readFile(path, "utf8")) + "// unreviewed\n");
+    }
     const metadata = { schemaVersion: 1, version, commit };
     await put(join(source, "package.json"), JSON.stringify({ version }));
     await put(
@@ -590,6 +594,7 @@ it.each([
   "substituted socket verifier",
   "substituted installation observer",
   "changed host preparation",
+  "changed slot dispatch",
   "mixed dispatch",
   "old hostname terminal",
   "old hostname adapter",

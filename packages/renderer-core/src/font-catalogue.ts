@@ -8,104 +8,35 @@ import {
   pinPublicHttps,
 } from "@latex-renderer/shared/public-https";
 import {
+  allowsFontAcquisition,
   fontSourceSchema,
-  reviewedFontRecordSchema,
   type FontBlob,
   type FontCatalogueEntry,
   type FontSource,
   type ReviewedFontRecord,
 } from "@latex-renderer/contracts/font-supply";
 import {
-  SourcePathIndex,
-  sourcePathIssue,
-} from "@latex-renderer/shared/source-path";
+  catalogueKey,
+  fontDestination,
+  indexFontSnapshot,
+} from "@latex-renderer/database";
 import { fontFaceAliases, fontFamilyKey } from "./document-requirements.js";
+
+import {
+  beginFontsource,
+  type FontsourceOperation,
+} from "./font-fontsource-operation.js";
 
 type Source = FontSource["source"];
 type Access = "hidden" | "read" | "acquire";
 
-function key(pin: FontSource) {
-  return JSON.stringify([pin.source, pin.itemId, pin.version]);
-}
-
-function checkRecord(
-  row: ReviewedFontRecord,
-  sizes: Map<string, number>,
-  members: Map<string, SourcePathIndex>,
-) {
-  const { entry, output, member, chargedBytes } = row;
-  const { source, original, license } = entry;
-  const { artifact } = source;
-  if (license?.basis !== "review") return false;
-  const extension = entry.filename
-    .slice(entry.filename.lastIndexOf("."))
-    .toLowerCase();
-  const unpack = extension === ".woff" || extension === ".woff2";
-  if (
-    unpack === (output.sha256 === original.sha256) ||
-    chargedBytes < output.size + (unpack ? original.size : 0) ||
-    new Set(entry.engines).size !== entry.engines.length
-  )
-    return false;
-  for (const blob of [
-    artifact,
-    original,
-    output,
-    license.licenseText,
-    license.evidence,
-    ...license.documents.map((d) => d.blob),
-  ]) {
-    if (sizes.has(blob.sha256) && sizes.get(blob.sha256) !== blob.size)
-      return false;
-    sizes.set(blob.sha256, blob.size);
-  }
-  if (member === null)
-    return (
-      artifact.sha256 === original.sha256 &&
-      row.path.toLowerCase().endsWith(extension)
-    );
-  if (
-    artifact.sha256 === original.sha256 ||
-    sourcePathIssue(member) ||
-    /[\\:%\p{Cc}\p{Cf}]/u.test(member) ||
-    !member.toLowerCase().endsWith(extension)
-  )
-    return false;
-  const index = members.get(artifact.sha256) ?? new SourcePathIndex();
-  members.set(artifact.sha256, index);
-  return index.add(member) === undefined;
-}
+export { catalogueKey, validFontSnapshot } from "@latex-renderer/database";
 
 function indexSnapshot(records: readonly ReviewedFontRecord[]) {
-  if (records.length > 4096) return;
-  const rows = new Map<string, ReviewedFontRecord>();
-  const destinations = new Map<string, string>();
+  const rows = indexFontSnapshot(records);
+  if (!rows) return;
   const aliases = new Map<string, ReviewedFontRecord[]>();
-  const sizes = new Map<string, number>();
-  const members = new Map<string, SourcePathIndex>();
-  let bytes = 0;
-  for (const input of records) {
-    const parsed = reviewedFontRecordSchema.safeParse(input);
-    if (!parsed.success) return;
-    const row = parsed.data;
-    bytes += Buffer.byteLength(JSON.stringify(row));
-    const id = key(row.entry.source);
-    if (
-      bytes > 8 * 1024 ** 2 ||
-      rows.has(id) ||
-      !checkRecord(row, sizes, members)
-    )
-      return;
-    const destination = fontDestination(row);
-    if (!destination) return;
-    const hash = row.entry.source.artifact.sha256;
-    if (
-      destinations.has(destination.href) &&
-      destinations.get(destination.href) !== hash
-    )
-      return;
-    destinations.set(destination.href, hash);
-    rows.set(id, row);
+  for (const row of rows.values()) {
     const names = new Set<string>();
     for (const face of row.entry.faces)
       for (const name of fontFaceAliases(row.entry.filename, face))
@@ -139,7 +70,10 @@ export function localFontCatalogue(snapshot: {
   );
   // Bind this view to the current authenticated actor and operation. The
   // authorizer sees pins only, never names, external paths or hidden metadata.
-  return function forActor(authorize: (pin: FontSource) => Access | undefined) {
+  return function forActor(
+    authorize: (pin: FontSource) => Access | undefined,
+    fontsource?: FontsourceOperation,
+  ) {
     function access(row: ReviewedFontRecord) {
       try {
         return authorize(structuredClone(row.entry.source));
@@ -169,23 +103,14 @@ export function localFontCatalogue(snapshot: {
     function resolve(pin: FontSource) {
       const parsed = fontSourceSchema.safeParse(pin);
       if (!parsed.success || !enabled.has(parsed.data.source)) return;
-      const row = index?.rows.get(key(parsed.data));
+      const row = index?.rows.get(catalogueKey(parsed.data));
       if (
         !row ||
         !sameBlob(row.entry.source.artifact, parsed.data.artifact) ||
         access(row) !== "acquire"
       )
         return;
-      const rights = row.entry.license?.rights;
-      if (
-        rights?.server !== "allow" ||
-        rights.backup !== "allow" ||
-        rights.restore !== "allow" ||
-        ((row.member !== null || /\.woff2?$/i.test(row.entry.filename)) &&
-          rights.unpack !== "allow")
-      )
-        return;
-      return row;
+      return allowsFontAcquisition(row) ? row : undefined;
     }
     function reviewed(pin: FontSource) {
       const row = resolve(pin);
@@ -202,14 +127,15 @@ export function localFontCatalogue(snapshot: {
       const row = resolve(pin);
       if (!row) throw unavailable();
       const { entry, member, output } = row;
-      const bytes = await retrieveFontArtifact(
+      const transfer = await retrieveFontArtifact(
         row,
         signal,
         () => resolve(entry.source) === row,
+        fontsource,
       );
       signal.throwIfAborted();
       if (resolve(entry.source) !== row) throw unavailable();
-      return { bytes, ...structuredClone({ entry, member, output }) };
+      return { ...transfer, ...structuredClone({ entry, member, output }) };
     }
     // Keep the exact reviewed destination and member in the confirmation
     // digest without exposing either path to the preparation interface.
@@ -229,61 +155,7 @@ function sameBlob(a: FontBlob, b: FontBlob) {
   return a.sha256 === b.sha256 && a.size === b.size;
 }
 
-// Paths are relative to fixed roots. Adapters must establish publisher,
-// version and subset trust before a record can enter the snapshot.
-function fontDestination({
-  entry,
-  path,
-  member,
-  releaseAssetPath,
-}: ReviewedFontRecord) {
-  const { source, version } = entry.source;
-  if (
-    sourcePathIssue(path) ||
-    /^(latest|head|main|master|stable|current)$/i.test(version) ||
-    !/^[A-Za-z0-9_+@.~/-]+$/.test(path) ||
-    (source !== "github-releases" && releaseAssetPath !== null)
-  )
-    return;
-  switch (source) {
-    case "google-fonts":
-      if (member === null && /^(ofl|apache|ufl)\//.test(path))
-        return new URL(
-          `https://raw.githubusercontent.com/google/fonts/${version}/${path}`,
-        );
-      break;
-    case "debian-main":
-      if (member !== null && path.endsWith(".deb"))
-        return new URL(`https://deb.debian.org/debian/pool/main/${path}`);
-      break;
-    case "github-releases": {
-      const parts = path.split("/");
-      if (
-        parts.length !== 6 ||
-        parts[2] !== "releases" ||
-        parts[3] !== "download" ||
-        parts[4] !== version ||
-        (member !== null && !path.endsWith(".zip")) ||
-        !releaseAssetPath ||
-        !/^github-production-release-asset\/[0-9]+\/[a-f0-9-]+$/.test(
-          releaseAssetPath,
-        )
-      )
-        return;
-      return new URL("https://github.com/" + path);
-    }
-    case "fontsource":
-      if (
-        member === null &&
-        /^\d+\.\d+\.\d+$/.test(version) &&
-        /^@fontsource(-variable)?\/[a-z0-9-]+@[0-9.]+\/files\/[a-z0-9.-]+\.woff2?$/.test(
-          path,
-        ) &&
-        path.includes("@" + version + "/")
-      )
-        return new URL("https://cdn.jsdelivr.net/npm/" + path);
-  }
-}
+type TransportRecord = Parameters<typeof fontDestination>[0];
 
 const unavailable = () => new Error("Font source unavailable");
 class TemporaryFailure extends Error {}
@@ -394,16 +266,19 @@ function verify(bytes: Buffer, expected: FontBlob) {
 }
 
 async function download(
-  row: ReviewedFontRecord,
+  row: TransportRecord,
   signal: AbortSignal,
   authorized: () => boolean,
+  api?: ReturnType<typeof beginFontsource>["api"],
 ) {
-  const initial = fontDestination(row);
+  const initial = api?.url ?? fontDestination(row);
   if (!initial) throw unavailable();
   const pin = row.entry.source;
+  const expected = api?.expected ?? pin.artifact;
+  // An opaque provider ETag can identify a client on later requests.
+  const cacheable = !row.releaseAssetPath && pin.source !== "fontsource";
   const cacheKey = JSON.stringify([initial.href, pin]);
-  const prior =
-    !row.releaseAssetPath && cached?.key === cacheKey ? cached : undefined;
+  const prior = cacheable && cached?.key === cacheKey ? cached : undefined;
   let url = initial;
   for (let hop = 0; hop <= 1; hop++) {
     const { response, finished } = await open(
@@ -447,7 +322,7 @@ async function download(
       }
       if (status === 502 || status === 503 || status === 504)
         throw new TemporaryFailure();
-      const { size } = pin.artifact;
+      const { size } = expected;
       if (
         headers["content-range"] !== undefined ||
         (headers["transfer-encoding"] !== undefined &&
@@ -467,14 +342,18 @@ async function download(
           if (chunk.length) throw unavailable();
         }
         if (!(await finished) || !response.complete) throw unavailable();
-        return verify(Buffer.from(prior.bytes), pin.artifact);
+        return verify(Buffer.from(prior.bytes), expected);
       }
       if (status !== 200) throw unavailable();
       const body = Buffer.alloc(size);
       let used = 0;
       for await (const chunk of response as AsyncIterable<Buffer>) {
         signal.throwIfAborted();
-        if (used + chunk.length > size) throw unavailable();
+        if (
+          (pin.source === "fontsource" && !authorized()) ||
+          used + chunk.length > size
+        )
+          throw unavailable();
         used += chunk.copy(body, used);
       }
       if (
@@ -485,16 +364,16 @@ async function download(
         signal.aborted
       )
         throw unavailable();
-      verify(body, pin.artifact);
+      verify(body, expected);
       const tag = headers.etag;
       if (
-        !row.releaseAssetPath &&
+        cacheable &&
         tag &&
         /^"[!#-~]{1,126}"$/.test(tag) &&
         response.headersDistinct.etag?.length === 1
       )
         cached = { key: cacheKey, etag: tag, bytes: Buffer.from(body) };
-      else cached = undefined;
+      else if (pin.source !== "fontsource") cached = undefined;
       return body;
     } finally {
       response.destroy();
@@ -503,21 +382,63 @@ async function download(
   throw unavailable();
 }
 
-async function retrieveFontArtifact(
-  row: ReviewedFontRecord,
-  caller: AbortSignal,
+// Only trusted adapters can supply a reviewed companion file. Keep the
+// destination policy, cache, retry and process budgets common to all roles.
+export function retrieveGoogleFontDocument(
+  source: FontSource,
+  path: string,
+  signal: AbortSignal,
   authorized: () => boolean,
+) {
+  const pin = fontSourceSchema.parse(source);
+  if (
+    pin.source !== "google-fonts" ||
+    !/^(ofl|apache|ufl)\/[a-z0-9_-]+\/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(
+      path,
+    )
+  )
+    throw unavailable();
+  return retrieveFontArtifact(
+    { entry: { source: pin }, path, member: null, releaseAssetPath: null },
+    signal,
+    authorized,
+  );
+}
+
+async function retrieveFontArtifact(
+  row: ReviewedFontRecord | TransportRecord,
+  caller: AbortSignal,
+  actor: () => boolean,
+  operation?: FontsourceOperation,
 ) {
   caller.throwIfAborted();
   if (busy || pendingLookup) throw unavailable();
   busy = true;
   try {
     const signal = AbortSignal.any([caller, AbortSignal.timeout(30_000)]);
+    const session =
+      row.entry.source.source === "fontsource" && operation && "output" in row
+        ? beginFontsource(row, operation)
+        : undefined;
+    if (row.entry.source.source === "fontsource" && !session)
+      throw unavailable();
+    const authorized = () =>
+      !signal.aborted && actor() && (!session || session.current());
+
     for (let attempt = 0; ; attempt++) {
       try {
+        if (session && !session.verified) {
+          session.verifyResponse(
+            await download(row, signal, authorized, session.api),
+          );
+        }
         const bytes = await download(row, signal, authorized);
         signal.throwIfAborted();
-        return bytes;
+        const evidence = session
+          ? await session.inspectAndBind(bytes, signal, authorized)
+          : undefined;
+        if (session && !authorized()) throw unavailable();
+        return { bytes, ...(evidence && { fontsource: evidence }) };
       } catch (error) {
         if (attempt || !(error instanceof TemporaryFailure))
           throw unavailable();

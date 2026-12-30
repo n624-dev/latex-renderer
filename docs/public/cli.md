@@ -6,7 +6,7 @@ description: ターミナルでTeXを変換し、PDF、ログ、プレビュー�
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "ca9cf22eac4c"
+revision: "7c18f08b9f64"
 ---
 
 `main.tex` のあるフォルダーで `n624-latex main.tex` を実行すると、同じフォルダーに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。
@@ -340,7 +340,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000)：入力、条件、工程の計測値を確認します。`--limit` で件数を指定し、次のページでは `page.nextOffset` を `--offset` に渡します。 `render:pdf:inspect` があれば、保存済みの qpdf メッセージも確認できます。 構造検査でエラーが出ても、PDFを開ける場合があります。
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000)：入力、条件、工程の計測値を確認します。`--limit` で件数を指定し、次のページでは `page.nextOffset` を `--offset` に渡します。 `render:pdf:inspect` があれば、保存済みの qpdf メッセージも確認できます。 構造検査でエラーが出ても、PDFを開ける場合があります。 `projects render` または `jobs retry` の後、同じ接続で、返されたジョブ ID を指定して `jobs manifest <jobId>` を実行すると、`fontEvidence.pinned` で固定した版と ID を確認できます。受付時にサーバーが固定版と ID を返すと、端末の標準エラー出力と対話メニューの結果に自動で表示します。追加の問い合わせはしません。 固定したフォントが PDF 内で使われたとは限りません。
   - **PDFの構造検査**
     - `passed` — 合格
     - `failed` — 不合格
@@ -433,3 +433,5 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 ## 監査ログ
 
 `n624-latex admin audit list --format text --outcome failed` で受付拒否や時間切れを含む失敗を検索できます。JSON では各記録の `outcome` に操作の結果が入ります。
+
+所有者のキーで監査ログとシステム状態の両方を読める場合、テキスト出力ではバックアップ作成の失敗に「実行中にデータが増えた」と付くことがあります。

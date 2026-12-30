@@ -1,3 +1,4 @@
+import { readFontRelayRequest } from "@latex-renderer/contracts/font-preparation";
 import { sign, type KeyObject } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import WebSocket from "ws";
@@ -15,6 +16,7 @@ import { RelayRpc } from "@latex-renderer/shared/relay-rpc";
 interface LiveChannel {
   clientLabel: boolean;
   permissionChoices: boolean;
+  prepareFonts: boolean;
   generation: string;
   attachmentRelay: boolean;
   rpc: RelayRpc;
@@ -54,10 +56,12 @@ export class AgentGatewayConnection {
       maximumBytes: number;
       capacity: number;
       timeoutMs: number;
+      offlineFonts?: boolean;
       execute: (
         method: string,
         payload: unknown,
         signal: AbortSignal,
+        availabilityGeneration?: string,
       ) => Promise<unknown>;
     },
   ) {
@@ -73,6 +77,10 @@ export class AgentGatewayConnection {
 
   get supportsPermissionChoices(): boolean {
     return this.#control?.permissionChoices === true;
+  }
+
+  get supportsPrepareFonts(): boolean {
+    return this.#control?.prepareFonts === true;
   }
 
   get supportsClientLabel(): boolean {
@@ -142,6 +150,55 @@ export class AgentGatewayConnection {
     }
   }
 
+  async receive(
+    method: string,
+    payload: unknown,
+    signal: AbortSignal,
+    generation: string | null,
+    attachmentRelay: boolean,
+  ) {
+    const { execute } = this.options;
+
+    if (method === "renderer.call" || method === "renderer.attachment.v1") {
+      const offline =
+        this.options.offlineFonts && method === "renderer.call" && generation;
+      const input = offline
+        ? readFontRelayRequest(payload).request
+        : rendererRelayRequestSchema.parse(payload);
+      if (offline && input.instanceId !== this.options.instanceId)
+        throw new Error("Invalid relay instance");
+      const { operation } = input;
+      if (
+        offline &&
+        operation.method === "tools/call" &&
+        operation.name === "check_renderer_availability"
+      )
+        return execute(method, payload, signal, offline);
+      if (
+        isAttachmentCall(operation) &&
+        (!attachmentRelay || method !== "renderer.attachment.v1")
+      )
+        return {
+          result: {
+            isError: true,
+            structuredContent: {
+              success: false,
+              error: { code: "GATEWAY_UPDATE_REQUIRED" },
+            },
+          },
+        };
+      if (
+        !attachmentRelay &&
+        operation.method === "tools/call" &&
+        operation.name === "get_renderer_capabilities"
+      ) {
+        const reply = await execute(method, payload, signal);
+        hideAttachmentTools(reply);
+        return reply;
+      }
+    }
+    return execute(method, payload, signal);
+  }
   async #runFiles(generation: string, signal: AbortSignal): Promise<void> {
     let backoff = 1_000;
     while (!signal.aborted) {
@@ -176,7 +233,6 @@ export class AgentGatewayConnection {
       timeoutMs,
       maximumBytes,
       capacity,
-      execute,
     } = this.options;
     const url = new URL(rendererRelayAgentPaths[kind], origin);
     url.protocol = "wss:";
@@ -214,37 +270,8 @@ export class AgentGatewayConnection {
         },
         maximumBytes,
         capacity,
-        async (method, payload, signal) => {
-          if (
-            method === "renderer.call" ||
-            method === "renderer.attachment.v1"
-          ) {
-            const { operation } = rendererRelayRequestSchema.parse(payload);
-            if (
-              isAttachmentCall(operation) &&
-              (!attachmentRelay || method !== "renderer.attachment.v1")
-            )
-              return {
-                result: {
-                  isError: true,
-                  structuredContent: {
-                    success: false,
-                    error: { code: "GATEWAY_UPDATE_REQUIRED" },
-                  },
-                },
-              };
-            if (
-              !attachmentRelay &&
-              operation.method === "tools/call" &&
-              operation.name === "get_renderer_capabilities"
-            ) {
-              const reply = await execute(method, payload, signal);
-              hideAttachmentTools(reply);
-              return reply;
-            }
-          }
-          return execute(method, payload, signal);
-        },
+        (method, payload, signal) =>
+          this.receive(method, payload, signal, generation, attachmentRelay),
       );
       let challengeSent = false,
         authenticated = false;
@@ -345,6 +372,8 @@ export class AgentGatewayConnection {
           clearTimeout(timer);
           resolve({
             generation: frame.generation,
+            prepareFonts:
+              "prepareFonts" in frame && frame.prepareFonts === true,
             permissionChoices:
               "permissionChoices" in frame && frame.permissionChoices === true,
             clientLabel: "clientLabel" in frame && frame.clientLabel === true,

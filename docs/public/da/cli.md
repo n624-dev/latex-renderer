@@ -6,8 +6,8 @@ description: Kompilér TeX i terminalen, og hent PDF-filer, logfiler og forhånd
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "e6117f7020da"
-translatedFrom: "ca9cf22eac4c"
+revision: "df1c4b496add"
+translatedFrom: "7c18f08b9f64"
 ---
 
 I mappen med `main.tex` skal du køre `n624-latex main.tex` for at gemme PDF-filen i samme mappe. Er det første gang, så [installér CLI](/da/docs/client/), og konfigurer forbindelsen.
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Se input, betingelser og målinger for hvert trin. Angiv `--limit`, og brug `page.nextOffset` som `--offset` på næste side. Med `render:pdf:inspect` kan du også læse gemte beskeder fra qpdf. PDF-filen kan muligvis åbnes, selv om strukturkontrollen mislykkes.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Se input, betingelser og målinger for hvert trin. Angiv `--limit`, og brug `page.nextOffset` som `--offset` på næste side. Med `render:pdf:inspect` kan du også læse gemte beskeder fra qpdf. PDF-filen kan muligvis åbnes, selv om strukturkontrollen mislykkes. Efter `projects render` eller `jobs retry` kører du `jobs manifest <jobId>` via samme forbindelse med det returnerede job-id. `fontEvidence.pinned` viser de fastlåste versioner og id’er. Hvis serveren returnerer oplysningerne ved modtagelsen, vises de automatisk på stderr i terminalen eller i menuens resultat uden en ny forespørgsel. Valget viser ikke, om skrifttyperne bruges i PDF-filen.
   - **Kontrol af PDF-struktur**
     - `passed` — Godkendt
     - `failed` — Ikke godkendt
@@ -434,3 +434,5 @@ Brug LuaLaTeX til variable skrifttyper. Farveskrifttyper understøttes ikke. `fo
 ## Revisionslog {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` viser fejl, også afvisninger og tidsudløb. JSON bevarer hver hændelse og tilføjer `outcome`.
+
+Med en ejernøgle, der giver læseadgang til revisionsloggen og systemstatus, kan tekstoutputtet vise, at datamængden voksede under en mislykket sikkerhedskopiering.

@@ -4,10 +4,10 @@ category: API
 title: Openbare API
 description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "0147cc1933dc"
-translatedFrom: "e5dd6271ebed"
+revision: "03036966eb11"
+translatedFrom: "a7644271da94"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -35,6 +35,7 @@ Geef alle toegangsgegevens mee in de HTTP-header `Authorization: Bearer <TOKEN>`
   - `render:draft:read` — De metagegevens en bestanden van het gedeelde concept lezen.
   - `render:draft:write` — Gedeelde concepten openen, bewerken en opslaan.
   - `render:pdf:inspect` — PDF-inspecties aanvragen en lezen voor taken van die sleutel.
+  - `render:fonts:prepare` — Local MCP mag alleen privélettertypen van de sleuteleigenaar ophalen en registreren. Zonder deze optie verschijnt het hulpmiddel niet in de lijst. Het is nog niet beschikbaar. Een beheerder moet dit recht selecteren bij de uitgifte van een nieuwe API-sleutel voor rendering. Ook `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` zijn vereist. Bestaande sleutels krijgen dit recht niet bij vervanging, updates of opnieuw verbinden. [Gewijzigde rechten sinds v1.12.2 Stable](/nl/docs/updates/#permission-changes)
 - **Kortlevende tokens (`uploadTicket` en `jobTicket`).** Voor het uploaden van een ZIP, status opvragen, annuleren, bestanden downloaden of een taak verwijderen. Voor annuleren of verwijderen met een vernieuwd ticket heeft de sleutel ook `render:create` nodig.
 
 Selecteer bij het uitgeven van de sleutel uitdrukkelijk de rechten om de documentstatus te lezen of te wijzigen en revisies op te schonen.

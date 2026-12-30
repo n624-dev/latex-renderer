@@ -47,6 +47,7 @@ export interface AgentPairingStore {
     now: number,
     limits: PairingAttemptLimits,
     permissionChoices?: boolean,
+    prepareFonts?: boolean,
   ): ClaimedPairing | undefined;
   approve(
     agent: VerifiedAgentChannel,
@@ -122,6 +123,7 @@ export class GatewayAgentPairing {
     localProfileId: string,
     code: string,
     permissionChoices = false,
+    prepareFonts = false,
   ): ClaimedPairing | undefined {
     if (!/^[0-9]{8}$/.test(code) || !localProfileId) return undefined;
     return this.store.claim(
@@ -132,6 +134,7 @@ export class GatewayAgentPairing {
       this.clock(),
       this.limits,
       permissionChoices,
+      prepareFonts,
     );
   }
 

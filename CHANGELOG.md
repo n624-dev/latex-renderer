@@ -2,11 +2,164 @@
 
 ## Unreleased
 
+- Update minimatch to 11.0.25 for ESLint and typescript-eslint (GHSA-p9q2-3w37-w9wr).
+
+- [Permission changes since v1.12.2 Stable](docs/public/en/updates.md) are available in all 18 languages. Both personal font permissions default to off. Skipping them keeps the corresponding tools hidden even after release. Production retrieval, registration, old version cleanup and tool publication remain disabled for this feature.
+
+- Overlapping HTTPS sign-in callbacks from the same browser now share one code exchange and show the same confirmation page, even if the first request disconnects. This applies to new public MCP connections, sign-in renewal and switching to HTTPS.
+
+- The public MCP gateway now serves browser and Apple touch icons without sign-in. Browsers can cache them for one day.
+
+- Offline MCP tests now cover personal font preview, separate approval, one-time execution, cancellation and owner-only result lookup over Local, direct Remote, public HTTPS and Agent connections. Production tool lists are unchanged.
+
+- The self-hosted connection guide now explains how to connect through the public directory first and when to use manual setup in all 18 languages.
+
+- Offline scheduled font pack updates now verify the private registrations with a fresh Worker load before switching the whole pack. Tests cover interruption, saved selections and rollback. Production updates remain disabled.
+
+- Offline tests now follow a font generation through 720 hours on both clocks, retirement and cleanup in isolated storage. Production retirement remains disabled.
+
+- Offline official font pack preparation now checks reused and newly fetched files together and loads every face under a fresh Worker lease before replacing the candidate cache. Production distribution and registration remain disabled.
+
+- Offline Web and CLI tests now cover personal font review in all 18 languages. Only an explicit result check can show registration. Production startup and commands are unchanged.
+
+- Application updates and rollbacks can now use the full minute of lock waiting either at request time or before deployment. This lets short tasks such as recovery point cleanup finish. Scheduling the Update Manager restart after success has its own one-minute wait.
+
+- Offline direct Remote, HTTPS and Agent tests now cover personal font confirmation through private registration and cancellation. Production tools and permissions are unchanged.
+
+- Offline Web and render API tests now cover private font registration in SQLite and authenticated result lookup after a lost confirmation reply. Production routes and permissions are unchanged.
+
+- Remote MCP now accepts eight simultaneous attachment imports by default and allows 45 seconds per download batch. Operators can tune import and relay limits, temporary PDF capacity, inspection queues, timeouts and retry delays. Existing explicit gateway transfer limits still apply unless overridden for attachments.
+
+- An explicit offline font preparation check can now register approved private additions and record the operation in one SQLite transaction. Inspection alone leaves fonts unpublished. Production registration through this path remains disabled.
+
+- Offline Local MCP tests now cover personal font confirmation, cancellation, connection expiry and read-only result lookup through the internal HTTP handler. No tool, download or registration is enabled.
+
+- Offline Remote and public MCP tests now match personal font preparation replies and cancellation outcomes over the existing HTTPS and Agent handlers. Production capabilities and tools are unchanged.
+
+- Public MCP now checks current permissions for the operations shown by `get_renderer_capabilities`, just as it does for `tools/list` on HTTPS and Agent connections. The check works even when a profile has only one dispatch slot.
+
+- Offline font preparation now passes a single-use inspection result through SQLite after Worker cleanup. Only the waiting API can consume it for the original request, approval and Worker lease. Browser sessions are rechecked through the final transaction within 15 seconds. Restored requests cannot resume, and offline API startup clears them.
+
+- Server releases now include an empty font review ledger. Offline GitHub Releases checks use independent local approvals in the API and Worker. Production font acquisition and registration through this path remain disabled.
+
+- Offline personal font preparation now binds the displayed files, licences, uses, storage charge and expiry to one confirmation. An attempt does not establish registration or availability.
+
+- Local MCP can explain missing permissions and how to get a new render API key in 18 languages when the server explicitly identifies private font preparation. Other operations do not prompt for these permissions. The preparation tool remains unavailable.
+
+- Offline font preparation can hold a single-use confirmation across requests in one process. Public operations and downloads remain disabled for this flow.
+
+- Remote and public MCP add an unchecked permission for personal font downloads and registration (`mcp:fonts:prepare`). Existing connections, legacy `mcp` grants and API keys gain no access. To opt in, reconnect, select the permission on Renderer, approve and refresh the tool list. Reconnecting or refreshing a token alone adds nothing.
+
+- [Offline font preparation checks](docs/remote-font-preparation-grants.md) recheck the user, current grant and document access at the Renderer before acquisition and when committing a test record.
+
+- Offline font preparation can recheck document access, selected fonts, Runtime evidence and independent reviews together. Public font checks and downloads are unchanged.
+
+- Administrators can explicitly grant `render:fonts:prepare` on a new Local MCP render key for the owner's private fonts. Configure Local MCP with that key. It also needs the existing `render:create`, `render:project:read`, `render:fonts:read` and `render:fonts:write` permissions. Rotation, updates and reconnection add no permissions.
+
+- Owners can see when data grew during a failed backup in the Admin Web audit log and Admin CLI text output.
+
+- The saved revision menu shows pinned font filenames, versions and IDs before rerendering. Revision history and font checks retain these records even when an update removes the old version from ordinary lookup.
+
+- After `projects render` and `jobs retry`, the CLI automatically shows the accepted Job’s pinned font versions and IDs in the terminal or menu when the server returns them. No extra request is needed. If the details are missing, use `jobs manifest` to check.
+
+- Backups retry the SQLite copy once when database growth reaches the file limit and a fresh space check passes. A second growth failure is recorded internally.
+
+- Saved revision renders and whole-Job retries accept `Prefer: render-font-receipt-v1`. Owners with `render:read:own` can see the accepted Job's fixed font IDs and versions in the reply.
+
+- Font checks for saved revisions now recognize a previously published font after an update switches new selections to another version.
+
+- Internal backup status keeps the last confirmed creation failure visible while the next run waits. It reports a fixed reason and includes the next automatic start when the host timer supplies it.
+
+- Backup failure notifications now cover a confirmed failure first detected during a retry. When a failure is first reported, webhooks can include the reason and next scheduled automatic backup time as optional fields. Email explains the available details in the destination language. The new `data_growth` reason indicates that the amount of data increased during the backup.
+
+- Owners can see the previous backup failure and the next known automatic start in Admin Web and the Admin API. The new `data_growth` category means the data grew during the backup. The failure stays visible during a queued or running backup and clears on success.
+
+- Your font update history keeps successful updates and shows when a removed version can no longer be restored. Admin Web and CLI text explain why. The Admin API and CLI JSON mark these entries with `retired: true`.
+
+- An offline check can retire one unused font generation in a single database transaction after 30 days on both clocks. It preserves verified history and leaves files untouched. Production retirement and deletion remain disabled.
+
+- Admin Web, the Admin API and the Admin CLI show that font retirement is disabled for your targets. When available, the last recorded reason for deferral and UTC check time remain visible even with shortened history.
+
+- Internal checks can record the last backup-related reason for deferring font retirement and the check time for each owner's target. Retirement remains disabled.
+
+- Web conversion results and history menus show the registered filenames, versions and IDs pinned for a rerun, even after a font update. Job details also show the family and style when available. The PDF font report remains separate.
+- Managed backups hold a shared lock from creation through upload. Offline font retirement now checks that lock, the latest confirmed completion and all active leases before committing. It defers when coverage is uncertain. Production retirement remains disabled.
+
+- Your font update history in Admin Web, the Admin API and the CLI now explains when a change in storage location interrupted an update. Older cancellations keep their original status.
+
+- Owners who can read backup status and audit logs can see `data_growth` on failed backup completions in the Admin API and CLI JSON when the run ID is confirmed. Audit exports stay unchanged.
+
+- Backups now protect Sources, Job outputs and font files through the last copy even if the lock helper exits. An interruption before the lease becomes readable no longer blocks later cleanup.
+- Internal checks now detect managed backup leases even when the snapshot has no files to copy. Ordinary cleanup still protects only the files listed in each lease.
+
+- Admin API and Worker each check for interrupted font updates at startup. Rendering can continue while a live operation holds the lock or approval remains unknown. Automatic updates remain disabled.
+- An offline Worker check can now reload every face of an existing selection and a privately prepared batch together. It discards the cache and leaves publication, Jobs and saved revisions unchanged.
+
+- Upgrading from v1.12.0 preserves registered fonts and saved selections. A previous guided restore pauses Fontsource downloads for administrator confirmation. After an interrupted upgrade, retry the same release through schema 070 before taking a new backup.
+- Offline font preparation can pass a complete private batch to a separately authorized load check once. The check preserves registration order and leaves existing Jobs and saved selections unchanged.
+
+- An offline Worker on a separate SQLite connection can use a single-use approval to check every prepared font face. Only the original API call can accept the result after verified cleanup. Production acquisition and registration remain disabled.
+- Internal font update recovery respects a live Worker’s lock on the current storage directory. If the directory changes, recovery can cancel a verified pending update and record why. Published fonts, saved selections and existing Jobs stay unchanged. Production updates remain disabled.
+
+- Internal font updates keep verified files private until the entire set passes the Worker checks and switches in one transaction. Backups preserve prepared files and signed evidence. Production updates remain disabled.
+- Internal font diagnostics now clear a damage notification only after a fresh check of every local file for that registration. Repair and compatibility notifications keep their own checks.
+- Internal offline checks for active official font packs now require current approval, verified signatures and intact files for the whole dependency graph before clearing one registration's damage notification. Production verification and automatic repair remain disabled.
+
+- Offline font preparation can privately stage one confirmed Debian main font after signed metadata checks, a storage reservation and a single restricted Worker inspection. Production acquisition remains disabled.
+
+- Internal official font pack preparation can inspect verified direct files, including reused originals, through the restricted Worker.
+
+- Internal font preparation can stage supplied GitHub Releases WOFF and WOFF2 files or one reviewed font per ZIP inspection. Each inspection consumes a separate approval. The whole plan stays private. External acquisition and production use remain disabled.
+
+- Administrators can save separate weekly and security update preferences for their own existing font targets in Admin Web under System, through the Admin API or in the CLI. The audit log identifies the saved settings and the font update target. Downloads and updates remain disabled.
+
+- Offline Google Fonts preparation can stage confirmed TTF and OTF styles from one approved family privately after a single Worker batch. Production acquisition remains disabled.
+
+- The Worker can generate a private font pack cache and verify every face before registration. Switching still requires a fresh load. Production updates remain disabled.
+
+- Internal WOFF and WOFF2 inspection can consume a single database-backed approval before the Worker starts the reader. External acquisition and production intake remain disabled.
+
+- Internal font updates can check XeLaTeX family selection and loading for static Regular TTF and OTF files before switching or rolling back. Production updates remain disabled.
+
+- Server setup shows the shared font update policy in the browser and terminal. It directs administrators to their own account details in System or the Admin CLI.
+
+- Internal GitHub Releases and Fontsource reviews now retain exact records and revocations across restarts. Guided restore checks both histories for conflicts before stopping services. Restored records still require independent approval. External acquisition remains disabled.
+
+- Internal font inspection can verify one reviewed member of a supplied GitHub ZIP or Debian package through the restricted Worker. Acquisition and publication remain disabled.
+
+- Internal weekly font updates require a fresh scheduled check and an idle application updater with no nominated candidate. Each check can start one attempt. Internal recovery can distinguish a committed update from an interruption without taking over live work. Application updates and controller switches always take priority. Automatic font updates remain disabled.
+
+- Internal font retention checks require 30 continuous days without references. New pins restart the wait. Backup leases block retirement only while held. Full backups preserve older font files and proofs. Collection remains disabled.
+
+- Internal official font updates retain manifests, release pins, proofs, inventories and dependencies across backup and restore. Switching requires fresh verification and a Worker load. Production updates remain disabled.
+
+- Administrators can review their own font update targets, saved settings, storage quota and recent operations in **System** or with `n624-latex admin system font-updates`. The check uses local records and makes no changes.
+
+- Internal font preparation can verify supplied, reviewed TTF and OTF files through the restricted Worker. It exchanges storage holds for private staging charges and prevents duplicate attempts across restarts. External acquisition stays disabled.
+
+- Administrators can check stored Fontsource files and confirm a restore gap once in System or the Admin CLI. Confirmation is audited, preserves every known hash and leaves external acquisition disabled.
+
+- The disposable Debian restore rehearsal now checks LuaLaTeX font loading and cancellation against the candidate Runtime on amd64 and arm64. Production font handling is unchanged.
+
+- The public authoring plugin now declares the full MCP URL as its OAuth resource. Its listing includes updated review cases, English policy links and release notes.
+
+- Guided restore keeps known Fontsource hashes and reports when downloads and updates need administrator confirmation. Restored fonts and documents stay usable. External acquisition remains disabled.
+
+- Remote and public MCP now name `inlineSource` and optional `outputs` up front in `create_render` help. The listing explains the three input options and UTF-8 limit. Remote and Local render tools describe the PDF default and optional SVG output. Attachment and font diagnosis descriptions explain what the tools return.
+
+- Added checks for reviewed GitHub releases and Fontsource files. Fontsource retains the first inspected hash for each versioned file. External font acquisition remains disabled.
+
+- Owners can select email or webhook delivery separately for eight font events. Alerts depend on the available update, review and diagnostic records. Existing selections stay unchanged.
+
 - Added internal single-Worker font repair with quarantine, exact-hash recovery and verified cache regeneration. Automatic repair remains disabled. Lost manual originals require the same bytes from a backup.
+
+- Added offline verification of Debian InRelease or detached Release signatures, streamed plain indexes and reviewed font packages before restricted inspection. Debian acquisition stays disabled.
 
 - Added restricted Worker extraction and inspection for manual font ZIPs and reviewed ZIP and Debian members. The reader skips bounded Debian package changelogs without opening them. Production intake and external acquisition remain disabled for archives.
 
-- Internal font updates keep candidates hidden until a fresh Worker check succeeds for every face. Switching and rollback preserve saved Job and revision selections. Production updates remain disabled.
+- Added internal preparation for reviewed Google Fonts families pinned to one commit. External acquisition and updates remain disabled.
+
+- Internal font updates can check every face of up to 16 ordered registrations with LuaLaTeX under one Worker lease. The restricted check allows 32 MiB and 32 faces in total and rejects missing or duplicate PostScript names. Switching and rollback preserve saved Job and revision selections. Production updates remain disabled.
 
 - Added internal font update records and checks that protect referenced registrations during cleanup, backup and restore. External intake and automatic updates remain disabled.
 
@@ -15,6 +168,10 @@
 - CLI `fonts check --diagnosis` adds read-only TeX guidance for Sources and saved revisions. Use `--characters` for an optional glyph sample. Default reports and Job diagnostics are unchanged.
 
 - Added restricted Worker inspection for WOFF, WOFF2 including transformed TrueType tables, and unchanged OTC collections. Production uploads remain unchanged.
+
+- Added an internal Worker handoff for independently reviewed WOFF and WOFF2 files. It preserves the original, decoded bytes and inspection evidence. Production intake and publication remain unchanged.
+
+- The disposable Debian rehearsal now checks WOFF, transformed WOFF2 and one reviewed member each from a GitHub ZIP and a Debian XZ package between separate API and Worker accounts, including rejection of repeated claims.
 
 - Backups and restore checks now cover font registration evidence, including original files, unpack options, licences and supporting documents. Cleanup preserves files shared by registrations or held by a backup.
 
@@ -44,17 +201,25 @@
 
 - Managed Node.js and Corepack refresh now waits for setup or ingress reload recovery before collecting or switching generations. Boot can still restore an interrupted trial to the confirmed runtime.
 
+- Updater activation now checks for pending setup or ingress recovery before stopping the controller and again before switching slots. A conflict between checks leaves the previous selection available for recovery.
+
 - Independent APT Updater upgrades, recovery and host tool replacement now pause for pending setup or ingress reload journals, interrupted writes and uncertain metadata. Conflicting files stay in place for local review.
 
-- Stopped ingress recovery now records its decision in the protected reload journal. A separate internal check rejects copied records and changes to the release, confirmed runtime, host package or boot lock. Automatic scheduling remains disabled.
+- Stopped ingress recovery now records its decision in the protected reload journal. A separate internal check rejects copied records and changes to the release, confirmed runtime, host package or boot lock.
 
 - Standalone Admin Web and CLI now separate HTTPS route checks from policy, update eligibility and recovery. The authenticated update socket now supports one read-only check with the existing helper. Older helpers and unverifiable results show unavailable. System shows local inspection and setup recovery commands.
 
-- Startup can now recover interrupted managed ingress file changes before HTTPS starts. Conflicting transactions block startup. The journal remains available for post-start verification, which is not yet scheduled automatically.
+- The installed HTTPS update guard now checks both bundled Python tools in each Updater slot against the matching release commit. Automatic HTTPS updates remain disabled.
+
+- Startup can now recover interrupted managed ingress file changes before HTTPS starts. Conflicting transactions block startup. The disposable Debian amd64 compact rehearsal now checks a custom HTTPS candidate and requires scheduled verification of a seeded commit before testing expiry. Automatic HTTPS publication remains disabled.
 
 - Standalone HTTP reconciliation and backup restore now stop before changing services or live files when setup or ingress reload has a pending journal, an interrupted journal write or uncertain ownership.
 
 - Server setup and ingress policy changes now stop when an ingress reload or interrupted journal write needs recovery. Conflicting files stay in place for review.
+
+- The new post-boot HTTPS recovery check runs as root. Its only write exception under `ProtectSystem=strict` is `/etc/latex-renderer/installation-transaction`. It grants no user permissions.
+
+- Only `backup request` gains read access to `LoadState`, `UnitFileState`, `ActiveState` and `NextElapseUSecRealtime` on `latex-renderer-backup.timer` for the next automatic backup time. It cannot change timers, query other timers or list jobs.
 
 - Managed backup verification now reports success only after cleanup finishes and the server saves the verification receipt.
 
@@ -136,6 +301,118 @@
 - The isolated apply operation can now check a private Nginx candidate and stop its own children on cancellation. Startup and update dispatch remain unchanged.
 - Administrators can use `server config ingress-policy` to review and approve management of an older standalone HTTPS configuration or turn automatic updates off and on. These commands leave the running Nginx configuration unchanged.
 - The browser and terminal setup wizards now show verified HTTPS management status and let administrators opt out, re-enable updates or approve an exact historical match once.
+
+## 1.12.2 - 2026-12-30
+
+- Remote MCP, the public gateway and Local MCP now include each tool’s title in `annotations.title`. In `tools/list`, top-level parameters state their types directly, without a schema reference. Unions list their alternatives. Descriptions explain what each tool does and the effects of each operation. The project deletion tool now states that the draft, change descriptions and PDF review notes are permanently deleted. Server instructions ask AI apps to confirm with the user before changes that can discard draft edits or remove saved revisions or outputs. Accepted inputs and validation messages are unchanged.
+
+- リモート MCP、公開ゲートウェイ、ローカル MCP の `tools/list` で、各ツールのタイトルを `annotations.title` にも記載し、最上位の入力項目にはスキーマ参照を使わずに型を直接示すようにしました。複数の形式を受け付ける項目では、選択肢を列挙します。各ツールの説明には、機能と操作の影響を明記しました。プロジェクトの削除では、下書き、変更の説明、PDF 確認のメモが完全に削除されることも示します。下書きの編集内容、保存した改訂、成果物が消える可能性のある変更の前に利用者へ確認するよう、サーバー全体の案内に記載しました。受け付ける入力と検証時のメッセージは変わりません。
+
+## 1.12.2-rc.1 - 2026-12-30
+
+- Remote MCP, the public gateway and Local MCP now include each tool’s title in `annotations.title`. In `tools/list`, top-level parameters state their types directly, without a schema reference. Unions list their alternatives. Descriptions explain what each tool does and the effects of each operation. The project deletion tool now states that the draft, change descriptions and PDF review notes are permanently deleted. Server instructions ask AI apps to confirm with the user before changes that can discard draft edits or remove saved revisions or outputs. Accepted inputs and validation messages are unchanged.
+
+- リモート MCP、公開ゲートウェイ、ローカル MCP の `tools/list` で、各ツールのタイトルを `annotations.title` にも記載し、最上位の入力項目にはスキーマ参照を使わずに型を直接示すようにしました。複数の形式を受け付ける項目では、選択肢を列挙します。各ツールの説明には、機能と操作の影響を明記しました。プロジェクトの削除では、下書き、変更の説明、PDF 確認のメモが完全に削除されることも示します。下書きの編集内容、保存した改訂、成果物が消える可能性のある変更の前に利用者へ確認するよう、サーバー全体の案内に記載しました。受け付ける入力と検証時のメッセージは変わりません。
+
+## 1.12.1 - 2026-12-30
+
+- Operators can now set `REMOTE_MCP_FILE_ORIGINS` (direct or HTTPS) or `GATEWAY_FILE_ORIGINS` (outbound agent) to `*` alone for attachments from changing public HTTPS hosts on port 443. Exact lists and defaults remain available. Mixing `*` with other entries prevents startup.
+- The public MCP gateway hides native upload tools by default. Set `GATEWAY_NATIVE_UPLOADS` to `test` for selected profiles or `on` for everyone with render permission. Downloads and host-URL imports are unchanged by this setting. Gateway errors now explain attachment support, SVG retry requirements and retention conflicts.
+- The public MCP gateway now defaults to 256 simultaneous calls (`GATEWAY_MAX_OPERATIONS`) and 32 per profile (`GATEWAY_MAX_OPERATIONS_PER_PROFILE`). Existing limits still apply. Calls can wait up to 10 seconds by default (`GATEWAY_QUEUE_WAIT_MS`). Cancellation has separate capacity.
+- `GATEWAY_LARGE_BUDGET_BYTES` and `GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE` control the shared and per-profile budgets for large replies and transfer buffers. The gateway counts paused HTTPS reads and pauses agent reads at the limits. `GATEWAY_REPLY_DELIVERY_MS` limits delivery time for replies holding capacity, including small and cached replies. The default is 60 seconds from readiness.
+- The public MCP gateway accepts `none` or `private_key_jwt` when the client explicitly offers both. A pinned key still requires a signature. Refresh tokens keep the method used for the code exchange. Gateway logs now give a short reason for refused token requests and HTTP errors on `/mcp`.
+- The public plugin declares the full MCP URL as its OAuth resource. The listings include updated review cases, English policy links and clearer connection instructions.
+- MCP now flags changes to a project’s name, document conditions, adopted revision or revision protection as destructive. Preview requests are marked as writes because they can queue work.
+- Cancelling a staged MCP import before publication stops Source creation from individual files or the PDF inspection request. You can retry with the same uploaded files until they expire.
+- The AI connections, self-hosting and MCP guides in all 18 languages now group connection steps, operator settings and file transfer troubleshooting by task.
+
+- 添付ファイルの配布元が変わる場合、直接接続と HTTPS 接続では `REMOTE_MCP_FILE_ORIGINS`、外向きエージェントでは `GATEWAY_FILE_ORIGINS` に `*` だけを指定すると、公開 HTTPS サイト（ポート 443）から取り込めます。従来の配布元リストと既定値も引き続き使えます。`*` と他の項目を混在させると起動できません。
+- 公開 MCP ゲートウェイでは、直接アップロード用のツールを既定で非表示にしました。`GATEWAY_NATIVE_UPLOADS` を `test` にすると指定したプロファイルに、`on` にすると全員に表示します。いずれもレンダリング権限が必要です。この設定はダウンロードとホスト URL からの取り込みには影響しません。添付の受付設定、SVG の再試行条件、保存設定の競合についてエラー時の案内を改善しました。
+- 公開 MCP ゲートウェイの同時実行数は、既定で全体が 256 件（`GATEWAY_MAX_OPERATIONS`）、プロファイルごとに 32 件（`GATEWAY_MAX_OPERATIONS_PER_PROFILE`）です。設定済みの上限は引き続き有効です。空きが出るまで既定で最大 10 秒待ちます（`GATEWAY_QUEUE_WAIT_MS`）。キャンセルには専用の実行枠があります。
+- 大きな応答と転送用バッファの容量は、全体を `GATEWAY_LARGE_BUDGET_BYTES`、プロファイルごとの上限を `GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE` で設定できます。読み取りを一時停止した HTTPS 応答も容量に含め、上限に達するとエージェントからの読み取りを一時停止します。実行枠や待機枠、メモリを確保したままの応答は、小さな応答やキャッシュ済みの結果も含め、送信準備が整ってから `GATEWAY_REPLY_DELIVERY_MS`（既定で 60 秒）以内に送信が終わらないと接続を閉じます。
+- 公開 MCP ゲートウェイは、クライアントが署名あり（`private_key_jwt`）と署名なし（`none`）の両方に対応すると明示している場合、どちらの方法でも接続できるようになりました。鍵の URL を指定したクライアントには引き続き署名が必要です。トークンの更新には認可コードの交換時と同じ認証方法を使います。トークン要求の拒否や `/mcp` の HTTP エラーの理由もログに記録します。
+- 公開プラグインの OAuth 設定に MCP の完全な URL を指定しました。掲載情報では審査用のテストケースと英語のポリシーへのリンクを更新し、接続手順を明確にしました。
+- プロジェクト名、文書の条件、採用する改訂、改訂の保護設定を変更する MCP ツールに、既存の設定を書き換えることを示す注釈を付けました。プレビューの要求は生成処理がキューに入る場合があるため、書き込みを伴う操作として示すようにしました。
+- MCP でアップロード済みのファイルの取り込みを確定前にキャンセルすると、個別ファイルからの Source の作成や PDF の検査依頼も止まります。有効期限内なら、同じファイルで再試行できます。
+- AI 接続、セルフホスティング、MCP のガイドを全 18 言語で整理し、接続手順、管理者向けの設定、ファイル転送で困ったときの対処法を目的別にまとめました。
+
+## 1.12.1-rc.1 - 2026-12-29
+
+- Operators can now set `REMOTE_MCP_FILE_ORIGINS` (direct or HTTPS) or `GATEWAY_FILE_ORIGINS` (outbound agent) to `*` alone for attachments from changing public HTTPS hosts on port 443. Exact lists and defaults remain available. Mixing `*` with other entries prevents startup.
+- The public MCP gateway hides native upload tools by default. Set `GATEWAY_NATIVE_UPLOADS` to `test` for selected profiles or `on` for everyone with render permission. Downloads and host-URL imports are unchanged by this setting. Gateway errors now explain attachment support, SVG retry requirements and retention conflicts.
+- The public MCP gateway now defaults to 256 simultaneous calls (`GATEWAY_MAX_OPERATIONS`) and 32 per profile (`GATEWAY_MAX_OPERATIONS_PER_PROFILE`). Existing limits still apply. Calls can wait up to 10 seconds by default (`GATEWAY_QUEUE_WAIT_MS`). Cancellation has separate capacity.
+- `GATEWAY_LARGE_BUDGET_BYTES` and `GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE` control the shared and per-profile budgets for large replies and transfer buffers. The gateway counts paused HTTPS reads and pauses agent reads at the limits. `GATEWAY_REPLY_DELIVERY_MS` limits delivery time for replies holding capacity, including small and cached replies. The default is 60 seconds from readiness.
+- The public MCP gateway accepts `none` or `private_key_jwt` when the client explicitly offers both. A pinned key still requires a signature. Refresh tokens keep the method used for the code exchange. Gateway logs now give a short reason for refused token requests and HTTP errors on `/mcp`.
+- The public plugin declares the full MCP URL as its OAuth resource. The listings include updated review cases, English policy links and clearer connection instructions.
+- MCP now flags changes to a project’s name, document conditions, adopted revision or revision protection as destructive. Preview requests are marked as writes because they can queue work.
+- Cancelling a staged MCP import before publication stops Source creation from individual files or the PDF inspection request. You can retry with the same uploaded files until they expire.
+- The AI connections, self-hosting and MCP guides in all 18 languages now group connection steps, operator settings and file transfer troubleshooting by task.
+
+- 添付ファイルの配布元が変わる場合、直接接続と HTTPS 接続では `REMOTE_MCP_FILE_ORIGINS`、外向きエージェントでは `GATEWAY_FILE_ORIGINS` に `*` だけを指定すると、公開 HTTPS サイト（ポート 443）から取り込めます。従来の配布元リストと既定値も引き続き使えます。`*` と他の項目を混在させると起動できません。
+- 公開 MCP ゲートウェイでは、直接アップロード用のツールを既定で非表示にしました。`GATEWAY_NATIVE_UPLOADS` を `test` にすると指定したプロファイルに、`on` にすると全員に表示します。いずれもレンダリング権限が必要です。この設定はダウンロードとホスト URL からの取り込みには影響しません。添付の受付設定、SVG の再試行条件、保存設定の競合についてエラー時の案内を改善しました。
+- 公開 MCP ゲートウェイの同時実行数は、既定で全体が 256 件（`GATEWAY_MAX_OPERATIONS`）、プロファイルごとに 32 件（`GATEWAY_MAX_OPERATIONS_PER_PROFILE`）です。設定済みの上限は引き続き有効です。空きが出るまで既定で最大 10 秒待ちます（`GATEWAY_QUEUE_WAIT_MS`）。キャンセルには専用の実行枠があります。
+- 大きな応答と転送用バッファの容量は、全体を `GATEWAY_LARGE_BUDGET_BYTES`、プロファイルごとの上限を `GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE` で設定できます。読み取りを一時停止した HTTPS 応答も容量に含め、上限に達するとエージェントからの読み取りを一時停止します。実行枠や待機枠、メモリを確保したままの応答は、小さな応答やキャッシュ済みの結果も含め、送信準備が整ってから `GATEWAY_REPLY_DELIVERY_MS`（既定で 60 秒）以内に送信が終わらないと接続を閉じます。
+- 公開 MCP ゲートウェイは、クライアントが署名あり（`private_key_jwt`）と署名なし（`none`）の両方に対応すると明示している場合、どちらの方法でも接続できるようになりました。鍵の URL を指定したクライアントには引き続き署名が必要です。トークンの更新には認可コードの交換時と同じ認証方法を使います。トークン要求の拒否や `/mcp` の HTTP エラーの理由もログに記録します。
+- 公開プラグインの OAuth 設定に MCP の完全な URL を指定しました。掲載情報では審査用のテストケースと英語のポリシーへのリンクを更新し、接続手順を明確にしました。
+- プロジェクト名、文書の条件、採用する改訂、改訂の保護設定を変更する MCP ツールに、既存の設定を書き換えることを示す注釈を付けました。プレビューの要求は生成処理がキューに入る場合があるため、書き込みを伴う操作として示すようにしました。
+- MCP でアップロード済みのファイルの取り込みを確定前にキャンセルすると、個別ファイルからの Source の作成や PDF の検査依頼も止まります。有効期限内なら、同じファイルで再試行できます。
+- AI 接続、セルフホスティング、MCP のガイドを全 18 言語で整理し、接続手順、管理者向けの設定、ファイル転送で困ったときの対処法を目的別にまとめました。
+
+## 1.12.0 - 2026-12-29
+
+- MCP guidance clarifies when to ask which document to use, how to download a PDF for external publication and how to find projects by name. Unknown argument errors suggest accepted fields without echoing input.
+- Update node-forge to 1.5.0.
+- The project deletion dialog now separates immediate, irreversible changes from file expiry. Connection screens use the site icon, and the approval header keeps the account visible on narrow screens.
+- Sign-in separates password and external login when both are available. The gateway shows both connection methods together. Renderer shows the signed-in account alongside the connection request and describes permissions in plain language.
+- MCP reports invalid arguments in both text and structured errors, explains confirmed preview delays and distinguishes accepted cancellation requests from completed cancellations. MCP, the web app and the CLI warn users to save revision source ZIPs before deleting a project.
+- Servers can save disk space by turning off `IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES` (on by default). If the original image is gone, new previews use the current image and may look different. Saved PDFs and existing previews stay unchanged.
+- The security guides, admin key screen and admin CLI explain how rendering keys grant access to input files and results independently of administrative download permission.
+- The admin usage and limits dialog keeps headings and units readable, stacks actions in a narrower column and switches to compact rows when space is limited.
+- Server setup and Administration now explain that users without permission start new projects with timed results and keep existing holds. The permission label also identifies storage without expiry in the admin CLI.
+- With `--format text`, `server config` commands now show storage permissions and the default output mode for new projects in the setup language. English option names and numeric JSON values stay the same.
+- Administrators can now download individual Source files whose nested paths exceed 512 characters.
+- HTTPS relay setup now checks the metadata URL in the Bearer challenge even when the server offers several sign-in methods.
+- Admin CLI `system config set`, `reset` and `preview` again return numeric JSON by default for long-term storage and the output mode for new projects. The menu and `--format text` still show names.
+- Admin deadline reviews now let you skip a page or apply only the changes counted on it. If a plan changes or expires, review the same page again with your reason preserved before confirming.
+- Admin downloads that require a reason now stream input files, Source ZIPs and Job bundles directly to a chosen file in supported browsers. Other browsers show the 32 MiB limit before asking for a reason and stop early when the listed sizes already exceed it. For larger files, use a supported browser or the separately authorized admin CLI (#525).
+- Admin retention reviews show which data will change and whether the change applies to one user or everyone. Per-user limits show usage only for storage and concurrent conversions.
+- Server setup now identifies Webhook and SMTP tests as queued, rejected or unconfirmed. The browser shows the result beside the channel controls and announces it at the top of the page.
+- The Admin OpenAPI schema for `PATCH /system/config` now enforces the same integer ranges as the server for all five PNG preview limits.
+- The downloaded Admin OpenAPI document now includes the retention schema, so all references resolve without a separate Gateway file.
+- Repeating a queued or running PNG request now reports it as pending even if an administrator has lowered the size limits. The worker still checks current limits before conversion and publication.
+- Adding missing files in the web app or CLI now produces the same Source ZIP as packing the same paths and contents together, so matching Sources can be reused. Additions to a supplied ZIP preserve its original entries and order (#390).
+- Admin pages now show a localized error when server data is missing or malformed. On Backups, Refresh reloads status and retention without starting a backup, verification or cleanup. Readable panels stay available. The System page offers Refresh if status or signing key data cannot be read (#385).
+- Owners can check the name, ID and current download permission before confirming a change. **Allow downloads** appears only for eligible administrators and admin keys. The withdrawal dialog explains which downloads the selected user or key will lose and puts permission rules in an expandable section. **Withdraw download permission** leaves the key’s status unchanged and remains available for existing grants after key expiry, key revocation or service account deactivation.
+- Cleanup reviews now show when you can apply each page, which files will change and why others stay unchanged. Result pages separate expiry dates from retention reasons. Settings group history and audit retention and keep PNG values with their units. When zoom leaves less room beside the sidebar, settings switch to compact rows so edit buttons stay in view.
+- Audit rows and details now identify which setting changed when a single update changes both long-term storage and the default for new projects.
+- The hosted MCP gateway now replaces user IDs in cleanup previews and results with references scoped to the connected app and Renderer profile.
+- Owners can grant administrators and admin keys separate access to other users’ input files, Source ZIPs and Job ZIPs that include the Source. Access starts disabled. Each such download records a reason and outcome (#525).
+- Owners must review access again if it changes before confirmation, even when another owner grants and then revokes it (#525).
+- Only owners can issue or rotate keys for an owner’s service account, including render keys (#525).
+- Accessibility checks now cover the font list and upload form. They also flag web app pages missing from the test suite.
+- Worker builds now use Wrangler 4.177.0. Wrangler and Miniflare both use Undici 8.13.1, so the local security patch is no longer needed.
+- Source details now list your conversions, newest first. Open a result or save its PDF, SVG files or combined ZIP, with separate expiry dates for inputs and results. If a project revision is gone, its combined ZIP is hidden and available files can still be saved separately.
+- Administrators can review and shorten existing one-off result and Source deadlines. Project owners can review and remove unprotected trials in any mode. Each page needs confirmation, and the audit log records reclaimed file bytes.
+- Project owners can skip a page without deleting anything. After each deletion, the web app shows how many results were deleted from that page and whether there’s another page to review.
+- Staged Source imports can be retried across upgrades and rollbacks.
+- Setup and administration use named choices for long-term storage and the default for new projects. Both command lines accept the same words and still accept numeric values.
+- Administrators can change Source history and audit retention at the next cleanup and edit per-user retention and long-term storage permissions.
+- Source searches, result details and cleanup reviews explain deadlines. Source and result details also show holds, shared use and active downloads. Older records with missing policy information show an unknown origin.
+- Document, admin and server commands show help, errors and recovery instructions in 18 languages. Narrow terminals keep emoji sequences together when wrapping lines. With `--format text`, `server config` and `server auth` now use the terminal language even when run through the privileged launcher. JSON output is unchanged.
+- If neither GitHub CLI can be used for an update, the error now explains when a directory needs root ownership or stricter write permissions.
+- Administration → Backups, the admin CLI and the terminal menu show upcoming backup, verification and system cleanup times and indicate when work is waiting.
+- Check the public HTTPS address and turn the gateway relay on or off in server setup or with `server ai https`. The relay and the outgoing agent share one installation key. Before confirmation, web setup lists the address, whether it will create or keep the key, and which services will restart. If Remote MCP has stopped or failed, you can turn the relay off for its next start without restarting the service.
+- If first agent enrollment on 1.11.0-rc.3 stopped after saving the installation ID, retrying `server ai --connect` now keeps that ID and completes key creation.
+- Set storage and active Job limits for one account in Administration → Users or with `admin system config set --user`. Owners can raise limits. Users can see their limits and usage in Storage and `projects storage`. Lowering a limit keeps existing files and Jobs.
+- Administrators can lower PNG limits for all clients. The web app and administration show estimated dimensions separately from a single warning. If a new PNG would exceed a known size limit, Save is disabled and the maximum setting is shown when available. You can still try saving when the page dimensions are missing.
+- Host owners can send selected notifications by signed HTTPS webhook and SMTP. Mail supports TLS from the start and STARTTLS. Delivery is off by default. On compact hosts, Administration can sleep between hourly checks when the queue is empty. Administration shows queue counts, delivery failures and recent font availability errors.
+- Bash now completes `n624-latex server notifications` and its subcommands, channels and flags.
+- Webhooks now work when a destination has both public IPv4 and IPv6 addresses. Each delivery attempt sends one signed POST after verifying the certificate, hostname and connected IP, even if the first address was unreachable.
+- Server setup identifies the saved Webhook or SMTP destination by a random ID before a test. If the saved destination or events change while you review that channel, reopen setup before saving, disabling or testing it. Apply edits to that channel first. Browser and terminal confirmations show event choices, any new SMTP connection and port, and which queued messages will be removed.
+- Owners now see a delivery failure if the server dropped a selected notification while it could not read delivery settings.
+- Cleanup keeps saved Sources and render outputs if an error occurs after commit. Runtime recovery finishes interrupted first-install rollbacks and stops on conflicting saved image IDs.
+- Recovered Jobs return to the back of the queue. The reported waiting time starts when the Job rejoins the queue.
+- Source details now refresh older conversions and keep valid ZIP links available even when more than 100 new conversions arrive between updates.
 
 ## 1.12.0-rc.2 - 2026-12-29
 

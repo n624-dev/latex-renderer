@@ -4,10 +4,10 @@ category: Vlastní server
 title: Vytváření, ověřování a obnova záloh
 description: Porovnejte pravidelné zálohy s body obnovení při aktualizaci, ověřte archiv a obnovte data.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "8f6a6a9fa393"
-translatedFrom: "9d05a7a14185"
+revision: "5ab5e9d3be20"
+translatedFrom: "55bbddd07aed"
 ---
 
 ## Co se zálohuje {#何が保存されるか}
@@ -40,7 +40,19 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-Stránka správy a terminál zobrazují časy další zálohy, ověření a úklidu systému podle systemd. U čekajících úloh se místo času zobrazuje stav. Ověření se ve výchozím nastavení spouští ručně.
+Stránka správy a terminál zobrazují časy další zálohy, ověření a úklidu systému podle systemd. Ověření se ve výchozím nastavení spouští ručně. [Změny oprávnění od v1.12.2 Stable](/cs/docs/updates/#permission-changes)
+
+Vlastníci vidí důvod na stránce záloh a v otevřených oznámeních. Chyba zůstává viditelná během čekání i vytváření další zálohy. Po úspěchu zmizí. Čas dalšího automatického spuštění se zobrazí, jen když je známý.
+
+| Pole | Význam |
+| --- | --- |
+| `insufficient_space` | Nebyl dostatek volného místa. |
+| `timeout` | Vypršel časový limit pro zálohování. |
+| `mismatch` | Při porovnání se zjistila neshoda. |
+| `key` | Nastal problém s klíčem zálohy. |
+| `conflict` | Zálohování bylo v konfliktu s jinou operací. |
+| `data_growth` | Během zálohování přibylo dat. |
+| `other` | Zálohování selhalo z jiného důvodu. |
 
 Po vytvoření spusťte `n624-latex admin backup verify`. Pomocí `n624-latex admin backup status` zkontrolujte název souboru a čas v `latestVerification`. Server ukládá zálohu do `BACKUP_DIRECTORY`, ve výchozím nastavení `/var/lib/latex-renderer/backups`. U starších klientů bez příkazu `backup` použijte výše uvedenou stránku správy.
 
@@ -125,6 +137,12 @@ Použijte pouze místní archiv z důvěryhodného umístění. Dešifrování p
 Nahradí databázi, účty, úlohy a vstupy. Pozdější změny a soubory mimo zálohu se ztratí. Na serveru zadejte název místní zálohy ze stejné verze. Zkontrolujte `lostOrChanged` a místo `ID` zadejte hodnotu `approval`. Po přerušení spusťte `recover`. Před odemčením zkontrolujte přístup.
 
 `server restore` nahradí `storage/fonts/` ověřenými registrovanými písmy ze stejné zálohy jako databázi. U starší zálohy bez písem se v náhledu zobrazí `restoreFonts: false` a současná písma zůstanou zachována.
+
+Pokud výsledek obnovy obsahuje `fontsourcePaused: true`, mohou chybět záznamy o první kontrole. Pozastaví se pouze stahování a aktualizace z Fontsource. Obnovená písma a dokumenty můžete dál používat.
+
+Záznamy vytvořené po záloze mohou chybět. Pokud se pro určitou verzi souboru nedochoval záznam, příští stažení, které projde kontrolou, se počítá jako první. Všechny dochované otisky se stále musí shodovat.
+
+Ve správě otevřete Systém a zkontrolujte uložené soubory nebo spusťte `n624-latex admin system preview-fontsource`. Po úspěšné kontrole akci jednou potvrďte ve stejném rozhraní. Na příkazovém řádku použijte `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` s vráceným tokenem. Neshoda brání potvrzení.
 
 `BACKUP_INPUT_UNAVAILABLE` — Úloha byla zrušena, protože záloha neobsahovala její vstup.
 

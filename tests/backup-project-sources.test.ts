@@ -49,6 +49,7 @@ import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import {
   claimUnprotectedSources,
   protectBackupSources,
+  withBackupLeaseState,
 } from "../deploy/scripts/backup-source-protection.mjs";
 import {
   applyBackupRetention,
@@ -57,6 +58,7 @@ import {
 import {
   backupRecords,
   readWorkRecords,
+  saveWorkRecord,
 } from "../deploy/scripts/management-work.mjs";
 import { gatewayRoute } from "../packages/gateway-core/src/index.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
@@ -64,7 +66,12 @@ import { RendererFontStore } from "../packages/renderer-core/src/font-store.js";
 import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 import { previewPng } from "./fixtures/preview-png.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
-import { blob, unpackedRegistration } from "./helpers/font-evidence.js";
+import {
+  blob,
+  registration,
+  unpackedRegistration,
+} from "./helpers/font-evidence.js";
+import { packGeneration } from "./fixtures/font-pack-generation.js";
 import { fontDeclaration, fontFile } from "./helpers/fonts.js";
 
 const roots: string[] = [];
@@ -179,9 +186,14 @@ describe("backup capacity preflight", () => {
         fixture.backupDirectory,
         {
           BACKUP_PREFLIGHT_PROFILE: profile,
+          INVOCATION_ID: "a".repeat(32),
         },
       );
       expect(result.status).toBe(1);
+      expect(
+        readWorkRecords(backupRecords(join(fixture.root, "coordination")))
+          .backupFailure,
+      ).toEqual({ invocationId: "a".repeat(32), reason: "insufficient_space" });
       expect(result.stderr).toContain(
         `Insufficient space for backup on ${capacity.filesystem} filesystem`,
       );
@@ -279,6 +291,7 @@ describe("backup capacity preflight", () => {
   it("passes preflight when most SQLite pages are on the freelist", () => {
     const fixture = backupFixture({ generateAgeKeys: false });
     const database = new DatabaseSync(fixture.databasePath);
+    const availableMiB = 5;
     try {
       database.exec(`
         CREATE TABLE retained_history (value BLOB);
@@ -289,12 +302,21 @@ describe("backup capacity preflight", () => {
         database.prepare("PRAGMA freelist_count").get()?.freelist_count,
       );
       expect(freelist).toBeGreaterThan(1_000);
+      // The live schema must fit, but counting the free pages alone must fail.
+      const pageSize = Number(
+        database.prepare("PRAGMA page_size").get()?.page_size,
+      );
+      expect(freelist * pageSize).toBeGreaterThan(availableMiB * 1024 ** 2);
     } finally {
       database.close();
     }
     const result = runCapacityCheck(
       fixture,
-      { filesystem: "shared", temporaryMiB: 4, destinationMiB: 4 },
+      {
+        filesystem: "shared",
+        temporaryMiB: availableMiB,
+        destinationMiB: availableMiB,
+      },
       fixture.backupDirectory,
       {
         BACKUP_TEMPORARY_RESERVE_BYTES: "0",
@@ -358,6 +380,304 @@ describe("backup capacity preflight", () => {
   );
 });
 
+describe.runIf(linuxDescriptorAccess && existsSync("/usr/bin/prlimit"))(
+  "growth during the limited SQLite copy",
+  () => {
+    const mib = 1024 ** 2;
+    const limit = (availableMiB: number) => availableMiB * mib - 64 * 1024;
+    const invocationId = "b".repeat(32);
+    function runGrowth(
+      scenario: string,
+      filesystem = "shared",
+      temporaryMiB = 36,
+      destinationMiB = 32,
+    ) {
+      const fixture = backupFixture({ generateAgeKeys: false });
+      updateDatabase(
+        fixture,
+        `
+        CREATE TABLE retained_history (value BLOB);
+        INSERT INTO retained_history VALUES (zeroblob(16*1024*1024));
+        DELETE FROM retained_history;
+      `,
+      );
+      const existing = join(fixture.backupDirectory, "existing.tar.age");
+      writeFileSync(existing, "previous backup");
+      const result = runCapacityCheck(
+        fixture,
+        {
+          filesystem,
+          temporaryMiB: 8,
+          destinationMiB: 8,
+          retry: { temporaryMiB, destinationMiB },
+        },
+        fixture.backupDirectory,
+        {
+          GROWTH_SCENARIO: scenario,
+          INVOCATION_ID: invocationId,
+          PATH: readableBackupPath(fixture.root),
+          BACKUP_TEMPORARY_RESERVE_BYTES: String(mib),
+          BACKUP_DESTINATION_RESERVE_BYTES: String(2 * mib),
+        },
+        scenario === "unchanged" ? 0 : 8,
+      );
+      const coordination = join(fixture.root, "coordination");
+      const records = readWorkRecords(backupRecords(coordination));
+      expect(records.backup?.state).toBe("finished");
+      expect(leaseFiles(coordination)).toEqual(["snapshot.lock"]);
+      expect(readdirSync(join(fixture.root, "tmp"))).toEqual([]);
+      expect(readFileSync(existing, "utf8")).toBe("previous backup");
+      const archives = readdirSync(fixture.backupDirectory).filter(
+        (name) => name !== basename(existing),
+      );
+      const log = join(fixture.root, "attempts");
+      const attempts = existsSync(log)
+        ? readFileSync(log, "utf8").trim().split("\n").map(Number)
+        : [];
+      if (scenario !== "success") {
+        expect(result.status, result.stderr).toBe(1);
+        expect(result.stdout).toBe("");
+        expect(archives).toEqual([]);
+      }
+      return {
+        fixture,
+        result,
+        attempts,
+        archives,
+        failure: records.backupFailure,
+      };
+    }
+
+    it.each([
+      ["shared", 36, 32, 6, 30],
+      ["separate", 24, 12, 7, 23],
+    ] as const)(
+      "publishes only the complete second copy on %s storage",
+      (filesystem, temporary, destination, first, second) => {
+        const { fixture, result, attempts, archives, failure } = runGrowth(
+          "success",
+          filesystem,
+          temporary,
+          destination,
+        );
+        expect(result.status, result.stderr).toBe(0);
+        expect(attempts).toEqual([limit(first), limit(second)]);
+        expect(failure).toBeUndefined();
+        expect(archives).toEqual([
+          expect.stringMatching(/^latex-renderer-.*\.tar\.age$/),
+        ]);
+        const work = join(fixture.root, "extracted");
+        mkdirSync(work);
+        runCommand("tar", [
+          "-C",
+          work,
+          "-xf",
+          join(fixture.backupDirectory, archives[0] ?? "missing.age"),
+        ]);
+        const copy = new DatabaseSync(join(work, "renderer.sqlite3"), {
+          readOnly: true,
+        });
+        try {
+          expect(
+            copy.prepare("PRAGMA integrity_check").get()?.integrity_check,
+          ).toBe("ok");
+          expect(
+            copy
+              .prepare("SELECT length(value) AS bytes FROM retained_history")
+              .get()?.bytes,
+          ).toBe(8 * mib);
+        } finally {
+          copy.close();
+        }
+      },
+    );
+
+    it.each([
+      ["twice", "data_growth", "SIGXFSZ"],
+      ["other", "other", "SQLITE_FULL"],
+    ])("stops after two attempts for %s", (scenario, reason, error) => {
+      const { attempts, result, failure } = runGrowth(scenario);
+      expect(result.stderr).toContain(error);
+      expect(attempts).toEqual([limit(6), limit(30)]);
+      expect(failure).toEqual({ invocationId, reason });
+    });
+
+    it("carries repeated growth from the limited writer through monitoring and keeps its history after recovery", async () => {
+      const { fixture, result, attempts, failure } = runGrowth("twice");
+      expect(result.stderr).toContain("SIGXFSZ");
+      expect(attempts).toEqual([limit(6), limit(30)]);
+      expect(failure).toStrictEqual({ invocationId, reason: "data_growth" });
+      const directory = join(fixture.root, "coordination");
+      // The notification setup module also imports backup-control indirectly.
+      // Install the host stub before loading either of them.
+      const systemctl = vi.fn<(file: string, args: string[]) => string>();
+      vi.doMock("node:child_process", async (original) => ({
+        ...(await original<typeof import("node:child_process")>()),
+        execFileSync: systemctl,
+      }));
+      const {
+        backupMarkers,
+        operations,
+        readBackupStatus,
+        retainedBackup,
+        systemctlStatus,
+        unit,
+      } = await import("./fixtures/backup-failure.js").finally(() =>
+        vi.doUnmock("node:child_process"),
+      );
+      const marker = backupMarkers(directory);
+      const retry = "c".repeat(32);
+      let service = unit("failed", "exit-code", invocationId);
+      systemctl.mockImplementation((_file, args) =>
+        systemctlStatus(args, service),
+      );
+      const status = () => readBackupStatus(directory);
+      const { start, iso, db, restart, store, owner, sent } =
+        retainedBackup(status);
+      await marker(invocationId, "start", start);
+      await marker(invocationId, "exit-code", start + 20);
+      const target = "backup_create_" + invocationId;
+      const details = {
+        backupFailure: "data_growth",
+        nextBackupAt: "2030-01-01T02:27:43.000Z",
+      };
+      expect(await status()).toMatchObject({
+        ...details,
+        backup: { invocationId, active: "failed", result: "exit-code" },
+        auditOperations: [
+          {
+            id: target,
+            type: "create",
+            startedAt: iso(start),
+            finishedAt: iso(start + 20),
+            status: "failed",
+          },
+        ],
+      });
+      const history = () => db.auditLogs.search(operations, [], true);
+      const poll = restart();
+      await poll();
+      const incident = store.open("backup_failed");
+      if (!incident) throw new Error("Missing growth notification");
+      expect(incident).toMatchObject(details);
+      const failed = history().items[0];
+      expect(failed).toMatchObject({
+        actor_type: "system",
+        target_id: target,
+        created_at: iso(start),
+        outcome: "failed",
+        completion: {
+          result: "failed",
+          created_at: iso(start + 20),
+          backupFailure: "data_growth",
+        },
+      });
+      await poll();
+      expect(history().items).toStrictEqual([failed]);
+      const resumed = restart();
+      await marker(retry, "start", start + 60);
+      service = unit("activating", "success", retry);
+      expect(await status()).toMatchObject(details);
+      await resumed();
+      await resumed();
+      expect(store.open("backup_failed")).toStrictEqual(incident);
+      const running = history();
+      expect(running.total).toBe(2);
+      expect(
+        running.items.find((row) => row.target_id === target),
+      ).toStrictEqual(failed);
+      expect(
+        running.items.find((row) => row.target_id === "backup_create_" + retry),
+      ).not.toHaveProperty("completion");
+      const base = {
+        id: incident.id,
+        kind: "backup_failed",
+        severity: "critical",
+      };
+      const opened = {
+        ...base,
+        state: "opened",
+        time: incident.openedAt,
+        ...details,
+      };
+      expect(sent).toStrictEqual({ webhook: [opened], smtp: [opened] });
+      await marker(retry, "success", start + 90);
+      service = unit("inactive", "success");
+      expect(await status()).not.toHaveProperty("backupFailure");
+      await resumed();
+      await resumed();
+      expect(store.open("backup_failed")).toBeUndefined();
+      const closed = store.get(owner, incident.id);
+      expect(closed.closedAt).toBeTruthy();
+      const events = [
+        opened,
+        { ...base, state: "resolved", time: closed.closedAt },
+      ];
+      expect(sent).toStrictEqual({ webhook: events, smtp: events });
+      const after = history();
+      expect(after.total).toBe(2);
+      expect(after.items.find((row) => row.target_id === target)).toStrictEqual(
+        failed,
+      );
+      const success = after.items.find(
+        (row) => row.target_id === "backup_create_" + retry,
+      );
+      expect(success?.completion).toMatchObject({
+        result: "succeeded",
+        created_at: iso(start + 90),
+      });
+      expect(success?.completion).not.toHaveProperty("backupFailure");
+      expect(JSON.stringify(db.auditLogs.search(operations))).not.toMatch(
+        /backupFailure|data_growth/,
+      );
+    });
+
+    it("stops before the writer if free space no longer covers the original DB", () => {
+      const { attempts, result, failure } = runGrowth("lost");
+      expect(result.stderr).toContain(
+        "Insufficient space for backup on shared filesystem",
+      );
+      expect(attempts).toEqual([]);
+      expect(failure).toEqual({ invocationId, reason: "insufficient_space" });
+    });
+
+    it.each([
+      ["shared", "insufficient", 36, 24],
+      ["temporary", "insufficient", 16, 32],
+      ["destination", "insufficient", 32, 10],
+      ["destination", "files", 32, 13],
+    ] as const)(
+      "rechecks the %s reserve before retrying (%s)",
+      (filesystem, scenario, temporary, destination) => {
+        const { attempts, result, failure } = runGrowth(
+          scenario,
+          filesystem,
+          temporary,
+          destination,
+        );
+        expect(result.stderr).toContain(
+          `Insufficient space for backup on ${filesystem} filesystem`,
+        );
+        expect(attempts).toEqual([limit(filesystem === "shared" ? 6 : 7)]);
+        expect(failure).toEqual({ invocationId, reason: "insufficient_space" });
+      },
+    );
+
+    it.each([
+      ["stderr", "SQLITE_FULL"],
+      ["ioerr", "Unrelated I/O error"],
+      ["unchanged", "SIGXFSZ"],
+      ["short", "SIGXFSZ"],
+      ["cleanup", "Cannot discard snapshot"],
+    ])("does not start another writer for %s", (scenario, error) => {
+      const { attempts, result, failure } = runGrowth(scenario);
+      expect(result.stderr).toContain(error);
+      expect(attempts).toEqual([limit(6)]);
+      expect(failure).toEqual({ invocationId, reason: "other" });
+    });
+  },
+);
+
 it.runIf(linuxDescriptorAccess)(
   "records the creating release in the backup manifest",
   () => {
@@ -401,6 +721,66 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         projectFinalArtifactCount: 0,
       });
       expect(report.migrations.at(-1)?.version).toBe(42);
+    });
+
+    it("verifies a v1.12.0 recovery point with its source and output-only font", () => {
+      const fixture = backupFixture({ schemaVersion: 63 });
+      const row = registration("1", backupActor.userId);
+      const db = new RendererDatabase(fixture.databasePath);
+      try {
+        db.fonts.reserve(row);
+        db.fonts.finish(row.id, "ready");
+      } finally {
+        db.close();
+      }
+      mkdirSync(join(fixture.storageRoot, "fonts"));
+      writeFileSync(join(fixture.storageRoot, "fonts", row.sha256), "output");
+      const created = runBackup(fixture);
+      expect(created.status, created.stderr).toBe(0);
+      const restored = runRestore(fixture, backupArchive(fixture));
+      expect(restored.status, restored.stderr).toBe(0);
+      const report = JSON.parse(restored.stdout) as {
+        migrations: { version: number }[];
+      };
+      expect(report).toMatchObject({ projectSourceCount: 1 });
+      expect(report.migrations.at(-1)?.version).toBe(63);
+      const work = decryptBackup(fixture);
+      expect(readdirSync(join(work, "fonts"))).toEqual([row.sha256]);
+      rmSync(join(work, "fonts", row.sha256));
+      expect(runRestore(fixture, encryptBackup(fixture, work)).status).not.toBe(
+        0,
+      );
+    });
+
+    it("round-trips the official dependency closure and rejects damaged detached evidence", async () => {
+      const fixture = backupFixture();
+      const db = new RendererDatabase(fixture.databasePath);
+      const { storageRoot } = fixture;
+      let proof: string;
+      try {
+        const op = packGeneration(db, storageRoot, backupActor.userId).start();
+        await op.stage();
+        proof = op.current.pin.bundle.sha256;
+      } finally {
+        db.close();
+      }
+      const created = runBackup(fixture);
+      expect(created.status, created.stderr).toBe(0);
+      const restored = runRestore(fixture, backupArchive(fixture));
+      expect(restored.status, restored.stderr).toBe(0);
+      const work = decryptBackup(fixture);
+      const hashes = readdirSync(join(storageRoot, "fonts")).sort();
+      expect(readdirSync(join(work, "fonts")).sort()).toEqual(hashes);
+      for (const hash of hashes)
+        expect(readFileSync(join(work, "fonts", hash))).toEqual(
+          readFileSync(join(storageRoot, "fonts", hash)),
+        );
+      writeFileSync(join(work, "fonts", proof), "damaged");
+      expect(runRestore(fixture, encryptBackup(fixture, work)).status).not.toBe(
+        0,
+      );
+      rmSync(join(storageRoot, "fonts", proof));
+      expect(runBackup(fixture).status).not.toBe(0);
     });
 
     it("leases and restores a disabled registration with its evidence and both saved selections", async () => {
@@ -739,6 +1119,7 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         if (scheduled) writeFileSync(join(readings, "timer-stamp"), "");
         const environment = {
           BACKUP_SOURCE_COORDINATION_DIR: coordination,
+          INVOCATION_ID: "b".repeat(32),
           IMAGE_MANAGER_STATE_ROOT: join(fixture.root, "images"),
           HOST_READINGS_DIRECTORY: readings,
           NODE_OPTIONS: `--import=${new URL("./fixtures/host-readings.mjs", import.meta.url).href}`,
@@ -776,13 +1157,21 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
 
       it("holds a scheduled backup until an administrator requests one", async () => {
         const { fixture, record, wait } = loadedBackup(true);
+        const path = backupRecords(join(fixture.root, "coordination"));
+        const previous = {
+          invocationId: "a".repeat(32),
+          reason: "key",
+        } as const;
+        saveWorkRecord(path, "backupFailure", previous);
         const { child, closed, output } = await wait();
+        expect(readWorkRecords(path).backupFailure).toEqual(previous);
         child.kill("SIGCONT");
         expect((await closed)[0]).toBe(0);
         expect(output()).toContain(
           '"event":"backup.wait_ended","outcome":"requested"',
         );
         expect(record()?.state).toBe("finished");
+        expect(readWorkRecords(path)).not.toHaveProperty("backupFailure");
         expect(readdirSync(fixture.backupDirectory)).toHaveLength(1);
       }, 30_000);
 
@@ -965,7 +1354,7 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       }
     }, 30000);
 
-    it("protects revision inputs, exact final output generations and registered fonts during cleanup after a live unmark", async () => {
+    it("protects revision inputs, exact final outputs and registered fonts through cleanup after a child holding the lease dies", async () => {
       const fixture = backupFixture();
       const { projectId, revisionId, sourceId, storageRoot } = fixture;
       const extra = addUnrenderedRevision(fixture);
@@ -1056,9 +1445,12 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
               join(storageRoot, storage, String(generation), relativePath),
             ),
           ).toBe(false);
-        const paused = startPausedBackup(fixture, coordination);
+        const paused = startPausedBackup(fixture, coordination, true);
+        const active = () =>
+          withBackupLeaseState(coordination, (state) => state.hasActiveLease);
         try {
           await paused.waitUntilCopying();
+          expect(await active()).toBe(true);
           await projects.updateFinalVersion(
             actor,
             projectId,
@@ -1085,6 +1477,7 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
           );
           expect(database.jobs.get(jobId)?.status).toBe("succeeded");
           await paused.finish();
+          expect(await active()).toBe(false);
         } finally {
           await paused.stop();
         }
@@ -2088,7 +2481,7 @@ syncBuiltinESMExports();
       const executable = join(bin, "age");
       writeFileSync(
         executable,
-        '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do if [ "$1" = -o ]; then shift; printf partial > "$1"; exit 1; fi; shift; done\nexit 1\n',
+        '#!/bin/sh\necho "ENOSPC timeout bad key /private/age1secret" >&2\nwhile [ "$#" -gt 0 ]; do if [ "$1" = -o ]; then shift; printf partial > "$1"; exit 1; fi; shift; done\nexit 1\n',
         { mode: 0o700 },
       );
       return `${bin}:${process.env.PATH ?? ""}`;
@@ -2175,27 +2568,51 @@ syncBuiltinESMExports();
     }
 
     it.each([
-      ["creation", "Could not back up Project Source"],
-      ["encryption", "age failed"],
-      ["publication", "ENOSPC publishing backup"],
+      ["creation", "Could not back up Project Source", "mismatch"],
+      ["changed", "content does not match", "mismatch"],
+      ["encryption", "age failed", "other"],
+      ["recipient", "age failed", "key"],
+      ["publication", "ENOSPC publishing backup", "insufficient_space"],
+      ["collision", "EEXIST publishing backup", "conflict"],
+      ["timeout", "ETIMEDOUT publishing backup", "timeout"],
     ])(
       "reports %s failure and keeps the last verified generation",
-      (stage, error) => {
+      (stage, error, reason) => {
         const { fixture, environment, name, checkPrevious } =
           verifiedGeneration();
         const coordination = join(fixture.root, "coordination");
         mkdirSync(coordination);
         if (stage === "creation") rmSync(fixture.sourcePath);
+        if (stage === "changed")
+          writeFileSync(
+            fixture.sourcePath,
+            Buffer.alloc(statSync(fixture.sourcePath).size),
+          );
+        const invocationId = "a".repeat(32);
         const result = runBackup(fixture, {
           ...environment,
+          INVOCATION_ID: invocationId,
           BACKUP_SOURCE_COORDINATION_DIR: coordination,
+          ...(stage === "recipient" && {
+            BACKUP_AGE_RECIPIENT_FILE: join(fixture.root, "missing-recipient"),
+          }),
           ...(stage === "encryption" && {
             PATH: failedEncryptionPath(fixture),
           }),
-          ...(stage === "publication" && { FAIL_BACKUP_LINK: "1" }),
+          ...(stage === "publication" && { FAIL_BACKUP_LINK: "ENOSPC" }),
+          ...(stage === "collision" && { FAIL_BACKUP_LINK: "EEXIST" }),
+          ...(stage === "timeout" && { FAIL_BACKUP_LINK: "ETIMEDOUT" }),
         });
         expect(result.status, result.stderr).toBe(1);
         expect(result.stderr).toContain(error);
+        const path = backupRecords(coordination);
+        expect(statSync(path).mode & 0o777).toBe(0o640);
+        expect(readWorkRecords(path).backupFailure).toEqual({
+          invocationId,
+          reason,
+        });
+        expect(readFileSync(path, "utf8")).not.toContain(fixture.root);
+        expect(readFileSync(path, "utf8")).not.toContain("age1secret");
         expect(result.stdout).not.toMatch(
           /backup\.completed|backup\.retention/,
         );
@@ -3238,7 +3655,15 @@ syncBuiltinESMExports();
     it("fails closed when an active Project Source is absent", () => {
       const fixture = backupFixture();
       rmSync(fixture.sourcePath);
-      const backup = runBackup(fixture);
+      const coordination = join(fixture.root, "coordination");
+      mkdirSync(coordination);
+      const backup = runBackup(fixture, {
+        BACKUP_SOURCE_COORDINATION_DIR: coordination,
+        INVOCATION_ID: "a".repeat(32) + "/private",
+      });
+      expect(readWorkRecords(backupRecords(coordination))).not.toHaveProperty(
+        "backupFailure",
+      );
       expect(backup.status).not.toBe(0);
       expect(backup.stderr).toContain("Could not back up Project Source");
       expect(readdirSync(fixture.backupDirectory)).toEqual([]);
@@ -3483,6 +3908,7 @@ function runCapacityCheck(
     filesystem: string;
     temporaryMiB: number;
     destinationMiB: number;
+    retry?: { temporaryMiB: number; destinationMiB: number };
   },
   destination = fixture.backupDirectory,
   environment: NodeJS.ProcessEnv = {},
@@ -3503,7 +3929,10 @@ const { stat, mkdtemp, rm } = fs;
 const temporaryRoot = ${JSON.stringify(temporaryRoot)};
 const destinationProbe = ${JSON.stringify(fixture.backupDirectory)};
 const reuseMiB = ${JSON.stringify(reuseMiB ?? null)};
+const retry = ${JSON.stringify(capacity.retry ?? null)};
+const root = ${JSON.stringify(fixture.root)};
 let work;
+let discardedBytes = 0n;
 async function snapshotSize() {
   if (!work) return 0n;
   try {
@@ -3521,18 +3950,23 @@ fs.stat = async (path, ...options) => {
 };
 fs.statfs = async (path, options) => {
   if (options.bigint !== true) throw new Error("Expected bigint disk probe");
+  // Leave the reserve, journal header and exactly one data block.
+  if (work && process.env.GROWTH_SCENARIO === "lost") return { bsize: 4096n, bavail: 512n + 16n + 1n };
   const stagedBlocks = ((await snapshotSize()) + 4095n) / 4096n;
-  if (path === temporaryRoot) return { bsize: 4096n, bavail: ${capacity.temporaryMiB}n * 256n - stagedBlocks };
-  if (path === destinationProbe) return { bsize: 4096n, bavail: ${capacity.destinationMiB}n * 256n - (${capacity.filesystem === "shared"} ? stagedBlocks : 0n) };
+  const space = retry && discardedBytes ? retry : ${JSON.stringify(capacity)};
+  if (path === temporaryRoot) return { bsize: 4096n, bavail: BigInt(space.temporaryMiB) * 256n - stagedBlocks };
+  if (path === destinationProbe) return { bsize: 4096n, bavail: BigInt(space.destinationMiB) * 256n - (${capacity.filesystem === "shared"} ? stagedBlocks : 0n) };
   throw new Error("Unexpected disk probe: " + path);
 };
 fs.mkdtemp = async (prefix) => {
+  if (work) return mkdtemp(prefix);
   if (reuseMiB === null) throw new Error("Backup reached staging");
   const database = new DatabaseSync(process.env.DATABASE_PATH);
   try {
     const pages = database.prepare("PRAGMA page_count");
     const before = pages.get().page_count;
     database.prepare("INSERT INTO retained_history VALUES (zeroblob(?))").run(reuseMiB * 1024 ** 2);
+    if (process.env.GROWTH_SCENARIO === "files") database.exec("UPDATE sources SET size=4*1024*1024");
     if (pages.get().page_count !== before) throw new Error("Writer did not reuse freelist pages");
   } finally {
     database.close();
@@ -3541,8 +3975,12 @@ fs.mkdtemp = async (prefix) => {
   return work;
 };
 fs.rm = async (path, options) => {
-  if (path === work) {
-    await fs.writeFile(join(${JSON.stringify(fixture.root)}, "snapshot-bytes"), String(await snapshotSize()));
+  if (work && path === join(work, "renderer.sqlite3")) {
+    discardedBytes = await snapshotSize();
+    if (process.env.GROWTH_SCENARIO === "cleanup") throw new Error("Cannot discard snapshot");
+  }
+  if (path === work && process.env.GROWTH_SCENARIO !== "success") {
+    await fs.writeFile(join(root, "snapshot-bytes"), String(discardedBytes || await snapshotSize()));
     const copied = await fs.readdir(work);
     if (copied.includes("project-sources") || copied.some((name) => name.endsWith(".tar")))
       throw new Error("Backup copied archive data before rechecking capacity");
@@ -3552,8 +3990,11 @@ fs.rm = async (path, options) => {
 syncBuiltinESMExports();
 `,
   );
+  const imports = [pathToFileURL(hook)];
+  if (capacity.retry)
+    imports.push(new URL("./fixtures/backup-growth.mjs", import.meta.url));
   return runBackup(fixture, {
-    NODE_OPTIONS: `--import=${pathToFileURL(hook).href}`,
+    NODE_OPTIONS: imports.map((url) => `--import=${url.href}`).join(" "),
     TMPDIR: temporaryRoot,
     BACKUP_DIRECTORY: destination,
     BACKUP_SOURCE_COORDINATION_DIR: coordination,
@@ -3579,21 +4020,49 @@ function backupEnvironment(
 function startPausedBackup(
   fixture: ReturnType<typeof backupFixture>,
   coordination: string,
+  killLeaseHolder = false,
 ) {
   // Pause before the first Source is copied, with the real snapshot lease held.
   const preload = `
     import fs from "node:fs/promises";
+    import { spawn } from "node:child_process";
+    import { once } from "node:events";
     import { syncBuiltinESMExports } from "node:module";
+    import { readMutationIdentity } from ${JSON.stringify(new URL("../deploy/scripts/mutation-lock.mjs", import.meta.url).href)};
+    let leaseFd;
+    async function killHolder() {
+      // flock has already exited. Give a disposable child a reference to
+      // the same locked description and prove it holds the lease before killing it.
+      const parent = await readMutationIdentity("self", leaseFd);
+      if (!parent) throw new Error("Parent does not hold the lease");
+      const holder = spawn("/usr/bin/sleep", ["20"], {
+        stdio: ["ignore", "ignore", "ignore", leaseFd],
+      });
+      const stopped = once(holder, "close");
+      try {
+        const lock = await readMutationIdentity(holder.pid, 3);
+        if (!lock || lock.ino !== parent.ino || lock.dev !== parent.dev)
+          throw new Error("Child did not inherit the lease");
+      } finally {
+        holder.kill("SIGKILL");
+        const [, signal] = await stopped;
+        if (signal !== "SIGKILL") throw new Error("Lease holder survived");
+      }
+    }
     const open = fs.open;
     fs.open = async (path, flags, mode) => {
       if (typeof path === "string" && path.startsWith("/proc/self/fd/") && path.endsWith("/source.zip")) {
         fs.open = open;
         syncBuiltinESMExports();
+        if (${killLeaseHolder}) await killHolder();
         process.send("copying");
         await new Promise(resolve => process.once("message", resolve));
         process.disconnect();
       }
-      return open(path, flags, mode);
+      const handle = await open(path, flags, mode);
+      if (typeof path === "string" && path.startsWith(process.env.BACKUP_SOURCE_COORDINATION_DIR + "/.pending-lease-"))
+        leaseFd = handle.fd;
+      return handle;
     };
     syncBuiltinESMExports();
   `;

@@ -4,6 +4,8 @@ import {
 } from "../../../packages/server-setup-core/src/retention-options.mjs";
 import { adminLabels as a, words as t, locale } from "./terminal.js";
 import { terminalText } from "../../../packages/server-setup-core/src/text-view.mjs";
+import { fontLabels } from "./font-updates.js";
+import { fontsourceLabels } from "./system-status.js";
 import { auditMenuOptions } from "./audit.js";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
@@ -453,7 +455,15 @@ export async function chooseAdminInvocation(
         : humanText("returnToHostDefault")) + "\n",
     );
   }
-  if (!(await confirm(message.confirm))) return undefined;
+  if (path.join(" ") === "system set-font-updates")
+    terminal.write(fontLabels.fontUpdatesOff + "\n");
+  if (path.join(" ") === "system confirm-fontsource")
+    terminal.write(fontsourceLabels.fontsourceRisk + "\n");
+  if (
+    path.join(" ") !== "system preview-fontsource" &&
+    !(await confirm(message.confirm))
+  )
+    return undefined;
   if (selected.options.some((option) => option.long === "--yes"))
     push(selected, "--yes");
   const args = [

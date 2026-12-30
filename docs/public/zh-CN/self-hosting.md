@@ -4,10 +4,10 @@ category: 自托管
 title: 在自己的服务器上运行
 description: 了解支持的部署架构，准备服务器，并完成初始设置、更新和备份。
 navOrder: 63
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.2.0"
-revision: "0dfc69258189"
-translatedFrom: "f29039b51758"
+revision: "7d74a7cd3c0e"
+translatedFrom: "177a5a6c6278"
 ---
 
 ## 安装方式 {#現在の提供状況}
@@ -99,6 +99,56 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 ```
 
 在 `/admin/` 中打开 **API 密钥**，按名称和前缀找到该密钥。在**详情**中核对密钥 ID、服务账号和权限。点击该行的**撤销**并确认。然后选择**签发API 密钥**，选择服务账号、密钥类型和所需权限，输入名称并点击**签发**。点击**复制**，将密钥保存在安全的位置，然后点击**关闭**。密钥只显示一次。请通过安全渠道发送密钥。
+
+## 将 Renderer 连接到公共网关 {#ai-relay}
+
+管理员只需启用一次 HTTPS 中继或代理。
+
+**HTTPS**
+
+在服务器设置中打开 **HTTPS 中继**，检查公开地址。`/mcp` 和 `/.well-known/oauth-protected-resource/mcp` 必须可通过 HTTPS 端口 443 访问。
+
+也可以用 `sudo n624-latex server ai https status --json` 查看状态。用 `sudo n624-latex server ai https enable` 或 `sudo n624-latex server ai https disable` 预览更改，再在同一命令后加上 `--approval ID` 确认。通常，Remote MCP 会重新启动。如果服务已停止或因故障退出，系统会保存关闭中继的设置，不会启动服务。下次启动时中继仍将关闭。停用中继后，仍会保留与代理共享的密钥。
+
+**代理**
+
+`server ai` 仍支持旧名称 `server chatgpt`。用 `--skip` 跳过设置。用 `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` 注册代理，然后另行配置并启动服务。用 `sudo n624-latex server ai --status` 查看状态。
+
+`--stop` 停止并禁用服务。`--retire-key` 会先撤销密钥再停止并禁用服务。如需轮换密钥，请在注册命令后加上 `--rotate-agent-key`。成功轮换密钥后，请重启代理服务。如果在 `--retire-key` 之后重新注册，请改为运行 `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`。
+
+[添加应用](/zh-CN/docs/ai-connections/#アプリを追加する)
+
+### ChatGPT 附件 {#chatgpt-attachments}
+
+直连 Remote MCP 或使用 HTTPS 中继时，由 Renderer 获取文件。`REMOTE_MCP_FILE_ORIGINS` 未设置或留空时，导入功能关闭。使用代理时请参阅[网关设置](#public-mcp-gateway)。
+
+OpenAI 未指定文件分发主机。如果主机发生变化，固定列表可能失效（`ATTACHMENT_ORIGIN_INVALID`）。使用 ChatGPT 时，建议在 `/etc/latex-renderer/renderer.env` 中设置 `REMOTE_MCP_FILE_ORIGINS=*`。
+
+> [!WARNING]
+> `*` 必须单独使用。与其他来源混用会导致服务无法启动。这样设置后，已登录且拥有 `mcp:render` 权限的用户可让服务在时间、大小和并发限制内通过 443 端口访问公共 HTTPS 网址并获取文件。
+>
+> 两种方式均拒绝包含凭据或片段的网址、重定向、直接填写的 IP 地址、非公网地址以及已知的 Renderer 和网关主机名。未登记的别名可能无法识别。请勿在日志中记录签名网址或主机名。
+
+运行 `sudo systemctl restart latex-renderer-remote-mcp.service`。在 ChatGPT 中刷新工具，检查 `get_renderer_capabilities` 返回的 `attachmentImport`，再试着导入 ZIP 和检查 PDF。要关闭导入，请清空 `REMOTE_MCP_FILE_ORIGINS`，重启服务并刷新工具。
+
+仅在逐一指定来源时，才需要用直连 Remote MCP 的测试账号调用 `get_profile`。将其 ID 填入 `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`，重启并刷新工具。在 ChatGPT 中附上示例文件，调用 `verify_attachment_delivery_origin`。此工具只返回 HTTPS 来源，不下载文件。公共网关不提供此工具。
+
+在 `REMOTE_MCP_FILE_ORIGINS` 中填入核实过的 HTTPS 来源（DNS 名称，443 端口），用英文逗号分隔。删除 `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`，重启并刷新工具。
+
+### 自行运营公共网关 {#public-mcp-gateway}
+
+编辑 `/etc/latex-renderer-mcp-gateway/gateway.env`。暂停接收新上传，等正在进行的调用、上传和完成请求的重试都在同一进程内结束后再重启网关。
+
+代理向外连接时由网关获取文件。未设置 `GATEWAY_FILE_ORIGINS` 时只允许 `https://files.oaiusercontent.com`，留空则关闭导入。可用英文逗号分隔已核实的来源，使用 ChatGPT 时建议设置 `GATEWAY_FILE_ORIGINS=*`。适用相同的[访问规则和排除条件](#chatgpt-attachments)。重启后刷新工具，用 ZIP 和 PDF 验证。
+
+- [附件限制](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), 代理转发 (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
+- 常规调用共用 `GATEWAY_MAX_OPERATIONS`（每个进程 256 次）和 `GATEWAY_MAX_OPERATIONS_PER_PROFILE`（通常每个配置文件 32 次）的并发上限。各自设为 `0` 即可取消相应限制。旧设置 `GATEWAY_MAX_OPERATIONS=2` 仍会限制为两次，请调高或删除。
+- `GATEWAY_QUEUE_WAIT_MS` 通常允许等待 10000 毫秒，设为 `0` 时立即拒绝。队列上限由 `GATEWAY_MAX_QUEUED`（总计 16 次）和 `GATEWAY_MAX_QUEUED_PER_PROFILE`（通常每个配置文件 4 次）控制。队列已满或等待超时时，网关会返回 `gateway_busy`。
+- 超过 `GATEWAY_ORDINARY_RESPONSE_BYTES`（默认 160 KiB）的响应会全额计入 `GATEWAY_LARGE_BUDGET_BYTES`（默认 48 MiB）。`GATEWAY_MAX_RESPONSE_BYTES` 限制单个响应的大小（示例为 24 MiB）。达到全局或单个配置文件的上限（`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`）时，新调用、HTTPS 读取和代理文件通道的读取会等待。仍可取消操作。占用名额或内存的响应无论大小，默认都须在就绪后 60 秒内发送完毕（`GATEWAY_REPLY_DELIVERY_MS`）。请查看[服务内存上限](#service-memory-limits)和[完整设置表](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md)。
+
+默认设置 `GATEWAY_NATIVE_UPLOADS=off` 隐藏原生上传。`test` 向列出的配置文件开放，`on` 向所有配置文件开放，两种模式都要求 `mcp:render` 权限。授予全部权限时，默认有 74 个工具，开启上传后有 77 个。下载和网址导入不受影响。
+
+使用 `test` 时，用每个测试账号通过网关调用 `get_profile`，将 `structuredContent.id` 复制到 `GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS`。至少填写一个 ID，不能重复，用英文逗号分隔且不要加空格。使用 `off` 和 `on` 时列表必须留空。
 
 ## 更新与回滚 {#更新とロールバック}
 
@@ -265,13 +315,13 @@ MemoryMax=2G
 
 ## 手动及旧版部署（tarball 安装） {#手動配置-旧版向けの構築手順-tarball-導入}
 
-通过 APT 软件包和 `sudo /usr/bin/n624-latex server setup` 安装时，手动解压、准备主机及运行所有者注册脚本均由向导引导或执行。如需从 `v1.11.0` 发行包手动部署，或查看公开入口和更改认证方法的细节，请展开以下内容。
+通过 APT 软件包和 `sudo /usr/bin/n624-latex server setup` 安装时，手动解压、准备主机及运行所有者注册脚本均由向导引导或执行。如需从 `v1.12.2` 发行包手动部署，或查看公开入口和更改认证方法的细节，请展开以下内容。
 
-> [!DETAILS] 手动下载、验证和部署 v1.11.0 并注册所有者
+> [!DETAILS] 手动下载、验证和部署 v1.12.2 并注册所有者
 >
-> 新的手动安装使用正式版 [v1.11.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.11.0)（`latex-renderer-server-1.11.0-managed.tar.gz`）。发布后无法替换标签或发行文件。常规运维不支持直接从开发分支 `main` 部署或在本地通过 `docker build` 构建 TeX 镜像。
+> 新的手动安装使用正式版 [v1.12.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.12.2)（`latex-renderer-server-1.12.2-managed.tar.gz`）。发布后无法替换标签或发行文件。常规运维不支持直接从开发分支 `main` 部署或在本地通过 `docker build` 构建 TeX 镜像。
 >
-> ### 下载并验证 v1.11.0 {#v1-6-9をダウンロードして検証}
+> ### 下载并验证 v1.12.2 {#v1-6-9をダウンロードして検証}
 >
 > 请根据 `version=` 调整 `asset=`。 v1.8 及更高版本使用 `latex-renderer-server-$version-managed.tar.gz`，更早的版本请去掉文件名中的 `-managed`。
 >
@@ -280,7 +330,7 @@ MemoryMax=2G
 > 以普通用户在同一 Bash 会话中执行以下命令。它们会验证 GitHub Releases 的 SHA-256 和 GitHub Actions 的构建来源证明。通过公开 API 将证明数据传入 `gh`，无需 GitHub 登录或令牌。任一步骤失败时，`bundle_root` 不会被设置，请排除原因后重试。
 >
 > ```bash
-> version=1.11.0
+> version=1.12.2
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

@@ -7,6 +7,47 @@ const read = (path: string) => readFileSync(path, "utf8");
 
 describe("application updater privilege boundary", () => {
   it.each([
+    ["short", 15_000, 16],
+    ["long", 60_000, 61],
+    ["restore", 0, 1],
+    ["other", 0, 1],
+  ] as const)(
+    "bounds start lock contention (%s)",
+    async (scenario, wait, attempts) => {
+      const controller = read("deploy/scripts/update-manager.mjs");
+      const source = controller.slice(
+        controller.indexOf("async function acquireStartLock("),
+        controller.indexOf("function failedStepStatus("),
+      );
+      const busy =
+        "Another application or TeX environment mutation is already running";
+      expect(read("deploy/scripts/mutation-lock.mjs")).toContain(busy);
+      const error = Object.assign(
+        new Error(scenario === "restore" ? "Finish backup restore" : busy),
+        { code: scenario === "other" ? "EACCES" : "MUTATION_LOCK_BUSY" },
+      );
+      let elapsed = 0;
+      let calls = 0;
+      const lock = {};
+      const pending = runInNewContext(source + "\nacquireStartLock(60_000)", {
+        performance: { now: () => elapsed },
+        delay: (ms: number) => {
+          elapsed += ms;
+        },
+        acquireMutationLock: () => {
+          calls++;
+          if (scenario === "short" && elapsed >= 15_000) return lock;
+          throw error;
+        },
+      }) as Promise<unknown>;
+      if (scenario === "short") await expect(pending).resolves.toBe(lock);
+      else await expect(pending).rejects.toBe(error);
+      expect(elapsed).toBe(wait);
+      expect(calls).toBe(attempts);
+    },
+  );
+
+  it.each([
     "legacy",
     "unknown-status",
     "old-protocol",

@@ -36,7 +36,20 @@ export class LocalRelayGrants {
   }
 
   close(): void {
+    if (this.#db.isTransaction) throw new Error("Relay grants are busy");
     this.#db.close();
+  }
+
+  // Offline only. Keep other writers out through the Renderer COMMIT.
+  // This connection never publishes a change as part of that transaction.
+  withGrantLock(operation: () => boolean): void {
+    this.#db.exec("BEGIN IMMEDIATE");
+    try {
+      if (!Object.is(operation(), true))
+        throw new Error("Incomplete grant check");
+    } finally {
+      this.#db.exec("ROLLBACK");
+    }
   }
 
   create(
@@ -96,6 +109,7 @@ export class LocalRelayGrants {
   }
 
   revoke(id: string, userId?: string): boolean {
+    if (this.#db.isTransaction) throw new Error("Relay grants are busy");
     return (
       this.#db
         .prepare(

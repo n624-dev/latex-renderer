@@ -21,9 +21,19 @@ import {
   type RendererRelayDownloadTarget,
 } from "../packages/contracts/src/renderer-relay.js";
 import { expect, it, vi } from "vitest";
+import {
+  dispatchLimits,
+  DispatchCapacity,
+} from "../apps/public-mcp-gateway/src/dispatch-capacity.js";
 import { createGateway } from "../apps/public-mcp-gateway/src/gateway.js";
 import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-credential-keys.js";
 import * as httpsJson from "../apps/public-mcp-gateway/src/https-json.js";
+import {
+  mcpFailureFields,
+  observeMcpResponse,
+  recordMcpCheck,
+  type McpRequestLog,
+} from "../apps/public-mcp-gateway/src/mcp-request-log.js";
 import { RelayReferences } from "../apps/public-mcp-gateway/src/relay-references.js";
 import {
   bodyWithGatewayRequestId,
@@ -133,6 +143,8 @@ it("keeps payloads out of gateway logs during requests and failed download strea
   const origin = "https://gateway.example.com";
   const host = new URL(origin).host;
   const redirect = "https://client.example.com/callback";
+  const clientId = "https://client.example.com/metadata";
+  const jwksUri = "https://client.example.com/jwks";
   const key = Buffer.alloc(32, 10);
   const https = new HttpsCredentialKeys("current", new Map([["current", key]]));
   const store = new SqliteConnectionStore(":memory:");
@@ -171,20 +183,34 @@ it("keeps payloads out of gateway logs during requests and failed download strea
       maxDownloadBytes: 512 * 1024,
       maxSockets: 2,
       concurrency: 1,
+      capacity: dispatchLimits(
+        { GATEWAY_MAX_OPERATIONS: "1", GATEWAY_MAX_QUEUED: "1" },
+        1024 ** 2,
+        1000,
+        1024,
+      ),
       registrations: 5,
       attempts: { perTransport: 2, perInstance: 2, total: 5 },
       timeoutMs: 1000,
     },
     dcrRedirectUris: new Set([redirect]),
     cimdClients: new Map([
-      [
-        "https://client.example.com/metadata",
-        {
-          jwksUri: "https://client.example.com/jwks",
-          redirectUris: new Set([redirect]),
-        },
-      ],
+      [clientId, { jwksUri, redirectUris: new Set([redirect]) }],
     ]),
+    fetchClientMetadata: () =>
+      Promise.resolve({
+        json: {
+          client_id: clientId,
+          client_name: "private-client-name",
+          redirect_uris: [redirect],
+          grant_types: ["authorization_code"],
+          response_types: ["code"],
+          token_endpoint_auth_method: "private_key_jwt",
+          token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+          jwks_uri: jwksUri,
+        },
+        cacheControl: "max-age=300",
+      }),
     allowRegistration,
   });
   try {
@@ -361,6 +387,38 @@ it("keeps payloads out of gateway logs during requests and failed download strea
     expect(requestLogs.slice(0, 4).map(({ requestId }) => requestId)).toEqual(
       requestIds.slice(0, 4),
     );
+    expect(requestLogs[0]).not.toHaveProperty("oauthReason");
+    expect(requestLogs[1]).not.toHaveProperty("mcpReason");
+    expect(requestLogs[2]).not.toHaveProperty("mcpReason");
+    for (const [extra, oauthReason] of [
+      ["", "assertion_required"],
+      ["&client_assertion=private-assertion", "invalid_assertion"],
+      ["&client_secret=private-secret", "unsupported_credentials"],
+    ] as const) {
+      const response = await send(
+        "/oauth/token",
+        new URLSearchParams({
+          grant_type: "authorization_code",
+          client_id: clientId,
+          code: "private-code",
+          code_verifier: "private-verifier",
+        }).toString() + extra,
+        { "Content-Type": "application/x-www-form-urlencoded" },
+      );
+      expect(response).toEqual({
+        status: 400,
+        body: '{"error":"invalid_client"}',
+      });
+      expect(JSON.parse(String(info.mock.lastCall?.[0]))).toEqual({
+        event: "public_mcp_gateway.request",
+        requestId: requestIds.at(-1),
+        route: "/oauth/token",
+        method: "POST",
+        status: 400,
+        durationMs: expect.any(Number) as unknown,
+        oauthReason,
+      });
+    }
 
     allowRegistration.mockImplementationOnce(() => {
       throw new Error("registration failed");
@@ -433,6 +491,95 @@ it("keeps payloads out of gateway logs during requests and failed download strea
       release();
       client.destroy();
     }
+    // Hold the first response unread. The second waits and the third
+    // receives a pre-dispatch refusal, each under its own request ID.
+    const call = () =>
+      gateway.fetch(
+        new Request(origin + "/mcp", {
+          method: "POST",
+          headers: {
+            Accept: "application/json, text/event-stream",
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + token,
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: rpcId,
+            method: "tools/call",
+            params: {
+              name: "check_fonts",
+              arguments: { names: [requestBody] },
+            },
+          }),
+        }),
+      );
+    // The threshold starts accounting. The configured response cap still
+    // applies to the entire message, including for check_fonts.
+    const charges: boolean[] = [];
+    httpsRequest.mockImplementationOnce(async ({ reply, signal }) => {
+      if (!reply) throw new Error("Missing response accounting");
+      await reply.read(163840, 163841, signal);
+      charges.push(reply.charged);
+      await reply.read(163841, 163841, signal);
+      charges.push(reply.charged);
+      reply.complete(163841);
+      return {
+        result: {
+          structuredContent: {
+            success: true,
+            operation: "check_fonts",
+            result: { fonts: [{ name: requestBody, available: true }] },
+          },
+        },
+      };
+    });
+    const held = await call();
+    const sent = httpsRequest.mock.lastCall?.[0];
+    expect(sent?.body?.text).toContain('"check_fonts"');
+    expect(sent?.maxResponseBytes).toBe(1024 ** 2);
+    expect(charges).toEqual([false, true]);
+    expect(sent?.reply?.charged).toBe(true);
+    const acquire = Reflect.get(DispatchCapacity.prototype, "acquire");
+    let notify!: () => void;
+    const queued = new Promise<void>((resolve) => {
+      notify = resolve;
+    });
+    using admission = vi
+      .spyOn(DispatchCapacity.prototype, "acquire")
+      .mockImplementationOnce(function (this: DispatchCapacity, ...args) {
+        const lease = acquire.call(this, ...args);
+        notify();
+        return lease;
+      });
+    const waiting = call();
+    await queued;
+    expect(admission).toHaveBeenCalledOnce();
+    const refused = await call();
+    expect(await refused.text()).toContain("gateway_busy");
+    expect(held.headers.get("Content-Type")).toMatch(/^text\/event-stream\b/i);
+    expect(httpsJson.parseMcpEventStream(await held.text())).toMatchObject({
+      jsonrpc: "2.0",
+      id: rpcId,
+      result: {
+        structuredContent: { success: true, operation: "check_fonts" },
+      },
+    });
+    expect(sent?.reply?.charged).toBe(false);
+    const served = await waiting;
+    await served.text();
+    const entries = info.mock.calls.map(
+      ([line]) => JSON.parse(String(line)) as Record<string, unknown>,
+    );
+    expect(
+      entries.find(
+        (entry) => entry.requestId === refused.headers.get("X-Request-Id"),
+      ),
+    ).toMatchObject({ capacityRefusal: "queue" });
+    expect(
+      entries.find(
+        (entry) => entry.requestId === served.headers.get("X-Request-Id"),
+      ),
+    ).toMatchObject({ capacityWait: "queued" });
     const output = inspect(
       [log, info, warn, error, debug].map((sink) => sink.mock.calls),
       { depth: null },
@@ -441,6 +588,11 @@ it("keeps payloads out of gateway logs during requests and failed download strea
       "external-untrusted",
       requestBody,
       malformedBody,
+      clientId,
+      "private-assertion",
+      "private-secret",
+      "private-code",
+      "private-verifier",
       rpcId,
       pdf.toString(),
       upstreamBody,
@@ -454,6 +606,384 @@ it("keeps payloads out of gateway logs during requests and failed download strea
     await gateway.server[Symbol.asyncDispose]();
     store.close();
   }
+});
+
+it("correlates only fixed MCP rejection details with each wire response", async () => {
+  const origin = "https://gateway.example.com";
+  const key = Buffer.alloc(32, 7);
+  const store = new SqliteConnectionStore(":memory:");
+  const uploads = vi.fn(() => true);
+  using info = vi.spyOn(console, "info").mockImplementation(() => {});
+  const gateway = createGateway({
+    origin,
+    version: "test",
+    store,
+    nativeUploadsAllowed: uploads,
+    secrets: {
+      refresh: key,
+      pairing: key,
+      references: key,
+      https: new HttpsCredentialKeys("test", new Map([["test", key]])),
+    },
+    limits: {
+      pending: 5,
+      maxBodyBytes: 1024,
+      maxSourceBytes: 4096,
+      maxResponseBytes: 1024 ** 2,
+      maxDownloadBytes: 4096,
+      maxSockets: 2,
+      concurrency: 2,
+      registrations: 5,
+      timeoutMs: 1000,
+      capacity: dispatchLimits(
+        { GATEWAY_BODY_BUDGET_BYTES: "2048" },
+        1024 ** 2,
+        1000,
+        1024,
+      ),
+      attempts: { perTransport: 2, perInstance: 2, total: 5 },
+    },
+    dcrRedirectUris: new Set(["https://client.example.com/callback"]),
+    cimdClients: new Map(),
+    allowRegistration: () => false,
+  });
+  try {
+    const instance = "instance_" + "a".repeat(32);
+    store.putVerifiedInstance({ id: instance, publicKey: "fixture-key" });
+    const transport = store.addTransport(instance, {
+      kind: "agent",
+      publicKey: "agent-key",
+    });
+    const now = Date.now();
+    const { token } = publicGatewaySession(
+      gateway.tokens,
+      store.createAuthorization(
+        {
+          profileId: store.profileFor(instance, "local-user").id,
+          transportId: transport.id,
+          localGrantId: "local-grant",
+          scopes: ["mcp:read", "mcp:render"],
+          expiresAt: now + 60_000,
+        },
+        now,
+      ),
+    );
+    const revision = "2026-07-28";
+    const versionKey = "io.modelcontextprotocol/protocolVersion";
+    const infoKey = "io.modelcontextprotocol/clientInfo";
+    const capsKey = "io.modelcontextprotocol/clientCapabilities";
+    const meta = {
+      [versionKey]: revision,
+      [infoKey]: { name: "private-client", version: "1" },
+      [capsKey]: {},
+    };
+    const modern = {
+      "Mcp-Method": "tools/list",
+      "MCP-Protocol-Version": revision,
+    };
+    const labels = { mcpMethod: "tools/list", mcpProtocolVersion: revision };
+    const rpc = { jsonrpc: "2.0", id: "private-id", method: "tools/list" };
+    const list = { ...rpc, params: { _meta: meta } };
+    async function check(
+      body: unknown,
+      headers: Record<string, string>,
+      status: number,
+      fields: Record<string, unknown>,
+      method = "POST",
+    ) {
+      const response = await gateway.fetch(
+        new Request(origin + "/mcp?private=query", {
+          method,
+          headers: {
+            Authorization: "Bearer " + token,
+            Accept: "application/json, text/event-stream",
+            "Content-Type": "application/json",
+            ...headers,
+          },
+          ...(method === "POST" && {
+            body: typeof body === "string" ? body : JSON.stringify(body),
+          }),
+        }),
+      );
+      expect(response.status).toBe(status);
+      const requestId = response.headers.get("X-Request-Id");
+      const entries = info.mock.calls
+        .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+        .filter((entry) => entry.requestId === requestId);
+      expect(entries).toEqual([
+        {
+          event: "public_mcp_gateway.request",
+          requestId,
+          route: "/mcp",
+          method,
+          status,
+          durationMs: expect.any(Number) as unknown,
+          ...fields,
+        },
+      ]);
+      const text = await response.text();
+      if (fields.mcpErrorCode !== undefined)
+        expect(JSON.parse(text)).toMatchObject({
+          jsonrpc: "2.0",
+          error: { code: fields.mcpErrorCode },
+        });
+      return text;
+    }
+    const mismatch = { mcpReason: "header_mismatch", mcpErrorCode: -32020 };
+    const name = "import_attached_tex_zip";
+    const call = {
+      ...rpc,
+      method: "tools/call",
+      params: {
+        name,
+        _meta: meta,
+        arguments: {
+          file: {
+            id: "private-file-id",
+            name: "private-file.zip",
+            size: 1,
+            mimeType: "application/zip",
+            digest: { algorithm: "sha-256", value: "a".repeat(43) },
+          },
+        },
+      },
+    };
+    const callHeaders = {
+      ...modern,
+      "Mcp-Method": "tools/call",
+      "Mcp-Name": name,
+    };
+    const replies = await Promise.all([
+      check(list, { ...modern, "Mcp-Method": "private-method" }, 400, {
+        ...mismatch,
+        mcpHeader: "Mcp-Method",
+        mcpProtocolVersion: revision,
+      }),
+      check(list, { ...modern, "MCP-Protocol-Version": "2025-11-25" }, 400, {
+        ...mismatch,
+        mcpHeader: "MCP-Protocol-Version",
+        ...labels,
+        mcpProtocolVersion: "2025-11-25",
+      }),
+      check(call, { ...callHeaders, "Mcp-Name": "private-name" }, 400, {
+        ...mismatch,
+        mcpHeader: "Mcp-Name",
+        ...labels,
+        mcpMethod: "tools/call",
+      }),
+      check(list, {}, 400, { ...mismatch, mcpHeader: "MCP-Protocol-Version" }),
+    ]);
+    expect(replies[0]).toContain("private-method");
+    expect(replies[2]).toContain("private-name");
+    const capability = await check(call, callHeaders, 400, {
+      ...labels,
+      mcpMethod: "tools/call",
+      mcpReason: "missing_client_capability",
+      mcpErrorCode: -32021,
+    });
+    expect(JSON.parse(capability)).toMatchObject({
+      id: rpc.id,
+      error: {
+        data: {
+          requiredCapabilities: {
+            extensions: { "io.modelcontextprotocol/files": { upload: {} } },
+          },
+        },
+      },
+    });
+    for (const [params, mcpEnvelopeKey] of [
+      [{}, "_meta"],
+      [{ _meta: { [infoKey]: meta[infoKey], [capsKey]: {} } }, versionKey],
+      [
+        { _meta: { [versionKey]: revision, [infoKey]: meta[infoKey] } },
+        capsKey,
+      ],
+    ] as const)
+      await check({ ...rpc, params }, modern, 400, {
+        ...labels,
+        mcpReason: "missing_envelope_key",
+        mcpErrorCode: -32602,
+        mcpEnvelopeKey,
+      });
+    await check(
+      { ...rpc, params: { _meta: { ...meta, [capsKey]: "private-value" } } },
+      modern,
+      400,
+      { ...labels, mcpReason: "invalid_params", mcpErrorCode: -32602 },
+    );
+    const future = "2099-01-01";
+    await check(
+      { ...rpc, params: { _meta: { ...meta, [versionKey]: future } } },
+      { ...modern, "MCP-Protocol-Version": future },
+      400,
+      {
+        mcpMethod: "tools/list",
+        mcpReason: "unsupported_protocol_version",
+        mcpErrorCode: -32022,
+      },
+    );
+    await check(rpc, { "MCP-Protocol-Version": "0000-private" }, 400, {
+      mcpReason: "unsupported_protocol_version",
+      mcpErrorCode: -32000,
+    });
+    await check("private-json", {}, 400, {
+      mcpReason: "invalid_json",
+      mcpErrorCode: -32700,
+    });
+    await check(
+      {
+        jsonrpc: "2.0",
+        method: 42,
+        params: { code: 918273, message: "private-error" },
+      },
+      {},
+      400,
+      { mcpReason: "invalid_message", mcpErrorCode: -32600 },
+    );
+    await check("x".repeat(1025), {}, 413, {
+      mcpReason: "body_too_large",
+      mcpErrorCode: -32000,
+    });
+    // The budget can replace an SDK unreadable-body response with an empty 503.
+    expect(
+      await check("x".repeat(2049), {}, 503, {
+        capacityRefusal: "body",
+        mcpReason: "server_error",
+      }),
+    ).toBe("");
+    await check(rpc, { "Content-Type": "text/plain" }, 415, {
+      mcpReason: "unsupported_media_type",
+      mcpErrorCode: -32000,
+    });
+    await check(rpc, { Accept: "application/json" }, 406, {
+      mcpReason: "not_acceptable",
+      mcpErrorCode: -32000,
+    });
+    await check(rpc, { Authorization: "Bearer private-token" }, 401, {
+      mcpReason: "unauthorized",
+    });
+    expect(
+      await check(rpc, { Host: "private.example.com" }, 400, {
+        mcpReason: "request_rejected",
+      }),
+    ).toBe("");
+    {
+      using missing = vi
+        .spyOn(store, "transport")
+        .mockReturnValueOnce(undefined);
+      expect(await check(rpc, {}, 403, { mcpReason: "forbidden" })).toBe("");
+      expect(missing).toHaveBeenCalled();
+    }
+    await check(
+      undefined,
+      {},
+      405,
+      { mcpReason: "method_not_allowed", mcpErrorCode: -32000 },
+      "GET",
+    );
+    await check(
+      { ...rpc, method: "resources/list", params: { _meta: meta } },
+      { ...modern, "Mcp-Method": "resources/list" },
+      200,
+      {},
+    );
+    uploads.mockImplementationOnce(() => {
+      throw new Error("private-sdk-error");
+    });
+    await check(list, modern, 500, {
+      ...labels,
+      mcpReason: "server_error",
+      mcpErrorCode: -32603,
+    });
+    using authenticate = vi
+      .spyOn(gateway.tokens, "authenticate")
+      .mockImplementationOnce(() => {
+        throw new Error("private-gateway-error");
+      });
+    expect(
+      JSON.parse(
+        await check(list, modern, 503, {
+          ...labels,
+          mcpReason: "server_error",
+        }),
+      ),
+    ).toEqual({ error: "gateway_unavailable" });
+    expect(authenticate).toHaveBeenCalledOnce();
+    expect(JSON.stringify(info.mock.calls)).not.toMatch(
+      /private|918273|2099-01-01|example\.com|import_attached_tex_zip/,
+    );
+  } finally {
+    gateway.closeConnections();
+    store.close();
+  }
+});
+
+it("preserves SDK bytes and drops unknown codes, checks and envelope names", async () => {
+  const request = new Request("https://gateway.example.com/mcp");
+  for (const [error, expected] of [
+    [{ code: 918273 }, { mcpReason: "request_rejected" }],
+    [
+      { code: -32020, data: { mismatch: { header: "private-header" } } },
+      { mcpReason: "header_mismatch", mcpErrorCode: -32020 },
+    ],
+    [
+      { code: -32602, data: { envelope: { missing: ["private-key"] } } },
+      { mcpReason: "missing_envelope_key", mcpErrorCode: -32602 },
+    ],
+    [
+      { code: -32021, data: "x".repeat(20000) },
+      { mcpReason: "request_rejected" },
+    ],
+  ] as const) {
+    const log: McpRequestLog = {};
+    const body = {
+      jsonrpc: "2.0",
+      error: { ...error, message: "private-message" },
+      id: "private-id",
+    };
+    const response = await withGatewayRequestId(
+      "id",
+      () => {
+        recordMcpCheck(
+          new Error(
+            "Rejected inbound request (private-check): method-header-mismatch",
+          ),
+        );
+        return observeMcpResponse(Response.json(body, { status: 400 }));
+      },
+      {},
+      undefined,
+      log,
+    );
+    expect(await response.text()).toBe(JSON.stringify(body));
+    expect(
+      JSON.parse(JSON.stringify(mcpFailureFields(request, 400, log))),
+    ).toEqual(expected);
+  }
+});
+
+it("passes split error bodies through without guessing the code", async () => {
+  const log: McpRequestLog = {};
+  const chunks = ['{"jsonrpc":"2.0",', '"error":{"code":-32021}}'];
+  const response = new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const part of chunks)
+          controller.enqueue(new TextEncoder().encode(part));
+        controller.close();
+      },
+    }),
+    { status: 400, headers: { "Content-Type": "application/json" } },
+  );
+  const observed = await withGatewayRequestId(
+    "id",
+    () => observeMcpResponse(response),
+    {},
+    undefined,
+    log,
+  );
+  expect(await observed.text()).toBe(chunks.join(""));
+  expect(log.sdk).toBeUndefined();
 });
 
 it("keeps the gateway request ID while a streamed body is read later", async () => {

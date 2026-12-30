@@ -7,7 +7,12 @@ import { pathToFileURL } from "node:url";
 import { openBackupFile } from "./backup-boundary.mjs";
 import { readFreeFilesystemBytes } from "./disk-space.mjs";
 import { backupTimer, readBackupSchedule } from "./backup-schedule.mjs";
-import { requestWaitingBackup, waitingWork } from "./management-work.mjs";
+import {
+  backupRecords,
+  readWorkRecords,
+  requestWaitingBackup,
+  waitingWork,
+} from "./management-work.mjs";
 import {
   backupRequestPath,
   backupRetentionCandidates,
@@ -28,6 +33,8 @@ import {
 
 const backup = "latex-renderer-backup.service";
 const verify = "latex-renderer-backup-verify.service";
+const inProgress = (state) =>
+  ["activating", "active", "deactivating"].includes(state.active);
 
 function systemctl(args) {
   return execFileSync("/usr/bin/systemctl", args, {
@@ -72,7 +79,7 @@ function nextStart(timer) {
     : undefined;
 }
 
-function nextRuns() {
+function nextRuns(coordinationDirectory) {
   const cleanup = "latex-renderer-cleanup.service";
   const waiting = new Set();
   try {
@@ -91,7 +98,7 @@ function nextRuns() {
   } catch {
     // Older hosts may not support filtering jobs by unit.
   }
-  for (const { work } of waitingWork()) {
+  for (const { work } of waitingWork({ coordinationDirectory })) {
     if (work === "backup") waiting.add(backup);
     if (work === "cleanup_follow_up") waiting.add(cleanup);
   }
@@ -147,20 +154,28 @@ async function backupOperations(fs, directory, current) {
     group.files.push(path);
     if (result === "start") group.startedAt = info.mtime.toISOString();
     else {
+      if (group.finishedAt) group.ambiguous = true;
       group.finishedAt = info.mtime.toISOString();
+      group.result = result;
       group.status = result === "success" ? "succeeded" : "failed";
     }
   }
   const operations = [];
+  let latestCreate;
   for (const group of [...groups.values()].sort((a, b) =>
     (b.startedAt ?? "").localeCompare(a.startedAt ?? ""),
   )) {
     const { id, type, invocation, startedAt, finishedAt, status } = group;
-    if (!startedAt) continue;
     const active = current[type];
-    const running =
-      active.invocationId === invocation &&
-      ["activating", "active", "deactivating"].includes(active.active);
+    const running = active.invocationId === invocation && inProgress(active);
+    // A later success, even without its start, supersedes older errors.
+    // Only skip a pending start when it belongs to the live invocation.
+    if (type === "create" && (finishedAt || !running)) {
+      const at = finishedAt ?? startedAt;
+      if (!latestCreate || latestCreate.at < at) latestCreate = { at, group };
+      else if (latestCreate.at === at) latestCreate.group = undefined;
+    }
+    if (!startedAt) continue;
     if (operations.length < 50 || running)
       operations.push({
         id,
@@ -172,7 +187,61 @@ async function backupOperations(fs, directory, current) {
       });
     else for (const path of group.files) await fs.unlink(path).catch(() => {});
   }
-  return operations;
+  const latest = latestCreate?.group;
+  const paired =
+    latest?.startedAt &&
+    latest.finishedAt >= latest.startedAt &&
+    !latest.ambiguous;
+  return { operations, latestCreate: paired ? latest : undefined };
+}
+
+const failureReasons = new Set([
+  "insufficient_space",
+  "data_growth",
+  "timeout",
+  "mismatch",
+  "key",
+  "conflict",
+  "other",
+]);
+
+async function backupFailure(fs, directory, current, latest) {
+  const failed =
+    current.active === "failed" ||
+    (current.active === "inactive" &&
+      !["success", "unknown"].includes(current.result));
+  if (failed) {
+    // Never attach an older invocation's detail to a new service failure.
+    if (
+      latest?.result === "success" &&
+      current.invocationId === latest.invocation
+    )
+      return;
+    if (current.result === "timeout") return "timeout";
+    if (
+      !latest ||
+      current.invocationId !== latest.invocation ||
+      current.result !== latest.result
+    )
+      return "other";
+  } else if (!inProgress(current) || latest?.status !== "failed") return;
+  if (latest.result === "timeout") return "timeout";
+  if (latest.result !== "exit-code") return "other";
+
+  // The installed backup account writes the operating record. Only root's
+  // paired receipts establish an outcome. The record can refine it at most.
+  const passwd = await fs.readFile("/etc/passwd", "utf8").catch(() => "");
+  const uid = /^latex-renderer-backup:[^:\n]*:(\d+):/m.exec(passwd)?.[1];
+  if (!uid) return "other";
+  const saved = readWorkRecords(
+    backupRecords(directory),
+    Number(uid),
+  ).backupFailure;
+  return saved?.invocationId === latest.invocation &&
+    Object.keys(saved).length === 2 &&
+    failureReasons.has(saved.reason)
+    ? saved.reason
+    : "other";
 }
 
 const maxRequestBytes = 512;
@@ -213,6 +282,7 @@ export async function handleBackupRequest(
     backupSchedule = readBackupSchedule,
     readPolicy = readLiveBackupRetentionPolicy,
     startWaiting = requestWaitingBackup,
+    coordinationDirectory,
   } = {},
 ) {
   const match = /^(status|create|verify|retention|prune)(?: ([ -~]+))?\n$/.exec(
@@ -320,17 +390,35 @@ export async function handleBackupRequest(
   if (action === "verify") systemctl(["--no-block", "start", verify]);
   const createState = state(backup),
     verifyState = state(verify);
-  const auditOperations = await backupOperations(fs, dirname(receiptPath), {
-    create: createState,
-    verify: verifyState,
-  });
-  return {
+  const { operations: auditOperations, latestCreate } = await backupOperations(
+    fs,
+    dirname(receiptPath),
+    {
+      create: createState,
+      verify: verifyState,
+    },
+  );
+  const runs = nextRuns(coordinationDirectory);
+  const status = {
     backup: createState,
     verification: verifyState,
-    nextRuns: nextRuns(),
+    nextRuns: runs,
     auditOperations,
     latestVerification: await readVerificationReceipt(receiptPath, { fs }),
   };
+  if (action === "status") {
+    const reason = await backupFailure(
+      fs,
+      coordinationDirectory,
+      createState,
+      latestCreate,
+    );
+    if (reason) status.backupFailure = reason;
+    const next =
+      runs.backup === "waiting" ? nextStart(backupTimer) : runs.backup;
+    if (next && Date.parse(next) > now.getTime()) status.nextBackupAt = next;
+  }
+  return status;
 }
 
 async function request() {

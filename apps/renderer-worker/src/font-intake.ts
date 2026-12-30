@@ -10,9 +10,11 @@ import { dirname, resolve } from "node:path";
 import {
   assertSourceWritable,
   lockdownGeneration,
+  withFontUpdateWorker,
   type RendererDatabase,
 } from "@latex-renderer/database";
 import {
+  bindFontSupply,
   directoryPath,
   inspectionFrame,
   openFontWorkspace,
@@ -21,13 +23,23 @@ import {
   readOwnedFile,
   requestLimit,
   unavailable,
+  type fontSupplyAdmission,
 } from "@latex-renderer/database/font-handoff";
 import { AppError, sha256Hex } from "@latex-renderer/shared";
 import { intakeSlots } from "@latex-renderer/zip-validation";
 import { tryPreviewRuntimeLock } from "../../../deploy/scripts/image-cleanup-policy.mjs";
 import type { WorkerConfig } from "./config.js";
-import { inspectFontIsolated } from "./font-inspection.js";
+import {
+  inspectFontArchiveIsolated,
+  inspectFontIsolated,
+  inspectFontSupplyIsolated,
+} from "./font-inspection.js";
 import { withFontLease } from "./font-recovery.js";
+import {
+  switchUnderFontLease,
+  type FontSwitchAdmission,
+  type OwnedFontSwitch,
+} from "./font-update.js";
 import { workerClaimsAllowed } from "./queue.js";
 
 async function pending(directory: FileHandle, apiUid: number) {
@@ -48,6 +60,8 @@ async function pending(directory: FileHandle, apiUid: number) {
 }
 
 type Candidate = { slot: string; digest: string; expires: number };
+
+export type FontSupplyAdmission = ReturnType<typeof fontSupplyAdmission>;
 
 // Only live, locked API requests count as interactive demand. Reopen and
 // revalidate on claim since a slot can be reused during admission.
@@ -78,10 +92,69 @@ export async function processFontRequest(
   config: WorkerConfig,
   candidate: Candidate,
   shutdown: AbortSignal,
+  admission?: FontSwitchAdmission | FontSupplyAdmission,
 ) {
-  const apiUid = config.fontInspection?.apiUid;
   const generation = lockdownGeneration(db);
-  if (!apiUid || generation === undefined || shutdown.aborted) return false;
+  if (generation === undefined || shutdown.aborted) return false;
+  if (!admission || !("selection" in admission))
+    return runFontRequest(
+      db,
+      config,
+      candidate,
+      shutdown,
+      generation,
+      admission,
+    );
+  if ("current" in admission) return false;
+
+  // Take our own share before Runtime and inspection admission. The API
+  // may disappear at any point, including during result or lease cleanup.
+  const { storageRoot } = config;
+  const attempt = { ...candidate };
+  const { authorized, verifyPack, workerId } = admission;
+  const selection = Object.freeze(structuredClone(admission.selection));
+  if (selection.registrations) {
+    for (const member of selection.registrations) Object.freeze(member);
+    Object.freeze(selection.registrations);
+  }
+  try {
+    return await withFontUpdateWorker(
+      db,
+      storageRoot,
+      selection.id,
+      () =>
+        !shutdown.aborted &&
+        (workerId === undefined || workerId === config.workerId) &&
+        config.storageRoot === storageRoot &&
+        generation === lockdownGeneration(db) &&
+        Date.now() < attempt.expires &&
+        authorized(selection),
+      (checkOwnership) =>
+        runFontRequest(db, config, attempt, shutdown, generation, {
+          selection,
+          checkOwnership,
+          ...(verifyPack && { verifyPack }),
+        }),
+      selection.action,
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function runFontRequest(
+  db: RendererDatabase,
+  config: WorkerConfig,
+  candidate: Candidate,
+  shutdown: AbortSignal,
+  generation: string,
+  admission?: OwnedFontSwitch | FontSupplyAdmission,
+) {
+  const supply = admission && "current" in admission ? admission : undefined;
+  if (supply && supply.db !== db) return false;
+  const update = admission && "selection" in admission ? admission : undefined;
+  const apiUid = config.fontInspection?.apiUid;
+  if (!apiUid) return false;
   // A colocated database is already covered by the exclusive storage lock.
   const colocated =
     dirname(resolve(config.databasePath)) === config.storageRoot;
@@ -103,16 +176,19 @@ export async function processFontRequest(
           request.expires !== candidate.expires
         )
           throw unavailable();
+        const bound = supply && {
+          ...bindFontSupply(() => supply.current()),
+          claim: supply.claim.bind(supply),
+        };
         const stop = new AbortController();
         const signal = AbortSignal.any([
           shutdown,
+          ...(supply ? [supply.signal] : []),
           stop.signal,
           AbortSignal.timeout(Math.max(0, request.expires - Date.now())),
         ]);
-        const active = async () => {
-          signal.throwIfAborted();
-          if ((await pending(directory, apiUid)).digest !== digest)
-            throw unavailable();
+        const checkClaim = () => {
+          bound?.check();
           assertSourceWritable(db);
           if (
             generation !== lockdownGeneration(db) ||
@@ -123,6 +199,12 @@ export async function processFontRequest(
           )
             throw unavailable();
           signal.throwIfAborted();
+        };
+        const active = async () => {
+          signal.throwIfAborted();
+          if ((await pending(directory, apiUid)).digest !== digest)
+            throw unavailable();
+          checkClaim();
         };
         await active();
         const path = directoryPath(directory);
@@ -151,27 +233,85 @@ export async function processFontRequest(
         })();
         try {
           const frames: string[] = [];
+          let reply: { prefix: Buffer; response: Buffer } | undefined;
           try {
-            const files = await readFontTransfer(directory, apiUid, request);
-            for (const [index, file] of request.files.entries()) {
-              await active();
-              const bytes = files[index];
+            const tagged = "kind" in request;
+            if (tagged !== !!bound || (bound && update)) throw unavailable();
+            bound?.checkRequest(request);
+            const files = await readFontTransfer(
+              directory,
+              apiUid,
+              request,
+              bound?.header,
+            );
+            if (bound) {
+              const { review } = bound;
+              const [bytes] = files;
               if (!bytes) throw unavailable();
-              const { inspection } = await inspectFontIsolated(
+              await active();
+              if (!Object.is(bound.claim(review.claimId), true))
+                throw unavailable();
+              checkClaim();
+              const inspect = bound.archive
+                ? inspectFontArchiveIsolated
+                : inspectFontSupplyIsolated;
+              const result = await inspect(
                 config,
-                file.filename,
+                review.supply,
                 bytes,
                 signal,
                 lease,
               );
-              frames.push(
-                inspectionFrame(
-                  inspection.filename.slice(-3).toLowerCase(),
-                  inspection.output,
-                  inspection.faces,
-                ) + "\n",
+              const verified = "files" in result ? result.files[0] : result;
+              if (!verified || !result.response) throw unavailable();
+              await readFontTransfer(directory, apiUid, request, bound.header);
+              reply = {
+                prefix: bound.replyPrefix(
+                  digest,
+                  result.response,
+                  verified.optionsBytes,
+                ),
+                response: result.response,
+              };
+            } else if (update) {
+              await switchUnderFontLease(
+                db,
+                config,
+                update,
+                request,
+                files,
+                lease,
+                signal,
+                {
+                  active,
+                  checkClaim,
+                  async recheckTransfer() {
+                    await readFontTransfer(directory, apiUid, request);
+                    await active();
+                  },
+                },
               );
-            }
+              frames.push("FONT_SWITCHED");
+            } else
+              for (const [index, file] of request.files.entries()) {
+                await active();
+                const bytes = files[index];
+                if (!bytes) throw unavailable();
+                const { inspection } = await inspectFontIsolated(
+                  config,
+                  file.filename,
+                  bytes,
+                  signal,
+                  lease,
+                );
+                frames.push(
+                  inspectionFrame(
+                    inspection.filename.slice(-3).toLowerCase(),
+                    inspection.output,
+                    inspection.faces,
+                  ) + "\n",
+                );
+              }
           } catch (error) {
             frames.length = 0;
             frames.push(
@@ -181,7 +321,12 @@ export async function processFontRequest(
             );
           }
           await active();
-          await output.writeFile(digest + "\n" + frames.join(""), { signal });
+          if (reply) {
+            await output.writeFile(reply.prefix, { signal });
+            await output.writeFile(reply.response, { signal });
+          } else {
+            await output.writeFile(digest + "\n" + frames.join(""), { signal });
+          }
           await active();
           await rename(path + "font-running", path + "font-result");
         } finally {

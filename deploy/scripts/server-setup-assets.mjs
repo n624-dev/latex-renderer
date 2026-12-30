@@ -18,7 +18,7 @@ export const disclosureIcon = `<!-- @license lucide-static v1.89.0 - ISC -->
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { standalonePageStyle } from "./standalone-page-style.mjs";
-import { setupTexts } from "./setup-messages.mjs";
+import { fontStatusCommand, setupTexts } from "./setup-messages.mjs";
 
 const escapeSetupHtml = (value) =>
   value
@@ -62,6 +62,14 @@ export function serverSetupHtml(locale, deliveryAvailable = true) {
 <section><h2>${label("settings")}</h2>
 <div class="line" id="https-policy" hidden><strong>${label("httpsUpdates")}</strong><button type="button" id="open-httpsUpdates">${label("open")}</button></div>
 ${["network", "authentication", "runtime", "idle", "relayHttps", "agent", "points", "ticketKeys", "delivery"].map((key) => `<div class="line"${key === "delivery" && !deliveryAvailable ? " hidden" : ""}><div><strong>${label(key === "agent" ? "optionalChatGptConnection" : key === "authentication" ? "signInMethod" : key)}</strong><small id="hint-${key}"></small></div><button type="button" id="open-${key}">${label(["relayHttps", "agent", "points", "ticketKeys"].includes(key) ? "open" : "change")}</button></div>`).join("")}
+</section>
+<section id="font-status">
+<h2>${label("fontStatus")}</h2>
+<p>${label("fontPolicy")}</p>
+<p>${label("fontAccount")}</p>
+<p>${label("fontAdmin")}</p>
+<p>${label("fontCli")}</p>
+<div class="cmd"><code>${escapeSetupHtml(fontStatusCommand)}</code></div>
 </section>
 </div>
 <section id="tools" hidden></section>

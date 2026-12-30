@@ -916,7 +916,12 @@ rollback intent. A later boot must not renew an expired decision.
 
 The disposable guest starts PID 1 at `multi-user.target`. Its timer runs
 relative to manager startup and may queue completion before the target
-is active. Require the service to start after both events and exit 78.
+is active. Require the service to start after both events. In the
+[first custom PEM cell](../deploy/ci/test-hosts/transition.md#first-custom-pem-cell),
+a committed fixture without a handoff enters boot recovery. The installed
+stopped owner must retain it for the timer on that boot. Require successful
+completion and removal of the journal with the managed pair unchanged.
+The separate expiry check on every guest requires exit 78.
 The independent journal check must observe the store's continuity refusal
 and the diagnostic owner must raise the specific expiry exception.
 Generic failures cannot establish expiry. The preserved journal, file
@@ -924,7 +929,7 @@ pair and changed volatile lock distinguish this case from unrelated drift.
 
 **Remaining activation evidence.** The scheduled refusal alone cannot
 establish readiness or successful reload ordering.
-The new owner must see the host interfaces, listeners, system bus and
+The online owner must see the host interfaces, listeners, system bus and
 cross-user procfs entries including worker descriptors, executable links,
 master I/O and the configuration through the master's root. A restricted
 procfs view or a private network can prevent that proof. Verify the intended
@@ -959,6 +964,13 @@ separate review of the actual installed caller, both TLS modes, working
 rollback generations, candidate ownership and cleanup, reload, serving
 proof and interrupted recovery.
 
+The first disposable custom PEM check runs the installed private candidate
+after the historical application transition. Its managed pair is already
+current. The nested apply is a no-op and the separate probe cannot publish.
+The boot-only selectors and seeded commit exercise recovery only. Neither
+can qualify the helper. Keep the existing command filters and service
+permissions unchanged while awaiting compatible releases and hosted results.
+
 For a qualified profile the owner preserves the existing bounded helper
 request on stdin through a private socket pair. Only protocol 2
 `apply-locked` with the expected current release can enter supervision.
@@ -978,6 +990,28 @@ rollback reader or a changed file pair prevents publication. In particular
 The owner lends the mutation descriptor only to the checked apply child.
 The existing transaction runs the candidate before changing the pair,
 verifies the serving route and handles guarded rollback.
+
+For bootstrap v1, each slot ID must match the SHA-256 of exactly one
+checked release envelope. The guard verifies the slot inventory, version
+and full commit against that release before reading `host-tools.mjs` as
+data. It checks both Python sources against their originals and requires
+the exact bytes and order from [the packager](../deploy/package-updater.mjs).
+An independent slot without matching release evidence blocks publication.
+
+The [disposable pair rehearsal](../deploy/ci/test-hosts/https-pair.md)
+reports `guard=compatible` only when the same installed guard accepts
+both the running and nominated slots with checked file identities.
+Digest-only evidence or a damaged bundle gives `updater-incompatible`.
+Historical predecessors must still give `rollback-incompatible`.
+Both control inventories come from one archive. This check cannot prove
+an update between commits, qualify a host or authorize HTTPS publication.
+
+Application rollback remains unproven until a compatible release pair is
+available. Both validation builds prohibit it. First verify restoration
+from an encrypted backup and recovery of the HTTPS configuration separately
+on amd64 and arm64. Require the installed verifier and launcher unchanged.
+Keep automatic Apply disabled pending those checks, the activation journal
+guards and a review of the results.
 
 The update log reports a fixed `ingress-update=` result. `verified` includes a checked
 current pair. `verification-failed` requires review and `recovery-required`

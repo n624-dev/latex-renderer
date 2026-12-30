@@ -6,8 +6,8 @@ description: Compila TeX en una terminal y descarga PDF, registros y vistas prev
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "f168afc8f16d"
-translatedFrom: "ca9cf22eac4c"
+revision: "c20092d66a13"
+translatedFrom: "7c18f08b9f64"
 ---
 
 En la carpeta que contiene `main.tex`, ejecuta `n624-latex main.tex` para guardar el PDF en esa misma carpeta. Si es tu primera vez, [instala la CLI](/es/docs/client/) y configura la conexión.
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Consulta las entradas, las condiciones y las mediciones por etapa. Usa `--limit` y pasa `page.nextOffset` como `--offset` para la página siguiente. Con `render:pdf:inspect` también puedes leer los mensajes guardados de qpdf. El PDF puede abrirse aunque falle la comprobación de la estructura.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Consulta las entradas, las condiciones y las mediciones por etapa. Usa `--limit` y pasa `page.nextOffset` como `--offset` para la página siguiente. Con `render:pdf:inspect` también puedes leer los mensajes guardados de qpdf. El PDF puede abrirse aunque falle la comprobación de la estructura. Tras `projects render` o `jobs retry`, usa `jobs manifest <jobId>` en la misma conexión con el ID de trabajo recibido. `fontEvidence.pinned` muestra las versiones y los ID fijados. Si el servidor devuelve estos datos al aceptar el trabajo, aparecen automáticamente en la salida de error del terminal o en el resultado del menú, sin otra consulta. La selección no demuestra el uso en el PDF.
   - **Comprobación de la estructura del PDF**
     - `passed` — Superada
     - `failed` — Fallida
@@ -434,3 +434,5 @@ Usa LuaLaTeX para fuentes variables. No se admiten fuentes de color. `fonts show
 ## Registro de auditoría {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` muestra los fallos, incluidos los rechazos y tiempos agotados. JSON conserva cada evento y añade `outcome`.
+
+Con una clave de propietario que permita leer el registro de auditoría y el estado del sistema, la salida de texto puede indicar que el volumen de datos aumentó durante una copia fallida.

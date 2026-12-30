@@ -206,6 +206,10 @@ export function rendererRelaySocketMessage(
   ]);
 }
 export const rendererRelayScopeSchema = z.enum(rendererMcpScopes);
+export const rendererRelayScopesSchema = z
+  .array(rendererRelayScopeSchema)
+  .min(1)
+  .max(rendererMcpScopes.length);
 export const rendererRelayOperationSchema = z.discriminatedUnion("method", [
   z
     .object({
@@ -223,7 +227,7 @@ export const rendererRelayRequestSchema = z
     version: z.literal(rendererRelayVersion),
     instanceId: z.string().regex(/^instance_[a-f0-9]{32}$/),
     grant: z.string().min(1).max(256),
-    scopes: z.array(rendererRelayScopeSchema).min(1).max(4),
+    scopes: rendererRelayScopesSchema,
     operation: rendererRelayOperationSchema,
   })
   .strict();

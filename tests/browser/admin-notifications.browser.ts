@@ -32,6 +32,16 @@ const causes = [
   ["worker_unavailable", "critical", "/admin/system/"],
   ["updater_unavailable", "critical", "/admin/updates/"],
 ] as const;
+const fontCauses = [
+  "font_update_available",
+  "font_pack_update_available",
+  "font_license_changed",
+  "font_security_issue",
+  "font_original_damaged",
+  "font_compatibility_changed",
+  "font_auto_update_failed",
+  "font_auto_repair_failed",
+] as const;
 let browser: Browser | undefined;
 const pages: Page[] = [];
 beforeAll(async () => {
@@ -60,7 +70,15 @@ async function fixture() {
     writeEnabled: true,
     expired: false,
     failMark: false,
-    entries: causes.map(([cause, severity], i) => ({
+    includeHidden: false,
+    entries: causes.map<{
+      id: string;
+      cause: (typeof causes)[number][0] | (typeof fontCauses)[number];
+      severity: (typeof causes)[number][1] | "info";
+      openedAt: string;
+      seenAt: string | null;
+      closedAt: string | null;
+    }>(([cause, severity], i) => ({
       id: entryId(i),
       cause,
       severity,
@@ -103,7 +121,9 @@ async function fixture() {
     }
     const items = state.entries.filter(
       (item) =>
-        (state.role === "owner" || !item.cause.startsWith("backup_")) &&
+        (state.includeHidden ||
+          state.role === "owner" ||
+          !item.cause.startsWith("backup_")) &&
         (url.searchParams.get("all") === "true" || !item.closedAt),
     );
     response.writeHead(200, { "Content-Type": "application/json" }).end(
@@ -457,4 +477,127 @@ it("wraps long labels on a phone and opens the server storage section", async ()
   await row.getByRole("link", { name: de.resourceFreeStorage }).click();
   await page.locator("#storage h2").waitFor();
   expect(new URL(page.url()).hash).toBe("#storage");
+});
+
+it("shows font notices only to owners with separate information and critical badges", async ({
+  annotate,
+}) => {
+  const { page, state } = await fixture();
+  state.entries = fontCauses.map((cause, i) => ({
+    cause,
+    id: entryId(i),
+    severity: i < 2 ? "info" : "critical",
+    openedAt: opened,
+    seenAt: null,
+    closedAt: null,
+  }));
+  await page.goto(path);
+  await page.locator("#notificationOpen").waitFor();
+  for (const [i, cause] of fontCauses.entries()) {
+    const row = page.locator("#entry-" + entryId(i));
+    expect(await row.locator("strong").first().textContent()).toBe(
+      labels[cause],
+    );
+    expect(await row.locator(".state").textContent()).toBe(
+      i < 2 ? labels.notificationInfo : labels.notificationCritical,
+    );
+    expect(await row.locator("a").getAttribute("href")).toBe("/app/fonts/");
+  }
+  if (process.env.CI)
+    await annotate("Font notifications", {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+  state.role = "admin";
+  await page.reload();
+  await page.locator("#notificationOpen").waitFor();
+  expect(await page.locator("#content [data-row]").count()).toBe(0);
+});
+
+for (const [failure, failureLabel] of [
+  ["key", labels.backupFailureKey],
+  ["data_growth", labels.backupFailureDataGrowth],
+] as const) {
+  it(`limits backup details to open owner notices across refresh and navigation (${failure})`, async ({
+    annotate,
+  }) => {
+    const { page, state, changed } = await fixture();
+    const backup = state.entries.find((item) => item.cause === "backup_failed");
+    const stale = state.entries.find((item) => item.cause === "backup_stale");
+    if (!backup || !stale) throw new Error("Missing backup fixtures");
+    state.entries = [backup, stale];
+    const nextBackupAt = "2030-01-01T02:27:43.000Z";
+    const details = { backupFailure: failure, nextBackupAt };
+    Object.assign(backup, details, {
+      bytes: 123456,
+      errorText: "/private/key",
+    });
+    Object.assign(stale, details);
+    await page.goto(path);
+    const row = page.locator("#entry-" + backup.id);
+    const scheduled = page.locator(`#content time[datetime="${nextBackupAt}"]`);
+    await row.getByText(failureLabel).waitFor();
+    expect(await scheduled.count()).toBe(1);
+    expect(await row.innerText()).not.toMatch(/123456|private/);
+    expect(await page.locator("#entry-" + stale.id).innerText()).not.toContain(
+      failureLabel,
+    );
+    if (process.env.CI)
+      await annotate("Owner backup notification", {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      });
+    await row.locator("[data-notification-details]").click();
+    await page.locator("dialog[open]").getByText(failureLabel).waitFor();
+    expect(
+      JSON.parse((await page.locator("dialog pre").textContent()) ?? "{}"),
+    ).toMatchObject(details);
+    expect(await page.locator("dialog pre").textContent()).not.toMatch(
+      /"bytes"|"errorText"|private/,
+    );
+    Object.assign(backup, {
+      backupFailure: "mismatch",
+      nextBackupAt: "2030-02-30T00:00:00.000Z",
+    });
+    changed();
+    await refresh(page);
+    await row.getByText(labels.backupFailureMismatch).waitFor();
+    expect(await scheduled.count()).toBe(0);
+    expect(await page.locator("dialog[open]").count()).toBe(0);
+    expect(await row.innerText()).not.toContain(labels.nextAutomaticBackup);
+    Object.assign(backup, { ...details, closedAt: closed });
+    changed();
+    await refresh(page);
+    await row.locator(`time[datetime="${closed}"]`).waitFor();
+    expect(await row.innerText()).not.toContain(failureLabel);
+    expect(await scheduled.count()).toBe(0);
+    await page.goto("/admin/docs/?locale=en");
+    state.role = "admin";
+    state.includeHidden = true;
+    backup.closedAt = null;
+    changed();
+    await page.goto(path);
+    await page.locator("#notificationOpen").waitFor();
+    expect(await page.locator("#content [data-row]").count()).toBe(0);
+    expect(await scheduled.count()).toBe(0);
+  });
+}
+
+it("drops malformed backup fields from notification details and copied JSON", async () => {
+  const { page, state } = await fixture();
+  const entry = state.entries.find((item) => item.cause === "backup_failed");
+  if (!entry) throw new Error("Missing backup fixture");
+  state.entries = [
+    Object.assign(entry, {
+      backupFailure: "<private>",
+      nextBackupAt: "/private/key",
+    }),
+  ];
+  await page.goto(path);
+  await page.locator("[data-notification-details]").click();
+  await page.locator("dialog[open]").waitFor();
+  expect(await page.locator("dialog pre").textContent()).not.toContain(
+    "private",
+  );
+  expect(await page.locator("#content").innerText()).not.toContain("private");
 });

@@ -1,3 +1,4 @@
+import { attachmentSettings } from "../runtime-settings.js";
 import { claimGenerationSql } from "../maintenance.js";
 import type { PdfInspectionInput } from "@latex-renderer/contracts";
 import type { DatabaseSync } from "node:sqlite";
@@ -60,7 +61,24 @@ export type PdfInspectionRow = {
 };
 
 export class PdfInspectionsRepository {
-  constructor(private readonly db: DatabaseSync) {}
+  readonly limits: Readonly<ReturnType<typeof attachmentSettings>>;
+  private readonly leaseMs: number;
+
+  constructor(
+    private readonly db: DatabaseSync,
+    limits = attachmentSettings(),
+  ) {
+    this.limits = limits;
+    // Keep the original cleanup margin even when the stage budget is raised.
+    this.leaseMs =
+      35_000 +
+      Math.max(
+        85_000,
+        this.limits.PDF_INSPECTION_TIMEOUT_MS,
+        this.limits.PDF_INSPECTION_NAVIGATION_TIMEOUT_MS,
+        this.limits.PDF_INSPECTION_METADATA_TIMEOUT_MS,
+      );
+  }
 
   upload(id: string): PdfInspectionUpload | undefined {
     return this.db
@@ -107,7 +125,10 @@ export class PdfInspectionsRepository {
         FROM pdf_inspection_uploads`,
       )
       .get(userId) as { total: number; owned: number | null };
-    if (active.total >= 8 || (active.owned ?? 0) >= 2)
+    if (
+      active.total >= this.limits.PDF_MAX_UPLOADS ||
+      (active.owned ?? 0) >= this.limits.PDF_MAX_UPLOADS_PER_USER
+    )
       throw new AppError(
         "PDF_UPLOAD_BUSY",
         "The temporary PDF storage is full",
@@ -348,7 +369,10 @@ export class PdfInspectionsRepository {
         WHERE i.status IN ('queued','running')`,
       )
       .get(userId) as { total: number; owned: number | null };
-    if (pending.total >= 32 || (pending.owned ?? 0) >= 8)
+    if (
+      pending.total >= this.limits.PDF_MAX_PENDING_INSPECTIONS ||
+      (pending.owned ?? 0) >= this.limits.PDF_MAX_PENDING_INSPECTIONS_PER_USER
+    )
       throw new AppError(
         "PDF_INSPECTION_BUSY",
         "The PDF inspection queue is full",
@@ -372,7 +396,7 @@ export class PdfInspectionsRepository {
       )
       .run(
         owner,
-        new Date(Date.parse(timestamp) + 120_000).toISOString(),
+        new Date(Date.parse(timestamp) + this.leaseMs).toISOString(),
         next.id,
       );
     return this.get(next.id);
@@ -407,7 +431,7 @@ export class PdfInspectionsRepository {
         )
         .run(
           owner,
-          new Date(Date.parse(timestamp) + 120_000).toISOString(),
+          new Date(Date.parse(timestamp) + this.leaseMs).toISOString(),
           row.id,
           row.lease_owner,
           timestamp,
@@ -445,7 +469,8 @@ export class PdfInspectionsRepository {
       const row = this.get(id);
       if (row && row.retry_count < maximumInspectionRetries) {
         const retryAt = new Date(
-          Date.parse(timestamp) + 30_000 * 2 ** row.retry_count,
+          Date.parse(timestamp) +
+            this.limits.PDF_INSPECTION_RETRY_DELAY_MS * 2 ** row.retry_count,
         ).toISOString();
         if (retryAt < row.expires_at) {
           return (

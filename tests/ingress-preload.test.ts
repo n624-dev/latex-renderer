@@ -1,8 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { it } from "vitest";
 import { lanConfiguration } from "../deploy/scripts/ingress-lan-configuration.mjs";
+import {
+  UpdaterSlots,
+  updaterEnvelope,
+} from "../deploy/scripts/updater-slots.mjs";
 import {
   generateManagedIngressFiles,
   matchingIngressRecord,
@@ -11,6 +16,7 @@ import { validateServerIngressReview } from "../packages/server-setup-core/src/i
 import { packagedServer } from "./fixtures/apt-server.js";
 import { pendingReturn } from "./fixtures/installation-return.js";
 import { client, custom, lan, online } from "./fixtures/online-ingress.js";
+import { stageUpdaterSource } from "./fixtures/packaged-updater.js";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 
 // A committed LAN transaction still needs online health verification. Stopped
@@ -63,6 +69,17 @@ it.skipIf(process.platform !== "linux")(
     const tls = ingressTlsFixture();
     try {
       const server = await packagedServer(tls.root);
+      const source = join(tls.root, "source");
+      const updater = join(tls.root, "updater");
+      await stageUpdaterSource(source);
+      const slots = new UpdaterSlots(updater);
+      for (const identity of [
+        { version: "1.12.99-rc.1", commit: "b".repeat(40) },
+        { version: "1.13.0", commit: "a".repeat(40) },
+      ]) {
+        const envelope = await updaterEnvelope(source, identity);
+        await slots.nominate(await slots.stage(source, envelope));
+      }
       execFileSync(
         "/usr/bin/python3",
         ["-I", "-B", "-S", "tests/ingress-preload-fixtures.py"],
@@ -73,6 +90,7 @@ it.skipIf(process.platform !== "linux")(
             ...process.env,
             FIXTURE_NODE: process.execPath,
             FIXTURE_APT_SERVER: server,
+            FIXTURE_UPDATER: updater,
             FIXTURE_SETUP_JOURNAL: JSON.stringify(await pendingReturn()),
             FIXTURE_INSTALLATION: installation(),
             FIXTURE_CUSTOM_INSTALLATION: installation(tls),

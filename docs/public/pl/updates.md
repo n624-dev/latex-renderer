@@ -4,13 +4,48 @@ category: Własny serwer
 title: Aktualizacja serwera i powrót do poprzedniej wersji
 description: Jak zastosować wydanie stabilne, sprawdzić wynik i wybrać metodę odzyskiwania po awarii.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "664f4b2205c5"
-translatedFrom: "62db26115570"
+revision: "17def825d01d"
+translatedFrom: "0197dee4d0f3"
 ---
 
+## Zmiany uprawnień od v1.12.2 Stable {#permission-changes}
+
+Dwa opcjonalne uprawnienia dotyczą wyłącznie pobierania i rejestrowania własnych prywatnych czcionek. Nie obejmują czcionek udostępnionych ani cudzych. Domyślnie są wyłączone. Aktualizacja, ponowne połączenie ani wymiana klucza nie dodają ich automatycznie do dotychczasowych zgód, starszych uprawnień `mcp` ani kluczy.
+
+- W przypadku Remote MCP i publicznego MCP połącz się ponownie, zaznacz `mcp:fonts:prepare` na stronie zgody w Rendererze, zatwierdź i odśwież listę narzędzi.
+- W przypadku Local MCP poproś administratora o nowy klucz API do renderowania z `render:fonts:prepare` i czterema dotychczasowymi uprawnieniami (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Wpisz go w ustawieniach połączenia.
+
+Bez tego uprawnienia narzędzie pozostanie ukryte nawet po publikacji. Zapisywany jest tylko wybór. Pobieranie, rejestracja, usuwanie starych wersji i publikacja narzędzia pozostają wyłączone w środowisku produkcyjnym.
+
+Aby administratorzy serwera widzieli termin następnej automatycznej kopii zapasowej, tylko `backup request` otrzymuje prawo odczytu czterech właściwości zegara `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`). Nie może zmieniać zegarów, sprawdzać innych zegarów ani wyświetlać listy zadań. Przy starszych zasadach termin może być niedostępny.
+
+Po uruchomieniu `latex-renderer-ingress-completion.service` sprawdza przywrócenie HTTPS. Jedynym wyjątkiem dla zapisu jest `/etc/latex-renderer/installation-transaction`. Użytkownicy nie zyskują uprawnień.
+
 ## Przed aktualizacją {#更新する前に}
+
+Administratorzy mogą sprawdzić własne ustawienia aktualizacji czcionek, miejsce na dane i ostatnie operacje.
+
+**[System](/admin/system/) → Sprawdź aktualizacje swoich czcionek**
+
+Wybierz Edytuj przy celu. Ustaw każdą opcję osobno. Wyłączenie celu zachowuje oba ustawienia aktualizacji. Przypięta wersja jest tylko do odczytu. Podaj powód do dziennika (do 500 znaków) i zapisz. W razie konfliktu lub wątpliwości sprawdź ponownie wczytane ustawienia.
+
+Nie skonfigurowano źródeł. Pobieranie, aktualizacje, aktywacja i automatyczna naprawa są wyłączone. Nie sprawdzono gotowości czcionek ani dostępności aktualizacji. Użycie miejsca na koncie obejmuje aktywne rezerwacje. Pozostały limit nie gwarantuje wolnego miejsca na dysku.
+
+Jeśli aktualizację anulowano z powodu zmiany miejsca zapisu, historia operacji zawiera tę informację.
+
+Udana aktualizacja pozostaje w historii. Po usunięciu wersji w historii pojawia się informacja, że nie można do niej wrócić.
+
+Usuwanie starych wersji jest wyłączone. Nawet przy skróconej historii dla każdego celu może być widoczny ostatni zapisany powód odroczenia i czas kontroli (UTC). Bieżący stan kopii zapasowej pozostaje nieznany. Brak wpisu nie potwierdza odroczenia ani bezpieczeństwa usuwania.
+
+`n624-latex admin system font-updates --format text`
+
+Wybierz własny istniejący cel. Przykład włącza cel i aktualizacje zabezpieczeń, a wyłącza zwykłe aktualizacje cotygodniowe. Wszystkie trzy opcje są domyślnie wyłączone. Zastąp identyfikator, rewizję i powód. W razie konfliktu sprawdź ponownie. Zapis nie uruchamia aktualizacji.
+
+`admin:system:write`
+
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
 
 | Co chcesz zmienić | Gdzie to zrobić |
 | --- | --- |

@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import { ApiKeyService } from "@latex-renderer/auth";
 import {
   DOCUMENT_CHECKER_VERSION,
+  localFontPreparationMessage,
+  localFontPreparationScopes,
   localMcpCapabilitiesPreference,
   localMcpProductionPreference,
   localMcpFontEvidencePreference,
@@ -32,7 +34,10 @@ import {
   SecurityRepository,
   artifactStoragePath,
 } from "@latex-renderer/database";
-import { sha256Hex } from "@latex-renderer/shared";
+import { AppError, sha256Hex } from "@latex-renderer/shared";
+import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
+import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
+import { authorizeLocalFontPreparation } from "../apps/internal-api/src/local-font-preparation.js";
 import { TicketService } from "@latex-renderer/ticket";
 import addFormats from "ajv-formats";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -47,6 +52,10 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import legacyManifestSchema from "./fixtures/legacy-local-mcp-render-manifest.schema.json" with { type: "json" };
 import { responseContract } from "./helpers/openapi-response.js";
+import {
+  assertFactualDescriptions,
+  assertToolListingMetadata,
+} from "../apps/remote-mcp/testing/catalog.js";
 import { connectLocalMcp } from "./helpers/local-mcp.js";
 import {
   draftReplyPressureFixture,
@@ -228,6 +237,7 @@ async function fixture(withStorage = true) {
   }
   return {
     app,
+    apiKeys,
     database,
     environmentRoot,
     rendererVersion,
@@ -245,6 +255,271 @@ async function fixture(withStorage = true) {
 }
 
 describe("Local MCP parity Internal API routes", () => {
+  it("carries each missing private font grant through the gateway and rebuilds Local MCP guidance", async () => {
+    const f = await fixture();
+    const origin = "https://renderer.example.test";
+    const auth = vi.spyOn(f.apiKeys, "authenticate");
+    const transport = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((input, init) => {
+        const request = new Request(input, init);
+        const route = gatewayRoute(
+          new URL(request.url).pathname,
+          request.method,
+        );
+        if (typeof route !== "object") throw new Error("Missing gateway route");
+        return proxyGatewayJson({
+          ...route,
+          request,
+          requestId: "font-tests",
+          fetchUpstream: (url, options) =>
+            Promise.resolve(f.app.request(url, options)),
+        });
+      });
+    let client = new RendererClient(origin, f.readOnly.token);
+    const server = createLatexRendererMcpServer(
+      createMcpOperations({ clientFactory: () => Promise.resolve(client) }),
+      "test",
+    );
+    try {
+      const mcp = await connectLocalMcp(server);
+      const call = () =>
+        mcp("tools/call", { name: "list_projects", arguments: {} });
+      await expect(call()).resolves.toMatchObject({
+        structuredContent: { success: true },
+      });
+      client = new RendererClient(origin, f.createOnly.token);
+      const ordinary = await call();
+      expect(ordinary).toMatchObject({
+        isError: true,
+        structuredContent: {
+          error: {
+            code: "INSUFFICIENT_SCOPE",
+            status: 403,
+          },
+        },
+      });
+      expect(JSON.stringify(ordinary)).not.toContain("render:fonts:");
+      const required = localFontPreparationScopes;
+      const code = "INSUFFICIENT_SCOPE";
+      const alternative = { surface: "api_key" };
+      const purpose = "local_font_preparation";
+      const locale = terminalDisplayLocale(process.env);
+      for (const missingScopes of [
+        ...required.map((scope) => [scope]),
+        [...required],
+      ]) {
+        const key = f.key(
+          required.filter((scope) => !missingScopes.includes(scope)),
+        );
+        client = new RendererClient(origin, key.token);
+        // Substitute only the route's first check. The nested authentication
+        // uses the actual key and database, without adding a preparation route.
+        auth.mockImplementationOnce((token) =>
+          authorizeLocalFontPreparation(f.apiKeys, `Bearer ${token}`, {
+            ownerUserId: "user_local",
+            scope: "private",
+            thirdParty: false,
+          }),
+        );
+        const response = await fetch(origin + "/api/v1/projects", {
+          headers: {
+            Authorization: `Bearer ${key.token}`,
+            "Accept-Language": "ja",
+          },
+        });
+        response.headers.set("X-Request-Id", "font-tests");
+        const body = await gatewayResponse(
+          "GET /api/v1/projects",
+          response,
+          403,
+        );
+        const details = { purpose, missingScopes, alternative };
+        const expected = (language: string) =>
+          localizedDiagnostic(localFontPreparationMessage, language)
+            .replace("{missing}", missingScopes.join(", "))
+            .replace("{required}", required.join(", "));
+        expect(body).toMatchObject({
+          error: { code, message: expected("ja"), details },
+        });
+        const wire = (body as { error: Record<string, unknown> }).error;
+        const poisoned = () =>
+          Promise.resolve(
+            Response.json(
+              { error: { ...wire, message: "private-host", extra: key.token } },
+              { status: 403 },
+            ),
+          );
+        transport
+          .mockImplementationOnce(poisoned)
+          .mockImplementationOnce(poisoned);
+        await expect(client.listProjects()).rejects.toMatchObject({
+          code,
+          status: 403,
+          details,
+          message: expected("en"),
+        });
+        const result = await call();
+        expect(result).toMatchObject({
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: expect.stringContaining(expected(locale)) as unknown,
+            },
+          ],
+          structuredContent: {
+            error: { code, status: 403, message: expected(locale) },
+          },
+        });
+        expect(JSON.stringify(result)).not.toMatch(
+          /private-host|lrk_|missingScopes|alternative|local_font_preparation/,
+        );
+      }
+
+      const ordinaryScopes = { missingScopes: ["render:create"], alternative };
+      const valid = { purpose, ...ordinaryScopes };
+      const secret = "private-host";
+      const checkDetails = gatewayResponse.component(
+        "LocalFontPreparationDiagnostic",
+      );
+      expect(checkDetails(valid)).toBe(true);
+      const otherPurposes = [
+        ordinaryScopes,
+        { ...ordinaryScopes, purpose: "list_projects" },
+        { ...ordinaryScopes, purpose: [purpose] },
+      ];
+      for (const details of otherPurposes) {
+        expect(checkDetails(details)).toBe(false);
+        auth.mockImplementationOnce(() => {
+          throw new AppError(
+            code,
+            "API key lacks the required scope",
+            403,
+            details,
+          );
+        });
+        const reply = await f.request(f.readOnly.token, "GET", "/projects");
+        await expect(reply.json()).resolves.toEqual({
+          error: {
+            code,
+            message: "API key lacks the required scope",
+            requestId: expect.any(String) as unknown,
+          },
+        });
+        transport.mockResolvedValueOnce(
+          Response.json(
+            {
+              error: { code, message: secret, details },
+            },
+            { status: 403 },
+          ),
+        );
+        await expect(client.listProjects()).rejects.toMatchObject({
+          code,
+          status: 403,
+          details: undefined,
+        });
+      }
+      for (const [status, failure, details] of [
+        ...otherPurposes.map((details) => [403, code, details] as const),
+        [403, code, { ...ordinaryScopes, purpose: secret }],
+        [403, code, undefined],
+        [403, code, null],
+        [403, code, {}],
+        [403, code, { purpose, missingScopes: [required[0]] }],
+        [403, code, { ...valid, missingScopes: [] }],
+        [403, code, { ...valid, missingScopes: required[0] }],
+        [403, code, { ...valid, missingScopes: [required[0], required[0]] }],
+        [
+          403,
+          code,
+          { ...valid, missingScopes: [required[0], "render:fonts:share"] },
+        ],
+        [403, code, { ...valid, missingScopes: [secret] }],
+        [403, code, { ...valid, alternative: { surface: "web" } }],
+        [403, code, { ...valid, alternative: { ...alternative, secret } }],
+        [403, code, { ...valid, secret }],
+        [401, code, valid],
+        [403, "FORBIDDEN", valid],
+        [500, "INTERNAL_ERROR", valid],
+        [403, "FORBIDDEN", { secret }],
+      ] as const) {
+        transport.mockResolvedValueOnce(
+          Response.json(
+            { error: { code: failure, message: secret, details } },
+            { status },
+          ),
+        );
+        const result = await call();
+        expect(result).toMatchObject({
+          isError: true,
+          structuredContent: {
+            error: {
+              code: failure,
+              status,
+              message: localizedDiagnostic("The operation failed.", locale),
+            },
+          },
+        });
+        expect(JSON.stringify(result)).not.toMatch(
+          /private-host|render:|missingScopes|alternative|local_font_preparation/,
+        );
+      }
+      auth.mockImplementationOnce(() => {
+        throw new AppError(code, secret, 403, { ...valid, secret });
+      });
+      const invalid = await f.request(f.readOnly.token, "GET", "/projects");
+      await expect(invalid.json()).resolves.toEqual({
+        error: {
+          code,
+          message: "The operation failed.",
+          requestId: expect.any(String) as unknown,
+        },
+      });
+      const conflict = "DRAFT_VERSION_CONFLICT";
+      const message = "Draft version changed";
+      auth.mockImplementationOnce(() => {
+        throw new AppError(conflict, message, 409, {
+          ...ordinaryScopes,
+          currentVersion: 7,
+        });
+      });
+      const response = await f.request(f.readOnly.token, "GET", "/projects");
+      await expect(response.json()).resolves.toEqual({
+        error: {
+          code: conflict,
+          message,
+          currentVersion: 7,
+          requestId: expect.any(String) as unknown,
+        },
+      });
+      transport.mockResolvedValueOnce(
+        Response.json(
+          {
+            error: {
+              code: conflict,
+              message,
+              currentVersion: 7,
+              details: { ...ordinaryScopes, purpose: "edit_draft", secret },
+            },
+          },
+          { status: 409 },
+        ),
+      );
+      await expect(client.listProjects()).rejects.toMatchObject({
+        code: conflict,
+        message,
+        status: 409,
+        details: { currentVersion: 7 },
+      });
+    } finally {
+      transport.mockRestore();
+      auth.mockRestore();
+      await server.close();
+    }
+  });
+
   it("negotiates storage diagnostics through the Local MCP tools and HTTP gateway", async () => {
     const f = await fixture();
     const owner = { type: "user", id: "user_local", userId: "user_local" };
@@ -308,6 +583,8 @@ describe("Local MCP parity Internal API routes", () => {
     try {
       const mcp = await connectLocalMcp(server);
       const catalogue = await mcp("tools/list", {});
+      assertToolListingMetadata(catalogue);
+      assertFactualDescriptions(catalogue);
       const call = (name: string, args: Record<string, unknown> = {}) =>
         mcp("tools/call", {
           name,
@@ -904,6 +1181,24 @@ describe("Local MCP parity Internal API routes", () => {
       ).status,
     ).toBe(403);
     expect((await f.request(fonts.token, "GET", "/fonts")).status).toBe(200);
+    // Reconnecting and refreshing the capability report never grant a scope.
+    expect(
+      await get(fonts.token, localMcpOperationAvailabilityPreference),
+    ).toEqual(report);
+    expect(f.database.apiKeys.get(fonts.id)?.scopes_json).toBe(
+      '["render:fonts:read"]',
+    );
+    const reserved = f.key(["render:fonts:prepare"]);
+    expect((await f.request(reserved.token, "GET", "/fonts")).status).toBe(403);
+    expect(
+      (await f.request(reserved.token, "POST", "/fonts/check", {})).status,
+    ).toBe(403);
+    expect(
+      await get(
+        f.key(["render:fonts:read", "render:fonts:prepare"]).token,
+        localMcpOperationAvailabilityPreference,
+      ),
+    ).toEqual(report);
     const both = await get(
       f.key(["render:create", "render:fonts:read", "render:project:read"])
         .token,

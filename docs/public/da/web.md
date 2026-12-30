@@ -4,10 +4,10 @@ category: Webapp
 title: Konvertér dokumenter i browseren
 description: Opret en PDF fra en TeX-fil eller et ZIP-arkiv, og se resultater fra tidligere konverteringer.
 navOrder: 12
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "dd518083ba55"
-translatedFrom: "f62e1d84895e"
+revision: "b1aad361ead8"
+translatedFrom: "d58ec8f66dff"
 ---
 
 ## Opret en PDF i browseren {#ブラウザでpdfへ変換}
@@ -33,6 +33,10 @@ Vil du bruge en anden motor end LuaLaTeX, skal du vælge den under **Destination
 **Tjek skrifttyper** Åbn den uploadede kilde eller menuen for en gemt version. Kontrollen bruger den valgte motor og de valgte skrifttyper. Ingen skrifttyper hentes eller erstattes. Gem ændringerne som en ny version. **Eksempeltekst (valgfri, højst 32 UTF-16-enheder)** — Kun enkeltstående tegn kontrolleres, når én skriftvariant kan identificeres i kørselsmiljøet. Ukontrollerede tegn kan være understøttet. Registrering alene bekræfter ikke indlæsning, tegnformning eller indlejring i PDF-filen. Kontrollér loggen og PDF-filen.
 
 **[Ekstra skrifttyper](/app/fonts/)** — Angiv version, licensnavn og hele licensteksten ved upload. Vælg skrifttyper under konvertering eller når du gemmer en version i editoren. Kun administratorer kan dele dem. Kræver LuaLaTeX eller XeLaTeX. Variable skrifttyper kræver LuaLaTeX. Højst 16 filer og 64 MiB i alt. Gem versionen for at bruge skrifttyperne i næste forhåndsvisning. Eksisterende job beholder versionen. Deaktivering blokerer nye konverteringer. Versioner i brug af job eller versioner kan ikke slettes.
+
+Åbn revisionens menu før ny konvertering for at se de gemte filnavne, versioner og ID’er for skrifttyper.
+
+Kontrollér filnavne, versioner og id’er for fastlåste skrifttyper i resultatet eller historikmenuen, før du konverterer igen. Den oprindelige PDF-fil ændres ikke. Aktuelle versioner erstatter ikke versioner, der ikke kan bekræftes. Konverteringsdetaljerne viser også skrifttypefamilie og stil, hvis oplysningerne er tilgængelige. Se produktionsdetaljerne for skrifttyperne i PDF-filen.
 
 Ny deling kræver registrerede rettigheder til bl.a. at dele og distribuere originalen. Upload og import af usignerede pakker kan endnu ikke registrere disse rettigheder. Allerede delte skrifttyper er stadig tilgængelige.
 

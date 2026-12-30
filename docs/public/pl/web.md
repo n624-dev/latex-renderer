@@ -4,10 +4,10 @@ category: Aplikacja internetowa
 title: Konwersja dokumentów w przeglądarce
 description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcześniejszych konwersji.
 navOrder: 12
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "fe7ee3779359"
-translatedFrom: "f62e1d84895e"
+revision: "2fc68e8bbc87"
+translatedFrom: "d58ec8f66dff"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -33,6 +33,10 @@ Aby użyć innego silnika niż LuaLaTeX, wybierz go w **Miejsce zapisu i opcje w
 **Sprawdź czcionki** Otwórz przesłane źródło lub menu zapisanej wersji. Kontrola używa wybranego silnika i czcionek. Nie pobiera ani nie zastępuje czcionek. Zapisz zmiany jako nową wersję. **Przykładowy tekst (opcjonalnie, do 32 jednostek UTF-16)** — Sprawdzane są tylko pojedyncze znaki przy jednoznacznym rozpoznaniu odmiany kroju w Runtime. Niesprawdzone znaki mogą być dostępne. Sama rejestracja nie potwierdza wczytania, kształtowania glifów ani osadzenia w PDF. Sprawdź dziennik i PDF.
 
 **[Dodatkowe czcionki](/app/fonts/)** — Podczas przesyłania podaj wersję, nazwę i pełną treść licencji. Wybierz czcionki w opcjach konwersji lub podczas zapisywania wersji w edytorze. Tylko administratorzy mogą je udostępniać. Wymagany LuaLaTeX lub XeLaTeX. Czcionki zmienne wymagają LuaLaTeX. Do 16 plików i łącznie 64 MiB. Zapisz wersję, aby użyć czcionek w następnym podglądzie. Istniejące zadania zachowają tę wersję. Wyłączenie blokuje nowe konwersje. Nie można usunąć czcionki używanej przez zadanie lub zapisaną wersję.
+
+Przed ponowną konwersją sprawdź w menu rewizji zapisane nazwy plików, wersje i identyfikatory czcionek.
+
+Przed ponowną konwersją sprawdź nazwy plików, wersje i identyfikatory przypiętych czcionek w wyniku lub w menu historii. Pierwotny PDF pozostaje bez zmian. Bieżące wersje nie zastępują tych, których nie można potwierdzić. Szczegóły konwersji pokazują również rodzinę i styl czcionki, jeśli te informacje są dostępne. Czcionki użyte w PDF znajdziesz w szczegółach tworzenia.
 
 Nowe udostępnienie wymaga zapisania m.in. zgody na udostępnianie i rozpowszechnianie oryginału. Przesyłanie plików i import niepodpisanych pakietów jeszcze tego nie umożliwiają. Wcześniej udostępnione czcionki pozostają dostępne.
 

@@ -9,6 +9,100 @@ import { RendererClient } from "./index.js";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("RendererClient Job admission", () => {
+  it("still rejects invalid admissions with a valid receipt", async () => {
+    const client = new RendererClient(
+      "https://renderer.example.test",
+      "fixture",
+    );
+    const jobId = "job_" + "a".repeat(32);
+    const options = { requestFontReceipt: true };
+    const send = vi.fn(() =>
+      Promise.resolve(
+        Response.json({
+          jobId,
+          job: { id: jobId, retryOf: jobId, status: "queued" },
+          fontReceipt: { status: "recorded", items: [] },
+        }),
+      ),
+    );
+    vi.stubGlobal("fetch", send);
+    await expect(
+      client.retryJob(jobId, "receipt-retry-key", options),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    await expect(
+      client.renderProjectRevision(
+        "project_" + "b".repeat(32),
+        "revision_" + "c".repeat(32),
+        "receipt-render-key",
+        undefined,
+        options,
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE", details: { jobId } });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores malformed receipts independently of both admissions without resubmitting", async () => {
+    const projectId = "project_" + "a".repeat(32);
+    const revisionId = "revision_" + "b".repeat(32);
+    const jobId = "job_" + "c".repeat(32);
+    const original = "job_" + "d".repeat(32);
+    const pin = { id: "font_" + "e".repeat(32), version: "old" };
+    const key = "receipt-compatibility";
+    const client = new RendererClient(
+      "https://renderer.example.test",
+      "fixture",
+    );
+    const options = { requestFontReceipt: true };
+    const send = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", send);
+    for (const fontReceipt of [
+      undefined,
+      null,
+      { status: "partial", items: [pin] },
+      { status: "unavailable", items: [pin] },
+      { status: "recorded", items: [pin, pin] },
+      { status: "recorded", items: [pin, { id: "", version: "x" }] },
+      { status: "recorded", items: [{ ...pin, version: "bad\nversion" }] },
+      { status: "recorded", items: [{ ...pin, name: "untrusted" }] },
+    ]) {
+      const admission = {
+        projectId,
+        revisionId,
+        jobId,
+        jobTicket: "ticket".repeat(4),
+        expiresAt: "2027-01-01T00:00:00Z",
+      };
+      send
+        .mockClear()
+        .mockResolvedValueOnce(Response.json({ ...admission, fontReceipt }))
+        .mockResolvedValueOnce(
+          Response.json({
+            job: { id: jobId, retryOf: original, status: "queued" },
+            fontReceipt,
+          }),
+        );
+      expect(
+        await client.renderProjectRevision(
+          projectId,
+          revisionId,
+          key,
+          undefined,
+          options,
+        ),
+      ).toEqual(admission);
+      expect(await client.retryJob(original, key, options)).toEqual({
+        jobId,
+        retryOfJobId: original,
+        status: "queued",
+      });
+      expect(send).toHaveBeenCalledTimes(2);
+      for (const [, init] of send.mock.calls)
+        expect(new Headers(init?.headers).get("Prefer")).toBe(
+          "render-font-receipt-v1",
+        );
+    }
+  });
+
   it.each(["source", "revision"])(
     "rejects a malformed Job ID in a %s reply",
     async (kind) => {

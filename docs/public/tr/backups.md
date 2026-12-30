@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Yedek oluşturma, doğrulama ve geri yükleme
 description: Düzenli yedeklerle güncelleme kurtarma noktalarını karşılaştırın, arşivi doğrulayın ve verileri geri yükleyin.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "9cb885b659de"
-translatedFrom: "9d05a7a14185"
+revision: "d33091ea8fba"
+translatedFrom: "55bbddd07aed"
 ---
 
 ## Neler kaydedilir {#何が保存されるか}
@@ -40,7 +40,19 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-Yönetim sayfası ve terminal, systemd tarafından planlanan sonraki yedekleme, doğrulama ve sistem temizliği saatlerini gösterir. Bekleyen işlerde saat yerine durum gösterilir. Varsayılan olarak doğrulama elle başlatılır.
+Yönetim sayfası ve terminal, systemd tarafından planlanan sonraki yedekleme, doğrulama ve sistem temizliği saatlerini gösterir. Varsayılan olarak doğrulama elle başlatılır. [v1.12.2 Stable sonrasındaki izin değişiklikleri](/tr/docs/updates/#permission-changes)
+
+Sahipler nedeni yedekleme sayfasında ve açık bildirimlerde görür. Sonraki işlem beklerken ve çalışırken hata görünür kalır. Başarılı yedeklemeden sonra kaybolur. Sonraki otomatik başlangıç zamanı yalnızca biliniyorsa gösterilir.
+
+| Alan | Anlamı |
+| --- | --- |
+| `insufficient_space` | Yeterli boş alan yoktu. |
+| `timeout` | Yedekleme zaman aşımına uğradı. |
+| `mismatch` | Karşılaştırmada bir uyuşmazlık bulundu. |
+| `key` | Yedekleme anahtarında bir sorun oluştu. |
+| `conflict` | Yedekleme başka bir işlemle çakıştı. |
+| `data_growth` | Yedekleme sırasında veri miktarı arttı. |
+| `other` | Yedekleme başka bir nedenle başarısız oldu. |
 
 Yedek oluşturulunca `n624-latex admin backup verify` komutunu çalıştırın. `n624-latex admin backup status` ile `latestVerification` içindeki dosya adını ve saati denetleyin. Sunucu yedeği `BACKUP_DIRECTORY` dizinine kaydeder. Varsayılan değer `/var/lib/latex-renderer/backups` dizinidir. `backup` komutu bulunmayan eski istemcilerde yukarıdaki yönetim sayfasını kullanın.
 
@@ -125,6 +137,12 @@ Yalnızca güvenilir bir konumdan alınmış yerel bir arşiv kullanın. `age` i
 Veritabanı, hesaplar, işler ve girdiler değiştirilir. Sonraki değişiklikler ve yedekte olmayan dosyalar kaybolur. Sunucuda aynı sürüme ait yerel yedeğin adını girin. `lostOrChanged` alanını kontrol edip `ID` yerine `approval` değerini yazın. Kesinti sonrası `recover` çalıştırın. Kilidi kaldırmadan önce erişimi kontrol edin.
 
 `server restore`, `storage/fonts/` dizinini veritabanıyla aynı yedekteki doğrulanmış kayıtlı yazı tipleriyle değiştirir. Eski yedekte yazı tipi yoksa önizlemede `restoreFonts: false` görünür ve mevcut yazı tipleri korunur.
+
+Sonuçta `fontsourcePaused: true` görünüyorsa ilk denetim kayıtlarından bazıları eksik olabilir. Yalnızca Fontsource indirmeleri ve güncellemeleri duraklatılır. Geri yüklenen yazı tiplerini ve belgeleri kullanmaya devam edebilirsiniz.
+
+Yedeklemeden sonra oluşturulan kayıtlar eksik olabilir. Bir dosya sürümünün kaydı kalmadıysa denetimden geçen bir sonraki indirme ilk indirme sayılır. Kalan tüm özet değerleri yine eşleşmelidir.
+
+Yönetimde Sistem bölümünden kayıtlı dosyaları denetleyin veya `n624-latex admin system preview-fontsource` komutunu çalıştırın. Denetim başarılı olursa aynı arayüzde bir kez onaylayın. Komut satırında döndürülen belirteçle `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` komutunu kullanın. Uyuşmazlık varsa onay verilemez.
 
 `BACKUP_INPUT_UNAVAILABLE` — Girdisi yedekte bulunmadığı için iş iptal edildi.
 

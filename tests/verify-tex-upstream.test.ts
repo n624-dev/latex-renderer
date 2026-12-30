@@ -1,13 +1,6 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   afterAll,
@@ -23,6 +16,10 @@ import {
   verifyTexDatabase,
   verifyTexUpstream,
 } from "../deploy/ci/verify-tex-upstream.mjs";
+import { sha256Hex } from "@latex-renderer/shared";
+import { debianFontSource } from "../packages/renderer-core/src/font-debian-source.js";
+import { debianFixture, utc } from "./helpers/debian-font.js";
+import { offlineSigningKeys } from "./helpers/offline-signing.js";
 
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
@@ -34,7 +31,7 @@ vi.mock("node:child_process", async (original) => {
 });
 
 describe.runIf(process.env.CI === "true" && process.platform === "linux")(
-  "offline TeX Live verification",
+  "offline upstream signature verification",
   () => {
     const database = readFileSync("tests/fixtures/texlive/texlive.tlpdb");
     const hash = (data: Buffer) =>
@@ -46,62 +43,14 @@ describe.runIf(process.env.CI === "true" && process.platform === "linux")(
     let other: string;
     let input: Parameters<typeof verifyTexUpstream>[0];
 
-    function gpg(args: string[], data?: Buffer) {
-      return execFileSync(
-        "/usr/bin/gpg",
-        [
-          "--no-options",
-          "--batch",
-          "--disable-dirmngr",
-          "--pinentry-mode",
-          "loopback",
-          "--passphrase",
-          "",
-          ...args,
-        ],
-        {
-          cwd: root,
-          env: { HOME: root, GNUPGHOME: root, LC_ALL: "C" },
-          input: data ?? Buffer.alloc(0),
-          stdio: "pipe",
-          timeout: 10000,
-          killSignal: "SIGKILL",
-        },
-      );
-    }
-
-    function create(args: string[]) {
-      const status = gpg(["--status-fd", "1", ...args]).toString();
-      const fingerprint = status.match(/KEY_CREATED [PSB] ([A-F0-9]{40})/)?.[1];
-      if (!fingerprint) throw new Error("Missing fixture key");
-      return fingerprint;
-    }
-
-    function sign(data: Buffer, signer = pin) {
-      return gpg(
-        ["--local-user", signer, "--armor", "--detach-sign", "--output", "-"],
-        data,
-      );
-    }
+    let gpg: ReturnType<typeof offlineSigningKeys>["gpg"];
+    let sign: ReturnType<typeof offlineSigningKeys>["sign"];
+    let close: (() => void) | undefined;
 
     beforeAll(() => {
-      root = mkdtempSync(join(tmpdir(), "tl-"));
+      const keys = offlineSigningKeys();
+      ({ root, pin, subkey, other, gpg, sign, close } = keys);
       mkdirSync(join(root, "verify"));
-      pin = create([
-        "--quick-generate-key",
-        "Database fixture",
-        "ed25519",
-        "cert",
-        "0",
-      ]);
-      subkey = create(["--quick-add-key", pin, "ed25519", "sign", "0"]);
-      other = create([
-        "--quick-generate-key",
-        "Other fixture",
-        "ed25519",
-        "sign",
-        "0",
-      ]);
       input = {
         architecture: "amd64",
         expectedRelease: 2026,
@@ -111,19 +60,7 @@ describe.runIf(process.env.CI === "true" && process.platform === "linux")(
         signature: sign(checksum),
       };
     }, 30000);
-
-    afterAll(() => {
-      if (!root) return;
-      try {
-        execFileSync("/usr/bin/gpgconf", ["--kill", "gpg-agent"], {
-          env: { HOME: root, GNUPGHOME: root },
-          timeout: 5000,
-          killSignal: "SIGKILL",
-        });
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    });
+    afterAll(() => close?.());
 
     beforeEach(() => {
       vi.stubEnv("TMPDIR", join(root, "verify"));
@@ -168,6 +105,130 @@ describe.runIf(process.env.CI === "true" && process.platform === "linux")(
         });
         expect(options?.cwd).not.toBe(root);
       }
+    });
+
+    it("binds a Debian Release to the independent primary and signing subkey in an empty keyring", () => {
+      const { policy, metadata, record, file } = debianFixture(Date.now());
+      const publicKey = gpg(["--export", pin]);
+      const trusted = {
+        ...policy,
+        publicKey,
+        keySha256: sha256Hex(publicKey),
+        primaryFingerprint: pin,
+        signerFingerprint: subkey,
+      };
+      const files = metadata();
+      files.signature.bytes = sign(files.release.bytes);
+      const source = debianFontSource(trusted);
+      expect(source.refresh(files)).toMatchObject({
+        primaryFingerprint: pin,
+        signerFingerprint: subkey,
+      });
+      expect(
+        source
+          .forActor(() => "acquire")
+          .acquire(record.entry.source, file, new AbortController().signal)
+          .bytes,
+      ).toEqual(file.bytes);
+      for (const change of [
+        { primaryFingerprint: other },
+        { signerFingerprint: pin },
+      ])
+        expect(() =>
+          debianFontSource({ ...trusted, ...change }).refresh(files),
+        ).toThrow();
+      const signature = {
+        ...files.signature,
+        bytes: sign(files.release.bytes, other),
+      };
+      expect(() => source.refresh({ ...files, signature })).toThrow();
+      files.release.bytes = Buffer.from(
+        files.release.bytes.toString().replace("amd64 arm64", "arm64 amd64"),
+      );
+      expect(() => source.refresh(files)).toThrow(/signature/);
+    });
+
+    it("authenticates only a single fresh InRelease under both disposable key pins", () => {
+      const { policy, metadata, until, date } = debianFixture(
+        Math.floor(Date.now() / 1000) * 1000,
+        "arm64",
+      );
+      const trusted = {
+        ...policy,
+        publicKey: input.publicKey,
+        keySha256: sha256Hex(input.publicKey),
+        primaryFingerprint: pin,
+        signerFingerprint: subkey,
+      };
+      const { release, packages } = metadata();
+      // Exercise the plaintext pipe above the status channel's limit.
+      release.bytes = Buffer.from(
+        release.bytes.toString() +
+          Array.from(
+            { length: 800 },
+            (_, i) => ` ${"a".repeat(64)}  1 main/i18n/Translation-${i}\n`,
+          ).join(""),
+      );
+      function clearSign(data: Buffer, signers = [pin]) {
+        return gpg(
+          [
+            ...signers.flatMap((id) => ["--local-user", id]),
+            "--digest-algo",
+            "SHA256",
+            "--clearsign",
+            "--output",
+            "-",
+          ],
+          data,
+        );
+      }
+      const bytes = clearSign(release.bytes);
+      const inRelease = { path: "dists/fixture/InRelease", bytes };
+      const files = {
+        inRelease,
+        packages: {
+          path: packages.path,
+          chunks: [packages.bytes.subarray(0, -1), packages.bytes.subarray(-1)],
+        },
+      };
+      const source = debianFontSource(trusted);
+      expect(source.refresh(files)).toMatchObject({
+        primaryFingerprint: pin,
+        signerFingerprint: subkey,
+        releaseSha256: sha256Hex(release.bytes),
+        signatureSha256: sha256Hex(bytes),
+        validUntil: until,
+      });
+      // The identical detached payload shares the same rollback identity.
+      source.refresh({
+        release,
+        packages,
+        signature: {
+          path: release.path + ".gpg",
+          bytes: sign(release.bytes),
+        },
+      });
+      for (const change of [
+        { primaryFingerprint: other },
+        { signerFingerprint: pin },
+      ])
+        expect(() =>
+          debianFontSource({ ...trusted, ...change }).refresh(files),
+        ).toThrow();
+      for (const changed of [
+        Buffer.from(bytes.toString().replace("amd64 arm64", "arm64 amd64")),
+        clearSign(release.bytes, [other]),
+        clearSign(release.bytes, [pin, other]),
+        clearSign(
+          Buffer.from(release.bytes.toString().replace(utc(until), utc(date))),
+        ),
+      ])
+        expect(() =>
+          debianFontSource(trusted).refresh({
+            ...files,
+            inRelease: { ...inRelease, bytes: changed },
+          }),
+        ).toThrow();
     });
 
     it("rejects fixture keys under the repository pin even with a matching environment variable", () => {

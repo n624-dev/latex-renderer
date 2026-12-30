@@ -6,8 +6,8 @@ description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS �
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "04adb0be6eac"
-translatedFrom: "0c4b176dd757"
+revision: "f8262b56c77b"
+translatedFrom: "ea1c78a5bb23"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -264,9 +264,23 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 복구 대기 중 — `sudo n624-latex server config recover`
 
+## 글꼴 업데이트 상태 {#font-status}
+
+이미 설치된 서버에서는 브라우저 개요 화면이나 터미널 메뉴에서 이 버전의 공통 정책을 확인할 수 있습니다.
+
+공급원이 설정되지 않았습니다. 다운로드, 업데이트, 활성화 및 자동 복구가 꺼져 있습니다. 사용 가능 여부와 새 버전은 확인되지 않았습니다.
+
+설정 도구에서는 관리자 본인 여부를 확인할 수 없어 개인별 대상, 용량, 기록을 조회하지 않습니다.
+
+- **관리자로 로그인 → [시스템](/admin/system/) → 내 글꼴 업데이트 확인**
+- 본인의 관리자 키로 CLI에서 확인 (`admin:system:read`)
+  `n624-latex admin system font-updates --format text`
+
 ## 알림 전송 {#notification-delivery}
 
 기본적으로 전송하지 않습니다. 설치 후 서버 소유자가 브라우저나 터미널에서 대상별 이벤트를 선택하고 저장한 다음 테스트를 보낼 수 있습니다. HTTPS와 32자 이상의 HMAC 키 또는 SMTP를 사용하세요. SMTP는 연결 시부터 TLS를 사용하거나(보통 포트 465) STARTTLS를 사용합니다(보통 포트 587).
+
+글꼴 이벤트를 각각 선택하세요. 개인 글꼴, 파일, 문서, 프로젝트 이름은 전송하지 않습니다.
 
 이벤트를 선택하세요. 전송 대상 입력란을 모두 비워 두면 기존 대상을 유지합니다. 변경하거나 끄면 대기 중인 메시지를 삭제합니다. 대상을 유지하면 선택을 해제한 이벤트의 대기 메시지만 삭제합니다.
 
@@ -277,6 +291,22 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 검토 중에 이 채널의 저장된 대상이나 선택한 이벤트가 바뀌면 저장, 비활성화 또는 테스트가 취소됩니다. 알림 전송 설정을 다시 열어 현재 설정을 확인하세요.
 
 문제가 발생하거나 해결될 때 전송하며 최대 5회 시도합니다. 소유자는 실패와 대기 건수를 확인하고 설정을 수정한 뒤 테스트를 보낼 수 있습니다.
+
+**Webhook (JSON)**
+
+| 필드 | 의미 |
+| --- | --- |
+| `id` | 이벤트 ID |
+| `kind` | 알림 유형 |
+| `state` | 상태 |
+| `severity` | 심각도 |
+| `time` | 이벤트 시각 |
+| `text` | 메시지 |
+| `link` | 알림 링크 |
+| `backupFailure` | [실패 사유(선택)](/ko/docs/backups/). 예 — `data_growth` (백업 중에 데이터가 늘어났습니다) |
+| `nextBackupAt` | 다음 자동 백업 시각(UTC, 선택) |
+
+마지막 두 필드는 `backup_failed` 이벤트가 `opened` 상태인 경우에만 포함될 수 있습니다.
 
 ```sh
 sudo n624-latex server notifications status

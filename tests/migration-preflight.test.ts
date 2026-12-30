@@ -83,6 +83,12 @@ function run(
 describe("real migration preflight", () => {
   it.each([
     {
+      baseline: "v1.12.0 (schema 63)",
+      version: 63,
+      environment: "",
+      hours: 24,
+    },
+    {
       baseline: "before output retention",
       version: 52,
       environment: "",
@@ -163,6 +169,32 @@ describe("real migration preflight", () => {
     }
     expect(run(broken).stderr).toContain("record_kept_artifacts is absent");
   });
+
+  it.each([
+    [
+      "DELETE FROM fontsource_continuity",
+      "Invalid Fontsource continuity state",
+    ],
+    ["DROP VIEW font_storage_blobs", "Incomplete font backup schema"],
+    [
+      "DROP TRIGGER immutable_catalogue_review",
+      "Incomplete font backup schema",
+    ],
+  ] as const)(
+    "rejects font damage despite a complete ledger (%s)",
+    (sql, error) => {
+      const f = fixture(latestDatabaseMigration);
+      const db = new DatabaseSync(f.path);
+      try {
+        db.exec(sql);
+      } finally {
+        db.close();
+      }
+      const result = run(f);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(error);
+    },
+  );
 
   it("rejects incomplete preview fencing even with current migration markers", () => {
     const f = fixture(latestDatabaseMigration);

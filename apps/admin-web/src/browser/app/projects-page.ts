@@ -1,5 +1,6 @@
-import { fontCheck } from "./font-check.js";
-import { showPinnedFonts } from "./pinned-fonts.js";
+import { fontCheck, type MountFontReview } from "./font-check.js";
+import { positionMenu } from "../menus.js";
+import { readRevisionPins, showRevisionPins } from "./pinned-fonts.js";
 import { installRetention } from "./output-retention.js";
 import { required } from "../admin/view.js";
 import type {
@@ -202,7 +203,12 @@ function installList(fetcher: Fetcher, list: HTMLElement) {
   };
 }
 
-function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
+function installDetail(
+  fetcher: Fetcher,
+  detail: HTMLElement,
+  id: string,
+  mountReview?: MountFontReview,
+) {
   const path = base + "/" + id,
     url = "/app/projects/" + id + "/",
     finalPath = path + "/final-version",
@@ -227,10 +233,62 @@ function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
     return `<td class="main">${job ? `<a href="${link(job.id)}">${label}</a>` : label}</td><td class="latest">${job ? badge(job) : t("noConversionHistory")}</td><td class="sub when">${escape(date(revision.createdAt))}</td><td class="act">${menu(
       msg("actions") + ": " + revisionName(revision),
       `<a class="item" href="${url}edit/?revision=${rid}">${t("editFromThisRevision")}</a>
-   <button class="item" data-font-check>${t("checkFonts")}</button><button class="item" data-rerender="default">${t("convertAgain")}</button><button class="item" data-rerender="pdf">${t("convertAgain")} (PDF)</button><button class="item" data-rerender="svg">${t("projectSvg")}</button>
+   <button class="item" data-font-check>${t("checkFonts")}</button><div class="pinned-fonts label" role="status"></div><button class="item" data-rerender="default">${t("convertAgain")}</button><button class="item" data-rerender="pdf">${t("convertAgain")} (PDF)</button><button class="item" data-rerender="svg">${t("projectSvg")}</button>
    <a class="item" href="${zip(revision)}" download>${t("projectRevisionZip")}</a><hr><button class="item" data-history ${selection ? "" : "disabled"}>${t("projectHistory")}</button>`,
     )}</td>`;
   };
+  // Share one owner read between the open menu and the dialog it launches.
+  const reads = new WeakMap<
+    HTMLDetailsElement,
+    ReturnType<typeof readRevisionPins>
+  >();
+  detail.addEventListener(
+    "toggle",
+    (event) => {
+      const menu = event.target;
+      if (!(menu instanceof HTMLDetailsElement)) return;
+      const box = menu.querySelector<HTMLElement>(".pinned-fonts");
+      const revision = jobs.get(menu.closest("tr")?.dataset.id ?? "");
+      if (!box || !revision) return;
+      reads.delete(menu);
+      box.replaceChildren();
+      if (!menu.open) return;
+      box.textContent = msg("loading");
+      const read = readRevisionPins(fetcher, id, revision);
+      reads.set(menu, read);
+      void read.then((pins) => {
+        if (!menu.open || !menu.isConnected || reads.get(menu) !== read) return;
+        showRevisionPins(box, revision.fontIds, pins);
+        positionMenu(menu);
+      });
+    },
+    true,
+  );
+
+  function revisionDetails(
+    before: Element,
+    revision: Saved,
+    read: ReturnType<typeof readRevisionPins>,
+  ) {
+    const section = document.createElement("details"),
+      summary = document.createElement("summary"),
+      box = document.createElement("div");
+    section.className = "pinned-fonts";
+    summary.textContent = msg("extraFonts");
+    box.className = "small";
+    box.setAttribute("role", "status");
+    box.textContent = msg("loading");
+    section.append(summary, box);
+    before.before(section);
+    section.ontoggle = () => {
+      if (!section.open) return;
+      section.ontoggle = null;
+      void read.then((pins) => {
+        if (box.closest("dialog[open]:not([data-changed])") && box.isConnected)
+          showRevisionPins(box, revision.fontIds, pins, fetcher);
+      });
+    };
+  }
   function remember(revision: Saved) {
     const old = jobs.get(revision.id);
     if (
@@ -377,7 +435,7 @@ function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
       { danger: true },
     );
   }
-  function history(revision: Saved) {
+  function history(revision: Saved, read: ReturnType<typeof readRevisionPins>) {
     const trigger = required(
       detail.querySelector<HTMLElement>(
         `tr[data-id="${CSS.escape(revision.id)}"] summary`,
@@ -390,7 +448,7 @@ function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
     );
     dialog = view;
     const list = required(view.querySelector("ul"), "ul");
-    showPinnedFonts(fetcher, list, revision.fontIds);
+    revisionDetails(list, revision, read);
     const add = (items: Result[]) => {
       for (const job of items) {
         const eligible =
@@ -467,6 +525,9 @@ function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
     else if (button.id === "app-final-version-clear") release();
     const revision = jobs.get(button.closest("tr")?.dataset.id ?? "");
     if (!revision) return;
+    const pins = () =>
+      reads.get(required(button.closest("details"), "menu")) ??
+      readRevisionPins(fetcher, id, revision);
     if (button.hasAttribute("data-font-check")) {
       const view = projectDialog(
         msg("checkFonts"),
@@ -476,15 +537,19 @@ function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
         { immediate: true },
       );
       dialog = view;
-      const check = fontCheck(fetcher, {
-        projectId: id,
-        revisionId: revision.id,
-        engine: revision.engine ?? "lualatex",
-      });
+      const check = fontCheck(
+        fetcher,
+        {
+          projectId: id,
+          revisionId: revision.id,
+          engine: revision.engine ?? "lualatex",
+        },
+        mountReview,
+      );
       required(view.querySelector(".dialog-error"), "dialog").before(
         check.root,
       );
-      showPinnedFonts(fetcher, check.root, revision.fontIds);
+      revisionDetails(check.root, revision, pins());
       const edit = document.createElement("a");
       edit.href = url + "edit/?revision=" + encodeURIComponent(revision.id);
       edit.textContent = msg("editFromThisRevision");
@@ -493,7 +558,7 @@ function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
       check.root.querySelector("input")?.focus();
       return;
     }
-    if (button.hasAttribute("data-history")) history(revision);
+    if (button.hasAttribute("data-history")) history(revision, pins());
     const choice = button.dataset.rerender;
     if (choice && !renders.has(revision.id)) {
       const body = JSON.stringify(
@@ -604,12 +669,15 @@ function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
   const controller = watchProjects(detail, sources, fetcher);
 }
 
-export function installProjects(fetcher: Fetcher) {
+export function installProjects(
+  fetcher: Fetcher,
+  mountReview?: MountFontReview,
+) {
   const list = document.querySelector<HTMLElement>("#app-projects"),
     detail = document.querySelector<HTMLElement>("#app-project-detail");
   if (list) installList(fetcher, list);
   const id = /^\/app\/projects\/(project_[a-f0-9]{32})\/$/.exec(
     location.pathname,
   )?.[1];
-  if (detail && id) installDetail(fetcher, detail, id);
+  if (detail && id) installDetail(fetcher, detail, id, mountReview);
 }

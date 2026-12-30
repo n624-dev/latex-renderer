@@ -4,10 +4,10 @@ category: Aplicación web
 title: Convertir documentos en el navegador
 description: Crea un PDF a partir de un archivo TeX o ZIP y consulta los resultados de conversiones anteriores.
 navOrder: 12
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "44b8aef6c45a"
-translatedFrom: "f62e1d84895e"
+revision: "8c1c66fe0c7c"
+translatedFrom: "d58ec8f66dff"
 ---
 
 ## Crear un PDF en el navegador {#ブラウザでpdfへ変換}
@@ -33,6 +33,10 @@ Para usar otro motor en lugar de LuaLaTeX, selecciónalo en **Destino y opciones
 **Comprobar fuentes** Abre el original subido o el menú de una revisión guardada. La comprobación usa el motor y las fuentes seleccionados. No descarga ni sustituye fuentes. Guarda los cambios en una nueva revisión. **Texto de muestra (opcional, hasta 32 unidades UTF-16)** — Solo se comprueban caracteres aislados si se identifica una única variante en Runtime. Los caracteres sin comprobar podrían estar disponibles. El registro por sí solo no confirma la carga, la composición de glifos ni la incrustación en el PDF. Revisa el registro de compilación y el PDF.
 
 **[Fuentes adicionales](/app/fonts/)** — Indica la versión, el nombre y el texto completo de la licencia al subir la fuente. Elígela en las opciones de conversión o al guardar una revisión en el editor. Solo los administradores pueden compartir fuentes. Se requiere LuaLaTeX o XeLaTeX. Las fuentes variables requieren LuaLaTeX. Hasta 16 archivos y 64 MiB en total. Guarda la revisión para usar estas fuentes en la próxima vista previa. Los trabajos existentes conservan esta versión. Desactivarla impide nuevas conversiones. No se puede borrar si la usa un trabajo o revisión.
+
+Antes de volver a convertir, comprueba en el menú de la revisión los nombres de archivo, las versiones y los ID de las fuentes guardadas.
+
+Antes de repetir la conversión, consulta los nombres de archivo, las versiones y los ID de las fuentes fijadas en el resultado o en el menú del historial. El PDF original se conserva y las versiones actuales no sustituyen a las que no se pueden verificar. Los detalles de la conversión también muestran la familia y el estilo de la fuente cuando están disponibles. Consulta los detalles de producción para ver las fuentes del PDF.
 
 Para compartir una fuente por primera vez deben constar los permisos para compartirla y distribuir el original, entre otros. Las cargas y la importación de paquetes sin firma aún no registran estos permisos. Las fuentes ya compartidas siguen disponibles.
 

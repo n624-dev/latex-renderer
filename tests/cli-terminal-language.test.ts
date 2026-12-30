@@ -170,6 +170,12 @@ it.each(["en", "ja"] as const)(
         ["projects", "set-retention"],
         ["cleanup", t.immediateCleanup, t.outputHours, t.reviewedPlanHash],
       ],
+      [
+        admin,
+        ["system", "set-font-updates"],
+        [adminCatalog(locale).fontPreferences, adminCatalog(locale).fontWeekly],
+      ],
+      [admin, ["system", "font-updates"], [adminCatalog(locale).fontUpdates]],
       [admin, ["system", "plan-retention"], [t.planRetention]],
       [
         admin,

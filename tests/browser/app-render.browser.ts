@@ -753,13 +753,7 @@ it("checks the engine and pins selected fonts on the project conversion and Job 
   });
   await start(page).click();
   await ready(page);
-  await page.locator("#app-render-engine").selectOption("xelatex");
-  await start(page).click();
-  await expect.poll(() => state.requests[0]?.body.fontIds).toEqual([font.id]);
-  expect(state.requests[0]?.body.engine).toBeUndefined();
-  expect(state.projects).toHaveLength(1);
-  await finish(page);
-  const id = "job_" + "1".repeat(32);
+  const id = "job_" + "1".padStart(32, "0");
   await page.route("**/app/api/v1/jobs/" + id, (route) =>
     route.fulfill({
       json: {
@@ -767,16 +761,166 @@ it("checks the engine and pins selected fonts on the project conversion and Job 
         status: "succeeded",
         entrypoint: "local.tex",
         fontIds: [font.id],
+        fontEvidence: {
+          pinned: {
+            status: "recorded",
+            items: [
+              { id: font.id, name: font.filename, version: font.version },
+            ],
+          },
+        },
       },
     }),
   );
-  await page.route("**/app/api/v1/fonts/" + font.id, (route) =>
-    route.fulfill({ json: font }),
-  );
+  let lookups = 0;
+  await page.route("**/app/api/v1/fonts/" + font.id, (route) => {
+    lookups++;
+    return route.fulfill({ json: font });
+  });
+  await page.locator("#app-render-engine").selectOption("xelatex");
+  await start(page).click();
+  await expect.poll(() => state.requests[0]?.body.fontIds).toEqual([font.id]);
+  expect(state.requests[0]?.body.engine).toBeUndefined();
+  expect(state.projects).toHaveLength(1);
+  await finish(page);
+  await page
+    .locator("#app-render-results .pinned-fonts")
+    .getByText(font.filename)
+    .waitFor();
+  expect(lookups).toBe(0);
   await page.goto(new URL("/app/jobs/" + id + "/", page.url()).href);
-  await page.locator("#app-job-detail .pinned-fonts > summary").click();
-  await page.getByText("Demo Italic", { exact: false }).waitFor();
-  expect(await page.locator("#app-job-detail").innerText()).toContain(font.id);
+  const pins = page.locator("#app-job-detail .pinned-fonts");
+  await pins.getByText("Demo Italic", { exact: true }).waitFor();
+  await pins.getByText(font.filename, { exact: true }).waitFor();
+  expect(await pins.innerText()).toContain("Version v1");
+  expect(await pins.innerText()).toContain(font.id);
+  expect(await pins.innerText()).toContain("fonts used in the PDF");
+  expect(lookups).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+it("keeps the old pin after a 404 and adds faces only for the same visible registration", async () => {
+  const { page, errors } = await fixture(undefined, "en");
+  const id = "job_" + "b".repeat(32);
+  const items = ["Old", "Other", "Changed", "Disabled", "Visible"].map(
+    (name, index) => ({
+      id: "font_" + String(index + 1).repeat(32),
+      name: name + ".ttf",
+      version: "v1",
+    }),
+  );
+  const fontIds = items.map((font) => font.id);
+  await page.route("**/app/api/v1/jobs/" + id, (route) =>
+    route.fulfill({
+      json: {
+        id,
+        entrypoint: "main.tex",
+        status: "expired",
+        canRetry: true,
+        expiredAt: "2026-04-01T00:00:00Z",
+        fontIds,
+        fontEvidence: { pinned: { status: "recorded", items } },
+      },
+    }),
+  );
+  const reads: string[] = [];
+  await page.route("**/app/api/v1/fonts/*", (route) => {
+    const requested = route.request().url().split("/").at(-1) ?? "";
+    reads.push(requested);
+    const font = items.find((item) => item.id === requested);
+    if (!font || font.name === "Old.ttf") return route.fulfill({ status: 404 });
+    return route.fulfill({
+      json: {
+        ...own,
+        id: font.name === "Other.ttf" ? own.id : font.id,
+        filename: font.name,
+        version: font.name === "Changed.ttf" ? "v2" : font.version,
+        ...(font.name === "Disabled.ttf" && {
+          scope: "shared",
+          state: "disabled",
+        }),
+        faces: [
+          {
+            family: font.name === "Visible.ttf" ? "Allowed" : "Hidden",
+            style: "Bold",
+          },
+        ],
+      },
+    });
+  });
+  await page.goto(new URL("/app/jobs/" + id + "/", page.url()).href);
+  const pins = page.locator("#app-job-detail .pinned-fonts");
+  await pins.getByText("Allowed Bold").waitFor();
+  const old = pins.locator("div").filter({ hasText: "Old.ttf" });
+  expect(await old.innerText()).toContain("Version v1");
+  expect(await old.innerText()).toContain(fontIds[0]);
+  expect(await pins.innerText()).not.toMatch(/Hidden|v2/);
+  expect(reads).toEqual(fontIds);
+  expect(errors).toEqual([]);
+});
+
+it("distinguishes empty, unknown, legacy and mismatched pins before retry", async () => {
+  const { page, errors } = await fixture(undefined, "en");
+  const id = "job_" + "b".repeat(32),
+    font = "font_" + "a".repeat(32);
+  const url = new URL("/app/jobs/" + id + "/", page.url()).href;
+  for (const [fields, expected] of [
+    [
+      {
+        fontIds: [],
+        fontEvidence: { pinned: { status: "recorded", items: [] } },
+      },
+      "(0)",
+    ],
+    [
+      {
+        fontIds: [],
+        fontEvidence: { pinned: { status: "not_recorded", items: [] } },
+      },
+      "Not recorded",
+    ],
+    [{ fontIds: [font] }, "Cannot verify versions"],
+    [
+      {
+        fontIds: [font],
+        fontEvidence: {
+          pinned: {
+            status: "recorded",
+            items: [
+              {
+                id: "font_" + "c".repeat(32),
+                name: "Wrong.ttf",
+                version: "v2",
+              },
+            ],
+          },
+        },
+      },
+      "Cannot verify versions",
+    ],
+  ] as const) {
+    await page.route("**/app/api/v1/jobs/" + id, (route) =>
+      route.fulfill({
+        json: {
+          id,
+          entrypoint: "main.tex",
+          status: "expired",
+          canRetry: true,
+          expiredAt: "2026-04-01T00:00:00Z",
+          ...fields,
+        },
+      }),
+    );
+    await page.goto(url);
+    const pins = page.locator("#app-job-detail .pinned-fonts");
+    await pins.waitFor();
+    expect(await pins.innerText()).toContain(expected);
+    expect(await pins.innerText()).not.toContain("Wrong.ttf");
+    if (fields.fontIds.length) expect(await pins.innerText()).toContain(font);
+    expect(await page.locator('[data-mutation="retry"]').isEnabled()).toBe(
+      true,
+    );
+  }
   expect(errors).toEqual([]);
 });
 
@@ -1041,6 +1185,10 @@ it.each([true, false])(
     const id = "job_" + "b".repeat(32),
       projectId = "project_" + "c".repeat(32),
       revisionId = "revision_" + "d".repeat(32);
+    const fontId = "font_" + "a".repeat(32);
+    await page.route("**/app/api/v1/fonts/" + fontId, (route) =>
+      route.fulfill({ status: 404 }),
+    );
     const next = "job_" + "f".repeat(32);
     const url = "/app/api/v1/jobs/" + id;
     let tickets = 0;
@@ -1056,6 +1204,13 @@ it.each([true, false])(
           status: "expired",
           expiredAt: "2026-04-01T00:00:00Z",
           ...(withMetadata && {
+            fontIds: [fontId],
+            fontEvidence: {
+              pinned: {
+                status: "recorded",
+                items: [{ id: fontId, name: "Original.ttf", version: "v1" }],
+              },
+            },
             retention: {
               state: "timed",
               deadline: "2026-04-01T00:00:00Z",
@@ -1076,6 +1231,7 @@ it.each([true, false])(
         revisionId +
         "/render",
       async (route) => {
+        expect(route.request().postDataJSON()).toEqual({});
         expect(route.request().method()).toBe("POST");
         expect(route.request().headers()["x-csrf-token"]).toBe("test-csrf");
         expect(route.request().headers()["idempotency-key"]).toBeTruthy();
@@ -1094,6 +1250,10 @@ it.each([true, false])(
       withMetadata
         ? /^The PDF expired on [^\n]+\.\nProject rule\n/
         : /^The PDF expired on [^\n]+\.\n/,
+    );
+    const pins = page.locator("#app-job-detail .pinned-fonts");
+    expect(await pins.innerText()).toContain(
+      withMetadata ? fontId : "Cannot verify versions",
     );
     await page.getByRole("button", { name: "Convert again" }).click();
     await page.waitForURL("**/app/jobs/" + next + "/");

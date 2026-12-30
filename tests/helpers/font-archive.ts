@@ -1,3 +1,4 @@
+import { sha256Hex } from "@latex-renderer/shared";
 import { crc32, gzipSync } from "node:zlib";
 import type { ReviewedFontRecord } from "@latex-renderer/contracts/font-supply";
 import { declaration, identity } from "./web-font.js";
@@ -142,4 +143,14 @@ export function deb(data: Buffer, method = "gz") {
       method === "xz" ? xz(data) : method === "gz" ? gzipSync(data) : data,
     ),
   ]);
+}
+
+export function archiveResponse(name: string, report: Buffer, bytes: Buffer) {
+  const header = Buffer.alloc(43);
+  header[0] = 1;
+  header.writeUInt16BE(Buffer.byteLength(name), 1);
+  header.writeUInt32BE(bytes.length, 3);
+  header.writeUInt32BE(report.length, 7);
+  header.write(sha256Hex(bytes), 11, "hex");
+  return Buffer.concat([header, Buffer.from(name), bytes, report]);
 }

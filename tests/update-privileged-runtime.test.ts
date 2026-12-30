@@ -25,6 +25,7 @@ it
     "CheckedFiles",
     "Runtime",
     "Isolation",
+    "HelperAdmission",
     "SlotProcess",
     ...[5, 6, 7, 8].map((patch) => `TaggedPreflight.test_v17${patch}`),
   ])("checks privileged runtime %s", (suite) => runFixtures(suite), 300_000);

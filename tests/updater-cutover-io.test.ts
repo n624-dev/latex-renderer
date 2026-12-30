@@ -222,6 +222,45 @@ it("keeps a busy controller untouched even from activation's ExecStopPost", asyn
   const lock = await f.acquireLock();
   await lock.release();
 });
+it.each([true, false])(
+  "preserves a running controller during recovery and restores stopped transport (compact %s)",
+  async (compact) => {
+    const f = await transport();
+    f.compact = compact;
+    const canStop = vi.fn().mockResolvedValue(true);
+    f.canStopController = canStop;
+    vi.stubEnv("LATEX_RENDERER_UPDATER_PRESERVE_RUNNING", "1");
+    try {
+      expect(await prepareUpdaterTransport(f)).toEqual({
+        activated: true,
+        deferred: true,
+      });
+      expect(f.run).not.toHaveBeenCalled();
+      f.isControllerActive = () => false;
+      expect(await prepareUpdaterTransport(f)).toEqual({ activated: compact });
+      expect(canStop).not.toHaveBeenCalled();
+      const service = "latex-renderer-update-manager.service";
+      const socket = "latex-renderer-update-manager.socket";
+      expect(f.run.mock.calls).toEqual(
+        compact
+          ? [
+              ["disable", service],
+              ["enable", socket],
+              ["start", "--no-block", socket],
+            ]
+          : [
+              ["disable", "--now", socket],
+              ["enable", service],
+              ["start", service],
+            ],
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const lock = await f.acquireLock();
+    await lock.release();
+  },
+);
 it("holds the real shared lock from the completion check through transport resume", async () => {
   const f = await transport();
   const blocked = async () =>

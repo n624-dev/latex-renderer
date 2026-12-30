@@ -1,3 +1,4 @@
+import { watchFontUpdates } from "./font-updates.js";
 import {
   record,
   isString,
@@ -45,6 +46,7 @@ import { managementWork } from "./management-work.js";
 import { resourceReasonMessages, resourceStatus } from "./resource-status.js";
 import { reverseProxyWarning } from "./reverse-proxy-warning.js";
 import {
+  blockDialog,
   formText,
   required,
   requireElement,
@@ -148,6 +150,7 @@ const auditTargetLabels: Readonly<Record<string, AdminMessage>> = {
   "auth-configuration": "authentication",
   application_update: "applicationUpdate",
   font: "fonts",
+  font_update_target: "auditFontUpdateTarget",
   job: "jobs",
   oauth_client: "auditOauthClient",
   project: "auditProject",
@@ -606,6 +609,12 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
     if (aborted()) return;
     if (!isSystemStatus(rawStatus)) unreadable("systemStatusInvalid");
     let status = rawStatus;
+    let checking = false;
+    const canWriteFonts = () =>
+      status.writeEnabled &&
+      status.maintenance !== "lockdown" &&
+      status.maintenance !== "read-only";
+    const canReview = () => status.fontsourcePaused && canWriteFonts();
     const rawKeys =
       me.role === "owner"
         ? await request("/system/ticket-keys", initial).catch(failedRead)
@@ -622,18 +631,26 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
       refresh.removeAttribute("aria-describedby");
     }
     const live = managementRefresh(view, signal);
+    const editingFont = () =>
+      document.querySelector("dialog[open][data-font-editor]");
     const sources = [
       adminSource("/system/status", (value) => {
         const next = readResponseField(value, isSystemStatus, invalid);
         if (
-          JSON.stringify(status.revokedTicketKids) !==
-            JSON.stringify(next.revokedTicketKids) ||
           status.maintenance !== next.maintenance ||
           status.writeEnabled !== next.writeEnabled ||
-          status.worker !== next.worker
+          (!editingFont() &&
+            (JSON.stringify(status.revokedTicketKids) !==
+              JSON.stringify(next.revokedTicketKids) ||
+              status.fontsourcePaused !== next.fontsourcePaused ||
+              status.worker !== next.worker))
         )
           invalidateDialog(view);
         status = next;
+        for (const button of out.querySelectorAll<HTMLButtonElement>(
+          "[data-font-edit]",
+        ))
+          button.disabled = !canWriteFonts();
         return renderStatus(false);
       }),
     ];
@@ -641,7 +658,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
       sources.push(
         adminSource("/system/ticket-keys", (value) => {
           const next = readResponseField(value, isTicketKeys, invalid);
-          if (JSON.stringify(keys) !== JSON.stringify(next))
+          if (!editingFont() && JSON.stringify(keys) !== JSON.stringify(next))
             invalidateDialog(view);
           keys = next;
           return renderStatus(false);
@@ -650,7 +667,12 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
     renderStatus(true);
     const storage = out.querySelector("#storage");
     if (storage && location.hash === "#storage") storage.scrollIntoView();
-    live.watch("overview", sources, undefined, Date.now());
+    live.watch(
+      "overview",
+      sources,
+      watchFontUpdates(view, signal, canWriteFonts),
+      Date.now(),
+    );
     function renderStatus(first: boolean) {
       const renderingLabels: Readonly<Record<string, string>> = {
         idle: t("standbyStartsOnRequest"),
@@ -709,7 +731,9 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
               : "httpsReloadPending",
           ),
         );
-      const problems = Boolean(causes.length || status.reverseProxyWarning);
+      const problems = Boolean(
+        causes.length || status.reverseProxyWarning || status.fontsourcePaused,
+      );
       const count = status.jobs?.reduce(
         (n, row) =>
           n +
@@ -742,12 +766,16 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
         `<div class="lead-state" data-icon="${icon}"><div><strong ${icon === "success" ? "data-healthy" : ""}>${title}</strong><p>${body}</p></div>${action ? `<div class="actions">${action}</div>` : ""}</div>`;
       const normal = `<button data-maint="normal">${label("returnToNormalOperation2")}</button>`;
       const resume = `<button data-worker="resume">${label("resume")}</button>`;
+      const reviewButton = canReview()
+        ? `<div class="actions"><button id="fontsource-preview" ${checking ? "disabled" : ""}>${label("fontsourcePreview")}</button></div>`
+        : "";
       const overview = `${maintenance !== "normal" ? lead("warning", esc(maintenanceLabel), esc(maintenanceText), normal) : ""}
     ${workerPaused ? lead("warning", label("worker") + " (" + esc(workerLabel) + ")", label("returnToNormalOperation"), resume) : ""}
     ${!workerPaused && maintenance === "normal" ? lead(problems ? "warning" : "success", label(problems ? "needsAttention" : "healthy"), [...new Set(causes), count === undefined ? "" : t("runningOrQueuedCount", { count })].filter(Boolean).map(esc).join("<br>")) : ""}
     ${admission?.reasons.length ? warning(esc(admission.reasons.map((reason) => t(resourceReasonMessages[reason] ?? "unknown")).join(" "))) : ""}
     ${storageWarning ? warning(esc(storageWarning)) : ""}${output?.configuredMode === "tmpfs" ? warning(label("outputTmpfsWarning")) : ""}
     ${reverseProxyWarning(view, status.reverseProxyWarning)}
+    <div id="fontsource-review"${status.fontsourcePaused ? "" : " hidden"}>${status.fontsourcePaused ? warning(label("fontsourcePaused") + reviewButton) : ""}</div>
     <section class="sec"><div class="sec-head"><h2>${label("status")}</h2><div class="actions"><a href="/admin/settings/">${label("settings")}</a>${me.role === "owner" ? `<a href="/admin/backups/">${label("backups")}</a>` : ""}</div></div>
     <table class="list" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader">${label("target")}</th><th role="columnheader">${label("status")}</th></tr></thead><tbody role="rowgroup">${[
       [
@@ -833,6 +861,68 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
       }
       return shown && active;
     }
+    async function reviewFontsource(button: HTMLButtonElement) {
+      if (checking || !canReview()) return;
+      checking = true;
+      button.disabled = true;
+      view.err.textContent = "";
+      view.ok.textContent = "";
+      const send = (path: string, body: object) =>
+        request("/system/fontsource/" + path, {
+          method: "POST",
+          signal,
+          ...view.jsonBody(body),
+        });
+      try {
+        const preview = await send("preview", {});
+        if (
+          signal.aborted ||
+          !button.isConnected ||
+          !canReview() ||
+          document.querySelector("dialog[open]")
+        )
+          return;
+        if (
+          !record(preview) ||
+          !isString(preview.previewToken) ||
+          !/^[a-f0-9]{64}$/.test(preview.previewToken)
+        )
+          throw new Error(invalid);
+        const { previewToken } = preview;
+        confirmDialog({
+          title: t("fontsourceConfirm"),
+          danger: true,
+          summary: `<p>${label("fontsourceRisk")}</p>`,
+          submitLabel: t("fontsourceConfirm"),
+          successMessage: t("fontsourceConfirmed"),
+          reload: false,
+          afterSuccess: () => live.refresh(),
+          onSubmit: async (_, dialog) => {
+            live.assertCurrent(dialog);
+            try {
+              const result = await send("confirm", { previewToken });
+              if (!record(result) || result.fontsourcePaused !== false)
+                throw new Error(invalid);
+              // The dialog may restore focus synchronously on close. Its
+              // trigger is going away on the next verified status read.
+              if (dialog.open) button.disabled = true;
+            } catch (error) {
+              blockDialog(dialog, t("fontsourceFailed"));
+              live.refresh();
+              throw error;
+            }
+          },
+        });
+      } catch {
+        if (!signal.aborted) {
+          view.err.textContent = t("fontsourceFailed");
+          live.refresh();
+        }
+      } finally {
+        checking = false;
+        button.disabled = false;
+      }
+    }
     function maintain(button: HTMLElement) {
       const mode = button.dataset.maint;
       if (mode === "normal") {
@@ -891,6 +981,8 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
       const button =
         event.target instanceof Element ? event.target.closest("button") : null;
       if (!button) return;
+      if (button.id === "fontsource-preview")
+        return void reviewFontsource(button);
       if (button.dataset.maint) return maintain(button);
       if (button.dataset.worker) return worker(button);
       if (button.id === "ticket-revoke" && keys) {
@@ -1009,7 +1101,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
         result,
         actor,
         target,
-      } = describeAudit(item, catalog);
+      } = describeAudit(item, catalog, me.role === "owner");
       const name = settingName(item);
       const transitions = retentionAudit(item, t)
         ?.transitions.map((change) => {

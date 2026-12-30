@@ -6,8 +6,8 @@ description: Ställ in autentisering, HTTPS och körningsgränser på en förber
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "ea3cbb5fcb1a"
-translatedFrom: "0c4b176dd757"
+revision: "e7f4dbdcb74a"
+translatedFrom: "ea1c78a5bb23"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -264,9 +264,23 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Återställning väntar — `sudo n624-latex server config recover`
 
+## Status för teckensnittsuppdateringar {#font-status}
+
+På en installerad server visar översikten i webbläsaren och terminalmenyn de gemensamma reglerna för den här versionen.
+
+Inga källor har konfigurerats. Hämtning, uppdatering, aktivering och automatisk reparation är avstängda. Det är okänt om teckensnitten kan användas eller om uppdateringar finns.
+
+Installationsguiden kan inte verifiera din identitet som administratör och hämtar därför inte dina mål, din kvot eller din historik.
+
+- **Logga in som administratör → [System](/admin/system/) → Kontrollera dina teckensnittsuppdateringar**
+- Använd CLI med din egen administratörsnyckel (`admin:system:read`)
+  `n624-latex admin system font-updates --format text`
+
 ## Skicka aviseringar {#notification-delivery}
 
 Utskick är avstängda som standard. Efter installationen kan serverägaren välja händelser per mål i webbläsaren eller terminalen, spara och skicka ett test. Använd HTTPS med en HMAC-nyckel på minst 32 tecken eller SMTP. För SMTP väljer du TLS från start (oftast port 465) eller STARTTLS (oftast port 587).
+
+Välj varje teckensnittshändelse separat. Namn på personliga teckensnitt, filer, dokument och projekt skickas inte.
 
 Välj händelser. Lämna alla målfält tomma för att behålla målet. Om du ändrar eller stänger av målet raderas väntande meddelanden. Om du behåller målet tas bara väntande meddelanden för bortvalda händelser bort.
 
@@ -277,6 +291,22 @@ När testet ligger i kö har servern accepterat det. Kontrollera att det har kom
 Om det sparade målet eller de valda händelserna för kanalen ändras under granskningen avbryts sparandet, inaktiveringen eller testet. Öppna inställningarna för att skicka aviseringar igen och kontrollera de aktuella värdena.
 
 Servern meddelar när ett problem uppstår och löses och gör upp till fem försök. Ägare kan kontrollera fel och kölängd, korrigera inställningarna och skicka ett test.
+
+**Webhook (JSON)**
+
+| Fält | Betydelse |
+| --- | --- |
+| `id` | Händelse-ID |
+| `kind` | Aviseringstyp |
+| `state` | Status |
+| `severity` | Allvarlighetsgrad |
+| `time` | Tidpunkt |
+| `text` | Meddelande |
+| `link` | Länk till aviseringar |
+| `backupFailure` | [Felorsak (valfri)](/sv/docs/backups/). Exempel — `data_growth` (Datamängden ökade under säkerhetskopieringen) |
+| `nextBackupAt` | Nästa automatiska säkerhetskopiering (UTC, valfri) |
+
+Bara `backup_failed` med status `opened` kan innehålla de två sista fälten.
 
 ```sh
 sudo n624-latex server notifications status

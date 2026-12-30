@@ -1,6 +1,6 @@
 # MCP catalogue measurements
 
-These figures describe the schema compaction change in isolation. Later tool changes affect the release totals.
+These historical figures isolate the schema compaction change. They predate the current listing format. Each tool now repeats its title in the annotations. Top-level parameters state their types directly, without a schema reference, and unions list their alternatives. The gateway rows show full permissions. The 74-tool row corresponds to the default. The 77-tool row includes the three optional native uploads for eligible profiles. Use `tools/list` for the actual connection.
 
 The largest direct reply fell by 29,658 bytes (15.43%). Russian was largest both times. The gateway uses English and publishes output schemas only for `get_profile` and `get_render_artifacts`.
 
@@ -14,7 +14,7 @@ The largest direct reply fell by 29,658 bytes (15.43%). Russian was largest both
 
 Baseline `142c4b912` already shared fragments within each schema. These are definition-based measurements in UTF-8 bytes with a 20 MiB upload limit. Count the compact JSON-RPC 2.0 reply with ID 1 and a single `result.tools` array. Transport headers and event framing are excluded. CI checks the actual SDK replies.
 
-For direct connections, use `rendererMcpToolDefinitions` with each display locale and `withSourceDownloads`. Include attachment import and operator verification. Serialize both Standard Schema projections for draft 2020-12. For the gateway, measure the tool array assembled by `createPublicMcp` after public ID substitution, with and without the three native uploads.
+To reproduce the historical figures for direct connections, use `rendererMcpToolDefinitions` with each display locale and `withSourceDownloads`. Include attachment import and operator verification. Serialize both Standard Schema projections for draft 2020-12. For the gateway, measure the tool array after public ID substitution, with and without the three native uploads. For current totals, include the final `listedMcpTool` projection on both paths.
 
 | Component | Direct before | Direct after | Gateway with uploads before | Gateway with uploads after |
 | --- | ---: | ---: | ---: | ---: |
@@ -28,7 +28,7 @@ For direct connections, use `rendererMcpToolDefinitions` with each display local
 
 The original direct list spent 20,055 bytes on error schemas alone. The same 213-byte error occurred 58 times and the 465-byte quota variant occurred 14 times. Each tool must remain readable on its own, so these cannot share one definition across tools. Nested type details accounted for most of the savings. The server still validates the full Zod schemas.
 
-Repeated descriptions were a smaller cost. The 99-byte replay instruction occurred five times and the 132-byte conditions version instruction occurred three times. Both help callers use the corresponding argument. There were no identical tool titles and descriptions. Three native upload titles also appear in annotations. All titles, descriptions and annotations were retained.
+Repeated descriptions were a smaller cost. The 99-byte replay instruction occurred five times and the 132-byte conditions version instruction occurred three times. Both help callers use the corresponding argument. There were no identical tool titles and descriptions. At the time, only the three native uploads repeated their titles in annotations. All titles, descriptions and annotations were retained.
 
 ## Direct replies by display locale
 

@@ -1,4 +1,6 @@
 export const conversion = `
+.pinned-fonts { white-space:normal; overflow-wrap:anywhere; }
+.menu .pinned-fonts { max-inline-size:24rem; }
 :where(body[data-app-page="render"], body[data-app-page="history"], body[data-app-page="source"], body[data-app-page="environment"]) {
 .drop { display: grid; justify-items: start; gap: 0.75rem; padding: 1.25rem; border: 1px dashed var(--line-control); border-radius: var(--radius-lg); background: var(--bg-subtle); }
 .drop.over { border-color: var(--text); border-style: solid; background: var(--selected); }

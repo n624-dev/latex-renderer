@@ -47,7 +47,7 @@ export interface FontPackPlan {
 
 // Prepare one Worker selection. Repeated references can share an inspection,
 // never the per-entry review, version or registration.
-function selection(manifests: OfficialFontPackManifest[]) {
+export function fontPackSelection(manifests: OfficialFontPackManifest[]) {
   const files = new Map<string, OfficialFontPackManifest["files"][number]>();
   const names = new Set<string>();
   for (const file of manifests.flatMap((manifest) => manifest.files)) {
@@ -74,7 +74,7 @@ function selection(manifests: OfficialFontPackManifest[]) {
   return [...files.values()];
 }
 
-async function storedBlob(
+export async function storedBlob(
   root: string,
   blob: FontBlob,
   signal: AbortSignal,
@@ -152,7 +152,7 @@ export async function stageFontPackContents(
   );
   check();
   const manifests = releases.map(({ manifest }) => manifest);
-  const files = selection(manifests);
+  const files = fontPackSelection(manifests);
   const { required } = requiredFontPackBlobs(manifests);
   const blobs = new Map<string, Buffer>();
   const plan: FontPackPlan = {

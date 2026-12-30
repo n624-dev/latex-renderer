@@ -104,7 +104,12 @@ describe("admin backup retention routes", () => {
     vi.spyOn(database.users, "get").mockImplementation(
       () => ({ role, status: "active" }) as never,
     );
-    respond = vi.fn((line) => (line === "prune\n" ? prune : status));
+    respond = vi.fn((line: string) => {
+      if (line === "prune\n") return prune;
+      if (line.startsWith("retention ")) return status;
+      const idle = { active: "inactive", result: "success" };
+      return { backup: idle, verification: idle, latestVerification: null };
+    });
     connect.mockReset().mockImplementation(() => {
       const socket = new FakeSocket(respond);
       queueMicrotask(() => socket.emit("connect"));
@@ -179,6 +184,97 @@ describe("admin backup retention routes", () => {
     expect(connect).not.toHaveBeenCalled();
   });
 
+  it("projects only confirmed backup details on owner status reads", async () => {
+    const idle = { active: "inactive", result: "success" };
+    const running = { active: "activating", result: "success" };
+    const nextBackupAt = "2030-01-01T02:27:43.000Z";
+    const base = {
+      backup: running,
+      verification: idle,
+      latestVerification: null,
+      nextRuns: { backup: "waiting" },
+    };
+    async function read(fields: object) {
+      respond.mockReturnValueOnce({ ...base, auditOperations: [], ...fields });
+      return conform(
+        "GET /backups/status",
+        await app.request("/admin/api/v1/backups/status", {
+          headers: { Authorization: "Bearer fixture" },
+        }),
+        200,
+      );
+    }
+    for (const backupFailure of [
+      "insufficient_space",
+      "timeout",
+      "mismatch",
+      "key",
+      "conflict",
+      "data_growth",
+      "other",
+    ]) {
+      const fields = { backupFailure, nextBackupAt };
+      expect(
+        await read({
+          ...fields,
+          backup: { ...running, invocationId: "private" },
+        }),
+      ).toEqual({ ...base, ...fields });
+    }
+    expect(await read({})).toEqual(base);
+    const details = { backupFailure: "data_growth", nextBackupAt };
+    const privateFields = {
+      bytes: 123456,
+      count: 23,
+      path: "/private/archive",
+      filename: "secret.db",
+      errorText: "private error",
+      keyId: "private key",
+      user: "private user",
+      project: "private project",
+    };
+    const active = { active: "active", result: "success" };
+    expect(
+      await read({
+        ...details,
+        ...privateFields,
+        backup: { ...active, ...privateFields },
+        nextRuns: { backup: nextBackupAt, ...privateFields },
+      }),
+    ).toEqual({
+      ...base,
+      ...details,
+      backup: active,
+      nextRuns: { backup: nextBackupAt },
+    });
+    expect(await read({ ...details, backup: idle })).toEqual({
+      ...base,
+      backup: idle,
+      nextBackupAt,
+    });
+    expect(
+      await read({ backupFailure: { ...details, ...privateFields } }),
+    ).toEqual(base);
+    expect(
+      await read({ backup: idle, backupFailure: "key", nextBackupAt }),
+    ).toEqual({ ...base, backup: idle, nextBackupAt });
+    expect(await read({ backupFailure: "/private/key", nextBackupAt })).toEqual(
+      { ...base, nextBackupAt },
+    );
+    expect(
+      await read({
+        backupFailure: "other",
+        nextBackupAt: "2030-02-30T00:00:00.000Z",
+      }),
+    ).toEqual({ ...base, backupFailure: "other" });
+    expect(
+      await read({
+        backupFailure: ["timeout"],
+        nextBackupAt: "2030-01-01T00:00:00+02:00",
+      }),
+    ).toEqual(base);
+  });
+
   it.each([
     ["GET", "status", 200],
     ["POST", "create", 202],
@@ -201,7 +297,15 @@ describe("admin backup retention routes", () => {
         verification: { active: "inactive", result: "success" },
         latestVerification: null,
       };
-      respond.mockReturnValue(snapshot);
+      respond.mockReturnValue(
+        action === "status"
+          ? snapshot
+          : {
+              ...snapshot,
+              backupFailure: "other",
+              nextBackupAt: "2030-01-01T02:27:43.000Z",
+            },
+      );
       const request = () =>
         app.request(`/admin/api/v1${path}`, {
           method,

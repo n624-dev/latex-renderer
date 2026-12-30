@@ -43,13 +43,14 @@ function output(result) {
     };
   return {
     ...result,
-    message: t(
-      result.phase === "committed"
-        ? "restoreDone"
-        : result.phase === "rolledBack"
-          ? "restoreUndo"
-          : "restoreIdle",
-    ),
+    message:
+      t(
+        result.phase === "committed"
+          ? "restoreDone"
+          : result.phase === "rolledBack"
+            ? "restoreUndo"
+            : "restoreIdle",
+      ) + (result.fontsourcePaused ? " " + t("restoreFontsourcePaused") : ""),
   };
 }
 function restoreHelp() {

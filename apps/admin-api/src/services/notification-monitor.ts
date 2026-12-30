@@ -1,3 +1,4 @@
+import { fontOperationEvidence } from "./font-notifications.js";
 import { observeStatus } from "./audit-operations.js";
 import {
   assertMinimumFreeStorage,
@@ -8,6 +9,7 @@ import { z } from "zod";
 import { compareReleaseVersions } from "../../../../deploy/scripts/release-version.mjs";
 import type { AdminDependencies } from "../types.js";
 import { Notifications, type Observations } from "./notifications.js";
+import { backupDetails } from "./notification-transport.js";
 import { AdminSystemService } from "./system.js";
 import { recordPolicyEvents } from "./update-manager.js";
 
@@ -111,9 +113,20 @@ const retention = z.object({
 
 export function backupSignals(value: unknown): Observations {
   const { backup } = z.object({ backup: backupUnit }).parse(value);
-  if (backup.active === "failed") return { backup_failed: true };
-  if (backup.active !== "inactive" || backup.result === "unknown") return {};
-  return { backup_failed: backup.result !== "success" };
+  if (["activating", "active", "deactivating"].includes(backup.active)) {
+    // Only the classification confirms a previous failure during a retry.
+    const details = backupDetails(value);
+    return details.backupFailure
+      ? { backup_failed: true, backupRetrying: true, ...details }
+      : {};
+  }
+  if (backup.active !== "failed") {
+    if (backup.active !== "inactive" || backup.result === "unknown") return {};
+    if (backup.result === "success") return { backup_failed: false };
+  }
+  // A deferred start in nextRuns does not replace the last result or
+  // establish the time of the next automatic run.
+  return { backup_failed: true, ...backupDetails(value) };
 }
 
 export function retentionSignals(
@@ -179,6 +192,8 @@ export function createNotificationMonitor(deps: AdminDependencies) {
           new SignInRequests(deps.database).count(new Date().toISOString()) > 0,
       })),
       sample(() => storageSignals(deps)),
+      sample(() => ({ fonts: fontOperationEvidence(deps.database) })),
+      sample(() => ({ fonts: deps.fontNotificationEvidence?.() ?? [] })),
       sample(() => ({
         font_unavailable: deps.database.fonts.recentUnavailable(
           new Date(Date.now() - 24 * 3600_000).toISOString(),

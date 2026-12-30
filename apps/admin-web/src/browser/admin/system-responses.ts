@@ -24,6 +24,7 @@ import {
 import { hasText } from "./list-responses.js";
 
 interface SystemStatus {
+  fontsourcePaused?: boolean;
   revokedTicketKids?: string[];
   jobs?: { status: string; count: number }[];
   maintenance: MaintenanceMode;
@@ -166,6 +167,7 @@ export function isSystemStatus(v: unknown): v is SystemStatus {
   return (
     isOverview(v) &&
     optional(v.httpsManagement, isHttpsManagement) &&
+    optional(v.fontsourcePaused, isBoolean) &&
     optional(v.revokedTicketKids, strings) &&
     nullable(v.health, health) &&
     optional(

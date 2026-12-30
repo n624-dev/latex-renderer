@@ -4,13 +4,48 @@ category: Self-hosting
 title: Update or roll back the server
 description: Apply a stable release, verify the update, and choose a recovery or rollback procedure if it fails.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "31888e40db52"
-translatedFrom: "62db26115570"
+revision: "1ac18f6d3702"
+translatedFrom: "0197dee4d0f3"
 ---
 
+## Permission changes since v1.12.2 Stable {#permission-changes}
+
+Two optional permissions cover downloading and registering your own private fonts only. Shared fonts and other users’ fonts are excluded. Both default to off. Updates, reconnection and key rotation never add them automatically to existing approvals, legacy `mcp` grants or keys.
+
+- For Remote and public MCP, reconnect, select `mcp:fonts:prepare` on the Renderer consent page, approve and refresh the tool list.
+- For Local MCP, ask an administrator for a new render API key with `render:fonts:prepare` and the four existing permissions (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Set that key in your connection.
+
+If you skip the permission, the tool will stay hidden even after release. Only your choice is saved. Production downloads, registration, old version cleanup and tool publication remain disabled for this feature.
+
+For server administrators, only `backup request` gains read access to four properties of `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) to show the next automatic backup time. It cannot change timers, query other timers or list jobs. Older policies may leave the time unavailable.
+
+The only write exception for `latex-renderer-ingress-completion.service`, which checks HTTPS recovery after boot, is `/etc/latex-renderer/installation-transaction`. Users gain no privileges.
+
 ## Before updating {#更新する前に}
+
+Administrators can check their own font update settings, storage and recent operations.
+
+**[System](/admin/system/) → Check your font updates**
+
+Choose Edit on the target. Set each option independently. Disabling the target keeps both update choices. The version pin is read-only. Enter an audit reason of up to 500 characters and save. After a conflict or an uncertain result, check the reloaded settings.
+
+Sources are not configured. Downloads, updates, activation and automatic repair are disabled. Readiness and available updates are unknown. Account usage includes active holds. Remaining quota does not guarantee free disk space.
+
+If a change in storage location cancelled an update, the operation history shows that reason.
+
+History keeps the successful update and shows when you can no longer roll back because the version was removed.
+
+Version retirement is disabled. Even with shortened history, each target can show the last recorded reason for deferral and the check time (UTC). Current backup activity is unknown. A missing record establishes neither a deferral nor safe conditions for retirement.
+
+`n624-latex admin system font-updates --format text`
+
+Save preferences for an existing target of your own. This example enables the target, turns weekly normal updates off and security updates on. All three default to off. Replace the ID, revision and reason. Read again after a conflict. Saving runs no updates.
+
+`admin:system:write`
+
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
 
 | What you want to change | Where to change it |
 | --- | --- |

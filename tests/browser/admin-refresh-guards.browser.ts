@@ -943,3 +943,59 @@ it.each([721, 1024, 1920])(
     }
   },
 );
+
+for (const [failure, failureLabel] of [
+  ["conflict", labels.backupFailureConflict],
+  ["data_growth", labels.backupFailureDataGrowth],
+] as const) {
+  it(`keeps the previous backup failure during the next run and drops it after success (${failure})`, async ({
+    annotate,
+  }) => {
+    const idle = { active: "inactive", result: "success" };
+    const nextBackupAt = "2030-01-01T02:27:43.000Z";
+    const state = {
+      backup: { active: "activating", result: "success" },
+      verification: idle,
+      latestVerification: null,
+      backupFailure: failure,
+      nextBackupAt,
+      nextRuns: { backup: "waiting" },
+    };
+    await open("backups/", (route, path) =>
+      route.fulfill({
+        json: path === "/backups/status" ? state : backupInventory(2),
+      }),
+    );
+    const panel = page.locator("#backup-state");
+    await panel.getByText(labels.workWaiting, { exact: true }).waitFor();
+    expect(await panel.innerText()).toContain(failureLabel);
+    const scheduled = panel.locator(`time[datetime="${nextBackupAt}"]`);
+    expect(await scheduled.count()).toBe(1);
+    if (process.env.CI)
+      await annotate("Previous failure and next automatic backup", {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      });
+    state.nextRuns.backup = nextBackupAt;
+    await refresh();
+    await panel.getByText(labels.backupCreating, { exact: true }).waitFor();
+    expect(await panel.innerText()).toContain(failureLabel);
+    expect(await scheduled.count()).toBe(1);
+    state.backup = idle;
+    await refresh();
+    await expect
+      .poll(() => panel.locator("[data-backup=create]").isEnabled())
+      .toBe(true);
+    expect(await panel.innerText()).not.toContain(failureLabel);
+    expect(await scheduled.count()).toBe(1);
+    await page.route("**/admin/api/v1/backups/status", (route) =>
+      route.fulfill({
+        status: 403,
+        json: { error: { code: "OWNER_REQUIRED" } },
+      }),
+    );
+    await refresh();
+    await panel.waitFor({ state: "hidden" });
+    expect(await scheduled.isVisible()).toBe(false);
+  });
+}

@@ -572,6 +572,37 @@ describe("existing wizard operation boundaries", () => {
 });
 
 describe("CUI adapter", () => {
+  it("prints only shared policy and instructions and returns to the unchanged menu", async () => {
+    const f = fixture();
+    const lines: string[] = [];
+    const menus: string[][] = [];
+    const result = await runServerSetupCui(f.host, {
+      print: (line) => lines.push(line),
+      ask: (prompt) => {
+        expect(prompt.trim()).toBe(terminalSetupText("selectCategory"));
+        menus.push(lines.splice(0));
+        if (menus.length > 1) return Promise.resolve("");
+        const item = menus[0]?.find((line) =>
+          line.endsWith(". " + terminalSetupText("fontStatus")),
+        );
+        if (!item) throw new Error("Missing font status");
+        return Promise.resolve(item.split(".")[0] ?? "");
+      },
+    });
+    expect(result).toEqual({ applied: false });
+    expect(menus).toHaveLength(2);
+    expect(menus[1]).toEqual([
+      terminalSetupText("fontPolicy"),
+      terminalSetupText("fontAccount"),
+      terminalSetupText("fontAdmin"),
+      terminalSetupText("fontCli"),
+      "n624-latex admin system font-updates --format text",
+      ...(menus[0] ?? []).filter((line) => /^\d+\. /.test(line)),
+    ]);
+    expect(f.preview).not.toHaveBeenCalled();
+    expect(f.apply).not.toHaveBeenCalled();
+  });
+
   function runtimeSetting(printed: string[], key: string) {
     const setting = printed.findLast((line) =>
       line.includes(terminalSetupText(key) + " ["),

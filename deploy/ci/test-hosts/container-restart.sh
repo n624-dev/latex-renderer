@@ -31,6 +31,10 @@ run_docker() {
 }
 
 stage=build
+if [[ ${HTTPS_CONFIG_RECOVERY:-false} == true ]]; then
+    # Only the allowlisted artifact can leave this guest, including on failure.
+    exec >/dev/null 2>&1
+fi
 copy_evidence() {
     # Replace the previous copy only with complete records from this boot.
     guest head -c 16385 /var/lib/transition.jsonl > "$evidence.next" &&
@@ -41,6 +45,22 @@ copy_evidence() {
 
 transition_failure() {
     local status=$1 evidence="$RUNNER_TEMP/transition.jsonl" failure
+    if [[ ${HTTPS_PREDECESSOR_GUEST:-false} == true || ${HTTPS_CONFIG_RECOVERY:-false} == true ]]; then
+        # A failed preparation can have decrypted files and a live listener.
+        # Export only fixed stage names, never guest diagnostics or partial JSONL.
+        local detail
+        if [[ $stage == pause || $stage == apply ]]; then
+            detail=$(guest head -c 64 /run/transition-stage 2>/dev/null) || detail=
+            case "$detail" in
+                https-builds-verification|fence|fenced-boot|preflight-retry|https-stage|https-bootstrap|https-runtime|https-recovery|https-serving|https-cleanup)
+                    stage=$stage/$detail ;;
+                config-runtime|config-recording|config-stop|ingress-access|ingress-helper|ingress-observer-start)
+                    if [[ ${HTTPS_CONFIG_RECOVERY:-false} == true ]]; then stage=$stage/$detail; fi ;;
+            esac
+        fi
+        jq -cn --arg stage "$stage" --argjson status "$status" '{phase:"failed",$stage,$status}' >> "$evidence"
+        return
+    fi
     if [[ ${HOSTNAME_ACCEPTANCE:-false} == true && ($stage == hostname || $stage == evidence) ]]; then
         # Never relay the terminal, journal, HTTP data or guest logs after sign-in.
         jq -cn --arg stage "$stage" --argjson status "$status" '{phase:"failed",$stage,$status}' >> "$evidence"
@@ -70,6 +90,20 @@ cleanup() {
     local removed=true
     run_docker 10s rm -f "$name" >/dev/null 2>&1 || removed=false
     run_docker 30s volume rm "$name-opt" "$name-etc" "$name-var" >/dev/null 2>&1 || removed=false
+    if [[ ${HTTPS_PREDECESSOR_GUEST:-false} == true || ${HTTPS_CONFIG_RECOVERY:-false} == true ]]; then
+        run_docker 10s image rm "$image" >/dev/null 2>&1 || removed=false
+        if [[ ${HTTPS_CONFIG_RECOVERY:-false} == true ]]; then
+            rm -f "$RUNNER_TEMP/config-recovery.jsonl" "$RUNNER_TEMP/config-recovery.jsonl.next" || removed=false
+        else
+            rm -f "$RUNNER_TEMP/serving-a.jsonl" "$RUNNER_TEMP/serving-a.jsonl.next" || removed=false
+        fi
+        if [[ $removed == false ]]; then
+            echo '{"phase":"failed","stage":"destroy","status":1}' >> "$RUNNER_TEMP/transition.jsonl"
+            exit 1
+        fi
+        echo '{"phase":"destroyed","guest":true,"volumes":true,"image":true}' >> "$RUNNER_TEMP/transition.jsonl" || exit 1
+        exit "$status"
+    fi
     run_docker 10s image rm "$image" >/dev/null 2>&1 || true
     if [[ (${HOSTNAME_ACCEPTANCE:-false} == true || $stage == font-inspection) && $removed == false ]]; then
         echo '{"phase":"failed","stage":"destroy","status":1}' >> "$RUNNER_TEMP/transition.jsonl"

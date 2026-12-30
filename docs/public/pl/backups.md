@@ -4,10 +4,10 @@ category: Własny serwer
 title: Tworzenie, weryfikowanie i odtwarzanie kopii zapasowych
 description: Czym różnią się kopie okresowe od punktów odzyskiwania aktualizacji, jak zweryfikować archiwum i odtworzyć dane.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "f21bc689082b"
-translatedFrom: "9d05a7a14185"
+revision: "b9141800f4c4"
+translatedFrom: "55bbddd07aed"
 ---
 
 ## Zawartość kopii {#何が保存されるか}
@@ -40,7 +40,19 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-Strona administracyjna i terminal pokazują terminy następnej kopii, weryfikacji i czyszczenia systemu według systemd. Przy oczekujących zadaniach zamiast godziny widać stan. Domyślnie weryfikację uruchamia się ręcznie.
+Strona administracyjna i terminal pokazują terminy następnej kopii, weryfikacji i czyszczenia systemu według systemd. Domyślnie weryfikację uruchamia się ręcznie. [Zmiany uprawnień od v1.12.2 Stable](/pl/docs/updates/#permission-changes)
+
+Właściciele widzą przyczynę na stronie kopii i w otwartych powiadomieniach. Błąd pozostaje widoczny podczas oczekiwania i tworzenia następnej kopii. Znika po udanym wykonaniu kopii. Czas następnego automatycznego uruchomienia widać tylko wtedy, gdy jest znany.
+
+| Pole | Znaczenie |
+| --- | --- |
+| `insufficient_space` | Zabrakło wolnego miejsca. |
+| `timeout` | Upłynął limit czasu tworzenia kopii zapasowej. |
+| `mismatch` | Porównanie wykazało niezgodność. |
+| `key` | Wystąpił problem z kluczem kopii zapasowej. |
+| `conflict` | Wystąpił konflikt z inną operacją. |
+| `data_growth` | Podczas tworzenia kopii zapasowej przybyło danych. |
+| `other` | Tworzenie kopii zapasowej nie powiodło się z innego powodu. |
 
 Po utworzeniu kopii uruchom `n624-latex admin backup verify`. Poleceniem `n624-latex admin backup status` sprawdź nazwę pliku i czas w `latestVerification`. Serwer zapisuje kopię w `BACKUP_DIRECTORY`, domyślnie `/var/lib/latex-renderer/backups`. W starszych klientach bez polecenia `backup` użyj opisanej wyżej strony administracyjnej.
 
@@ -125,6 +137,12 @@ Używaj tylko lokalnego archiwum z zaufanej lokalizacji. Odszyfrowanie za pomoc�
 Zastępuje bazę danych, konta, zadania i dane wejściowe. Późniejsze zmiany i pliki spoza kopii zostaną utracone. Na serwerze podaj nazwę lokalnej kopii z tej samej wersji. Sprawdź `lostOrChanged` i zastąp `ID` wartością `approval`. Po przerwaniu uruchom `recover`. Sprawdź dostęp przed zdjęciem blokady.
 
 `server restore` zastępuje `storage/fonts/` zweryfikowanymi zarejestrowanymi czcionkami z tej samej kopii co baza danych. Jeśli starsza kopia nie zawiera czcionek, podgląd pokazuje `restoreFonts: false`, a obecne czcionki pozostają bez zmian.
+
+Jeśli w wyniku widnieje `fontsourcePaused: true`, może brakować danych z pierwszej kontroli. Wstrzymane są tylko pobieranie i aktualizacje z Fontsource. Przywrócone czcionki i dokumenty nadal działają.
+
+Może brakować wpisów utworzonych po wykonaniu kopii zapasowej. Jeśli nie zachował się wpis dla danej wersji pliku, następne pobranie, które przejdzie kontrolę, zostanie uznane za pierwsze. Wszystkie zachowane skróty nadal muszą się zgadzać.
+
+W panelu administracyjnym otwórz System i sprawdź zapisane pliki lub uruchom `n624-latex admin system preview-fontsource`. Po pomyślnej kontroli potwierdź raz w tym samym interfejsie. W wierszu poleceń użyj `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` ze zwróconym tokenem. Niezgodność blokuje potwierdzenie.
 
 `BACKUP_INPUT_UNAVAILABLE` — Anulowano zadanie, ponieważ w kopii zapasowej brakowało danych wejściowych.
 

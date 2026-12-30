@@ -51,11 +51,19 @@ Migration 062 adds separate administrative Source grants, initially empty.
 Migration 063 records when a recovered Job returns to the queue.
 Migration 064 records licence evidence and rights for individual font registrations.
 Migration 065 adds empty tables for font update targets, operations and
-registration references. Automatic updates remain disabled. See the
+registration references. [Prepared updates](docs/font-supply-contract.md#hidden-registration-and-selection-b16)
+stay private until the final switch. Automatic updates remain disabled. See the
 [font update migration notes](MIGRATIONS.md#migration-065-font-update-references).
+Migration 066 creates [Fontsource file pins and restore continuity](MIGRATIONS.md#migration-066-fontsource-file-pins)
+together. A guided restore marker from v1.12.0 pauses Fontsource downloads.
+Migration 067 records [font preparation claims](MIGRATIONS.md#migration-067-font-preparation-claims), temporary storage reservations and short-lived Worker lease offers.
+Migration 068 preserves [official font pack evidence](MIGRATIONS.md#migration-068-official-font-pack-evidence) for backup and restore.
+Migration 069 adds [font generation retention](MIGRATIONS.md#migration-069-font-generation-retention) accounting. Collection remains disabled.
+Migration 070 stores [offline catalogue reviews](docs/font-supply-contract.md#durable-offline-reviews) and revocations.
+External font acquisition remains disabled.
 Existing registrations and saved selections remain unchanged.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 65 after
+application services and scheduled cleanup together. Verify the latest schema after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),
@@ -194,17 +202,48 @@ times for two distinct epochs. Use it when validating the Runtime used by
 sh deploy/scripts/smoke-test-renderer-authoring.sh "$runtime_image_id" date-profile
 ```
 
-`REMOTE_MCP_FILE_ORIGINS` is empty by default. To verify delivery, set
-`REMOTE_MCP_ATTACHMENT_VERIFICATION_USER` to the test account ID returned by
-`get_profile`. Restart Remote MCP, refresh the tool list with that account, attach a sample file in
-ChatGPT, and call `verify_attachment_delivery_origin`. This returns the HTTPS
-origin only and leaves the file at its source.
+## Attachment imports from host URLs
 
-List the confirmed HTTPS origins, separated by commas, in
-`REMOTE_MCP_FILE_ORIGINS` and remove the verification account setting. Refresh
-the client tools again after restarting Remote MCP and test a ZIP import and a PDF inspection. The uploaded
-PDF and results expire one hour after acceptance. They are stored outside
-Project data and collected by Worker maintenance.
+For direct Remote MCP and HTTPS gateway connections, the Renderer fetches
+the file. Set `REMOTE_MCP_FILE_ORIGINS` in `renderer.env`. Unset or empty
+disables these imports. For an outbound agent, the gateway fetches the file
+using [`GATEWAY_FILE_ORIGINS`](docs/public-mcp-gateway.md#chatgpt-attachment-imports).
+An unset gateway setting permits only `https://files.oaiusercontent.com`
+by default. An empty value disables agent imports.
+
+OpenAI does not document stable file delivery hosts. They can change, so an
+exact list can stop working with `ATTACHMENT_ORIGIN_INVALID`. For ChatGPT the
+practical choice is `REMOTE_MCP_FILE_ORIGINS=*` or `GATEWAY_FILE_ORIGINS=*`
+on the service that fetches files. With `*`, an authorized signed-in user can
+cause that service to fetch public HTTPS URLs within the time, size and
+concurrency limits.
+
+Use `*` alone or list exact HTTPS DNS origins on port 443, separated by
+commas, such as `https://files.example.org,https://cdn.example.org`.
+Mixing the two forms stops startup. Credentials, fragments, IP literals,
+non-public addresses, known service names and redirects are refused.
+Keep attachment URLs and hostnames out of logs. Native upload settings are
+independent.
+
+For an exact list, `verify_attachment_delivery_origin` is available only on
+a direct connection and is unnecessary for `*`. Set
+`REMOTE_MCP_ATTACHMENT_VERIFICATION_USER` to the test account ID from
+`get_profile`, restart Remote MCP, refresh the tool list with that account
+and call the tool with a sample attachment. It returns only the origin
+without downloading the file. Check the origin before trusting it and
+remove the verification account setting.
+
+Set `REMOTE_MCP_MAX_ATTACHMENT_IMPORTS` and `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS`
+in `renderer.env` for the shared import count and retrieval deadline.
+See [attachment and PDF settings](RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections)
+for ranges, storage sizing and Worker settings. Keep Renderer and Worker
+settings aligned. For agent connections also review the
+[gateway transfer settings](docs/public-mcp-gateway.md#dispatch-capacity).
+
+Restart the fetching service after changes, refresh the client tools and
+test a ZIP import and a PDF inspection. The uploaded PDF and results expire
+one hour after acceptance. They are stored outside Project data and
+collected by Worker maintenance.
 
 ## Build and validation
 
@@ -980,7 +1019,7 @@ Use this release order:
     the prior Latest separately from package and [application recovery](docs/update-recovery.md).
     To restore an older APT pair, run **publish-apt** for that tag with
     `recovery` enabled. The initial APT predecessor is 1.7.2 from run
-    46023193957. The previous GitHub Latest is v1.10.1.
+    46023193957. The previous GitHub Latest is v1.12.1.
     `sudo apt install n624-latex=X.Y.Z` selects a version for one install.
     Persistent pinning needs a separate APT policy. Keep the installed host
     policy and guarded Updater.

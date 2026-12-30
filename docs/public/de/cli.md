@@ -6,8 +6,8 @@ description: Kompilieren Sie TeX im Terminal und laden Sie PDF, Protokolle und V
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "122c9a574e99"
-translatedFrom: "ca9cf22eac4c"
+revision: "653b58afe859"
+translatedFrom: "7c18f08b9f64"
 ---
 
 Führen Sie im Ordner mit `main.tex` den Befehl `n624-latex main.tex` aus, um das PDF dort zu speichern. Bei der ersten Verwendung [installieren Sie die CLI](/de/docs/client/) und richten die Verbindung ein.
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Eingaben, Bedingungen und Messwerte je Schritt anzeigen. Mit `--limit` die Anzahl festlegen und für die nächste Seite `page.nextOffset` als `--offset` übergeben. Mit `render:pdf:inspect` können Sie auch gespeicherte qpdf-Meldungen lesen. Die PDF lässt sich auch bei fehlgeschlagener Strukturprüfung möglicherweise öffnen.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Eingaben, Bedingungen und Messwerte je Schritt anzeigen. Mit `--limit` die Anzahl festlegen und für die nächste Seite `page.nextOffset` als `--offset` übergeben. Mit `render:pdf:inspect` können Sie auch gespeicherte qpdf-Meldungen lesen. Die PDF lässt sich auch bei fehlgeschlagener Strukturprüfung möglicherweise öffnen. Nach `projects render` oder `jobs retry` führen Sie `jobs manifest <jobId>` über dieselbe Verbindung mit der zurückgegebenen Job-ID aus. `fontEvidence.pinned` zeigt die festgelegten Versionen und IDs. Liefert der Server diese Angaben bei der Annahme, erscheinen sie automatisch auf stderr im Terminal oder im Menüergebnis, ohne weitere Anfrage. Die Auswahl belegt keine Verwendung im PDF.
   - **PDF-Strukturprüfung**
     - `passed` — Bestanden
     - `failed` — Fehlgeschlagen
@@ -434,3 +434,5 @@ Verwenden Sie LuaLaTeX für variable Schriften. Farbschriften werden nicht unter
 ## Audit-Protokoll {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` zeigt Fehler einschließlich Ablehnungen und Zeitüberschreitungen. JSON behält jedes Ereignis und ergänzt `outcome`.
+
+Mit einem Eigentümerschlüssel mit Lesezugriff auf Prüfprotokoll und Systemstatus kann die Textausgabe bei einer fehlgeschlagenen Sicherung auf die Zunahme der Datenmenge während der Sicherung hinweisen.

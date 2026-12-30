@@ -4,10 +4,10 @@ category: Exploitation et développement
 title: Référence pour l’exploitation et le développement
 description: Consultez les détails du stockage et de la récupération côté client, de l’authentification MCP et des procédures de migration.
 navOrder: 90
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "4057c1c01113"
-translatedFrom: "f43191573d43"
+revision: "73e044d3f591"
+translatedFrom: "568277fbfeac"
 ---
 
 ## Enregistrement et récupération des sorties {#成果物の保存-復旧の仕様}
@@ -228,6 +228,8 @@ L’éditeur prend en charge l’anglais, le japonais, le chinois simplifié, le
 ## Journal d’audit {#監査ログ}
 
 L’administration affiche l’auteur, la cible et le résultat par opération. Les détails indiquent les deux horaires. Une absence de résultat ne signifie pas un échec.
+
+En tant que propriétaire, filtrez le journal d’audit pour voir les sauvegardes en échec. Si le serveur a confirmé une augmentation du volume de données pendant la sauvegarde, le motif figure à côté du résultat.
 
 `GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
 

@@ -1,3 +1,8 @@
+import {
+  backupReason,
+  backupTime,
+  type BackupDetails,
+} from "./backup-details.js";
 import { browserFetch } from "../request-error.js";
 import {
   record,
@@ -27,7 +32,7 @@ interface BackupUnitState {
   result: string;
 }
 
-interface BackupStatus {
+interface BackupStatus extends BackupDetails {
   nextRuns?: Partial<
     Record<"backup" | "verification" | "cleanup", string | null>
   >;
@@ -379,9 +384,10 @@ export function createBackups(view: AdminView) {
           "failed",
           t(verify ? "backupVerifyTimeout" : "backupCreateTimeout"),
         );
-      const reason = ["success", "unknown"].includes(unit.result)
-        ? ""
-        : ` (${unit.result})`;
+      const reason =
+        !verify || ["success", "unknown"].includes(unit.result)
+          ? ""
+          : ` (${unit.result})`;
       return statusBadge(
         "failed",
         t(verify ? "backupCheckFailed" : "backupCreateFailed") + reason,
@@ -396,6 +402,27 @@ export function createBackups(view: AdminView) {
       </div>`;
     }
 
+    function creation(data: BackupStatus) {
+      const unit = data.backup;
+      const waiting = data.nextRuns?.backup === "waiting";
+      const underway = running(unit) || unit.active === "deactivating";
+      const reason = backupReason(data.backupFailure);
+      const progress = !waiting && running(unit) ? operation(unit, false) : "";
+      if (
+        reason &&
+        (underway ||
+          unit.active === "failed" ||
+          (unit.active === "inactive" && failed(unit)))
+      )
+        return [
+          progress,
+          statusBadge("failed", t("backupPreviousFailure") + " " + t(reason)),
+        ]
+          .filter(Boolean)
+          .join("<br>");
+      return underway ? progress : operation(unit, false);
+    }
+
     function headline(data: BackupStatus, verified: boolean) {
       const lead = !retention
         ? ""
@@ -405,9 +432,7 @@ export function createBackups(view: AdminView) {
             ? statusBadge("success", t("latestVerified"))
             : statusBadge("partial", t("backupNotVerified"));
       const actions = [
-        data.nextRuns?.backup === "waiting"
-          ? ""
-          : operation(data.backup, false),
+        creation(data),
         data.nextRuns?.verification === "waiting"
           ? ""
           : operation(data.verification, true),
@@ -418,8 +443,9 @@ export function createBackups(view: AdminView) {
         <div class="actions"><button data-backup="verify" ${busy() || (retention && !retention.latestBackup) ? "disabled" : ""}>${label("verifyLatestBackup")}</button><button class="primary" data-backup="create" ${busy() ? "disabled" : ""}>${label("createBackup")}</button></div></div>`;
     }
 
-    function nextRuns(runs: BackupStatus["nextRuns"]) {
-      if (!runs) return "";
+    function nextRuns(data: BackupStatus) {
+      const runs = data.nextRuns ?? {};
+      const next = backupTime(data.nextBackupAt);
       const row = (key: AdminMessage, run: string | null | undefined) => {
         if (run === undefined) return "";
         const value =
@@ -431,7 +457,10 @@ export function createBackups(view: AdminView) {
         return `<dt>${label(key)}</dt><dd>${value}</dd>`;
       };
       const rows =
-        row("nextBackup", runs.backup) +
+        (next && runs.backup !== "waiting"
+          ? ""
+          : row("nextBackup", runs.backup)) +
+        row("nextAutomaticBackup", next) +
         row("nextBackupVerification", runs.verification) +
         row("nextSystemCleanup", runs.cleanup);
       return rows ? `<dl class="kv num">${rows}</dl>` : "";
@@ -465,7 +494,7 @@ export function createBackups(view: AdminView) {
       const verified =
         !!last && last.archive === retention?.latestBackup?.archive;
       return `<div>${readWarnings()}</div>
-      <div>${status ? headline(status, verified) + nextRuns(status.nextRuns) : ""}</div>
+      <div>${status ? headline(status, verified) + nextRuns(status) : ""}</div>
       <div class="pair" id="retention-summary">${retention ? overview(retention, last, verified) + retentionSummary(retention, busy(), matched) : ""}</div>
       ${retention ? archives(retention, retention.latestVerification === undefined ? last?.archive : retention.latestVerification?.archive, visible) : ""}`;
     }
@@ -594,7 +623,11 @@ export function createBackups(view: AdminView) {
             },
           ),
         ],
-        undefined,
+        (state) => {
+          if (state === "signed-out" || state === "forbidden")
+            root.hidden = true;
+          if (state === "fresh" || state === "recovered") root.hidden = false;
+        },
         immediate ? undefined : Date.now(),
         120_000,
       );
@@ -706,6 +739,9 @@ export function createBackups(view: AdminView) {
       if (button.id === "backup-more") {
         const first = visible;
         visible += pageSize;
+        // Release focus before the last page hides the trigger.
+        if (button === document.activeElement)
+          panel.focus({ preventScroll: true });
         update();
         const rows = panel.querySelectorAll<HTMLElement>("tbody summary");
         rows[first]?.focus();

@@ -200,23 +200,57 @@ class RestrictedIngressTest(unittest.TestCase):
     def test_collector_restricts_ingress_failure_detail_on_both_boots(self):
         with (patch.object(transition_failure, "Path", return_value=self.marker),
               patch.object(transition_failure, "output", return_value="")):
-            for phase in ("apply", "ingress-expiry"):
+            for phase in ("apply", "ingress-online", "ingress-expiry"):
                 for detail in ("ingress-service-fragment", "ingress-after-capabilityboundingset",
-                               "ingress-observer-start", "ingress-access-compare-sample"):
+                               "ingress-observer-start", "ingress-access-compare-sample",
+                               "ingress-candidate", "ingress-online-result"):
                     self.marker.read_text.return_value = detail
                     record = json.loads(transition_failure.collect(phase, 1))
                     self.assertEqual(record["stage"], phase + "/" + detail)
-                for detail in ("ingress-access-private", "ingress-observer-/home", "ingress-secret"):
+                for detail in ("ingress-expired-retained", "ingress-expired-boot",
+                               "ingress-expired-wait", "ingress-expired-stopped"):
+                    self.marker.read_text.return_value = detail
+                    expected = phase + "/" + detail if phase == "ingress-expiry" else phase
+                    self.assertEqual(json.loads(transition_failure.collect(phase, 1))["stage"], expected)
+                for detail in ("ingress-access-private", "ingress-observer-/home", "ingress-secret",
+                               "ingress-expired-stopped-private", "ingress-expired-wait\nprivate"):
                     self.marker.read_text.return_value = detail
                     self.assertEqual(json.loads(transition_failure.collect(phase, 1))["stage"], phase)
 
-    def test_requires_real_timer_after_boot_and_specific_handoff_refusal(self):
-        props = {(ci.ONLINE, "ActiveState"): "failed", (ci.ONLINE, "Result"): "exit-code",
+    def expiry_properties(self):
+        return {(ci.ONLINE, "ActiveState"): "failed", (ci.ONLINE, "Result"): "exit-code",
+                 (ci.AUTH, "ActiveState"): "failed", (ci.AUTH, "Result"): "exit-code", (ci.AUTH, "ExecMainStatus"): "1",
+                 (ci.AUTH, "ExecMainExitTimestampMonotonic"): "250",
                  (ci.ONLINE, "After"): "multi-user.target " + ci.AUTH,
                  (ci.TIMER, "Triggers"): ci.ONLINE, (ci.ONLINE, "TriggeredBy"): ci.TIMER,
                  (ci.ONLINE, "ExecMainStatus"): "78", (ci.ONLINE, "ExecMainStartTimestampMonotonic"): "300",
                  (ci.TIMER, "LastTriggerUSecMonotonic"): "100", (ci.TIMER, "ActiveState"): "active",
                  (ci.TIMER, "SubState"): "elapsed", ("multi-user.target", "ActiveEnterTimestampMonotonic"): "200"}
+
+    def test_boot_marker_can_precede_stopped_refusal(self):
+        props = {("stage0-record.service", "InvocationID"): "2",
+                 (ci.AUTH, "ActiveState"): "activating", (ci.AUTH, "Result"): "success",
+                 (ci.AUTH, "ExecMainStatus"): "0", (ci.ONLINE, "ActiveState"): "inactive",
+                 (ci.TIMER, "SubState"): "waiting"}
+
+        def finish_boot(_):
+            self.assertEqual(self.marker.write_text.call_args.args[0], "ingress-expired-wait")
+            props.update(self.expiry_properties())
+
+        with (patch.object(ci, "EVIDENCE") as evidence, patch.object(ci, "installed_profile"),
+              patch.object(ci, "show", side_effect=lambda unit, key: props[unit, key]),
+              patch.object(ci.time, "monotonic", side_effect=[0, 1, 146]),
+              patch.object(ci.time, "sleep", side_effect=finish_boot) as sleep,
+              patch.object(ci, "handoff", return_value=dict(lock="new", files="same")),
+              patch.object(ci, "sandbox"), patch.object(ci, "record") as record):
+            evidence.read_text.return_value = json.dumps(
+                dict(phase="ingress-retained", boot="1", lock="old", files="same"))
+            ci.expired(Mock())
+            sleep.assert_called_once_with(1)
+            self.assertEqual(record.call_args.kwargs["status"], 78)
+
+    def test_requires_real_timer_after_boot_and_specific_handoff_refusal(self):
+        props = self.expiry_properties()
         with (patch.object(ci, "installed_profile") as profile,
               patch.object(ci, "show", side_effect=lambda unit, key: props[unit, key])):
             self.assertEqual(ci.scheduled_refusal(None)["status"], 78)
@@ -226,7 +260,26 @@ class RestrictedIngressTest(unittest.TestCase):
                   patch.object(ci.time, "sleep", side_effect=lambda _: props.update({timer: "elapsed"})) as sleep):
                 self.assertEqual(ci.scheduled_refusal(None)["status"], 78)
                 sleep.assert_called_once_with(1)
+            listener = "latex-renderer-ingress.service"
+            success = {(ci.ONLINE, "ActiveState"): "inactive", (ci.ONLINE, "Result"): "success",
+                       (ci.ONLINE, "ExecMainStatus"): "0", (ci.ONLINE, "ExecMainCode"): "1",
+                       (ci.ONLINE, "ExecMainExitTimestampMonotonic"): "400",
+                       (ci.AUTH, "ActiveState"): "active", (ci.AUTH, "Result"): "success",
+                       (ci.AUTH, "ExecMainExitTimestampMonotonic"): "150",
+                       (listener, "ActiveState"): "active", (listener, "SubState"): "running",
+                       (listener, "ExecMainStartTimestampMonotonic"): "175"}
+            with patch.dict(props, success):
+                self.assertEqual(ci.scheduled_result(None, expired=False)["status"], 0)
+                for unit, key, value in (
+                        (ci.AUTH, "Result", "failed"), (ci.AUTH, "ExecMainExitTimestampMonotonic", "176"),
+                        (listener, "SubState", "dead"), (listener, "ExecMainStartTimestampMonotonic", "301"),
+                        (ci.ONLINE, "ExecMainExitTimestampMonotonic", "300"), (ci.ONLINE, "ExecMainCode", "0"),
+                        (ci.ONLINE, "ExecMainStatus", "78"), (ci.ONLINE, "Result", "timeout"),
+                        (ci.ONLINE, "ExecMainStartTimestampMonotonic", "0"), (ci.TIMER, "Triggers", ci.AUTH)):
+                    with patch.dict(props, {(unit, key): value}), self.assertRaises(ValueError):
+                        ci.scheduled_result(None, expired=False)
             for unit, key, value in (
+                    (ci.AUTH, "ExecMainExitTimestampMonotonic", "0"), (ci.AUTH, "ExecMainExitTimestampMonotonic", "301"),
                     (ci.TIMER, "LastTriggerUSecMonotonic", "0"), (ci.TIMER, "SubState", "waiting"),
                     (ci.TIMER, "LastTriggerUSecMonotonic", "301"), (ci.ONLINE, "TriggeredBy", ""),
                     (ci.TIMER, "Triggers", ci.AUTH), (ci.ONLINE, "After", ci.AUTH),
@@ -278,6 +331,28 @@ class RestrictedIngressTest(unittest.TestCase):
                 self.assertFalse(ci.compatible(tree, expected))
                 tree.digests[key] = expected[name]
 
+    def test_first_cell_needs_the_exact_validation_build_and_idle_updater(self):
+        applied = dict(mode="compact", architecture="amd64", baseline=dict(tag="v1.7.4"),
+                       commit="a"*40, slot="b"*64)
+        with patch.object(ci, "freedesktop_os_release", return_value=dict(ID="debian")):
+            self.assertTrue(ci.first_cell(applied))
+            for changed in (dict(architecture="arm64"), dict(mode="classic"), dict(baseline=dict(tag="v1.7.8"))):
+                self.assertFalse(ci.first_cell(dict(applied, **changed)))
+        guard = Mock()
+        manifest = dict(validationOnly=True, repository="n624-dev/latex-renderer",
+                        version="9.2.0-rc.1", commit=applied["commit"])
+        state = dict(current=applied["slot"], pending=None, candidate=None)
+        guard.runtime_policy.return_value = manifest
+        guard.updater_state.return_value = state
+        release = "/opt/latex-renderer/releases/v9.2.0-rc.1-" + "a"*12
+        ci.check_build(guard, release, applied)
+        for target, changes in (
+                (manifest, dict(validationOnly=False)), (manifest, dict(repository="other")),
+                (manifest, dict(commit="a"*39+"f")), (manifest, dict(version="9.2.0")),
+                (state, dict(current="c"*64)), (state, dict(candidate="c"*64)), (state, dict(pending={}))):
+            with patch.dict(target, changes), self.assertRaises(ValueError):
+                ci.check_build(guard, release, applied)
+
     def test_helper_requires_installed_update_refusal_before_the_noop_probe(self):
         guard = Mock(APP="/opt/latex-renderer")
         release = guard.APP + "/releases/v1.13.0-" + "a"*12
@@ -304,6 +379,78 @@ class RestrictedIngressTest(unittest.TestCase):
                 pins, guard.check_code_tree.return_value, "1.13.0", ("nginx", "record"), guard.selected_slot.return_value)
             guard._run_nested_ingress.assert_called_once_with(pins, guard.IngressOperation.APPLY, release)
             probe.assert_called_once()
+
+            applied.update(mode="compact", architecture="amd64")
+            evidence.read_text.return_value = json.dumps(applied)
+            guard.runtime_policy.return_value = dict(validationOnly=True, commit=applied["commit"],
+                                                     version="1.13.0", repository="n624-dev/latex-renderer")
+            guard.updater_state.return_value = dict(current=applied["slot"], pending=None, candidate=None)
+            pair = guard._update_pair.return_value
+            identity = dict(pair="d"*64, lock="e"*64)
+            probe.return_value = "f"*64
+            with (patch.object(ci, "freedesktop_os_release", return_value=dict(ID="debian")),
+                  patch.object(ci, "pair_identity", return_value=identity) as sample,
+                  patch("builtins.print") as output):
+                probe.reset_mock()
+                for reason in (None, "host-unproven", "unsupported-sandbox"):
+                    guard._ingress_update_qualification.return_value = pair, reason
+                    with self.assertRaises(ValueError):
+                        ci.helper()
+                    probe.assert_not_called()
+                guard._ingress_update_qualification.return_value = pair, "runtime-unconfirmed"
+                ci.helper()
+                output.assert_called_once_with("f"*64, identity["pair"], identity["lock"])
+                self.assertIn("await candidateRoutes()", probe.call_args.args[-1])
+                self.assertEqual(probe.call_args.kwargs["env"], guard.service_environment.return_value)
+                output.reset_mock()
+                sample.side_effect = [identity, dict(identity, pair="changed")]
+                with self.assertRaises(ValueError):
+                    ci.helper()
+                output.assert_not_called()
+
+    def test_online_requires_pending_commit_then_idle_same_pair_on_fresh_lock(self):
+        candidate = dict(phase="ingress-candidate", boot="1", pair="p", lock="l", worker="w", tls="custom")
+        pending = dict(candidate, phase="ingress-pending", decision="seeded-commit", runtime="confirmed-fixture")
+        guard = Mock()
+        guard.open_sealed.side_effect = lambda path, *args, **kwargs: nullcontext((path, 7))
+        guard.boot_journals.return_value = False, False, (1, 100, 3)
+        guard.file_version.return_value = guard.boot_journals.return_value[2]
+        decision = dict(previousGeneration="w", ingress=dict(tlsProvider="custom"), phase="committed")
+        envelope = dict(journal=decision, sha256="a"*64)
+        with (patch.object(ci, "EVIDENCE") as evidence, patch.object(ci, "show", return_value="1") as boot,
+              patch.object(ci, "record") as record, patch.object(ci, "check_build"),
+              patch.object(ci, "scheduled_result", return_value=dict(status=0)) as timer,
+              patch.object(ci.os, "fstat"), patch.object(ci.os, "read") as read,
+              patch.object(ci, "pair_identity", return_value=dict(pair="p", lock="l")) as sample):
+            evidence.read_text.return_value = json.dumps(candidate)
+            for invalid in (dict(envelope, continuity={}), dict(envelope, journal=dict(decision, phase="prepared")),
+                            dict(envelope, journal=dict(decision, previousGeneration="wrong"))):
+                read.return_value = json.dumps(invalid)
+                with self.assertRaises(ValueError):
+                    ci.pending(guard)
+            record.assert_not_called()
+            read.return_value = json.dumps(envelope)
+            ci.pending(guard)
+            self.assertEqual(record.call_args.args, ("ingress-pending",))
+            evidence.read_text.return_value += "\n" + json.dumps(pending)
+            record.reset_mock()
+            with self.assertRaises(ValueError):
+                ci.online(guard)
+            timer.assert_not_called()
+            boot.return_value = "2"
+            for observed in (dict(pair="p", lock="l"), dict(pair="other", lock="fresh")):
+                sample.return_value = observed
+                with self.assertRaises(ValueError):
+                    ci.online(guard)
+            sample.return_value = dict(pair="p", lock="fresh")
+            guard.require_updater_journals_idle.side_effect = ValueError("still pending")
+            with self.assertRaises(ValueError):
+                ci.online(guard)
+            record.assert_not_called()
+            guard.require_updater_journals_idle.side_effect = None
+            ci.online(guard)
+            timer.assert_called_with(guard, expired=False)
+            record.assert_called_once_with("ingress-online", cleared=True, status=0, pair="p", lock="fresh")
 
     def test_only_the_typed_continuity_refusal_counts_in_the_diagnostic(self):
         class Expired(ValueError):
@@ -339,6 +486,16 @@ class RestrictedIngressTest(unittest.TestCase):
             record.assert_called_once_with("ingress-expired", stoppedRefused=True, onlineRefused=True,
                                            diagnosticRefused=True, status=78, **second)
             record.reset_mock()
+            service.reset_mock()
+            handoff.reset_mock()
+            for changed in (dict(ActiveState="activating"), dict(ActiveState="active"),
+                            dict(ExecMainStatus="0"), dict(ExecMainStatus="78"), dict(Result="signal")):
+                with patch.dict(state, changed), self.assertRaises(ValueError):
+                    ci.expired(guard)
+                self.assertEqual(self.marker.write_text.call_args.args[0], "ingress-expired-stopped")
+                service.assert_not_called()
+                handoff.assert_not_called()
+                record.assert_not_called()
             for check in (scheduled, service):
                 handoff.side_effect = [second, second]
                 check.side_effect = ValueError("Missing refusal")
@@ -374,17 +531,49 @@ class RestrictedIngressTest(unittest.TestCase):
                  service=ci.ONLINE, timer=ci.TIMER, afterTarget=True, status=78),
         ]
 
-        def accepted(data, name="ingress-evidence.jq"):
+        def accepted(data, name="ingress-evidence.jq", *, first=False):
             check = subprocess.run([
                 "jq", "-se", "--arg", "sha", common["commit"], "--arg", "digest", common["digest"],
-                "--arg", "mode", "compact", "--arg", "arch", "arm64", "--arg", "baseline", "earliest",
-                "--arg", "image", "ubuntu",
+                "--arg", "mode", "compact", "--arg", "arch", "amd64" if first else "arm64",
+                "--arg", "baseline", "earliest", "--arg", "image", "debian" if first else "ubuntu",
                 "-f", Path(__file__).with_name(name),
             ], input="\n".join(map(json.dumps, data)), capture_output=True, text=True, timeout=5)
             self.assertIn(check.returncode, (0, 1), check.stderr)
             return check.returncode == 0
 
         self.assertTrue(accepted(records))
+        first = copy.deepcopy(records)
+        for item in first[:3]:
+            item["architecture"] = "amd64"
+        first[3]["image"] = "debian"
+        self.assertFalse(accepted(first, first=True))
+        first[5]["boot"] = "3"*32
+        pair = dict(pair="d"*64, worker="e"*64, lock="f"*64, boot=common["boot"])
+        first[5:5] = [
+            dict(pair, phase="ingress-candidate", commit=common["commit"], slot=common["slot"],
+                 digest=common["digest"], tls="custom", profileRefusal="runtime-unconfirmed",
+                 routes=True, cleanup=True, published=False),
+            dict(pair, phase="ingress-pending", decision="seeded-commit", runtime="confirmed-fixture"),
+            dict(phase="ingress-online", boot="3"*32, pair=pair["pair"], lock="b"*64, cleared=True,
+                 service=ci.ONLINE, timer=ci.TIMER, afterTarget=True, status=0),
+        ]
+        self.assertTrue(accepted(first, first=True))
+        self.assertFalse(accepted(first, "transition-evidence.jq", first=True))
+        for index in range(5, 10):
+            self.assertFalse(accepted(first[:index] + first[index+1:], first=True))
+        for index, field, value in (
+                (3, "updateRefusal", "verified"), (5, "profileRefusal", "host-unproven"),
+                (5, "tls", "automatic"), (5, "worker", "0"*64), (5, "cleanup", False),
+                (5, "routes", False), (5, "published", True), (5, "slot", "f"*64),
+                (5, "commit", "f"*40), (5, "digest", "sha256:"+"a"*64),
+                (6, "worker", "a"*64), (6, "decision", "published"), (6, "lock", "a"*64),
+                (7, "status", 78), (7, "boot", common["boot"]), (7, "cleared", False),
+                (7, "pair", "a"*64), (7, "lock", "e"*64), (7, "timer", None), (7, "private", "data"),
+                (8, "boot", "0"*32), (9, "lock", pair["lock"]), (9, "status", 0)):
+            changed = copy.deepcopy(first)
+            changed[index][field] = value
+            with self.subTest(first=index, field=field):
+                self.assertFalse(accepted(changed, first=True))
         for field in ("timer", "service", "afterTarget", "status", "diagnosticRefused"):
             changed = copy.deepcopy(records)
             del changed[6][field]

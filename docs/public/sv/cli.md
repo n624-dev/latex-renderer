@@ -6,8 +6,8 @@ description: Kompilera TeX i terminalen och hämta PDF-filer, loggar och förhan
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "dec064abb829"
-translatedFrom: "ca9cf22eac4c"
+revision: "7c652deb848f"
+translatedFrom: "7c18f08b9f64"
 ---
 
 I mappen med `main.tex` kör du `n624-latex main.tex` för att spara PDF-filen i samma mapp. Om du är ny användare, [installera CLI](/sv/docs/client/) och ställ in anslutningen.
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Granska indata, villkor och mätvärden per steg. Ange `--limit` och använd `page.nextOffset` som `--offset` för nästa sida. Med `render:pdf:inspect` kan du även läsa sparade meddelanden från qpdf. PDF-filen kan gå att öppna även om strukturkontrollen misslyckas.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Granska indata, villkor och mätvärden per steg. Ange `--limit` och använd `page.nextOffset` som `--offset` för nästa sida. Med `render:pdf:inspect` kan du även läsa sparade meddelanden från qpdf. PDF-filen kan gå att öppna även om strukturkontrollen misslyckas. Efter `projects render` eller `jobs retry` kör du `jobs manifest <jobId>` via samma anslutning med det jobb-ID du fick. `fontEvidence.pinned` visar låsta versioner och ID:n. Om servern skickar uppgifterna när jobbet tas emot visas de automatiskt på stderr i terminalen eller i menyresultatet utan en extra förfrågan. Valet visar inte om teckensnitten används i PDF-filen.
   - **Kontroll av PDF-struktur**
     - `passed` — Godkänd
     - `failed` — Underkänd
@@ -434,3 +434,5 @@ Använd LuaLaTeX för variabla teckensnitt. Färgteckensnitt stöds inte. `fonts
 ## Granskningslogg {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` visar fel, även avslag och överskridna tidsgränser. JSON behåller varje händelse och lägger till `outcome`.
+
+Med en ägarnyckel som ger läsåtkomst till granskningsloggen och systemstatusen kan textutdata visa att datamängden ökade under en misslyckad säkerhetskopiering.

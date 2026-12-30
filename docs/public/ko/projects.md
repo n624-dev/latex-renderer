@@ -4,10 +4,10 @@ category: 프로젝트
 title: TeX 파일과 ZIP 준비하기
 description: 업로드할 파일과 제한을 확인하고 엔진별 템플릿과 참고문헌을 설정합니다.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "503eec95de68"
-translatedFrom: "b0625e2488c0"
+revision: "0289d0b5a006"
+translatedFrom: "e33ba17897df"
 ---
 
 ## 프로젝트 구성 {#構成}
@@ -62,6 +62,8 @@ pLaTeX와 upLaTeX에는 일본어 컬렉션이 필요합니다. `fontspec`은 Lu
 참고문헌 처리 방식은 문서에서 지정합니다. 기존 방식에서는 `\bibliographystyle{plain}`(일본어 예에서는 `jplain`)과 `\bibliography{references}`를 사용합니다. Biber를 사용할 때는 프리앰블에 `\usepackage[backend=biber]{biblatex}`과 `\addbibresource{references.bib}`를 넣고 본문에 `\printbibliography`를 넣습니다. 두 방식 모두 `\cite{sample}`과 해당 항목이 들어 있는 `.bib` 파일이 필요합니다. 표의 조합은 Renderer 이미지 CI에서 인용과 참고문헌이 올바르게 처리되는지 확인하는 대표적인 예입니다.
 
 ## 저장된 프로젝트와 버전 {#保存projectと改訂}
+
+다시 변환하기 전에 저장된 버전의 메뉴에서 고정된 글꼴 파일명, 버전, ID를 확인하세요. 변환 기록이나 글꼴 검사에서 추가 글꼴을 펼치세요. 같은 등록 정보를 조회할 수 있으면 글꼴 이름과 스타일도 표시됩니다. 확인할 수 없는 버전은 현재 버전으로 대체하지 않습니다.
 
 웹 앱(`/app/`)에서 변환한 문서는 프로젝트에 저장됩니다.
 

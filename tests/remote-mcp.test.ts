@@ -8,6 +8,7 @@ import {
   cp,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   readdir,
   rename,
@@ -16,6 +17,7 @@ import {
   symlink,
   truncate,
   writeFile,
+  type FileHandle,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
@@ -38,6 +40,7 @@ import {
   storageDiagnosticsPreference,
 } from "../packages/contracts/src/renderer-mcp.js";
 import {
+  isAttachmentCall,
   rendererRelayAcceptBeforeHeader,
   rendererRelayAcceptBudgetHeader,
   rendererRelayMaintenanceHeader,
@@ -79,14 +82,18 @@ import {
 import {
   RemoteOAuthService,
   RemoteRenderService,
+  requirePersonalFontPreparation,
 } from "../packages/remote-mcp-core/src/index.js";
 import * as attachmentDownload from "../packages/remote-mcp-core/src/attachment-download.js";
+import * as durableStorage from "../deploy/scripts/durable-storage.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRemoteMcpApp,
   AnonymousRegistrationLimiter,
 } from "../apps/remote-mcp/src/app.js";
+import { mcpText } from "../apps/remote-mcp/src/mcp-messages.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
+import { execute } from "../apps/remote-mcp/src/mcp-tool-execution.js";
 import { dispatchRelayOperation } from "../apps/remote-mcp/src/relay-operations.js";
 import { protectBackupSources } from "../deploy/scripts/backup-source-protection.mjs";
 import { acquireInheritedMutationLockForPath } from "../deploy/scripts/inherited-mutation-lock.mjs";
@@ -104,7 +111,9 @@ import {
 } from "./helpers/storage-diagnostics.js";
 import {
   assertCatalogHeadroom,
+  assertFactualDescriptions,
   assertCompleteWireCatalog,
+  assertToolListingMetadata,
   SUPPORTED_PROTOCOL_VERSIONS,
 } from "../apps/remote-mcp/testing/catalog.js";
 
@@ -162,7 +171,12 @@ describe("Remote MCP HTTP server", () => {
     }
   });
 
-  it.each([undefined, "mcp:read mcp:render mcp:cancel mcp:delete", "mcp"])(
+  it.each([
+    undefined,
+    "mcp:read mcp:render mcp:cancel mcp:delete",
+    "mcp",
+    "mcp:read mcp:render mcp:fonts:prepare",
+  ])(
     "grants only choices made on the signed-in consent page for request %s",
     async (requested) => {
       vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
@@ -187,9 +201,17 @@ describe("Remote MCP HTTP server", () => {
         state: "original",
         ...(requested && { scope: requested }),
       });
-      for (const extra of [[], ["cancel"], ["delete"], ["cancel", "delete"]]) {
+      // Approving once must not preselect this choice on the next connection.
+      for (const extra of [
+        [],
+        ["fonts_prepare"],
+        ["cancel"],
+        ["delete"],
+        ["cancel", "delete"],
+        ["cancel", "delete", "fonts_prepare"],
+      ]) {
         const page = await app.request(
-          `/oauth/authorize?${query}&allow_delete=1&allow_cancel=1`,
+          `/oauth/authorize?${query}&allow_delete=1&allow_cancel=1&allow_fonts_prepare=1`,
           {
             headers: {
               Host: "latex.example.com",
@@ -198,7 +220,7 @@ describe("Remote MCP HTTP server", () => {
           },
         );
         const html = await page.text();
-        for (const key of ["cancel", "delete"]) {
+        for (const key of ["cancel", "delete", "fonts_prepare"]) {
           expect(html).toContain(`name="allow_${key}" type="checkbox"`);
           expect(html).toContain(`aria-labelledby="allow_${key}-label"`);
           expect(html).toContain(`aria-describedby="allow_${key}-hint"`);
@@ -229,6 +251,14 @@ describe("Remote MCP HTTP server", () => {
           forged.set("allow_delete", "1");
           expect((await post(forged)).status).toBe(403);
         }
+        if (!extra.length) {
+          for (const values of [["true"], ["1", "1"]]) {
+            const invalid = new URLSearchParams(form);
+            for (const value of values)
+              invalid.append("allow_fonts_prepare", value);
+            expect((await post(invalid)).status).toBe(400);
+          }
+        }
         for (const key of extra) form.set("allow_" + key, "1");
         const approved = await post(form);
         expect(approved.status).toBe(303);
@@ -247,14 +277,28 @@ describe("Remote MCP HTTP server", () => {
         const scopes = [
           "mcp:read",
           "mcp:render",
-          ...extra.map((key) => "mcp:" + key),
+          ...extra.map((key) =>
+            key === "fonts_prepare" ? "mcp:fonts:prepare" : "mcp:" + key,
+          ),
         ];
         expect(tokens.scope).toBe(scopes.join(" "));
+        const refreshed = oauth.refresh({
+          clientId,
+          resource: RESOURCE,
+          refreshToken: tokens.refresh_token,
+        });
+        expect(refreshed.scope).toBe(tokens.scope);
+        expect(oauth.verifyAccessToken(refreshed.access_token).scopes).toEqual(
+          scopes,
+        );
         const listing = await mcpRequest(app, tokens.access_token, {
           jsonrpc: "2.0",
           id: 1,
           method: "tools/list",
         });
+        assertCatalogHeadroom(listing);
+        assertToolListingMetadata(listing.result);
+        assertFactualDescriptions(listing.result);
         expect(listing.result.tools?.map((tool) => tool.name).sort()).toEqual(
           Object.entries(rendererMcpToolPolicies)
             .filter(
@@ -416,6 +460,7 @@ describe("Remote MCP HTTP server", () => {
       });
       const html = await page.text();
       expect(html.includes("allow_delete")).toBe(disabled);
+      expect(html).not.toContain("allow_fonts_prepare");
       const csrf = /name="csrf" value="([^"]+)"/.exec(html)?.[1] ?? "";
       const form = new URLSearchParams(query);
       form.set("csrf", csrf);
@@ -439,6 +484,78 @@ describe("Remote MCP HTTP server", () => {
     }
   });
 
+  it("names the missing font scope in the localized reply and OAuth challenge", async () => {
+    const { renders } = await createFixture();
+    const identity = {
+      userId: "user_test",
+      scopes: ["mcp"],
+      locale: "ja",
+      resource: RESOURCE,
+    } as const;
+    // Exercise only the failure formatter. No font tool is registered.
+    const reply = await execute("search_fonts", identity, renders, 30, () => {
+      requirePersonalFontPreparation(identity, {
+        ownerUserId: identity.userId,
+        scope: "private",
+        thirdParty: false,
+      });
+      return Promise.resolve({});
+    });
+    expect(reply.isError).toBe(true);
+    expect(reply._meta?.["mcp/www_authenticate"]).toEqual([
+      expect.stringContaining('scope="mcp:fonts:prepare"'),
+    ]);
+    for (const part of [
+      "mcp:fonts:prepare",
+      aiMessages.ja.prepareFontsScope,
+      aiMessages.ja.missingPermission,
+    ])
+      expect(reply.structuredContent).toMatchObject({
+        error: {
+          code: "INSUFFICIENT_SCOPE",
+          message: expect.stringContaining(part) as unknown,
+        },
+      });
+  });
+
+  it("advertises personal font consent without including it in legacy access", async () => {
+    const { app, oauth } = await createFixture();
+    for (const path of [
+      "/.well-known/oauth-authorization-server",
+      "/.well-known/oauth-protected-resource/mcp",
+    ]) {
+      const metadata = await app.request(path, {
+        headers: { Host: "latex.example.com" },
+      });
+      expect(await metadata.json()).toMatchObject({
+        scopes_supported: expect.arrayContaining([
+          "mcp",
+          "mcp:fonts:prepare",
+        ]) as unknown,
+      });
+    }
+    const legacy = issueAccessToken(oauth);
+    expect(oauth.verifyAccessToken(legacy).scopes).toEqual(["mcp"]);
+    const token = issueAccessToken(oauth, "user_test", "mcp:fonts:prepare");
+    const listing = await mcpRequest(app, token, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/list",
+    });
+    assertCatalogHeadroom(listing);
+    assertToolListingMetadata(listing.result);
+    assertFactualDescriptions(listing.result);
+    expect(listing.result.tools?.map((tool) => tool.name)).toEqual([
+      "get_profile",
+    ]);
+    const denied = await callTool(app, token, 2, "get_authoring_guide", {
+      topic: "remote",
+    });
+    expect(denied.result.structuredContent).toMatchObject({
+      error: { code: "INSUFFICIENT_SCOPE" },
+    });
+  });
+
   it("uses the shared operation scopes for the complete wire catalogue", async () => {
     vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
     vi.stubEnv("REMOTE_MCP_ATTACHMENT_VERIFICATION_USER", "user_test");
@@ -451,6 +568,51 @@ describe("Remote MCP HTTP server", () => {
     const catalog = assertCompleteWireCatalog(result);
     expect(catalog.toolCount).toBe(Object.keys(rendererMcpToolPolicies).length);
     expect(catalog.schemaCount).toBe(catalog.toolCount * 2);
+    for (const [name, field] of [
+      ["save_project_draft", "conditionsVersion"],
+      ["create_render", "reproducibility"],
+      ["update_project_final_version", "target"],
+      ["update_project_final_version", "expectedSelectionRevision"],
+    ] as const) {
+      const tool = result.tools?.find((item) => item.name === name);
+      const path = `inputSchema.properties.${field}`;
+      expect(tool).toHaveProperty(path);
+      expect(tool).not.toHaveProperty(`${path}.type`);
+      expect(tool).not.toHaveProperty(`${path}.$ref`);
+    }
+    // Deleting a file removes it from the new revision. Saving a draft and
+    // retrying a failed SVG stage preserve the user's content.
+    const destructive = new Set([
+      "adopt_project_revision",
+      "apply_project_changes",
+      "apply_project_revision_cleanup",
+      "cancel_render",
+      "delete_project",
+      "delete_project_file",
+      "delete_render",
+      "open_project_draft",
+      "protect_project_revision",
+      "rename_project",
+      "update_project_document_conditions",
+      "update_project_final_version",
+      "update_project_output_retention",
+    ]);
+    const definitions = rendererMcpToolDefinitions(1);
+    for (const [name, policy] of Object.entries(rendererMcpToolPolicies)) {
+      const tool = result.tools?.find((item) => item.name === name);
+      const annotations =
+        definitions[name as keyof typeof definitions].annotations;
+      expect(tool, name).toMatchObject({ annotations });
+      // Read scope also allows queued work such as generating a missing preview.
+      expect(annotations, name).toMatchObject({
+        readOnlyHint: policy.replay === "read",
+        destructiveHint: destructive.has(name),
+        openWorldHint: [
+          "import_source_attachment",
+          "request_attached_pdf_inspection",
+        ].includes(name),
+      });
+    }
     const scopesByTool = Object.fromEntries(
       (result.tools ?? []).map(({ name, _meta }) => [
         name,
@@ -482,9 +644,34 @@ describe("Remote MCP HTTP server", () => {
       });
       const reply = parseJsonRpcResponse(wire);
       assertCatalogHeadroom(reply, wire);
+      assertToolListingMetadata(reply.result);
+      assertFactualDescriptions(reply.result);
       const { result } = reply;
+      const render = result.tools?.find(({ name }) => name === "create_render");
+      expect(render?.description).toMatch(
+        /^.{0,24}inlineSource.{0,50}outputs.*PDF.*sourceId.*sourceRef/,
+      );
+      expect(render).toMatchObject({
+        description: mcpText(locale, "createOneRenderFromSmallInline"),
+        inputSchema: {
+          additionalProperties: false,
+          properties: {
+            inlineSource: {
+              description: mcpText(locale, "renderInlineSource"),
+            },
+            outputs: { description: mcpText(locale, "renderOutputs") },
+          },
+        },
+      });
+      expect(mcpText(locale, "renderInlineSource")).toMatch(
+        /^inlineSource(?=.*65[,. ]536).*UTF-8.*create_source/,
+      );
+      expect(mcpText(locale, "renderOutputs")).toMatch(
+        /^outputs.*\["pdf"\].*pdf.*svg/,
+      );
       const fonts = result.tools?.find(({ name }) => name === "search_fonts");
-      expect(JSON.stringify(fonts)).toContain("check.diagnosis");
+      expect(fonts?.description).toContain("check.diagnosis");
+      expect(fonts).toHaveProperty("inputSchema.properties.check");
       expect(JSON.stringify(fonts)).toContain("missingCodePoints");
       expect(result.tools?.map(({ name }) => name).sort()).toEqual(
         Object.keys(rendererMcpToolPolicies).sort(),
@@ -1213,6 +1400,46 @@ describe("Remote MCP HTTP server", () => {
     });
   });
 
+  it("offers host imports directly with * and keeps verification restricted", async () => {
+    vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "*");
+    vi.stubEnv("REMOTE_MCP_ATTACHMENT_VERIFICATION_USER", "");
+    const f = await createFixture();
+    const token = issueAccessToken(f.oauth, "user_test", "mcp:render");
+    const listed = await mcpRequest(f.app, token, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/list",
+    });
+    const names = listed.result.tools?.map(({ name }) => name);
+    expect(names).toContain("import_source_attachment");
+    expect(names).toContain("request_attached_pdf_inspection");
+    expect(names).not.toContain("verify_attachment_delivery_origin");
+    const pdf = Buffer.from("%PDF-1.7\n%%EOF\n");
+    const download = vi
+      .spyOn(attachmentDownload, "downloadAttachment")
+      .mockImplementation((_url, _origins, destination) =>
+        writeFile(destination, pdf),
+      );
+    const response = await callTool(
+      f.app,
+      token,
+      2,
+      "request_attached_pdf_inspection",
+      {
+        idempotencyKey: randomUUID(),
+        file: {
+          file_id: "file-test",
+          download_url: "https://rotating.example.test/doc?sig=private",
+        },
+      },
+    );
+    expect(structuredResult(response)).toMatchObject({
+      pdfSha256: digest(pdf),
+    });
+    expect(download.mock.calls[0]?.[1]).toEqual(new Set(["*"]));
+    expect(JSON.stringify(response)).not.toContain("sig=private");
+  });
+
   it("reports attached ZIP provenance and non-UTF-8 paths through MCP", async () => {
     vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
     const path = "章/分割.TEX";
@@ -1289,6 +1516,267 @@ describe("Remote MCP HTTP server", () => {
       nonUtf8Paths: [path],
     });
   });
+
+  it.each([
+    { kind: "Source", setting: "30000", expected: 30000 },
+    { kind: "PDF", setting: "30000", expected: 30000 },
+    { kind: "Source", setting: undefined, expected: 45000 },
+    { kind: "PDF", setting: undefined, expected: 45000 },
+    { kind: "ZIP", setting: "1234", expected: 1234 },
+  ])(
+    "applies the hosted $kind deadline with setting $setting",
+    async ({ kind, setting, expected }) => {
+      vi.stubEnv("REMOTE_MCP_ATTACHMENT_TIMEOUT_MS", setting);
+      vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
+      const { renders } = await createFixture();
+      const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+      const file = {
+        file_id: "file-test",
+        file_name:
+          kind === "PDF"
+            ? "test.pdf"
+            : kind === "ZIP"
+              ? "test.zip"
+              : "main.tex",
+        download_url: "https://files.example.test/file",
+      };
+      const deadline = new AbortController();
+      const error = new DOMException("Download timed out", "TimeoutError");
+      using timer = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockReturnValueOnce(deadline.signal);
+      const download = vi
+        .spyOn(attachmentDownload, "downloadAttachment")
+        .mockImplementationOnce(() => {
+          deadline.abort(error);
+          return Promise.reject(error);
+        });
+      const key = "hosted-attachment-timeout";
+      const result =
+        kind === "PDF"
+          ? renders.requestAttachedPdfInspection(identity, file, key)
+          : renders.importSourceAttachment(
+              identity,
+              kind === "ZIP" ? { file } : { files: [file] },
+              key,
+            );
+      await expect(result).rejects.toMatchObject({
+        code: "ATTACHMENT_UNAVAILABLE",
+        status: 409,
+      });
+      expect(timer).toHaveBeenCalledWith(expected);
+      expect(download.mock.calls[0]?.[5]?.reason).toBe(error);
+    },
+  );
+
+  it.each(["Source", "PDF"])(
+    "stops staged %s reads and publication, then retries the same chunks and key",
+    async (kind) => {
+      vi.stubEnv("REMOTE_MCP_MAX_ATTACHMENT_IMPORTS", "2");
+      vi.stubEnv("REMOTE_MCP_ATTACHMENT_TIMEOUT_MS", "30000");
+      vi.stubEnv("PDF_MAX_UPLOADS_PER_USER", "1");
+      const { database, storage, renders } = await createFixture();
+      const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
+      const idempotencyKey = "cancel-staged-attachment";
+      const pdf = kind === "PDF";
+      const stage = async (file_name: string, text: string) => {
+        const bytes = Buffer.from(text);
+        const { uploadId } = await renders.beginSourceUpload(
+          identity,
+          bytes.length,
+          sha256Hex(bytes),
+          true,
+        );
+        for (const [offset, chunk] of [
+          [0, bytes.subarray(0, 5)],
+          [5, bytes.subarray(5)],
+        ] as const)
+          await renders.uploadSourceChunk(
+            identity,
+            uploadId,
+            offset,
+            chunk.toString("base64"),
+          );
+        return { file_id: uploadId, file_name };
+      };
+      const first = pdf
+        ? await stage("test.pdf", "%PDF-1.7\n%%EOF\n")
+        : await stage("main.tex", "Hello world");
+      const files = pdf
+        ? [first]
+        : [first, await stage("notes.csv", "one,two")];
+      const staged = database.sources.list();
+      const complete = (signal?: AbortSignal) =>
+        pdf
+          ? renders.requestAttachedPdfInspection(
+              identity,
+              first,
+              idempotencyKey,
+              true,
+              undefined,
+              signal,
+            )
+          : renders.importSourceAttachment(
+              identity,
+              { files },
+              idempotencyKey,
+              true,
+              undefined,
+              signal,
+            );
+      const uploads = renders["uploads"];
+      const copy = uploads.copyStagedAttachment.bind(uploads);
+      const copies = vi.spyOn(uploads, "copyStagedAttachment");
+      const scheduled = vi.spyOn(database.pdfInspections, "requestUpload");
+      const receipts = vi.spyOn(database.security, "insertIdempotency");
+      const cancelled = { code: "ATTACHMENT_UNAVAILABLE", status: 409 };
+      const checkCleanup = async () => {
+        expect(database.sources.list()).toEqual(staged);
+        expect((await readdir(join(storage, "sources"))).sort()).toEqual(
+          files.map((file) => file.file_id).sort(),
+        );
+        for (const { file_id } of files)
+          expect(
+            (
+              await readdir(join(storage, "sources", file_id, ".chunks"))
+            ).sort(),
+          ).toEqual(["0", "5"]);
+        await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
+        expect(receipts).not.toHaveBeenCalled();
+        expect(scheduled).not.toHaveBeenCalled();
+        expect(
+          database.raw.prepare("SELECT id FROM pdf_inspection_uploads").all(),
+        ).toEqual([]);
+        if (pdf && copies.mock.calls.length)
+          await expect(
+            readdir(join(storage, "pdf-inspection-uploads")),
+          ).resolves.toEqual([]);
+      };
+
+      // Even a terminal-looking abort reason must leave both chunks retryable.
+      const stopped = AbortSignal.abort(
+        new AppError("CANCELLED", "Stopped", 422),
+      );
+      await expect(complete(stopped)).rejects.toMatchObject(cancelled);
+      expect(copies).not.toHaveBeenCalled();
+      await checkCleanup();
+
+      const probe = await open(
+        join(storage, "sources", first.file_id, ".chunks", "0"),
+      );
+      const prototype = Object.getPrototypeOf(probe) as Pick<
+        FileHandle,
+        "writeFile"
+      >;
+      await probe.close();
+      const write = prototype.writeFile;
+      for (const reason of [
+        new DOMException("Caller cancelled", "AbortError"),
+        new DOMException("Caller timed out", "TimeoutError"),
+      ]) {
+        const controller = new AbortController();
+        using writes = vi
+          .spyOn(prototype, "writeFile")
+          .mockImplementationOnce(async function (this: FileHandle, ...args) {
+            await write.call(this, ...args);
+            controller.abort(reason);
+          });
+        await expect(complete(controller.signal)).rejects.toMatchObject(
+          cancelled,
+        );
+        expect(writes).toHaveBeenCalledTimes(1);
+        expect(writes.mock.calls[0]?.[0]).toEqual(
+          Buffer.from(pdf ? "%PDF-" : "Hello"),
+        );
+        await checkCleanup();
+      }
+
+      // Isolate the relay signal from the SDK's own request cancellation.
+      const caller = new AbortController();
+      const handler = createRemoteMcpHandler(renders, "test");
+      const operation = {
+        method: "tools/call",
+        name: pdf
+          ? "request_attached_pdf_inspection"
+          : "import_source_attachment",
+        arguments: pdf
+          ? { stagedFile: first, idempotencyKey }
+          : { stagedFiles: files, idempotencyKey },
+      } as const;
+      expect(isAttachmentCall(operation)).toBe(false);
+      copies.mockClear().mockImplementationOnce(async (...args) => {
+        await copy(...args);
+        caller.abort();
+      });
+      const response = await dispatchRelayOperation({
+        handler: {
+          ...handler,
+          fetch: (request, options) =>
+            handler.fetch(new Request(request, { signal: null }), options),
+        },
+        publicOrigin: ORIGIN,
+        ...identity,
+        clientId: "staged-attachment-test",
+        operation,
+        signal: caller.signal,
+      });
+      expect(await response.json()).toMatchObject({
+        result: { structuredContent: { success: false, error: cancelled } },
+      });
+      expect(copies).toHaveBeenCalledTimes(1);
+      expect(copies.mock.calls[0]?.[4]?.reason).toBe(caller.signal.reason);
+      await checkCleanup();
+
+      const publication = new AbortController();
+      const finishUpload = database.pdfInspections.completeUpload.bind(
+        database.pdfInspections,
+      );
+      const completed = vi.spyOn(database.pdfInspections, "completeUpload");
+      const sync = durableStorage.syncPublishedAncestors;
+      vi.spyOn(durableStorage, "syncPublishedAncestors").mockImplementationOnce(
+        async (...args) => {
+          await sync(...args);
+          publication.abort();
+        },
+      );
+      await expect(complete(publication.signal)).rejects.toMatchObject(
+        cancelled,
+      );
+      expect(publication.signal.aborted).toBe(true);
+      expect(completed).not.toHaveBeenCalled();
+      await checkCleanup();
+
+      if (pdf) {
+        const scheduling = new AbortController();
+        completed.mockImplementationOnce((...args) => {
+          const row = finishUpload(...args);
+          scheduling.abort();
+          return row;
+        });
+        await expect(complete(scheduling.signal)).rejects.toMatchObject(
+          cancelled,
+        );
+        await checkCleanup();
+      }
+
+      // Repeated interruptions would exhaust both import slots if either leaked.
+      using timer = vi.spyOn(AbortSignal, "timeout");
+      const accepted = await complete();
+      expect(timer).not.toHaveBeenCalledWith(30_000);
+      expect(accepted).toMatchObject(
+        pdf ? { state: "queued" } : { source: { status: "ready" } },
+      );
+      for (const { file_id } of files) {
+        expect(database.sources.get(file_id)).toBeUndefined();
+        await expect(
+          stat(join(storage, "sources", file_id)),
+        ).rejects.toMatchObject({ code: "ENOENT" });
+      }
+      await expect(complete(stopped)).resolves.toEqual(accepted);
+      expect(database.sources.list()).toHaveLength(pdf ? 0 : 1);
+      expect(scheduled).toHaveBeenCalledTimes(pdf ? 1 : 0);
+    },
+  );
 
   it.each([
     { label: "valid UTF-8", bytes: Buffer.from("本文"), nonUtf8Paths: [] },
@@ -2797,6 +3285,9 @@ describe("Remote MCP HTTP server", () => {
       expect(initialized.result.instructions).toMatch(
         /ask which document.*just one project.*without asking when the document is clear or the user requests a new one.*PDF download.*pending/,
       );
+      expect(initialized.result.instructions).toMatch(
+        /Read a file completely, following nextOffset until it is null, before replacing it.*Cancel a Job, delete a Job or Project, .*only when the user explicitly requests it.*deleting a Project, explain that its draft.*permanently deleted, and offer to save any revision Source ZIPs.*then wait for the user's confirmation.*replacing a draft and discarding its edits.*revision cleanup, changing output retention, or replacing or clearing a Project final version, explain the effect, show exactly which .*wait for the user's confirmation/,
+      );
       const listed = await mcpRequest(fixture.app, token, {
         jsonrpc: "2.0",
         id: 2,
@@ -2807,7 +3298,7 @@ describe("Remote MCP HTTP server", () => {
         listed.result.tools?.find((tool) => tool.name === "list_projects")
           ?.description,
       ).toMatch(
-        /^List projects, or set sources=true for your Sources\..*omit project and sources.*displayName.*nextCursor as cursor.*project.*sources=true/,
+        /^Lists projects with displayName when project and sources are absent\. nextCursor is the next cursor\. sources=true lists owned Sources by fileName, project and UTC date/,
       );
       expect(listed.result.tools?.map((tool) => tool.name)).toEqual([
         "get_authoring_guide",
@@ -6077,6 +6568,14 @@ describe("Remote MCP HTTP server", () => {
       expect(review).toContain(messages.cancelHint);
       expect(review).not.toContain(messages.deleteHint);
       expect(review).not.toContain("allow_delete");
+      expect(review).not.toContain("allow_fonts_prepare");
+      expect(
+        await post({
+          action: "approve",
+          claim: "claim",
+          allow_fonts_prepare: "1",
+        }),
+      ).toContain(messages.invalidRequest);
       expect(
         await post({ action: "approve", claim: "claim", allow_delete: "1" }),
       ).toContain(messages.invalidRequest);
@@ -6370,6 +6869,19 @@ describe("Remote MCP HTTP server", () => {
       "test",
       new Date().toISOString(),
     );
+    const probeScopes = {
+      scopes: [...scopes, "mcp:cancel", "mcp:delete", "mcp:fonts:prepare"],
+      operation: {
+        method: "tools/call",
+        name: "check_renderer_availability",
+        arguments: {},
+      },
+    };
+    const httpsProbe = await post(rendererRelayOperationPath, {
+      ...binding,
+      ...probeScopes,
+    });
+    expect(await httpsProbe.json()).toMatchObject({ available: true, scopes });
     expect((await post(rendererRelayRevokePath, {})).status).toBe(200);
     expect(
       (
@@ -6453,6 +6965,31 @@ describe("Remote MCP HTTP server", () => {
         body: JSON.stringify(input),
       });
     const agent = { ...binding, grant };
+    const agentProbe = await postLocal(rendererRelayAgentOperationPath, {
+      ...agent,
+      ...probeScopes,
+    });
+    expect(await agentProbe.json()).toMatchObject({ available: true, scopes });
+    const personal = grants.create(
+      user.id,
+      user.security_version,
+      ["mcp:fonts:prepare"],
+      Date.now(),
+    );
+    for (const profile of [user.id, "other"]) {
+      const verified = await postLocal(rendererRelayAgentOperationPath, {
+        ...binding,
+        grant: personal,
+        scopes: ["mcp:fonts:prepare"],
+        operation: {
+          method: "tools/call",
+          name: "verify_relay_grant",
+          arguments: { profile },
+        },
+      });
+      expect(await verified.json()).toBe(profile === user.id);
+    }
+    grants.revoke(personal, user.id);
     expect(
       (
         await postLocal(
@@ -6689,6 +7226,28 @@ describe("Remote MCP HTTP server", () => {
       },
     });
     expect(resource).not.toMatch(/privateMeasurement|123456/);
+  });
+
+  it("rejects latex and output as create_render arguments", async () => {
+    const { app, oauth } = await createFixture();
+    const token = issueAccessToken(oauth);
+    const inputs = [
+      { latex: "test" },
+      { inlineSource: "test", output: ["pdf"] },
+    ];
+    for (const [index, input] of inputs.entries()) {
+      const reply = await callTool(
+        app,
+        token,
+        index + 1,
+        "create_render",
+        input,
+      );
+      expect(reply.result).toMatchObject({
+        isError: true,
+        structuredContent: { error: { code: "INVALID_REQUEST" } },
+      });
+    }
   });
 
   it("uses safe field guidance in Remote MCP and defaults only the document check engine", async () => {

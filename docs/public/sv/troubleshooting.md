@@ -4,10 +4,10 @@ category: Felsökning och säkerhet
 title: Felsökning
 description: Hitta orsaken till problem med inloggning, installation, konvertering och nedladdning.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "f126c0c507ed"
-translatedFrom: "2692697dfa8b"
+revision: "5a9880d93853"
+translatedFrom: "f40fa9b80af6"
 ---
 
 ## Börja här {#確認する順序}
@@ -17,6 +17,8 @@ translatedFrom: "2692697dfa8b"
 3. **Läs diagnostik och logg.** På webben öppnar du diagnostiken på resultatsidan. I CLI, kontrollera `.render/errors.json` och den detaljerade loggen `.render/compile.log`.
 
 Öppna [Aviseringar](/admin/notifications/) i administrationsmenyn för att se öppna problem och historik. Siffran visar antalet olästa öppna aviseringar. Följ länken i aviseringen för att undersöka problemet. Att markera den som läst för alla stänger inte problemet.
+
+Endast ägare ser meddelanden om teckensnitt. Tillfälliga fel under de senaste 24 timmarna visas separat från bekräftade skador. Licens och säkerhet kräver granskning. Skador och kompatibilitetsändringar kräver godkänd omkontroll. Automatiska fel kräver ett lyckat nytt försök eller en uttrycklig åtgärd.
 
 Administratörer kan köra `n624-latex admin notifications list` eller välja `notifications` i menyn `n624-latex admin`. Lägg till `--all` för historik. `n624-latex admin notifications get ID` visar detaljer. `n624-latex admin notifications seen ID --yes` markerar aviseringen som läst för alla. Den stängs när problemet är löst. Bara ägare ser aviseringar om säkerhetskopior.
 

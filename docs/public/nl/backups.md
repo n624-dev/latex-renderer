@@ -4,10 +4,10 @@ category: Eigen server
 title: Back-ups maken, verifiëren en terugzetten
 description: Vergelijk periodieke back-ups en herstelpunten bij updates, verifieer een archief en herstel je gegevens.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "7391a9037b84"
-translatedFrom: "9d05a7a14185"
+revision: "cb83015bf3f3"
+translatedFrom: "55bbddd07aed"
 ---
 
 ## Wat wordt bewaard? {#何が保存されるか}
@@ -40,7 +40,19 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-De beheerpagina en de terminal tonen wanneer systemd de volgende back-up, controle en systeemopschoning heeft gepland. Bij wachtende taken staat de status in plaats van de tijd. Standaard start je de controle handmatig.
+De beheerpagina en de terminal tonen wanneer systemd de volgende back-up, controle en systeemopschoning heeft gepland. Standaard start je de controle handmatig. [Gewijzigde rechten sinds v1.12.2 Stable](/nl/docs/updates/#permission-changes)
+
+Eigenaars zien de oorzaak op de back-uppagina en in open meldingen. De fout blijft zichtbaar tijdens het wachten en de volgende back-up. Na een geslaagde back-up verdwijnt de fout. De volgende automatische starttijd verschijnt alleen als die bekend is.
+
+| Veld | Betekenis |
+| --- | --- |
+| `insufficient_space` | Er was te weinig vrije ruimte. |
+| `timeout` | De tijd voor de back-up was verstreken. |
+| `mismatch` | De vergelijking liet een verschil zien. |
+| `key` | Er was een probleem met de back-upsleutel. |
+| `conflict` | Een andere bewerking veroorzaakte een conflict met de back-up. |
+| `data_growth` | De hoeveelheid gegevens nam toe tijdens de back-up. |
+| `other` | De back-up is om een andere reden mislukt. |
 
 Voer na het maken `n624-latex admin backup verify` uit. Controleer met `n624-latex admin backup status` de bestandsnaam en tijd in `latestVerification`. De server bewaart de back-up in `BACKUP_DIRECTORY`, standaard `/var/lib/latex-renderer/backups`. Heeft een oudere client geen opdracht `backup`, gebruik dan de beheerpagina hierboven.
 
@@ -125,6 +137,12 @@ Gebruik alleen een lokaal archief van een vertrouwde locatie. Ontsleuteling met 
 Vervangt de database, accounts, taken en invoer. Latere wijzigingen en bestanden buiten de back-up gaan verloren. Gebruik op de server de naam van een lokale back-up van dezelfde versie. Controleer `lostOrChanged` en vervang `ID` door de waarde van `approval`. Voer na onderbreking `recover` uit. Controleer de toegang voordat u de blokkering opheft.
 
 `server restore` vervangt `storage/fonts/` door gecontroleerde geregistreerde lettertypen uit dezelfde back-up als de database. Bij een oudere back-up zonder lettertypen toont het voorbeeld `restoreFonts: false` en blijven de huidige lettertypen behouden.
+
+Als het resultaat `fontsourcePaused: true` toont, ontbreken mogelijk gegevens van de eerste controle. Alleen downloads en updates van Fontsource zijn gepauzeerd. Herstelde lettertypen en documenten blijven bruikbaar.
+
+Gegevens die na de back-up zijn vastgelegd, kunnen ontbreken. Als er geen registratie van een bestandsversie meer is, telt de volgende goedgekeurde download als de eerste. Alle bewaarde hashes moeten nog steeds overeenkomen.
+
+Open Systeem in Beheer en controleer de opgeslagen bestanden of voer `n624-latex admin system preview-fontsource` uit. Bevestig na een geslaagde controle eenmaal in dezelfde interface. Gebruik in de CLI `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` met het ontvangen token. Bij een afwijking is bevestigen niet mogelijk.
 
 `BACKUP_INPUT_UNAVAILABLE` — De taak is geannuleerd omdat de invoer in de back-up ontbrak.
 

@@ -6,7 +6,7 @@ description: 準備済みサーバーで端末またはブラウザーから認�
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "0c4b176dd757"
+revision: "ea1c78a5bb23"
 ---
 
 ## どの手順を使うか
@@ -263,9 +263,23 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 復旧待ち：`sudo n624-latex server config recover`
 
+## フォントの更新状況 {#font-status}
+
+導入済みのサーバーでは、ブラウザーの概要画面または端末のメニューで、この版に共通の状態を確認できます。
+
+配布元は未設定です。取得、更新、切り替え、自動修復は無効です。利用可否と新版の有無は未確認です。
+
+セットアップでは管理者本人を確認できないため、個人別の対象、容量、履歴は取得しません。
+
+- **管理者としてログイン → [システム](/admin/system/) → 自分のフォント更新状況を確認**
+- 自分の管理キーを設定した CLI で確認 (`admin:system:read`)
+  `n624-latex admin system font-updates --format text`
+
 ## 通知の送信 {#notification-delivery}
 
 既定では送信しません。導入後にサーバー所有者が Web または端末で送信先ごとに種類を選び、保存してテストします。HTTPS と32文字以上の HMAC 鍵、または SMTP を設定します。SMTP は接続時から TLS を使う方式（通常465番）か、STARTTLS で暗号化する方式（通常587番）を選びます。
+
+フォントの通知は種類ごとに選べます。個人用フォント名、ファイル名、文書名、プロジェクト名は送りません。
 
 種類を選びます。宛先欄をすべて空にすると現在の宛先を維持します。変更または無効化すると送信待ちを削除します。宛先を変えない場合は、選択を外した種類の送信待ちだけを削除します。
 
@@ -276,6 +290,22 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 確認中にその送信方法の宛先や通知の種類が変わると、保存、停止、テストは中止されます。「通知の送信」を開き直し、最新の設定を確認してください。
 
 発生と解決を送信します。失敗時は最大5回まで試行します。所有者は送信待ち件数と失敗を確認し、設定を直してテストしてください。
+
+**Webhook (JSON)**
+
+| 項目 | 内容 |
+| --- | --- |
+| `id` | イベントID |
+| `kind` | 通知の種類 |
+| `state` | 状態 |
+| `severity` | 重要度 |
+| `time` | イベント日時 |
+| `text` | 通知文 |
+| `link` | 通知画面へのリンク |
+| `backupFailure` | [失敗理由（任意）](/docs/backups/)。例：`data_growth`（実行中にデータが増えた） |
+| `nextBackupAt` | 次回の自動バックアップ日時（UTC、任意） |
+
+最後の2項目は `backup_failed` の `opened` のときだけ送ることがあります。
 
 ```sh
 sudo n624-latex server notifications status

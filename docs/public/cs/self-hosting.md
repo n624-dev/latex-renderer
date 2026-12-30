@@ -4,10 +4,10 @@ category: Vlastní server
 title: Provoz LaTeX Renderer na vlastním serveru
 description: Vyberte podporovanou konfiguraci, připravte hostitele a nainstalujte službu s aktualizacemi a zálohami.
 navOrder: 63
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.2.0"
-revision: "ff9d6e840964"
-translatedFrom: "f29039b51758"
+revision: "f1ef677c084b"
+translatedFrom: "177a5a6c6278"
 ---
 
 ## Možnosti instalace {#現在の提供状況}
@@ -99,6 +99,56 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 ```
 
 V `/admin/` otevřete **Klíče API** a najděte klíč podle názvu a předpony. V **Podrobnosti** ověřte ID klíče, servisní účet a oprávnění. Na tomto řádku klikněte na **Odvolat** a akci potvrďte. Pak zvolte **Vydat klíč API**, vyberte servisní účet, typ klíče a požadovaná oprávnění, zadejte název a klikněte na **Vydat**. Klikněte na **Kopírovat**, bezpečně uložte klíč a klikněte na **Zavřít**. Klíč se zobrazí jen jednou. Předejte ho zabezpečeným kanálem.
+
+## Připojení Rendereru k veřejné bráně {#ai-relay}
+
+Správce musí jednou zapnout předávání přes HTTPS nebo agenta.
+
+**HTTPS**
+
+V nastavení serveru otevřete **Přenos přes HTTPS** a zkontrolujte veřejnou adresu. `/mcp` a `/.well-known/oauth-protected-resource/mcp` musí být dostupné přes HTTPS na portu 443.
+
+Stav zjistíte také příkazem `sudo n624-latex server ai https status --json`. Změnu zkontrolujte příkazem `sudo n624-latex server ai https enable` nebo `sudo n624-latex server ai https disable` a potvrďte zopakováním příkazu s `--approval ID`. Služba Remote MCP se obvykle restartuje. Pokud je zastavená nebo selhala, nastavení se uloží bez spuštění služby. Při příštím spuštění zůstane přenos vypnutý. Po vypnutí se klíč sdílený s agentem zachová.
+
+**Agent**
+
+`server ai` funguje i pod starším názvem `server chatgpt`. Volba `--skip` odloží nastavení. Zaregistrujte agenta příkazem `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Službu nastavte a spusťte zvlášť. Stav ověříte příkazem `sudo n624-latex server ai --status`.
+
+`--stop` zastaví a zakáže službu. `--retire-key` nejprve zneplatní klíč a potom službu zastaví a zakáže. Pro obměnu klíče přidejte k registraci `--rotate-agent-key`. Po úspěšné obměně restartujte službu agenta. Pokud ji znovu registrujete po `--retire-key`, spusťte místo toho `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+
+[Přidání aplikace](/cs/docs/ai-connections/#アプリを追加する)
+
+### Přílohy v ChatGPT {#chatgpt-attachments}
+
+Při přímém připojení Remote MCP a předávání přes HTTPS soubory stahuje Renderer. Pokud `REMOTE_MCP_FILE_ORIGINS` chybí nebo je prázdné, import je vypnutý. Pro agenta platí [nastavení brány](#public-mcp-gateway).
+
+OpenAI neuvádí hostitele pro doručování souborů. Při jejich změně může pevný seznam přestat fungovat (`ATTACHMENT_ORIGIN_INVALID`). Pro ChatGPT je praktické nastavit `REMOTE_MCP_FILE_ORIGINS=*` v `/etc/latex-renderer/renderer.env`.
+
+> [!WARNING]
+> Použijte `*` samostatně. Smíšený seznam zabrání spuštění. Přihlášený uživatel s `mcp:render` pak může nechat službu načítat veřejné URL přes HTTPS na portu 443 v mezích času, velikosti a počtu souběžných volání.
+>
+> Oba režimy odmítají přihlašovací údaje, fragmenty, přesměrování, přímo zadané IP adresy, neveřejné adresy a známá jména Rendereru a brány. Neznámé aliasy mohou kontrole uniknout. Do protokolu neukládejte podepsané URL ani názvy hostitelů.
+
+Spusťte `sudo systemctl restart latex-renderer-remote-mcp.service`. Obnovte nástroje v ChatGPT, zkontrolujte `attachmentImport` v `get_renderer_capabilities` a vyzkoušejte import ZIP a kontrolu PDF. Pro vypnutí importu vyprázdněte `REMOTE_MCP_FILE_ORIGINS`, restartujte službu a obnovte nástroje.
+
+Pouze pro přesný seznam zavolejte `get_profile` z testovacího účtu přímo přes Remote MCP. Zadejte jeho ID do `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`, restartujte službu a obnovte nástroje. V ChatGPT přiložte ukázku a zavolejte `verify_attachment_delivery_origin`. Nástroj vrátí jen původ HTTPS bez stažení souboru. Veřejná brána jej nenabízí.
+
+Do `REMOTE_MCP_FILE_ORIGINS` zadejte ověřené původy HTTPS (názvy DNS, port 443) oddělené čárkami. Odstraňte `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`, restartujte službu a obnovte nástroje.
+
+### Provoz vlastní veřejné brány {#public-mcp-gateway}
+
+Upravte `/etc/latex-renderer-mcp-gateway/gateway.env`. Pozastavte nová nahrávání. Před restartem brány nechte ve stejném procesu doběhnout volání, nahrávání i opakované pokusy o dokončení.
+
+U agenta s odchozím připojením soubory načítá brána. Pokud `GATEWAY_FILE_ORIGINS` chybí, je povoleno jen `https://files.oaiusercontent.com`. Prázdná hodnota import vypne. Použijte ověřené původy oddělené čárkami nebo pro ChatGPT `GATEWAY_FILE_ORIGINS=*`. Platí stejná [pravidla přístupu a vyloučení](#chatgpt-attachments). Po restartu obnovte nástroje a vyzkoušejte ZIP a PDF.
+
+- [Limity příloh](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Přenos přes agenta (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
+- Volání sdílejí limity `GATEWAY_MAX_OPERATIONS` (256 na proces) a `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (obvykle 32 na profil). `0` příslušný limit zruší. Pro více než dvě volání zvyšte nebo odstraňte staré nastavení `GATEWAY_MAX_OPERATIONS=2`.
+- `GATEWAY_QUEUE_WAIT_MS` běžně umožňuje čekat 10000 ms. `0` znamená okamžité odmítnutí. Frontu omezují `GATEWAY_MAX_QUEUED` (16 celkem) a `GATEWAY_MAX_QUEUED_PER_PROFILE` (obvykle 4 na profil). Při plné frontě nebo po vypršení doby čekání vrátí brána `gateway_busy`.
+- Odpovědi nad `GATEWAY_ORDINARY_RESPONSE_BYTES` (výchozí hodnota 160 KiB) se celé započítají do `GATEWAY_LARGE_BUDGET_BYTES` (výchozí hodnota 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` omezuje každou odpověď (v příkladu 24 MiB). Při dosažení celkového limitu nebo limitu profilu (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) čekají nová volání i čtení přes HTTPS a souborový kanál agenta. Operace lze stále zrušit. Pokud odpověď drží místo nebo paměť, je na její doručení od okamžiku, kdy je připravena, standardně 60 sekund bez ohledu na velikost (`GATEWAY_REPLY_DELIVERY_MS`). Viz [paměťové limity služeb](#service-memory-limits) a [úplná tabulka nastavení](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+
+`GATEWAY_NATIVE_UPLOADS=off` ve výchozím stavu skrývá přímé nahrávání. `test` je nabízí uvedeným profilům a `on` všem. Obě možnosti vyžadují `mcp:render`. S plnými právy máte standardně 74 nástrojů, s nahráváním 77. Na stahování ani import z URL to nemá vliv.
+
+Pro `test` zavolejte `get_profile` přes bránu z každého účtu. Zkopírujte `structuredContent.id` do `GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS` (alespoň jedno jedinečné ID, čárky bez mezer). Pro `off` a `on` ponechte seznam prázdný.
 
 ## Aktualizace a návrat k předchozí verzi {#更新とロールバック}
 
@@ -265,13 +315,13 @@ Konfiguraci a tajné údaje daného hostitele uchovávejte mimo aplikaci a praco
 
 ## Ruční instalace z archivu tar a starší verze {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Při použití APT a `sudo /usr/bin/n624-latex server setup` průvodce provede rozbalení, přípravu hostitele a registraci vlastníka nebo vás jimi provede. Následující části otevřete při ručním nasazení `v1.11.0` nebo kontrole hranic přístupu a změny přihlášení.
+Při použití APT a `sudo /usr/bin/n624-latex server setup` průvodce provede rozbalení, přípravu hostitele a registraci vlastníka nebo vás jimi provede. Následující části otevřete při ručním nasazení `v1.12.2` nebo kontrole hranic přístupu a změny přihlášení.
 
-> [!DETAILS] Stažení, ověření, nasazení a registrace vlastníka pro v1.11.0
+> [!DETAILS] Stažení, ověření, nasazení a registrace vlastníka pro v1.12.2
 >
-> Pro novou ruční instalaci použijte stabilní vydání [v1.11.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.11.0), archiv `latex-renderer-server-1.11.0-managed.tar.gz`. Značka a soubory se po zveřejnění nemění. Přímé nasazení z vývojové větve `main` a místní `docker build` pro TeX nejsou podporovaným způsobem provozu.
+> Pro novou ruční instalaci použijte stabilní vydání [v1.12.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.12.2), archiv `latex-renderer-server-1.12.2-managed.tar.gz`. Značka a soubory se po zveřejnění nemění. Přímé nasazení z vývojové větve `main` a místní `docker build` pro TeX nejsou podporovaným způsobem provozu.
 >
-> ### Stažení a ověření v1.11.0 {#v1-6-9をダウンロードして検証}
+> ### Stažení a ověření v1.12.2 {#v1-6-9をダウンロードして検証}
 >
 > Přizpůsobte `asset=` hodnotě `version=`. Od verze v1.8 používejte `latex-renderer-server-$version-managed.tar.gz`. U starších verzí vynechte `-managed`.
 >
@@ -280,7 +330,7 @@ Při použití APT a `sudo /usr/bin/n624-latex server setup` průvodce provede r
 > Jako běžný uživatel spusťte následující příkazy v jedné relaci Bashe. Ověří se SHA-256 z GitHub Releases a podpis původu z GitHub Actions. Údaje o původu se z veřejného API předají do `gh` bez účtu či tokenu GitHub. Při chybě zůstane `bundle_root` nenastavené. Opravte příčinu a pokus zopakujte.
 >
 > ```bash
-> version=1.11.0
+> version=1.12.2
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

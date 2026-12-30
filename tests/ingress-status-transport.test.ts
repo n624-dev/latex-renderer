@@ -7,6 +7,7 @@ import {
   observeHelper,
 } from "../deploy/scripts/privileged-process-output.mjs";
 import { UpdateManagerClient } from "../apps/admin-api/src/services/update-manager.js";
+import { runUpdateRefresh } from "../deploy/scripts/run-update-refresh.mjs";
 import { readHttpsManagement } from "../apps/admin-api/src/services/https-management.js";
 import { unavailableHttps } from "../packages/server-setup-core/src/https-management.mjs";
 
@@ -166,6 +167,51 @@ it("withholds diagnostics and noncanonical or unsupported helper replies from th
     if (fault === "timeout") controller.abort();
     child.emit("close", fault === "exit" ? 1 : 0);
     expect(await result).toBe(fault === "none" ? bytes : null);
+  }
+});
+
+it("allows the full host lock wait only for requests that can start an update", async () => {
+  const socketPath = "/run/latex-renderer/update-manager.sock";
+  const token = "x".repeat(32);
+  const client = new UpdateManagerClient(socketPath, token);
+  const stop = new Error("stop before connecting");
+  for (const [invoke, timeout] of [
+    [() => client.apply(), 90_000],
+    [() => client.rollback(), 90_000],
+    [() => client.refresh(), 90_000],
+    [() => client.check(), 30_000],
+    [() => client.policy("notify"), 30_000],
+    [() => client.state(), 30_000],
+    [() => client.operation("updop_fixture"), 30_000],
+  ] as const) {
+    vi.mocked(request).mockImplementationOnce(() => {
+      throw stop;
+    });
+    await expect(invoke()).rejects.toBe(stop);
+    expect(vi.mocked(request).mock.calls.at(-1)?.[0]).toMatchObject({
+      timeout,
+    });
+  }
+  const deadline = vi.spyOn(AbortSignal, "timeout");
+  try {
+    vi.mocked(request).mockImplementationOnce(() => {
+      throw stop;
+    });
+    await expect(
+      runUpdateRefresh({
+        socketPath,
+        token,
+        maximumWaitMs: 10_000,
+        pollMs: 10,
+      }),
+    ).rejects.toBe(stop);
+    expect(vi.mocked(request).mock.calls.at(-1)?.[0]).toMatchObject({
+      path: "/v1/refresh",
+      timeout: 90_000,
+    });
+    expect(deadline).toHaveBeenCalledWith(90_000);
+  } finally {
+    deadline.mockRestore();
   }
 });
 

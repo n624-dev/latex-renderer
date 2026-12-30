@@ -1,48 +1,180 @@
+import type { FontEvidence } from "@latex-renderer/contracts";
+import { record } from "../admin/response-fields.js";
 import { faceNames, fontsPath, type FontDetail } from "../font-choice.js";
 import { json, type Fetcher } from "./api.js";
 import { appMessage } from "./messages.js";
+import type { Conversion } from "./job-actions.js";
 
-export function showPinnedFonts(
-  fetcher: Fetcher,
-  before: Element,
-  ids?: string[],
-) {
-  if (!ids?.length) return;
-  const box = document.createElement("details"),
-    summary = document.createElement("summary"),
-    list = document.createElement("ul");
-  summary.textContent = `${appMessage("extraFonts")} (${ids.length})`;
-  box.className = "pinned-fonts";
-  list.className = "attributes small";
-  box.append(summary, list);
-  before.before(box);
-  box.addEventListener(
-    "toggle",
-    () => {
-      for (const id of ids) {
-        const entry = document.createElement("li"),
-          name = document.createElement("span"),
-          file = document.createElement("span"),
-          version = document.createElement("span"),
-          code = document.createElement("code");
-        code.textContent = id;
-        entry.append(name, file, version, code);
-        list.append(entry);
-        void json(fetcher, fontsPath + "/" + encodeURIComponent(id))
-          .then((raw) => {
-            const item = raw as FontDetail;
-            name.textContent = faceNames({
-              faces: item.faces,
-              family: item.filename,
-            });
-            file.textContent = item.filename;
-            version.textContent = item.version;
-          })
-          .catch(() => {
-            name.textContent = appMessage("fontUnavailable");
-          });
-      }
-    },
-    { once: true },
+function readFont(fetcher: Fetcher, id: string) {
+  return json(fetcher, fontsPath + "/" + encodeURIComponent(id));
+}
+
+function isFace(
+  value: unknown,
+): value is Pick<FontDetail["faces"][number], "family" | "style"> {
+  return (
+    record(value) &&
+    typeof value.family === "string" &&
+    typeof value.style === "string"
   );
+}
+
+// Only detail views resolve faces. Keep the recorded rows independent
+// of these optional reads and stop when a refresh replaces them.
+async function addFaceNames(
+  fetcher: Fetcher,
+  rows: { row: HTMLElement; font: FontEvidence["pinned"]["items"][number] }[],
+) {
+  for (const { row, font } of rows) {
+    const connected = () =>
+      row.isConnected &&
+      !row.closest("dialog:not([open]), dialog[data-changed]");
+    if (!connected()) return;
+    try {
+      const item = await readFont(fetcher, font.id);
+      if (!connected()) return;
+      if (
+        !record(item) ||
+        item.id !== font.id ||
+        item.filename !== font.name ||
+        item.version !== font.version ||
+        (item.scope !== "private" && item.scope !== "shared") ||
+        (item.state !== "ready" &&
+          !(item.scope === "private" && item.state === "disabled")) ||
+        !Array.isArray(item.faces) ||
+        !item.faces.length ||
+        !item.faces.every(isFace)
+      )
+        continue;
+      const label = document.createElement("bdi");
+      label.textContent = faceNames({
+        faces: item.faces,
+        family: item.filename,
+      });
+      row.prepend(label, " ");
+    } catch (error) {
+      // Earlier successful versions can be absent from ordinary lookup.
+      if (!record(error) || error.status !== 404) return;
+    }
+  }
+}
+
+export function showJobPins(
+  box: HTMLElement,
+  id: string,
+  detail?: Conversion,
+  fetcher?: Fetcher,
+) {
+  const pins = detail?.id === id ? detail.fontEvidence?.pinned : undefined;
+  const ids = detail?.id === id ? detail.fontIds : undefined;
+  const rows = showPins(box, ids, pins);
+  if (fetcher && rows) void addFaceNames(fetcher, rows);
+}
+
+function showPins(
+  box: HTMLElement,
+  ids?: string[],
+  pins?: FontEvidence["pinned"],
+  saved = false,
+) {
+  const validIds =
+    Array.isArray(ids) &&
+    ids.length <= 16 &&
+    new Set(ids).size === ids.length &&
+    ids.every(
+      (value) => typeof value === "string" && /^font_[a-f0-9]{32}$/.test(value),
+    );
+  const title = document.createElement("strong");
+  title.textContent = appMessage("pinnedFonts");
+  box.replaceChildren(title, " ");
+  if (
+    pins?.status === "not_recorded" &&
+    Array.isArray(pins.items) &&
+    !pins.items.length &&
+    validIds &&
+    !ids.length
+  ) {
+    box.append(appMessage("notRecorded"));
+    return;
+  }
+  if (
+    pins?.status !== "recorded" ||
+    !validIds ||
+    !Array.isArray(pins.items) ||
+    ids.length !== pins.items.length ||
+    !pins.items.every(
+      (font: unknown, i) =>
+        record(font) &&
+        font.id === ids[i] &&
+        typeof font.name === "string" &&
+        font.name.trim() &&
+        typeof font.version === "string" &&
+        font.version.trim(),
+    )
+  ) {
+    box.append(appMessage("fontVersionsUnknown"));
+    if (validIds)
+      for (const value of ids) {
+        const code = document.createElement("code");
+        code.textContent = value;
+        box.append(" ", code);
+      }
+    return;
+  }
+  if (!pins.items.length) {
+    box.append(saved ? appMessage("noExtraFontsSaved") : "(0)");
+    return;
+  }
+  box.append(appMessage("rerunFontPins"));
+  const rows = pins.items.map((font) => {
+    const row = document.createElement("div"),
+      name = document.createElement("bdi"),
+      version = document.createElement("bdi"),
+      code = document.createElement("code");
+    name.textContent = font.name;
+    version.textContent = font.version;
+    code.textContent = font.id;
+    row.append(name, " (", appMessage("fontVersion"), " ", version, ") ", code);
+    box.append(row);
+    return { row, font };
+  });
+  return rows;
+}
+
+export function readRevisionPins(
+  fetcher: Fetcher,
+  projectId: string,
+  revision: { id: string; fontIds?: string[] },
+) {
+  if (!Array.isArray(revision.fontIds)) return Promise.resolve(undefined);
+  const path =
+    "/app/api/v1/projects/" +
+    encodeURIComponent(projectId) +
+    "/revisions/" +
+    encodeURIComponent(revision.id) +
+    "/jobs?pageSize=1&includeFonts=true";
+  return json(fetcher, path)
+    .then((value) => {
+      if (
+        record(value) &&
+        value.projectId === projectId &&
+        value.revisionId === revision.id &&
+        record(value.fontEvidence)
+      )
+        return value.fontEvidence.pinned as FontEvidence["pinned"] | undefined;
+      return undefined;
+    })
+    .catch(() => undefined);
+}
+
+export function showRevisionPins(
+  box: HTMLElement,
+  ids: string[] | undefined,
+  pins?: FontEvidence["pinned"],
+  fetcher?: Fetcher,
+) {
+  const rows = showPins(box, ids, pins, true);
+  if (rows && fetcher) void addFaceNames(fetcher, rows);
+  else if (fetcher && !pins && Array.isArray(ids) && ids.length)
+    box.append(document.createElement("br"), appMessage("fontUnavailable"));
 }

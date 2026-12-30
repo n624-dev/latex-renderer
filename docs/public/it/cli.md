@@ -6,8 +6,8 @@ description: Compila TeX nel terminale e scarica PDF, log e anteprime.
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "a3eb376d6d19"
-translatedFrom: "ca9cf22eac4c"
+revision: "1a730d9399f7"
+translatedFrom: "7c18f08b9f64"
 ---
 
 Nella cartella che contiene `main.tex`, esegui `n624-latex main.tex` per salvare il PDF nella stessa cartella. Al primo utilizzo, [installa la CLI](/it/docs/client/) e configura la connessione.
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Consulta gli input, le condizioni e le misure per fase. Usa `--limit` e passa `page.nextOffset` come `--offset` per la pagina successiva. Con `render:pdf:inspect` puoi leggere anche i messaggi qpdf salvati. Il PDF potrebbe aprirsi anche se il controllo della struttura fallisce.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Consulta gli input, le condizioni e le misure per fase. Usa `--limit` e passa `page.nextOffset` come `--offset` per la pagina successiva. Con `render:pdf:inspect` puoi leggere anche i messaggi qpdf salvati. Il PDF potrebbe aprirsi anche se il controllo della struttura fallisce. Dopo `projects render` o `jobs retry`, usa `jobs manifest <jobId>` sulla stessa connessione con l’ID del lavoro restituito. `fontEvidence.pinned` mostra le versioni e gli ID fissati. Se il server restituisce questi dati all’accettazione, la CLI li mostra automaticamente su stderr nel terminale o nel risultato del menu, senza altre richieste. La selezione non prova che il PDF usi questi font.
   - **Controllo della struttura del PDF**
     - `passed` — Superato
     - `failed` — Non superato
@@ -434,3 +434,5 @@ Usa LuaLaTeX per i font variabili. I font a colori non sono supportati. `fonts s
 ## Registro di controllo {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` elenca gli errori, inclusi i rifiuti e i timeout. JSON conserva ogni evento e aggiunge `outcome`.
+
+Con una chiave del proprietario che consente di leggere il registro di controllo e lo stato del sistema, il testo può indicare che la quantità di dati è aumentata durante un backup non riuscito.

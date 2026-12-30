@@ -9,9 +9,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import {
+  FontUpdates,
+  bindInspectedFontsource,
+  claimFontPreparation,
+  checkFontsourcePin,
+  fontsourceContinuity,
   RendererDatabase,
+  latestDatabaseMigration,
   pinnedFontIds,
   revisionFontIds,
 } from "@latex-renderer/database";
@@ -19,14 +25,22 @@ import { sha256Hex } from "@latex-renderer/shared";
 import { fontBackupRows } from "../deploy/scripts/backup-boundary.mjs";
 import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 import { defined } from "./helpers/assert-defined.js";
-import { unpackedRegistration } from "./helpers/font-evidence.js";
+import { blob, unpackedRegistration } from "./helpers/font-evidence.js";
+import {
+  confirmFontsourceContinuity,
+  previewFontsourceConfirmation,
+} from "../packages/renderer-core/src/fontsource-continuity.js";
 
-const migration = defined(
-  readdirSync("deploy/migrations").find((name) =>
-    name.endsWith("_font_registration_evidence.sql"),
-  ),
+const previous = 63; // v1.12.0
+const migrations = readdirSync("deploy/migrations")
+  .filter((name) => name.endsWith(".sql"))
+  .sort();
+const pinMigration = defined(
+  migrations.find((name) => name.endsWith("_fontsource_pins.sql")),
 );
-const previous = Number(migration.slice(0, 3)) - 1;
+const pinVersion = Number(pinMigration.slice(0, 3));
+const ledger = (db: RendererDatabase) =>
+  db.raw.prepare("SELECT * FROM schema_migrations ORDER BY version").all();
 const sharedId = "font_" + "a".repeat(32);
 const privateId = "font_" + "b".repeat(32);
 const activeId = "font_" + "c".repeat(32);
@@ -67,16 +81,21 @@ function previousDatabase(path = ":memory:") {
   return db;
 }
 
-function snapshot(db: RendererDatabase) {
+function registrations(db: RendererDatabase) {
   return {
+    projects: db.raw.prepare("SELECT * FROM projects").all(),
+    sources: db.raw.prepare("SELECT * FROM sources").all(),
     versions: db.raw.prepare("SELECT * FROM font_versions ORDER BY id").all(),
     jobs: db.raw.prepare("SELECT * FROM jobs").all(),
     revisions: db.raw.prepare("SELECT * FROM project_revisions").all(),
     jobPins: pinnedFontIds(db, "job"),
     revisionPins: revisionFontIds(db, "rev"),
     mounted: db.fonts.forJob("job"),
-    files: fontBackupRows(db.raw),
   };
+}
+
+function snapshot(db: RendererDatabase) {
+  return { ...registrations(db), files: fontBackupRows(db.raw) };
 }
 
 it("reads an output-only fixture without a migration ledger", () => {
@@ -91,6 +110,15 @@ it("reads an output-only fixture without a migration ledger", () => {
   expect(fontBackupRows(db.raw)).toEqual([
     { sha256: digest, size: bytes.length, storagePath: `fonts/${digest}` },
   ]);
+});
+
+it("checks the published font store boundary against the ledger", () => {
+  const db = new RendererDatabase(":memory:");
+  onTestFinished(() => db.close());
+  applyMigrationsThrough(db, 55);
+  expect(fontBackupRows(db.raw)).toEqual([]);
+  db.raw.exec("DELETE FROM schema_migrations WHERE version=55");
+  expect(() => fontBackupRows(db.raw)).toThrow(/Incomplete font backup schema/);
 });
 
 it("accepts a genuine output-only snapshot but rejects the same objects after evidence migration", () => {
@@ -129,59 +157,79 @@ it("allows a pre-font snapshot but rejects loss of all font objects after migrat
   expect(() => fontBackupRows(db.raw)).toThrow(/Incomplete font backup schema/);
 });
 
-it.each(["numbered", "startup", "interrupted"])(
-  "preserves the previous registrations, retention and pins through %s migration",
-  (mode) => {
-    const db = previousDatabase();
-    const before = snapshot(db);
-    expect(before.mounted).toMatchObject([{ sha256: digest }]);
-    expect(before.jobPins).toEqual([sharedId]);
-    expect(before.revisionPins).toEqual([sharedId]);
-    if (mode === "numbered")
-      db.raw.exec(readFileSync(join("deploy/migrations", migration), "utf8"));
-    if (mode === "interrupted") {
-      db.raw
-        .exec(`CREATE TEMP TRIGGER stop_migration AFTER INSERT ON schema_migrations
-      WHEN NEW.version=${previous + 1} BEGIN SELECT RAISE(ABORT,'interrupted'); END;`);
-      expect(() => db.migrate()).toThrow(/interrupted/);
-      expect(db.raw.isTransaction).toBe(false);
-      expect(
-        db.raw.prepare("SELECT MAX(version) AS v FROM schema_migrations").get()
-          ?.v,
-      ).toBe(previous);
-      expect(
-        db.raw
-          .prepare(
-            "SELECT name FROM sqlite_schema WHERE name LIKE 'font_registration_%'",
-          )
-          .all(),
-      ).toEqual([]);
-      expect(snapshot(db)).toEqual(before);
-      db.raw.exec("DROP TRIGGER stop_migration");
-    }
-    db.migrate();
-    db.migrate();
-    expect(snapshot(db)).toEqual(before);
-    expect(
-      db.raw.prepare("SELECT * FROM font_registration_evidence").all(),
-    ).toEqual([]);
-    expect(db.fonts.list("reader").map((row) => row.id)).toEqual([activeId]);
-    for (const id of [sharedId, privateId, activeId])
-      expect(db.fonts.rights("owner", id)).toMatchObject({
-        record: null,
-        share: "unknown",
-        rights: { backup: "unknown", restore: "unknown" },
-      });
-    const owner = defined(db.users.get("owner"));
-    expect(() => db.fonts.change(owner, privateId, "share")).toThrow(
-      /not permitted/,
-    );
-    expect(() => db.fonts.change(owner, sharedId, "delete")).toThrow(
-      /job or revision/,
-    );
-    expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-  },
-);
+function expectUpgraded(
+  db: RendererDatabase,
+  before: ReturnType<typeof snapshot>,
+) {
+  expect(ledger(db).at(-1)?.version).toBe(latestDatabaseMigration);
+  expect(snapshot(db)).toEqual(before);
+  expect(
+    db.raw.prepare("SELECT * FROM font_registration_evidence").all(),
+  ).toEqual([]);
+  expect(db.raw.prepare("SELECT * FROM font_update_targets").all()).toEqual([]);
+  for (const table of [
+    "font_generation_retirements",
+    "font_retired_registrations",
+  ])
+    expect(db.raw.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);
+  expect(db.raw.prepare("SELECT * FROM fontsource_pins").all()).toEqual([]);
+  expect(db.fonts.list("reader").map((row) => row.id)).toEqual([activeId]);
+  for (const id of [sharedId, privateId, activeId])
+    expect(db.fonts.rights("owner", id)).toMatchObject({
+      record: null,
+      share: "unknown",
+      rights: { backup: "unknown", restore: "unknown" },
+    });
+  const owner = defined(db.users.get("owner"));
+  expect(() => db.fonts.change(owner, privateId, "share")).toThrow(
+    /not permitted/,
+  );
+  expect(() => db.fonts.change(owner, sharedId, "delete")).toThrow(
+    /job or revision/,
+  );
+  expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+}
+
+it("preserves the v1.12.0 registrations, rights and saved selections on startup", () => {
+  const db = previousDatabase();
+  const before = snapshot(db);
+  expect(before.mounted).toMatchObject([{ sha256: digest }]);
+  expect(before.jobPins).toEqual([sharedId]);
+  expect(before.revisionPins).toEqual([sharedId]);
+  db.migrate();
+  db.migrate();
+  expectUpgraded(db, before);
+});
+
+it("retries after the update schema commits and preserves every v1.12.0 selection", () => {
+  const db = previousDatabase();
+  const before = snapshot(db);
+  const updates = defined(
+    readdirSync("deploy/migrations").find((name) =>
+      name.endsWith("_font_updates.sql"),
+    ),
+  );
+  const version = Number(updates.slice(0, 3));
+  // Inject a failure between migrations without running the application there.
+  db.raw
+    .exec(`CREATE TEMP TRIGGER stop_after_updates AFTER INSERT ON schema_migrations
+    WHEN NEW.version=${version + 1}
+    BEGIN SELECT RAISE(ABORT,'interrupted after updates'); END`);
+  expect(() => db.migrate()).toThrow(/interrupted after updates/);
+  expect(db.raw.isTransaction).toBe(false);
+  expect(db.raw.prepare("SELECT * FROM font_update_staging").all()).toEqual([]);
+  expect(
+    db.raw.prepare("SELECT max(version) AS v FROM schema_migrations").get()?.v,
+  ).toBe(version);
+  db.raw.exec("DROP TRIGGER stop_after_updates");
+  db.migrate();
+  db.migrate();
+  expect(snapshot(db)).toEqual(before);
+  expect(db.raw.prepare("PRAGMA integrity_check").get()?.integrity_check).toBe(
+    "ok",
+  );
+  expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+});
 
 it.each(["job_fonts", "revision_fonts"])(
   "rejects a lost %s pin even when the output hash remains registered",
@@ -200,6 +248,7 @@ it("returns using the pre-upgrade database and its matching storage, then upgrad
   const root = mkdtempSync(join(tmpdir(), "font-return-"));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const live = previousDatabase(join(root, "live.db"));
+  const prior = ledger(live);
   const before = snapshot(live);
   const saved = join(root, "recovery.db");
   const storage = join(root, "fonts");
@@ -235,6 +284,7 @@ it("returns using the pre-upgrade database and its matching storage, then upgrad
       .prepare("SELECT MAX(version) AS v FROM schema_migrations")
       .get()?.v,
   ).toBe(previous);
+  expect(ledger(restored)).toEqual(prior);
   expect(snapshot(restored)).toEqual(before);
   const recovered = join(root, "recovered");
   mkdirSync(join(recovered, "fonts"), { recursive: true });
@@ -252,9 +302,408 @@ it("returns using the pre-upgrade database and its matching storage, then upgrad
     restored.raw.prepare("PRAGMA integrity_check").get()?.integrity_check,
   ).toBe("ok");
   expect(restored.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  // v1.12.0 guided restore marks the recovered database before startup.
+  restored.settings.upsert(
+    "lockdown_generation",
+    "stop_previous",
+    "host-restore",
+    "date",
+  );
   restored.migrate();
-  expect(snapshot(restored)).toEqual(before);
-  expect(
-    restored.raw.prepare("SELECT * FROM font_registration_evidence").all(),
-  ).toEqual([]);
+  expect(fontsourceContinuity(restored.raw).paused).toBe(true);
+  expectUpgraded(restored, before);
+});
+
+it("runs every numbered SQL from v1.12.0 and accepts only the complete upgrade for backup", () => {
+  const db = previousDatabase();
+  const before = snapshot(db);
+  const registrationsBefore = registrations(db);
+  for (const file of migrations.slice(previous)) {
+    const version = Number(file.slice(0, 3));
+    db.raw.exec(readFileSync(join("deploy/migrations", file), "utf8"));
+    expect(ledger(db).at(-1)?.version).toBe(version);
+    expect(registrations(db)).toEqual(registrationsBefore);
+    if (version === pinVersion) {
+      expect(db.raw.prepare("SELECT * FROM fontsource_pins").all()).toEqual([]);
+      expect(fontsourceContinuity(db.raw).paused).toBe(false);
+    }
+    if (version < latestDatabaseMigration)
+      expect(() => fontBackupRows(db.raw)).toThrow(
+        /Incomplete font backup schema/,
+      );
+  }
+  const applied = ledger(db);
+  expect(snapshot(db)).toEqual(before);
+  db.migrate();
+  expect(ledger(db)).toEqual(applied);
+  expectUpgraded(db, before);
+});
+
+it.each(migrations.slice(previous))(
+  "rolls back only %s and preserves the v1.12.0 guided restore pause on retry",
+  (file) => {
+    const db = previousDatabase();
+    const before = snapshot(db);
+    const registrationsBefore = registrations(db);
+    const version = Number(file.slice(0, 3));
+    const original = ledger(db);
+    db.settings.upsert(
+      "lockdown_generation",
+      "stop_previous",
+      "host-restore",
+      "date",
+    );
+    db.raw.exec(`CREATE TEMP TRIGGER interrupt AFTER INSERT ON schema_migrations
+    WHEN NEW.version=${version} BEGIN SELECT RAISE(ABORT,'interrupted'); END;`);
+    expect(() => db.migrate()).toThrow(/interrupted/);
+    expect(db.raw.isTransaction).toBe(false);
+    const committed = ledger(db);
+    expect(committed.slice(0, previous)).toEqual(original);
+    expect(committed.map((row) => row.version)).toEqual(
+      Array.from({ length: version - 1 }, (_, i) => i + 1),
+    );
+    // Compare the partial schema with the exact prefix of standalone SQL.
+    const prefix = new RendererDatabase(":memory:");
+    onTestFinished(() => prefix.close());
+    applyMigrationsThrough(prefix, version - 1);
+    const objects = (database: RendererDatabase) =>
+      database.raw
+        .prepare(
+          "SELECT name,type,sql FROM sqlite_schema WHERE name GLOB '*font*' OR name GLOB '*_catalogue_review' ORDER BY name",
+        )
+        .all();
+    expect(objects(db)).toEqual(objects(prefix));
+    expect(registrations(db)).toEqual(registrationsBefore);
+    if (version === previous + 1) {
+      // Nothing committed yet. The published recovery point is still valid.
+      expect(snapshot(db)).toEqual(before);
+    } else {
+      expect(() => fontBackupRows(db.raw)).toThrow(
+        /Incomplete font backup schema/,
+      );
+    }
+    const existing =
+      version > pinVersion ? fontsourceContinuity(db.raw) : undefined;
+    db.raw.exec("DROP TRIGGER interrupt");
+    db.migrate();
+    const upgraded = ledger(db);
+    const pause = fontsourceContinuity(db.raw);
+    expect(pause.paused).toBe(true);
+    if (existing) expect(pause).toEqual(existing);
+    expect(upgraded.slice(0, committed.length)).toEqual(committed);
+    expect(upgraded.filter((row) => row.version === version)).toHaveLength(1);
+    db.migrate();
+    expect(ledger(db)).toEqual(upgraded);
+    expect(fontsourceContinuity(db.raw)).toEqual(pause);
+    expectUpgraded(db, before);
+    expect(
+      db.raw.prepare("PRAGMA integrity_check").get()?.integrity_check,
+    ).toBe("ok");
+  },
+);
+
+it.each([
+  "font_update_targets",
+  "font_update_operations",
+  "font_update_registrations",
+  "fontsource_pins",
+  "font_preparation_claims",
+  "font_preparation_epochs",
+  "font_preparation_approvals",
+  "font_preparation_commits",
+  "font_preparation_dispatches",
+  "font_pack_evidence",
+  "font_generation_retention",
+  "font_generation_retirements",
+  "font_retired_registrations",
+  "font_catalogue_reviews",
+])(
+  "starts with empty %s and rejects its loss even without new registrations",
+  (name) => {
+    const db = previousDatabase();
+    db.migrate();
+    expect(db.raw.prepare(`SELECT * FROM ${name}`).all()).toEqual([]);
+    db.raw.exec(`DROP TABLE ${name}`);
+    expect(() => fontBackupRows(db.raw)).toThrow(
+      /Incomplete font backup schema/,
+    );
+  },
+);
+
+it("rejects a complete font store with a missing or older ledger", () => {
+  const db = previousDatabase();
+  db.migrate();
+  db.raw
+    .prepare("DELETE FROM schema_migrations WHERE version=?")
+    .run(pinVersion);
+  expect(() => fontBackupRows(db.raw)).toThrow(/Incomplete font backup schema/);
+  db.raw.prepare("DELETE FROM schema_migrations WHERE version>?").run(previous);
+  expect(() => fontBackupRows(db.raw)).toThrow(/Incomplete font backup schema/);
+  db.raw.exec("DROP TABLE schema_migrations");
+  expect(() => fontBackupRows(db.raw)).toThrow(/Incomplete font backup schema/);
+});
+
+it("requires the claim markers, dispatch layout and live approval index in a current backup", () => {
+  const db = previousDatabase();
+  db.migrate();
+  for (const damage of [
+    "ALTER TABLE font_preparation_commits RENAME COLUMN binding_hash TO wrong_binding",
+    "ALTER TABLE font_preparation_claims DROP COLUMN exchanged",
+    "ALTER TABLE font_preparation_claims DROP COLUMN dispatched",
+    "ALTER TABLE font_preparation_dispatches DROP COLUMN request_json",
+    "ALTER TABLE font_preparation_dispatches RENAME COLUMN session_binding TO wrong_binding",
+    "ALTER TABLE font_preparation_dispatches RENAME COLUMN session_expires_at TO wrong_expiry",
+    "ALTER TABLE font_preparation_dispatches RENAME COLUMN result_id TO wrong_result",
+    "ALTER TABLE font_preparation_dispatches ADD COLUMN extra TEXT",
+    "DROP INDEX idx_font_preparation_dispatch_expiry",
+    "DROP TRIGGER single_font_preparation_lease",
+    "DROP TRIGGER expire_font_preparation_dispatches",
+    "DROP TRIGGER revoke_font_preparation_dispatch",
+    "DROP INDEX idx_font_preparation_live",
+  ]) {
+    db.raw.exec("BEGIN");
+    db.raw.exec(damage);
+    expect(() => fontBackupRows(db.raw)).toThrow(
+      /Incomplete font backup schema/,
+    );
+    db.raw.exec("ROLLBACK");
+  }
+});
+
+it("does not treat an ordinary v1.12.0 lockdown as a guided restore", () => {
+  const db = previousDatabase();
+  db.settings.upsert("lockdown_generation", "stop_previous", "owner", "date");
+  db.migrate();
+  expect(fontsourceContinuity(db.raw).paused).toBe(false);
+});
+
+describe("current Fontsource pins and recovery", () => {
+  const path = "@fontsource/test@1.2.3/files/test-latin-400-normal.woff2";
+  const review = sha256Hex("first review");
+
+  function fixture() {
+    const root = mkdtempSync(join(tmpdir(), "fontsource-migration-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const db = previousDatabase(join(root, "live.db"));
+    db.migrate();
+    const { row, record, contents } = unpackedRegistration("owner");
+    const pin = {
+      source: "fontsource" as const,
+      itemId: "sample",
+      version: "1.2.3",
+      artifact: record.original,
+    };
+    record.origin = pin.source;
+    record.source = pin;
+    db.fonts.reserve({ ...row, origin: pin.source }, record);
+    db.fonts.finish(row.id, "ready");
+    const updates = new FontUpdates(db.raw);
+    const target = updates.create("owner", pin.source, pin.itemId);
+    updates.configure(target, 0, {
+      enabled: false,
+      normal: false,
+      security: false,
+      pin,
+    });
+    const state = (database: RendererDatabase) => ({
+      ...snapshot(database),
+      rights: database.fonts.rights("owner", row.id),
+      target: new FontUpdates(database.raw).target(target),
+    });
+    const before = state(db);
+    expect(before.rights.record).toEqual(record);
+    expect(before.jobPins).toEqual([sharedId]);
+    expect(before.revisionPins).toEqual([sharedId]);
+    expect(before.files).toHaveLength(contents.length + 1);
+    mkdirSync(join(root, "fonts"));
+    for (const data of [bytes, ...contents])
+      writeFileSync(join(root, "fonts", sha256Hex(data)), data);
+    return { db, root, before, state, original: record.original };
+  }
+
+  const pins = (db: RendererDatabase) =>
+    db.raw.prepare("SELECT * FROM fontsource_pins ORDER BY path").all();
+
+  it("keeps downloads paused when a registered original is changed or missing", async () => {
+    const { db, root, before, state, original } = fixture();
+    db.raw.exec("UPDATE fontsource_continuity SET paused=1");
+    const pause = fontsourceContinuity(db.raw);
+    expect(() =>
+      bindInspectedFontsource(db.raw, path, original, review, () => true),
+    ).toThrow(/paused/);
+    const operation = {
+      db,
+      root,
+      signal: new AbortController().signal,
+      current: () => ({
+        type: "user" as const,
+        id: "owner",
+        userId: "owner",
+        securityVersion: 1,
+      }),
+    };
+    const file = join(root, "fonts", original.sha256);
+    const approval = await previewFontsourceConfirmation(operation);
+    writeFileSync(file, "wrong data");
+    await expect(previewFontsourceConfirmation(operation)).rejects.toThrow();
+    await expect(
+      confirmFontsourceContinuity(operation, approval),
+    ).rejects.toThrow();
+    rmSync(file);
+    await expect(previewFontsourceConfirmation(operation)).rejects.toThrow();
+    expect(fontsourceContinuity(db.raw)).toEqual(pause);
+    writeFileSync(file, "woff bytes");
+    await confirmFontsourceContinuity(
+      operation,
+      await previewFontsourceConfirmation(operation),
+    );
+    expect(state(db)).toEqual(before);
+    expect(pins(db)).toEqual([]);
+    expect(fontsourceContinuity(db.raw).paused).toBe(false);
+  });
+
+  it("rejects a changed pin and missing guards or continuity state", () => {
+    const { db, original, before, state } = fixture();
+    bindInspectedFontsource(db.raw, path, original, review, () => true);
+    db.migrate();
+    expect(fontsourceContinuity(db.raw).paused).toBe(false);
+    expect(state(db)).toEqual(before);
+    expect(() => checkFontsourcePin(db.raw, path, blob("changed"))).toThrow(
+      /Changed/,
+    );
+    for (const sql of [
+      "DROP TRIGGER unique_fontsource_pin",
+      "DROP TRIGGER immutable_fontsource_pin",
+      "DROP TRIGGER retain_fontsource_pin",
+      "DROP TABLE fontsource_continuity",
+      "DELETE FROM fontsource_continuity",
+    ]) {
+      db.raw.exec("BEGIN;" + sql);
+      expect(() => fontBackupRows(db.raw)).toThrow();
+      db.raw.exec("ROLLBACK");
+    }
+  });
+
+  it("recovers current pins, settings, registrations and their matching files", () => {
+    const { root, db, before, state, original } = fixture();
+    const storage = join(root, "fonts");
+    const bind = (file: string) =>
+      bindInspectedFontsource(db.raw, file, original, review, () => true);
+    bind(path);
+    const saved = join(root, "saved");
+    mkdirSync(join(saved, "fonts"), { recursive: true });
+    const markers = ledger(db);
+    expect(state(db)).toEqual(before);
+    db.raw.prepare("VACUUM INTO ?").run(join(saved, "snapshot.db"));
+    for (const file of before.files)
+      copyFileSync(join(root, file.storagePath), join(saved, file.storagePath));
+
+    // These writes are outside the snapshot, even on the same schema.
+    const later = path.replace("@1.2.3/", "@1.2.4/");
+    bind(later);
+    expect(pins(db)).toHaveLength(2);
+    db.raw.exec("UPDATE font_versions SET state='disabled'");
+    writeFileSync(join(storage, sha256Hex("Terms")), "changed");
+
+    const recovered = join(root, "recovered.db");
+    copyFileSync(join(saved, "snapshot.db"), recovered);
+    const restored = new RendererDatabase(recovered);
+    try {
+      expect(ledger(restored)).toEqual(markers);
+      expect(state(restored)).toEqual(before);
+      for (const file of fontBackupRows(restored.raw)) {
+        const data = readFileSync(join(saved, file.storagePath));
+        expect(data.length).toBe(file.size);
+        expect(sha256Hex(data)).toBe(file.sha256);
+      }
+      expect(
+        restored.raw.prepare("PRAGMA integrity_check").get()?.integrity_check,
+      ).toBe("ok");
+      expect(restored.raw.prepare("PRAGMA foreign_key_check").all()).toEqual(
+        [],
+      );
+      restored.migrate();
+      expect(state(restored)).toEqual(before);
+      expect(checkFontsourcePin(restored.raw, later, original)).toBe(false);
+      expect(checkFontsourcePin(restored.raw, path, original)).toBe(true);
+      expect(() =>
+        bindInspectedFontsource(
+          restored.raw,
+          path,
+          blob("changed"),
+          sha256Hex("later review"),
+          () => true,
+        ),
+      ).toThrow(/Changed Fontsource artifact/);
+      expect(pins(restored)).toEqual([
+        {
+          path,
+          origin: "fontsource",
+          publisher: "unsigned",
+          ...original,
+          review_sha256: review,
+        },
+      ]);
+    } finally {
+      restored.close();
+    }
+  });
+});
+
+it("recovers the current preparation hold with its files without allowing reuse", () => {
+  const root = mkdtempSync(join(tmpdir(), "font-claims-migration-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const db = previousDatabase(join(root, "live.db"));
+  db.migrate();
+  const before = snapshot(db);
+  const prior = ledger(db);
+  mkdirSync(join(root, "fonts"));
+  writeFileSync(join(root, "fonts", digest), bytes);
+  const claim = (database: RendererDatabase) =>
+    claimFontPreparation(
+      database,
+      {
+        storageRoot: root,
+        maxUserStorageBytes: 1024 ** 3,
+        readFreeStorageBytes: () => 1024 ** 3,
+      },
+      "spent",
+      { digest: sha256Hex("plan"), userId: "owner", charge: 1234 },
+      () => true,
+    );
+  const hold = defined(claim(db));
+  expect(db.fonts.pendingBytes()).toBe(1234);
+  expect(snapshot(db)).toEqual(before);
+  const saved = join(root, "during");
+  mkdirSync(join(saved, "fonts"), { recursive: true });
+  db.raw.prepare("VACUUM INTO ?").run(join(saved, "saved.db"));
+  for (const file of before.files)
+    copyFileSync(join(root, file.storagePath), join(saved, file.storagePath));
+  hold.release();
+  db.raw.exec("UPDATE font_versions SET state='disabled'");
+  writeFileSync(join(root, "fonts", digest), "changed");
+  const restored = new RendererDatabase(join(saved, "saved.db"));
+  try {
+    expect(snapshot(restored)).toEqual(before);
+    expect(sha256Hex(readFileSync(join(saved, "fonts", digest)))).toBe(digest);
+    expect(
+      restored.raw.prepare("PRAGMA integrity_check").get()?.integrity_check,
+    ).toBe("ok");
+    expect(restored.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    expect(ledger(restored)).toEqual(prior);
+    restored.migrate();
+    expect(restored.fonts.pendingBytes()).toBe(1234);
+    expect(claim(restored)).toBeUndefined();
+    restored.settings.upsert(
+      "lockdown_generation",
+      "stop_new",
+      "host-restore",
+      "date",
+    );
+    expect(claim(restored)).toBeUndefined();
+    expect(restored.fonts.pendingBytes()).toBe(0);
+    expect(snapshot(restored)).toEqual(before);
+  } finally {
+    restored.close();
+  }
 });

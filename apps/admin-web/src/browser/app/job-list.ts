@@ -18,6 +18,8 @@ import {
   invalidateConfirmation,
   jobActions,
 } from "./job-actions.js";
+import { showJobPins } from "./pinned-fonts.js";
+import { positionMenu } from "../menus.js";
 import { sourceBundleLink } from "./source-downloads.js";
 import { outputState } from "./output-retention.js";
 import { watchConversion, held } from "./conversion-refresh.js";
@@ -269,7 +271,32 @@ export function loadJobs(
         "beforeend",
         `<a class="item" href="${escape(edit)}">${m("editTex")}</a>`,
       );
-    if (item.canRetry) actions(item, options, "retry");
+    if (item.canRetry) {
+      const menu = required(cell.querySelector("details"), "details");
+      const pins = document.createElement("div");
+      pins.className = "pinned-fonts label";
+      pins.setAttribute("role", "status");
+      options.append(pins);
+      let read: AbortController | undefined;
+      menu.ontoggle = () => {
+        read?.abort();
+        pins.replaceChildren();
+        if (!menu.open) return;
+        pins.textContent = appMessage("loading");
+        read = new AbortController();
+        const { signal } = read;
+        void json(fetcher, "/app/api/v1/jobs/" + encodeURIComponent(item.id), {
+          signal,
+        })
+          .catch(() => undefined)
+          .then((owner) => {
+            if (signal.aborted || !menu.open || !menu.isConnected) return;
+            showJobPins(pins, item.id, owner as Conversion | undefined);
+            positionMenu(menu);
+          });
+      };
+      actions(item, options, "retry");
+    }
     if (!item.isFinal && !item.keptReason) {
       if (options.children.length) options.append(document.createElement("hr"));
       actions(item, options, "remove");

@@ -387,6 +387,29 @@ rootless DockerデーモンやレンダーコンテナのI/Oを制御できる�
 詳細は[Linux cgroup v2](https://www.kernel.org/doc/html/latest/admin-guide/cgroup-v2.html)と
 [systemdのI/O資源制御](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html)を参照してください。
 
+### バックアップ待機中の直前の結果（v1.13）
+
+[バックアップ制御](../deploy/scripts/backup-control.mjs)の内部 `status` は次の2項目を独立に返せます。
+
+- `backupFailure` は作成失敗に限り、空き容量不足 `insufficient_space`、実行中にデータが増えた `data_growth`、時間切れ `timeout`、
+  照合の不一致 `mismatch`、暗号化先の鍵の問題 `key`、競合 `conflict`、その他 `other` のいずれかです。
+  作成時の検査とエラーコードで判別します。暗号化コマンドの異常終了だけでは鍵の問題と断定しません。
+- `nextBackupAt` は作成タイマーから取得した未来のUTC日時（ミリ秒付きISO形式）です。
+  `nextRuns.backup` が `waiting` でもタイマーを確認します。待機期限や設定間隔からは計算しません。
+  無効、未設定、照会拒否、日時不明なら省略します。配布版の[実行制限](../deploy/scripts/updater-slot-entry.mjs)で
+  タイマー照会が許可されていない場合も同じです。既存の `nextRuns` の値と待機解除条件は変わりません。
+
+作成プロセスは既存の `management-backup.json`（作成アカウント所有、0640）の独立した
+`backupFailure` に呼び出しIDと分類だけを保存します。次の開始待機でも保持し、作成成功時に消します。
+共有ディレクトリ内のこの記録だけでは失敗と判定しません。管理対象ホストでは起動処理が作成時だけ
+systemdの呼び出しIDを引き継ぎます。外部コマンドには渡しません。
+
+制御側はrootが記録した作成の開始・終了を同じIDで照合します。次の実行中も直前の確定失敗を使い、
+検証の結果や未確定の開始を失敗に数えません。直近の成功を越えて古い失敗を探しません。
+作成サービスの時間切れを優先し、通常の異常終了では照合したIDと一致する分類だけを採用します。
+旧ホストや記録の欠損・破損で理由を特定できない確定失敗は `other` とします。
+追加項目にエラー本文、パス、利用者・プロジェクト・鍵・実行の識別情報は含めません。
+
 ## OAuthの更新と再送
 
 アクセス用トークンは10分、認可全体と更新用トークンは最大30日です。

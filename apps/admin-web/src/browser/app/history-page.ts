@@ -1,3 +1,4 @@
+import { record } from "../admin/response-fields.js";
 import { type Fetcher, json } from "./api.js";
 import { showError } from "./errors.js";
 import { type AppBrowserConfig, appMessage } from "./messages.js";
@@ -13,14 +14,16 @@ export function installJob(
   if (!container || !id) return;
   void json(fetcher, "/app/api/v1/jobs/" + id)
     .then((raw) => {
-      const meta = raw as Conversion;
+      if (!record(raw) || (raw.id !== undefined && raw.id !== id))
+        throw new Error(appMessage("theServerReturnedAnInvalidResponse"));
+      const meta = { ...raw, id } as Conversion;
       return followJob(
         fetcher,
         id,
         container,
         meta.documentName ?? meta.entrypoint,
         undefined,
-        { ...meta, id },
+        meta,
         labels.retriedFrom,
       );
     })

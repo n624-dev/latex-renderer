@@ -18,7 +18,10 @@ const stamp = "2030-01-01T02:27:43.000Z";
 const scheduled =
   "LoadState=loaded\nUnitFileState=enabled\nActiveState=active\nNextElapseUSecRealtime=Tue 2030-01-01 02:27:43 UTC\n";
 const status = () =>
-  handleBackupRequest("status\n", { receiptPath: "/nonexistent/latest.json" });
+  handleBackupRequest("status\n", {
+    receiptPath: "/nonexistent/latest.json",
+    now: new Date("2029-01-01T00:00:00Z"),
+  });
 let jobs = "";
 const timers = new Map<string, string | Error>();
 beforeEach(() => {
@@ -48,6 +51,7 @@ it.each([
 ])("reports an unscheduled verification timer for %s", async (value) => {
   timers.set("latex-renderer-backup-verify.timer", value);
   expect(await status()).toMatchObject({
+    nextBackupAt: stamp,
     nextRuns: { backup: stamp, verification: null, cleanup: stamp },
   });
 });
@@ -71,6 +75,7 @@ it.each([
       nextRuns: { verification: stamp, cleanup: "2030-01-01T03:04:00.000Z" },
     });
     expect(result).toHaveProperty("nextRuns.backup", undefined);
+    expect(result).not.toHaveProperty("nextBackupAt");
   },
 );
 
@@ -78,6 +83,7 @@ it("prioritizes deferred work and queued starts over calendar times", async () =
   waiting.mockReturnValue([{ work: "backup" }, { work: "cleanup_follow_up" }]);
   jobs = "  42 latex-renderer-backup-verify.service start waiting\n";
   expect(await status()).toMatchObject({
+    nextBackupAt: stamp,
     nextRuns: {
       backup: "waiting",
       verification: "waiting",
@@ -87,6 +93,26 @@ it("prioritizes deferred work and queued starts over calendar times", async () =
   waiting.mockReturnValue([{ work: "image_cleanup" }]);
   jobs = "42 latex-renderer-backup-verify.service start running\n";
   expect(await status()).toMatchObject({
+    nextBackupAt: stamp,
     nextRuns: { backup: stamp, verification: stamp, cleanup: stamp },
   });
 });
+
+it.each([
+  [scheduled.replace("enabled", "disabled"), null],
+  [scheduled.replace("2030", "2020"), stamp.replace("2030", "2020")],
+  [scheduled.replace(" UTC", " JST"), undefined],
+  [new Error("unsupported host command"), undefined],
+] as const)(
+  "never estimates a time from another timer or the wait for %s",
+  async (timer, run) => {
+    timers.set("latex-renderer-backup.timer", timer);
+    const idle = await status();
+    expect(idle).toHaveProperty("nextRuns.backup", run);
+    expect(idle).not.toHaveProperty("nextBackupAt");
+    jobs = "42 latex-renderer-backup.service start waiting\n";
+    const queued = await status();
+    expect(queued).toHaveProperty("nextRuns.backup", "waiting");
+    expect(queued).not.toHaveProperty("nextBackupAt");
+  },
+);

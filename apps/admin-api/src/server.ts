@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createAdaptorServer } from "@hono/node-server";
+import { reconcileFontUpdateOnStartup } from "../../../deploy/scripts/font-update-startup.mjs";
 import { readHttpServicesSnapshot } from "../../../deploy/scripts/http-services.mjs";
 import { waitingWork } from "../../../deploy/scripts/management-work.mjs";
 import {
@@ -155,6 +156,7 @@ const deps: AdminDependencies = {
       process.env.RENDERER_PUBLIC_URL ?? authentication.publicOrigin,
   },
 };
+await reconcileFontUpdateOnStartup(database, deps.storageRoot);
 deps.backupControls = createBackupControls(deps.minFreeStorageBytes);
 if (deps.deploymentMode === "standalone")
   deps.hostnameEvidence = hostnameEvidence(

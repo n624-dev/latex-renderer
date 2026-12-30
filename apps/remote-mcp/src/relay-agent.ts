@@ -1,3 +1,4 @@
+import { extendedFontRelay } from "@latex-renderer/contracts/font-preparation";
 import { assertRequestActive } from "@latex-renderer/database";
 import { permissionChoices, chosenScopes } from "./permission-choices.js";
 import { consentStyle } from "./consent-style.js";
@@ -12,7 +13,7 @@ import {
   rendererRelayAgentRevokePath,
   rendererRelayDownloadRequestSchema,
   rendererRelayRequestSchema,
-  rendererRelayScopeSchema,
+  rendererRelayScopesSchema,
 } from "@latex-renderer/contracts";
 import { aiMessages, permissionList } from "@latex-renderer/shared/ai-messages";
 import {
@@ -35,7 +36,7 @@ const claimShape = z
     clientId: z.string().max(2048),
     clientLabel: z.string().max(2048).optional(),
     updateRequired: z.literal(true).optional(),
-    scopes: z.array(rendererRelayScopeSchema).min(1).max(4),
+    scopes: rendererRelayScopesSchema,
     expiresAt: z.number().int(),
   })
   .strict();
@@ -82,7 +83,12 @@ export function loadLocalRelay(
 export function createLocalRelay(
   deps: Pick<
     RemoteMcpAppDependencies,
-    "database" | "browserAuth" | "mcp" | "publicOrigin" | "relayDownload"
+    | "database"
+    | "browserAuth"
+    | "mcp"
+    | "publicOrigin"
+    | "relayDownload"
+    | "offlineFonts"
   >,
   options: {
     instanceId: string;
@@ -117,7 +123,11 @@ export function createLocalRelay(
         headers: {
           "Content-Type": "application/json",
           ...(path === "claim"
-            ? { "Relay-Client-Label": "1", "Relay-Permission-Choices": "1" }
+            ? {
+                "Relay-Client-Label": "1",
+                "Relay-Permission-Choices": "1",
+                "Relay-Fonts-Prepare": "1",
+              }
             : {}),
           Authorization: `Bearer ${options.secret}`,
         },
@@ -169,8 +179,25 @@ export function createLocalRelay(
             ) as unknown,
           );
         if (!input.success) return new Response(null, { status: 400 });
-        options.grants.revoke(input.data.grant);
-        return Response.json({ revoked: true });
+        const receipt = deps.offlineFonts?.beforeRevoke(() => {
+          const grant = options.grants.lookup(input.data.grant, Date.now());
+          if (
+            !grant ||
+            deps.database.users.get(grant.userId)?.security_version !==
+              grant.securityVersion
+          )
+            return;
+          return {
+            kind: "agent",
+            instanceId: options.instanceId,
+            userId: grant.userId,
+            grantId: grant.id,
+            approved: !awaitingApproval.has(grant.id),
+            grants: options.grants,
+          };
+        });
+        const removed = options.grants.revoke(input.data.grant);
+        return Response.json({ revoked: true, ...(removed && receipt?.()) });
       }
       if (pathname === rendererRelayAgentDownloadPath && deps.relayDownload) {
         const requestData: unknown = JSON.parse(
@@ -196,7 +223,11 @@ export function createLocalRelay(
           await deps.relayDownload(grant, target, offset, limit, transfer),
         );
       }
-      const parsed = localOperation.safeParse(
+      const parsed = (
+        deps.offlineFonts
+          ? localOperation.or(extendedFontRelay)
+          : localOperation
+      ).safeParse(
         JSON.parse(
           await readBoundedBody(request, "application/json", 8 * 1024 * 1024),
         ) as unknown,
@@ -225,14 +256,32 @@ export function createLocalRelay(
       }
       const response = await dispatchRelayOperation({
         handler: deps.mcp,
-        ...(input.attachmentRelay && {
-          attachments: new RelayAttachmentReader(
-            options.agentOrigin,
-            options.secret,
-            request.signal,
-            relayFetch,
-          ),
+        ...(deps.offlineFonts && {
+          offlineFont: {
+            relay: deps.offlineFonts,
+            principal: {
+              kind: "agent" as const,
+              instanceId: options.instanceId,
+              userId: grant.userId,
+              grantId: grant.id,
+              approved: !awaitingApproval.has(grant.id),
+              grants: options.grants,
+            },
+            ...("fontRpcId" in input &&
+              typeof input.fontRpcId === "string" && {
+                fontRpcId: input.fontRpcId,
+              }),
+          },
         }),
+        ...("attachmentRelay" in input &&
+          input.attachmentRelay && {
+            attachments: new RelayAttachmentReader(
+              options.agentOrigin,
+              options.secret,
+              request.signal,
+              relayFetch,
+            ),
+          }),
         publicOrigin: deps.publicOrigin,
         operation: input.operation,
         userId: grant.userId,

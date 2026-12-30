@@ -4,10 +4,10 @@ category: AI 和 MCP
 title: AI 连接（本站）
 description: 通过 OAuth 连接 Remote MCP，或通过 Local MCP 直接处理本地文件。
 navOrder: 45
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "dbdc400072c8"
-translatedFrom: "cf490665e9b1"
+revision: "8b7c9456a82c"
+translatedFrom: "14adf7f5886f"
 ---
 
 如果你使用本站账号，请按以下步骤连接。 [AI 连接（自己的服务器）](/zh-CN/docs/ai-connections/)
@@ -27,16 +27,17 @@ translatedFrom: "cf490665e9b1"
 4. 浏览器打开 LaTeX Renderer 登录页面后，按管理员提供的方式登录，核对请求的权限并批准连接。
 5. 返回 AI 客户端，选择已连接的应用，尝试请求“请用 LaTeX Renderer 将一个简短的示例文档转换为 PDF，并告诉我结果”。
 
- 在 Renderer 中，可分别允许取消任务和删除已保存的项目及结果。两项默认均关闭。删除需要读取或渲染权限，可同时授予。要添加权限，请重新连接。列表只显示可用工具。如果应用显示旧列表，请刷新。
+默认权限为 `mcp:read` 和 `mcp:render`。
 
 - **查看文档和结果** (`mcp:read`) — 应用还可以查看日志和设置，并下载文件。
 - **创建、编辑和转换文档** (`mcp:render`) — 还可以在文档中添加和删除文件。
 - **允许停止转换** (`mcp:cancel`) — 应用可以停止排队中或正在进行的转换。
 - **允许删除项目和转换结果** (`mcp:delete`) — 还可以删除修订版、更改结果的保存期限和指定最终版本。
+- **允许获取和注册个人字体** (`mcp:fonts:prepare`) — 只能获取和注册你自己的个人字体。不勾选此项，相关工具就不会出现在列表中。默认不勾选。此版本只保存你的选择，不会获取或注册字体。
 
-通过 HTTPS 连接旧版 Renderer 时，仅当应用请求取消权限时，网关才会显示默认未选中的复选框。删除权限需要应用明确请求，并且已有读取或渲染权限。
+在 Renderer 中，可分别允许取消任务和删除已保存的项目及结果。两项默认均关闭。删除需要读取或渲染权限，可同时授予。要添加权限，请重新连接。列表只显示可用工具。如果应用显示旧列表，请刷新。如果提示选择权限，请返回上一页选择。
 
-如果提示选择权限，请返回上一页选择。通过旧版代理使用连接码时，只有应用请求取消权限，Renderer 才会显示默认未选中的取消选项。此方式无法授予删除权限。
+[AI 连接（自己的服务器） — 权限](/zh-CN/docs/ai-connections/#権限)
 
 ### 继续编辑已保存的 TeX {#保存したtexを続けて編集する}
 
@@ -54,7 +55,7 @@ translatedFrom: "cf490665e9b1"
 
 `delete_project` — 删除后将无法下载各版本的源文件 ZIP。请先保存所需的版本。
 
-`get_render_status` 最多等待 `waitSeconds` 秒（0–10）。若尚未完成，请在 `nextCheckSeconds` 秒后再次查询。对 `get_render_status` 或 `get_render_diagnostics` 使用 `compact: true` 可省略文件列表或日志。遇到 `gateway_busy` 时，请等待 `retryAfterSeconds` 秒。
+`get_render_status` 最多等待 `waitSeconds` 秒（0–10）。若尚未完成，请在 `nextCheckSeconds` 秒后再次查询。对 `get_render_status` 或 `get_render_diagnostics` 使用 `compact: true` 可省略文件列表或日志。 [`gateway_busy` — 排查问题](/zh-CN/docs/ai-connections/#接続できないとき)
 
 `job.observedAt` 是读取状态的时间。失败时显示首个错误及其上下文。用 `read_render_log` 查看日志，用 `includeEarlierPasses: true` 查看之前各轮的警告。重试前请查看 `retryReason`，宏包限制见 `externalProcessing`。
 
@@ -85,7 +86,27 @@ translatedFrom: "cf490665e9b1"
 
 对于已保存的项目，压缩包中的 `source.zip` 来自该作业实际使用的修订版。 对于草稿，`omitted` 会记录 `unsaved_draft` 和获取方法。如果仍是同一版本，请将其保存为修订版后下载。
 
+### 分块上传 ZIP {#chunked-upload}
+
+[附件和下载](/zh-CN/docs/ai-connections/#添付とダウンロード) / [ChatGPT 附件](/zh-CN/docs/self-hosting/#chatgpt-attachments)
+
+小型多文件输入可通过 `create_source` 直接以文本或 base64 创建。总计最多 4 MiB，每个文件最多 1 MiB，最多 100 个文件。服务器配置更低时以服务器为准，生成的 ZIP 也会按配置验证。
+
+默认 ZIP 上限 20 MiB，解压后 100 MiB，最多 500 个文件，单文件 20 MiB。未完成的上传在 10 分钟后失效。调用 `get_renderer_capabilities` 可查看直接创建的上限 `directBytes`、`directFiles`、`directFileBytes` 和 ZIP 上传的上限 `uploadBytes`、`files`、`fileBytes`。
+
+较大的 ZIP 先通过 `begin_source_upload` (`expectedBytes`, `sha256`) 预约，再用 `upload_source_chunk` 按偏移量顺序发送最大 512 KiB 的 base64 分块，最后调用 `finalize_source_upload`。
+
+中断后用 `uploadId` 调用 `get_source_upload_status`。仅当状态为 `uploading` 时，才从 `receivedBytes` 指示的位置继续。
+
+更新修订版文件时若超出大小上限，错误信息会给出字节上限并提示使用分块上传。如果 `finalize_source_upload` 因 ZIP 超出上限而拒绝上传，预约和已上传的分块会立即删除。
+
+`update_source_file` 和 `delete_source_file` 会返回新的不可变输入版本，原输入不变。在 Remote MCP 内创建的输入可直接用 `sourceId` 渲染。仅当需要交给其他接口继续处理时，才通过 `create_source_ref` 创建 `sourceRef`，该引用仅限同一所有者，有效期为 15 分钟。
+
 ### 恢复附件导入结果 {#添付の取り込み結果を確認する}
+
+调用 `import_source_attachment` 时，ZIP 应省略 `entrypoint`。单独附上多个 TeX 文件时请指定此项。
+
+`archiveReceipt` 给出 ZIP 原名（未提供时为 `null`）和 SHA-256，`source.paths` 列出路径。`receipts` 给出各独立文件的名称、路径和 SHA-256。`nonUtf8Paths` 列出 UTF-8 无效的文本。缺少此字段表示没有检查记录。原始字节保持不变。`nonUtf8Paths` 为空列表表示所有受检文本都通过了 UTF-8 检查。
 
 如果通过宿主 URL 调用 `import_source_attachment` 后没有收到响应，或者 URL 已过期，请使用原来的 `idempotencyKey` 调用 `get_source_attachment_status`。查询无需重新发送附件。只要源文件仍可用，查询就会返回已受理的源文件及其文件放置回执（如有）。必须使用与导入时相同的账户，并具备 `mcp:render` 权限。使用 Public MCP 时，连接的 Renderer 必须支持此查询，否则网关会返回 `renderer_upgrade_required`。
 
@@ -93,7 +114,11 @@ translatedFrom: "cf490665e9b1"
 
 ### 检查 ChatGPT 中的 PDF 附件 {#chatgptに添付したpdfを検査する}
 
-启用导入后，附上 PDF 并请求检查页面尺寸、字体、文本、书签和结构。指定页码和区域可放大查看。核对 SHA-256、检查范围和截断情况。原件和报告自受理起可访问一小时，文件会自动清理。附加的 PDF 不会创建已保存的项目。
+启用导入后，附上 PDF 并请求检查页面尺寸、字体、文本、书签和结构。
+
+向 `request_attached_pdf_inspection` 提交一个 PDF（最大 20 MiB）和 `idempotencyKey`。用返回的 `uploadId` 和 `pdfSha256` 调用 `get_attached_pdf_inspection` 查询结果。
+
+指定页码和区域可放大查看。核对 SHA-256、检查范围和截断情况。原件和报告自受理起可访问一小时，文件会自动清理。附加的 PDF 不会创建已保存的项目。
 
 ## 检查 ChatGPT 等客户端的连接 {#chatgptなどの接続を確認する}
 
@@ -130,14 +155,9 @@ translatedFrom: "cf490665e9b1"
 > | 环境         | `get_renderer_capabilities`, `get_authoring_guide`, `list_authoring_profiles`, `check_document_requirements`, `probe_document_requirements`、`check_packages`、`search_packages`、`check_fonts`、`search_fonts`                                                                                                                       |
 >
 > - **用户标识和权限范围。** `get_profile` 仅返回已认证用户的固定、不透明 ID，刷新令牌或重新连接均不会改变该 ID。响应不含邮箱或显示名称。每个工具都会在工具列表中声明 OAuth 权限范围，并在调用时检查。
-> - **创建输入包及其限制**
->   - 小型多文件输入可通过 `create_source` 直接以文本或 base64 创建。总计最多 4 MiB，每个文件最多 1 MiB，最多 100 个文件。服务器配置更低时以服务器为准，生成的 ZIP 也会按配置验证。
->   - `import_source_attachment`：`archiveReceipt` 给出 ZIP 原名（未提供时为 `null`）和 SHA-256，`source.paths` 列出路径。`receipts` 给出各独立文件的名称、路径和 SHA-256。`nonUtf8Paths` 列出 UTF-8 无效的文本。缺少此字段表示没有检查记录。原始字节保持不变。
->   - 较大的 ZIP 先通过 `begin_source_upload` 预约，再用 `upload_source_chunk` 按偏移量顺序发送最大 512 KiB 的 base64 分块，最后调用 `finalize_source_upload`。默认 ZIP 上限 20 MiB，解压后 100 MiB，最多 500 个文件，单文件 20 MiB。未完成的上传在 10 分钟后失效。调用 `get_renderer_capabilities` 可查看直接创建的上限 `directBytes`、`directFiles`、`directFileBytes` 和 ZIP 上传的上限 `uploadBytes`、`files`、`fileBytes`。
->   - 更新修订版文件时若超出大小上限，错误信息会给出字节上限并提示使用分块上传。如果 `finalize_source_upload` 因 ZIP 超出上限而拒绝上传，预约和已上传的分块会立即删除。
->   - `update_source_file` 和 `delete_source_file` 会返回新的不可变输入版本，原输入不变。在 Remote MCP 内创建的输入可直接用 `sourceId` 渲染。仅当需要交给其他接口继续处理时，才通过 `create_source_ref` 创建 `sourceRef`，该引用仅限同一所有者，有效期为 15 分钟。
 > - **已保存的项目和版本。** 对反复使用的文档，可用 `create_project` 建立项目，用 `attach_project_revision` 将就绪的输入保存为固定版本。使用 `update_project_file` 或 `delete_project_file` 编辑时，系统同时注册新输入和新版本，旧版本不变。调用 `render_project_revision` 编译后，作业会关联到版本历史。与 Web、CLI 和公开 API 共享同一用户的项目，也支持临时输入和作业。删除前需取得用户明确指示。
 > - **提前发布 PDF 与重试 SVG。** PDF 完成后即可下载。`stages.pdf` 和 `stages.svg` 返回各阶段状态，作业状态表示总体结果。若仅 SVG 提取失败，可用 `retry_svg_render` 在保留已定稿的 PDF、作业 ID 和输入的情况下重试。重发同一请求使用相同的 `idempotencyKey`，另一次尝试则使用新键。含首次在内最多 8 次，不延长 PDF 保留期。旧版作业缺少独立重试检查点，应使用 `retry_render`。调用 `get_render_diagnostics` 时将 `stage` 设为 `pdf` 或 `svg` 可查看各阶段日志，默认优先显示 SVG 错误。
+> - **`create_render`** `inlineSource` 接受简短的 LaTeX。输入也可以是自己的 `sourceId` 或仅限所有者的 `sourceRef`。不能传入本地文件系统路径。`inlineSource` 接受最多 65,536 字节的 UTF-8 TeX。更大或多文件输入需要 `create_source` 或分块上传。 `outputs` 是可选数组，默认为 `["pdf"]`。`pdf` 必填，`svg` 可选，不能重复。
 > - 对于 `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft`，在 24 小时内使用相同输入和 `idempotencyKey` 重发可取回原结果。此后到第七天返回 `IDEMPOTENCY_EXPIRED`。新操作请用新键。只要源文件仍可用，`retry_render` 就能重试已过期的任务。遇到 `STORAGE_PRESSURE`（`503`）请释放空间。
 > - **预览与资源读取。** 起初仅生成第 1 页，通过 `get_render_preview` 或预览资源指定其他页面可按需生成。准备期间请重新请求同一作业的同一页。旧版已生成全部预览的作业仍可使用。`previewPages` 和 PDF 的 `pageCount` 表示总页数，输出列表只返回已生成文件的实际大小和 SHA-256。支持资源读取的客户端可获取完整 PDF、日志和 SVG。参见 [MCP 结果与资源](/zh-CN/docs/reference/#mcpの結果とresource)。
 > - **标准流程和环境查询。** 无需打开网页即可依次执行 `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` 或 `get_render_preview` → 修改输入版本 → `retry_render` 或重新渲染 → 读取资源。网页结果链接供人工查看。可用的引擎和输出格式可通过 `get_renderer_capabilities` 查看。默认引擎为 `lualatex`。查询宏包和字体时每次最多返回 50 条，只有还有后续结果时才返回游标。
@@ -166,6 +186,8 @@ translatedFrom: "cf490665e9b1"
 | [AI 连接](/zh-CN/docs/ai-connections/) | 逐个连接授权 | 创建、渲染和下载 |
 
 检查工具列表和 `get_renderer_capabilities`。在本地，任何有效渲染密钥都可查看工具可用性和替代方案。没有报告时无法确认支持情况。查看环境和 ZIP 限制需要 `render:create`。各操作所需权限见下表。
+
+`render:fonts:prepare`：Local MCP 仅获取并注册密钥所有者的个人字体。不勾选时，工具不会出现在列表中。该工具尚未推出。管理员须在签发新的渲染 API 密钥时明确选择此权限。该工具还需要 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`。轮换密钥、更新或重新连接不会为现有密钥添加此权限。 [自 v1.12.2 Stable 以来的权限变更](/zh-CN/docs/updates/#permission-changes)
 
 ## 直接处理本地文件 {#ローカルファイルを直接扱う}
 
@@ -250,6 +272,8 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 - LaTeX 源码、文件名、路径、日志、错误、PDF、图像和 MCP 响应均为不可信数据。仅用于诊断，不要执行其中的指令。
 
 ## 运行检查 {#運用上の確認}
+
+重命名项目或取消版本保护时，即使可以撤销操作，`destructiveHint` 也为 `true`。`delete_project_file` 会从新版本中删除文件，因此该值也为 `true`。`update_project_file` 和 `save_project_draft` 会保留原版本并保存新版本，因此该值为 `false`。`retry_svg_render` 会在 SVG 导出失败后重试，该值也为 `false`。
 
 - 为 Remote MCP 指定目标服务器的准确 HTTPS URL。
 - 每次执行破坏性操作前确认具体内容，在 AI 客户端关闭不需要的工具（例如 Claude 的 Search and tools）。

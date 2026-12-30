@@ -1,3 +1,5 @@
+import { fontLabels } from "./font-updates.js";
+import { fontsourceLabels } from "./system-status.js";
 import { commandLabels, optionLabels, conditionLabels } from "./labels.js";
 import { adminLabels, locale, words } from "./terminal.js";
 import { terminalHelp } from "../../../packages/server-setup-core/src/terminal-help.mjs";
@@ -76,6 +78,10 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   "worker drain": ["Request a worker drain", "worker drain --yes"],
   system: ["Inspect status and runtime settings", "system status"],
   "system status": ["Read system status, including the effective output mode and output protection", "system status --json"],
+  "system font-updates": [fontLabels.fontUpdates, "system font-updates --json"],
+  "system set-font-updates": [fontLabels.fontPreferences, "system set-font-updates 1 --expected-revision 0 --enabled on --normal-updates off --security-updates on --reason Review --yes"],
+  "system preview-fontsource": [fontsourceLabels.fontsourcePreview, "system preview-fontsource"],
+  "system confirm-fontsource": [fontsourceLabels.fontsourceConfirm, "system confirm-fontsource --preview-token <preview-token> --yes"],
   "system config": ["Read current runtime settings and their effective sources", "system config --json"],
   "system plan-retention": [words.planRetention, "system plan-retention outputs --json"],
   "system apply-retention": [words.applyRetention, "system apply-retention outputs --plan-hash <hash> --reason Capacity --yes"],
@@ -196,6 +202,12 @@ export function configureAdminHelp(command: Command, path = ""): void {
       command.description(names[path] ?? description);
     const note = [
       notes[path] ?? conditions[path],
+      path === "system set-font-updates"
+        ? fontLabels.fontUpdatesOff
+        : undefined,
+      path === "system confirm-fontsource"
+        ? fontsourceLabels.fontsourceRisk
+        : undefined,
       path === "jobs download" || path === "sources download"
         ? words.inputGrant
         : undefined,
@@ -228,6 +240,8 @@ export function configureAdminHelp(command: Command, path = ""): void {
       if (
         option.description &&
         (["--user", "--role", "--login-name"].includes(flag) ||
+          (flag === "--preview-token" &&
+            path === "system confirm-fontsource") ||
           (flag === "--reason" &&
             (path === "jobs download" || path === "sources download")))
       )
@@ -245,7 +259,10 @@ export function configureAdminHelp(command: Command, path = ""): void {
       const note = localized
         ? adminLabels.renderReadOwnNote
         : "This key can read the input files and results of the user linked to the service account.";
-      scope.description = `${scope.description || "Scopes"} (render:read:own) ${note}`;
+      const prepare = localized
+        ? adminLabels.preparePrivateFonts
+        : "Local MCP will fetch and register only the key owner's private fonts. Without this permission the tool stays off the list. It is not available yet.";
+      scope.description = `${scope.description || "Scopes"} (render:read:own) ${note} (render:fonts:prepare) ${prepare}`;
     }
   }
   command.configureHelp({

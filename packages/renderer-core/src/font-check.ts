@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   fontEngines,
   type FontCheckRequest,
@@ -7,7 +8,6 @@ import {
 } from "@latex-renderer/contracts";
 import {
   assertDistinctFontFaces,
-  revisionFontIds,
   verifyStorageFile,
   type FontFace,
   type ProjectActor,
@@ -46,7 +46,24 @@ export async function checkFonts(
   actor: ProjectActor,
   input: FontCheckRequest,
 ): Promise<ReturnType<typeof fontCheckResponseSchema.parse>> {
-  const { database: db } = deps;
+  const { report, local } = await inspectDocumentFonts(
+    deps,
+    sources,
+    actor.userId,
+    input,
+    fontDocument(deps.database, sources, actor, input),
+  );
+  return input.diagnosis
+    ? { ...report, diagnosis: readOnlyDiagnosis(report, local) }
+    : report;
+}
+
+export function fontDocument(
+  db: RendererDatabase,
+  sources: RendererSourceStore,
+  actor: ProjectActor,
+  input: FontCheckRequest,
+) {
   const { userId } = actor;
   const revision = "revisionId" in input;
   const { source, engine, entrypoint } = revision
@@ -73,6 +90,117 @@ export async function checkFonts(
       "Source file does not exist",
       404,
     );
+  return { source, engine, entrypoint, paths };
+}
+
+export function fontSelection(
+  db: RendererDatabase,
+  userId: string,
+  input: FontCheckRequest,
+) {
+  const pins =
+    "revisionId" in input
+      ? db.fonts.revisionSelection(input.revisionId, userId)
+      : undefined;
+  const ids = pins
+    ? [...pins.fonts.keys()]
+    : "fontIds" in input
+      ? (input.fontIds ?? [])
+      : [];
+  return { pins: pins?.fonts, ids, recorded: pins?.recorded ?? true };
+}
+
+function registrations(
+  db: RendererDatabase,
+  userId: string,
+  input: FontCheckRequest,
+  engine: Report["engine"],
+  names: Set<string>,
+) {
+  const { pins, ids } = fontSelection(db, userId, input);
+  const candidates: (Omit<Report["candidates"][number], "face"> & {
+    face: FontFace;
+  })[] = [];
+  const byName = new Map<string, number[]>();
+  const seen = new Set<string>();
+  const incompatible = new Set<string>();
+  let incomplete = false;
+  function add(font: ReturnType<typeof db.fonts.inspect>) {
+    const { id, origin, filename, version, licenseName, scope, state, sha256 } =
+      font;
+    if (seen.has(id)) return true;
+    seen.add(id);
+    // Admission checks the whole file, including other faces in a collection.
+    const engines = fontEngines(font.faces);
+    if (
+      (engine !== "lualatex" && engine !== "xelatex") ||
+      (engines && !engines.includes(engine))
+    )
+      incompatible.add(id);
+    for (const face of font.faces) {
+      const aliases = fontFaceAliases(filename, face);
+      const matches = [...aliases].filter((alias) => names.has(alias));
+      if (!matches.length) continue;
+      if (candidates.length >= 64) return false;
+      const index =
+        candidates.push({
+          id,
+          origin,
+          filename,
+          version,
+          licenseName,
+          scope,
+          state,
+          sha256,
+          face,
+          selected: ids.includes(id),
+        }) - 1;
+      for (const alias of matches) {
+        const list = byName.get(alias) ?? [];
+        list.push(index);
+        byName.set(alias, list);
+      }
+    }
+    return true;
+  }
+  const selected = [];
+  for (const id of new Set(ids)) {
+    let font;
+    try {
+      font = pins ? pins.get(id) : db.fonts.inspect(userId, id);
+    } catch (error) {
+      if (!(error instanceof AppError && error.code === "FONT_NOT_FOUND"))
+        throw error;
+    }
+    selected.push({ id, font });
+    if (font && !add(font)) incomplete = true;
+  }
+  let after = "";
+  while (names.size && !incomplete) {
+    const page = db.fonts.list(userId, after);
+    if (!page.every(add)) {
+      incomplete = true;
+      break;
+    }
+    if (page.length < 50) break;
+    if (seen.size >= 1000) {
+      incomplete = true;
+      break;
+    }
+    after = page.at(-1)?.id ?? "";
+  }
+  return { selected, candidates, byName, incompatible, incomplete };
+}
+
+export async function inspectDocumentFonts(
+  deps: Parameters<typeof checkFonts>[0],
+  sources: RendererSourceStore,
+  userId: string,
+  input: FontCheckRequest,
+  document: ReturnType<typeof fontDocument>,
+) {
+  const { database: db } = deps;
+  const { source, engine, entrypoint, paths } = document;
   const limits = sources.zipLimits();
   const scan = await fontRequests(
     entrypoint,
@@ -132,67 +260,17 @@ export async function checkFonts(
       .map((item) => [item.name, item] as const),
   );
   const { metrics, definitions } = await inventory.texFontFiles();
-  const ids = revision
-    ? revisionFontIds(db, input.revisionId)
-    : (input.fontIds ?? []);
+  const readRegistrations = () =>
+    registrations(db, userId, input, engine, names);
+  const observed = readRegistrations();
+  const { candidates, byName, incompatible, incomplete } = observed;
   const selectionIssues: Report["selectionIssues"] = [];
-  const candidates: (Omit<Report["candidates"][number], "face"> & {
-    face: FontFace;
-  })[] = [];
-  const byName = new Map<string, number[]>();
-  const seen = new Set<string>();
-  const incompatible = new Set<string>();
-  let incomplete = false;
-  function add(font: ReturnType<typeof db.fonts.inspect>) {
-    const { id, origin, filename, version, licenseName, scope, state, sha256 } =
-      font;
-    if (seen.has(id)) return true;
-    seen.add(id);
-    // Admission checks the whole file, including other faces in a collection.
-    const engines = fontEngines(font.faces);
-    if (
-      (engine !== "lualatex" && engine !== "xelatex") ||
-      (engines && !engines.includes(engine))
-    )
-      incompatible.add(id);
-    for (const face of font.faces) {
-      const aliases = fontFaceAliases(filename, face);
-      const matches = [...aliases].filter((alias) => names.has(alias));
-      if (!matches.length) continue;
-      if (candidates.length >= 64) return false;
-      const index =
-        candidates.push({
-          id,
-          origin,
-          filename,
-          version,
-          licenseName,
-          scope,
-          state,
-          sha256,
-          face,
-          selected: ids.includes(id),
-        }) - 1;
-      for (const alias of matches) {
-        const list = byName.get(alias) ?? [];
-        list.push(index);
-        byName.set(alias, list);
-      }
-    }
-    return true;
-  }
   let total = 0;
-  for (const id of new Set(ids)) {
-    let font;
-    try {
-      font = db.fonts.inspect(userId, id);
-    } catch (error) {
-      if (!(error instanceof AppError && error.code === "FONT_NOT_FOUND"))
-        throw error;
+  for (const { id, font } of observed.selected) {
+    if (!font) {
       selectionIssues.push({ id, reason: "missing_or_inaccessible" });
       continue;
     }
-    if (!add(font)) incomplete = true;
     total += font.size;
     if (font.state !== "ready")
       selectionIssues.push({ id, reason: "disabled" });
@@ -214,20 +292,6 @@ export async function checkFonts(
     }
   }
   const unavailable = selectionIssues.map((issue) => issue.id);
-  let after = "";
-  while (names.size && !incomplete) {
-    const page = db.fonts.list(userId, after);
-    if (!page.every(add)) {
-      incomplete = true;
-      break;
-    }
-    if (page.length < 50) break;
-    if (seen.size >= 1000) {
-      incomplete = true;
-      break;
-    }
-    after = page.at(-1)?.id ?? "";
-  }
   const items = scan.requests.map((request): Report["items"][number] => {
     const name = key(request.name ?? "");
     const command = request.command.split(".")[0] ?? "";
@@ -334,23 +398,28 @@ export async function checkFonts(
     selectionIssues,
     truncated: scan.truncated || incomplete,
   };
-  if (!input.diagnosis) return report;
   const requests = new Map<number, RequestEvidence>();
-  for (const [index, item] of items.entries()) {
-    const name = imports[index];
-    const packageRequirement = name && requirements.get(name);
-    const coverage = characters && item.name && runtime.get(key(item.name));
-    requests.set(index, {
-      ...(packageRequirement && { packageRequirement }),
-      ...(coverage && { coverage }),
-    });
+  if (input.diagnosis) {
+    for (const [index, item] of items.entries()) {
+      const name = imports[index];
+      const packageRequirement = name && requirements.get(name);
+      const coverage = characters && item.name && runtime.get(key(item.name));
+      requests.set(index, {
+        ...(packageRequirement && { packageRequirement }),
+        ...(coverage && { coverage }),
+      });
+    }
   }
   return {
-    ...report,
-    diagnosis: readOnlyDiagnosis(report, {
-      runtimeDigest: inventory.configuredDigest,
-      requests,
-    }),
+    selected: observed.selected.flatMap(({ id, font }) =>
+      font ? [{ id, output: { sha256: font.sha256, size: font.size } }] : [],
+    ),
+    report,
+    local: { runtimeDigest: inventory.configuredDigest, requests },
+    verifiedEngine:
+      capabilities.engineVerification === "verified" && !engineMissing,
+    registrationsCurrent: () =>
+      isDeepStrictEqual(observed, readRegistrations()),
   };
 }
 

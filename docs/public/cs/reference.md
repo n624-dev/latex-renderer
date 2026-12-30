@@ -4,10 +4,10 @@ category: Provoz a vývoj
 title: Referenční příručka pro provoz a vývoj
 description: Ukládání a obnova výstupů klienta, ověřování MCP a postupy migrace.
 navOrder: 90
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "b34038fd6b08"
-translatedFrom: "f43191573d43"
+revision: "bcf5af233857"
+translatedFrom: "568277fbfeac"
 ---
 
 ## Ukládání a obnova výsledků {#成果物の保存-復旧の仕様}
@@ -228,6 +228,8 @@ Editor podporuje angličtinu, japonštinu, zjednodušenou čínštinu, korejšti
 ## Protokol auditu {#監査ログ}
 
 Správa zobrazuje u každé operace původce, cíl a výsledek. Podrobnosti obsahují oba časy. Chybějící výsledek neznamená chybu.
+
+Jako vlastník vyfiltrujte v protokolu auditu neúspěšné požadavky na zálohování. Pokud server potvrdil, že během zálohování přibylo dat, zobrazí se důvod vedle výsledku.
 
 `GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
 

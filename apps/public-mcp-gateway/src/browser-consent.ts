@@ -14,6 +14,7 @@ import {
   hasMcpBase,
   mcpConsentOptions,
   optionalMcpScope,
+  prepareFontsScope,
   type RendererMcpScope,
 } from "@latex-renderer/contracts";
 import { readBoundedBody } from "@latex-renderer/shared/bounded-body";
@@ -74,6 +75,11 @@ import {
   type PendingSwitch,
 } from "./transport-switch.js";
 
+interface VerifyingHttps {
+  kind: "verifying-https";
+  callback?: { url: string; response: Promise<Response> };
+}
+
 export interface PendingFlow {
   session: ConsentSession;
   peer: string | undefined;
@@ -82,7 +88,7 @@ export interface PendingFlow {
     | { kind: "choose" }
     | { kind: "pair"; code: string }
     | { kind: "https"; attempt: RendererAuthorizationAttempt; address: string }
-    | { kind: "verifying-https" }
+    | VerifyingHttps
     | {
         kind: "review-https";
         attempt: RendererAuthorizationAttempt;
@@ -476,10 +482,15 @@ export function createBrowserConsent(options: BrowserOptions) {
     if (pending.get(entry.session.id) !== entry || entry.view.kind !== "choose")
       return browserView(request).page("requestExpired", "", 400);
     // Only a Renderer with independent choices can offer additional scopes.
+    const supported = connection.prepareFonts
+      ? scopes
+      : scopes.filter((scope) => scope !== prepareFontsScope);
     const offered =
-      entry.purpose === "connect" && connection.permissionChoices
-        ? mcpConsentOptions(scopes, true)
-        : scopes;
+      supported.length &&
+      entry.purpose === "connect" &&
+      connection.permissionChoices
+        ? mcpConsentOptions(supported, true, connection.prepareFonts)
+        : supported;
     if (!offered.length)
       return browserView(request).page("updateHint", "", 400);
     const attempt = client.authorize(clientId, callback, offered);
@@ -632,62 +643,71 @@ export function createBrowserConsent(options: BrowserOptions) {
       : page("cannotRenew", connectionsLink, 409);
   }
 
-  async function handle(request: Request): Promise<Response | undefined> {
-    const url = new URL(request.url);
-    if (url.origin !== tokens.issuer) return undefined;
-    if (
-      url.pathname !== "/oauth/renderer/callback" &&
-      url.pathname !== "/oauth/connection"
-    )
-      return undefined;
-    const {
-      text,
-      page,
-      paragraph,
-      button,
-      row,
-      review,
-      permissions,
-      connectionsLink,
-      formatDate,
-      accountLabel,
-    } = browserView(request);
-    if (
-      url.pathname === "/oauth/renderer/callback" &&
-      request.method === "GET"
-    ) {
-      prune();
-      const state = url.searchParams.get("state");
-      const entry = [...pending.values()].find(
-        (candidate) =>
-          candidate.view.kind === "https" &&
-          candidate.view.attempt.state === state,
+  function currentReauthentication(
+    request: Request,
+    entry: PendingReauthentication,
+  ) {
+    const grant = managedAuthorization(request, entry.authorizationId);
+    return grant && reauthenticationAvailable(grant) ? grant : undefined;
+  }
+
+  function canReadCallback(
+    request: Request,
+    entry: Pending | PendingReauthentication | PendingSwitch,
+  ): boolean {
+    if (get(request, entry.session.id) !== entry) return false;
+    if (entry.purpose === "switch")
+      return !!switches.current(
+        entry,
+        managedAuthorization(request, entry.original.id),
       );
-      if (entry?.view.kind !== "https" || !get(request, entry.session.id))
-        return page("requestExpired", "", 400);
-      const existing =
-        entry.purpose === "reauthenticate"
-          ? managedAuthorization(request, entry.authorizationId)
-          : undefined;
-      if (
-        entry.purpose === "switch" &&
-        !switches.current(
-          entry,
-          managedAuthorization(request, entry.original.id),
-        )
-      )
-        return page("requestExpired", "", 400);
-      if (
-        entry.purpose === "reauthenticate" &&
-        (!existing || !reauthenticationAvailable(existing))
-      )
-        return page("requestExpired", "", 400);
-      const { attempt, address } = entry.view;
-      entry.view = { kind: "verifying-https" };
-      const signal = AbortSignal.any([
-        request.signal,
-        AbortSignal.timeout(options.timeoutMs),
-      ]);
+    if (entry.purpose === "reauthenticate")
+      return !!currentReauthentication(request, entry);
+    return true;
+  }
+
+  async function rendererCallback(
+    request: Request,
+    url: URL,
+  ): Promise<Response> {
+    const { page, paragraph, review, button, connectionsLink } =
+      browserView(request);
+    prune();
+    const state = url.searchParams.get("state");
+    // A state identifies a new attempt. A duplicate must also match the
+    // entire callback, including the code, issuer and original query encoding.
+    const entry = [...pending.values()].find(
+      ({ view }) =>
+        (view.kind === "https" && view.attempt.state === state) ||
+        (view.kind === "verifying-https" && view.callback?.url === request.url),
+    );
+    if (!entry || !canReadCallback(request, entry))
+      return page("requestExpired", "", 400);
+    if (entry.view.kind === "verifying-https" && entry.view.callback) {
+      const response = await entry.view.callback.response;
+      return response.ok && canReadCallback(request, entry)
+        ? response.clone()
+        : page("requestExpired", "", 400);
+    }
+    if (entry.view.kind !== "https") return page("requestExpired", "", 400);
+    const { attempt, address } = entry.view;
+    const verifying: VerifyingHttps = { kind: "verifying-https" };
+    entry.view = verifying;
+    const response = verifyCallback(entry);
+    if (url.searchParams.get("code") && !url.searchParams.has("error"))
+      verifying.callback = { url: request.url, response };
+    try {
+      return await response;
+    } finally {
+      // A switch keeps its target separately and can retain this view.
+      delete verifying.callback;
+    }
+
+    async function verifyCallback(
+      entry: Pending | PendingReauthentication | PendingSwitch,
+    ): Promise<Response> {
+      // The single-use code may already be spent when the browser disconnects.
+      const signal = AbortSignal.timeout(options.timeoutMs);
       const client = new RendererHttpsOAuth(
         attempt.connection,
         options.maxMetadataBytes,
@@ -726,8 +746,19 @@ export function createBrowserConsent(options: BrowserOptions) {
             attempt.connection.resource,
             profile.displayName,
           );
-        if (get(request, entry.session.id)?.view.kind !== "verifying-https")
+        if (
+          get(request, entry.session.id) !== entry ||
+          entry.view !== verifying
+        )
           return page("requestExpired", "", 400);
+        const existing =
+          entry.purpose === "reauthenticate"
+            ? currentReauthentication(request, entry)
+            : undefined;
+        if (entry.purpose === "reauthenticate" && !existing) {
+          pending.delete(entry.session.id);
+          return page("requestExpired", "", 400);
+        }
         const savedProfile =
           existing && options.store.profile(existing.profileId);
         if (
@@ -784,7 +815,25 @@ export function createBrowserConsent(options: BrowserOptions) {
         return page("rendererNotVerified", paragraph("checkRenderer"), 400);
       }
     }
+  }
+
+  async function handle(request: Request): Promise<Response | undefined> {
+    const url = new URL(request.url);
+    if (url.origin !== tokens.issuer) return undefined;
+    if (url.pathname === "/oauth/renderer/callback" && request.method === "GET")
+      return rendererCallback(request, url);
     if (url.pathname !== "/oauth/connection") return undefined;
+    const {
+      text,
+      page,
+      paragraph,
+      button,
+      row,
+      permissions,
+      connectionsLink,
+      formatDate,
+      accountLabel,
+    } = browserView(request);
     if (request.method === "GET") {
       const names = [
         ...(request.headers.get("Cookie") ?? "").matchAll(

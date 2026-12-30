@@ -12,7 +12,13 @@ import {
   writeUploadBody,
 } from "@latex-renderer/zip-validation";
 import { mkdir, open, readFile } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
 import { basename, dirname, join } from "node:path";
+import {
+  preparationInventory,
+  preparationLoadGuard,
+  type PreparationLoadCheck,
+} from "./font-preparation-load.js";
 import {
   fontUploadTimeoutMs,
   maxFontUploadBytes,
@@ -27,6 +33,14 @@ import {
 } from "@latex-renderer/database/font-handoff";
 import { dispatchFonts } from "./font-dispatch.js";
 import {
+  fontPreparationDigest,
+  type FontPreparationPlan,
+} from "./font-preparation.js";
+import {
+  checkedPreparation,
+  type PreparationEvidence,
+} from "./font-preparation-staging.js";
+import {
   assertDistinctFontFaces,
   assertMinimumFreeStorage,
   assertSourceWritable,
@@ -37,6 +51,7 @@ import {
   verifyStorageFile,
   selectableFont,
   FontUpdates,
+  type claimFontPreparation,
   type RendererDatabase,
   type FontDeclaration,
   type FontVersion,
@@ -65,8 +80,9 @@ import type {
   FontSource,
 } from "@latex-renderer/contracts/font-supply";
 import { unpack, packHeader, maxHeader, invalidPack } from "./font-pack.js";
+import type { OfflinePackEvidence } from "./font-pack-evidence.js";
 import { diagnoseFonts } from "./font-diagnosis.js";
-import type { FontRepair } from "./font-repair.js";
+import type { FontRecheck, FontRepair } from "./font-repair.js";
 import { inspectFont, maxFontBytes } from "./font-parser.js";
 
 // Stores are request-scoped. Keep the slot until the verified bytes have
@@ -128,9 +144,68 @@ function reservation(
   };
 }
 
+interface ReviewedInput {
+  inspection: FontInspection;
+  version: string;
+  license: FontRegistrationEvidence["license"];
+  source: FontSource;
+}
+
+function reviewedCandidate(
+  userId: string,
+  { inspection, version, license, source }: ReviewedInput,
+  readBlob: (sha256: string) => Buffer,
+) {
+  const { original, output, unpack, faces, filename } = inspection;
+  validate(filename, maxFontFilenameBytes);
+  const licenseText = new TextDecoder("utf8", {
+    fatal: true,
+    ignoreBOM: true,
+  }).decode(readBlob(license.licenseText.sha256));
+  const row = {
+    ...reservation(
+      userId,
+      {
+        filename,
+        version,
+        licenseText,
+        licenseName: license.licenseName,
+      },
+      faces,
+      output,
+    ),
+    origin: source.source,
+  };
+  const record = {
+    fontId: row.id,
+    ownerUserId: userId,
+    version,
+    origin: source.source,
+    source,
+    original,
+    output,
+    unpack,
+    license,
+  };
+  return { row, record };
+}
+
 interface StoredBlob extends FontBlob {
   id: string;
   read: () => Buffer;
+}
+
+function distinctBlobs(
+  blobs: (FontBlob & { id: string })[],
+  read: (blob: FontBlob) => () => Buffer,
+) {
+  const distinct = new Map<string, StoredBlob>();
+  for (const { id, sha256, size } of blobs) {
+    if (distinct.has(sha256) && distinct.get(sha256)?.size !== size)
+      throw invalidPack();
+    distinct.set(sha256, { id, sha256, size, read: read({ sha256, size }) });
+  }
+  return [...distinct.values()];
 }
 
 // The caller supplies the authenticated user. Only the owner
@@ -168,7 +243,7 @@ export class RendererFontStore {
       throw new AppError("FORBIDDEN", "Administrator required", 403);
   }
 
-  diagnose(userId: string, repair?: string, target?: FontRepair) {
+  diagnose(userId: string, repair?: string, target?: FontRepair | FontRecheck) {
     return diagnoseFonts(
       this.db,
       this.root,
@@ -554,15 +629,11 @@ export class RendererFontStore {
   async stageUpdate(
     userId: string,
     operationId: string,
-    inputs: readonly {
-      inspection: FontInspection;
-      version: string;
-      license: FontRegistrationEvidence["license"];
-      source: FontSource;
-    }[],
+    inputs: readonly ReviewedInput[],
     readBlob: (sha256: string) => Buffer,
     signal: AbortSignal,
     isCurrent: () => boolean,
+    pack?: OfflinePackEvidence,
   ) {
     const updates = new FontUpdates(this.db.raw);
     const securityVersion = this.actor(userId).security_version;
@@ -577,69 +648,35 @@ export class RendererFontStore {
     };
     checkWritable();
     if (!inputs.length || inputs.length > 16) throw invalidPack();
-    const candidates = inputs.map(
-      ({ inspection, version, license, source }) => {
-        const { original, output, unpack, faces, filename } = inspection;
-        validate(filename, maxFontFilenameBytes);
-        const licenseText = new TextDecoder("utf8", {
-          fatal: true,
-          ignoreBOM: true,
-        }).decode(readBlob(license.licenseText.sha256));
-        const row = {
-          ...reservation(
-            userId,
-            {
-              filename,
-              version,
-              licenseText,
-              licenseName: license.licenseName,
-            },
-            faces,
-            output,
-          ),
-          origin: source.source,
-        };
-        const record = {
-          fontId: row.id,
-          ownerUserId: userId,
-          version,
-          origin: source.source,
-          source,
-          original,
-          output,
-          unpack,
-          license,
-        };
-        return { row, record };
-      },
+    const prepared = pack
+      ? await (
+          await import("./font-pack-evidence.js")
+        ).preparePackEvidence(pack, readBlob, checkWritable)
+      : undefined;
+    const read = prepared?.readBlob ?? readBlob;
+    const candidates = inputs.map((input) =>
+      reviewedCandidate(userId, input, read),
     );
     return this.storeFiles(
       signal,
       checkWritable,
       () => {
-        const blobs = updates.stage(operationId, candidates);
+        const blobs = updates.stage(
+          operationId,
+          candidates,
+          prepared?.evidence,
+        );
         assertUserStorageQuota(this.db, userId, this.maxUserStorageBytes, 0);
         assertMinimumFreeStorage(
           this.root,
           this.minFreeStorageBytes + this.db.fonts.pendingBytes(),
         );
-        const distinct = new Map<string, StoredBlob>();
-        for (const { id, sha256, size } of blobs) {
-          if (distinct.has(sha256) && distinct.get(sha256)?.size !== size)
+        return distinctBlobs(blobs, ({ sha256, size }) => () => {
+          const bytes = read(sha256);
+          if (bytes.length !== size || sha256Hex(bytes) !== sha256)
             throw invalidPack();
-          distinct.set(sha256, {
-            id,
-            sha256,
-            size,
-            read: () => {
-              const bytes = readBlob(sha256);
-              if (bytes.length !== size || sha256Hex(bytes) !== sha256)
-                throw invalidPack();
-              return bytes;
-            },
-          });
-        }
-        return [...distinct.values()];
+          return bytes;
+        });
       },
       () => {
         assertUserStorageQuota(this.db, userId, this.maxUserStorageBytes, 0);
@@ -648,6 +685,142 @@ export class RendererFontStore {
         return ids;
       },
       () => updates.fail(operationId, "preparation"),
+    );
+  }
+
+  // Staging alone never publishes. Only the offline issuer can commit the suffix.
+  async stagePreparation(
+    plan: FontPreparationPlan,
+    evidence: PreparationEvidence,
+    hold: NonNullable<ReturnType<typeof claimFontPreparation>>,
+    signal: AbortSignal,
+    isCurrent: () => boolean,
+  ) {
+    plan = structuredClone(plan);
+    const planDigest = fontPreparationDigest(plan);
+    const check = () => {
+      if (!isCurrent() || !hold.active()) throw unavailable();
+      signal.throwIfAborted();
+    };
+    check();
+    const { userId } = plan.actor;
+    const { inputs, blobs } = checkedPreparation(plan, evidence);
+    const read = (hash: string) => {
+      const bytes = blobs.get(hash);
+      if (!bytes) throw unavailable();
+      return bytes;
+    };
+    const candidates = inputs.map((input) => ({
+      ...reviewedCandidate(userId, input, read),
+      faceIndices: input.inspection.faces.map((face) => face.index),
+      chargedBytes: input.chargedBytes,
+    }));
+    const ids = candidates.map(({ row }) => row.id);
+    const inventory = () => preparationInventory(this.db, plan, ids);
+    let reserved: ReturnType<typeof inventory>;
+    const compare = () => {
+      if (inventory().registrationDigest !== reserved.registrationDigest)
+        throw unavailable();
+    };
+    return this.storeFiles(
+      signal,
+      check,
+      () => {
+        assertDistinctFontFaces([
+          ...plan.selected.map(({ id }) => this.db.fonts.inspect(userId, id)),
+          ...inputs.map((input) => input.inspection),
+        ]);
+        const required = hold.exchange(this.db, planDigest, candidates);
+        reserved = inventory();
+        const files = distinctBlobs(required, ({ sha256, size }) => {
+          const bytes = read(sha256);
+          if (bytes.length !== size) throw unavailable();
+          return () => bytes;
+        });
+        if (files.length !== blobs.size) throw unavailable();
+        check();
+        return files;
+      },
+      () => {
+        compare();
+        let spent = false;
+        return async (receiver: PreparationLoadCheck) => {
+          if (spent) throw unavailable();
+          spent = true;
+          const { preparationId, actor, selected, engine, runtimeDigest } =
+            plan;
+          const { registrationDigest } = reserved;
+          const guard = preparationLoadGuard(
+            this.db,
+            this.root,
+            plan,
+            planDigest,
+            receiver,
+            signal,
+            hold.expiresAt,
+            reserved,
+            () => {
+              check();
+              compare();
+            },
+          );
+          try {
+            await guard.recheck();
+            const batch = {
+              preparationId,
+              actor,
+              selected,
+              engine,
+              runtimeDigest,
+              planDigest,
+              registrationDigest,
+              expiresAt: guard.expiresAt,
+              added: candidates.map(({ row, faceIndices }) => ({
+                id: row.id,
+                output: { sha256: row.sha256, size: row.size },
+                faceIndices,
+              })),
+            };
+            const copy = structuredClone(batch);
+            const checkBatch = () => {
+              if (!isDeepStrictEqual(copy, batch)) {
+                guard.close();
+                throw unavailable();
+              }
+            };
+            const recheck = async () => {
+              checkBatch();
+              await guard.recheck();
+              checkBatch();
+            };
+            guard.validate();
+            hold.bindLoad(
+              copy,
+              guard.signal,
+              recheck,
+              () => {
+                checkBatch();
+                guard.validateLocked();
+                checkBatch();
+              },
+              plan.scope === "private" && !plan.thirdParty,
+            );
+            try {
+              await receiver.check(copy, guard.signal, recheck);
+            } catch (error) {
+              // The caller may lose its reply after SQLite committed.
+              if (!hold.committed()) throw error;
+            }
+            if (!hold.committed()) await recheck();
+          } finally {
+            guard.close();
+          }
+        };
+      },
+      () => {
+        for (const { row } of candidates)
+          this.db.fonts.finish(row.id, "deleting");
+      },
     );
   }
 

@@ -4,10 +4,10 @@ category: Alojamiento propio
 title: Administrar LaTeX Renderer en tu servidor
 description: Elige una configuración compatible, prepara el host e instala el servicio con actualizaciones y copias de seguridad.
 navOrder: 63
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.2.0"
-revision: "07d796932d02"
-translatedFrom: "f29039b51758"
+revision: "f518b2644eba"
+translatedFrom: "177a5a6c6278"
 ---
 
 ## Opciones de instalación {#現在の提供状況}
@@ -99,6 +99,56 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 ```
 
 En `/admin/`, abre **Claves de API** y busca la clave por nombre y prefijo. En **Detalles**, comprueba el ID de la clave, la cuenta de servicio y los permisos. Pulsa **Revocar** en esa fila y confirma. Después elige **Emitir clave de API**, selecciona la cuenta de servicio, el tipo de clave y los permisos previstos, escribe un nombre y pulsa **Emitir**. Pulsa **Copiar**, guarda la clave en un lugar seguro y pulsa **Cerrar**. La clave solo se muestra una vez. Envíala por un canal seguro.
+
+## Conectar Renderer a la pasarela pública {#ai-relay}
+
+El administrador debe activar una sola vez el relé HTTPS o el agente.
+
+**HTTPS**
+
+Abre **Relé HTTPS** en la configuración del servidor para comprobar la dirección pública. `/mcp` y `/.well-known/oauth-protected-resource/mcp` deben estar disponibles por HTTPS en el puerto 443.
+
+También puedes consultar el estado con `sudo n624-latex server ai https status --json`. Revisa el cambio con `sudo n624-latex server ai https enable` o `sudo n624-latex server ai https disable` y repite el comando con `--approval ID` para aprobarlo. Normalmente, Remote MCP se reinicia. Si está detenido o ha fallado, se guarda la desactivación sin iniciarlo. El relé seguirá desactivado en el próximo inicio. Al desactivar el relé se conserva la clave compartida con el agente.
+
+**Agente**
+
+`server ai` conserva el nombre anterior `server chatgpt` como alias. Usa `--skip` para posponer la configuración. Registra el agente con `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Configura e inicia el servicio por separado y compruébalo con `sudo n624-latex server ai --status`.
+
+`--stop` detiene y deshabilita el servicio. `--retire-key` revoca primero la clave y después detiene y deshabilita el servicio. Para rotar la clave, añade `--rotate-agent-key` al comando de registro. Cuando se haya rotado la clave, reinicia el servicio del agente. Si vuelves a registrarlo después de `--retire-key`, ejecuta en su lugar `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+
+[Añadir la aplicación](/es/docs/ai-connections/#アプリを追加する)
+
+### Adjuntos de ChatGPT {#chatgpt-attachments}
+
+Con Remote MCP directo o el relé HTTPS, Renderer obtiene los archivos. Si `REMOTE_MCP_FILE_ORIGINS` falta o está vacío, la importación está desactivada. Para el agente, consulta los [ajustes de la pasarela](#public-mcp-gateway).
+
+OpenAI no especifica los hosts de entrega. Si cambian, una lista fija puede impedir la importación (`ATTACHMENT_ORIGIN_INVALID`). Para ChatGPT conviene usar `REMOTE_MCP_FILE_ORIGINS=*` en `/etc/latex-renderer/renderer.env`.
+
+> [!WARNING]
+> Usa `*` solo. Mezclarlo con orígenes impide el arranque. Los usuarios que hayan iniciado sesión y tengan `mcp:render` podrán pedir al servicio que acceda a URL HTTPS públicas por el puerto 443 dentro de los límites de tiempo, tamaño y concurrencia.
+>
+> Ambos modos rechazan credenciales, fragmentos, redirecciones, IP literales, direcciones no públicas y nombres conocidos de Renderer y de la pasarela. Los alias desconocidos pueden pasar inadvertidos. No registres URL firmadas ni nombres de host.
+
+Ejecuta `sudo systemctl restart latex-renderer-remote-mcp.service`. Actualiza las herramientas de ChatGPT, comprueba `attachmentImport` en `get_renderer_capabilities` y prueba la importación de un ZIP y la inspección de un PDF. Para desactivar la importación, vacía `REMOTE_MCP_FILE_ORIGINS`, reinicia y actualiza las herramientas.
+
+Solo para una lista exacta, llama a `get_profile` con una cuenta de prueba conectada directamente a Remote MCP. Asigna su ID a `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`, reinicia y actualiza las herramientas. Adjunta una muestra en ChatGPT y llama a `verify_attachment_delivery_origin`. Devuelve solo el origen HTTPS sin descargar el archivo. La pasarela pública no ofrece esta herramienta.
+
+Escribe los orígenes HTTPS verificados (nombres DNS, puerto 443) en `REMOTE_MCP_FILE_ORIGINS` separados por comas. Elimina `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER`, reinicia y actualiza las herramientas.
+
+### Gestión de tu propia pasarela pública {#public-mcp-gateway}
+
+Edita `/etc/latex-renderer-mcp-gateway/gateway.env`. Pausa las nuevas subidas y deja que las llamadas, las subidas y los reintentos de finalización terminen en el mismo proceso antes de reiniciar la pasarela.
+
+Con un agente saliente, la pasarela obtiene los archivos. Si falta `GATEWAY_FILE_ORIGINS`, solo se permite `https://files.oaiusercontent.com`. Un valor vacío desactiva la importación. Usa orígenes verificados separados por comas o `GATEWAY_FILE_ORIGINS=*` para ChatGPT. Se aplican las mismas [reglas de acceso y exclusiones](#chatgpt-attachments). Tras reiniciar, actualiza las herramientas y prueba un ZIP y un PDF.
+
+- [Límites de adjuntos](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Transferencia por agente (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
+- Las llamadas habituales comparten `GATEWAY_MAX_OPERATIONS` (256 por proceso) y `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (normalmente 32 por perfil). `0` quita el límite correspondiente. Aumenta o elimina el antiguo `GATEWAY_MAX_OPERATIONS=2` para superar las dos llamadas.
+- `GATEWAY_QUEUE_WAIT_MS` suele permitir 10000 ms de espera. `0` rechaza de inmediato. `GATEWAY_MAX_QUEUED` (16 en total) y `GATEWAY_MAX_QUEUED_PER_PROFILE` (normalmente 4 por perfil) limitan la cola. Si la cola está llena o se agota el tiempo de espera, la pasarela devuelve `gateway_busy`.
+- Las respuestas que superan `GATEWAY_ORDINARY_RESPONSE_BYTES` (160 KiB por defecto) cuentan por completo para `GATEWAY_LARGE_BUDGET_BYTES` (48 MiB por defecto). `GATEWAY_MAX_RESPONSE_BYTES` limita cada respuesta (24 MiB en el ejemplo). Al alcanzar el límite global o por perfil (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`), esperan las nuevas llamadas y las lecturas por HTTPS y por el canal de archivos del agente. Se puede seguir cancelando. Si la respuesta ocupa una plaza o memoria, el plazo de entrega predeterminado es de 60 segundos desde que está lista, sin importar su tamaño (`GATEWAY_REPLY_DELIVERY_MS`). Consulta los [límites de memoria de los servicios](#service-memory-limits) y la [tabla completa de ajustes](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
+
+`GATEWAY_NATIVE_UPLOADS=off` oculta las subidas nativas por defecto. `test` las ofrece a los perfiles indicados y `on` a todos. Ambos requieren `mcp:render`. Con todos los permisos hay 74 herramientas por defecto y 77 con subidas. Las descargas y la importación por URL son independientes.
+
+Para `test`, llama a `get_profile` desde la pasarela con cada cuenta. Copia cada `structuredContent.id` en `GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS` (uno o más ID distintos, separados por comas sin espacios). Deja la lista vacía con `off` y `on`.
 
 ## Actualizaciones y reversión {#更新とロールバック}
 
@@ -265,13 +315,13 @@ Los ajustes propios del host y sus secretos se almacenan fuera de la aplicación
 
 ## Instalación manual desde tarball y versiones anteriores {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Con APT y `sudo /usr/bin/n624-latex server setup`, el asistente lleva a cabo o guía la extracción, la preparación del host y el registro del propietario. Abre lo siguiente si despliegas manualmente `v1.11.0` o necesitas revisar los límites de acceso o el cambio de autenticación.
+Con APT y `sudo /usr/bin/n624-latex server setup`, el asistente lleva a cabo o guía la extracción, la preparación del host y el registro del propietario. Abre lo siguiente si despliegas manualmente `v1.12.2` o necesitas revisar los límites de acceso o el cambio de autenticación.
 
-> [!DETAILS] Descargar, verificar, desplegar y registrar al propietario con v1.11.0
+> [!DETAILS] Descargar, verificar, desplegar y registrar al propietario con v1.12.2
 >
-> Para una instalación manual nueva usa la versión estable [v1.11.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.11.0), archivo `latex-renderer-server-1.11.0-managed.tar.gz`. Su etiqueta y archivos son inmutables tras publicarse. El despliegue directo desde la rama de desarrollo `main` y el `docker build` local de TeX quedan fuera de la operación admitida.
+> Para una instalación manual nueva usa la versión estable [v1.12.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.12.2), archivo `latex-renderer-server-1.12.2-managed.tar.gz`. Su etiqueta y archivos son inmutables tras publicarse. El despliegue directo desde la rama de desarrollo `main` y el `docker build` local de TeX quedan fuera de la operación admitida.
 >
-> ### Descargar y verificar v1.11.0 {#v1-6-9をダウンロードして検証}
+> ### Descargar y verificar v1.12.2 {#v1-6-9をダウンロードして検証}
 >
 > Ajusta `asset=` según `version=`. A partir de v1.8 usa `latex-renderer-server-$version-managed.tar.gz`. En versiones anteriores, omite `-managed`.
 >
@@ -280,7 +330,7 @@ Con APT y `sudo /usr/bin/n624-latex server setup`, el asistente lleva a cabo o g
 > Como usuario normal, ejecuta lo siguiente en la misma sesión Bash. Se verifican tanto el SHA-256 de GitHub Releases como la firma de procedencia de GitHub Actions. Los datos de procedencia se pasan desde la API pública a `gh`, sin cuenta ni token de GitHub. Si falla un paso, `bundle_root` queda sin definir. Corrige la causa y vuelve a intentarlo.
 >
 > ```bash
-> version=1.11.0
+> version=1.12.2
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

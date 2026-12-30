@@ -1,4 +1,9 @@
 import {
+  fontDiagnosisEvidence,
+  fontOperationEvidence,
+} from "../apps/admin-api/src/services/font-notifications.js";
+import { Notifications } from "../apps/admin-api/src/services/notifications.js";
+import {
   existsSync,
   linkSync,
   mkdirSync,
@@ -272,13 +277,234 @@ it.each([
   },
 );
 
+function recheckRequest(f: ReturnType<typeof fixture>) {
+  return {
+    fontId: f.row.id,
+    expiresAt: Date.now() + 60_000,
+    signal: f.controller.signal,
+    authorizationRevision: (): number | undefined => 3,
+  };
+}
+
+const damage = "font_original_damaged";
+const viewer = {
+  type: "user",
+  role: "owner",
+  id: "owner",
+  userId: "owner",
+} as const;
+
+it("closes only the fully rechecked registration even with shared bytes", async () => {
+  const f = fixture();
+  const store = new Notifications(f.db);
+  const request = recheckRequest(f);
+  const target = request.fontId;
+  const other = f.reserve("2");
+  const at = "2020-01-01T00:00:00.000Z";
+  store.observe(store.beginPoll(), {
+    fonts: [
+      { cause: damage, target: other, result: "missing", at },
+      { cause: "font_compatibility_changed", target, result: "changed", at },
+      { cause: "font_auto_repair_failed", target, result: "failed", at },
+    ],
+  });
+  const original = store.list(viewer);
+  const check = () => store.recheckFont(f.root, "alice", request);
+  const clock = vi.spyOn(Date, "now");
+  onTestFinished(() => {
+    clock.mockRestore();
+  });
+  let time = request.expiresAt - 60_000;
+  clock.mockImplementation(() => ++time);
+  unlinkSync(f.file("woff bytes"));
+  expect((await check()).findings).toEqual([{ id: target, kind: "missing" }]);
+  const id = defined(store.open(damage)).id;
+  store.markSeen(viewer, id);
+  writeFileSync(f.file("woff bytes"), "woff bytes");
+  for (const text of [
+    "output",
+    "{}",
+    "Notice",
+    "Terms",
+    f.row.licenseText,
+    "Declaration for " + target,
+  ]) {
+    writeFileSync(f.file(text), "x".repeat(text.length));
+    expect((await check()).findings).toEqual([{ id: target, kind: "damaged" }]);
+    const incident = defined(store.open(damage));
+    expect(incident.id).toBe(id);
+    expect(incident.seenAt).toEqual(expect.any(String));
+    writeFileSync(f.file(text), text);
+  }
+  expect((await check()).findings).toEqual([]);
+  expect(new Notifications(f.other).list(viewer)).toEqual(original);
+  expect(store.get(viewer, id).closedAt).toEqual(expect.any(String));
+  expect(f.db.settings.get("admin_notifications")?.value_json).not.toMatch(
+    /font_[12]{32}|Alice|alice|Test\.ttf|Notice/,
+  );
+  expect(f.audits()).toEqual([]);
+  expect(f.acquire).not.toHaveBeenCalled();
+});
+
+it("requires exact manual restoration and ignores inventory and cleanup", async () => {
+  const f = fixture();
+  const row = { ...registration("3"), ...blob("manual") };
+  f.db.fonts.reserve(row);
+  f.db.fonts.finish(row.id, "ready");
+  const store = new Notifications(f.db);
+  const request = { ...recheckRequest(f), fontId: row.id };
+  const check = () => store.recheckFont(f.root, "alice", request);
+  expect(await check()).toMatchObject({
+    guidance: "restore_same_bytes_from_backup",
+    plan: null,
+  });
+  const incident = store.open(damage);
+  expect(incident).toBeDefined();
+  writeFileSync(f.file("manual"), "manual");
+  f.db.fonts.reserve(registration("4"));
+  f.db.raw.exec(
+    "UPDATE font_versions SET expires_at='2000' WHERE state='staging'",
+  );
+  const dry = await f.store.diagnose("alice");
+  const cleanup = await f.store.diagnose("alice", defined(dry.plan));
+  expect(cleanup.repaired).toEqual([registration("4").id]);
+  store.observe(store.beginPoll(), {
+    fonts: [
+      ...fontOperationEvidence(f.db),
+      ...fontDiagnosisEvidence(cleanup, new Date().toISOString()),
+    ],
+  });
+  expect(store.open(damage)).toEqual(incident);
+  await check();
+  expect(store.hasOpen(damage)).toBe(false);
+  expect(f.acquire).not.toHaveBeenCalled();
+});
+
+it.each([
+  "expired",
+  "deadline",
+  "revision",
+  "revoked",
+  "cancel",
+  "target",
+  "file",
+  "scope",
+  "owner",
+  "late",
+  "stale",
+  "partial",
+  "roles",
+  "concurrent",
+] as const)("preserves damage on %s recheck", async (mode) => {
+  const f = fixture();
+  const store = new Notifications(f.db);
+  const request = recheckRequest(f);
+  const at =
+    mode === "stale" ? "2099-01-01T00:00:00.000Z" : "2020-01-01T00:00:00.000Z";
+  const finding = {
+    cause: damage,
+    target: request.fontId,
+    result: "missing",
+    at,
+  } as const;
+  store.observe(store.beginPoll(), { fonts: [finding] });
+  const before = store.open(damage);
+  if (mode === "expired") request.expiresAt = Date.now();
+  if (mode === "roles") {
+    f.db.raw.exec(`DROP VIEW font_storage_blobs;
+        CREATE VIEW font_storage_blobs AS SELECT * FROM font_registration_blobs WHERE role='output'`);
+  }
+  if (mode === "partial") {
+    unlinkSync(f.file("Notice"));
+    symlinkSync(f.output, f.file("Notice"));
+  }
+  if (mode === "owner") {
+    f.db.users.insertInvitation({
+      id: "bob",
+      role: "admin",
+      displayName: "Bob",
+      createdBy: "test",
+      timestamp: "date",
+    });
+    f.db.raw.exec("UPDATE font_versions SET scope='shared'");
+  }
+  let calls = 0;
+  request.authorizationRevision = () => {
+    calls++;
+    if (calls === 1 && mode === "concurrent") {
+      queueMicrotask(() => {
+        const other = new Notifications(f.other);
+        other.observe(other.beginPoll(), {
+          fonts: [{ ...finding, at: "2021-01-01T00:00:00.000Z" }],
+        });
+      });
+    }
+    if (calls === 2) {
+      if (mode === "revision") return 4;
+      if (mode === "deadline") {
+        const clock = vi.spyOn(Date, "now").mockReturnValue(request.expiresAt);
+        onTestFinished(() => {
+          clock.mockRestore();
+        });
+      }
+      if (mode === "revoked") return undefined;
+      if (mode === "cancel") f.controller.abort();
+      if (mode === "target") request.fontId = registration("2").id;
+      if (mode === "file") writeFileSync(f.output, "broken");
+      if (mode === "scope")
+        f.db.raw.exec("UPDATE font_versions SET scope='shared'");
+    }
+    if (calls === 3 && mode === "late") f.controller.abort();
+    return 3;
+  };
+  await expect(
+    store.recheckFont(f.root, mode === "owner" ? "bob" : "alice", request),
+  ).rejects.toThrow();
+  expect(store.open(damage)).toEqual(before);
+  expect(f.acquire).not.toHaveBeenCalled();
+});
+
 it("checks original loss even with a good output and preserves that inode", async () => {
   const f = fixture();
   const inode = statSync(f.output).ino;
   unlinkSync(f.file("woff bytes"));
   const dry = await f.run();
   expect(dry.findings).toEqual([{ kind: "missing", id: f.row.id }]);
-  await f.run(defined(dry.plan));
+  const store = new Notifications(f.db);
+  const at = "2020-01-01T00:00:00.000Z";
+  store.observe(store.beginPoll(), {
+    fonts: [
+      ...fontDiagnosisEvidence(dry, at),
+      {
+        cause: "font_auto_repair_failed",
+        target: f.row.id,
+        at,
+        result: "failed",
+      },
+    ],
+  });
+  expect(store.hasOpen("font_auto_repair_failed")).toBe(true);
+  expect(store.hasOpen("font_original_damaged")).toBe(true);
+  expect(fontDiagnosisEvidence({ findings: [] }, at)).toEqual([]);
+  expect(fontDiagnosisEvidence({}, at)).toEqual([]);
+  const firstIncident = defined(store.open(damage)).id;
+  const repaired = await f.run(defined(dry.plan));
+  expect(fontDiagnosisEvidence(repaired, at)).toEqual(
+    fontDiagnosisEvidence(dry, at),
+  );
+  store.observe(store.beginPoll(), { fonts: fontOperationEvidence(f.db) });
+  expect(store.hasOpen("font_auto_repair_failed")).toBe(false);
+  expect(store.hasOpen("font_original_damaged")).toBe(true);
+  await store.recheckFont(f.root, "alice", recheckRequest(f));
+  store.observe(store.beginPoll(), { fonts: fontDiagnosisEvidence(dry, at) });
+  expect(store.hasOpen("font_original_damaged")).toBe(false);
+  // The audit survives. Replaying it must not clear a later diagnosis.
+  store.observe(store.beginPoll(), {
+    fonts: fontDiagnosisEvidence(dry, "2099-01-01T00:00:00.000Z"),
+  });
+  store.observe(store.beginPoll(), { fonts: fontOperationEvidence(f.db) });
+  expect(store.hasOpen("font_original_damaged")).toBe(true);
+  expect(defined(store.open(damage)).id).not.toBe(firstIncident);
   expect(statSync(f.output).ino).toBe(inode);
   expect(readFileSync(f.file("woff bytes"), "utf8")).toBe("woff bytes");
   expect(f.evidence()).toEqual([]);

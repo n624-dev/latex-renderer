@@ -4,9 +4,9 @@ category: API
 title: 公開API
 description: HTTP リクエストで ZIP を送り、変換の状態を確認して PDF を取得します。
 navOrder: 70
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "e5dd6271ebed"
+revision: "a7644271da94"
 ---
 
 ## 利用の流れ
@@ -34,6 +34,7 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
   - `render:draft:read`：共有下書きの一覧と本文を読む。
   - `render:draft:write`：共有下書きを開き、編集、保存する。
   - `render:pdf:inspect`：そのキーが所有するジョブのPDF品質検査を要求し、結果を読む。
+  - `render:fonts:prepare`：Local MCP で本人の個人用フォントだけを取得して登録します。ツールは未提供です。提供後も選択しなければ一覧に出ません。新しい描画用 API キーの発行時に管理者が明示的に選びます。ほかに `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` が必要です。既存のキーには、交換、更新、再接続でも追加されません。 [v1.12.2 Stable からの権限変更](/docs/updates/#permission-changes)
 - **短時間トークン（`uploadTicket` / `jobTicket`）を使う操作**：ZIP アップロード、ジョブの状態取得、キャンセル、成果物取得、削除。更新したチケットでジョブをキャンセルまたは削除するには、キーに `render:create` も必要です。
 
 文書状態の閲覧、変更と改訂整理の実行には、キー発行時に対応するスコープを明示的に選択してください。

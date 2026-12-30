@@ -6,8 +6,8 @@ description: 在终端编译 TeX，下载 PDF、日志和页面预览。
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "ce043fe94fa7"
-translatedFrom: "ca9cf22eac4c"
+revision: "29b5de6aaa26"
+translatedFrom: "7c18f08b9f64"
 ---
 
 在 `main.tex` 所在目录运行 `n624-latex main.tex`，即可将 PDF 保存到同一目录。首次使用请参见[安装 CLI](/zh-CN/docs/client/)配置连接。
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000)：查看输入、条件和各阶段的测量值。用 `--limit` 指定数量，下一页将 `page.nextOffset` 传给 `--offset`。 有了 `render:pdf:inspect` 权限，还可以查看已保存的 qpdf 消息。 即使结构检查失败，PDF 也可能正常打开。
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000)：查看输入、条件和各阶段的测量值。用 `--limit` 指定数量，下一页将 `page.nextOffset` 传给 `--offset`。 有了 `render:pdf:inspect` 权限，还可以查看已保存的 qpdf 消息。 即使结构检查失败，PDF 也可能正常打开。 执行 `projects render` 或 `jobs retry` 后，在同一连接中用返回的任务 ID 运行 `jobs manifest <jobId>`。`fontEvidence.pinned` 显示固定的版本和 ID。如果服务器在受理时返回这些信息，命令行会自动在终端的标准错误输出或菜单结果中显示，无需额外请求。 固定的字体不一定在 PDF 中使用。
   - **PDF 结构检查**
     - `passed` — 通过
     - `failed` — 失败
@@ -434,3 +434,5 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 ## 审计日志 {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` 列出失败，包括拒绝和超时。JSON 保留每条记录并添加 `outcome`。
+
+如果所有者的密钥可读取审计日志和系统状态，文本输出可能会在备份创建失败的结果旁显示“备份期间数据量增加了”。

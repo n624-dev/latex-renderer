@@ -4,10 +4,10 @@ category: Dépannage et sécurité
 title: Dépannage
 description: Diagnostiquez les problèmes de connexion, d’installation, de conversion et de téléchargement.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "8217dd5d5c54"
-translatedFrom: "2692697dfa8b"
+revision: "be3556f51d40"
+translatedFrom: "f40fa9b80af6"
 ---
 
 ## Premières vérifications {#確認する順序}
@@ -17,6 +17,8 @@ translatedFrom: "2692697dfa8b"
 3. **Lisez les diagnostics et le journal.** Sur le web, ouvrez les diagnostics de la page de résultats. Avec la CLI, consultez `.render/errors.json` et le journal détaillé `.render/compile.log`.
 
 Dans le menu d’administration, ouvrez [Notifications](/admin/notifications/) pour voir les problèmes en cours et l’historique. Le nombre indique les notifications en cours non lues. Suivez le lien de chaque notification pour examiner le problème. Le marquage comme lu pour tous ne clôt pas le problème.
+
+Seuls les propriétaires voient les avis sur les polices. Les incidents temporaires des dernières 24 heures sont distincts des dommages confirmés. Les alertes de licence et de sécurité exigent un examen. Les dommages et changements de compatibilité exigent un nouveau contrôle réussi. Un échec automatique exige un nouvel essai réussi ou une intervention explicite.
 
 Les administrateurs peuvent lancer `n624-latex admin notifications list` ou choisir `notifications` dans le menu `n624-latex admin`. Ajoutez `--all` pour voir l’historique. `n624-latex admin notifications get ID` affiche les détails. `n624-latex admin notifications seen ID --yes` marque la notification comme lue pour tous. Elle se ferme une fois le problème résolu. Seuls les propriétaires voient les alertes de sauvegarde.
 

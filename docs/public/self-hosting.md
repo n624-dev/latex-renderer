@@ -4,9 +4,9 @@ category: セルフホスト
 title: 自分のサーバーで運用する
 description: 対応するサーバー構成、導入前の準備、初期設定、更新とバックアップを説明します。
 navOrder: 63
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.2.0"
-revision: "f29039b51758"
+revision: "177a5a6c6278"
 ---
 
 ## 現在の提供状況
@@ -98,6 +98,56 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
 ```
 
 管理画面では、`/admin/` の **APIキー**を開き、名前とプレフィックスで対象のキーを探します。**詳細**でキー ID、サービスアカウント、スコープを確認し、その行の**失効**を押して確認画面でも**失効**を押します。続けて **APIキーを発行**を開き、サービスアカウント、キーの種類、必要なスコープを選び、名前を入力して**発行**を押します。**コピー**でキーを安全な場所に保存してから、**閉じる**を押します。キーは再表示できません。安全な経路で利用者に渡してください。
+
+## 公開ゲートウェイに接続する {#ai-relay}
+
+管理者が最初に一度だけ、HTTPS リレーかエージェントを有効にします。
+
+**HTTPS**
+
+サーバー設定で **HTTPS リレー** を開き、公開アドレスを確認します。HTTPS の 443 番ポートで `/mcp` と `/.well-known/oauth-protected-resource/mcp` が必要です。
+
+状態は `sudo n624-latex server ai https status --json` でも確認できます。`sudo n624-latex server ai https enable` または `sudo n624-latex server ai https disable` で変更内容を確認し、同じコマンドに `--approval ID` を付けて承認します。通常は Remote MCP が再起動します。障害などで停止している場合は、起動せずにリレーを無効にできます。次回起動時もリレーは無効です。無効にしてもエージェントと共用の鍵は残ります。
+
+**エージェント**
+
+`server ai` の旧名 `server chatgpt` も使えます。`--skip` で設定を見送れます。`sudo n624-latex server ai --connect https://latex-mcp.n624.jp` で登録し、サービスを別途設定して起動します。`sudo n624-latex server ai --status` で状態を確認します。
+
+`--stop` は停止と無効化、`--retire-key` は鍵の失効後に停止と無効化を行います。鍵を交換するには登録コマンドに `--rotate-agent-key` を追加します。交換に成功したらエージェントを再起動します。`--retire-key` の後に登録し直した場合は、代わりに `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` を実行します。
+
+[アプリを追加する](/docs/ai-connections/#アプリを追加する)
+
+### ChatGPT の添付ファイル {#chatgpt-attachments}
+
+Remote MCP に直接接続する場合と HTTPS リレーでは、Renderer がファイルを取得します。`REMOTE_MCP_FILE_ORIGINS` が未設定または空なら取り込みは無効です。エージェントでは[ゲートウェイの設定](#public-mcp-gateway)を使います。
+
+OpenAI は配信ホストを公表していません。配信元が変わると個別指定では取得できなくなります（`ATTACHMENT_ORIGIN_INVALID`）。ChatGPT には `/etc/latex-renderer/renderer.env` で `REMOTE_MCP_FILE_ORIGINS=*` を指定するのが実用的です。
+
+> [!WARNING]
+> `*` は単独で使います。個別指定と混ぜると起動できません。`mcp:render` を持つログイン済みの利用者は、時間、容量、同時実行数の範囲内で、公開 HTTPS URL（443 番ポート）からの取得をサービスに依頼できます。
+>
+> どちらの設定でも認証情報やフラグメントを含む URL、リダイレクト、IP アドレスの直接指定、非公開アドレス、既知の Renderer とゲートウェイのホスト名は拒否されます。未登録の別名は判別できません。署名付き URL や配信ホスト名はログに残さないでください。
+
+`sudo systemctl restart latex-renderer-remote-mcp.service` を実行します。ChatGPT でツールを再読み込みし、`get_renderer_capabilities` の `attachmentImport` を確認して ZIP の取り込みと PDF 検査を試します。無効にするには `REMOTE_MCP_FILE_ORIGINS` を空にし、再起動して再読み込みします。
+
+個別指定する場合だけ、Remote MCP に直接接続したテストアカウントで `get_profile` を呼びます。その ID を `REMOTE_MCP_ATTACHMENT_VERIFICATION_USER` に設定し、再起動して再読み込みします。ChatGPT にサンプルを添付して `verify_attachment_delivery_origin` を呼ぶと、ファイルを取得せず HTTPS オリジンだけを返します。公開ゲートウェイではこのツールを使えません。
+
+確認した HTTPS オリジン（DNS 名、443 番ポート）を `REMOTE_MCP_FILE_ORIGINS` にカンマ区切りで指定します。`REMOTE_MCP_ATTACHMENT_VERIFICATION_USER` を削除し、再起動して再読み込みします。
+
+### 公開ゲートウェイを自分で運用する場合 {#public-mcp-gateway}
+
+`/etc/latex-renderer-mcp-gateway/gateway.env` を編集します。新規アップロードの受付を止め、実行中の操作、アップロード、完了処理の再試行が同じプロセスで終わってからゲートウェイを再起動します。
+
+外向きのエージェントではゲートウェイが取得します。`GATEWAY_FILE_ORIGINS` が未設定なら `https://files.oaiusercontent.com` だけを許可し、空なら取り込みを無効にします。確認済みのオリジンをカンマ区切りで指定します。ChatGPT には `GATEWAY_FILE_ORIGINS=*` が実用的です。[取得できる範囲と除外条件](#chatgpt-attachments)は共通です。再起動後にツールを再読み込みし、ZIP と PDF で試します。
+
+- [添付の上限](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), エージェント中継 (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
+- 通常の呼び出しの同時実行数は `GATEWAY_MAX_OPERATIONS`（プロセスあたり 256 件）、`GATEWAY_MAX_OPERATIONS_PER_PROFILE`（通常はプロファイルあたり 32 件）までです。各上限は `0` で解除できます。以前の `GATEWAY_MAX_OPERATIONS=2` が残っていると 2 件までなので、値を増やすか行を削除します。
+- `GATEWAY_QUEUE_WAIT_MS` は通常 10000 ミリ秒で、`0` なら即座に拒否します。待機件数は `GATEWAY_MAX_QUEUED`（全体で 16 件）、`GATEWAY_MAX_QUEUED_PER_PROFILE`（通常はプロファイルあたり 4 件）で制限します。待機枠が埋まっているか待ち時間を過ぎると `gateway_busy` が返ります。
+- `GATEWAY_ORDINARY_RESPONSE_BYTES`（既定 160 KiB）を超える応答は全体を `GATEWAY_LARGE_BUDGET_BYTES`（既定 48 MiB）に計上します。`GATEWAY_MAX_RESPONSE_BYTES`（設定例 24 MiB）は応答ごとの上限です。全体またはプロファイル別の上限（`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`）に達すると、新しい呼び出しと HTTPS およびエージェントのファイル通信の読み取りが待機します。キャンセルは可能です。実行枠や待機枠、メモリを確保している応答は、サイズにかかわらず、送信準備が整ってから既定で 60 秒以内に送信を終える必要があります（`GATEWAY_REPLY_DELIVERY_MS`）。[サービスのメモリ上限](#service-memory-limits)と[設定一覧](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md)も確認してください。
+
+既定の `GATEWAY_NATIVE_UPLOADS=off` では直接アップロードを表示しません。`test` は指定したプロファイル、`on` は全プロファイルが対象で、いずれも `mcp:render` が必要です。全権限があれば既定で 74 個、有効時は 77 個のツールが使えます。ダウンロードと URL からの取り込みには影響しません。
+
+`test` では各アカウントでゲートウェイ経由で `get_profile` を呼び、`structuredContent.id` を `GATEWAY_NATIVE_UPLOAD_TEST_PROFILE_IDS` に設定します。重複しない ID を 1 件以上、空白なしのカンマ区切りで入力します。`off` と `on` では空にします。
 
 ## 更新とロールバック
 
@@ -264,13 +314,13 @@ Admin Web の **システム → 状態** で、**設定された出力方式**�
 
 ## 手動配置、旧版向けの構築手順（tarball 導入）
 
-APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準手順では、以下の手動展開、ホスト準備、所有者スクリプト実行はウィザードが案内、処理します。手動で `v1.11.0` 配布物から構築する場合や、内部の公開境界、認証変更手順を確認したい場合は以下を開いてください。
+APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準手順では、以下の手動展開、ホスト準備、所有者スクリプト実行はウィザードが案内、処理します。手動で `v1.12.2` 配布物から構築する場合や、内部の公開境界、認証変更手順を確認したい場合は以下を開いてください。
 
-> [!DETAILS] v1.11.0 の手動ダウンロード、検証、配置、Owner 登録の詳細手順を表示
+> [!DETAILS] v1.12.2 の手動ダウンロード、検証、配置、Owner 登録の詳細手順を表示
 >
-> 新規の手動導入には、正式版リリース [v1.11.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.11.0)（`latex-renderer-server-1.11.0-managed.tar.gz`）を使用します。このリリースは公開後にタグや配布ファイルを差し替えできない設定です。開発中の `main` ブランチからの直接配置やローカルでの TeX 用 `docker build` は一般運用ではサポート対象外です。
+> 新規の手動導入には、正式版リリース [v1.12.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.12.2)（`latex-renderer-server-1.12.2-managed.tar.gz`）を使用します。このリリースは公開後にタグや配布ファイルを差し替えできない設定です。開発中の `main` ブランチからの直接配置やローカルでの TeX 用 `docker build` は一般運用ではサポート対象外です。
 >
-> ### v1.11.0をダウンロードして検証 {#v1-6-9をダウンロードして検証}
+> ### v1.12.2をダウンロードして検証 {#v1-6-9をダウンロードして検証}
 >
 > 版を変えたら `asset=` も合わせます。 v1.8 以降は `latex-renderer-server-$version-managed.tar.gz` を使い、それ以前の版では `-managed` を省きます。
 >
@@ -279,7 +329,7 @@ APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準�
 > 通常のユーザーで、同じ Bash セッション内で次を実行します。GitHub Releases の SHA-256 と GitHub Actions のビルド来歴署名（Attestation）の両方を検証します（公開 API の来歴データを `gh` に渡すため、GitHub ログインやトークンは不要です）。途中で失敗した場合は `bundle_root` が設定されないため、原因を解決してからやり直してください。
 >
 > ```bash
-> version=1.11.0
+> version=1.12.2
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

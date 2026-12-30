@@ -24,8 +24,9 @@ export function publicGatewaySession(
   tokens: GatewayOAuthTokens,
   pending: ConnectionAuthorization,
   client = "test-client",
+  rendererChoices?: ConnectionAuthorization["scopes"],
 ) {
-  const pair = publicGatewayTokenPair(tokens, pending, client);
+  const pair = publicGatewayTokenPair(tokens, pending, client, rendererChoices);
   const token = pair.access_token;
   const auth = tokens.authenticate(token);
   if (!auth) throw new Error("Missing gateway authorization");
@@ -36,6 +37,7 @@ export function publicGatewayTokenPair(
   tokens: GatewayOAuthTokens,
   auth: ConnectionAuthorization,
   client = "test-client",
+  rendererChoices?: ConnectionAuthorization["scopes"],
 ) {
   const redirect = "https://client.example.com/callback",
     verifier = "a".repeat(43);
@@ -62,6 +64,7 @@ export function publicGatewayTokenPair(
     request,
     auth.id,
     auth.scopes,
+    rendererChoices,
   );
   return tokens.exchangeCode(
     client,

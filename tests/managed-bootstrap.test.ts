@@ -216,6 +216,7 @@ it("defers inherited automatic Apply but admits explicit application cutover", a
       managedStable +
       "') })",
     {
+      performance: globalThis.performance,
       managerState: {
         current: { policy },
         update: (fn: (state: { policy: typeof policy }) => unknown) =>

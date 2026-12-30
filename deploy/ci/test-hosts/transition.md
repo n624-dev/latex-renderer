@@ -11,7 +11,8 @@
 Rehearse on a branch declaring a managed RC version newer than v1.7.8.
 The branch attestation checks the version in that exact commit. No tag or
 release is needed. Each cell provisions once and uses the same container
-for three boots. Debian 13 and Ubuntu 24.04 each run classic and compact
+for three boots, with one extra boot in the first custom PEM rehearsal below.
+Debian 13 and Ubuntu 24.04 each run classic and compact
 on native amd64 and arm64, starting at v1.7.4. Two more cells of a full run
 start at v1.7.8, reached from v1.7.4 by an automatic update: Debian amd64 classic and Ubuntu arm64 compact. The ceiling
 is 360 runner-minutes for one cell or 3,600 for all ten, plus the shared build and verification jobs. Record
@@ -66,28 +67,121 @@ and `transition_cell=all`, or select `debian-amd64-classic` and
 in those two cells runs [the fixture](font-guest.sh). It follows the final
 boot and validation of all five restore records. It uses up to 60 minutes
 of unused phase time inside the existing deadline. Exhaustion fails the
-cell. Release, compact, latest, Ubuntu and both ingress guests keep their
+cell. Release, compact, latest, Ubuntu and ingress guests keep their
 existing assertions and execution paths.
 
+Before rollback, after the candidate smoke test, the applied record saves
+`fontRuntime` from the committed Image Manager state and the Worker's local
+image. Check the configured ID, native platform, LuaLaTeX capability and
+Runtime identity against the verified candidate archive's renderer files.
+Recovery restores the predecessor's Manager state. A failed capture records
+the unavailable check and fails the font phase after ordinary recovery.
+
 The final boot runs the predecessor. The fixture checks the candidate
-package's Node against the guest executable, builds a separate frozen
-workspace from the same archived checkout and stops the restored Worker.
-The [disposable image build](font-images.mjs) uses its native rootless
-engine. Build acquisition ends before the [restricted suite](../../../tests/font-inspection-restricted.test.ts).
+package's Node against the executable under `/usr/lib/n624-latex/runtime`
+and builds a separate frozen workspace under `/opt/font-test` from the same
+archived checkout. It drains maintenance and stops the restored Worker and
+Image Manager. The [disposable image build](font-images.mjs) uses the
+Worker's existing native rootless engine. Acquisition ends before inspection.
+Run the [direct and web suite](../../../tests/font-inspection-restricted.test.ts)
+first (600 seconds), then the [archive suite](../../../tests/font-archive-restricted.test.ts)
+(900 seconds), then the distinct-account handoff. Both suites use the same
+compiled Worker, socket, daemon ID, Debian inspection image ID and exclusive
+container name. After the handoff, recheck the applied Runtime on that
+daemon against the checkout and run the [load suite](../../../tests/font-load-restricted.test.ts)
+as the Worker (360 seconds). Only the full local candidate ID goes into
+`FONT_LOAD_TEST_IMAGE`. Missing images, incompatible Node linkage or a
+different daemon require investigation. Never pull, rebuild, add library
+mounts or substitute the restored image for this check.
+Each deadline is subordinate to the remaining guest budget.
 The installed services receive no test settings. The guest and volumes
 must be discarded. No image is selected for rendering or pushed.
 
-Require a successful job and the separate seven-day artifact
+Require a successful job and the separate artifact
 `font-proof-<commit>-<architecture>-<attempt>` for **each** architecture.
+Branch validation on `test/v1.13-hosts` keeps font and transition evidence
+for one day. Other callers retain the existing seven-day window.
 Record the workflow run, attempt and artifact digest. Check `images.json`
 against the commit and archive in `transition.jsonl` and verify the file
 hashes. Check `result.json` against the image record digest and candidate ID.
-It contains passing test names, effective limit observations, two transformed
-receipts, the distinct service IDs, shared group and cleanup result. Missing,
+It contains passing test names for all three files, effective limit and mount
+observations, two transformed receipts, the ZIP and Debian XZ receipts,
+the distinct service IDs, shared group and cleanup result. Missing,
 partial or skipped evidence cannot establish isolation. The measurements
 cover [Debian-stage images](../../../renderer/PROVENANCE.md#disposable-image-measurements)
-and a [direct handoff](../../../docs/font-inspection.md#disposable-ci).
-Full release, service-unit and production load evidence remain outstanding.
+and the [two-account handoff](../../../docs/font-inspection.md#disposable-ci).
+
+Require `handoff.json` alongside `result.json`. Compare the image, architecture,
+`imagesSha256`, service IDs, group and `Axis.ttf` with the existing result.
+Require `approval: fixture-only` and exactly two ordered web results.
+
+- WOFF uses recipe 1 and must reproduce the checkout's `Axis.ttf` byte for byte.
+- WOFF2 uses recipe 2. Compare its original, output and glyphs with the
+  `glyf+loca+hmtx` result in `transforms`. Check the receipt against the
+  decoder snapshot, packages and hash in `images.json`.
+- Both must match the earlier isolated reader's exact recipe and response
+  hashes, including the receipt, face frame and binary output. Require
+  ProofAxis, its weight axis, LuaLaTeX eligibility, seven glyphs and the
+  same cmap digest. Require `claims: [true, false]`, `replayRejected: true`
+  and `removed: true` for each. The API checks slot cleanup and the Worker
+  checks its journal and fixed container name after each attempt.
+
+Require two more entries in `handoff.json` under `archives`, in order.
+Compare each outer `artifact`, `original` and `output` with the corresponding
+`result.json` archive receipt. Compare `memberSha256` with the SHA-256 of
+its exact UTF-8 member name without a newline. Check `archiveWorkerSha256`
+and `archiveVerifierSha256` in `images.json` against the compiled Worker
+and database copies of `font-archive-inspection.js`.
+
+- `zip` uses a synthetic GitHub Releases review of `fonts/Axis.woff2`.
+  Require the direct transformed WOFF2 recipe, receipt, glyphs and
+  `responseSha256` for the complete member response.
+- `debian` uses a synthetic Debian main review of
+  `usr/share/fonts/truetype/Axis.ttf` from `data.tar.xz`. Require unchanged
+  checkout bytes, null recipe, options, receipt and glyphs, and
+  `responseSha256` equal to the earlier Debian `frameSha256`.
+- Require the same ProofAxis face, engines, claim sequence, replay denial
+  and cleanup checks as the web results. Require exactly backup, restore,
+  server and unpack in `grants`. Keep the inputs, reviews, claim IDs and
+  raw frames outside the artifact. The guest rechecks both reports after
+  the load suite and the runner requires both files after copying.
+
+All five transfers and the four replay attempts share the existing
+135-second API and 125-second Worker windows. The reviews expire after
+120 seconds and the Worker shutdown signal still fires after 80 seconds
+from the first request. Treat missing inputs, skipped checks, timeouts
+and either account's failure as a failed cell. Discard private inputs with
+the guest. The in-memory claims do not establish production authorization
+or replay protection after a restart.
+
+Compare `runtime.json` with the applied record and the Runtime in
+`result.json`. Its bytes are Docker's local image size including TeX and
+languages. `runtime-packages.txt` lists installed Debian versions from
+`dpkg-query` in that image. Check its digest and the three load receipts,
+including both ordered TTC faces, cache sizes and hashes, and cancellation
+after warmup. The separate `images.json` delta covers only the two Debian
+stages. Neither measurement gives a full Runtime size delta, compressed
+transfer size or TeX package SBOM. Both native results, service-unit
+validation and production load evidence remain outstanding.
+
+For B14 require a separate `result.json.b14` object on both architectures.
+The required load hook uses the compiled Worker and core under the storage
+lease. Root supplies a fixture-only approval and isolated state and environment
+files pointing at the verified Apply image. These files have no service role.
+The recipe binds the Runtime, mounted tools, Worker, lease and cache modules,
+seccomp profile, container IDs and timeout. The input binds the ordered F1
+records and a challenge derived from this run's `imagesSha256`.
+
+Check `approval` equals `fixture-only`, the Runtime and image record digests,
+LuaLaTeX, recipe and input hashes, then `originals` and `loaded` in order
+(Pair.ttc faces 0 and 1, Features.otf face 0). Require the measured cache
+size and SHA-256 and `removed: true`. The guest checks the actual cache
+groups, reader removal and both journal paths before accepting the summary.
+Keep bytes, claims and challenge material out of artifacts. The four titles
+and three single-file receipts alone cannot pass B14. Report a timeout with
+the architecture, run and attempt. Keep the shared 360-second limit and
+all existing mixed, XeLaTeX and cancellation checks. This rehearsal grants
+no registration, switch or production readiness.
 
 ## Restricted ingress rehearsal
 
@@ -98,6 +192,12 @@ With `baseline=transition`, `ingress_rehearsal=true` requires the passive
 diagnostics and installed scheduler together, plus a separate guest for
 the hostname checks below. Start with one cell, then
 cover all ten. Use `false` (the default) separately for ordinary restore.
+On `test/v1.13-hosts`, an individually selected Debian classic rehearsal
+from 1.13.0 RC 2 onward in that RC series also requires the
+[two verified HTTPS builds](https-builds.md) for #555. In those cells
+require a third runner with the [serving A evidence](https-predecessor.md#reviewing-the-dedicated-guest).
+It gets its own 360-minute job and stops after the second boot. It cannot
+satisfy the historical, C6 or ordinary recovery contracts.
 The last command runs independent hardening contracts, four container
 cells and the supplementary KVM job.
 
@@ -124,9 +224,14 @@ The opt-in branch forks after the usual paused, ready and applied records.
 It replaces the remaining restore exercise on that disposable guest. Use
 the default run separately for recovery and release validation. Inspect each
 `transition-<commit>-<image>-<architecture>-<mode>-<baseline>-<attempt>`
-artifact's `transition.jsonl` against `ingress-evidence.jq`. Require all
-four additional records, in order, and no failure record. Ordinary
+artifact's `transition.jsonl` against `ingress-evidence.jq`. Require the
+four common records below in order, the three additional records described
+under [custom PEM](#first-custom-pem-cell) in the selected cell and no failure record. Ordinary
 restore keeps its separate `transition-evidence.jq` contract.
+
+The two individual Debian classic cells on `test/v1.13-hosts` also run an
+independent [HTTPS configuration recovery guest](https-config-recovery.md).
+Review its `-config-recovery` artifact separately from the records below.
 
 1. **ingress-helper** checks the protected ledger, current release, selected
    slot and installed launcher. The checked current and rollback trees are
@@ -142,7 +247,8 @@ restore keeps its separate `transition-evidence.jq` contract.
 2. The helper record also requires a current-pair no-op through the installed
    nested apply preload. A separate apply runtime in the same transient
    service exercises exclusive candidate creation, syntax and foreground
-   launch, listener ownership and cleanup. The callback sends no requests.
+   launch, listener ownership and cleanup. Only the first custom PEM cell
+   sends requests to the private candidate.
    **ingress-observer** repeats the passive service, procfs and cgroup checks
    in a CI-only unit. The guest loads this copy of the installed completion
    profile before starting the listener. Both probes require the original
@@ -166,7 +272,10 @@ restore keeps its separate `transition-evidence.jq` contract.
    historical bytes. The actual store must accept the retained proof
    with the confirmed selector and the original volatile lock.
 4. **ingress-expired** requires a new PID 1 invocation and lock on fresh
-   tmpfs. Stopped retry must fail. Before any diagnostic manager reload,
+   tmpfs. The boot marker can appear while stopped recovery is running.
+   The guest waits for the scheduled check, then verifies that stopped
+   recovery failed with exit 1 before that check started.
+   Before any diagnostic manager reload,
    the guest checks the installed fragments, link, effective restrictions,
    dependency edges and trigger in both directions. The timer can fire
    while the guest is booting. The service's monotonic start must follow
@@ -181,12 +290,48 @@ restore keeps its separate `transition-evidence.jq` contract.
    restart and the diagnostic.
    The guest is then discarded.
 
+### First custom PEM cell
+
+Only the non-hostname `debian-amd64-compact` guest from v1.7.4 inserts
+these records between `ingress-observer` and `ingress-retained`. Allow
+15 minutes of unused phase time inside the existing deadline. A missing
+record, exhausted budget or failed check fails the cell. Keep the native
+package digest with the commit, archive digest, slot, run and attempt.
+
+1. **ingress-candidate** requires the validation release, retained predecessor,
+   selected updater envelope and installed completion units. With the real
+   registered runtime, the helper must independently report
+   `runtime-unconfirmed` before and after the candidate. The historical
+   post-update check must still refuse `rollback-incompatible`. The separate
+   candidate diagnostic acquires the mutation lock afresh. It keeps the
+   installed probe and service CA policy for the loopback HTTPS listener,
+   including direct Gateway responses, local denials and separate rate
+   limits. It checks cleanup and the original worker on both sides.
+   `published=false` is mandatory.
+2. **ingress-pending** records an explicitly seeded commit with that
+   worker's generation digest. The fixture stops the listener, stages
+   the existing boot-only selectors and verifies the canonical journal
+   without a continuity proof. It enables the installed loopback listener
+   for startup. Neither owner is invoked manually on this pass.
+3. **ingress-online** requires a fresh PID 1 and volatile lock, successful
+   authentication recovery, the active listener, and exit 0 from the actual
+   timer's completion service. Check the trigger and target ordering,
+   unchanged configuration and management file identities, selected build
+   and empty journals. The stopped and online owners must complete on
+   this same boot. An idle service exit alone gives no evidence. Only then
+   does the guest stop the listener and seed a separate commit for the
+   retained and expired checks. Those must still prove refusal on the
+   following boot.
+
 A container restart preserves the kernel boot ID. The KVM job currently
-checks general reboot infrastructure only. No cell establishes a positive
-same-boot online completion, automatic LAN front
-visibility, live route verification, publication, guarded reload or rollback.
-Repeat the installed matrix with a valid same-boot handoff, both TLS paths and
-a compatible rollback pair before activation. See the
+checks general reboot infrastructure only. These records cannot prove
+that an application update published a configuration. Both available
+baselines predate the guards. A supervised trial needs two independently
+verified releases with compatible rollback readers, a managed runtime
+and a separately reviewed host profile. The guest has no enrolled automatic
+LAN front. Do not substitute a backend-only success for its binary,
+startup marker, listener ownership and TLS evidence. Repeat both TLS paths,
+including guarded reload, rollback and interruption, before activation. See the
 [restricted runtime review](../../../docs/standalone-ingress.md#restricted-runtime-review-before-activation)
 for the required permissions and exclusions.
 

@@ -18,6 +18,7 @@ import {
   mkdtemp,
   open,
   readFile,
+  readdir,
   realpath,
   rename,
   rm,
@@ -98,6 +99,9 @@ import { deploymentFailure, recordUpdateFailure } from "./release-failure.mjs";
 
 const variant = process.env.CI_UPDATE_BASELINE;
 const transitionHost = variant === "transition";
+const servingGuest = process.env.HTTPS_PREDECESSOR_GUEST;
+if (servingGuest !== undefined)
+  assert(transitionHost && ["true", "false"].includes(servingGuest));
 const currentStable = variant === "current-stable";
 const predecessorTag = process.env.CI_UPDATE_PREDECESSOR_TAG;
 const predecessor = isPredecessorBaseline(variant);
@@ -295,16 +299,31 @@ async function runUpdate() {
   // CI inputs become private root-owned bytes before any verification or use.
   const artifact = await stageCandidateArchive(root, input, tag);
   await copyAsCaller(proofInput, attestationBundle);
-  await (
-    validationSourceRef ? verifyCiValidationArtifact : verifyCiReleaseArtifact
-  )({
+  const pin = {
     artifact,
     tag,
     commit,
     digest,
     attestationBundle,
     sourceRef: validationSourceRef,
-  });
+  };
+  let handoff;
+  if (
+    transitionHost &&
+    (process.env.HTTPS_PREDECESSOR_ID ||
+      process.env.HTTPS_BUILDS_DIGEST ||
+      servingGuest === "true" ||
+      (await readdir("/assets")).includes("https-predecessor"))
+  ) {
+    await stage("https-builds-verification");
+    const { verifyTransitionBuilds } =
+      await import("./test-hosts/https-builds-guest.mjs");
+    handoff = await verifyTransitionBuilds(root, pin, input, proofInput);
+  } else {
+    await (
+      validationSourceRef ? verifyCiValidationArtifact : verifyCiReleaseArtifact
+    )(pin);
+  }
   run("/usr/bin/tar", [
     "-xzf",
     artifact,
@@ -315,15 +334,11 @@ async function runUpdate() {
   ]);
   const candidate = join(root, serverDirectory(tag.slice(1)));
   const target = {
+    ...pin,
     version: tag.slice(1),
-    tag,
-    commit,
-    artifact,
-    digest,
-    attestationBundle,
-    sourceRef: validationSourceRef,
     source: candidate,
   };
+  const httpsBuilds = await handoff?.(target);
   // Recreate both /run barriers on every boot, including resumed Apply.
   // Historical releases schedule the bootstrap directly after ten seconds;
   // creating this drop-in only after owner/render smoke leaves a live job
@@ -353,6 +368,7 @@ async function runUpdate() {
       root,
       run,
       target,
+      httpsBuilds,
       maintenance,
       completeDeferredRuntimeRebuild,
     });
@@ -862,6 +878,7 @@ async function runUpdate() {
     return pauseTransition({
       run,
       target,
+      httpsBuilds,
       slots,
       fixture,
       data,

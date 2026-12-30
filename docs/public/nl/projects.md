@@ -4,10 +4,10 @@ category: Projecten
 title: TeX- en ZIP-bestanden voorbereiden
 description: Kies de bestanden die je verstuurt, controleer de limieten en stel sjablonen en bibliografieën per engine in.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "824d9e1bf737"
-translatedFrom: "b0625e2488c0"
+revision: "24649d38025f"
+translatedFrom: "e33ba17897df"
 ---
 
 ## Projectstructuur {#構成}
@@ -62,6 +62,8 @@ pLaTeX en upLaTeX vereisen de Japanse collectie. `fontspec` werkt met LuaLaTeX e
 Het document bepaalt hoe de bibliografie wordt verwerkt. Een traditionele bibliografie gebruikt `\bibliographystyle{plain}` (`jplain` in de Japanse voorbeelden) en `\bibliography{references}`. Zet voor Biber `\usepackage[backend=biber]{biblatex}` en `\addbibresource{references.bib}` in de preambule en `\printbibliography` in de tekst. In beide gevallen heb je `\cite{sample}` nodig en een `.bib`-bestand met de bijbehorende vermelding. De combinaties in de tabel zijn de representatieve voorbeelden waarvoor de CI van de renderer-image controleert of verwijzingen en bibliografie kloppen.
 
 ## Opgeslagen projecten en revisies {#保存projectと改訂}
+
+Controleer vóór de volgende conversie in het revisiemenu de vastgelegde bestandsnamen, versies en ID’s van de lettertypen. Klap de extra lettertypen uit in de conversiegeschiedenis of bij de lettertypecontrole. Als dezelfde registratie toegankelijk is, ziet u ook de familie en stijl. Onbevestigde versies worden niet vervangen door huidige versies.
 
 Documenten die in de webapp (`/app/`) worden geconverteerd, worden in projecten opgeslagen.
 

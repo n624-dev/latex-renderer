@@ -63,9 +63,9 @@ def runtime():
     return guard
 
 
-def run(*args):
+def run(*args, env=None):
     return subprocess.run(args, check=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, timeout=120, text=True).stdout.strip()
+                          stderr=subprocess.DEVNULL, timeout=120, text=True, env=env).stdout.strip()
 
 
 def show(unit, name):
@@ -111,6 +111,31 @@ def applied_generations(guard):
     return applied, guard.APP + "/releases/" + baseline["tag"] + "-" + baseline["commit"][:12]
 
 
+def first_cell(applied):
+    return (applied.get("mode") == "compact" and applied.get("architecture") == "amd64" and
+            applied["baseline"]["tag"] == "v1.7.4" and freedesktop_os_release()["ID"] == "debian")
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value).encode()).hexdigest()
+
+
+def pair_identity(guard, lock):
+    pair = guard._update_pair()
+    require(isinstance(pair, tuple) and len(pair) == 2)
+    info = os.fstat(lock)
+    return dict(pair=digest(pair), lock=digest([os.fstatvfs(lock).f_fsid, guard.file_version(info)]))
+
+
+def check_build(guard, release, applied):
+    manifest = guard.runtime_policy(release + "/.latex-renderer-release.json")
+    require(manifest.get("validationOnly") is True and manifest["repository"] == "n624-dev/latex-renderer")
+    require(manifest["commit"] == applied["commit"] and
+            os.path.basename(release) == "v" + manifest["version"] + "-" + applied["commit"][:12])
+    state = guard.updater_state()
+    require(state["current"] == applied["slot"] and state["pending"] is None and state["candidate"] is None)
+
+
 def helper():
     guard = runtime()
     with ExitStack() as stack:
@@ -128,6 +153,13 @@ def helper():
             version = os.path.basename(release).removeprefix("v").rsplit("-", 1)[0]
             pair = guard._update_pair()
             require(isinstance(pair, tuple))
+            routes = first_cell(applied)
+            if routes:
+                stage("profile")
+                check_build(guard, release, applied)
+                require(guard._ingress_update_qualification() == (pair, "runtime-unconfirmed"))
+                before = pair_identity(guard, locks[0])
+                stage("rollback-refusal")
             # Only rehearse refusal. Retain the historical files and never
             # substitute a qualified host or override the installation veto.
             require(guard._apply_update_ingress(pins, previous, version, pair, slot) == "rollback-incompatible")
@@ -135,11 +167,31 @@ def helper():
             guard.require_updater_journals_idle()
             # The fixture already installed the current managed pair. Exercise
             # the real nested provider and both snapshots on its no-op path.
+            if routes:
+                stage("current-pair")
             guard._run_nested_ingress(pins, guard.IngressOperation.APPLY, release)
             guard.require_updater_journals_idle()
+            require(guard._update_pair() == pair)
             node, _ = guard.active_node(pins)
         # Separate permission probe below takes the same lock afresh.
-    run(node, "--input-type=module", "-e", f"import {{helperAccess}} from '{ACCESS}'; await helperAccess()")
+    if not routes:
+        run(node, "--input-type=module", "-e", f"import {{helperAccess}} from '{ACCESS}'; await helperAccess()")
+        return
+    stage("candidate")
+    worker = run(node, "--input-type=module", "-e",
+                 f"import {{candidateRoutes}} from '{ACCESS}'; console.log(await candidateRoutes())",
+                 env=guard.service_environment())
+    require(re.fullmatch("[0-9a-f]{64}", worker) and worker != "0" * 64)
+    stage("candidate-after")
+    with ExitStack() as stack:
+        locks = guard.admission_locks(stack, ["updater-helper"])
+        require(len(locks) == 2 and pair_identity(guard, locks[0]) == before)
+        guard.require_restore_complete()
+        guard.require_updater_journals_idle()
+        require(guard._ingress_update_qualification() == (pair, "runtime-unconfirmed"))
+        check_build(guard, release, applied)
+        guard.require_boot_selection(release)
+        print(worker, before["pair"], before["lock"])
 
 
 def observer_profile(contents, profile=AUTH):
@@ -271,12 +323,20 @@ def installed_profile(guard):
     require(show(ONLINE, "ReadWritePaths").removeprefix("-") == SETTINGS + "installation-transaction")
 
 
-def scheduled_refusal(guard):
+def scheduled_result(guard, *, expired):
     # OnBootSec is relative to PID 1 startup in the guest. The timer can
     # enqueue the job before multi-user.target, but ExecStart must wait.
     deadline = time.monotonic() + 145
-    while (show(ONLINE, "ActiveState") != "failed" or
-           show(TIMER, "SubState") == "running"):
+    state = "failed" if expired else "inactive"
+    while True:
+        active = show(ONLINE, "ActiveState")
+        if not expired and active == "failed":
+            stage("online-result")
+            raise ValueError("Installed HTTPS completion failed")
+        if active == state:
+            timer = show(TIMER, "SubState")
+            if timer == "elapsed" or (expired and timer != "running"):
+                break
         require(time.monotonic() < deadline)
         time.sleep(1)
     installed_profile(guard)
@@ -290,9 +350,24 @@ def scheduled_refusal(guard):
     ready = int(show("multi-user.target", "ActiveEnterTimestampMonotonic"))
     start = int(show(ONLINE, "ExecMainStartTimestampMonotonic"))
     require(0 < trigger <= start and 0 < ready <= start)
+    if not expired:
+        stage("online-result")
+        require(show(ONLINE, "Result") == "success" and show(ONLINE, "ExecMainStatus") == "0")
+        require(show(ONLINE, "ExecMainCode") == "1" and int(show(ONLINE, "ExecMainExitTimestampMonotonic")) > start)
+        require(show(AUTH, "Result") == "success" and show(AUTH, "ActiveState") == "active")
+        listener = "latex-renderer-ingress.service"
+        require(show(listener, "ActiveState") == "active" and show(listener, "SubState") == "running")
+        require(0 < int(show(AUTH, "ExecMainExitTimestampMonotonic")) <=
+                int(show(listener, "ExecMainStartTimestampMonotonic")) <= start)
+        return dict(timer=TIMER, service=ONLINE, afterTarget=True, status=0)
+    require(0 < int(show(AUTH, "ExecMainExitTimestampMonotonic")) <= start)
     stage("service-refusal")
     require(show(ONLINE, "Result") == "exit-code" and show(ONLINE, "ExecMainStatus") == str(os.EX_CONFIG))
     return dict(timer=TIMER, service=ONLINE, afterTarget=True, status=os.EX_CONFIG)
+
+
+def scheduled_refusal(guard):
+    return scheduled_result(guard, expired=True)
 
 
 def access(guard, rollback):
@@ -312,6 +387,11 @@ def access(guard, rollback):
         previous = guard.check_code_tree(rollback, release=True)
         rollback_ok = compatible(previous, expected)
         require(guard._UPDATE_GUARDS == GUARDS and not rollback_ok)
+        if first_cell(applied):
+            stage("selection")
+            require(guard._retained_update(selected, previous))
+            require(selected.digests[release + "/.latex-renderer-updater.json"] == applied["slot"])
+            guard._check_completion_units(selected)
         for path, name in ((GUARD, "privileged-runtime.py"), (HELPER, "update-manager-helper-launcher.sh")):
             with guard.open_sealed(path, executable=True) as (_, fd):
                 require(guard.sha256(fd) == hashlib.sha256((SOURCE / name).read_bytes()).hexdigest())
@@ -321,7 +401,12 @@ def access(guard, rollback):
         require(guard.independent_runtime())
         node, _ = guard.active_node(pins)
     stage("helper")
-    run(*command)
+    result = run(*command)
+    if first_cell(applied):
+        require(re.fullmatch("[0-9a-f]{64}( [0-9a-f]{64}){2}", result))
+        worker, pair, lock = result.split()
+    else:
+        require(not result)
     record("ingress-helper", image=freedesktop_os_release()["ID"], selected=True, rollback=rollback_ok,
            controller="strict", runtime="registered", updateRefusal="rollback-incompatible",
            candidate=True, proc=True, cgroup=True)
@@ -329,6 +414,11 @@ def access(guard, rollback):
     sandbox(observer_command(node), ONLINE)
     stage("observer-record")
     record("ingress-observer", profile="completion-copy", proc=True, cgroup=True)
+    if result:
+        record("ingress-candidate", tls="custom", profileRefusal="runtime-unconfirmed",
+               slot=applied["slot"], commit=applied["commit"], digest=applied["digest"],
+               worker=worker, pair=pair, lock=lock, routes=True, cleanup=True, published=False)
+        print(worker)
 
 
 def verify_seal(guard, lock, journal, expired):
@@ -376,8 +466,49 @@ def handoff(guard, *, expired=False):
                 state.append((stamp, guard.sha256(fd)))
         verify_seal(guard, lock, journal, expired)
         require(guard.boot_journals() == (False, False, journal))
-        digest = lambda value: hashlib.sha256(json.dumps(value).encode()).hexdigest()
         return dict(files=digest(state), lock=digest([os.fstatvfs(lock).f_fsid, guard.file_version(info)]))
+
+
+def pending(guard):
+    stage("online-pending")
+    candidate = json.loads(EVIDENCE.read_text().splitlines()[-1])
+    require(candidate["phase"] == "ingress-candidate" and candidate["boot"] == show("stage0-record.service", "InvocationID"))
+    with guard.open_sealed(guard.MUTATION_PATH) as (_, lock):
+        guard.exclude(lock, guard.MUTATION_PATH)
+        guard.require_restore_complete()
+        require(pair_identity(guard, lock) == {key: candidate[key] for key in ("pair", "lock")})
+        setup, staged, journal = guard.boot_journals()
+        require(not setup and not staged and journal)
+        with guard.open_sealed(JOURNAL) as (_, fd):
+            require(guard.file_version(os.fstat(fd)) == journal and journal[1] <= 192 * 1024)
+            envelope = json.loads(os.read(fd, 192 * 1024 + 1))
+            decision = envelope["journal"]
+            require(set(envelope) == {"journal", "sha256"} and decision["phase"] == "committed")
+            require(decision["previousGeneration"] == candidate["worker"] and decision["ingress"]["tlsProvider"] == "custom")
+            require(guard.boot_journals() == (False, False, journal))
+    record("ingress-pending", worker=candidate["worker"], decision="seeded-commit", pair=candidate["pair"],
+           lock=candidate["lock"], runtime="confirmed-fixture")
+
+
+def online(guard):
+    stage("online-boot")
+    lines = EVIDENCE.read_text().splitlines()
+    candidate, prior = map(json.loads, lines[-2:])
+    require(candidate["phase"] == "ingress-candidate" and candidate["tls"] == "custom")
+    require(all(candidate[key] == prior[key] for key in ("boot", "worker", "pair", "lock")))
+    require(prior["decision"] == "seeded-commit" and prior["runtime"] == "confirmed-fixture")
+    require(prior["phase"] == "ingress-pending" and prior["boot"] != show("stage0-record.service", "InvocationID"))
+    result = scheduled_result(guard, expired=False)
+    stage("online-after")
+    with guard.open_sealed(guard.MUTATION_PATH) as (_, lock):
+        guard.exclude(lock, guard.MUTATION_PATH)
+        guard.require_restore_complete()
+        guard.require_updater_journals_idle()
+        with guard.open_sealed(CURRENT, stat.S_ISDIR, links=guard.release_links()) as (release, _):
+            check_build(guard, release, candidate)
+        current = pair_identity(guard, lock)
+        require(current["pair"] == prior["pair"] and current["lock"] != prior["lock"])
+    record("ingress-online", cleared=True, **result, **current)
 
 
 def refuse_expired():
@@ -390,13 +521,18 @@ def refuse_expired():
 
 
 def expired(guard):
+    stage("expired-retained")
     retained = json.loads(EVIDENCE.read_text().splitlines()[-1])
     require(retained["phase"] == "ingress-retained")
+    stage("expired-boot")
     require(retained["boot"] != show("stage0-record.service", "InvocationID"))
+    # The boot marker can precede the end of stopped recovery. The installed
+    # completion service is ordered after it. Observe both before any reload.
+    stage("expired-wait")
+    result = scheduled_refusal(guard)
+    stage("expired-stopped")
     require(show(AUTH, "Result") == "exit-code" and show(AUTH, "ActiveState") == "failed")
     require(show(AUTH, "ExecMainStatus") == "1")
-    # Observe PID 1's result before the diagnostic unit reloads the manager.
-    result = scheduled_refusal(guard)
     stage("expired-before")
     before = handoff(guard, expired=True)
     require(before["lock"] != retained["lock"] and before["files"] == retained["files"])
@@ -410,6 +546,10 @@ if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["expired"]:
             expired(runtime())
+        elif sys.argv[1:] == ["pending"]:
+            pending(runtime())
+        elif sys.argv[1:] == ["online"]:
+            online(runtime())
         elif sys.argv[1:] == ["retained"]:
             require(show(AUTH, "Result") == "success" and show(AUTH, "ActiveState") == "active")
             record("ingress-retained", runtime="confirmed-fixture", **handoff(runtime()))

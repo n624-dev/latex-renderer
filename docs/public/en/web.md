@@ -4,10 +4,10 @@ category: Web app
 title: Edit and compile in the browser
 description: Compile a TeX file or ZIP, edit project drafts, and download PDF and SVG output.
 navOrder: 12
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "d937f27cc2ee"
-translatedFrom: "f62e1d84895e"
+revision: "5a6ca8b1e925"
+translatedFrom: "d58ec8f66dff"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -33,6 +33,10 @@ To use an engine other than LuaLaTeX, open **Destination and output options** an
 **Check fonts** Open the uploaded Source or the menu for a saved revision. A check uses the selected engine and fonts. It never downloads or replaces fonts. Save changes as a new revision. **Sample text (optional, up to 32 UTF-16 units)** — Only isolated characters in a unique Runtime face can be checked. Unchecked characters may still be supported. Registration alone cannot confirm loading, shaping or PDF embedding. Check the log and PDF.
 
 **[Additional fonts](/app/fonts/)** — Upload with the version, licence name and full text. Select fonts in conversion options or when saving a revision in the editor. Only administrators can share fonts. Requires LuaLaTeX or XeLaTeX. Variable fonts require LuaLaTeX. Up to 16 files, 64 MiB total. Save the revision to use these fonts in the next preview. Existing Jobs keep this version. Disabling blocks new conversions. Jobs and revisions that use it prevent deletion.
+
+Open a revision’s menu to check the pinned filenames, versions and IDs before converting again.
+
+Before rerunning, check the pinned filenames, versions and IDs in the result or the history menu. Rerunning leaves the original PDF unchanged. Unverified versions are never replaced with current ones. Conversion details also show the font family and style when available. See production details for fonts used in the PDF.
 
 New sharing requires recorded rights, including permission to share and distribute the original. Current uploads and unsigned imports cannot record these rights. Previously shared fonts remain available.
 

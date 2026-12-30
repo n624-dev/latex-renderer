@@ -56,6 +56,8 @@ const sharedScripts = [
 // These already ship with the setup CLI. Check their bytes independently
 // of the corresponding modules in the selected release.
 const ingressCore = [
+  "attachment-origins",
+  "attachment-settings",
   "authentication-review",
   "backup-preflight",
   "backup-schedule",

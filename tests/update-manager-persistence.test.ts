@@ -758,6 +758,67 @@ it("shows the last helper step after an interruption and ignores another operati
   }
 });
 
+it("records a scheduled check without admitting font work or reporting a release outcome", async () => {
+  const f = await managerFixture();
+  try {
+    await f.start();
+    f.latest.resolve();
+    expect(await f.request("refresh", { scheduled: true })).toMatchObject({
+      status: 200,
+      body: { status: "up-to-date" },
+    });
+    // The scheduled record is persisted after sending the response.
+    await vi.waitFor(async () => {
+      expect(await f.disk()).toMatchObject({
+        refreshEvents: [{ result: "success" }],
+      });
+    });
+    expect(await f.disk()).not.toHaveProperty("pendingFont");
+    await f.start();
+    expect(await f.request("state")).toMatchObject({
+      body: {
+        version: 1,
+        policy: notify,
+        refreshEvents: [{ result: "success" }],
+        activeOperationId: null,
+        lastOperationId: null,
+        lastOperationOutcome: null,
+        lastError: null,
+        auditOperations: [],
+      },
+    });
+    expect(await fs.readdir(join(f.root, "operations"))).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+it("keeps v1 startup, audit and Apply independent of damaged font storage", async () => {
+  const f = await managerFixture();
+  try {
+    const dir = join(f.root, "font-journal-v1");
+    await fs.mkdir(dir, { mode: 0o700 });
+    const pointer = join(dir, "pointer.json");
+    await fs.writeFile(pointer, "{", { mode: 0o600 });
+    await f.start();
+    expect(await f.request("state")).toMatchObject({
+      status: 200,
+      body: {
+        version: 1,
+        lastOperationId: null,
+        lastOperationOutcome: null,
+        auditOperations: [],
+        persistenceError: null,
+      },
+    });
+    expect((await f.request("apply", { version })).status).toBe(202);
+    expect(await f.disk()).not.toHaveProperty("pendingFont");
+    expect(await fs.readFile(pointer, "utf8")).toBe("{");
+  } finally {
+    await f.close();
+  }
+});
+
 it("preserves policy through refresh, apply bookkeeping and a failed persistence attempt", async () => {
   const f = await managerFixture();
   try {

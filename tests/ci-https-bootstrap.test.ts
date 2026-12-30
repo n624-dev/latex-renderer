@@ -1,0 +1,507 @@
+import { execFileSync } from "node:child_process";
+import {
+  copyFile,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, onTestFinished } from "vitest";
+import { stageServer } from "../deploy/apt/build-package.mjs";
+import {
+  sha256,
+  sourceRef,
+  workflowRef,
+  proof,
+} from "../deploy/ci/https-builds-policy.mjs";
+import { pinnedReleaseFixture } from "../deploy/ci/installed-update-apply.mjs";
+import { installA } from "../deploy/ci/test-hosts/https-bootstrap-guest.mjs";
+import {
+  checkPackagePolicy,
+  checkTransfer,
+  freshPoint,
+  requireBootstrapInputs,
+  requireExactUpdater,
+  verifyTrial,
+} from "../deploy/ci/test-hosts/https-bootstrap.mjs";
+import { verifyRuntime } from "../deploy/ci/test-hosts/https-pair-guest.mjs";
+import { packageUpdaterTools } from "../deploy/package-updater.mjs";
+import {
+  replaceHostRuntimeLink,
+  stageHostRuntime,
+} from "../deploy/scripts/host-runtime-generation.mjs";
+import {
+  serverDirectory,
+  serverArchive,
+} from "../deploy/scripts/release-build-policy.mjs";
+import {
+  buildFileDigest,
+  buildTreeDigest,
+} from "../deploy/scripts/release-build-digest.mjs";
+import { serverToolchainStatus } from "../deploy/scripts/server-toolchain-status.mjs";
+import {
+  updaterEnvelope,
+  UpdaterSlots,
+} from "../deploy/scripts/updater-slots.mjs";
+import { updaterStatus } from "../deploy/scripts/updater-status.mjs";
+
+async function directory() {
+  const root = await mkdtemp(join(tmpdir(), "https-bootstrap-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  return root;
+}
+
+const series = [1, 13, 0].join(".");
+const previous = {
+  version: series + "-rc.1",
+  tag: "v" + series + "-rc.1",
+  commit: "a".repeat(40),
+  sourceRef,
+};
+const current = {
+  version: series + "-rc.2",
+  tag: "v" + series + "-rc.2",
+  commit: "b".repeat(40),
+  sourceRef,
+};
+function inputs(root: string, arch: string) {
+  const directory = join(root, "https-predecessor");
+  const a = Object.freeze({
+    ...previous,
+    digest: sha256("archive"),
+    provenanceDigest: sha256("{}\n"),
+    packageDigest: sha256("package A"),
+    artifact: join(directory, serverArchive(previous.version)),
+    attestationBundle: join(directory, proof),
+  });
+  const b = {
+    ...current,
+    digest: sha256("B"),
+    artifact: join(root, serverArchive(current.version)),
+    attestationBundle: join(root, "candidate-attestation.jsonl"),
+  };
+  const httpsBuilds = Object.freeze({
+    previous: a,
+    current: Object.freeze({
+      ...b,
+      packageDigest: sha256("package B"),
+      provenanceDigest: sha256("B proof"),
+    }),
+    prerequisitesOnly: true,
+    published: false,
+    qualified: false,
+  });
+  const env = {
+    GITHUB_ACTIONS: "true",
+    RUNNER_ENVIRONMENT: "github-hosted",
+    GITHUB_RUN_ID: "3",
+    GITHUB_RUN_ATTEMPT: "1",
+    GITHUB_WORKFLOW_REF: workflowRef,
+    GITHUB_SHA: b.commit,
+    HTTPS_PREDECESSOR_ID: "2",
+    HTTPS_BUILDS_DIGEST: sha256("builds"),
+    HOST_LABEL: "debian",
+    CI_ARCHITECTURE: arch,
+    CI_UPDATE_BASELINE: "transition",
+    TRANSITION_BASELINE: "earliest",
+    TRANSITION_MODE: "classic",
+    TRANSITION_PHASE: "apply",
+    INGRESS_REHEARSAL: "true",
+    HOSTNAME_ACCEPTANCE: "false",
+    HTTPS_PREDECESSOR_GUEST: "true",
+  };
+  return {
+    env,
+    context: {
+      root,
+      httpsBuilds,
+      target: { ...b, source: join(root, serverDirectory(b.version)) },
+    },
+    a: Object.freeze({
+      ...a,
+      source: join(root, "serving-a-ABC123", serverDirectory(a.version)),
+    }),
+  };
+}
+
+it("refuses the callback outside the sealed guest driver before any host command", async () => {
+  const { context, a } = inputs("/private", "amd64");
+  const commands: string[] = [];
+  await expect(
+    installA({ ...context, run: (file: string) => commands.push(file) }, a),
+  ).rejects.toThrow();
+  expect(commands).toEqual([]);
+});
+
+it.each(["amd64", "arm64"])(
+  "requires a distinct Debian %s classic Apply guest and frozen A/B handoff",
+  (arch) => {
+    const { env, context, a } = inputs("/private", arch);
+    requireBootstrapInputs(context, a, env, arch);
+    for (const change of [
+      { HTTPS_PREDECESSOR_GUEST: "" },
+      { HOSTNAME_ACCEPTANCE: "true" },
+      { HOST_LABEL: "ubuntu" },
+      { TRANSITION_MODE: "compact" },
+      { TRANSITION_PHASE: "pause" },
+      { TRANSITION_BASELINE: "latest" },
+      { INGRESS_REHEARSAL: "false" },
+      { CI_ARCHITECTURE: "unknown" },
+      { GITHUB_SHA: a.commit },
+    ])
+      expect(() =>
+        requireBootstrapInputs(context, a, { ...env, ...change }, arch),
+      ).toThrow();
+    for (const changed of [
+      { ...a },
+      Object.freeze({ ...a, commit: current.commit }),
+      Object.freeze({ ...a, source: context.target.source }),
+    ])
+      expect(() =>
+        requireBootstrapInputs(context, changed, env, arch),
+      ).toThrow();
+    expect(() =>
+      requireBootstrapInputs({ ...context, target: a }, a, env, arch),
+    ).toThrow();
+  },
+);
+
+it("passes only A's release-shaped invocation through B's packaged dispatch and stops before verification", async () => {
+  const root = await directory();
+  const { a } = inputs(root, "amd64");
+  await mkdir(join(root, "https-predecessor"));
+  await writeFile(a.artifact, "archive");
+  await writeFile(a.attestationBundle, "{}\n");
+  await checkTransfer(root, a);
+  const fixture = await pinnedReleaseFixture(a);
+  const server = join(root, "server");
+  await stageServer(server, current.version);
+  // Dispatch changes process-wide builtins. Isolate it and intercept every
+  // command. The FD is an ordinary test file with a fixture path, never gh.
+  execFileSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      String.raw`
+ import assert from "node:assert/strict";
+ import fs from "node:fs";
+ import commands from "node:child_process";
+ import {syncBuiltinESMExports} from "node:module";
+ import {validationVerifierArgs} from "./deploy/ci/update-fixture-transport.mjs";
+ import {validationAttestationArgs} from "./deploy/scripts/ci-release-artifact.mjs";
+ const [dir,raw,pin]=process.argv.slice(1);
+ const fixture=JSON.parse(raw), a=JSON.parse(pin);
+ const {installDispatch}=await import(dir+"/updater-slot-entry.mjs");
+ const {releaseAttestationArgs}=await import(dir+"/release-attestation.mjs");
+ const {runBootstrap}=await import(dir+"/upgrade-updater.mjs");
+ // Stop at the start of staging, before disk checks, download or activation.
+ const attempt=version=>runBootstrap({
+   state:()=>({current:"selected",candidate:null,pending:null}),
+   verify:()=>({envelope:{version}}),
+   collect:()=>{throw Error("reached staging")}
+ },["upgrade",a.version],{prepare:()=>null,systemctl:()=>{},check:()=>true});
+ await assert.rejects(attempt("1.7.4"),/reached staging/);
+ await assert.rejects(attempt(JSON.parse(fs.readFileSync(dir+"/preflight.json")).version),/current or newer/);
+
+ const fd=fs.openSync(a.artifact,"r"), readlink=fs.readlinkSync;
+ fs.readlinkSync=(path,...rest)=>path==="/proc/self/fd/"+fd?"/usr/local/bin/gh":readlink(path,...rest);
+ const stage="/opt/latex-renderer/updater/stage-11111111-1111-4111-8111-111111111111";
+ const identity={...a,artifact:stage+"/"+fixture.name,bundle:stage+"/attestation.jsonl"};
+ const args=releaseAttestationArgs(identity), branch=validationAttestationArgs(identity);
+ let observed;
+ commands.execFileSync=(file,argv)=>{
+   if(file==="/usr/bin/systemctl" && argv[0]==="show") return "inactive";
+   observed=validationVerifierArgs(file,argv,fixture);
+   throw Error("verification boundary");
+ };
+ syncBuiltinESMExports();
+ await installDispatch("bootstrap","/opt/latex-renderer","/usr/local/libexec",new Map());
+ const invoke=argv=>commands.execFileSync("/proc/self/fd/3",argv,{stdio:["ignore","inherit","inherit",fd]});
+ const denied=/Expected a supported host command/;
+ assert.throws(()=>invoke(args),denied);
+ const release=globalThis[Symbol.for("latex-renderer.githubCli")](fd);
+ assert.throws(()=>invoke(branch),denied);
+ assert.throws(()=>invoke(args.slice(0,-1)),denied);
+ assert.equal(observed,undefined);
+ assert.throws(()=>invoke(args),/verification boundary/);
+ assert.deepEqual(observed,branch);
+ for(const change of [{commit:"b".repeat(40)},{tag:a.tag.slice(0,-1)+"2"},{bundle:stage+"/other.jsonl"}]){
+   const other=releaseAttestationArgs({...identity,...change});
+   assert.throws(()=>invoke(other),/verification boundary/);
+   assert.deepEqual(observed,other);
+ }
+ release();
+ assert.throws(()=>invoke(args),denied);
+ fs.closeSync(fd);
+ `,
+      join(server, "deploy/scripts"),
+      JSON.stringify(fixture),
+      JSON.stringify(a),
+    ],
+    { stdio: ["ignore", "pipe", "pipe"], timeout: 10000 },
+  );
+  await writeFile(a.attestationBundle, '{"changed":true}\n');
+  await expect(checkTransfer(root, a)).rejects.toThrow();
+  await writeFile(a.attestationBundle, "{}\n");
+  await writeFile(a.artifact, "changed");
+  await expect(checkTransfer(root, a)).rejects.toThrow();
+});
+
+async function sourceFixture() {
+  const root = await directory();
+  const source = join(root, "a");
+  await cp("deploy/scripts", join(source, "deploy/scripts"), {
+    recursive: true,
+  });
+  await mkdir(join(source, "deploy/apt"));
+  for (const name of [
+    "deploy/updater-files.json",
+    "deploy/apt/node-runtime.json",
+  ])
+    await copyFile(name, join(source, name));
+  await writeFile(
+    join(source, "package.json"),
+    JSON.stringify({ version: previous.version }),
+  );
+  await writeFile(
+    join(source, ".latex-renderer-release.json"),
+    JSON.stringify({ supportedNodeMajors: [24, 26] }),
+  );
+  await packageUpdaterTools(source);
+  const a = { ...previous, source };
+  const envelope = await updaterEnvelope(source, a);
+  await writeFile(
+    join(source, ".latex-renderer-updater.json"),
+    JSON.stringify(envelope) + "\n",
+  );
+  return { root, a, envelope };
+}
+
+it("binds both policies and A's packed host tools to the B server payload", async () => {
+  const { root, a } = await sourceFixture();
+  const server = join(root, "server");
+  await stageServer(server, current.version);
+  const target = { ...current, source: join(root, "b") };
+  await cp(a.source, target.source, { recursive: true });
+  const inspect = () => checkPackagePolicy(server, target, a);
+  expect(await inspect()).toHaveProperty(
+    "policy.version",
+    expect.stringMatching(/^26\./),
+  );
+  await expect(checkPackagePolicy(server, a, a)).rejects.toThrow();
+  for (const path of [
+    join(a.source, "deploy/scripts/host-tools.mjs"),
+    join(server, "deploy/scripts/privileged-runtime.py"),
+    join(target.source, "deploy/scripts/updater-slot-entry.mjs"),
+    join(a.source, "deploy/apt/node-runtime.json"),
+  ]) {
+    const saved = await readFile(path);
+    await writeFile(path, "changed");
+    await expect(inspect()).rejects.toThrow();
+    await writeFile(path, saved);
+  }
+});
+
+it("requires A's exact running slot with no candidate, pending activation or stale payload", async () => {
+  const { root, a, envelope } = await sourceFixture();
+  const slots = new UpdaterSlots(join(root, "updater"));
+  const id = await slots.stage(a.source, envelope);
+  const b = await slots.stage(a.source, {
+    ...envelope,
+    version: current.version,
+    commit: current.commit,
+  });
+  const state = {
+    schemaVersion: 1 as const,
+    current: id,
+    previous: null,
+    pending: null,
+    candidate: null,
+  };
+  const from = { version: "1.7.4", tag: "v1.7.4", commit: "c".repeat(40) };
+  const check = async (running = id) =>
+    requireExactUpdater(from, a, running, {
+      installed: {
+        version: from.version,
+        releaseId: from.tag + "-" + from.commit.slice(0, 12),
+      },
+      updater: await updaterStatus({
+        slots,
+        runningRoot: join(slots.root, "slots", running),
+      }),
+      policy: { mode: "notify" },
+      activeOperationId: null,
+      persistenceError: null,
+    });
+  await slots.save(state);
+  await check();
+  await expect(check(b)).rejects.toThrow();
+  for (const change of [
+    { candidate: b },
+    { pending: { from: b, previous: null } },
+    { current: b },
+  ]) {
+    await slots.save({ ...state, ...change });
+    await expect(check()).rejects.toThrow();
+  }
+  await slots.save(state);
+  await writeFile(
+    join(a.source, "package.json"),
+    JSON.stringify({ version: a.version, changed: true }),
+  );
+  const stale = await slots.stage(a.source, await updaterEnvelope(a.source, a));
+  await slots.save({ ...state, current: stale });
+  await expect(check(stale)).rejects.toThrow();
+});
+
+it("checks the exact managed trial and refuses premature confirmation, alias drift and changed bytes", async () => {
+  const dir = await directory();
+  const root = join(dir, "host-runtime"),
+    bin = join(dir, "bin"),
+    library = join(dir, "library");
+  const deb = join(dir, "package"),
+    manifest = join(dir, "node-runtime.json");
+  const policy = JSON.parse(
+    await readFile("deploy/apt/node-runtime.json", "utf8"),
+  ) as { version: string; corepack: { version: string } };
+  const owner = process.getuid?.() ?? -1;
+  await writeFile(manifest, JSON.stringify(policy));
+  await writeFile(deb, "test package");
+  await mkdir(root);
+  await mkdir(bin);
+  await mkdir(join(library, "bin"), { recursive: true });
+  await mkdir(join(library, "corepack/dist"), { recursive: true });
+  await writeFile(join(library, "bin/node"), "node fixture", { mode: 0o755 });
+  await writeFile(
+    join(library, "corepack/package.json"),
+    JSON.stringify({
+      name: "corepack",
+      version: policy.corepack.version,
+      bin: { corepack: "./dist/corepack.js" },
+    }),
+  );
+  await writeFile(
+    join(library, "corepack/dist/corepack.js"),
+    "corepack fixture",
+  );
+  const inputs = {
+    policy,
+    deb,
+    digest: await buildFileDigest(deb),
+    node: await buildFileDigest(join(library, "bin/node")),
+    corepack: await buildTreeDigest(join(library, "corepack")),
+  };
+  const generation = await stageHostRuntime({
+    root,
+    library,
+    nodeVersion: policy.version,
+    corepackVersion: policy.corepack.version,
+    owner,
+    // Test only file identity and selector semantics. The guest uses the real executable probes.
+    verify: async ({ node }) => {
+      expect(await buildFileDigest(node)).toBe(inputs.node);
+    },
+  });
+  const node = join(bin, "node"),
+    shim = join(bin, "corepack");
+  const active = join(root, "active"),
+    confirmed = join(root, "confirmed");
+  await symlink(generation, active);
+  await symlink(".", confirmed);
+  await symlink(join(active, "bin/node"), node);
+  await symlink(join(active, "corepack/dist/corepack.js"), shim);
+  const check = () => verifyTrial(root, bin, generation, inputs);
+  await check();
+  const status = (nodeVersion: string) =>
+    serverToolchainStatus({
+      nodeVersion,
+      nodePath: node,
+      corepackPath: shim,
+      managedRoot: root + "/",
+      owner,
+      aptManifestPath: manifest,
+    });
+  expect((await status("24.15.0")).apt?.status).toBe("incompatible");
+  expect((await status(policy.version)).apt?.status).toBe("current");
+  await replaceHostRuntimeLink(confirmed, generation);
+  await verifyRuntime(root, { ...inputs, generation });
+  // Use the existing ownership fixture with real directories and descriptors.
+  // This checks the guard's path resolution only. No fixture tool is executed.
+  execFileSync(
+    "/usr/bin/python3",
+    [
+      "-I",
+      "-B",
+      "-S",
+      "-c",
+      String.raw`
+import runpy, sys
+fixtures=runpy.run_path("tests/privileged-runtime-fixtures.py")
+app, generation = sys.argv[1:]
+guard = fixtures["runtime"]
+guard.os = fixtures["HostFixture"](app)
+guard.APP, guard.LOCAL_BIN = app, app + "/bin"
+assert not guard.independent_runtime()
+with guard.GenerationPins() as pins:
+    alias, selected, links, digest = guard.build_tools(pins)
+    with guard.open_sealed(alias, links=links, executable=True) as (node, _):
+        assert node == app + "/host-runtime/" + generation + "/bin/node"
+        assert guard.active_node(pins, confirmed=True) == (node, None)
+    selected.tree.revalidate()
+    assert selected.entry == app + "/host-runtime/" + generation + "/corepack/dist/corepack.js"
+`,
+      dir,
+      generation,
+    ],
+    { timeout: 10000, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  await expect(check()).rejects.toThrow();
+  await replaceHostRuntimeLink(confirmed, ".");
+  await replaceHostRuntimeLink(node, join(root, generation, "bin/node"));
+  await expect(check()).rejects.toThrow();
+  await replaceHostRuntimeLink(node, join(active, "bin/node"));
+  await writeFile(deb, "substituted");
+  await expect(check()).rejects.toThrow();
+  await writeFile(deb, "test package");
+  await writeFile(join(active, "corepack/dist/corepack.js"), "changed");
+  await expect(check()).rejects.toThrow();
+});
+
+it("requires one new verified full A point and preserves the historical ciphertext", () => {
+  const point = {
+    id: "rp-1700000000000-aaaaaaaaaaaa",
+    release: previous,
+    archive: { bytes: 123, sha256: "a".repeat(64) },
+    storageIncluded: true,
+  };
+  const old = {
+    ...point,
+    id: "rp-1600000000000-bbbbbbbbbbbb",
+    release: { version: "1.7.4" },
+    archive: { bytes: 125, sha256: "b".repeat(64) },
+  };
+  const event = JSON.stringify({
+    event: "update.recovery_verified",
+    id: point.id,
+    bytes: point.archive.bytes,
+  });
+  const check = (first: unknown, log = event, rest: unknown[] = [old]) =>
+    freshPoint([old], [first, ...rest], log, previous);
+  expect(check(point)).toEqual({ id: point.id, sha256: point.archive.sha256 });
+  for (const change of [
+    { release: current },
+    { storageIncluded: false },
+    { archive: old.archive },
+    { id: old.id },
+  ])
+    expect(() => check({ ...point, ...change })).toThrow();
+  expect(() => check(point, event + "\n" + event)).toThrow();
+  expect(() => check(point, "")).toThrow();
+  expect(() => check(point, event, [])).toThrow();
+});

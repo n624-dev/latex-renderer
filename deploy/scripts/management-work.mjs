@@ -1,12 +1,17 @@
 import {
   chmodSync,
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
@@ -52,8 +57,9 @@ export const imageManagerStateDirectory =
   "/var/lib/latex-renderer-image-manager";
 export const backupTimerStamp =
   "/var/lib/systemd/timers/stamp-latex-renderer-backup.timer";
+const backupRecordName = "management-backup.json";
 export const backupRecords = (directory = backupCoordinationDirectory) =>
-  join(directory, "management-backup.json");
+  join(directory, backupRecordName);
 export const cleanupRecords = (directory = backupCoordinationDirectory) =>
   join(directory, "management-cleanup.json");
 export const imageRecords = (directory = imageManagerStateDirectory) =>
@@ -192,10 +198,38 @@ export async function waitForStart({
   }
 }
 
-/** The records of the tasks in one file. A missing or damaged file has none. */
-export function readWorkRecords(path) {
+// Other service accounts can replace entries in the coordination directory.
+// Check the same descriptor we read, including when carrying a failure forward.
+function readBackupRecords(path, expectedUid) {
+  const fd = openSync(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
   try {
-    const value = JSON.parse(readFileSync(path, "utf8"));
+    const info = fstatSync(fd);
+    if (
+      !info.isFile() ||
+      info.nlink !== 1 ||
+      (expectedUid !== undefined && info.uid !== expectedUid) ||
+      (info.mode & 0o7777) !== 0o640 ||
+      info.size > 16384
+    )
+      return {};
+    const data = Buffer.alloc(info.size + 1);
+    if (readSync(fd, data) !== info.size) return {};
+    return JSON.parse(data.toString("utf8", 0, info.size));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The records of the tasks in one file. A missing or damaged file has none. */
+export function readWorkRecords(path, expectedUid) {
+  try {
+    const value =
+      expectedUid !== undefined || basename(path) === backupRecordName
+        ? readBackupRecords(path, expectedUid)
+        : JSON.parse(readFileSync(path, "utf8"));
     return value && typeof value === "object" && !Array.isArray(value)
       ? value
       : {};
@@ -206,7 +240,10 @@ export function readWorkRecords(path) {
 
 /** Replaces or removes one record. Returns whether it is stored. */
 export function saveWorkRecord(path, work, record) {
-  const records = readWorkRecords(path);
+  const records = readWorkRecords(
+    path,
+    basename(path) === backupRecordName ? process.geteuid?.() : undefined,
+  );
   if (record === null && records[work] === undefined) return true;
   if (record === null) delete records[work];
   else records[work] = record;

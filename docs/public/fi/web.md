@@ -4,10 +4,10 @@ category: Verkkosovellus
 title: Asiakirjan muuntaminen selaimessa
 description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele aiempien muunnosten tuloksia.
 navOrder: 12
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "fe745e32b603"
-translatedFrom: "f62e1d84895e"
+revision: "04fb42dcb1ed"
+translatedFrom: "d58ec8f66dff"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}
@@ -33,6 +33,10 @@ Jos haluat käyttää muuta käännösmoottoria kuin LuaLaTeXia, valitse se kohd
 **Tarkista fontit** Avaa ladattu lähde tai tallennetun version valikko. Tarkistus käyttää valittua moottoria ja fontteja. Se ei lataa eikä korvaa fontteja. Tallenna muutokset uutena versiona. **Näyteteksti (valinnainen, enintään 32 UTF-16-yksikköä)** — Vain erilliset merkit tarkistetaan, jos suoritusympäristössä tunnistetaan yksi kirjasinleikkaus. Tarkistamattomiakin merkkejä saatetaan tukea. Pelkkä rekisteröinti ei vahvista latausta, merkkien muotoilua tai upotusta PDF-tiedostoon. Tarkista loki ja PDF.
 
 **[Lisäfontit](/app/fonts/)** — Anna lähetyksen yhteydessä versio, lisenssin nimi ja koko lisenssiteksti. Valitse fontit muunnosasetuksissa tai tallentaessasi versiota editorissa. Vain ylläpitäjät voivat jakaa fontteja. Vaatii LuaLaTeXin tai XeLaTeXin. Muuttuvat fontit vaativat LuaLaTeXin. Enintään 16 tiedostoa, yhteensä 64 MiB. Tallenna versio, niin fontit näkyvät seuraavassa esikatselussa. Nykyiset työt säilyttävät version. Käytöstä poisto estää uudet muunnokset. Työn tai tallennetun version käyttämää fonttia ei voi poistaa.
+
+Tarkista tallennetun version valikosta fonttien tiedostonimet, versiot ja tunnisteet ennen uutta muunnosta.
+
+Tarkista kiinnitettyjen fonttien tiedostonimet, versiot ja tunnisteet tuloksesta tai historiavalikosta ennen uutta muunnosta. Alkuperäinen PDF säilyy ennallaan. Vahvistamattomia versioita ei korvata nykyisillä versioilla. Muunnoksen tiedoissa näkyvät myös fonttiperhe ja tyyli, jos ne ovat saatavilla. PDF-tiedostossa käytetyt fontit näkyvät tuotantotiedoissa.
 
 Uusi jakaminen edellyttää, että muun muassa oikeus jakaa fontti ja levittää alkuperäistä tiedostoa on kirjattu. Näitä oikeuksia ei vielä voi kirjata latauksen tai allekirjoittamattoman paketin tuonnin yhteydessä. Aiemmin jaetut fontit ovat edelleen käytettävissä.
 

@@ -4,10 +4,10 @@ category: Selbsthosting
 title: Backups erstellen, prüfen und wiederherstellen
 description: Unterscheiden Sie regelmäßige Backups von Update-Wiederherstellungspunkten, prüfen Sie ein Archiv und stellen Sie Daten wieder her.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "f333d9b2d57f"
-translatedFrom: "9d05a7a14185"
+revision: "2489dd7c5de8"
+translatedFrom: "55bbddd07aed"
 ---
 
 ## Gesicherte Inhalte {#何が保存されるか}
@@ -40,7 +40,19 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-Die Verwaltungsseite und das Terminal zeigen die von systemd geplanten Zeiten für die nächste Sicherung, Prüfung und Systembereinigung. Bei wartenden Aufgaben erscheint der Status anstelle der Uhrzeit. Die Prüfung erfolgt standardmäßig manuell.
+Die Verwaltungsseite und das Terminal zeigen die von systemd geplanten Zeiten für die nächste Sicherung, Prüfung und Systembereinigung. Die Prüfung erfolgt standardmäßig manuell. [Geänderte Berechtigungen seit v1.12.2 Stable](/de/docs/updates/#permission-changes)
+
+Eigentümer sehen den Grund auf der Sicherungsseite und in offenen Benachrichtigungen. Der letzte Fehler bleibt beim Warten und während der nächsten Sicherung sichtbar. Nach Erfolg verschwindet er. Der nächste automatische Start erscheint nur, wenn er bekannt ist.
+
+| Feld | Bedeutung |
+| --- | --- |
+| `insufficient_space` | Es war zu wenig Speicherplatz frei. |
+| `timeout` | Die Zeit für die Sicherung ist abgelaufen. |
+| `mismatch` | Der Vergleich ergab eine Abweichung. |
+| `key` | Es gab ein Problem mit dem Sicherungsschlüssel. |
+| `conflict` | Die Sicherung stand mit einem anderen Vorgang in Konflikt. |
+| `data_growth` | Die Datenmenge nahm während der Sicherung zu. |
+| `other` | Die Sicherung ist aus einem anderen Grund fehlgeschlagen. |
 
 Führen Sie nach der Erstellung `n624-latex admin backup verify` aus. Prüfen Sie mit `n624-latex admin backup status` Dateiname und Zeitpunkt in `latestVerification`. Der Server speichert das Backup in `BACKUP_DIRECTORY`, standardmäßig `/var/lib/latex-renderer/backups`. Bei älteren Clients ohne den Befehl `backup` verwenden Sie die oben genannte Verwaltungsseite.
 
@@ -125,6 +137,12 @@ Verwenden Sie nur ein lokales Archiv von einem vertrauenswürdigen Speicherort. 
 Ersetzt Datenbank, Konten, Aufträge und Eingaben. Spätere Änderungen und nicht gesicherte Dateien gehen verloren. Auf dem Server den Namen einer lokalen Sicherung derselben Version angeben. `lostOrChanged` prüfen und `ID` durch den Wert von `approval` ersetzen. Nach Unterbrechung `recover` ausführen. Vor dem Entsperren Zugriffsrechte prüfen.
 
 `server restore` ersetzt `storage/fonts/` durch geprüfte registrierte Schriftarten aus derselben Sicherung wie die Datenbank. Bei älteren Sicherungen ohne Schriftarten zeigt die Vorschau `restoreFonts: false`. Die aktuellen Schriftarten bleiben erhalten.
+
+Bei `fontsourcePaused: true` im Ergebnis fehlen möglicherweise Einträge zur ersten Prüfung. Nur Downloads und Updates von Fontsource sind pausiert. Wiederhergestellte Schriftarten und Dokumente bleiben nutzbar.
+
+Nach der Sicherung erstellte Einträge können fehlen. Fehlt der Eintrag für eine Dateiversion, gilt der nächste erfolgreich geprüfte Download als erster. Alle erhaltenen Hashwerte müssen weiterhin übereinstimmen.
+
+Prüfen Sie die gespeicherten Dateien in der Verwaltung unter „System“ oder führen Sie `n624-latex admin system preview-fontsource` aus. Bestätigen Sie nach erfolgreicher Prüfung einmal über dieselbe Oberfläche. Verwenden Sie in der CLI `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` mit dem zurückgegebenen Token. Abweichungen verhindern die Bestätigung.
 
 `BACKUP_INPUT_UNAVAILABLE` — Der Auftrag wurde abgebrochen, weil seine Eingabe in der Sicherung fehlt.
 

@@ -6,8 +6,8 @@ description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "6b9126c4dfc3"
-translatedFrom: "ca9cf22eac4c"
+revision: "3a38c0aa3f77"
+translatedFrom: "7c18f08b9f64"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Zkontrolujte vstupy, podmínky a měření jednotlivých fází. Nastavte `--limit` a pro další stránku předejte `page.nextOffset` jako `--offset`. S oprávněním `render:pdf:inspect` můžete číst i uložená hlášení qpdf. PDF se může otevřít i při chybě kontroly struktury.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Zkontrolujte vstupy, podmínky a měření jednotlivých fází. Nastavte `--limit` a pro další stránku předejte `page.nextOffset` jako `--offset`. S oprávněním `render:pdf:inspect` můžete číst i uložená hlášení qpdf. PDF se může otevřít i při chybě kontroly struktury. Po `projects render` nebo `jobs retry` spusťte `jobs manifest <jobId>` ve stejném připojení s vráceným ID úlohy. `fontEvidence.pinned` uvádí připnuté verze a ID. Pokud server při přijetí vrátí tyto údaje, automaticky se zobrazí na chybovém výstupu terminálu nebo ve výsledku nabídky bez dalšího dotazu. Výběr nedokládá použití písem v PDF.
   - **Kontrola struktury PDF**
     - `passed` — V pořádku
     - `failed` — Neúspěšná
@@ -434,3 +434,5 @@ Pro variabilní písma použijte LuaLaTeX. Barevná písma nejsou podporována. 
 ## Protokol auditu {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` vypíše chyby včetně odmítnutí a překročení času. JSON zachová každou událost a přidá `outcome`.
+
+S klíčem vlastníka, který umožňuje číst protokol auditu a stav systému, může textový výstup uvést, že během neúspěšného zálohování přibylo dat.

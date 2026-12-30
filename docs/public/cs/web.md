@@ -4,10 +4,10 @@ category: Webová aplikace
 title: Převod dokumentů v prohlížeči
 description: Vytvořte PDF ze souboru TeX nebo ZIP a prohlédněte si výsledky dřívějších převodů.
 navOrder: 12
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "92f624471b44"
-translatedFrom: "f62e1d84895e"
+revision: "e02317db4863"
+translatedFrom: "d58ec8f66dff"
 ---
 
 ## Vytvoření PDF v prohlížeči {#ブラウザでpdfへ変換}
@@ -33,6 +33,10 @@ Chcete-li použít jiný engine než LuaLaTeX, vyberte jej v části **Cíl a mo
 **Ověřit písma** Otevřete nahraný zdroj nebo nabídku uložené revize. Kontrola používá vybraný engine a písma. Písma nestahuje ani nenahrazuje. Změny uložte jako novou revizi. **Ukázkový text (volitelný, nejvýše 32 jednotek UTF-16)** — Ověřují se jen samostatné znaky při jednoznačném určení řezu písma v Runtime. Neověřené znaky mohou být dostupné. Samotná registrace nepotvrzuje načtení, tvarování glyfů ani vložení do PDF. Zkontrolujte protokol a PDF.
 
 **[Další písma](/app/fonts/)** — Při nahrávání uveďte verzi, název a celé znění licence. Písma vyberte v možnostech převodu nebo při ukládání revize v editoru. Sdílet je mohou jen správci. Vyžaduje LuaLaTeX nebo XeLaTeX. Variabilní písma jen s LuaLaTeXem. Nejvýše 16 souborů, celkem 64 MiB. Uložte revizi pro použití písem v dalším náhledu. Stávající úlohy si verzi ponechají. Zákaz zabrání novým převodům. Verzi používanou úlohou nebo revizí nelze smazat.
+
+V nabídce revize před dalším převodem zkontrolujte názvy souborů, verze a ID uložených písem.
+
+Před opakováním převodu zkontrolujte názvy souborů, verze a ID připnutých písem ve výsledku nebo v nabídce historie. Původní PDF zůstane beze změny. Neověřené verze se nenahradí aktuálními. V podrobnostech převodu se zobrazí také rodina a styl písma, pokud jsou k dispozici. Písma použitá v PDF najdete v podrobnostech o vytvoření.
 
 Nové sdílení vyžaduje záznam o právech včetně povolení ke sdílení a distribuci originálu. Při nahrávání ani importu nepodepsaných balíčků zatím nelze tato práva zaznamenat. Dříve sdílená písma zůstávají dostupná.
 

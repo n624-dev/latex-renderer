@@ -291,7 +291,41 @@ it("matches the Admin CLI help, operation matrix, and actual HTTP requests in bo
         return;
       }
       let body: object = { id: "key_fixture", apiKey: "fixture-issuance" };
-      if (path.endsWith("/jobs/source-tickets"))
+      if (path.endsWith("/system/font-updates"))
+        body = {
+          sources: "unconfigured",
+          fontsourcePaused: false,
+          effective: {
+            acquisition: "disabled",
+            normalUpdates: "disabled",
+            securityUpdates: "disabled",
+            automaticRepair: "disabled",
+            activation: "disabled",
+          },
+          ...(method === "PATCH"
+            ? {
+                id: 1,
+                revision: 1,
+                configured: {
+                  enabled: true,
+                  normalUpdates: false,
+                  securityUpdates: true,
+                  pinned: false,
+                },
+              }
+            : {
+                readiness: "unknown",
+                updateAvailability: "unknown",
+                capacity: { usedBytes: 7, limitBytes: 10, remainingBytes: 3 },
+                truncated: false,
+                targets: [],
+              }),
+        };
+      else if (path.endsWith("/system/fontsource/preview"))
+        body = { previewToken: "a".repeat(64) };
+      else if (path.endsWith("/system/fontsource/confirm"))
+        body = { fontsourcePaused: false };
+      else if (path.endsWith("/jobs/source-tickets"))
         body = {
           sourceId,
           expiresAt,
@@ -365,6 +399,8 @@ it("matches the Admin CLI help, operation matrix, and actual HTTP requests in bo
           ?.split(" ")
           .map((arg) => {
             switch (arg) {
+              case "<preview-token>":
+                return "a".repeat(64);
               case "<job-id>":
                 return jobId;
               case "<source-id>":

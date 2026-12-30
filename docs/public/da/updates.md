@@ -4,13 +4,48 @@ category: Egen server
 title: Opdater serveren, eller gå tilbage til en tidligere version
 description: Installér en stabil version, kontroller resultatet, og vælg en gendannelsesmetode ved fejl.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "3f978b8a2543"
-translatedFrom: "62db26115570"
+revision: "88339d365b0e"
+translatedFrom: "0197dee4d0f3"
 ---
 
+## Ændrede tilladelser siden v1.12.2 Stable {#permission-changes}
+
+To valgfrie tilladelser gælder kun hentning og registrering af dine egne private skrifttyper. Delte skrifttyper og andres skrifttyper er udelukket. Begge er som standard slået fra. Opdatering, ny forbindelse og nøgleskift føjer dem ikke automatisk til eksisterende samtykker, gamle `mcp`-tilladelser eller nøgler.
+
+- For Remote MCP og offentlig MCP skal du oprette forbindelse igen, markere `mcp:fonts:prepare` på Renderers samtykkeside, godkende og opdatere værktøjslisten.
+- For Local MCP skal du bede administratoren om en ny API-nøgle til gengivelse med `render:fonts:prepare` og de fire eksisterende tilladelser (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Angiv nøglen i forbindelsen.
+
+Uden tilladelsen forbliver værktøjet skjult efter udgivelsen. Kun dit valg gemmes. Hentning, registrering, oprydning i gamle versioner og udgivelse af værktøjet er stadig deaktiveret i produktion.
+
+For serveradministratorer får kun `backup request` læseadgang til fire egenskaber for `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) for at vise tidspunktet for næste automatiske sikkerhedskopi. Den kan ikke ændre timere, læse andre timere eller vise en jobliste. Ældre regler kan skjule tidspunktet.
+
+Efter opstart kontrollerer `latex-renderer-ingress-completion.service` HTTPS-gendannelsen. Den eneste undtagelse for skriveadgang er `/etc/latex-renderer/installation-transaction`. Brugerne får ingen nye rettigheder.
+
 ## Før opdatering {#更新する前に}
+
+Administratorer kan se egne indstillinger for skrifttypeopdateringer, lagerplads og seneste handlinger.
+
+**[System](/admin/system/) → Tjek dine skrifttypeopdateringer**
+
+Vælg Rediger ved målet. Indstil hvert valg separat. Begge opdateringsvalg bevares, når målet slås fra. Den fastlåste version kan ikke ændres. Angiv en grund til loggen på højst 500 tegn, og gem. Ved konflikt eller tvivl skal du tjekke indstillingerne efter genindlæsning.
+
+Ingen kilder er konfigureret. Download, opdatering, aktivering og automatisk reparation er slået fra. Det er uvist, om skrifttyperne kan bruges, eller om der findes opdateringer. Kontoens forbrug omfatter reservationer. Den resterende kvote garanterer ikke ledig diskplads.
+
+Hvis en opdatering blev annulleret på grund af en ændret lagerplacering, vises årsagen i historikken.
+
+En vellykket opdatering bliver i historikken. Hvis versionen er fjernet, viser historikken, at du ikke kan gå tilbage til den.
+
+Fjernelse af gamle versioner er slået fra. Selv med forkortet historik kan hvert mål vise den senest registrerede årsag til udsættelse og kontroltidspunktet (UTC). Den aktuelle status for sikkerhedskopiering er ukendt. En manglende registrering viser hverken, at fjernelsen blev udsat, eller at den er sikker.
+
+`n624-latex admin system font-updates --format text`
+
+Vælg et eksisterende mål, du ejer. Eksemplet aktiverer målet og sikkerhedsopdateringer og deaktiverer almindelige ugentlige opdateringer. Alle tre er som standard slået fra. Udskift id, revision og årsag. Tjek igen ved konflikt. Når du gemmer, starter ingen opdateringer.
+
+`admin:system:write`
+
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
 
 | Hvad vil du ændre? | Hvor? |
 | --- | --- |

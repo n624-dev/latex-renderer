@@ -19,6 +19,16 @@ For monitoring, use the status socket. It keeps idle, waiting and failed parts a
   the exact version. Its production smoke submits a real Job. The Update
   Manager quiesces writers and takes a full recovery point; do not manually
   stop/restart its services. A non-normal mode is rejected before that point.
+  Updates and rollbacks share about 60 seconds of lock waiting between the
+  controller and the deployment helper. If the controller waits 15 seconds,
+  the helper can wait another 45 seconds. Download and verification time do
+  not count. After success, restart scheduling has a separate 60-second wait.
+  A scheduling failure is logged and leaves the update marked successful.
+  These waits never repeat a deployment or restart request.
+- The Admin API and scheduled refresh allow 90 seconds for an update start
+  request. The admin CLI allows 100 seconds. For an existing reverse proxy,
+  allow at least 100 seconds for POST requests to the application update
+  `apply`, `rollback` and `refresh` routes. See the [Caddy example](deploy/reverse-proxy/Caddyfile.example).
 - For a separately planned manual database migration, follow
   [MIGRATIONS.md](MIGRATIONS.md): pause new work with `reject-new-jobs`, drain
   jobs, stop writers, back up, migrate, check health, and restore normal mode.
@@ -226,11 +236,32 @@ snapshot after any configured upload. All local archives are kept until an
 administrator confirms the policy. Retention protects the newest archive and the
 latest successfully verified archive. Uploaded copies are outside its scope.
 
-Before staging a backup, the runner estimates the SQLite snapshot, Source and retained artifact copies,
-plaintext tar and encrypted archive. The optional temporary and destination
-reserves are free bytes to leave beyond those estimates. A shared filesystem
-must accommodate both estimates plus the larger reserve. The estimate is a
-preflight check. Other writers can still consume free space during creation.
+Before staging a backup, the runner counts committed SQLite pages including
+the WAL, excluding freelist pages that `VACUUM INTO` drops. It adds Sources,
+retained artifacts and fonts. The estimate allows 64 KiB for fixed metadata
+and tar framing, 16 KiB per file for entries and filesystem allocation, and
+512 bytes per revision for the manifest. Staging and the plaintext tar need
+two copies of this estimate. The destination needs one plus 64 KiB for the
+age header and 16 bytes per 64 KiB chunk including a final tag. Each filesystem
+must also retain its configured reserve. A shared filesystem needs the sum of
+both estimates plus the larger reserve.
+
+Under the snapshot lock the runner checks free space again. The tar does
+not exist during the copy, so the writer can use that space for DB growth.
+After leaving the reserve and a block-rounded 64 KiB for the journal header,
+the runner rounds the remaining budget down to whole blocks. The estimated
+DB must fit and `prlimit` enforces this file limit. Other writers can still
+consume free space.
+
+Only a writer terminated by `SIGXFSZ` or reporting that signal alongside a
+SQLite I/O error (reserved exit 74), with a single-link regular snapshot exactly
+at its limit qualifies for a growth check. The runner removes that private
+copy and its SQLite sidecars and repeats the live estimate. If committed
+in-use pages now exceed the limit, it checks both storage budgets again
+before one retry under the same lock with a fresh limit. Insufficient space
+stops the run. A second confirmed growth failure records `data_growth` in
+the internal `backupFailure` record. Only a successful snapshot proceeds to
+lease registration and the capacity check using its actual size and contents.
 
 Before measuring free space, a new run reclaims inactive `.pending-backup-*`
 directories with the backup account's ownership, private mode, and expected

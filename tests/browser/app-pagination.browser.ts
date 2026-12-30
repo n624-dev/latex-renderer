@@ -326,6 +326,23 @@ it("refreshes the latest conversion of a revision loaded on the second page", as
   const { page, errors, releaseSecond } = await fixture("revisions");
   releaseSecond();
   const older = pageData("revisions", true) as { revisions: object[] };
+  const font = "font_" + "c".repeat(32);
+  let reads = 0;
+  await page.route("**/revisions/revision_2/jobs?*", (route) => {
+    reads++;
+    return route.fulfill({
+      json: {
+        projectId,
+        revisionId: "revision_2",
+        fontEvidence: {
+          pinned: {
+            status: "recorded",
+            items: [{ id: font, name: "Second.ttf", version: "v1" }],
+          },
+        },
+      },
+    });
+  });
   const job = {
     id: "job_" + "a".repeat(32),
     status: "succeeded",
@@ -344,6 +361,7 @@ it("refreshes the latest conversion of a revision loaded on the second page", as
                 ...older,
                 revisions: older.revisions.map((revision) => ({
                   ...revision,
+                  fontIds: [font],
                   jobs: [job],
                   jobCount: 1,
                 })),
@@ -364,6 +382,11 @@ it("refreshes the latest conversion of a revision loaded on the second page", as
   await result.waitFor();
   expect(await result.getAttribute("href")).toBe("/app/jobs/" + job.id + "/");
   expect(await page.locator("#revisions tr").count()).toBe(2);
+  expect(reads).toBe(0);
+  await row.locator("summary").click();
+  await row.getByText("Second.ttf").waitFor();
+  expect(reads).toBe(1);
+  expect(await row.innerText()).toContain(font);
   expect(errors).toEqual([]);
 });
 
@@ -409,6 +432,43 @@ it("defers new conversions while focused and shows expired results without a PDF
     expect(await expired.textContent()).toContain("再変換できます");
     expect(await expired.locator("a[download]").count()).toBe(0);
     expect(await page.locator(".pager").textContent()).toContain("17");
+    const id = "job_" + "3".repeat(32),
+      font = "font_" + "2".repeat(32);
+    let reads = 0;
+    await page.route("**/app/api/v1/jobs/" + id, (route) =>
+      ++reads === 1
+        ? route.fulfill({
+            json: {
+              id,
+              fontIds: [font],
+              fontEvidence: {
+                pinned: {
+                  status: "recorded",
+                  items: [{ id: font, name: "Old.ttf", version: "v1" }],
+                },
+              },
+            },
+          })
+        : route.fulfill({ status: 404 }),
+    );
+    const menu = expired.locator(".menu");
+    const trigger = menu.locator("summary");
+    await trigger.click();
+    await menu.getByText("Old.ttf").waitFor();
+    expect(await menu.innerText()).toContain("v1");
+    expect(await menu.innerText()).toContain(font);
+    await trigger.click();
+    await menu
+      .locator(".pinned-fonts")
+      .filter({ hasText: "Old.ttf" })
+      .waitFor({ state: "detached" });
+    await trigger.click();
+    await menu.getByText("版を確認できません", { exact: false }).waitFor();
+    expect(await menu.innerText()).not.toContain("Old.ttf");
+    expect(await menu.locator('[data-mutation="retry"]').isEnabled()).toBe(
+      true,
+    );
+    expect(reads).toBe(2);
     expect(errors).toEqual([]);
   } finally {
     releaseSecond();

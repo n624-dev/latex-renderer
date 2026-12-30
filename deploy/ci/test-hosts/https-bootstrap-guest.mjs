@@ -1,0 +1,459 @@
+// Only inside prepareServingPredecessor's installA callback, after
+// transition's fenced retry has restored the historical slot and verifier.
+import assert from "node:assert/strict";
+import {
+  cp,
+  lstat,
+  mkdir,
+  readFile,
+  readlink,
+  realpath,
+} from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import {
+  stageHostRuntime,
+  replaceHostRuntimeLink,
+} from "../../scripts/host-runtime-generation.mjs";
+import { tryAcquireHostRuntimeActivation } from "../../scripts/refresh-host-runtime.mjs";
+import { ingressRuntimeChecks } from "../../scripts/ingress-runtime-checks.mjs";
+import { acquireMutationLock } from "../../scripts/mutation-lock.mjs";
+import { assertInstallationSettled } from "../../scripts/release-retention.mjs";
+import {
+  buildFileDigest,
+  buildTreeDigest,
+} from "../../scripts/release-build-digest.mjs";
+import { verifyPublishedRelease } from "../../scripts/release-publication.mjs";
+import { readTrustedBuildReceipt } from "../../scripts/release-assembly.mjs";
+import { runtimeGuard } from "../../scripts/server-host-commands.mjs";
+import {
+  setupRuntimeUnits,
+  setupManagerUnits,
+} from "../../scripts/server-setup-units.mjs";
+import { RecoveryStore } from "../../scripts/update-recovery.mjs";
+import { UpdaterSlots } from "../../scripts/updater-slots.mjs";
+import {
+  applyWithInstalledController,
+  installedController,
+  retryHostJob,
+  verifyInstalledEnvelope,
+  verifySelectedUpdater,
+} from "../installed-update-apply.mjs";
+import { transitionBaselineTag } from "../update-baseline.mjs";
+import { standaloneSmokeArgs } from "../standalone-fixture.mjs";
+import { baseline, ready } from "./transition.mjs";
+import { verifyRuntime } from "./https-pair-guest.mjs";
+import { requireRegularVerifier } from "./https-builds-guest.mjs";
+import {
+  checkPackagePolicy,
+  checkTransfer,
+  freshPoint,
+  requireBootstrapInputs,
+  requireExactUpdater,
+  verifyGeneration,
+  verifyTrial,
+} from "./https-bootstrap.mjs";
+
+const app = "/opt/latex-renderer";
+const runtime = app + "/host-runtime";
+const library = "/usr/lib/n624-latex";
+const server = library + "/server";
+const node = "/usr/local/bin/node";
+const shim = "/usr/local/bin/corepack";
+const corepack = "corepack/dist/corepack.js";
+const recovery = new RecoveryStore("/var/lib/latex-renderer-update-recovery");
+const slots = new UpdaterSlots(app + "/updater", 0);
+const json = async (path) => JSON.parse(await readFile(path, "utf8"));
+const absent = (path) => assert.rejects(lstat(path), { code: "ENOENT" });
+const releasePath = (release) =>
+  app + "/releases/" + release.tag + "-" + release.commit.slice(0, 12);
+
+async function scope(context, a, output) {
+  assert(
+    process.getuid() === 0 &&
+      process.argv[1] ===
+        "/home/runner/work/transition/deploy/ci/update-e2e.mjs",
+  );
+  const arch = output("/usr/bin/dpkg", "--print-architecture");
+  requireBootstrapInputs(context, a, process.env, arch);
+  assert.equal(arch, process.arch === "x64" ? "amd64" : process.arch);
+  assert.equal(baseline.tag, transitionBaselineTag("earliest"));
+  assert.equal(context.historical, releasePath(baseline));
+  assert.match(
+    context.root,
+    /^\/opt\/latex-renderer\/update-staging\/bootstrap-[a-zA-Z0-9]{6}$/,
+  );
+  assert((await lstat("/.dockerenv")).isFile());
+  assert.match(await readFile("/etc/os-release", "utf8"), /^ID=debian$/m);
+  assert.equal((await readFile("/proc/1/comm", "utf8")).trim(), "systemd");
+  const marker = "/etc/latex-renderer-ci-host.json";
+  const info = await lstat(marker);
+  assert(
+    info.isFile() &&
+      info.uid === 0 &&
+      info.nlink === 1 &&
+      (info.mode & 0o7777) === 0o600,
+  );
+  assert.deepEqual(await json(marker), {
+    runId: process.env.GITHUB_RUN_ID,
+    bootId: (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim(),
+  });
+  const unit = "latex-renderer-updater-activate.service";
+  const barrier =
+    "/run/systemd/system/" + unit + ".d/90-ci-explicit-activation.conf";
+  assert.equal(
+    await readFile(barrier, "utf8"),
+    "[Unit]\nConditionPathExists=!" + marker + "\n",
+  );
+  assert(
+    output("/usr/bin/systemctl", "show", unit, "-p", "DropInPaths", "--value")
+      .split(" ")
+      .includes(barrier),
+  );
+  assert.equal(
+    output("/usr/bin/systemctl", "show", unit, "-p", "ActiveState", "--value"),
+    "inactive",
+  );
+  return arch;
+}
+
+async function packageInputs({ target, run }, a, arch, output) {
+  const version = target.version.replace("-rc.", "~rc.");
+  const deb = "/repo/n624-latex_" + version + "_" + arch + ".deb";
+  const info = await lstat(deb);
+  assert(
+    info.isFile() && info.uid === 0 && info.nlink === 1 && !(info.mode & 0o022),
+  );
+  assert.equal(
+    output(
+      "/usr/bin/dpkg-query",
+      "-W",
+      "-f=${Status} ${Version} ${Architecture}",
+      "n624-latex",
+    ),
+    "install ok installed " + version + " " + arch,
+  );
+  const extracted = join(dirname(a.source), "bootstrap-package");
+  await absent(extracted);
+  const digest = await buildFileDigest(deb);
+  run("/usr/bin/dpkg-deb", ["--extract", deb, extracted], { timeout: 60000 });
+  for (const path of [library + "/server", library + "/runtime"])
+    assert.equal(
+      await buildTreeDigest(path),
+      await buildTreeDigest(extracted + path),
+    );
+  const launcher = await buildFileDigest("/usr/bin/n624-latex");
+  assert.equal(
+    launcher,
+    await buildFileDigest(extracted + "/usr/bin/n624-latex"),
+  );
+  assert.equal(
+    launcher,
+    await buildFileDigest(join(target.source, "deploy/apt/launcher.sh")),
+  );
+  const { policy, verifier } = await checkPackagePolicy(server, target, a);
+  assert.equal(
+    await requireRegularVerifier(),
+    verifier[output("/usr/bin/uname", "-m")],
+  );
+  assert.equal(
+    await buildFileDigest(runtimeGuard),
+    await buildFileDigest(server + "/deploy/scripts/privileged-runtime.py"),
+  );
+  assert.equal(await buildFileDigest(deb), digest);
+  return {
+    policy,
+    deb,
+    digest,
+    node: await buildFileDigest(extracted + library + "/runtime/bin/node"),
+    corepack: await buildTreeDigest(extracted + library + "/runtime/corepack"),
+  };
+}
+
+async function settled(target) {
+  const policy = app + "/updater/host-mutation-v1";
+  const record = await json(policy + "/preflight.json");
+  assert(
+    record.phase === "complete" &&
+      record.policyVersion === 1 &&
+      record.package === target.version,
+  );
+  for (const name of ["ready", "host-tools-v1-ready"])
+    assert.equal(await readFile(join(policy, name), "utf8"), "1\n");
+  for (const path of [
+    policy + "/intent.json",
+    policy + "/completing",
+    app + "/updater/host-policy-bootstrap.json",
+    app + "/updater/host-policy-installer.json",
+    recovery.root + "/operation.json",
+  ])
+    await absent(path);
+  return record;
+}
+
+async function locked(target, a, slot, action) {
+  const lock = await acquireMutationLock();
+  let activation;
+  try {
+    const { checks } = ingressRuntimeChecks(lock);
+    async function idle() {
+      await checks.heldMutationIdentity("self", lock.fd);
+      await checks.authenticationChangeStatus();
+      await assertInstallationSettled(undefined, { primaryFd: lock.fd });
+      await settled(target);
+      assert.equal(await realpath(app + "/current"), releasePath(a));
+      const state = await slots.state();
+      assert(
+        state.current === slot &&
+          state.pending === null &&
+          state.candidate === null,
+      );
+    }
+    await idle();
+    const admit = async () => {
+      activation = await tryAcquireHostRuntimeActivation(
+        runtime,
+        "/var/lib/latex-renderer/renderer.sqlite3",
+      );
+      assert(activation, "Host runtime activation busy");
+      await idle();
+    };
+    return await action(idle, admit);
+  } finally {
+    try {
+      await activation?.release();
+    } finally {
+      await lock.release();
+    }
+  }
+}
+
+// Reproduce the direct managed layout with the working, guard-verified
+// Node 24 tools. Keep that fallback for boot while trying the APT generation.
+// Never adopt a partial runtime or replace unknown launchers.
+async function beginTrial({ target, run }, a, slot, inputs) {
+  const guard = (verb) =>
+    run("/usr/bin/python3", ["-I", "-B", "-S", runtimeGuard, verb], {
+      timeout: 30000,
+    });
+  return locked(target, a, slot, async (idle, admit) => {
+    await absent(runtime);
+    guard("setup-check");
+    const registration = await json(
+      "/usr/local/libexec/latex-renderer-runtime.json",
+    );
+    const original = "/usr/local/libexec/ci-corepack";
+    assert.equal(registration.node.path, node);
+    assert.equal(registration.node.version, process.versions.node);
+    assert.equal(
+      registration.node.source,
+      "actions/setup-node@" + process.versions.node,
+    );
+    assert.equal(registration.corepack.path, original);
+    assert.equal(registration.corepack.version, inputs.policy.corepack.version);
+    assert.equal(
+      registration.corepack.source,
+      "sha512-" + inputs.policy.corepack.sha512,
+    );
+    const prior = await buildFileDigest(
+      "/usr/local/bin/latex-renderer-ci-node24",
+    );
+    assert.equal(registration.node.sha256, prior);
+    const originalTools = await buildTreeDigest(original);
+    const unchanged = async () => {
+      assert.equal(await realpath(node), node);
+      assert.equal(await buildFileDigest(node), prior);
+      assert.equal(await readlink(shim), original + "/dist/corepack.js");
+      assert.equal(await buildTreeDigest(original), originalTools);
+    };
+    await unchanged();
+    assert.equal(
+      await buildFileDigest(library + "/runtime/bin/node"),
+      inputs.node,
+    );
+    assert.equal(
+      await buildTreeDigest(library + "/runtime/corepack"),
+      inputs.corepack,
+    );
+    await mkdir(runtime, { mode: 0o755 });
+    const generation = await stageHostRuntime({
+      root: runtime,
+      library: library + "/runtime",
+      nodeVersion: inputs.policy.version,
+      corepackVersion: inputs.policy.corepack.version,
+      beforeChange: idle,
+    });
+    await mkdir(runtime + "/bin");
+    await cp(node, runtime + "/bin/node");
+    await cp(original, runtime + "/corepack", { recursive: true });
+    await admit();
+    await unchanged();
+    assert.equal(await buildFileDigest(runtime + "/bin/node"), prior);
+    assert.equal(await buildTreeDigest(runtime + "/corepack"), originalTools);
+    await verifyGeneration(runtime, generation, inputs);
+    for (const name of ["confirmed", "active"])
+      await replaceHostRuntimeLink(join(runtime, name), ".");
+    await replaceHostRuntimeLink(shim, join(runtime, "active", corepack));
+    await replaceHostRuntimeLink(node, runtime + "/active/bin/node");
+    guard("setup-check");
+    await idle();
+    await replaceHostRuntimeLink(runtime + "/active", generation);
+    guard("setup-check");
+    guard("corepack-check");
+    return generation;
+  });
+}
+
+async function migrate(context, a, slot, inputs, output) {
+  const { run, maintenance, target } = context;
+  const generation = await beginTrial(context, a, slot, inputs);
+  // Only the public preflight can republish the private legacy unit bindings.
+  await retryHostJob((options) =>
+    run("/usr/bin/n624-latex", ["server", "update-preflight"], options),
+  );
+  await maintenance.pause();
+  const { tools, release } = await settled(target);
+  assert.equal(release, releasePath(a));
+  assert.match(tools, /^\/opt\/latex-renderer\/legacy-tools\/[a-f0-9]{64}$/);
+  assert.equal(await buildFileDigest(tools + "/node"), inputs.node);
+  const services = app + "/current/deploy/scripts/http-services.mjs";
+  run(node, [
+    services,
+    "restart",
+    ...setupRuntimeUnits.filter((unit) => unit.endsWith(".service")),
+    ...setupManagerUnits,
+  ]);
+  run("/bin/sh", [
+    app + "/current/deploy/scripts/wait-update-manager-socket.sh",
+  ]);
+  run(node, [
+    services,
+    "ready",
+    "latex-renderer-worker.service",
+    ...setupManagerUnits,
+  ]);
+  const check = async () => {
+    assert.equal(await ready(slots, a, a), slot);
+    const pids = [];
+    for (const unit of setupManagerUnits) {
+      const pid = output(
+        "/usr/bin/systemctl",
+        "show",
+        unit,
+        "-p",
+        "MainPID",
+        "--value",
+      );
+      assert.match(pid, /^[1-9]\d*$/);
+      const exe = "/proc/" + pid + "/exe";
+      assert.equal(
+        await realpath(exe),
+        unit === "latex-renderer-image-manager.service"
+          ? tools + "/node"
+          : join(runtime, generation, "bin/node"),
+      );
+      assert.equal(await buildFileDigest(exe), inputs.node);
+      pids.push(pid);
+    }
+    return pids;
+  };
+  await verifyTrial(runtime, dirname(node), generation, inputs);
+  const started = await check();
+  run("/usr/bin/env", standaloneSmokeArgs);
+  await locked(target, a, slot, async (idle, admit) => {
+    await admit();
+    assert.deepEqual(await check(), started);
+    await idle();
+    await verifyTrial(runtime, dirname(node), generation, inputs);
+    await replaceHostRuntimeLink(runtime + "/confirmed", generation);
+    await verifyRuntime(runtime, { ...inputs, generation });
+    assert.deepEqual(await check(), started);
+  });
+}
+
+export async function installA(context, a) {
+  const {
+    root,
+    run,
+    stage,
+    maintenance,
+    target,
+    completeDeferredRuntimeRebuild,
+  } = context;
+  const output = (file, ...args) =>
+    run(file, args, {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 30000,
+    }).trim();
+  const arch = await scope(context, a, output);
+  await stage("https-bootstrap");
+  assert.equal(process.versions.node.split(".")[0], "24");
+  await absent(runtime);
+  const preflight = await settled(target);
+  assert.equal(preflight.release, context.historical);
+  assert.deepEqual(await slots.state(), preflight.slot);
+  assert.equal(await realpath(app + "/current"), context.historical);
+  const inputs = await packageInputs(context, a, arch, output);
+  await maintenance.pause();
+  await checkTransfer(root, a);
+  await applyWithInstalledController({
+    run,
+    slots,
+    from: baseline,
+    release: a,
+    packagedReady: async (slot) => {
+      assert.equal(await ready(slots, baseline, a), slot);
+      const call = await installedController();
+      await requireExactUpdater(baseline, a, slot, await call("/v1/state"));
+      await settled(target);
+    },
+  });
+  await maintenance.deployed(true);
+  const slot = await ready(slots, a, a);
+  const installed = await realpath(app + "/current");
+  assert.equal(installed, releasePath(a));
+  await verifyPublishedRelease(installed, basename(installed));
+  const receipt = await readTrustedBuildReceipt(installed, basename(installed));
+  assert.equal("sha256:" + receipt.archiveSha256, a.digest);
+  const { updater } = await verifySelectedUpdater(slots, a);
+  await verifyInstalledEnvelope(a.source, updater);
+  await stage("https-runtime");
+  await completeDeferredRuntimeRebuild();
+  run("/usr/bin/env", standaloneSmokeArgs);
+  await maintenance.pause();
+  await migrate(context, a, slot, inputs, output);
+  await scope(context, a, output);
+  await settled(target);
+  await stage("https-recovery");
+  const before = await recovery.points();
+  assert.deepEqual(before[0]?.release, {
+    version: baseline.version,
+    commit: baseline.commit,
+  });
+  await locked(target, a, slot, async () =>
+    assert.equal(await ready(slots, a, a), slot),
+  );
+  // The first managed hop checks restoration of the historical policy.
+  // End that test before serving A or resuming any refresh triggers.
+  const call = await installedController();
+  const notify = { channel: "stable", mode: "notify" };
+  assert.deepEqual(await call("/v1/policy", notify), notify);
+  const result = run(
+    "/usr/bin/python3",
+    ["-I", "-B", "-S", runtimeGuard, "recovery-point", "create"],
+    {
+      env: {
+        PATH: "/usr/local/bin:/usr/bin:/bin",
+        LANG: "C.UTF-8",
+        NODE_USE_SYSTEM_CA: "1",
+      },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 15 * 60_000,
+    },
+  );
+  await settled(target);
+  const point = freshPoint(before, await recovery.points(), result, a);
+  await stage("https-serving");
+  return point;
+}

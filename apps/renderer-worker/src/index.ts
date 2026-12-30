@@ -1,4 +1,5 @@
 import { RendererDatabase } from "@latex-renderer/database";
+import { reconcileFontUpdateOnStartup } from "../../../deploy/scripts/font-update-startup.mjs";
 import { loadWorkerConfig } from "./config.js";
 import { runWorker } from "./worker.js";
 import {
@@ -11,6 +12,7 @@ import {
 const config = loadWorkerConfig();
 const database = new RendererDatabase(config.databasePath);
 database.migrate();
+await reconcileFontUpdateOnStartup(database, config.storageRoot);
 const shutdown = new AbortController();
 const idle = workerIdleConfiguration();
 const listener = await workerWakeListener();

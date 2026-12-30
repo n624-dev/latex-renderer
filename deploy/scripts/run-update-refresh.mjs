@@ -23,7 +23,7 @@ function requestManager(socketPath, token, method, path, signal) {
         path,
         method,
         signal,
-        timeout: 30_000,
+        timeout: method === "POST" && path === "/v1/refresh" ? 90_000 : 30_000,
         headers: {
           Accept: "application/json",
           Authorization: `Bearer ${token}`,
@@ -101,7 +101,7 @@ async function requestRefresh(socketPath, token, lockWaitMs, lockRetryMs) {
         token,
         "POST",
         "/v1/refresh",
-        globalThis.AbortSignal.timeout(60_000),
+        globalThis.AbortSignal.timeout(90_000),
       );
     } catch (error) {
       const busy =

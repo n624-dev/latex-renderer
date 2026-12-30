@@ -6,8 +6,8 @@ description: Compilez du TeX dans un terminal et téléchargez le PDF, les journ
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "adfea2e02634"
-translatedFrom: "ca9cf22eac4c"
+revision: "513d9563cc93"
+translatedFrom: "7c18f08b9f64"
 ---
 
 Dans le dossier contenant `main.tex`, exécutez `n624-latex main.tex` pour y enregistrer le PDF. Pour une première utilisation, [installez la CLI](/fr/docs/client/) et configurez la connexion.
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Consultez les entrées, les conditions et les mesures par étape. Utilisez `--limit` puis passez `page.nextOffset` à `--offset` pour la page suivante. Avec `render:pdf:inspect`, vous pouvez aussi lire les messages qpdf enregistrés. Le PDF peut s’ouvrir même si le contrôle de la structure échoue.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Consultez les entrées, les conditions et les mesures par étape. Utilisez `--limit` puis passez `page.nextOffset` à `--offset` pour la page suivante. Avec `render:pdf:inspect`, vous pouvez aussi lire les messages qpdf enregistrés. Le PDF peut s’ouvrir même si le contrôle de la structure échoue. Après `projects render` ou `jobs retry`, utilisez `jobs manifest <jobId>` sur la même connexion avec l’identifiant de tâche reçu. `fontEvidence.pinned` indique les versions et identifiants fixés. Si le serveur renvoie ces données à l’acceptation, la CLI les affiche automatiquement sur la sortie d’erreur du terminal ou dans le résultat du menu, sans autre requête. La sélection ne prouve pas que le PDF utilise ces polices.
   - **Vérification de la structure du PDF**
     - `passed` — Réussie
     - `failed` — Échec
@@ -434,3 +434,5 @@ Utilisez LuaLaTeX pour les polices variables. Les polices couleur ne sont pas pr
 ## Journal d’audit {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` affiche les échecs, refus et délais dépassés compris. Le JSON conserve chaque événement et ajoute `outcome`.
+
+Avec une clé de propriétaire permettant de lire le journal d’audit et l’état du système, la sortie texte peut signaler que le volume de données a augmenté pendant une sauvegarde en échec.

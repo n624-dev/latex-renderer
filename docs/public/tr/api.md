@@ -4,10 +4,10 @@ category: API
 title: Genel API
 description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulayın ve PDF’yi indirin.
 navOrder: 70
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "6c055bdb25df"
-translatedFrom: "e5dd6271ebed"
+revision: "786d181c1e17"
+translatedFrom: "a7644271da94"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -35,6 +35,7 @@ Tüm kimlik bilgilerini HTTP `Authorization: Bearer <TOKEN>` üstbilgisinde gön
   - `render:draft:read` — Paylaşılan taslağın meta verilerini ve dosyalarını okuma.
   - `render:draft:write` — Paylaşılan taslakları açma, düzenleme ve kaydetme.
   - `render:pdf:inspect` — Bu anahtara ait işler için PDF denetimi isteme ve sonuçları okuma.
+  - `render:fonts:prepare` — Local MCP yalnızca anahtar sahibinin özel yazı tiplerini alıp kaydedebilir. Seçilmezse araç listede görünmez. Araç henüz kullanıma sunulmadı. Yönetici yeni bir işleme API anahtarı verirken bu izni seçmelidir. Araç için `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` izinleri de gerekir. Anahtar değişimi, güncelleme veya yeniden bağlanma mevcut anahtarlara bu izni eklemez. [v1.12.2 Stable sonrasındaki izin değişiklikleri](/tr/docs/updates/#permission-changes)
 - **Kısa ömürlü belirteçler (`uploadTicket` ve `jobTicket`).** ZIP yükleme, durum sorgulama, iptal, dosya indirme veya işi silme için kullanılır. Yenilenen biletle iptal veya silme için anahtarda `render:create` izni de gerekir.
 
 Belge durumunu okuma veya değiştirme ve revizyon temizliğini uygulama izinlerini anahtarı oluştururken açıkça seçin.

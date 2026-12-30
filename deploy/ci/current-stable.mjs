@@ -91,7 +91,9 @@ export async function ownerUpdates(options, request = globalThis.fetch) {
         reason: "Validate update from current Stable",
       }),
       redirect: "error",
-      signal: globalThis.AbortSignal.timeout(35_000),
+      signal: globalThis.AbortSignal.timeout(
+        action === "apply" ? 100_000 : 35_000,
+      ),
     });
     const result = await response.json();
     if (response.status !== status)

@@ -88,13 +88,26 @@ if (process.argv[2] === "verify-latest") {
     };
   }
 }
-if (process.env.FAIL_BACKUP_LINK === "1") {
+if (process.env.FAIL_BACKUP_LINK) {
+  const code = process.env.FAIL_BACKUP_LINK;
+  const { link } = fs;
   fs.link = async (from, to) => {
+    if (basename(from).startsWith(".pending-lease-")) {
+      assert.equal(dirname(from), process.env.BACKUP_SOURCE_COORDINATION_DIR);
+      assert.equal(
+        to,
+        join(dirname(from), basename(from).slice(".pending-".length)),
+      );
+      assert.equal((await fs.stat(from)).size, 0);
+      return link(from, to);
+    }
+    assert.equal(process.env.INVOCATION_ID, undefined);
     assert.equal(basename(from), "encrypted.age");
     assert.equal(dirname(to), process.env.BACKUP_DIRECTORY);
     assert.ok((await fs.stat(from)).size > 0);
-    throw Object.assign(new Error("ENOSPC publishing backup"), {
-      code: "ENOSPC",
+    throw Object.assign(new Error(`${code} publishing backup`), {
+      code,
+      syscall: "link",
     });
   };
 }

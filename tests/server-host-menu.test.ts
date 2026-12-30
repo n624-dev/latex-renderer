@@ -336,7 +336,17 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
     const keys = hostChoices();
     let i = 0;
     const restore = terminalSetupText("restoreMenu");
-    const choices = [keys[0], keys[1], keys[2], "3", keys[3], "3", restore, ""];
+    const choices = [
+      keys[0],
+      keys[1],
+      keys[2],
+      "3",
+      keys[3],
+      "3",
+      terminalSetupText("fontStatus"),
+      restore,
+      "",
+    ];
     io.ask.mockImplementation(() => {
       const label = choices[i++];
       if (!label || label === "3") return Promise.resolve(label ?? "");
@@ -349,6 +359,7 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
       applied: false,
     });
     expect(finish).not.toHaveBeenCalled();
+    expect(io.lines).toContain(terminalSetupText("fontAccount"));
     const inventory = terminalSetupText("environmentInventory");
     const start = io.lines.findIndex((line) => line.endsWith(". " + inventory));
     expect(start).toBeGreaterThanOrEqual(0);

@@ -21,7 +21,13 @@ export interface AuditEntry {
   target_name?: string | null;
   outcome?: string;
   metadata_json?: string;
-  completion?: { result: string; created_at: string; metadata_json?: string };
+  backupFailure?: "data_growth";
+  completion?: {
+    result: string;
+    created_at: string;
+    metadata_json?: string;
+    backupFailure?: "data_growth";
+  };
 }
 
 export function auditVersionName(entry: AuditEntry) {
@@ -46,7 +52,44 @@ export function auditVersionName(entry: AuditEntry) {
   }
 }
 
-export function describeAudit(entry: AuditEntry, labels: AuditLabels) {
+function failedBackupGrowth(entry: AuditEntry) {
+  if (
+    entry.action !== "backup.create_requested" ||
+    entry.outcome !== "failed" ||
+    entry.target_type !== "system" ||
+    typeof entry.target_id !== "string" ||
+    !/^backup_create_[a-f0-9]{32}$/.test(entry.target_id)
+  )
+    return false;
+
+  const completion: unknown = entry.completion;
+  if (completion === undefined)
+    return entry.result === "failed" && entry.backupFailure === "data_growth";
+
+  // Only the completion can supply the reason for a grouped request.
+  return (
+    entry.result === "requested" &&
+    entry.backupFailure === undefined &&
+    typeof completion === "object" &&
+    completion !== null &&
+    "result" in completion &&
+    completion.result === "failed" &&
+    "backupFailure" in completion &&
+    completion.backupFailure === "data_growth" &&
+    "action" in completion &&
+    completion.action === entry.action &&
+    (!("outcome" in completion) || completion.outcome === "failed") &&
+    (!("target_type" in completion) ||
+      completion.target_type === entry.target_type) &&
+    (!("target_id" in completion) || completion.target_id === entry.target_id)
+  );
+}
+
+export function describeAudit(
+  entry: AuditEntry,
+  labels: AuditLabels,
+  showBackupFailure = true,
+) {
   const t = (key: string) =>
     Object.hasOwn(labels.text, key) ? (labels.text[key] ?? key) : key;
   const raw = entry.completion?.result ?? entry.result;
@@ -113,12 +156,15 @@ export function describeAudit(entry: AuditEntry, labels: AuditLabels) {
         : entry.target_id)
     );
   }
+  const reason = ["rejected", "timeout"].includes(raw)
+    ? t(raw)
+    : showBackupFailure && failedBackupGrowth(entry)
+      ? labels.text.backupFailureDataGrowth
+      : undefined;
   return {
     action,
     outcome,
-    result:
-      t(outcome) +
-      (["rejected", "timeout"].includes(raw) ? " (" + t(raw) + ")" : ""),
+    result: t(outcome) + (reason ? " (" + reason + ")" : ""),
     actor: actor(),
     target: target(),
   };

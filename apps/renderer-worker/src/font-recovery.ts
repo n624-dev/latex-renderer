@@ -1,4 +1,5 @@
 import { lstat, open, rename, unlink, type FileHandle } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { openStorageDirectory } from "@latex-renderer/database";
 import {
   directoryPath,
@@ -43,11 +44,20 @@ async function exists(path: string) {
   }
 }
 
+type FontLease = ReturnType<typeof journal>;
+const live = new WeakMap<FontLease, { config: WorkerConfig; id: string }>();
+
+// A receipt, heartbeat or reused workerId cannot recreate this capability.
+export function fontLeaseId(config: WorkerConfig, lease: FontLease) {
+  const held = live.get(lease);
+  return held?.config === config ? held.id : undefined;
+}
+
 // Hold an exclusive flock on the stable storage directory inode through
 // recovery, admission of the attempt and confirmed removal. Never lock SQLite.
 export async function withFontLease(
   config: WorkerConfig,
-  operation?: (lease: ReturnType<typeof journal>) => Promise<void>,
+  operation?: (lease: FontLease) => Promise<void>,
 ) {
   const root = await openStorageDirectory(config.storageRoot, []);
   const path = directoryPath(root) + ".font-inspection";
@@ -76,7 +86,15 @@ export async function withFontLease(
       );
       await lease.clear();
     }
-    if (operation) await withContainerEngine(() => operation(lease));
+    if (operation)
+      await withContainerEngine(async () => {
+        live.set(lease, { config, id: randomUUID() });
+        try {
+          await operation(lease);
+        } finally {
+          live.delete(lease);
+        }
+      });
   } finally {
     await lock.release();
   }

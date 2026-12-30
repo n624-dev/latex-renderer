@@ -6,8 +6,8 @@ description: Kompiluj TeX w terminalu i pobieraj PDF, dzienniki i podglądy.
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "f51709d137f6"
-translatedFrom: "ca9cf22eac4c"
+revision: "1621ebfb349f"
+translatedFrom: "7c18f08b9f64"
 ---
 
 W katalogu zawierającym `main.tex` wykonaj `n624-latex main.tex`, aby zapisać PDF w tym samym katalogu. Przy pierwszym użyciu [zainstaluj CLI](/pl/docs/client/) i skonfiguruj połączenie.
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Sprawdź dane wejściowe, warunki i pomiary etapów. Ustaw `--limit` i przekaż `page.nextOffset` jako `--offset` dla kolejnej strony. Uprawnienie `render:pdf:inspect` pozwala też odczytać zapisane komunikaty qpdf. PDF może się otworzyć nawet wtedy, gdy kontrola struktury wykaże błąd.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Sprawdź dane wejściowe, warunki i pomiary etapów. Ustaw `--limit` i przekaż `page.nextOffset` jako `--offset` dla kolejnej strony. Uprawnienie `render:pdf:inspect` pozwala też odczytać zapisane komunikaty qpdf. PDF może się otworzyć nawet wtedy, gdy kontrola struktury wykaże błąd. Po `projects render` lub `jobs retry` wykonaj `jobs manifest <jobId>` w tym samym połączeniu z otrzymanym ID zadania. `fontEvidence.pinned` pokazuje przypięte wersje i identyfikatory. Jeśli serwer zwróci te dane przy przyjęciu zadania, pojawią się automatycznie na standardowym wyjściu błędów terminala lub w wyniku w menu bez dodatkowego zapytania. Wybór nie potwierdza użycia czcionek w PDF.
   - **Kontrola struktury PDF**
     - `passed` — Zaliczona
     - `failed` — Niezaliczona
@@ -434,3 +434,5 @@ Do fontów zmiennych użyj LuaLaTeX. Fonty kolorowe nie są obsługiwane. `fonts
 ## Dziennik audytu {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` wyświetla błędy, także odrzucenia i przekroczenia czasu. JSON zachowuje każde zdarzenie i dodaje `outcome`.
+
+Jeśli klucz właściciela pozwala odczytać dziennik audytu i stan systemu, wynik tekstowy może wskazać, że podczas nieudanej próby utworzenia kopii zapasowej przybyło danych.

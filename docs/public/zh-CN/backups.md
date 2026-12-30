@@ -4,10 +4,10 @@ category: 自托管
 title: 创建、验证和恢复备份
 description: 了解定期备份与更新恢复点的区别，验证备份并恢复数据。
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "e57f8ae14768"
-translatedFrom: "9d05a7a14185"
+revision: "760e1faacdd4"
+translatedFrom: "55bbddd07aed"
 ---
 
 ## 备份包含哪些内容 {#何が保存されるか}
@@ -40,7 +40,19 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-管理页面和终端会显示 systemd 安排的下次备份、验证和系统清理时间。等待中的任务显示状态而非时间。默认需手动验证。
+管理页面和终端会显示 systemd 安排的下次备份、验证和系统清理时间。默认需手动验证。 [自 v1.12.2 Stable 以来的权限变更](/zh-CN/docs/updates/#permission-changes)
+
+所有者可以在备份页面和未解决的通知中查看失败原因。下次备份等待或运行时仍显示上次失败的原因，备份成功后清除。仅在已知下次自动运行时间时显示该时间。
+
+| 字段 | 含义 |
+| --- | --- |
+| `insufficient_space` | 可用空间不足。 |
+| `timeout` | 备份超时。 |
+| `mismatch` | 比对结果不一致。 |
+| `key` | 备份密钥有问题。 |
+| `conflict` | 备份与其他操作发生冲突。 |
+| `data_growth` | 备份期间数据量增加了。 |
+| `other` | 备份因其他原因失败。 |
 
 创建完成后，运行 `n624-latex admin backup verify`。使用 `n624-latex admin backup status` 核对 `latestVerification` 中的文件名和时间。服务器将备份保存在 `BACKUP_DIRECTORY`，默认为 `/var/lib/latex-renderer/backups`。旧版客户端没有 `backup` 命令时，请使用上述管理页面。
 
@@ -125,6 +137,12 @@ sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 将替换数据库、账户、任务和输入文件。较新的更改及备份之外的文件都会丢失。 在服务器上指定同一版本的本地备份文件名。检查 `lostOrChanged`，然后用 `approval` 的值替换 `ID`。中断后运行 `recover`。解除锁定前请检查访问权限。
 
 `server restore` 会从与数据库相同的备份中恢复已验证的注册字体，替换 `storage/fonts/`。如果旧备份不含字体，预览会显示 `restoreFonts: false`，并保留当前字体。
+
+如果恢复结果显示 `fontsourcePaused: true`，则部分首次检查记录可能缺失。仅暂停从 Fontsource 下载和更新，已恢复的字体和文档仍可使用。
+
+备份后创建的记录可能已丢失。如果某个版本的文件没有留下记录，下次通过检查的下载将视为首次下载。所有保留的哈希值仍须匹配。
+
+在管理界面的“系统”中检查已存储的文件，或运行 `n624-latex admin system preview-fontsource`。检查通过后，在同一界面确认一次。使用命令行时，将返回的令牌填入 `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes`。如有不匹配，则无法确认。
 
 `BACKUP_INPUT_UNAVAILABLE`：备份中缺少输入文件，任务已取消。
 

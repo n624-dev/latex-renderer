@@ -167,6 +167,8 @@ it.each(displayLocales)(
       );
       if (permission === "admin:*")
         expect(row).toContain(escapeHtml(catalog.docsEmergency));
+      if (permission === "render:fonts:prepare")
+        expect(row).toContain(escapeHtml(catalog.preparePrivateFonts));
     }
   },
 );

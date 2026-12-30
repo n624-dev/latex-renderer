@@ -1,7 +1,25 @@
-import { expect, it } from "vitest";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  assertUserStorageQuota,
+  RendererDatabase,
+  validateFontSelection,
+} from "@latex-renderer/database";
+import { inspectionFrame } from "@latex-renderer/database/font-handoff";
+import { collectFonts } from "../packages/database/src/font-cleanup.js";
+import { fontBackupRows } from "../deploy/scripts/backup-boundary.mjs";
+import { sha256Hex } from "@latex-renderer/shared";
+import { prepareDurableFonts } from "../packages/renderer-core/src/durable-font-preparation.js";
+import { fontReviewStore } from "../packages/renderer-core/src/font-review-store.js";
+import { approvalFor, encode, now, release } from "./helpers/font-review.js";
+import { blob, registration } from "./helpers/font-evidence.js";
+import { expect, it, onTestFinished, vi } from "vitest";
 import type { RenderApiScope } from "../packages/contracts/src/index.js";
 import {
   fontCatalogueEntrySchema,
+  fontInspectionSchema,
+  fontRegistrationEvidenceSchema,
   type FontRights,
 } from "../packages/contracts/src/font-supply.js";
 import {
@@ -137,6 +155,7 @@ function fixture(count = 1, size = 100) {
     attempts,
     run,
     record,
+    records,
     entry: record.entry,
     license: defined(record.entry.license),
     page: defined(pages[0]).catalogue,
@@ -521,3 +540,665 @@ it("honours cancellation before confirmation and during the sole attempt", async
   };
   expect(await g.run()).toBe("cancelled");
 });
+
+function durable(count = 1) {
+  const f = enabled(count);
+  const root = mkdtempSync(join(tmpdir(), "font-preparation-"));
+  const file = join(root, "renderer.db");
+  const db = new RendererDatabase(file);
+  const peer = new RendererDatabase(file);
+  onTestFinished(() => {
+    for (const connection of [db, peer]) {
+      if (connection.raw.isOpen) connection.close();
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+  db.migrate();
+  for (const id of ["user", "other"])
+    db.users.insertInvitation({
+      id,
+      displayName: id,
+      role: "user",
+      createdBy: "test",
+      timestamp: "date",
+    });
+  db.serviceAccounts.insert({
+    id: "account",
+    ownerUserId: "user",
+    name: "Service",
+    clientType: "generic",
+    timestamp: "date",
+  });
+  type Owner = Parameters<typeof prepareDurableFonts>[1];
+  const owner: Owner = {
+    db,
+    storageRoot: root,
+    maxUserStorageBytes: mib,
+    minFreeStorageBytes: 10,
+    readFreeStorageBytes: () => mib,
+    current: () => f.state,
+    attempt: f.boundary.attempt.bind(f.boundary),
+  };
+  const run = (id = "preparation", connection = db) =>
+    prepareDurableFonts(
+      id,
+      connection === db ? owner : { ...owner, db: connection },
+      f.controller.signal,
+    );
+  const claims = () =>
+    peer.raw.prepare("SELECT * FROM font_preparation_claims").all();
+  return { ...f, db, peer, file, owner, run, claims };
+}
+
+it("binds exact offline review bytes and rechecks revocation at confirmation and during a claim", async () => {
+  const f = durable();
+  const input = release();
+  defined(input.record.entry.license).rights.subsetPdf = "allow";
+  const approval = approvalFor(input);
+  const store = fontReviewStore(f.peer, {
+    current: () => ({ complete: true, approvals: [approval] }),
+    now: () => now,
+  });
+  store.add(approval.pin, encode(input));
+  const catalogue = store.forActor(() => "acquire", ["github-releases"]);
+  defined(f.state.report.items[0]).name = "Demo";
+  f.state.enabledSources = ["github-releases"];
+  f.owner.current = () => ({
+    ...f.state,
+    local: {
+      ...f.state.local,
+      requests: new Map([[0, { catalogue: catalogue.matches("Demo") }]]),
+    },
+    reviewed: catalogue.reviewed,
+  });
+  const pending = await f.run();
+  const other = await f.run("second");
+  if (typeof pending === "string" || typeof other === "string")
+    throw new Error("Missing preview");
+  expect(pending.plan.files[0]).toMatchObject({
+    reviewSha256: approval.sha256,
+  });
+  let valid: boolean | undefined;
+  f.owner.attempt = (_plan, _signal, current) => {
+    store.revoke(approval.pin, approval.sha256);
+    valid = current();
+    return Promise.resolve();
+  };
+  expect(await pending.confirm(f.actor, pending.digest)).toBe("failed");
+  expect(valid).toBe(false);
+  expect(await other.confirm(f.actor, other.digest)).toBe("blocked");
+  expect(f.claims()).toMatchObject([{ released: 1 }]);
+});
+
+it("commits one claim across confirmations, a lost reply and restart without retaining inputs", async () => {
+  const f = durable();
+  const first = await f.run();
+  const second = await f.run("preparation", f.peer);
+  if (typeof first === "string" || typeof second === "string")
+    throw new Error("No preview");
+  expect(first.digest).toBe(second.digest);
+  expect(f.claims()).toEqual([]);
+  const pending = first.confirm(f.actor, first.digest);
+  expect(f.peer.fonts.pendingBytes()).toBe(100);
+  expect(f.claims()).toMatchObject([
+    {
+      preparation_hash: sha256Hex("preparation"),
+      plan_hash: first.digest,
+      owner_user_id: "user",
+      released: 0,
+    },
+  ]);
+  expect(await second.confirm(f.actor, second.digest)).toBe("blocked");
+  await pending;
+  expect(f.attempts).toHaveLength(1);
+  expect(f.claims()).toMatchObject([{ released: 1, exchanged: 0 }]);
+  expect(JSON.stringify(f.claims())).not.toContain("private.tex");
+  f.db.close();
+  const restarted = new RendererDatabase(f.file);
+  try {
+    restarted.migrate();
+    f.state.policy = "automatic";
+    expect(await f.run("preparation", restarted)).toBe("blocked");
+    f.state.actor = { userId: "other", type: "user", id: "other" };
+    f.state.inputDigest = hash(93);
+    expect(await f.run("preparation", restarted)).toBe("blocked");
+    expect(await f.run("fresh", restarted)).toBe("attempted");
+    expect(f.attempts).toHaveLength(2);
+  } finally {
+    restarted.close();
+  }
+});
+
+it("holds the full reviewed WOFF2 charge once against competing intake, with only output bytes in the Job", async () => {
+  const f = durable();
+  f.state.policy = "automatic";
+  f.entry.filename = "F.woff2";
+  f.license.rights.unpack = "allow";
+  f.record.output = { sha256: hash(73), size: 200 };
+  f.record.chargedBytes = 299;
+  expect(await f.run()).toBe("blocked");
+  f.record.chargedBytes = 1300;
+  f.owner.maxUserStorageBytes = 1299;
+  expect(await f.run()).toBe("blocked");
+  f.owner.maxUserStorageBytes = 1300;
+  f.owner.readFreeStorageBytes = () => 1309;
+  expect(await f.run()).toBe("failed");
+  expect(f.claims()).toEqual([]);
+  f.owner.readFreeStorageBytes = () => 1310;
+  const pending = f.run();
+  expect(f.attempts).toMatchObject([{ jobBytes: 200, charge: 1300 }]);
+  expect(f.peer.jobs.storageUsageForUser("user")).toBe(1300);
+  expect(f.peer.jobs.storageUsageForUser("other")).toBe(0);
+  expect(f.peer.fonts.pendingBytes()).toBe(1300);
+  expect(f.peer.fonts.list("user")).toEqual([]);
+  expect(() => assertUserStorageQuota(f.peer, "user", 1300, 1)).toThrow();
+  const competitor = f.run("second", f.peer);
+  expect(await pending).toBe("attempted");
+  expect(await competitor).toBe("blocked");
+  expect(f.peer.jobs.storageUsageForUser("user")).toBe(0);
+  expect(f.peer.fonts.pendingBytes()).toBe(0);
+  expect(await f.run("second", f.peer)).toBe("attempted");
+});
+
+it.each(["failure", "cancel", "revoked", "expired", "mutation"])(
+  "releases capacity and keeps the claim after %s",
+  async (mode) => {
+    const f = durable();
+    f.state.policy = "automatic";
+    let check: (() => boolean) | undefined;
+    let validBefore: boolean | undefined, validAfter: boolean | undefined;
+    f.owner.attempt = (plan, signal, valid) => {
+      check = valid;
+      validBefore = valid();
+      if (mode === "failure") throw new Error("Inspection failed");
+      if (mode === "cancel") f.controller.abort();
+      if (mode === "revoked") f.scopes.delete("render:fonts:write");
+      if (mode === "mutation") plan.files.length = 0;
+      if (mode === "expired") {
+        const clock = vi
+          .spyOn(Date, "now")
+          .mockReturnValue(Number(f.claims()[0]?.expires_at));
+        onTestFinished(() => {
+          clock.mockRestore();
+        });
+      }
+      validAfter = valid() || (mode === "cancel" && !signal.aborted);
+      return Promise.resolve();
+    };
+    expect(await f.run()).toBe(mode === "cancel" ? "cancelled" : "failed");
+    expect(validBefore).toBe(true);
+    if (mode !== "failure") expect(validAfter).toBe(false);
+    expect(f.peer.jobs.storageUsageForUser("user")).toBe(0);
+    expect(f.claims()).toMatchObject([{ released: 1 }]);
+    f.scopes.add("render:fonts:write");
+    expect(check?.()).toBe(false);
+    const retry = {
+      ...f.owner,
+      db: f.peer,
+      attempt: f.boundary.attempt.bind(f.boundary),
+    };
+    expect(
+      await prepareDurableFonts(
+        "preparation",
+        retry,
+        new AbortController().signal,
+      ),
+    ).toBe("blocked");
+    expect(f.attempts).toEqual([]);
+  },
+);
+
+it("checks the exact selected bytes, account, role and quota again on confirmation", async () => {
+  const f = durable();
+  const row = registration("a", "user");
+  f.db.fonts.reserve(row);
+  f.db.fonts.finish(row.id, "ready");
+  const output = { sha256: row.sha256, size: row.size };
+  f.state.selected = [{ id: row.id, output }];
+  for (const change of [
+    () => {
+      f.owner.maxUserStorageBytes++;
+    },
+    () =>
+      f.peer.raw.exec(
+        "UPDATE service_accounts SET security_version=security_version+1",
+      ),
+    () =>
+      f.peer.raw.exec("UPDATE users SET security_version=security_version+1"),
+    () => f.scopes.delete("render:fonts:share"),
+    () =>
+      f.peer.settings.upsert("lockdown_generation", "new", "operator", "date"),
+    () => f.peer.raw.exec("UPDATE font_versions SET state='disabled'"),
+  ]) {
+    const p = await f.run();
+    if (typeof p === "string") throw new Error(p);
+    change();
+    expect(await p.confirm(f.actor, p.digest)).toBe("blocked");
+  }
+  f.peer.raw.exec("UPDATE font_versions SET state='ready'");
+  output.size++;
+  expect(await f.run()).toBe("blocked");
+  output.size--;
+  output.sha256 = hash(42);
+  expect(await f.run()).toBe("blocked");
+  output.sha256 = row.sha256;
+  f.state.administrator = true;
+  expect(await f.run()).toBe("blocked");
+  f.state.administrator = false;
+  f.peer.raw.exec("UPDATE service_accounts SET status='disabled'");
+  expect(await f.run()).toBe("blocked");
+  expect(f.claims()).toEqual([]);
+  expect(f.attempts).toEqual([]);
+});
+
+it("requires a persistent independent commit and rejects document-derived Fontsource under either policy", async () => {
+  const f = durable();
+  f.state.policy = "automatic";
+  const nested = f.db.transaction(() => f.run());
+  expect(await nested).toBe("blocked");
+  f.entry.source.source = "fontsource";
+  f.entry.source.version = "1.2.3";
+  f.state.enabledSources = ["fontsource"];
+  expect(await f.run()).toBe("blocked");
+  f.state.policy = "confirm";
+  expect(await f.run()).toBe("blocked");
+  expect(f.claims()).toEqual([]);
+  expect(f.attempts).toEqual([]);
+});
+
+it("stops after a committed claim if the review is withdrawn before handoff", async () => {
+  const f = durable();
+  f.state.policy = "automatic";
+  f.owner.current = () => (f.peer.fonts.pendingBytes() ? undefined : f.state);
+  expect(await f.run()).toBe("blocked");
+  expect(f.claims()).toMatchObject([{ released: 1 }]);
+  expect(f.peer.fonts.pendingBytes()).toBe(0);
+  expect(await f.run()).toBe("blocked");
+  expect(f.attempts).toEqual([]);
+});
+
+it("expires an abandoned hold after connection loss without allowing replay", async () => {
+  const f = durable();
+  f.state.policy = "automatic";
+  const pending = f.run();
+  const expiry = Number(defined(f.claims()[0]).expires_at);
+  f.db.close();
+  expect(await pending).toBe("failed");
+  expect(f.peer.fonts.pendingBytes()).toBe(100);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(expiry);
+  try {
+    expect(f.peer.jobs.storageUsageForUser("user")).toBe(0);
+    expect(f.peer.fonts.pendingBytes()).toBe(0);
+    expect(await f.run("preparation", f.peer)).toBe("blocked");
+    expect(await f.run("next", f.peer)).toBe("attempted");
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("accounts for staging bytes and live per-user limits alongside an active hold", async () => {
+  const f = durable();
+  f.state.policy = "automatic";
+  f.owner.maxUserStorageBytes = 200 * mib;
+  f.owner.readFreeStorageBytes = () => 200 * mib;
+  const staged = { ...registration("b", "user"), charge: 100 * mib - 100 };
+  f.db.fonts.reserve(staged);
+  f.db.settings.setUserLimit(
+    "user",
+    "max_user_storage_bytes",
+    100 * mib,
+    false,
+  );
+  const pending = f.run();
+  expect(f.peer.jobs.storageUsageForUser("user")).toBe(100 * mib);
+  expect(f.peer.fonts.pendingBytes()).toBe(100 * mib);
+  const other = f.run("second", f.peer);
+  f.peer.settings.setUserLimit(
+    "user",
+    "max_user_storage_bytes",
+    undefined,
+    false,
+  );
+  expect(await other).toBe("blocked");
+  expect(await pending).toBe("failed");
+  expect(f.peer.fonts.pendingBytes()).toBe(staged.charge);
+  expect(f.peer.jobs.storageUsageForUser("user")).toBe(staged.charge);
+  expect(f.claims()).toMatchObject([{ released: 1 }]);
+});
+
+function staging(count = 1) {
+  const f = durable(count);
+  f.state.enabledSources = ["github-releases"];
+  f.state.policy = "automatic";
+  const blobs = new Map<string, Buffer>();
+  const files = f.records.map((review, index) => {
+    const { entry } = review;
+    const license = defined(entry.license);
+    const web = index === 0;
+    const filename = entry.filename;
+    const output = `output-${index}`;
+    const original = web ? "original" : output;
+    const contents = new Set([
+      original,
+      output,
+      "Licence\n",
+      "Review",
+      "Notice",
+    ]);
+    if (web) contents.add("options");
+    for (const text of contents)
+      blobs.set(blob(text).sha256, Buffer.from(text));
+    if (web) entry.filename = "F0.woff2";
+    entry.original = blob(original);
+    entry.source = {
+      ...entry.source,
+      source: "github-releases",
+      version: "v1",
+      artifact: entry.original,
+    };
+    license.licenseText = blob("Licence\n");
+    license.evidence = blob("Review");
+    license.documents = [
+      { role: "notice", name: "NOTICE", blob: blob("Notice") },
+      { role: "terms", name: "Terms", blob: blob("Notice") },
+    ];
+    license.rights.unpack = "allow";
+    review.output = blob(output);
+    const [face] = fontInspectionSchema.shape.faces.parse(
+      JSON.parse(registration().faces),
+    );
+    const inspection = fontInspectionSchema.parse({
+      original: entry.original,
+      output: review.output,
+      filename,
+      faces: [{ ...face, ...entry.faces[0] }],
+      unpack: web
+        ? {
+            format: "woff2",
+            tool: { name: "sfnt-unpack", version: "1" },
+            options: blob("options"),
+          }
+        : null,
+    });
+    Object.assign(review, { inspection });
+    const record = fontRegistrationEvidenceSchema.parse({
+      fontId: registration().id,
+      ownerUserId: f.actor.userId,
+      version: entry.version,
+      origin: entry.source.source,
+      source: entry.source,
+      original: entry.original,
+      output: review.output,
+      unpack: inspection.unpack,
+      license,
+    });
+    // Each registration pays for its own metadata and distinct role bytes.
+    review.chargedBytes =
+      Buffer.byteLength(
+        JSON.stringify(record) +
+          JSON.stringify(inspection.faces) +
+          filename +
+          entry.version +
+          license.licenseName +
+          "Licence\n",
+      ) + [...contents].reduce((sum, text) => sum + Buffer.byteLength(text), 0);
+    return {
+      inspection: structuredClone(inspection),
+      frame: Buffer.from(
+        inspectionFrame("ttf", inspection.output, inspection.faces),
+      ),
+      member: null as string | null,
+    };
+  });
+  const exact = f.records.reduce((sum, r) => sum + r.chargedBytes, 0);
+  const inspect = vi.fn(() => Promise.resolve({ files, blobs }));
+  const owner = {
+    db: f.db,
+    storageRoot: f.owner.storageRoot,
+    maxUserStorageBytes: exact,
+    minFreeStorageBytes: 10,
+    readFreeStorageBytes: () => exact + 10,
+    current: () => f.state,
+    inspect,
+  };
+  const run = (db = f.db, id = "preparation", signal = f.controller.signal) =>
+    prepareDurableFonts(id, { ...owner, db }, signal);
+  const rows = (db = f.peer) =>
+    db.raw.prepare("SELECT * FROM font_versions ORDER BY filename").all();
+  return { ...f, files, blobs, exact, inspect, owner, run, rows };
+}
+
+it("exchanges once at both exact limits, retaining private B1 evidence and no selectable IDs", async () => {
+  const f = staging(2);
+  f.state.policy = "confirm";
+  let beforeCommit: number[] | undefined;
+  f.owner.readFreeStorageBytes = () => {
+    if (f.rows(f.db).length)
+      beforeCommit = [
+        f.db.fonts.pendingBytes(),
+        f.peer.fonts.pendingBytes(),
+        f.rows().length,
+        Number(f.claims()[0]?.released),
+      ];
+    return f.exact + 10;
+  };
+  const first = await f.run();
+  const other = await f.run(f.peer);
+  if (typeof first === "string" || typeof other === "string")
+    throw new Error("Missing preview");
+  const pending = first.confirm(f.actor, first.digest);
+  expect(f.peer.fonts.pendingBytes()).toBe(f.exact);
+  expect(await other.confirm(f.actor, other.digest)).toBe("blocked");
+  expect(await pending).toBe("attempted");
+  expect(f.inspect).toHaveBeenCalledTimes(1);
+  expect(beforeCommit).toEqual([f.exact, f.exact, 0, 0]);
+  expect(f.claims()).toMatchObject([
+    { released: 1, exchanged: 1, reserved_bytes: f.exact },
+  ]);
+  expect(f.peer.jobs.storageUsageForUser("user")).toBe(f.exact);
+  expect(f.peer.fonts.pendingBytes()).toBe(f.exact);
+  expect(f.rows()).toMatchObject(
+    f.records.map(({ chargedBytes }) => ({
+      state: "staging",
+      scope: "private",
+      charged_bytes: chargedBytes,
+    })),
+  );
+  expect(f.peer.fonts.list("user")).toEqual([]);
+  expect([...fontBackupRows(f.peer.raw)]).toEqual([]);
+  for (const row of f.rows()) {
+    const id = String(row.id);
+    expect(() => f.peer.fonts.inspect("user", id)).toThrow();
+    expect(() =>
+      f.peer.transaction(() =>
+        validateFontSelection(f.peer, "user", "lualatex", [id]),
+      ),
+    ).toThrow();
+  }
+  const directory = join(f.owner.storageRoot, "fonts");
+  expect(readdirSync(directory).sort()).toEqual([...f.blobs.keys()].sort());
+  for (const [hash, data] of f.blobs)
+    expect(readFileSync(join(directory, hash))).toEqual(data);
+});
+
+it("returns surplus to the owner but never offsets an underfunded file with another file's surplus", async () => {
+  const f = staging(2);
+  const second = defined(f.records[1]);
+  f.record.chargedBytes++;
+  second.chargedBytes--;
+  expect(await f.run()).toBe("failed");
+  expect(f.rows()).toEqual([]);
+  expect(f.peer.fonts.pendingBytes()).toBe(0);
+  expect(f.claims()).toMatchObject([{ released: 1 }]);
+  second.chargedBytes++;
+  f.owner.maxUserStorageBytes++;
+  f.owner.readFreeStorageBytes = () => f.exact + 11;
+  expect(await f.run()).toBe("blocked");
+  expect(await f.run(f.peer, "fresh")).toBe("attempted");
+  expect(f.peer.jobs.storageUsageForUser("user")).toBe(f.exact);
+  expect(f.peer.fonts.pendingBytes()).toBe(f.exact);
+});
+
+it("binds the reviewed archive member and rejects a conflicting selected face", async () => {
+  const f = staging();
+  const file = defined(f.files[0]);
+  const member = "family/F0.woff2";
+  f.record.archive = true;
+  f.entry.source.artifact = blob("archive");
+  Object.assign(f.record, { memberSha256: sha256Hex(JSON.stringify(member)) });
+  file.member = "different/F0.woff2";
+  expect(await f.run()).toBe("failed");
+  file.member = member;
+  const prior = registration("c", "user");
+  prior.faces = JSON.stringify(file.inspection.faces);
+  f.db.fonts.reserve(prior);
+  f.db.fonts.finish(prior.id, "ready");
+  f.owner.maxUserStorageBytes += prior.charge;
+  f.state.selected = [
+    { id: prior.id, output: { sha256: prior.sha256, size: prior.size } },
+  ];
+  expect(await f.run(f.db, "conflict")).toBe("failed");
+  expect(f.rows()).toMatchObject([{ id: prior.id, state: "ready" }]);
+  f.state.selected = [];
+  expect(await f.run(f.db, "clean")).toBe("attempted");
+  expect(f.peer.fonts.list("user").map((row) => row.id)).toEqual([prior.id]);
+});
+
+it.each([
+  "original",
+  "output-0",
+  "options",
+  "Review",
+  "Notice",
+  "Licence\n",
+  "frame",
+  "recipe",
+  "face",
+  "missing",
+  "extra",
+])(
+  "fails closed on changed or incomplete restricted evidence (%s)",
+  async (change) => {
+    const f = staging();
+    const file = defined(f.files[0]);
+    if (change === "frame") file.frame[0] = 0;
+    else if (change === "recipe")
+      defined(file.inspection.unpack).tool.version = "2";
+    else if (change === "face") defined(file.inspection.faces[0]).math = true;
+    else if (change === "missing") f.blobs.delete(blob("Notice").sha256);
+    else if (change === "extra") f.files.push(file);
+    else defined(f.blobs.get(blob(change).sha256)).fill(0);
+    expect(await f.run()).toBe("failed");
+    expect(f.rows()).toEqual([]);
+    expect(f.claims()).toMatchObject([{ released: 1 }]);
+    expect(await f.run(f.peer)).toBe("blocked");
+    expect(f.inspect).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each([
+  "actor",
+  "selection",
+  "lockdown",
+  "rights",
+  "plan",
+  "quota",
+  "space",
+  "unknown",
+  "cancel",
+])(
+  "rolls back the whole exchange on %s change inside the reservation lock",
+  async (change) => {
+    const f = staging(2);
+    const selected = registration("a", "user");
+    f.db.fonts.reserve(selected);
+    f.db.fonts.finish(selected.id, "ready");
+    f.state.selected = [
+      {
+        id: selected.id,
+        output: { sha256: selected.sha256, size: selected.size },
+      },
+    ];
+    f.owner.maxUserStorageBytes += selected.charge;
+    let observed = false;
+    f.owner.readFreeStorageBytes = () => {
+      if (f.rows(f.db).length === 3) {
+        observed = true;
+        if (change === "actor")
+          f.db.raw.exec("UPDATE service_accounts SET status='disabled'");
+        if (change === "selection")
+          f.db.fonts.change(
+            defined(f.db.users.get("user")),
+            selected.id,
+            "disable",
+          );
+        if (change === "lockdown")
+          f.db.settings.upsert(
+            "lockdown_generation",
+            "new",
+            "operator",
+            "date",
+          );
+        if (change === "rights") f.license.rights.embedPdf = "deny";
+        if (change === "plan") f.state.inputDigest = hash(96);
+        if (change === "quota") f.db.fonts.reserve(registration("b", "user"));
+        if (change === "space") return f.exact + 9;
+        if (change === "unknown") return NaN;
+        if (change === "cancel") f.controller.abort();
+      }
+      return f.exact + 10;
+    };
+    expect(await f.run()).toBe(change === "cancel" ? "cancelled" : "failed");
+    expect(observed).toBe(true);
+    expect(f.rows()).toMatchObject([{ id: selected.id, state: "ready" }]);
+    expect(f.peer.jobs.storageUsageForUser("user")).toBe(selected.charge);
+    expect(f.claims()).toMatchObject([{ released: 1 }]);
+  },
+);
+
+it.each(["abort", "interrupted cleanup"])(
+  "preserves the claim after commit and %s, including on restart",
+  async (mode) => {
+    const f = staging();
+    const directory = join(f.owner.storageRoot, "fonts");
+    f.owner.current = () => {
+      if (
+        f.rows().length &&
+        readdirSync(directory).some((name) => f.blobs.has(name))
+      )
+        f.controller.abort();
+      return f.state;
+    };
+    if (mode === "interrupted cleanup")
+      vi.spyOn(f.db.fonts, "finish").mockImplementation(() => {
+        throw new Error("interruption");
+      });
+    expect(await f.run()).toBe("cancelled");
+    expect(readdirSync(directory)).toHaveLength(1);
+    expect(f.rows()).toMatchObject([
+      { scope: "private", state: mode === "abort" ? "deleting" : "staging" },
+    ]);
+    expect(f.peer.jobs.storageUsageForUser("user")).toBe(f.exact);
+    f.db.close();
+    const restarted = new RendererDatabase(f.file);
+    try {
+      expect(restarted.fonts.list("user")).toEqual([]);
+      collectFonts(
+        restarted.raw,
+        f.owner.storageRoot,
+        new Set(),
+        "9999-01-01T00:00:00.000Z",
+        16,
+      );
+      expect(restarted.jobs.storageUsageForUser("user")).toBe(0);
+      expect(readdirSync(directory)).toEqual([]);
+      expect(
+        await f.run(restarted, "preparation", new AbortController().signal),
+      ).toBe("blocked");
+      expect(f.claims()).toMatchObject([{ released: 1 }]);
+      expect(f.inspect).toHaveBeenCalledTimes(1);
+    } finally {
+      restarted.close();
+    }
+  },
+);

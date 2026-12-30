@@ -4,9 +4,9 @@ category: 問題解決と安全性
 title: 問題解決
 description: ログイン、インストール、変換、ダウンロードで止まったときの確認手順です。
 navOrder: 60
-updated: "2026-12-27"
+updated: "2026-12-29"
 since: "v1.0.0"
-revision: "2692697dfa8b"
+revision: "f40fa9b80af6"
 ---
 
 ## 確認する順序
@@ -16,6 +16,8 @@ revision: "2692697dfa8b"
 3. **エラー診断とログを見る**：Web では結果画面の「診断」、CLI では `.render/errors.json` と詳細な `.render/compile.log` を確認します。
 
 管理画面の[通知](/admin/notifications/)で未解決の問題と履歴を確認できます。メニューの数字は未解決で未読の件数です。各通知のリンクで対応する画面を開けます。「全員の既読にする」を選んでも問題は解決済みになりません。
+
+フォント通知は所有者だけに表示されます。過去24時間の一時的な利用失敗と確認済みの破損は別です。ライセンスとセキュリティの通知は確認完了まで、破損と互換性の通知は再検査成功まで残ります。自動処理の失敗には次回の成功または明示的な対処が必要です。
 
 管理者は `n624-latex admin notifications list` または `n624-latex admin` の `notifications` で未解決の通知を確認できます。履歴は `--all` を付けて表示します。`n624-latex admin notifications get ID` で詳細を確認し、`n624-latex admin notifications seen ID --yes` で全員の既読にできます。復旧を確認すると自動で閉じます。バックアップ通知は所有者だけに表示されます。
 

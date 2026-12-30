@@ -15,7 +15,7 @@ and PNG smoke test under `deploy/security/seccomp.json`.
 Both Dockerfiles use the existing Bookworm and Bookworm security snapshot
 `20261224T235959Z`. The [installer](install-debian-packages.sh) links a
 pipe-only adapter to the Debian WOFF2 library. Review snapshot changes
-alongside the [Worker receipt](../apps/renderer-worker/src/font-supply-inspection.ts).
+alongside the [Worker receipt](../packages/database/src/font-supply-inspection.ts).
 There is no runtime package acquisition.
 
 | Component | Licence | Evidence in the image |
@@ -63,6 +63,10 @@ explicitly requests `libatomic1` and records its pin and notice. Check
 The [build check](../deploy/ci/test-hosts/font-indexes.sh) rechecks both
 InRelease signatures, the uncompressed native Packages hashes and each
 binary package, architecture, version and archive hash before APT cleanup.
+In this disposable candidate the package TSV also covers the existing
+`xz-utils` and `liblzma5` for Debian font archives. Keep both notices,
+`xz.version` and `xz.sha256`. Match the executable digest to the restricted
+probe and require the real XZ member check on each native architecture.
 `woff2-indexes.tsv` lists suite, InRelease SHA-256 and Packages SHA-256.
 The candidate includes this small receipt. Keep the package TSV, build
 closure, notices, adapter licence, pin and CycloneDX supplement with both

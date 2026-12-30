@@ -96,6 +96,9 @@ function catalogueFinding(
     return { state: "missing", guidance: { action: "not_checked" } };
   let match: Extract<FontGuidance, { action: "acquire" }> | undefined;
   for (const entry of page.entries) {
+    // A document cannot request a Fontsource operation. A mixed page
+    // must not turn a conflict into a unique acquisition suggestion.
+    if (entry.source.source === "fontsource") return unchecked();
     if (entry.faces.length > 32) return unchecked();
     for (const face of entry.faces) {
       if (!matches(item, entry.filename, face, evidence.face)) continue;

@@ -3,6 +3,12 @@ import { displayLocales } from "@latex-renderer/shared/locale";
 import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import {
+  fontToolDefinition,
+  fontToolName,
+  fontToolRequest,
+  mayPrepareFonts,
+  compactMcpSchema,
+  listedMcpTool,
   rendererMcpToolDefinitions,
   withSourceDownloads,
 } from "../packages/contracts/src/renderer-mcp-definitions.js";
@@ -19,6 +25,7 @@ import { mcpText } from "../apps/remote-mcp/src/mcp-messages.js";
 import { catalog as localCatalog } from "../apps/mcp-server/src/mcp-messages.js";
 import {
   assertCatalogHeadroom,
+  assertFactualDescriptions,
   assertCompleteWireCatalog,
 } from "../apps/remote-mcp/testing/catalog.js";
 const tool = {
@@ -27,9 +34,33 @@ const tool = {
   description: "Read server status without changing data.",
   inputSchema: { type: "object", properties: {} },
   outputSchema: { type: "object", properties: { ok: { type: "boolean" } } },
-  annotations: { readOnlyHint: true, destructiveHint: false },
+  annotations: {
+    title: "Read status",
+    readOnlyHint: true,
+    destructiveHint: false,
+  },
 };
 describe("complete wire tool catalog validation", () => {
+  it.each([
+    "Ask first.",
+    "Render with inlineSource (short LaTeX).",
+    "Use create_source for larger files.",
+    "Use check.diagnosis for TeX guidance.",
+    "Import one attached TeX ZIP.",
+    "Recover a host-URL import_source_attachment result.",
+    "Call get_project first.",
+    "Read get_authoring_guide.",
+    "Tell the user before you proceed.",
+    "Poll get_render_status.",
+  ])("rejects orders in nested parameter descriptions (%s)", (description) => {
+    const inputSchema = {
+      $defs: { item: { properties: { value: { description } } } },
+    };
+    expect(() =>
+      assertFactualDescriptions({ tools: [{ ...tool, inputSchema }] }),
+    ).toThrow("read_status.inputSchema.$defs.item.properties.value");
+  });
+
   it("reports the largest tools at 90% of the UTF-8 reply budget", () => {
     const largest = {
       ...tool,
@@ -70,23 +101,198 @@ describe("complete wire tool catalog validation", () => {
       expect(result.schemaCount).toBe(subset.length * 2);
     }
   });
-  it("compiles local refs in the serialized schema", () => {
-    expect(() =>
-      assertCompleteWireCatalog({
-        tools: [
-          {
-            ...tool,
-            inputSchema: {
-              type: "object",
-              properties: { id: { $ref: "#/$defs/id" } },
-              required: ["id"],
-              $defs: { id: { type: "string" } },
-            },
-          },
-        ],
-      }),
-    ).not.toThrow();
+  it("exposes direct types without changing input validation", () => {
+    const id = { type: "integer" as const, minimum: 1, maximum: 1000000 };
+    const inputSchema = compactMcpSchema({
+      type: "object",
+      properties: {
+        start: id,
+        end: id,
+        offset: id,
+        engine: { type: "string", enum: ["a", "b"] },
+        bundle: { type: "boolean", const: true },
+        cursor: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] },
+        value: { anyOf: [{ type: "integer" }, { const: "auto" }] },
+        mode: { oneOf: [{ const: "a" }, { const: "b" }] },
+        nested: { type: "object", properties: { id } },
+      },
+    });
+    const before = structuredClone(inputSchema);
+    const listed = listedMcpTool({ ...tool, inputSchema });
+    expect(inputSchema).toEqual(before);
+    expect(before.properties?.start).toHaveProperty("$ref");
+    expect(listed.inputSchema.properties?.start).toEqual(id);
+    expect(listed.inputSchema.properties).toMatchObject({
+      engine: { enum: ["a", "b"], type: "string" },
+      bundle: { const: true, type: "boolean" },
+    });
+    for (const name of ["cursor", "value", "mode", "nested"])
+      expect(listed.inputSchema.properties?.[name]).toEqual(
+        before.properties?.[name],
+      );
+    expect(listed.inputSchema.properties?.nested).toHaveProperty(
+      "properties.id.$ref",
+    );
+    assertCompleteWireCatalog({ tools: [listed] });
+    const ajv = new Ajv2020({ strictTypes: false });
+    const original = ajv.compile(before);
+    const advertised = ajv.compile(listed.inputSchema);
+    const values = [
+      null,
+      true,
+      false,
+      0,
+      1,
+      1.5,
+      "",
+      "a",
+      "auto",
+      {},
+      [],
+      { id: 1 },
+      { id: 0 },
+    ];
+    for (const name of Object.keys(before.properties ?? {}))
+      for (const value of values) {
+        const args = { [name]: value };
+        expect(advertised(args), JSON.stringify(args)).toBe(original(args));
+      }
   });
+
+  it("fails the catalogue check for an indeterminate union", () => {
+    const field = { anyOf: [{ type: "integer" }, {}] };
+    const inputSchema = { type: "object", properties: { value: field } };
+    const listed = listedMcpTool({ ...tool, inputSchema });
+    expect(listed.inputSchema).toEqual(inputSchema);
+    expect(() => assertCompleteWireCatalog({ tools: [listed] })).toThrow(
+      "Missing input type for read_status.value",
+    );
+  });
+
+  it("compiles local refs in the serialized schema", () => {
+    const inputSchema = {
+      type: "object",
+      properties: { id: { $ref: "#/$defs/id" } },
+      required: ["id"],
+      $defs: { id: { type: "string" } },
+    };
+    const listed = listedMcpTool({ ...tool, inputSchema });
+    expect(listed.inputSchema.properties.id).toEqual({ type: "string" });
+    expect(() => assertCompleteWireCatalog({ tools: [listed] })).not.toThrow();
+  });
+
+  it("inlines a union and keeps all reachable definitions", () => {
+    const choice = {
+      anyOf: [{ $ref: "#/$defs/7" }, { type: "null" }, { enum: ["auto"] }],
+    };
+    const retained = {
+      "7": { $ref: "#/$defs/9" },
+      "9": { type: "integer", minimum: 1 },
+    };
+    const inputSchema = {
+      type: "object",
+      properties: { value: { $ref: "#/$defs/alias" } },
+      $defs: {
+        alias: { $ref: "#/$defs/choice" },
+        choice,
+        unused: { $ref: "#/$defs/orphan" },
+        orphan: { type: "boolean" },
+        ...retained,
+      },
+    };
+    const listed = listedMcpTool({ ...tool, inputSchema });
+    expect(listed.inputSchema).toEqual({
+      type: "object",
+      properties: { value: choice },
+      $defs: retained,
+    });
+    assertCompleteWireCatalog({ tools: [listed] });
+    const ajv = new Ajv2020({ strictTypes: false });
+    const original = ajv.compile(inputSchema);
+    const advertised = ajv.compile(listed.inputSchema);
+    for (const value of [null, 0, 1, 1.5, "auto", "other", false, {}])
+      expect(advertised({ value })).toBe(original({ value }));
+  });
+
+  it("compiles inlined literals and removes the empty definitions", () => {
+    const inputSchema = {
+      type: "object",
+      properties: {
+        id: { $ref: "#/$defs/id" },
+        count: { const: 0 },
+        ratio: { enum: [0.5, 1] },
+        flag: { enum: [false, true] },
+      },
+      required: ["id"],
+      $defs: { id: { enum: ["a", "b"] } },
+    };
+    const listed = listedMcpTool({ ...tool, inputSchema });
+    expect(listed.inputSchema).not.toHaveProperty("$defs");
+    expect(listed.inputSchema.properties).toEqual({
+      id: { type: "string", enum: ["a", "b"] },
+      count: { type: "integer", const: 0 },
+      ratio: { type: "number", enum: [0.5, 1] },
+      flag: { type: "boolean", enum: [false, true] },
+    });
+    assertCompleteWireCatalog({ tools: [listed] });
+  });
+
+  it.each([
+    { $ref: "#/$defs/alias" },
+    { type: "object", properties: { child: { $ref: "#/$defs/node" } } },
+  ])("rejects a recursive direct reference without expanding it", (node) => {
+    const inputSchema = {
+      type: "object",
+      properties: { value: { $ref: "#/$defs/alias" } },
+      $defs: { alias: { $ref: "#/$defs/node" }, node },
+    };
+    const listed = listedMcpTool({ ...tool, inputSchema });
+    expect(listed.inputSchema).toEqual(inputSchema);
+    expect(() => assertCompleteWireCatalog({ tools: [listed] })).toThrow(
+      "Missing input type for read_status.value",
+    );
+  });
+
+  describe("native upload annotations", () => {
+    const valid = { accept: ["application/pdf"], maxSize: 4096 };
+    function checkFile(metadata: Record<string, unknown>) {
+      const inputSchema = {
+        type: "object",
+        properties: { file: { type: "object", ...metadata } },
+      };
+      return assertCompleteWireCatalog({ tools: [{ ...tool, inputSchema }] });
+    }
+
+    it("compiles the annotated input and the output schema", () => {
+      expect(checkFile({ "x-mcp-file": valid }).schemaCount).toBe(2);
+    });
+
+    it.each([
+      { annotation: null },
+      { annotation: { accept: valid.accept } },
+      { annotation: { maxSize: valid.maxSize } },
+      { annotation: { ...valid, accept: "application/pdf" } },
+      { annotation: { ...valid, accept: [] } },
+      { annotation: { ...valid, accept: ["*/*", 1] } },
+      { annotation: { ...valid, accept: [""] } },
+      { annotation: { ...valid, accept: ["pdf"] } },
+      { annotation: { ...valid, maxSize: "4096" } },
+      { annotation: { ...valid, maxSize: 0 } },
+      { annotation: { ...valid, maxSize: 1.5 } },
+      { annotation: { ...valid, extra: true } },
+    ])("rejects malformed file metadata $annotation", ({ annotation }) => {
+      expect(() => checkFile({ "x-mcp-file": annotation })).toThrow(
+        'keyword "x-mcp-file" value is invalid',
+      );
+    });
+
+    it("still rejects unknown keywords alongside valid file metadata", () => {
+      expect(() =>
+        checkFile({ "x-mcp-file": valid, "x-mcp-files": valid }),
+      ).toThrow('unknown keyword: "x-mcp-files"');
+    });
+  });
+
   it.each([
     { inputSchema: { anyOf: [] } },
     {
@@ -102,6 +308,25 @@ describe("complete wire tool catalog validation", () => {
         properties: { id: { $ref: "#/$defs/missing" } },
       },
     },
+    {
+      inputSchema: {
+        type: "object",
+        properties: { id: { anyOf: [{ $ref: "#/$defs/missing" }] } },
+      },
+    },
+    {
+      inputSchema: {
+        type: "object",
+        properties: { id: { $ref: "#/$defs/id", type: "string" } },
+        $defs: { id: { type: "string" } },
+      },
+    },
+    {
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string", anyOf: [{ const: "a" }] } },
+      },
+    },
     { inputSchema: { type: "object", properties: {}, required: ["missing"] } },
     {
       outputSchema: {
@@ -115,7 +340,10 @@ describe("complete wire tool catalog validation", () => {
         },
       },
     },
-    { annotations: { readOnlyHint: "true" } },
+    { annotations: { title: tool.title, readOnlyHint: "true" } },
+    { annotations: { title: "Other" } },
+    { annotations: {} },
+    { inputSchema: { type: "object", properties: { id: { enum: ["a"] } } } },
     { description: "" },
   ])("rejects invalid wire metadata or schemas", (change) => {
     expect(() =>
@@ -180,9 +408,16 @@ it.each(displayLocales)(
       localCatalog(locale).listOwnerScopedSavedProjectsShared,
     );
     expect(tools.list_projects.description).toMatch(
-      /project.*sources.*displayName.*nextCursor.*cursor.*sources=true/,
+      /(?=.*displayName).*project.*sources.*nextCursor.*cursor.*sources=true.*fileName.*project.*date.*createdFrom.*createdBefore.*sourceId.*jobId.*nextOffset.*offset/,
     );
     expect(tools.create_render.description).toContain("PDF");
+    expect(localCatalog(locale).renderOutputs).toBe(
+      mcpText(locale, "renderOutputs"),
+    );
+    expect(localCatalog(locale).registeredFontSearch).toContain(
+      "check.diagnosis",
+    );
+    expect(tools.search_fonts.description).toContain("check.diagnosis");
     for (const tool of [tools.get_authoring_guide, tools.list_projects])
       expect(tool.description).not.toMatch(/\bask\b/i);
     if (locale === "en") {
@@ -196,10 +431,16 @@ it.each(displayLocales)(
         tools.render_project_draft.description,
       ])
         expect(text).toMatch(
-          /^(Create|Package|Queue|Render) .*If the document is unclear, ask first\./,
+          /^(Creates|Packages|Queues|Renders) .*\b(Source|project|LaTeX|revision|draft)\b.*\.$/,
         );
     }
-    expect(tools.delete_project.description).toContain(messages.revisionZip);
+    expect(tools.delete_project.description).toBe(
+      localCatalog(locale).hideASavedProjectOnlyAfter,
+    );
+    expect(tools.delete_project.description).toContain("ZIP");
+    expect(tools.delete_project.description).not.toContain(
+      messages.revisionZip,
+    );
     expect(
       JSON.stringify(
         modelReadableContent(locale, "delete_project", {
@@ -827,6 +1068,16 @@ describe("production details", () => {
         expect(text).toContain("paths");
         expect(text).toContain("entrypoint");
       }
+      const attachment = mcpText(locale, "importSourceAttachmentDescription");
+      for (const field of [
+        "ZIP",
+        "file",
+        "files",
+        "paths",
+        ".tex",
+        "entrypoint",
+      ])
+        expect(attachment).toContain(field);
       const lookup = mcpText(locale, "getSourceAttachmentStatusDescription");
       expect(lookup).toContain("import_source_attachment");
       expect(lookup).toContain("idempotencyKey");
@@ -870,4 +1121,94 @@ describe("document requirements probe translations", () => {
       expect(outcome).not.toBe(mcpText("en", "probeFontMathOutcome", values));
     },
   );
+});
+
+it.each(displayLocales)(
+  "publishes typed factual offline font metadata in %s",
+  (locale) => {
+    const { inputSchema, ...definition } = fontToolDefinition(locale);
+    const listing = {
+      tools: [
+        listedMcpTool({
+          ...definition,
+          name: fontToolName,
+          inputSchema: inputSchema["~standard"].jsonSchema.input({
+            target: "draft-2020-12",
+          }),
+        }),
+      ],
+    };
+    assertFactualDescriptions(listing);
+    assertCompleteWireCatalog(listing);
+    if (locale !== "en") {
+      expect(definition.title).not.toBe(fontToolDefinition("en").title);
+      expect(definition.description).not.toBe(
+        fontToolDefinition("en").description,
+      );
+    }
+  },
+);
+it("checks each preview form strictly behind the shared font input fields", () => {
+  const { inputSchema } = fontToolDefinition("en");
+  const source = {
+    sourceId: "source_" + "a".repeat(32),
+    entrypoint: "main.tex",
+    engine: "lualatex",
+    fontIds: ["font_" + "b".repeat(32)],
+  };
+  const revision = {
+    projectId: "project_" + "c".repeat(32),
+    revisionId: "revision_" + "d".repeat(32),
+  };
+  for (const [valid, inputs] of [
+    [
+      true,
+      [source, revision, { ...revision, diagnosis: { characters: "字" } }],
+    ],
+    [
+      false,
+      [
+        {},
+        { sourceId: source.sourceId },
+        { ...source, ...revision },
+        { ...source, sourceId: "bad" },
+        { ...revision, revisionId: "bad" },
+        { ...revision, projectId: "bad" },
+        { ...source, fontIds: ["bad"] },
+        { ...source, ownerUserId: "other" },
+        { ...revision, diagnosis: { characters: "字".repeat(33) } },
+      ],
+    ],
+  ] as const) {
+    for (const input of inputs) {
+      const args = { action: "preview", input };
+      expect(inputSchema.safeParse(args).success).toBe(valid);
+      expect(fontToolRequest.safeParse(args).success).toBe(valid);
+    }
+  }
+});
+
+it("keeps authority and approval out of offline font arguments", () => {
+  const scopes = ["mcp:read", "mcp:render", "mcp:fonts:prepare"];
+  for (const missing of scopes)
+    expect(mayPrepareFonts(scopes.filter((s) => s !== missing))).toBe(false);
+  expect(mayPrepareFonts(["mcp"])).toBe(false);
+  const lookup = { reference: "A".repeat(43), digest: "a".repeat(64) };
+  for (const action of ["confirm", "cancel", "result"]) {
+    expect(fontToolRequest.safeParse({ action, ...lookup }).success).toBe(true);
+    for (const key of [
+      "confirmed",
+      "ownerUserId",
+      "scope",
+      "thirdParty",
+      "url",
+      "view",
+      "connectionId",
+      "fontRpcId",
+      "input",
+    ])
+      expect(
+        fontToolRequest.safeParse({ action, ...lookup, [key]: true }).success,
+      ).toBe(false);
+  }
 });

@@ -4,13 +4,48 @@ category: 自托管
 title: 更新服务器或回滚到上一版本
 description: 应用正式版本、验证更新，并在失败时选择恢复或回滚步骤。
 navOrder: 68
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "c18cd7eff057"
-translatedFrom: "62db26115570"
+revision: "415ff48592dd"
+translatedFrom: "0197dee4d0f3"
 ---
 
+## 自 v1.12.2 Stable 以来的权限变更 {#permission-changes}
+
+新增两项可选权限，仅用于获取和注册自己的私有字体，不包括共享字体或他人的字体。两项默认均关闭。更新、重新连接或轮换密钥都不会将其自动添加到已有授权、旧版 `mcp` 授权或现有密钥中。
+
+- 使用 Remote MCP 或公共 MCP 时，请重新连接，在 Renderer 同意页面勾选 `mcp:fonts:prepare`，批准后刷新工具列表。
+- 使用 Local MCP 时，请管理员签发含 `render:fonts:prepare` 和原有四项权限（`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`）的新渲染 API 密钥，并将其填入连接设置。
+
+未勾选时，即使工具发布后也不会出现在列表中。目前只保存选择。生产环境仍禁用该功能的字体获取、注册、旧版本清理和工具发布。
+
+为方便服务器管理员查看下次自动备份时间，仅为 `backup request` 增加了读取 `latex-renderer-backup.timer` 四个属性（`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`）的权限。不能修改计时器、查询其他计时器或列出作业。旧策略下可能无法显示时间。
+
+启动后检查 HTTPS 恢复情况的 `latex-renderer-ingress-completion.service` 仅对 `/etc/latex-renderer/installation-transaction` 有写入例外。用户权限不变。
+
 ## 更新前的准备 {#更新する前に}
+
+管理员可以查看自己的字体更新设置、存储空间和近期操作。
+
+**[系统](/admin/system/) → 查看自己的字体更新**
+
+选择目标旁的“编辑”，分别设置三个选项。禁用目标后仍会保留两项更新偏好。固定版本只读。请输入不超过 500 个字符的原因以供审计，然后保存。如有冲突或无法确认保存结果，请检查重新加载后的设置。
+
+尚未配置来源。下载、更新、启用和自动修复均已禁用。尚未确认字体是否可用或是否有更新。账户用量包括已预留的空间。剩余配额不保证磁盘有可用空间。
+
+如果因存储位置更改而取消更新，操作历史记录会显示这一原因。
+
+更新成功的记录会保留。如果版本已回收，操作历史记录会显示无法回退到该版本的原因。
+
+旧版本回收已禁用。即使历史记录被截断，每个目标仍可显示上次有记录的暂缓原因和检查时间（UTC）。这不代表当前的备份状态。没有记录时，无法判断是否暂缓过回收或回收是否安全。
+
+`n624-latex admin system font-updates --format text`
+
+只能选择自己已有的目标。示例启用目标和安全更新，关闭每周常规更新。三项默认均关闭。请替换 ID、修订号和原因。发生冲突时请重新查看。保存不会启动更新。
+
+`admin:system:write`
+
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
 
 | 更改内容 | 操作位置 |
 | --- | --- |

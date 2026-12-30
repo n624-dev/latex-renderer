@@ -4,10 +4,10 @@ category: API
 title: Veřejné API
 description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "409997e9fb93"
-translatedFrom: "e5dd6271ebed"
+revision: "5b791a0a7086"
+translatedFrom: "a7644271da94"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -35,6 +35,7 @@ Všechny přihlašovací údaje předávejte v hlavičce HTTP `Authorization: Be
   - `render:draft:read` — čtení metadat a souborů sdíleného konceptu.
   - `render:draft:write` — otevírání, úpravy a ukládání sdílených konceptů.
   - `render:pdf:inspect` — vyžádání a čtení kontrol PDF pro úlohy, které patří danému klíči.
+  - `render:fonts:prepare` — Local MCP bude stahovat a registrovat pouze soukromá písma vlastníka klíče. Bez této volby se nástroj v seznamu nezobrazí. Zatím není dostupný. Správce musí oprávnění vybrat při vydání nového klíče API pro vykreslování. Nástroj vyžaduje také `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Výměna klíče, aktualizace ani opětovné připojení toto oprávnění ke stávajícím klíčům nepřidá. [Změny oprávnění od v1.12.2 Stable](/cs/docs/updates/#permission-changes)
 - **Krátkodobé tokeny (`uploadTicket` a `jobTicket`).** Slouží k nahrání ZIP, čtení stavu, zrušení, stažení souborů nebo odstranění úlohy. Ke zrušení nebo odstranění úlohy s obnoveným lístkem potřebuje klíč také `render:create`.
 
 Oprávnění ke čtení nebo změně stavu dokumentu a k provedení čištění revizí vyberte při vydání klíče výslovně.

@@ -4,12 +4,47 @@ category: セルフホスト
 title: サーバーを更新する、前の版に戻す
 description: 正式版の更新方針、適用後の確認、失敗時の確認とロールバックを説明します。
 navOrder: 68
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "62db26115570"
+revision: "0197dee4d0f3"
 ---
 
+## v1.12.2 Stable からの権限変更 {#permission-changes}
+
+自分の個人用フォントの取得と登録に限る任意権限が2つ増えました。共有フォントや他の人のフォントは対象外です。どちらも既定はオフで、既存の同意、旧 `mcp`、既存キーには、更新、再接続、キー交換だけでは追加されません。
+
+- Remote MCP と公開 MCP では、再接続時に Renderer の同意画面で `mcp:fonts:prepare` を選んで承認し、ツール一覧を更新します。
+- Local MCP では、管理者に `render:fonts:prepare` と既存の4権限（`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`）を付けた新しい描画用 API キーの発行を依頼し、接続に設定します。
+
+選ばなければ提供後も該当ツールは一覧に出ません。現在は選択を保存するだけで、本番では取得、登録、旧版の回収、ツールの公開を行いません。
+
+サーバー管理者向けに、次回の自動バックアップ日時を確認するため、`backup request` に限り `latex-renderer-backup.timer` の4項目（`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`）の読取が加わりました。タイマー変更、他のタイマーの照会、ジョブ一覧の取得はできません。旧ポリシーでは日時が表示されないことがあります。
+
+起動後に HTTPS の復旧を確認する `latex-renderer-ingress-completion.service` の書込例外は `/etc/latex-renderer/installation-transaction` だけです。利用者の権限は増えません。
+
 ## 更新する前に
+
+管理者は自分のフォント更新設定、保存容量、最近の操作を確認できます。
+
+**[システム](/admin/system/) → 自分のフォント更新状況を確認**
+
+対象の「編集」を開き、3項目を個別に選びます。対象を無効にしても更新の希望は残ります。固定バージョンは変更できません。監査用の理由を500文字以内で入力して保存します。競合時や保存を確認できないときは、再読込後の設定を確認してください。
+
+配布元は未設定です。取得、更新、切り替え、自動修復は無効です。利用可否と新版の有無は未確認です。使用量には予約中の容量を含みます。残りはディスクの空き容量を保証しません。
+
+保存先の変更で更新が取り消された場合は、操作履歴に「保存先が変わったため中断」と表示されます。
+
+回収済みの版も更新成功の記録は残ります。履歴には、回収済みのためその版に戻せないことが表示されます。
+
+旧版の回収は無効です。履歴が省略されても、記録があれば対象ごとに前回の見送り理由と確認時刻（UTC）が表示されます。現在のバックアップ状況は分かりません。記録がなくても、見送ったかどうかや回収の安全性は判断できません。
+
+`n624-latex admin system font-updates --format text`
+
+自分の既存の対象だけに設定を保存できます。下の例では対象を有効にし、週次の通常更新をオフ、セキュリティ更新をオンにします。3項目とも既定はオフです。番号、リビジョン、理由は置き換えてください。競合時は再確認してください。保存しても更新は実行されません。
+
+`admin:system:write`
+
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
 
 | 変えたいもの | 操作する場所 |
 | --- | --- |

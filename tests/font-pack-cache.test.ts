@@ -1,4 +1,12 @@
 import {
+  loadRuntime,
+  reader as loadReader,
+  start as startReader,
+} from "./helpers/font-load-reader.js";
+import { officialPackLoader } from "../apps/renderer-worker/src/font-pack-load.js";
+import * as recovery from "../apps/renderer-worker/src/font-recovery.js";
+import {
+  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -11,9 +19,49 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
+import {
+  RendererDatabase,
+  pinnedFontIds,
+  revisionFontIds,
+} from "@latex-renderer/database";
+import {
+  applyScheduledFontPack,
+  switchOfflinePack,
+} from "../packages/renderer-core/src/font-pack-update.js";
+import { reconcileScheduledFontUpdate } from "../packages/renderer-core/src/font-update-admission.js";
+import {
+  packSwitchVerifier,
+  preparePackEvidence,
+} from "../packages/renderer-core/src/font-pack-evidence.js";
+import {
+  packGeneration,
+  additionalPackMember,
+} from "./fixtures/font-pack-generation.js";
+import { projectWriter, saveRevision } from "./fixtures/font-update-project.js";
+import {
+  idle,
+  operationId,
+  policy,
+  tick,
+} from "./fixtures/scheduled-font-update.js";
+import { fontUpdateWorker } from "./helpers/font-evidence.js";
 import { sha256Hex } from "@latex-renderer/shared";
+import { loadWorkerConfig } from "../apps/renderer-worker/src/config.js";
+import * as reader from "../apps/renderer-worker/src/font-inspection.js";
+import {
+  nextFontRequest,
+  processFontRequest,
+} from "../apps/renderer-worker/src/font-intake.js";
+import * as demand from "../deploy/scripts/worker-demand.mjs";
+import { reconcileFontUpdateOnStartup } from "../deploy/scripts/font-update-startup.mjs";
+import {
+  inspectionFrame,
+  parseDispatch,
+} from "../packages/database/src/font-handoff.js";
+import * as parser from "../packages/renderer-core/src/font-parser.js";
 import {
   officialFontPackManifestBytes,
+  officialFontPackManifestSchema,
   type OfficialFontPackManifest,
 } from "../packages/contracts/src/font-supply.js";
 import { verifyFontInspection } from "../apps/renderer-worker/src/font-inspection-result.js";
@@ -39,6 +87,7 @@ import {
   verifyFixture,
 } from "./fixtures/official-font-pack.js";
 import { defined } from "./helpers/assert-defined.js";
+import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
 
 function source(...releases: (typeof good)[]) {
   return {
@@ -502,3 +551,856 @@ it("fences overlapping work, cancellation and a changed target at handoff", asyn
   });
   expect(cache.current?.engine).toBe("xelatex");
 });
+
+// Exercise B3 and B14 with the real leases and synthetic isolated readers.
+function workerFixture() {
+  const f = fixture();
+  const { storageRoot, engine, recipeSha256 } = f.request;
+  const uid = defined(process.geteuid?.());
+  const databasePath = join(storageRoot, "db");
+  const db = new RendererDatabase(databasePath);
+  onTestFinished(() => {
+    f.controller.abort();
+    db.close();
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+  db.migrate();
+  vi.stubEnv("RENDERER_RUNTIME_MODE", "classic");
+  vi.stubEnv("WORKER_IDLE_ENABLED", "true");
+  vi.stubEnv("STORAGE_ROOT", storageRoot);
+  vi.stubEnv("DATABASE_PATH", databasePath);
+  vi.stubEnv("RENDERER_IMAGE", runtime);
+  vi.stubEnv("RENDERER_SECCOMP_PROFILE", join(storageRoot, "profile"));
+  const config = {
+    ...loadWorkerConfig(null, null),
+    fontInspection: { apiUid: uid },
+  };
+  const wake = vi.spyOn(demand, "notifyWorker").mockResolvedValue(true);
+  const host = vi.spyOn(parser, "inspectFont").mockImplementation(() => {
+    throw new Error("Host parser invoked");
+  });
+  const isolated = vi
+    .spyOn(reader, "inspectFontIsolated")
+    .mockImplementation((_config, name, bytes) => f.inspect(name, bytes));
+  const load = loadRuntime(storageRoot, runtime);
+  const revoked = new AbortController();
+  const operation = {
+    workerId: load.config.workerId,
+    expiresAt: Date.now() + 60_000,
+    challenge: "first attempt",
+    operationId: "updop_pack",
+    ownerId: "owner",
+    targetId: 1,
+    revision: 2,
+    manifestSha256: good.pin.subject.manifestSha256,
+    filesSha256: sha256Hex(JSON.stringify(decoded.files)),
+    runtimeDigest: runtime,
+    engine,
+    recipeSha256,
+  };
+  const current = vi.fn<() => typeof operation | undefined>(() => ({
+    ...operation,
+  }));
+  const worker = {
+    workerUid: uid,
+    minFreeStorageBytes: 0,
+    operation,
+    get loader() {
+      return officialPackLoader(
+        load.config,
+        operation,
+        current,
+        revoked.signal,
+      );
+    },
+  };
+  const run = () => f.cache.prepareWithWorker(f.request, worker);
+  async function start() {
+    const ready = new Promise<void>((resolve) => {
+      wake.mockImplementationOnce(() => {
+        resolve();
+        return Promise.resolve(true);
+      });
+    });
+    const result = run();
+    await Promise.race([
+      ready,
+      result.then(() => {
+        throw new Error("Missing dispatch");
+      }),
+    ]);
+    const candidate = defined(await nextFontRequest(storageRoot, uid));
+    const workspace = join(storageRoot, ".zip-intake", candidate.slot, "work");
+    const work = (request = candidate) =>
+      processFontRequest(db, config, request, new AbortController().signal);
+    return { result, candidate, workspace, work };
+  }
+  async function clean(pendingRecovery = false) {
+    expect(await zipIntakeWorkspaces(storageRoot)).toEqual([]);
+    expect(host).not.toHaveBeenCalled();
+    expect(existsSync(join(storageRoot, ".font-inspection"))).toBe(
+      pendingRecovery,
+    );
+    expect(existsSync(join(storageRoot, ".font-inspection.new"))).toBe(false);
+    expect(db.raw.prepare("SELECT id FROM font_versions").all()).toEqual([]);
+  }
+  return {
+    ...f,
+    load,
+    db,
+    uid,
+    revoked,
+    current,
+    operation,
+    worker,
+    start,
+    run,
+    wake,
+    isolated,
+    clean,
+  };
+}
+
+async function addSecond(
+  f: ReturnType<typeof workerFixture>,
+  collection = false,
+) {
+  const second = Buffer.from("opaque second original");
+  const other = {
+    ...file,
+    filename: collection ? "B.ttc" : "B.otf",
+    source: { ...file.source, itemId: "b" },
+    faces: file.faces.map((face) => ({
+      ...face,
+      family: "B",
+      postScriptName: "B",
+    })),
+    original: describeBlob(second),
+  };
+  if (collection)
+    other.faces.push({
+      ...defined(other.faces[0]),
+      index: 1,
+      family: "C",
+      postScriptName: "C",
+    });
+  const files = [file, other];
+  const built = assembleOfficialFontPack(
+    { ...reviewed, files },
+    created,
+    new Map(inputs).set(other.original.sha256, second),
+  );
+  const signed = release(built.manifest);
+  Object.assign(f.request, source(signed));
+  f.operation.manifestSha256 = signed.pin.subject.manifestSha256;
+  f.operation.filesSha256 = sha256Hex(
+    JSON.stringify(officialFontPackManifestSchema.shape.files.parse(files)),
+  );
+  f.bundle.set(other.original.sha256, second);
+  f.bundle.set(sha256Hex(built.inventory), built.inventory);
+  async function inspect(name: string, bytes: Buffer) {
+    const result = await f.inspect(file.filename, bytes);
+    if (name === other.filename) {
+      result.inspection.filename = name;
+      const template = defined(result.inspection.faces[0]);
+      result.inspection.faces = other.faces.map((face) => ({
+        ...template,
+        ...face,
+        outlines: collection ? "truetype" : "cff",
+      }));
+    }
+    return result;
+  }
+  f.isolated.mockImplementation((_config, name, bytes) => inspect(name, bytes));
+  const inspections = [
+    (await inspect(file.filename, original)).inspection,
+    (await inspect(other.filename, second)).inspection,
+  ];
+  return {
+    inspections,
+    second,
+    files,
+    inventory: describeBlob(built.inventory),
+  };
+}
+
+it("inspects stored and newly supplied originals together and repeats B3 on a fully reused pack", async () => {
+  const f = workerFixture();
+  const { inspections, second, files } = await addSecond(f);
+  const stored = join(f.fonts, file.original.sha256);
+  writeFileSync(stored, original);
+  const peer = loadReader({ approved: f.operation, inspections });
+  const first = await f.start();
+  const upload = readFileSync(join(first.workspace, "upload"));
+  const dispatch = parseDispatch(
+    readFileSync(join(first.workspace, "font-request")),
+  );
+  expect(dispatch.files).toEqual(
+    files.map(({ filename, original }) => ({ filename, ...original })),
+  );
+  expect(dispatch.transfer).toBe(sha256Hex(upload));
+  expect(upload.subarray(upload.indexOf(10) + 1)).toEqual(
+    Buffer.concat([original, second]),
+  );
+  writeFileSync(stored, "replacement");
+  expect(await first.work()).toBe(true);
+  expect((await first.result).reused).toEqual([file.original]);
+  expect(f.cache.current?.inspections.map((i) => i.filename)).toEqual([
+    "A.ttf",
+    "B.otf",
+  ]);
+  expect(f.cache.current?.readBlob(file.original.sha256)).toEqual(original);
+  f.read.mockClear();
+  expect(peer.writes[0]).toEqual(Buffer.concat([original, second]));
+  expect(peer.writes[1]).toHaveLength(32);
+  expect(f.cache.current?.readCache()).toEqual(peer.warmed);
+  expect(f.cache.current?.cache).toEqual(describeBlob(peer.warmed));
+  const firstDigest = f.cache.current?.inputSha256;
+  f.operation.operationId = "updop_retry";
+  f.operation.challenge = "next attempt";
+  const nextPeer = loadReader({ approved: f.operation, inspections });
+  const retry = await f.start();
+  const next = parseDispatch(
+    readFileSync(join(retry.workspace, "font-request")),
+  );
+  expect(next.transfer).not.toBe(dispatch.transfer);
+  expect(await retry.work()).toBe(true);
+  expect((await retry.result).retrieveBytes).toBe(0);
+  expect(f.read).not.toHaveBeenCalled();
+  expect(f.verify).toHaveBeenCalledTimes(2);
+  expect(f.isolated.mock.calls.map(([, name, bytes]) => [name, bytes])).toEqual(
+    [
+      ["A.ttf", original],
+      ["B.otf", second],
+      ["A.ttf", original],
+      ["B.otf", second],
+    ],
+  );
+  expect(f.generate).not.toHaveBeenCalled();
+  expect(nextPeer.writes[0]).toEqual(peer.writes[0]);
+  expect(nextPeer.writes[1]).not.toEqual(peer.writes[1]);
+  expect(f.cache.current?.inputSha256).not.toBe(firstDigest);
+  expect(f.cache.current?.inputSha256).toBe(
+    sha256Hex(
+      JSON.stringify({
+        runtimeDigest: runtime,
+        engine: f.operation.engine,
+        recipeSha256: f.operation.recipeSha256,
+        inspections: f.cache.current?.inspections,
+        challenge: f.operation.challenge,
+      }),
+    ),
+  );
+  expect(f.load.cleanup).toHaveBeenCalledTimes(2);
+  await f.clean();
+});
+
+it("never dispatches unverified content or a different admitted selection", async () => {
+  const f = workerFixture();
+  const { operation } = f;
+  const wrong = "d".repeat(64);
+  for (const change of [
+    { filesSha256: wrong },
+    { manifestSha256: wrong },
+    { engine: "xelatex" as const },
+  ]) {
+    const changed = { ...operation, ...change };
+    await expect(
+      f.cache.prepareWithWorker(f.request, {
+        ...f.worker,
+        operation: changed,
+        loader: officialPackLoader(
+          f.load.config,
+          changed,
+          () => changed,
+          f.revoked.signal,
+        ),
+      }),
+    ).rejects.toThrow();
+  }
+  f.verify.mockRejectedValueOnce(new Error("revoked"));
+  await expect(f.run()).rejects.toThrow("revoked");
+  for (const filename of ["A.woff2", "A.otc"]) {
+    const unsupported = candidate({ files: [{ ...file, filename }] });
+    await expect(
+      f.cache.prepareWithWorker(
+        { ...f.request, ...source(unsupported) },
+        f.worker,
+      ),
+    ).rejects.toThrow(/Unsupported font pack input/);
+  }
+  await expect(
+    f.cache.prepareWithWorker(f.request, {
+      ...f.worker,
+      minFreeStorageBytes: Number.MAX_SAFE_INTEGER,
+    }),
+  ).rejects.toThrow();
+  f.bundle.set(file.original.sha256, Buffer.alloc(original.length));
+  await expect(f.run()).rejects.toThrow(/content/);
+  expect(f.wake).not.toHaveBeenCalled();
+  expect(f.generate).not.toHaveBeenCalled();
+  expect(startReader).not.toHaveBeenCalled();
+  await f.clean();
+});
+
+it.each(["digest", "face", "engine", "request", "owner"])(
+  "rejects a mismatched %s on reuse before generation and keeps the last candidate",
+  async (fault) => {
+    const f = workerFixture();
+    await f.cache.prepare(f.request);
+    const prior = defined(f.cache.current);
+    f.generate.mockClear();
+    f.read.mockClear();
+    if (fault === "owner") f.worker.workerUid++;
+    const { result, work, workspace } = await f.start();
+    f.isolated.mockImplementationOnce(async (_config, name, bytes) => {
+      const reply = await f.inspect(name, bytes);
+      const face = defined(reply.inspection.faces[0]);
+      if (fault === "digest") reply.inspection.output.sha256 = "d".repeat(64);
+      if (fault === "face") face.weight = 700;
+      if (fault === "engine") face.colorTables = ["COLR"];
+      return reply;
+    });
+    if (fault === "request") {
+      const path = join(workspace, "font-request");
+      writeFileSync(path, readFileSync(path, "utf8").replace("A.ttf", "Z.ttf"));
+      expect(await work()).toBe(false);
+      const changed = defined(
+        await nextFontRequest(f.request.storageRoot, f.worker.workerUid),
+      );
+      expect(await work(changed)).toBe(true);
+    } else expect(await work()).toBe(true);
+    await expect(result).rejects.toThrow();
+    expect(f.read).not.toHaveBeenCalled();
+    expect(f.generate).not.toHaveBeenCalled();
+    expect(startReader).not.toHaveBeenCalled();
+    expect(f.cache.current?.readCache()).toEqual(prior.readCache());
+    await f.clean();
+  },
+);
+
+it.each(["cancel", "expiry", "operation", "authorization"])(
+  "withdraws the pack handoff on %s and releases the intake slot",
+  async (fault) => {
+    const f = workerFixture();
+    let allowed = true;
+    f.request.isCurrent = () => allowed;
+    const { result, candidate, work } = await f.start();
+    if (fault === "cancel") f.controller.abort();
+    if (fault === "expiry")
+      vi.spyOn(Date, "now").mockReturnValue(candidate.expires);
+    if (fault === "operation") f.operation.operationId = "updop_other";
+    if (fault === "authorization") allowed = false;
+    await expect(result).rejects.toThrow();
+    expect(await work()).toBe(false);
+    expect(f.isolated).not.toHaveBeenCalled();
+    expect(f.generate).not.toHaveBeenCalled();
+    expect(startReader).not.toHaveBeenCalled();
+    expect(f.cache.current).toBeUndefined();
+    await f.clean();
+  },
+);
+
+it.each([
+  "operationId",
+  "targetId",
+  "revision",
+  "challenge",
+  "recipeSha256",
+  "runtimeDigest",
+  "workerId",
+  "expiresAt",
+] as const)(
+  "requires independent approval of %s before fetching an official pack",
+  async (field) => {
+    const f = workerFixture();
+    const denied = { ...f.operation };
+    const value = denied[field];
+    Object.assign(denied, {
+      [field]: typeof value === "number" ? value + 1 : value + "x",
+    });
+    f.current.mockReturnValue(denied);
+    await expect(f.run()).rejects.toThrow();
+    expect(f.read).not.toHaveBeenCalled();
+    expect(f.wake).not.toHaveBeenCalled();
+    expect(startReader).not.toHaveBeenCalled();
+    await f.clean();
+  },
+);
+
+it.each([
+  "success",
+  "cancel",
+  "revoked",
+  "lease",
+  "operation",
+  "revision",
+  "expiry",
+  "runtime",
+  "recipe",
+  "challenge",
+  "order",
+  "face",
+  "missing",
+  "cache",
+  "replay",
+  "cleanup authorization",
+  "cleanup failure",
+])(
+  "keeps the last complete pack until the differential load finishes (%s)",
+  async (fault) => {
+    const f = workerFixture();
+    const first = loadReader({
+      approved: f.operation,
+      inspections: [(await f.inspect(file.filename, original)).inspection],
+    });
+    const initial = await f.start();
+    expect(await initial.work()).toBe(true);
+    await initial.result;
+    const prior = defined(f.cache.current);
+    expect(prior.readCache()).toEqual(first.warmed);
+    await f.clean();
+
+    f.read.mockClear();
+    f.operation.revision++;
+    f.operation.challenge = "second attempt";
+    const { inspections, second, inventory } = await addSecond(f, true);
+    const peer = loadReader(
+      { approved: f.operation, inspections },
+      {
+        ...(fault === "replay" && { replay: defined(first.writes[1]) }),
+        changeCache: fault === "cache",
+        beforeWarm() {
+          if (fault === "lease")
+            vi.spyOn(recovery, "fontLeaseId").mockReturnValue(undefined);
+          if (fault === "operation") f.operation.operationId = "updop_other";
+          if (fault === "revision") f.operation.revision++;
+          if (fault === "expiry")
+            vi.spyOn(Date, "now").mockReturnValue(f.operation.expiresAt);
+          if (fault === "runtime")
+            writeFileSync(f.load.env, "RENDERER_IMAGE=other");
+          if (fault === "recipe") f.operation.recipeSha256 = "d".repeat(64);
+          if (fault === "challenge") f.operation.challenge = "different";
+        },
+        afterToken() {
+          if (fault === "cancel") f.controller.abort();
+          if (fault === "revoked") f.revoked.abort();
+        },
+      },
+    );
+    if (fault === "order") peer.observed.reverse();
+    if (fault === "face")
+      defined(defined(peer.observed[1]).faces[1]).weight = 700;
+    if (fault === "missing") peer.observed.pop();
+    if (fault === "cleanup failure")
+      f.load.cleanup.mockRejectedValueOnce(new Error("removal failed"));
+    if (fault === "cleanup authorization")
+      f.load.cleanup.mockImplementationOnce(() => {
+        f.current.mockReturnValue(undefined);
+        return Promise.resolve();
+      });
+    const next = await f.start();
+    expect(f.read.mock.calls.map(([hash]) => hash).sort()).toEqual(
+      [sha256Hex(second), inventory.sha256].sort(),
+    );
+    expect(await next.work()).toBe(true);
+    if (fault === "success") {
+      expect((await next.result).retrieveBytes).toBe(
+        second.length + inventory.size,
+      );
+      expect(f.cache.current?.readCache()).toEqual(peer.warmed);
+      expect(f.cache.current?.inspections).toEqual(inspections);
+    } else {
+      await expect(next.result).rejects.toThrow();
+      expect(f.cache.current?.readCache()).toEqual(prior.readCache());
+      expect(f.cache.current?.inputSha256).toBe(prior.inputSha256);
+      expect(f.cache.current?.inspections).toEqual(prior.inspections);
+      expect(() => f.cache.current?.readBlob(sha256Hex(second))).toThrow();
+    }
+    expect(peer.writes[0]).toEqual(Buffer.concat([original, second]));
+    if (
+      [
+        "lease",
+        "operation",
+        "revision",
+        "expiry",
+        "runtime",
+        "recipe",
+        "challenge",
+      ].includes(fault)
+    ) {
+      expect(peer.writes).toHaveLength(1);
+      expect(peer.kill).toHaveBeenCalledOnce();
+    } else expect(peer.writes).toHaveLength(2);
+    expect(f.generate).not.toHaveBeenCalled();
+    expect(f.load.cleanup).toHaveBeenCalledTimes(2);
+    await f.clean(fault === "cleanup failure");
+  },
+);
+
+type OfflineUpdate = Parameters<typeof applyScheduledFontPack>[0];
+
+it.each([
+  "activate and roll back",
+  "application update",
+  "wrong operation",
+  "withdrawn after load",
+  "interrupted after staging",
+  "cutover after staging",
+  "review changed during staging",
+  "reordered IDs",
+  "replay B14",
+  "expired",
+  "runtime replaced",
+  "revoked at switch",
+  "cancelled at switch",
+  "lost reply",
+])(
+  "runs one scheduled pack through the isolated Worker (%s)",
+  async (fault) => {
+    const f = workerFixture();
+    const { db, uid, controller, load, isolated, wake } = f;
+    const root = f.request.storageRoot;
+    const peer = new RendererDatabase(join(root, "db"));
+    onTestFinished(() => peer.close());
+    const owner = "alice";
+    db.users.insertInvitation({
+      id: owner,
+      role: "admin",
+      displayName: owner,
+      createdBy: "test",
+      timestamp: "date",
+    });
+    const { updates, target, revision, start, prepare } = packGeneration(
+      db,
+      root,
+    );
+    const prior = start(1, [additionalPackMember()]);
+    const previous = await prior.stage();
+    await updates.switchSelection(
+      root,
+      {
+        action: "activate",
+        id: prior.id,
+        revision: revision(),
+        expectedActive: null,
+      },
+      fontUpdateWorker(),
+      packSwitchVerifier(prior.source),
+    );
+    updates.configure(target, revision(), policy);
+    const queue = projectWriter(peer);
+    const visible = () =>
+      peer.fonts
+        .list(owner)
+        .map((row) => row.id)
+        .sort();
+    const old = defined(previous[1]);
+    const member = additionalPackMember();
+    member.bytes = Buffer.from("changed second font");
+    const changed = describeBlob(member.bytes);
+    member.entry.original = member.entry.source.artifact = changed;
+    member.inspection.original = member.inspection.output = changed;
+    const plan = prepare(2, [member]);
+    const { inspections } = plan.bind(plan.id);
+    const { evidence } = await preparePackEvidence(
+      plan.source,
+      plan.read,
+      () => {},
+    );
+    const observedAt = Date.now();
+    const candidate = {
+      targetId: target,
+      revision: revision(),
+      ownerId: owner,
+      securityVersion: 1,
+      priority: plan.request.priority,
+      pin: plan.request.pin,
+      operationId,
+      reviewSha256: sha256Hex(JSON.stringify(evidence)),
+      packFilesSha256: evidence.filesSha256,
+    };
+    const { engine, recipeSha256, workerId } = f.operation;
+    const grant = {
+      ...candidate,
+      observedAt,
+      expiresAt: observedAt + 60_000,
+      revoked: false,
+      evidence,
+      files: [...plan.request.files],
+      pins: plan.source.pins,
+      expectedActive: prior.id,
+      engine,
+      recipeSha256,
+      workerId,
+    };
+    const config = {
+      ...load.config,
+      databasePath: join(root, "db"),
+      fontInspection: { apiUid: uid },
+    };
+    const at = new Date(observedAt).toISOString();
+    db.settings.upsert(
+      "worker_heartbeat",
+      { workerId, at, stopping: false },
+      workerId,
+      at,
+    );
+    let reads = 0;
+    const state = () => {
+      reads++;
+      const updating =
+        fault === "application update" ||
+        (reads === 3 && fault === "cutover after staging");
+      return Promise.resolve({
+        ...idle,
+        refreshEvents: [{ ...tick, at }],
+        activeOperationId: updating ? "updop_app" : null,
+      });
+    };
+    const verify = vi.fn(async (...args: Parameters<typeof verifyFixture>) => {
+      const claims = await verifyFixture(...args);
+      if (fault === "review changed during staging" && reads === 2)
+        grant.files.reverse();
+      return claims;
+    });
+    const read = vi.fn((hash: string) => transfer(plan.read(hash)));
+    isolated.mockImplementation((_config, name, bytes) => {
+      const inspection = defined(
+        inspections.find((item) => item.filename === name),
+      );
+      const frame = inspectionFrame("ttf", inspection.output, inspection.faces);
+      return Promise.resolve({
+        bytes,
+        ...verifyFontInspection(name, bytes, Buffer.from(frame)),
+      });
+    });
+    const first = loadReader(
+      { approved: grant, inspections },
+      {
+        afterToken() {
+          if (fault === "withdrawn after load") grant.revoked = true;
+        },
+      },
+    );
+    let second: ReturnType<typeof loadReader> | undefined;
+    let admission: Parameters<OfflineUpdate["withSwitch"]>[0] | undefined;
+    let processing: Promise<void> | undefined;
+    let shutdown = controller.signal;
+    wake.mockImplementation(() => {
+      const current = admission;
+      processing = (async () => {
+        const request = defined(await nextFontRequest(root, uid));
+        if (
+          !(await processFontRequest(peer, config, request, shutdown, current))
+        )
+          controller.abort();
+      })().catch(() => controller.abort());
+      return Promise.resolve(true);
+    });
+    let fullId = "";
+    const ids: string[] = [];
+    const input: OfflineUpdate = {
+      database: db,
+      root,
+      updateManager: { state },
+      workerUid: uid,
+      minFreeStorageBytes: 0,
+      maxUserStorageBytes: 2 ** 24,
+      signal: controller.signal,
+      read,
+      packs: plan.source.packs,
+      verify,
+      loader(operation) {
+        fullId = operation.operationId;
+        return officialPackLoader(
+          config,
+          operation,
+          () =>
+            fault === "wrong operation"
+              ? { ...operation, operationId }
+              : operation,
+          f.revoked.signal,
+        );
+      },
+      async withSwitch(next, dispatch, signal) {
+        shutdown = signal;
+        admission = next;
+        const { selection } = next;
+        if (selection.action === "activate") {
+          expect(selection).toMatchObject({
+            id: fullId,
+            revision: candidate.revision + 1,
+            expectedActive: prior.id,
+          });
+          const staged = db.raw
+            .prepare(
+              "SELECT font_id FROM font_update_registrations WHERE operation_id=? ORDER BY position",
+            )
+            .all(fullId);
+          ids.push(...staged.map((row) => String(row.font_id)));
+          expect(selection.registrations).toEqual(
+            ids.map((fontId) => ({ fontId, scope: "private" })),
+          );
+          expect(ids).toHaveLength(2);
+          expect(visible()).toEqual([...previous].sort());
+          expect(() => queue("early", defined(ids[0]))).toThrow();
+          queue("during", old);
+          saveRevision(peer, old);
+          if (fault === "interrupted after staging") throw new Error("cutover");
+          if (fault === "reordered IDs" && selection.registrations)
+            admission = {
+              ...next,
+              selection: {
+                ...selection,
+                registrations: [...selection.registrations].reverse(),
+              },
+            };
+          second = loadReader(
+            { approved: grant, inspections },
+            {
+              ...(fault === "replay B14" && {
+                replay: defined(first.writes[1]),
+              }),
+              afterToken() {
+                if (fault === "expired")
+                  vi.spyOn(Date, "now").mockReturnValue(grant.expiresAt);
+                if (fault === "runtime replaced")
+                  writeFileSync(load.env, "RENDERER_IMAGE=" + runtime + "\n");
+                if (fault === "revoked at switch") grant.revoked = true;
+                if (fault === "cancelled at switch") controller.abort();
+              },
+            },
+          );
+        }
+        try {
+          await dispatch();
+        } finally {
+          await processing;
+        }
+        if (fault === "lost reply") throw new Error("lost");
+      },
+    };
+    const result = applyScheduledFontPack(input, candidate, () => grant);
+    if (fault === "application update") {
+      await expect(result).rejects.toThrow();
+      expect(updates.history(target)).toHaveLength(1);
+      expect(read).not.toHaveBeenCalled();
+      return;
+    }
+    const success = fault === "activate and roll back";
+    if (success) expect(await result).toBe(fullId);
+    else await expect(result).rejects.toThrow();
+    await processing;
+    expect(fullId).toMatch(
+      new RegExp("^" + operationId + "_[A-Za-z0-9_-]{42}$"),
+    );
+    expect(await zipIntakeWorkspaces(root)).toEqual([]);
+    const committed = success || fault === "lost reply";
+    expect(visible()).toEqual([...(committed ? ids : previous)].sort());
+    if (fault === "wrong operation") expect(read).not.toHaveBeenCalled();
+    else expect(first.writes).toHaveLength(2);
+    if (fault === "review changed during staging")
+      expect(verify).toHaveBeenCalledTimes(3);
+    if (
+      [
+        "withdrawn after load",
+        "review changed during staging",
+        "wrong operation",
+      ].includes(fault)
+    )
+      expect(updates.history(target)[0]?.role).toBeNull();
+    else if (!committed)
+      expect(updates.history(target)[0]?.role).toBe("staged");
+    if (
+      fault === "cutover after staging" ||
+      fault === "interrupted after staging"
+    ) {
+      expect(second).toBeUndefined();
+      expect(await reconcileFontUpdateOnStartup(peer, root)).toEqual({
+        status: "blocked",
+      });
+      expect(updates.history(target)[0]?.role).toBe("staged");
+    }
+    if (
+      [
+        "replay B14",
+        "expired",
+        "runtime replaced",
+        "revoked at switch",
+        "cancelled at switch",
+      ].includes(fault)
+    )
+      expect(defined(second).writes).toHaveLength(2);
+    expect(
+      await reconcileScheduledFontUpdate(
+        { database: peer, root },
+        () => "denied",
+        fullId,
+      ),
+    ).toEqual({ status: committed ? "completed" : "cancelled", id: fullId });
+    if (!committed) {
+      expect(visible()).toEqual([...previous].sort());
+      expect(updates.history(target)[0]?.status).toBe("failed");
+      return;
+    }
+    expect(isolated).toHaveBeenCalledTimes(2);
+    expect(verify).toHaveBeenCalledTimes(6);
+    expect(read.mock.calls.map(([hash]) => hash)).toContain(changed.sha256);
+    expect(read.mock.calls.map(([hash]) => hash)).not.toContain(
+      file.original.sha256,
+    );
+    expect(defined(second).writes[1]).toHaveLength(32);
+    expect(defined(second).writes[1]).not.toEqual(first.writes[1]);
+    const replacement = defined(ids[1]);
+    expect(() => queue("obsolete", old)).toThrow();
+    queue("new", replacement);
+    queue("saved", old, true);
+    expect(pinnedFontIds(db, "during")).toEqual([old]);
+    expect(pinnedFontIds(db, "saved")).toEqual([old]);
+    expect(revisionFontIds(db, "rev")).toEqual([old]);
+    if (!success) return;
+    const rollback = loadReader({
+      approved: grant,
+      inspections: prior.inspections,
+    });
+    await switchOfflinePack(
+      root,
+      input,
+      {
+        workerId,
+        selection: {
+          action: "rollback",
+          id: prior.id,
+          expectedActive: fullId,
+          revision: revision(),
+          owner,
+          engine,
+          runtimeDigest: runtime,
+          registrations: previous.map((fontId) => ({
+            fontId,
+            scope: "private",
+          })),
+        },
+        authorized: (request) =>
+          request.id === prior.id && request.expectedActive === fullId,
+        verifyPack: packSwitchVerifier(prior.source),
+      },
+      prior.inspections.map(({ filename, output }) => ({
+        filename,
+        bytes: prior.read(output.sha256),
+      })),
+      controller.signal,
+    );
+    expect(rollback.writes[1]).toHaveLength(32);
+    expect(rollback.writes[1]).not.toEqual(defined(second).writes[1]);
+    expect(visible()).toEqual([...previous].sort());
+    expect(pinnedFontIds(db, "new")).toEqual([replacement]);
+    expect(revisionFontIds(db, "rev")).toEqual([old]);
+    expect(updates.history(target).map((row) => row.role)).toEqual([
+      "retained",
+      "active",
+    ]);
+  },
+);

@@ -24,6 +24,29 @@ The 300-second value is the `latexmk` subprocess timeout enforced inside `render
 
 The PNG defaults are also the measured ceilings. Administrators can lower them in Settings or with `admin system config`. The independent 150 DPI preview remains available. New sizes always use a 256 MiB container and at most 10 MiB per file. See [measurement and rounding](docs/lazy-previews.md).
 
+## Attachment imports and PDF inspections
+
+Set positive decimal integers in `renderer.env` without signs, spaces or leading zeros. Omit a key to use its default. Invalid settings prevent startup. Apply the same file to the Renderer services and Worker, then restart them. Setup lists these host settings read-only. The two gateway settings belong in [gateway.env](docs/public-mcp-gateway.md#dispatch-capacity).
+
+| Setting | Default | Range | What counts |
+| --- | ---: | ---: | --- |
+| `REMOTE_MCP_MAX_ATTACHMENT_IMPORTS` | 8 | 1–256 | Shared per Remote MCP service across ZIP, loose file batches and PDF imports, including staged copies. A pending DNS lookup retains its slot after cancellation. |
+| `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS` | 45000 | 1–600000 | One retrieval deadline per ZIP, PDF or whole loose batch, including pulls through an agent. Staged copies use caller cancellation. |
+| `GATEWAY_MAX_ATTACHMENT_TRANSFERS` | 8 | 1–9007199254740991 | Agent calls across transports. If omitted, an explicit `GATEWAY_MAX_TRANSFERS` takes precedence over the default. One call per transport. |
+| `GATEWAY_ATTACHMENT_TIMEOUT_MS` | 45000 | 1–600000 | From first agent read across all files and chunks. The earlier caller, dispatch or Renderer deadline wins. |
+| `PDF_MAX_UPLOADS` | 64 | 1–4096 | Reserved and retained PDF uploads across the database until discarded or cleaned up. |
+| `PDF_MAX_UPLOADS_PER_USER` | 8 | 1–4096 | The same count per owner. |
+| `PDF_MAX_PENDING_INSPECTIONS` | 64 | 1–4096 | Queued and running inspections of uploaded and saved PDFs, including delayed retries. |
+| `PDF_MAX_PENDING_INSPECTIONS_PER_USER` | 16 | 1–4096 | The same count per owner. Both total and owner limits apply independently. |
+| `PDF_INSPECTION_TIMEOUT_MS` | 50000 | 1–600000 | Worker stage for uploads, crops, sheets, source mapping and basic checks. |
+| `PDF_INSPECTION_NAVIGATION_TIMEOUT_MS` | 65000 | 1–600000 | Saved PDF checks with navigation but no metadata. |
+| `PDF_INSPECTION_METADATA_TIMEOUT_MS` | 85000 | 1–600000 | Saved PDF checks including metadata. |
+| `PDF_INSPECTION_RETRY_DELAY_MS` | 30000 | 1–600000 | Initial delay after a retryable failure. Doubles on each retry within the existing expiry and retry count. |
+
+Eight imports allow four simultaneous pairs of requests. At the default byte limits this means up to 160 MiB of compressed ZIP input and 800 MiB extracted, before publication copies. Budget additional storage for retained PDFs (64 × 20 MiB = 1.25 GiB for one hour plus cleanup lag). Eight owners can each retain eight PDFs. The queue can accept one check per such upload, with room per owner for one additional check per file when global space permits. These are sizing assumptions. Reduce counts on small hosts. A 45-second fetch leaves 14 seconds of the default 59-second dispatch budget for other work when there is no queue delay.
+
+Lower limits block new admissions without evicting existing data. Worker isolation still serializes inspection execution. Its lease lasts at least 120 seconds and at least 35 seconds beyond the longest configured stage budget. Sandbox command limits, saved result counts, upload expiry and document probes are unchanged.
+
 ## Effective Source ZIP limits
 
 | Server setting        | HTTP response field and Web `sourceLimits` field | Remote and Public MCP `capabilities.sourceLimits` field | What the server counts                                                                               |

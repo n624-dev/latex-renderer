@@ -84,17 +84,49 @@ status 1. The server stores the last run beside the verification receipt at
 
 ## Off-host copies and recovery
 
+Backup verification still accepts published databases without a font store
+and schemas 055 through 063 with font outputs only. After an interrupted
+upgrade, retry startup on the same release before taking another backup.
+Guided restore requires the same release and complete schema. To return to
+v1.12.0, restore that release with its verified database and storage together.
+
 Scheduled backups include private, shared and disabled registered fonts.
 When a registration has evidence, the backup also includes its original,
 unpack options, licence text, supporting documents and evidence files. Guided
 `server restore` checks saved selections, file sizes and SHA-256 hashes against
 the database. It also checks [internal font update references](docs/font-supply-contract.md#font-update-records)
-when present. The `fontFiles` count includes each distinct file once.
+when present. A [verified private update](docs/font-supply-contract.md#hidden-registration-and-selection-b16)
+keeps its full file set and original deadline across restore. An unfinished
+reservation contributes no files and cannot be selected.
+For [official pack evidence](docs/font-supply-contract.md#durable-official-pack-evidence),
+backup and restore verify the archived manifests, proof hashes, inventories
+and dependencies. A restore provides no fresh trust or Worker readiness.
+Full backups carry the exact files of older retained generations, including
+supporting documents and detached proofs. Restore rejects missing or changed
+bytes even if a newer generation is available. A backup lease blocks retirement
+only while held. Daily backups leave the 30-day clock running.
+After restore, [font retention](docs/font-supply-contract.md#b19-final-reference-accounting)
+requires a fresh 30 continuous days without references.
+The `fontFiles` count includes each distinct file once.
 When `restoreFonts` is true, it saves
 the previous `storage/fonts/` and installs the verified directory with storage
 ownership and permissions. A backup without font entries shows
 `restoreFonts: false` and leaves the current directory untouched. The same
 release and schema checks still apply. See [Font storage](docs/font-manager.md).
+
+Guided restore keeps [offline catalogue reviews](docs/font-supply-contract.md#durable-offline-reviews)
+and revocations from both databases. Before stopping services, it rejects
+conflicting destinations or archive members even across different item IDs.
+The restored history grants no approval.
+
+Guided restore keeps first-inspection hashes from both databases. A conflict
+for the same versioned Fontsource file stops restore before the switch.
+If the result includes `fontsourcePaused: true`, only Fontsource downloads
+and updates need [administrator confirmation](docs/font-supply-contract.md#fontsource-snapshots-and-recovery).
+Existing fonts, saved selections and documents remain usable after lockdown.
+After lockdown, [check the stored files and confirm once](ADMIN_GUIDE.md#fontsource-after-restore)
+in Admin System or the Admin CLI. A failed check keeps the pause in place.
+External acquisition remains disabled.
 
 Keep 14 daily and 3 monthly encrypted generations off-host. Alert if no successful backup or audit export appears within 30 hours. Encryption recipients/keys and upload credentials are systemd credentials, never repository files.
 

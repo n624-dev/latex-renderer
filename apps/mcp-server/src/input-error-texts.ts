@@ -1,3 +1,4 @@
+import { localFontPreparationMessage } from "@latex-renderer/contracts";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 
 /**
@@ -8,6 +9,8 @@ export const inputErrorTexts: Readonly<
   Record<Exclude<DisplayLocale, "en">, Readonly<Record<string, string>>>
 > = {
   cs: {
+    [localFontPreparationMessage]:
+      "Chybí oprávnění ({missing}). Požádejte správce o nový klíč API pro vykreslování s oprávněními {required} a nastavte ho v Local MCP.",
     "Accepted fields": "Povolená pole",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Pro projekty vynechte project a sources. Porovnejte displayName a pro pokračování předejte nextCursor jako cursor. project filtruje zdroje pouze při sources=true.",
@@ -55,6 +58,8 @@ export const inputErrorTexts: Readonly<
       "Ořez musí být uvnitř zobrazené stránky.",
   },
   da: {
+    [localFontPreparationMessage]:
+      "Du mangler tilladelser ({missing}). Bed administratoren om en ny API-nøgle til gengivelse med {required}, og angiv den i Local MCP.",
     "Accepted fields": "Tilladte felter",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Udelad project og sources for projekter. Sammenlign displayName og angiv nextCursor som cursor for næste side. project filtrerer kun kilder med sources=true.",
@@ -104,6 +109,8 @@ export const inputErrorTexts: Readonly<
       "Hold udsnittet inden for den viste side.",
   },
   de: {
+    [localFontPreparationMessage]:
+      "Berechtigungen fehlen ({missing}). Bitten Sie den Administrator um einen neuen Render-API-Schlüssel mit {required} und richten Sie ihn in Local MCP ein.",
     "Accepted fields": "Zulässige Felder",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Für Projekte project und sources weglassen. displayName vergleichen und für weitere Seiten nextCursor als cursor übergeben. project filtert Quellen nur mit sources=true.",
@@ -157,6 +164,8 @@ export const inputErrorTexts: Readonly<
       "Der Ausschnitt muss innerhalb der angezeigten Seite liegen.",
   },
   es: {
+    [localFontPreparationMessage]:
+      "Faltan permisos ({missing}). Pide al administrador una nueva clave de API de renderizado con {required} y configúrala en Local MCP.",
     "Accepted fields": "Campos admitidos",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Para buscar proyectos, omite project y sources. Compara displayName y pasa nextCursor como cursor para continuar. project solo filtra fuentes con sources=true.",
@@ -208,6 +217,8 @@ export const inputErrorTexts: Readonly<
       "Recorte dentro de la página mostrada.",
   },
   fi: {
+    [localFontPreparationMessage]:
+      "Oikeuksia puuttuu ({missing}). Pyydä ylläpitäjältä uusi hahmonnuksen API-avain, jolla on oikeudet {required}, ja määritä se Local MCP:n asetuksissa.",
     "Accepted fields": "Sallitut kentät",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Jätä project ja sources pois projektien haussa. Vertaa displayName-arvoa ja jatka antamalla nextCursor parametrina cursor. project suodattaa lähteitä vain asetuksella sources=true.",
@@ -257,6 +268,8 @@ export const inputErrorTexts: Readonly<
       "Rajauksen pitää mahtua näytetylle sivulle.",
   },
   fr: {
+    [localFontPreparationMessage]:
+      "Autorisations manquantes ({missing}). Demandez à un administrateur une nouvelle clé API de rendu avec {required} et configurez-la dans Local MCP.",
     "Accepted fields": "Champs acceptés",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Pour les projets, omettez project et sources. Comparez displayName et passez nextCursor comme cursor pour continuer. project filtre les sources uniquement avec sources=true.",
@@ -307,6 +320,8 @@ export const inputErrorTexts: Readonly<
       "Limitez le recadrage à la page affichée.",
   },
   it: {
+    [localFontPreparationMessage]:
+      "Mancano i permessi ({missing}). Chiedi a un amministratore una nuova chiave API di rendering con {required} e configurala in Local MCP.",
     "Accepted fields": "Campi ammessi",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Per i progetti, ometti project e sources. Confronta displayName e passa nextCursor come cursor per continuare. project filtra i sorgenti solo con sources=true.",
@@ -358,6 +373,8 @@ export const inputErrorTexts: Readonly<
       "Mantieni il ritaglio nella pagina visualizzata.",
   },
   ja: {
+    [localFontPreparationMessage]:
+      "権限が不足しています（{missing}）。管理者に {required} を付けた新しい描画用 API キーの発行を依頼し、Local MCP に設定してください。",
     "Accepted fields": "指定できる項目",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "プロジェクト名で探すには project と sources を省き、displayName を照合します。続きは nextCursor を cursor に渡します。project は sources=true のときだけ使える入力の検索条件です。",
@@ -409,6 +426,8 @@ export const inputErrorTexts: Readonly<
       "表示中のページ内で範囲を指定してください。",
   },
   ko: {
+    [localFontPreparationMessage]:
+      "권한이 부족합니다({missing}). 관리자에게 {required} 권한이 있는 새 렌더링 API 키를 요청하고 Local MCP에 설정하세요.",
     "Accepted fields": "허용되는 필드",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "프로젝트 이름으로 찾으려면 project와 sources를 생략하고 displayName을 비교하세요. 다음 페이지는 nextCursor를 cursor로 전달하세요. project는 sources=true일 때만 소스를 필터링합니다.",
@@ -459,6 +478,8 @@ export const inputErrorTexts: Readonly<
       "표시된 페이지 안에서 자르세요.",
   },
   nl: {
+    [localFontPreparationMessage]:
+      "Er ontbreken rechten ({missing}). Vraag de beheerder om een nieuwe API-sleutel voor rendering met {required} en stel deze in bij Local MCP.",
     "Accepted fields": "Toegestane velden",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Laat project en sources weg voor projecten. Vergelijk displayName en geef nextCursor door als cursor voor de volgende pagina. project filtert bronnen alleen met sources=true.",
@@ -511,6 +532,8 @@ export const inputErrorTexts: Readonly<
       "Houd de uitsnede binnen de weergegeven pagina.",
   },
   no: {
+    [localFontPreparationMessage]:
+      "Du mangler tillatelser ({missing}). Be administratoren om en ny API-nøkkel for gjengivelse med {required} og angi den i Local MCP.",
     "Accepted fields": "Tillatte felt",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Utelat project og sources for prosjekter. Sammenlign displayName og angi nextCursor som cursor for neste side. project filtrerer bare kilder med sources=true.",
@@ -559,6 +582,8 @@ export const inputErrorTexts: Readonly<
       "Hold utsnittet innenfor den viste siden.",
   },
   pl: {
+    [localFontPreparationMessage]:
+      "Brakuje uprawnień ({missing}). Poproś administratora o nowy klucz API renderowania z uprawnieniami {required} i skonfiguruj go w Local MCP.",
     "Accepted fields": "Dozwolone pola",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Dla projektów pomiń project i sources. Porównaj displayName i przekaż nextCursor jako cursor, aby kontynuować. project filtruje źródła tylko przy sources=true.",
@@ -607,6 +632,8 @@ export const inputErrorTexts: Readonly<
       "Obszar przycięcia musi mieścić się na wyświetlonej stronie.",
   },
   pt: {
+    [localFontPreparationMessage]:
+      "Faltam permissões ({missing}). Peça ao administrador uma nova chave de API de renderização com {required} e configure-a no Local MCP.",
     "Accepted fields": "Campos aceitos",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Para buscar projetos, omita project e sources. Compare displayName e passe nextCursor como cursor para continuar. project só filtra fontes com sources=true.",
@@ -657,6 +684,8 @@ export const inputErrorTexts: Readonly<
       "Mantenha o recorte dentro da página exibida.",
   },
   ru: {
+    [localFontPreparationMessage]:
+      "Недостаточно прав ({missing}). Запросите у администратора новый ключ API рендеринга с правами {required} и укажите его в Local MCP.",
     "Accepted fields": "Допустимые поля",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Для поиска проекта пропустите project и sources. Сверьте displayName и передайте nextCursor как cursor для продолжения. project фильтрует исходники только при sources=true.",
@@ -704,6 +733,8 @@ export const inputErrorTexts: Readonly<
       "Область обрезки должна быть внутри показанной страницы.",
   },
   sv: {
+    [localFontPreparationMessage]:
+      "Behörigheter saknas ({missing}). Be administratören om en ny API-nyckel för rendering med {required} och ange den i Local MCP.",
     "Accepted fields": "Tillåtna fält",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Utelämna project och sources för projekt. Jämför displayName och ange nextCursor som cursor för nästa sida. project filtrerar källor endast med sources=true.",
@@ -753,6 +784,8 @@ export const inputErrorTexts: Readonly<
       "Håll utsnittet inom den visade sidan.",
   },
   tr: {
+    [localFontPreparationMessage]:
+      "Eksik izinler var ({missing}). Yöneticiden {required} izinlerine sahip yeni bir işleme API anahtarı isteyin ve Local MCP ayarlarına girin.",
     "Accepted fields": "Kabul edilen alanlar",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Projeler için project ve sources alanlarını atlayın. displayName değerini karşılaştırın ve devam etmek için nextCursor değerini cursor olarak iletin. project yalnızca sources=true ile kaynakları filtreler.",
@@ -803,6 +836,8 @@ export const inputErrorTexts: Readonly<
       "Kırpmayı gösterilen sayfanın içinde tutun.",
   },
   "zh-CN": {
+    [localFontPreparationMessage]:
+      "缺少权限（{missing}）。请让管理员签发具有 {required} 权限的新渲染 API 密钥，并在 Local MCP 中配置此密钥。",
     "Accepted fields": "可用字段",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "按项目名查找时，省略 project 和 sources，核对 displayName。将 nextCursor 作为 cursor 读取下一页。project 仅在 sources=true 时用于筛选源文件。",

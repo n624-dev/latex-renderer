@@ -1,3 +1,8 @@
+import { fontPreferencesSchema } from "../packages/contracts/src/font-supply.js";
+import {
+  fontsourcePreviewSchema,
+  fontsourceConfirmSchema,
+} from "../apps/admin-api/src/routes/fontsource.js";
 import { jobDownloadSchema } from "../apps/admin-api/src/routes/jobs.js";
 import { sourceDownloadSchema } from "../apps/admin-api/src/routes/sources.js";
 import { contentAccessSchema } from "../apps/admin-api/src/routes/index.js";
@@ -854,6 +859,14 @@ describe("Gateway OpenAPI request contracts", () => {
 });
 
 const reason = { reason: " Review completed " };
+const preferences = {
+  id: 1,
+  expectedRevision: 0,
+  enabled: false,
+  normalUpdates: true,
+  securityUpdates: false,
+  ...reason,
+};
 const config = { key: "max_queue_length", reason: "Capacity change" };
 const tex = {
   selector: { mode: "latest" },
@@ -1120,6 +1133,30 @@ const adminBodies: readonly ContractCase[] = [
     adminMutationReasonRequestSchema,
     [reason],
     [{ reason: " " }],
+  ],
+  [
+    "PATCH /system/font-updates",
+    fontPreferencesSchema,
+    [preferences],
+    [
+      { ...preferences, id: 0 },
+      { ...preferences, expectedRevision: Number.MAX_SAFE_INTEGER },
+      { ...preferences, enabled: 1 },
+      { ...preferences, reason: " " },
+      { ...preferences, pin: null },
+    ],
+  ],
+  [
+    "POST /system/fontsource/preview",
+    fontsourcePreviewSchema,
+    [{}],
+    [{ path: "file" }, { previewToken: sha256 }],
+  ],
+  [
+    "POST /system/fontsource/confirm",
+    fontsourceConfirmSchema,
+    [{ previewToken: sha256 }],
+    [{}, { previewToken: "bad" }, { previewToken: sha256, override: true }],
   ],
   [
     "POST /system/retention",

@@ -1,4 +1,4 @@
-import { observeStatus, publicStatus } from "../services/audit-operations.js";
+import { observeStatus } from "../services/audit-operations.js";
 import { createConnection } from "node:net";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -7,6 +7,55 @@ import { AppError, nowIso } from "@latex-renderer/shared";
 import { requireOwnerActor } from "../auth/actor.js";
 import type { AdminDependencies } from "../types.js";
 import { parse, readJson } from "./helpers.js";
+
+const failureReason = z.enum([
+  "insufficient_space",
+  "timeout",
+  "mismatch",
+  "key",
+  "conflict",
+  "data_growth",
+  "other",
+]);
+const automaticStart = z.iso.datetime({ precision: 3 });
+
+// Keep control diagnostics out of the public response, including nested fields.
+const unitStatus = z.object({ active: z.string(), result: z.string() });
+const nextRun = z.string().nullable().optional();
+const statusFields = z.object({
+  backup: unitStatus,
+  verification: unitStatus,
+  latestVerification: z
+    .object({ archive: z.string(), verifiedAt: z.string() })
+    .nullable(),
+  nextRuns: z
+    .object({ backup: nextRun, verification: nextRun, cleanup: nextRun })
+    .optional(),
+  backupFailure: z.unknown().optional(),
+  nextBackupAt: z.unknown().optional(),
+});
+
+function publicBackupStatus(
+  value: object,
+  action: "status" | "create" | "verify",
+) {
+  const status = statusFields.safeParse(value);
+  if (!status.success) throw unavailable();
+  const { backupFailure, nextBackupAt, ...base } = status.data;
+  if (action !== "status") return base;
+  const unit = base.backup;
+  // While a new invocation runs, its result may already have reset to success.
+  const canReport =
+    ["failed", "active", "activating", "deactivating"].includes(unit.active) ||
+    (unit.active === "inactive" &&
+      !["success", "unknown"].includes(unit.result));
+  return {
+    ...base,
+    ...(canReport &&
+      failureReason.safeParse(backupFailure).success && { backupFailure }),
+    ...(automaticStart.safeParse(nextBackupAt).success && { nextBackupAt }),
+  };
+}
 
 function backupOperationId(value: object, action: string) {
   const info = z
@@ -222,7 +271,7 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
     await requireOwnerActor(deps, c, "admin:system:read");
     const value = await status();
     observeStatus(deps, "backup", value);
-    return c.json(publicStatus(value));
+    return c.json(publicBackupStatus(value, "status"));
   });
   for (const action of ["create", "verify"] as const) {
     router.post(`/${action}`, async (c) => {
@@ -239,7 +288,7 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
         result: "requested",
       });
       observeStatus(deps, "backup", status);
-      return c.json(publicStatus(status), 202);
+      return c.json(publicBackupStatus(status, action), 202);
     });
   }
   router.get("/retention", async (c) => {

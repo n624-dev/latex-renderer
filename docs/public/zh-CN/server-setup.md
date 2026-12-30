@@ -6,8 +6,8 @@ description: 从浏览器或终端为已准备好的服务器配置身份验证�
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "97b18d7b5535"
-translatedFrom: "0c4b176dd757"
+revision: "7b45565870ae"
+translatedFrom: "ea1c78a5bb23"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -264,9 +264,23 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 等待恢复：`sudo n624-latex server config recover`
 
+## 字体更新状态 {#font-status}
+
+对于已安装的服务器，可在浏览器概览页面或终端菜单中查看此版本的通用策略。
+
+尚未配置来源。下载、更新、启用和自动修复均已禁用。尚未确认字体是否可用或是否有更新。
+
+设置向导无法验证管理员身份，因此不会获取个人更新目标、配额或历史记录。
+
+- **以管理员身份登录 → [系统](/admin/system/) → 查看自己的字体更新**
+- 在 CLI 中使用自己的管理员密钥查看 (`admin:system:read`)
+  `n624-latex admin system font-updates --format text`
+
 ## 通知发送 {#notification-delivery}
 
 默认不发送。安装后，服务器所有者可以在浏览器或终端中为每个目标选择事件，保存并发送测试。使用 HTTPS 和至少 32 个字符的 HMAC 密钥，或使用 SMTP。SMTP 可选择从连接开始使用 TLS（通常为端口 465），或使用 STARTTLS（通常为端口 587）。
+
+可单独选择每种字体事件。消息不含个人字体名、文件名、文档名或项目名。
 
 选择事件。所有地址字段留空可保留当前目标。更换或停用目标会清除待发消息。保留目标时，仅删除已取消选择的事件所对应的待发消息。
 
@@ -277,6 +291,22 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 如果在核对期间此渠道已保存的目标或所选事件发生变化，设置向导会取消保存、停用或测试操作。请重新打开通知发送设置，核对当前配置。
 
 问题出现和解决时各发送一次，最多尝试五次。所有者可检查失败状态和排队数量，修正设置后发送测试。
+
+**Webhook (JSON)**
+
+| 字段 | 含义 |
+| --- | --- |
+| `id` | 事件 ID |
+| `kind` | 通知类型 |
+| `state` | 状态 |
+| `severity` | 严重程度 |
+| `time` | 事件时间 |
+| `text` | 消息 |
+| `link` | 通知页面链接 |
+| `backupFailure` | [失败原因（可选）](/zh-CN/docs/backups/)。示例：`data_growth`（备份期间数据量增加了） |
+| `nextBackupAt` | 下次自动备份时间（UTC，可选） |
+
+只有状态为 `opened` 的 `backup_failed` 事件才可能包含最后两个字段。
 
 ```sh
 sudo n624-latex server notifications status

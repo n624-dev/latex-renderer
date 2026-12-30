@@ -2,6 +2,7 @@ export const dialogs = `
 /* Dialog */
 dialog { inline-size: min(28rem, calc(100% - 2rem)); max-block-size: calc(100dvh - 2rem); overflow: auto; padding: 1.25rem; border: var(--border); border-radius: var(--radius-lg); background: var(--bg); color: var(--text); box-shadow: var(--shadow-overlay); }
 dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+dialog .pager .btn { min-block-size: calc(var(--control) + 1px); }
 /* The column never grows with its content, so only a code box scrolls sideways. */
 dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .dialog-summary .retention-review { margin-block-start:.75rem; }

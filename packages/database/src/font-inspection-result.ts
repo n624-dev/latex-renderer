@@ -3,11 +3,15 @@ import {
   fontBlobSchema,
   fontInspectionSchema,
   type FontBlob,
+  type FontCatalogueEntry,
+  type FontInspection,
 } from "@latex-renderer/contracts/font-supply";
 import { AppError, sha256Hex } from "@latex-renderer/shared";
 
 // Covers 32 faces with five full UTF-16 names each and 64 signed axes.
 export const maxInspectionResponseBytes = 512 * 1024;
+export const unavailable = () =>
+  new AppError("FONT_UNAVAILABLE", "Font inspection unavailable", 503);
 
 export function fontInputFormat(filename: string, bytes: Buffer) {
   if (
@@ -45,6 +49,31 @@ export function inspectionFrame(
     faceCount: faces.length,
     faces,
   });
+}
+
+export function matchesFontReview(
+  entry: FontCatalogueEntry,
+  faces: FontInspection["faces"],
+  engines: readonly string[] | undefined,
+) {
+  return (
+    engines &&
+    engines.length === entry.engines.length &&
+    engines.every((engine) =>
+      entry.engines.some((expected) => expected === engine),
+    ) &&
+    entry.faces.length === faces.length &&
+    faces.every((face, i) => {
+      const expected = entry.faces[i];
+      return (
+        face.index === expected?.index &&
+        face.family === expected.family &&
+        face.style === expected.style &&
+        face.postScriptName === expected.postScriptName &&
+        face.weight === expected.weight
+      );
+    })
+  );
 }
 
 export function verifyFontInspection(

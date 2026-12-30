@@ -6,8 +6,8 @@ description: Configurez l’authentification, HTTPS et les limites d’exécutio
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "9ea9f399992b"
-translatedFrom: "0c4b176dd757"
+revision: "da3a8d6abe6c"
+translatedFrom: "ea1c78a5bb23"
 ---
 
 ## Choisir une procédure {#どの手順を使うか}
@@ -264,9 +264,23 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Récupération en attente — `sudo n624-latex server config recover`
 
+## État des mises à jour de polices {#font-status}
+
+Sur un serveur déjà installé, la vue d’ensemble du navigateur et le menu du terminal affichent les règles communes à cette version.
+
+Aucune source configurée. Téléchargements, mises à jour, activation et réparation automatique sont désactivés. La disponibilité des polices et des mises à jour reste à vérifier.
+
+L’assistant ne peut pas vérifier votre identité d’administrateur. Il ne consulte donc ni vos cibles, ni votre quota, ni votre historique.
+
+- **Connectez-vous en tant qu’administrateur → [Système](/admin/system/) → Consulter vos mises à jour de polices**
+- Utilisez la CLI avec votre propre clé d’administration (`admin:system:read`)
+  `n624-latex admin system font-updates --format text`
+
 ## Envoi des notifications {#notification-delivery}
 
 L’envoi est désactivé par défaut. Après l’installation, le propriétaire du serveur peut choisir les événements par destination dans le navigateur ou le terminal, enregistrer et envoyer un test. Utilisez HTTPS avec une clé HMAC d’au moins 32 caractères ou SMTP. Pour SMTP, choisissez TLS dès la connexion (port 465 en général) ou STARTTLS (port 587 en général).
+
+Sélectionnez chaque événement de police séparément. Les messages omettent les noms des polices personnelles, fichiers, documents et projets.
 
 Sélectionnez les événements. Laissez tous les champs de destination vides pour la conserver. La modifier ou la désactiver efface les messages en attente. Si vous conservez la destination, seuls les messages en attente pour les événements désélectionnés sont supprimés.
 
@@ -277,6 +291,22 @@ La mise en file d’attente indique que le serveur a accepté le test. Vérifiez
 Si la destination enregistrée ou les événements de ce canal changent pendant la vérification, l’assistant annule l’enregistrement, la désactivation ou le test. Rouvrez les paramètres d’envoi des notifications et vérifiez les valeurs actuelles.
 
 Le serveur signale l’ouverture et la résolution des incidents et fait jusqu’à cinq tentatives. Les propriétaires peuvent vérifier les échecs et la file d’attente, corriger les paramètres et envoyer un test.
+
+**Webhook (JSON)**
+
+| Champ | Signification |
+| --- | --- |
+| `id` | Identifiant de l’événement |
+| `kind` | Type de notification |
+| `state` | État |
+| `severity` | Gravité |
+| `time` | Date et heure |
+| `text` | Message |
+| `link` | Lien vers les notifications |
+| `backupFailure` | [Motif de l’échec (facultatif)](/fr/docs/backups/). Exemple — `data_growth` (Le volume de données a augmenté pendant la sauvegarde) |
+| `nextBackupAt` | Prochaine sauvegarde automatique (UTC, facultatif) |
+
+Seul un événement `backup_failed` à l’état `opened` peut inclure les deux derniers champs.
 
 ```sh
 sudo n624-latex server notifications status

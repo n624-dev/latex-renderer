@@ -4,10 +4,10 @@ category: API
 title: API pubblica
 description: Invia uno ZIP via HTTP, consulta lo stato della conversione e scarica il PDF.
 navOrder: 70
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "45019ab86332"
-translatedFrom: "e5dd6271ebed"
+revision: "313c68e48d9c"
+translatedFrom: "a7644271da94"
 ---
 
 ## Flusso di lavoro {#利用の流れ}
@@ -35,6 +35,7 @@ Invia tutte le credenziali nell’intestazione HTTP `Authorization: Bearer <TOKE
   - `render:draft:read` — Leggere metadati e file della bozza condivisa.
   - `render:draft:write` — Aprire, modificare e salvare bozze condivise.
   - `render:pdf:inspect` — Richiedere e leggere le ispezioni dei PDF per i processi di quella chiave.
+  - `render:fonts:prepare` — Local MCP potrà scaricare e registrare solo i font privati del titolare della chiave. Senza questa opzione lo strumento non compare nell’elenco. Non è ancora disponibile. Un amministratore deve selezionare il permesso quando emette una nuova chiave API di rendering. Servono anche `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Rotazione, aggiornamenti e riconnessione non aggiungono il permesso alle chiavi esistenti. [Modifiche ai permessi da v1.12.2 Stable](/it/docs/updates/#permission-changes)
 - **Token di breve durata (`uploadTicket` e `jobTicket`).** Usati per caricare lo ZIP, consultare lo stato, annullare, scaricare file o eliminare un processo. Per annullare o eliminare con un ticket rinnovato, la chiave richiede anche `render:create`.
 
 Quando emetti la chiave, seleziona esplicitamente i permessi per leggere o modificare lo stato del documento e per eseguire la pulizia delle revisioni.

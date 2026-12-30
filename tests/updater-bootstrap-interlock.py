@@ -1,8 +1,10 @@
 """Run the package guard against private files and real Linux flock descriptions."""
 import fcntl
+import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -44,8 +46,7 @@ class BootstrapInterlock(fixtures["RuntimeFixture"]):
         with self.mutation.open() as free:
             fcntl.flock(free, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
-    def test_under_lock_before_creating_helper_or_pins(self):
-        self.transaction.mkdir(parents=True, mode=0o700)
+    def inspect_under_mutation(self):
         original = guard.boot_journals
 
         def inspect():
@@ -53,7 +54,11 @@ class BootstrapInterlock(fixtures["RuntimeFixture"]):
                 fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return original()
 
-        with patch.object(guard, "boot_journals", side_effect=inspect), patch.object(guard, "GenerationPins") as pins:
+        return patch.object(guard, "boot_journals", side_effect=inspect)
+
+    def test_under_lock_before_creating_helper_or_pins(self):
+        self.transaction.mkdir(parents=True, mode=0o700)
+        with self.inspect_under_mutation(), patch.object(guard, "GenerationPins") as pins:
             for name in entries:
                 path = self.write(self.transaction / name, "opaque evidence", 0o600)
                 before = path.stat()
@@ -165,13 +170,131 @@ class BootstrapInterlock(fixtures["RuntimeFixture"]):
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
             guard.main(["bootstrap-boot"])
             self.launch.assert_not_called()
-            for command in ("updater-recover", "updater-controller", "updater-prepare"):
+            for command in ("updater-recover", "updater-controller", "updater-prepare", "updater-status", "updater-check"):
                 guard.main([command])
                 self.assertEqual(self.launch.call_args.args[0].admission, ())
             journals.assert_not_called()
             with self.assertRaises(guard.GenerationBusy):
                 guard.main(commands[0])
         self.assertFalse(self.helper.exists())
+
+    def test_activation_refuses_before_pins_on_both_admissions(self):
+        self.intent.unlink()
+        self.transaction.mkdir(parents=True, mode=0o700)
+        with self.inspect_under_mutation(), patch.object(guard, "GenerationPins") as pins:
+            for command in ("updater-activation-step", "updater-activate"):
+                for name in entries:
+                    path = self.write(self.transaction / name, "opaque", 0o600)
+                    before = path.stat()
+                    with self.subTest(command=command, name=name), self.assertRaisesRegex(
+                            SystemExit, "setup or ingress recovery before Updater activation"):
+                        guard.cli([command])
+                    self.assertEqual(path.stat().st_ctime_ns, before.st_ctime_ns)
+                    self.assertEqual(path.read_text(), "opaque")
+                    path.unlink()
+                self.transaction.chmod(0o750)
+                with self.assertRaisesRegex(ValueError, "transaction directory"):
+                    guard.main([command])
+                self.transaction.chmod(0o700)
+            pins.assert_not_called()
+        self.launch.assert_not_called()
+        self.assertFalse(self.helper.exists())
+
+    def test_activation_rechecks_after_stop_and_recovers_before_restart(self):
+        self.intent.unlink()
+        self.transaction.mkdir(parents=True, mode=0o700)
+        journal = self.transaction / "ingress-reload.json"
+        state = self.root / "updater/state.json"
+        nominated = guard.updater_state()
+        nominated["candidate"] = self.slot_fixture("export const next = true;").name
+        state.write_text(json.dumps(nominated))
+        before = state.read_bytes()
+        events = []
+
+        def launch(pins, action, *args):
+            events.append(action)
+            if action == "recover":
+                self.assertEqual(pins.admission, ())
+                return
+            fd, = pins.admission
+            self.assertTrue(os.path.samestat(os.fstat(fd), self.mutation.stat()))
+            with self.mutation.open() as other, self.assertRaises(BlockingIOError):
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        def run(argv, **options):
+            if argv[0] == "/usr/bin/systemctl":
+                self.assertEqual(argv[1:], ["start", "latex-renderer-update-manager.service"])
+                events.append("start")
+                return subprocess.CompletedProcess(argv, 0)
+            action = argv[-1]
+            try:
+                guard.cli([action])
+            except SystemExit as error:
+                self.assertIn("setup or ingress recovery", str(error))
+                return subprocess.CompletedProcess(argv, 1)
+            if action == "updater-activation-step":
+                # Another owner can leave evidence only after the stop released mutation.
+                with self.mutation.open() as other:
+                    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    if interrupt == "stopped":
+                        self.write(journal, "interrupted", 0o600)
+                return subprocess.CompletedProcess(argv, 76)
+            if action == "updater-activate" and interrupt == "pending":
+                pending = dict(nominated, current=nominated["candidate"], previous=nominated["current"],
+                               candidate=None, pending={"from": nominated["current"], "previous": None})
+                state.write_text(json.dumps(pending))
+                self.write(journal, "conflict after interruption", 0o600)
+                raise subprocess.TimeoutExpired(argv, options["timeout"])
+            return subprocess.CompletedProcess(argv, 0)
+
+        self.launch.side_effect = launch
+        with patch.object(guard.subprocess, "run", side_effect=run):
+            interrupt = "stopped"
+            with self.assertRaises(subprocess.CalledProcessError) as failure:
+                guard.activation()
+            self.assertEqual(failure.exception.cmd[-1], "updater-activate")
+            self.assertEqual(events, ["activation", "recover", "start"])
+            self.assertEqual(journal.read_text(), "interrupted")
+            self.assertEqual(state.read_bytes(), before)
+            journal.unlink()
+            interrupt = None
+            events.clear()
+            guard.activation()
+            self.assertEqual(events, ["activation", "activate", "recover", "start"])
+            interrupt = "pending"
+            events.clear()
+            with self.assertRaises(subprocess.CalledProcessError) as failure:
+                guard.activation()
+            self.assertEqual(failure.exception.cmd[-1], "updater-recover")
+            self.assertEqual(events, ["activation", "activate"])
+            with self.assertRaisesRegex(ValueError, "Recover interrupted"):
+                guard.main(["updater-resume"])
+            self.assertEqual(guard.updater_state()["pending"]["from"], nominated["current"])
+            self.assertEqual(journal.read_text(), "conflict after interruption")
+        self.assertFalse(self.helper.exists())
+
+    def test_resume_can_restore_only_committed_transport_during_conflict(self):
+        self.intent.unlink()
+        self.transaction.mkdir(parents=True, mode=0o700)
+        journal = self.write(self.transaction / entries[-1], "unfinished")
+        self.write("libexec/latex-renderer-updater-activation.mjs")
+        self.launch.side_effect = self.real_launch
+        execute = self.capture_launch()
+        veto = "LATEX_RENDERER_UPDATER_PRESERVE_RUNNING"
+        with self.inspect_under_mutation(), patch.dict(os.environ, {veto: "0"}):
+            guard.main(["updater-resume"])
+            _, argv, env = execute.call_args.args
+            self.assertEqual(argv[-2:], [guard.LIBEXEC + "/latex-renderer-updater-transport.mjs", "resume"])
+            self.assertEqual(env[veto], "1")
+            self.assertEqual(env["LATEX_RENDERER_UPDATER_SLOT"], guard.updater_state()["current"])
+            self.assertEqual(journal.read_text(), "unfinished")
+        journal.unlink()
+        with patch.object(guard, "boot_journals", side_effect=PermissionError):
+            guard.main(["updater-resume"])
+            self.assertEqual(execute.call_args.args[2][veto], "1")
+        with patch.dict(os.environ, {veto: "1"}):
+            guard.main(["updater-resume"])
+            self.assertNotIn(veto, execute.call_args.args[2])
 
     def test_pending_slot_and_installed_driver_cannot_replace_tools(self):
         self.intent.unlink()
@@ -191,15 +314,7 @@ class BootstrapInterlock(fixtures["RuntimeFixture"]):
     def test_application_helper_refuses_before_lock_maintenance_then_retries(self):
         self.intent.unlink()
         self.transaction.mkdir(parents=True, mode=0o700)
-        original = guard.boot_journals
-
-        def inspect():
-            with self.mutation.open() as other, self.assertRaises(BlockingIOError):
-                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return original()
-
-        with patch.object(guard, "boot_journals", side_effect=inspect), \
-                patch.object(guard, "GenerationPins") as pins:
+        with self.inspect_under_mutation(), patch.object(guard, "GenerationPins") as pins:
             for name in entries:
                 evidence = self.write(self.transaction / name, "opaque", 0o600)
                 before = evidence.stat()

@@ -62,7 +62,13 @@ import { formatTerminal } from "../../../packages/server-setup-core/src/terminal
 import { locale as terminalLocale, words } from "./terminal.js";
 import { configureAdminHelp } from "./help.js";
 import { auditText } from "./audit.js";
-import { systemStatusOutput } from "./system-status.js";
+import { fontPreferencesSchema } from "@latex-renderer/contracts/font-supply";
+import {
+  fontLabels,
+  fontPreferencesOutput,
+  fontUpdatesOutput,
+} from "./font-updates.js";
+import { fontsourceLabels, systemStatusOutput } from "./system-status.js";
 import { openAdminMenu } from "./menu.js";
 import {
   pollUpdateOperation,
@@ -84,6 +90,7 @@ function adminCredentialPath(): string {
 }
 
 const REQUEST_TIMEOUT_MS = 30_000;
+const UPDATE_START_TIMEOUT_MS = 100_000;
 const TRANSFER_TIMEOUT_MS = 30 * 60_000;
 // Admin API gives each of at most two backup controls 100 seconds, after up to
 // 15 seconds of waiting for another change.
@@ -1177,6 +1184,115 @@ systemConfig
     ),
   );
 
+function fontText() {
+  return (
+    !jsonOutput() &&
+    (inMenu || program.opts<{ format?: string }>().format === "text")
+  );
+}
+system.command("font-updates").action(async () => {
+  const text = fontText();
+  const value = fontUpdatesOutput(
+    await request("GET", "/system/font-updates"),
+    text,
+  );
+  if (text) process.stdout.write(textView(value));
+  else print(value);
+});
+
+system
+  .command("set-font-updates")
+  .argument("<id>", fontLabels.target)
+  .requiredOption(
+    "--expected-revision <revision>",
+    "system font-updates --json → revision",
+  )
+  .requiredOption("--enabled <on|off>", fontLabels.enabled)
+  .requiredOption("--normal-updates <on|off>", fontLabels.fontWeekly)
+  .requiredOption("--security-updates <on|off>", fontLabels.securityTexUpdates)
+  .requiredOption("--reason <reason>", humanText("reasonRecordedInTheAuditLog"))
+  .requiredOption("--yes")
+  .action(
+    async (
+      id: string,
+      options: {
+        expectedRevision: string;
+        enabled: string;
+        normalUpdates: string;
+        securityUpdates: string;
+        reason: string;
+      },
+    ) => {
+      const decimal = (s: string) =>
+        /^(0|[1-9][0-9]*)$/.test(s) ? Number(s) : NaN;
+      const { data } = fontPreferencesSchema.safeParse({
+        id: decimal(id),
+        expectedRevision: decimal(options.expectedRevision),
+        enabled: parseOnOff(options.enabled, "--enabled"),
+        normalUpdates: parseOnOff(options.normalUpdates, "--normal-updates"),
+        securityUpdates: parseOnOff(
+          options.securityUpdates,
+          "--security-updates",
+        ),
+        reason: options.reason,
+      });
+      if (!data)
+        throw new AppError(
+          "INVALID_ARGUMENTS",
+          "Check the target, revision and reason with --help.",
+          400,
+        );
+      const text = fontText();
+      const result = fontPreferencesOutput(
+        await request("PATCH", "/system/font-updates", data),
+        data,
+        text,
+      );
+      if (text) process.stdout.write(textView(result));
+      else print(result);
+    },
+  );
+
+const validPreview = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+system.command("preview-fontsource").action(async () => {
+  const { previewToken } = asRecord(
+    await request("POST", "/system/fontsource/preview", {}),
+  );
+  if (!validPreview(previewToken))
+    throw new AppError(
+      "FONTSOURCE_REVIEW_FAILED",
+      fontsourceLabels.fontsourceFailed,
+      502,
+    );
+  print({ message: fontsourceLabels.fontsourceRisk, previewToken });
+});
+system
+  .command("confirm-fontsource")
+  .requiredOption(
+    "--preview-token <token>",
+    formatTerminal(words.token, { command: "system preview-fontsource" }),
+  )
+  .requiredOption("--yes")
+  .action(async ({ previewToken }: { previewToken: string }) => {
+    if (!validPreview(previewToken))
+      throw new AppError(
+        "INVALID_ARGUMENTS",
+        fontsourceLabels.fontsourceFailed,
+        400,
+      );
+    const result = asRecord(
+      await request("POST", "/system/fontsource/confirm", { previewToken }),
+    );
+    if (result.fontsourcePaused !== false)
+      throw new AppError(
+        "FONTSOURCE_REVIEW_FAILED",
+        fontsourceLabels.fontsourceFailed,
+        502,
+      );
+    print({ fontsourcePaused: false });
+  });
+
 function requestBackup(method: string, path: string, body?: unknown) {
   return request(
     method,
@@ -1697,6 +1813,14 @@ function printNotifications(value: unknown) {
     worker_unavailable: humanText("worker_unavailable"),
     sign_in_pending: humanText("sign_in_pending"),
     delivery_failed: humanText("delivery_failed"),
+    font_update_available: humanText("font_update_available"),
+    font_pack_update_available: humanText("font_pack_update_available"),
+    font_license_changed: humanText("font_license_changed"),
+    font_security_issue: humanText("font_security_issue"),
+    font_original_damaged: humanText("font_original_damaged"),
+    font_compatibility_changed: humanText("font_compatibility_changed"),
+    font_auto_update_failed: humanText("font_auto_update_failed"),
+    font_auto_repair_failed: humanText("font_auto_repair_failed"),
     font_unavailable: humanText("font_unavailable"),
     updater_unavailable: humanText("updater_unavailable"),
   };
@@ -1877,7 +2001,12 @@ async function request(
   path: string,
   body?: unknown,
   extraHeaders: Readonly<Record<string, string>> = {},
-  signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  signal = AbortSignal.timeout(
+    method === "POST" &&
+      ["/updates/apply", "/updates/rollback", "/updates/refresh"].includes(path)
+      ? UPDATE_START_TIMEOUT_MS
+      : REQUEST_TIMEOUT_MS,
+  ),
   receiptGuidance?: string,
 ): Promise<unknown> {
   const pending = fetchAdmin(

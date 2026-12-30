@@ -6,8 +6,8 @@ description: Konfigurer godkendelse, HTTPS og kørselsgrænser på en klargjort 
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "ccd2b4eaea59"
-translatedFrom: "0c4b176dd757"
+revision: "55606c19bd53"
+translatedFrom: "ea1c78a5bb23"
 ---
 
 ## Vælg fremgangsmåde {#どの手順を使うか}
@@ -264,9 +264,23 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Gendannelse afventer — `sudo n624-latex server config recover`
 
+## Status for skrifttypeopdateringer {#font-status}
+
+På en installeret server vises de fælles regler for denne version i browserens oversigt og terminalens menu.
+
+Ingen kilder er konfigureret. Download, opdatering, aktivering og automatisk reparation er slået fra. Det er uvist, om skrifttyperne kan bruges, eller om der findes opdateringer.
+
+Opsætningen kan ikke bekræfte din administratoridentitet og henter derfor ikke dine mål, din kvote eller din historik.
+
+- **Log ind som administrator → [System](/admin/system/) → Tjek dine skrifttypeopdateringer**
+- Brug CLI med din egen administratornøgle (`admin:system:read`)
+  `n624-latex admin system font-updates --format text`
+
 ## Afsendelse af beskeder {#notification-delivery}
 
 Afsendelse er som standard slået fra. Efter installationen kan serverejeren vælge hændelser pr. destination i browseren eller terminalen, gemme og sende en prøve. Brug HTTPS med en HMAC-nøgle på mindst 32 tegn eller SMTP. Vælg TLS fra starten (normalt port 465) eller STARTTLS (normalt port 587) for SMTP.
+
+Vælg hver skrifttypehændelse separat. Navne på personlige skrifttyper, filer, dokumenter og projekter sendes ikke.
 
 Vælg hændelser. Lad alle destinationsfelter stå tomme for at bevare destinationen. Ændring eller deaktivering sletter ventende beskeder. Hvis du beholder destinationen, slettes kun ventende beskeder for fravalgte hændelser.
 
@@ -277,6 +291,22 @@ Når testen er i kø, har serveren accepteret den. Tjek hos modtageren, om den e
 Hvis den gemte destination eller kanalens valgte hændelser ændres under gennemgangen, annulleres lagringen, deaktiveringen eller testen. Åbn indstillingerne for afsendelse af notifikationer igen, og kontrollér dem.
 
 Serveren giver besked, når et problem opstår og løses, og prøver op til fem gange. Ejere kan kontrollere fejl og kølængde, rette indstillingerne og sende en prøve.
+
+**Webhook (JSON)**
+
+| Felt | Betydning |
+| --- | --- |
+| `id` | Hændelses-id |
+| `kind` | Beskedtype |
+| `state` | Status |
+| `severity` | Alvor |
+| `time` | Tidspunkt |
+| `text` | Besked |
+| `link` | Link til beskeder |
+| `backupFailure` | [Fejlårsag (valgfri)](/da/docs/backups/). Eksempel — `data_growth` (Datamængden voksede under sikkerhedskopieringen) |
+| `nextBackupAt` | Næste automatiske sikkerhedskopiering (UTC, valgfri) |
+
+Kun `backup_failed` med status `opened` kan indeholde de sidste to felter.
 
 ```sh
 sudo n624-latex server notifications status

@@ -1,6 +1,6 @@
 {
   "name": "@latex-renderer/contracts",
-  "version": "1.12.0-rc.2",
+  "version": "1.12.2",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -22,6 +22,10 @@
     "./font-upload": {
       "types": "./dist/font-upload.d.ts",
       "import": "./dist/font-upload.js"
+    },
+    "./font-preparation": {
+      "types": "./dist/font-preparation.d.ts",
+      "import": "./dist/font-preparation.js"
     },
     "./font-supply": {
       "types": "./dist/font-supply.d.ts",

@@ -423,6 +423,23 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
 
   const issue = "POST /service-accounts/{id}/api-keys";
   const issuePath = "/service-accounts/sa_owner/api-keys";
+  const privateFonts = {
+    name: "Private fonts",
+    scopes: ["render:fonts:prepare"],
+  };
+  await expect(
+    conform(issue, await call("POST", issuePath, admin, privateFonts), 403),
+  ).resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
+  const explicit = (await conform(
+    issue,
+    await call("POST", issuePath, owner, privateFonts),
+    201,
+  )) as { apiKey: string };
+  expect(apiKeys.authenticate(explicit.apiKey)).toMatchObject({
+    keyKind: "render",
+    userId: "user_owner",
+    scopes: privateFonts.scopes,
+  });
   const issueInput = { name: "operation fixture", scopes: ["admin:jobs:read"] };
   await expect(
     conform(issue, await call("POST", issuePath, admin, issueInput), 403),
@@ -624,6 +641,7 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     "/sources/source_" + "0".repeat(32),
   );
 
+  await check("GET", "/system/font-updates", 200);
   await conform(
     "GET /system/status",
     await call("GET", "/system/status", admin),
@@ -956,7 +974,17 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     );
   }
   const notifications = new Notifications(database);
-  notifications.observe(notifications.beginPoll(), { storage_low: true });
+  notifications.observe(notifications.beginPoll(), {
+    storage_low: true,
+    fonts: [
+      {
+        cause: "font_pack_update_available",
+        target: "pack-1",
+        result: "available",
+        at: "2026-01-01T00:00:00.000Z",
+      },
+    ],
+  });
   const list = (await conform(
     "GET /notifications",
     await call("GET", "/notifications", owner),
@@ -975,6 +1003,10 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     200,
   );
   conform.expectComplete([
+    // admin-fontsource.test.ts uses a file-backed database for these operations.
+    "PATCH /system/font-updates",
+    "POST /system/fontsource/preview",
+    "POST /system/fontsource/confirm",
     // browser-auth-method-policy.test.ts
     "POST /users/{id}/password",
     // admin-backup-retention.test.ts
@@ -1128,4 +1160,36 @@ it("limits issued and rotated admin API key scopes to the calling key's scopes",
     expect(database.apiKeys.get(wider.id)?.revoked_at).toBeNull();
     await conform(rotate, await post(`/api-keys/${wider.id}/rotate`, all), 201);
   }
+});
+
+it("allows optional backup details only on an open backup failure", async () => {
+  const notice = {
+    id: "2ef2f219-3037-4250-b33e-000000000001",
+    cause: "backup_failed",
+    severity: "critical",
+    openedAt: "2026-12-04T10:00:00.000Z",
+    seenAt: "2026-12-04T10:03:00.000Z",
+    closedAt: null,
+    backupFailure: "mismatch",
+    nextBackupAt: "2030-01-01T02:27:43.000Z",
+  };
+  const validate = responseContract("admin");
+  const check = (fields: object) =>
+    validate(
+      "POST /notifications/{id}/seen",
+      Response.json({ ...notice, ...fields }),
+      200,
+    );
+  await expect(check({})).resolves.toEqual(notice);
+  const growth = { backupFailure: "data_growth" };
+  await expect(check(growth)).resolves.toEqual({ ...notice, ...growth });
+  await expect(check({ ...growth, closedAt: notice.seenAt })).rejects.toThrow();
+  await expect(check({ ...growth, cause: "backup_stale" })).rejects.toThrow();
+  for (const fields of [
+    { cause: "backup_stale" },
+    { closedAt: notice.seenAt },
+    { backupFailure: "private" },
+    { nextBackupAt: "2030-01-01T02:27:43Z" },
+  ])
+    await expect(check(fields)).rejects.toThrow();
 });

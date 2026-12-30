@@ -224,15 +224,22 @@ function fontFlags(line: string) {
   };
 }
 
+export function recordedPinnedFonts(
+  database: RendererDatabase,
+  job: Pick<JobRow, "id" | "user_id">,
+): FontEvidence["pinned"] {
+  const selection = database.fonts.recordedSelection(job.id, job.user_id);
+  return selection
+    ? { status: "recorded", items: selection }
+    : { status: "not_recorded", items: [] };
+}
+
 export function recordedFonts(
   database: RendererDatabase,
   job: JobRow,
   report: StoredReport | null,
 ): FontEvidence {
-  const selection = database.fonts.recordedSelection(job.id, job.user_id);
-  const pinned: FontEvidence["pinned"] = selection
-    ? { status: "recorded", items: selection }
-    : { status: "not_recorded", items: [] };
+  const pinned = recordedPinnedFonts(database, job);
   const listing = pdfFontLines(report);
   if (!listing) return { pinned, pdf: { status: "not_recorded", items: [] } };
   const pages = report?.coverage?.totalPages;

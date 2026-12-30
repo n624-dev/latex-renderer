@@ -1,4 +1,5 @@
 {
+  "Missing permissions ({missing}). Ask an administrator to issue a new render API key with {required} and configure Local MCP to use it.": "権限が不足しています（{missing}）。管理者に {required} を付けた新しい描画用 API キーの発行を依頼し、Local MCP に設定してください。",
   "Accepted fields": "指定できる項目",
   "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.": "プロジェクト名で探すには project と sources を省き、displayName を照合します。続きは nextCursor を cursor に渡します。project は sources=true のときだけ使える入力の検索条件です。",
   "Chunk does not match the accepted Source data or offset": "チャンクのデータまたはオフセットが受信済みのソースと一致しません",

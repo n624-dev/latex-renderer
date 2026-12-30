@@ -5,7 +5,10 @@ import { RendererDatabase } from "@latex-renderer/database";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { NotificationDelivery } from "../apps/admin-api/src/services/notification-delivery.js";
 import { Notifications } from "../apps/admin-api/src/services/notifications.js";
-import { createNotificationMonitor } from "../apps/admin-api/src/services/notification-monitor.js";
+import {
+  backupSignals,
+  createNotificationMonitor,
+} from "../apps/admin-api/src/services/notification-monitor.js";
 import {
   deliveryMessage,
   type DeliveryEvent,
@@ -474,6 +477,248 @@ it("polls on startup and at the hour even if already running at the scheduled wa
   expect(free).toHaveBeenCalledTimes(2);
 });
 
+it.each(["activating", "active", "deactivating"])(
+  "reports a previous failure first seen while %s and resolves it once on success",
+  async (active) => {
+    const { db, change, store, delivery, send } = fixture();
+    change({ ...input, kinds: ["backup_failed"] });
+    const details = {
+      backupFailure: "timeout",
+      nextBackupAt: "2027-02-01T00:01:02.003Z",
+    };
+    const poll = async (phase: string, fields = details) => {
+      const monitor = createNotificationMonitor({
+        database: db,
+        storageRoot: "/",
+        minFreeStorageBytes: 100,
+        readFreeStorageBytes: () => 500,
+        notificationDelivery: delivery,
+        backupControls: {
+          status: () =>
+            Promise.resolve({
+              backup: { active: phase, result: "success" },
+              ...fields,
+            }),
+          retention: () =>
+            Promise.resolve({
+              schedule: "daily",
+              latestBackup: { modifiedAt: new Date().toISOString() },
+            }),
+        },
+      } as unknown as AdminDependencies);
+      await monitor.refresh();
+    };
+    await poll(active);
+    const first = store.open("backup_failed");
+    if (!first) throw new Error("Missed previous backup failure");
+    expect(first).toMatchObject({ ...details, seenAt: null });
+    const seen = store.markSeen(owner, first.id);
+    await poll("deactivating", {
+      backupFailure: "other",
+      nextBackupAt: "2027-02-02T00:01:02.003Z",
+    });
+    expect(store.open("backup_failed")).toStrictEqual(seen);
+    await poll("inactive");
+    expect(store.open("backup_failed")).toBeUndefined();
+    const closed = store.get(owner, first.id);
+    expect(closed.closedAt).toBeTruthy();
+    expect(closed.seenAt).toBe(seen.seenAt);
+    expect(delivery.status()[0]?.pending).toBe(2);
+    await delivery.tick();
+    await delivery.tick();
+    const base = { id: first.id, kind: "backup_failed", severity: "critical" };
+    expect(send.mock.calls.map((call) => call[2])).toStrictEqual([
+      { ...base, state: "opened", time: first.openedAt, ...details },
+      { ...base, state: "resolved", time: closed.closedAt },
+    ]);
+  },
+);
+
+it.each(["insufficient_space", "data_growth"] as const)(
+  "retries the original %s opening on both channels without repeating it on new observations",
+  checkBackupRetry,
+);
+
+async function checkBackupRetry(
+  backupFailure: "insufficient_space" | "data_growth",
+) {
+  const { db, change, create, send } = fixture();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const kinds = ["backup_failed"];
+  change({ ...input, kinds });
+  change({ ...smtp, kinds });
+  const unreadable = new NotificationDelivery(
+    db,
+    origin,
+    () => {
+      throw new Error("unreadable");
+    },
+    send,
+  );
+  const store = new Notifications(db, unreadable);
+  const details = {
+    backupFailure,
+    nextBackupAt: "2027-02-01T00:01:02.003Z",
+  } as const;
+  const backup = {
+    active: "failed",
+    result: "exit-code",
+    invocationId: "private",
+  };
+  store.observe(
+    store.beginPoll(),
+    backupSignals({
+      backup,
+      ...details,
+      nextRuns: { backup: "waiting" },
+      filename: "private",
+      path: "private",
+      project: "private",
+      user: "private",
+      error: "private",
+      keyId: "private",
+    }),
+  );
+  const first = store.open("backup_failed");
+  if (!first) throw new Error("Missing backup failure");
+  const opening = {
+    id: first.id,
+    time: first.openedAt,
+    kind: "backup_failed",
+    severity: "critical",
+    state: "opened",
+    ...details,
+  };
+  const seen = store.markSeen(owner, first.id);
+  store.observe(
+    store.beginPoll(),
+    backupSignals({ backup, backupFailure: "timeout" }),
+  );
+  expect(store.open("backup_failed")).toMatchObject({
+    id: first.id,
+    seenAt: seen.seenAt,
+    backupFailure: "timeout",
+  });
+  expect(db.settings.value("admin_delivery_waiting", [])).toEqual([opening]);
+  send.mockRejectedValue(new Error("private failure"));
+  await create().tick();
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(db.settings.get("admin_delivery_waiting")).toBeUndefined();
+  const restarted = new Notifications(db, create());
+  restarted.observe(restarted.beginPoll(), {
+    backup_failed: false,
+    ...details,
+  });
+  const closed = restarted.get(owner, first.id);
+  for (const channel of ["webhook", "smtp"]) {
+    const saved = db.settings.get("admin_delivery_" + channel)?.value_json;
+    expect(saved).not.toMatch(/private|filename|keyId|invocationId/);
+  }
+  send.mockResolvedValue(undefined);
+  vi.setSystemTime(Date.now() + 59_999);
+  await create().tick();
+  expect(send).toHaveBeenCalledTimes(2);
+  vi.setSystemTime(Date.now() + 1);
+  await create().tick();
+  await create().tick();
+  restarted.observe(restarted.beginPoll(), {
+    backup_failed: true,
+    backupFailure: "key",
+  });
+  const next = restarted.open("backup_failed");
+  if (!next) throw new Error("Missing recurrence");
+  expect(next.id).not.toBe(first.id);
+  await create().tick();
+  for (const channel of ["webhook", "smtp"]) {
+    const sent = send.mock.calls
+      .filter((call) => call[1] === channel)
+      .map((call) => call[2]);
+    expect(sent).toStrictEqual([
+      opening,
+      opening,
+      {
+        id: first.id,
+        time: closed.closedAt,
+        kind: "backup_failed",
+        severity: "critical",
+        state: "resolved",
+      },
+      {
+        id: next.id,
+        time: next.openedAt,
+        kind: "backup_failed",
+        severity: "critical",
+        state: "opened",
+        backupFailure: "key",
+      },
+    ]);
+  }
+}
+
+it("scrubs both queues without losing a valid peer field or another incident", async () => {
+  const { db, change, send, create } = fixture();
+  change({ ...input, kinds: ["storage_low", "backup_failed"] });
+  const time = new Date().toISOString();
+  const nextBackupAt = "2027-02-01T00:01:02.003Z";
+  const opening = {
+    id: randomUUID(),
+    time,
+    kind: "backup_failed",
+    severity: "critical",
+    state: "opened",
+  } as const;
+  const storage = {
+    ...opening,
+    id: randomUUID(),
+    kind: "storage_low",
+    severity: "warning",
+  } as const;
+  const injected = {
+    backupFailure: "conflict",
+    nextBackupAt,
+    filename: "private",
+  } as const;
+  db.settings.upsert(
+    "admin_delivery_waiting",
+    [
+      { ...opening, ...injected, backupFailure: "private" },
+      { ...storage, ...injected },
+    ],
+    "system",
+    time,
+  );
+  const resolved = { ...opening, state: "resolved" } as const;
+  create().enqueue({ ...resolved, ...injected });
+  const key = "admin_delivery_webhook";
+  const saved = db.settings.value<{ pending: DeliveryEvent[] }>(key, {
+    pending: [],
+  });
+  expect(saved.pending).toHaveLength(3);
+  expect(JSON.stringify(saved)).not.toMatch(/private|backupFailure/);
+  expect(saved.pending[0]?.nextBackupAt).toBe(nextBackupAt);
+  expect(saved.pending[1]).not.toHaveProperty("nextBackupAt");
+  expect(saved.pending[2]).not.toHaveProperty("nextBackupAt");
+  db.settings.upsert(
+    key,
+    {
+      ...saved,
+      pending: saved.pending.map((item, index) => ({
+        ...item,
+        ...injected,
+        nextBackupAt: index === 0 ? time + "private" : nextBackupAt,
+      })),
+    },
+    "system",
+    time,
+  );
+  for (let i = 0; i < 3; i++) await create().tick();
+  expect(send.mock.calls.map((call) => call[2])).toEqual([
+    { ...opening, backupFailure: "conflict" },
+    storage,
+    resolved,
+  ]);
+});
+
 it("uses only a fixed message schema and localized text", () => {
   const event = {
     id: randomUUID(),
@@ -748,4 +993,86 @@ it("uses hidden terminal input and only reports selected kinds from the server c
     ]),
   ).not.toMatch(/private-login|private-token|example.test|x{40}/);
   expect(send).not.toHaveBeenCalled();
+});
+
+it("keeps legacy selections and routes only opted-in anonymous font transitions", async () => {
+  const { db, store, change, send, delivery } = fixture();
+  const kinds = [
+    "font_update_available",
+    "font_pack_update_available",
+    "font_license_changed",
+    "font_security_issue",
+    "font_original_damaged",
+    "font_compatibility_changed",
+    "font_auto_update_failed",
+    "font_auto_repair_failed",
+  ];
+  expect(deliveryReview({}).kinds).toEqual(expect.arrayContaining(kinds));
+  for (const kind of kinds) {
+    const config = changeDelivery({}, { ...input, kinds: [kind] });
+    expect(deliveryReview(config).webhook).toEqual([kind]);
+  }
+  const finding = {
+    cause: "font_security_issue",
+    target: "personal-face",
+    result: "requires_review",
+    at: "2026-01-01T00:00:00.000Z",
+    filename: "hidden.otf",
+    document: "secret-doc",
+    project: "secret-project",
+  } as const;
+  store.observe(store.beginPoll(), {
+    fonts: [{ ...finding, target: "legacy" }],
+  });
+  expect(delivery.status()[0]?.pending).toBe(0);
+  change({ ...input, destination: undefined, kinds: [finding.cause] });
+  change({ ...smtp, kinds: [finding.cause] });
+  const deps = {
+    database: db,
+    storageRoot: "/",
+    minFreeStorageBytes: 100,
+    readFreeStorageBytes: () => 500,
+    notificationDelivery: delivery,
+    fontNotificationEvidence: () => [finding],
+  } as unknown as AdminDependencies;
+  await createNotificationMonitor(deps).refresh();
+  store.observe(store.beginPoll(), { fonts: [finding] });
+  const id = store.list(owner).find((item) => item.cause === finding.cause)?.id;
+  if (!id) throw new Error("Missing font incident");
+  store.markSeen(owner, id);
+  expect(delivery.status().map((item) => item.pending)).toEqual([1, 1]);
+  store.observe(store.beginPoll(), {
+    fonts: [{ ...finding, result: "reviewed", at: "2026-01-02T00:00:00.000Z" }],
+  });
+  for (const key of [
+    "admin_notifications",
+    "admin_delivery_webhook",
+    "admin_delivery_smtp",
+  ])
+    expect(db.settings.get(key)?.value_json).not.toMatch(
+      /personal-face|hidden\.otf|secret-doc|secret-project/,
+    );
+  await delivery.tick();
+  await delivery.tick();
+  expect(send).toHaveBeenCalledTimes(4);
+  for (const channel of ["webhook", "smtp"]) {
+    const messages = send.mock.calls
+      .filter((call) => call[1] === channel)
+      .map((call) => deliveryMessage(call[2], origin));
+    expect(messages.map((message) => message.state)).toEqual([
+      "opened",
+      "resolved",
+    ]);
+    for (const message of messages) {
+      expect(message).toMatchObject({
+        id,
+        kind: finding.cause,
+        severity: "critical",
+        link: origin + "/admin/notifications/",
+      });
+      expect(JSON.stringify(message)).not.toMatch(
+        /personal-face|hidden\.otf|secret-doc|secret-project|fingerprint/,
+      );
+    }
+  }
 });

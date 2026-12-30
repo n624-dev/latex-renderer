@@ -1,9 +1,12 @@
 import { retentionLabel } from "@latex-renderer/shared/retention-labels";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
-import type {
-  FontEvidence,
-  FontDiff,
-  RendererClient,
+import {
+  fontEvidenceSchema,
+  manifestPageSchema,
+  type RenderFontReceipt,
+  type FontEvidence,
+  type FontDiff,
+  type RendererClient,
 } from "@latex-renderer/api-client";
 import type {
   getJob,
@@ -214,7 +217,63 @@ export function structureCheckLines(value: unknown) {
   ];
 }
 
-export function manifestLines(value: unknown) {
+export function receiptLines(receipt?: RenderFontReceipt): string[] {
+  if (!receipt || receipt.status === "unavailable")
+    return [resultLine(t.pinnedFonts, t.pinsUnknown)];
+  const { status, items } = receipt;
+  return [
+    t.pinnedFonts,
+    ...(status === "not_recorded"
+      ? [t.notRecorded]
+      : items.length
+        ? items.map(({ id, version }) => version + " " + id)
+        : [t.noExtraFonts]),
+    t.pinNotice,
+  ];
+}
+
+export function pinnedFontLines(value: unknown, jobId: string) {
+  const item = value as {
+    jobId?: unknown;
+    fontEvidence?: unknown;
+    page?: unknown;
+  } | null;
+  const unverified = [t.pinnedFonts, t.pinsUnknown];
+  if (!jobId || item?.jobId !== jobId) return unverified;
+  const evidence = fontEvidenceSchema.shape.pinned.safeParse(
+    (item.fontEvidence as Partial<FontEvidence> | undefined)?.pinned,
+  );
+  if (!evidence.success) return unverified;
+  const { status, items } = evidence.data;
+  // Each manifest list uses the same page window. A later page can be empty
+  // even when the first one contained registrations.
+  if (item.page !== undefined) {
+    const page = manifestPageSchema.safeParse(item.page);
+    if (
+      !page.success ||
+      page.data.offset !== 0 ||
+      items.length > page.data.limit ||
+      (page.data.nextOffset !== null &&
+        items.length === page.data.limit &&
+        items.length < 16)
+    )
+      return unverified;
+  }
+  if (status === "not_recorded" && !items.length)
+    return [t.pinnedFonts, t.notRecorded];
+  if (
+    status !== "recorded" ||
+    items.some(({ id, name }) => !id.trim() || !name.trim()) ||
+    new Set(items.map(({ id }) => id)).size !== items.length
+  )
+    return unverified;
+  return [
+    t.pinnedFonts,
+    ...(items.length ? items.map(fontLine) : [t.noExtraFonts]),
+  ];
+}
+
+export function manifestLines(value: unknown, expectedJobId?: string) {
   const item = value as {
     jobId: string;
     status: Job["status"];
@@ -241,12 +300,10 @@ export function manifestLines(value: unknown) {
     resultLine("PDF SHA-256", item.pdfSha256 ?? t.unavailable),
     ...structureCheckLines(value),
     item.runtimeDigest && resultLine(t.renderer, item.runtimeDigest),
-    ...(item.fontEvidence
-      ? [
-          ...fontLines(t.fonts + " PDF", item.fontEvidence.pdf),
-          ...fontLines(t.pinnedFonts, item.fontEvidence.pinned),
-        ]
+    ...(item.fontEvidence?.pdf
+      ? fontLines(t.fonts + " PDF", item.fontEvidence.pdf)
       : []),
+    ...pinnedFontLines(item, expectedJobId ?? item.jobId),
     item.settingsFingerprint &&
       resultLine(t.settingsFingerprint, item.settingsFingerprint),
   ].filter((line): line is string => !!line);

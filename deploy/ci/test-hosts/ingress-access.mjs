@@ -106,9 +106,13 @@ async function inspect(runtime, setup, gid, ingress, stage) {
   const second = sample();
   stage("compare-sample");
   assert.deepEqual(second, first);
+  const { installationSnapshotDigest } = await release(
+    "server-install-transaction",
+  );
+  return installationSnapshotDigest(first.workers[0]);
 }
 
-async function probe(applying, stage = () => {}) {
+async function probe(applying, stage = () => {}, routes = false) {
   stage("guest");
   assert(
     import.meta.url === "file:///usr/local/lib/ingress-access.mjs" &&
@@ -144,13 +148,20 @@ async function probe(applying, stage = () => {}) {
     }
     await idle();
     stage("configuration");
-    const ingress = validateInstallationLanFiles({
+    const files = {
       environment: await setup.read(setup.slot("environment")),
       lanConfig: await setup.read(setup.slot("lanConfig")),
-    });
+    };
+    const ingress = validateInstallationLanFiles(files);
     assert(
       ingress.tlsProvider === "custom" && ingress.listenAddress === "127.0.0.1",
     );
+    if (routes) {
+      assert(
+        ingress.accessScope === "local" &&
+          ingress.publicOrigin === "https://latex-renderer-ci.test:8443",
+      );
+    }
     const host = {
       handle,
       inherited: true,
@@ -160,6 +171,7 @@ async function probe(applying, stage = () => {}) {
       execFileSync,
       spawn,
     };
+    let generation;
     if (applying) {
       let directory;
       await runIngressRuntime(
@@ -173,6 +185,14 @@ async function probe(applying, stage = () => {}) {
           async acquireOnline(_, lookup) {
             const { selectApply } = await load("ingress-runtime-apply");
             const { binding } = await selectApply(setup, ingress, gid, lookup);
+            // Keep the installed probe intact for the route rehearsal.
+            if (routes) {
+              const { probeIngressCandidate } = await load(
+                "ingress-candidate-probe",
+              );
+              assert(binding.candidate.probe === probeIngressCandidate);
+              return binding;
+            }
             binding.candidate.probe = async (_, target) => {
               target.assertOwned();
               assert(
@@ -189,10 +209,28 @@ async function probe(applying, stage = () => {}) {
         },
         async (runtime) => ({
           async apply() {
-            await inspect(runtime, setup, gid, ingress, stage);
+            generation = await inspect(runtime, setup, gid, ingress, stage);
+            if (routes) {
+              const port = runtime.port();
+              assert(Number.isInteger(port) && port >= 49152 && port <= 65535);
+              directory = "/run/latex-renderer-ingress-candidate-" + port;
+            }
             await runtime.checkIngressCandidate(ingress);
             assert(directory);
             assert.throws(() => fs.lstatSync(directory), { code: "ENOENT" });
+            if (routes) {
+              assert(
+                (await setup.read(setup.slot("environment"))) ===
+                  files.environment,
+              );
+              assert(
+                (await setup.read(setup.slot("lanConfig"))) === files.lanConfig,
+              );
+              assert(
+                (await inspect(runtime, setup, gid, ingress, stage)) ===
+                  generation,
+              );
+            }
             return "unchanged";
           },
         }),
@@ -215,6 +253,7 @@ async function probe(applying, stage = () => {}) {
     stage("final-idle");
     await idle();
     completed = true;
+    return generation;
   } finally {
     if (completed) stage("release");
     await handle.release();
@@ -222,6 +261,7 @@ async function probe(applying, stage = () => {}) {
 }
 
 export const helperAccess = () => probe(true);
+export const candidateRoutes = () => probe(true, undefined, true);
 export async function onlineAccess() {
   // The runtime deliberately discards exception details. Keep only the
   // current check so the parent can decode a fixed nonzero exit status.

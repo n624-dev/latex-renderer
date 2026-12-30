@@ -29,6 +29,7 @@ import {
   showProxyContext,
 } from "../../packages/server-setup-core/src/setting-display.mjs";
 import {
+  fontStatusCommand,
   terminalSetupLocale,
   terminalSetupText as t,
 } from "./setup-messages.mjs";
@@ -466,6 +467,7 @@ async function runSession(host, io, operations) {
         choices.length +
         1 +
         Number(Boolean(operations?.notifications));
+      const fontIndex = policyIndex + Number(Boolean(policy));
       for (;;) {
         const selected = await choose(
           io,
@@ -479,6 +481,7 @@ async function runSession(host, io, operations) {
             ...(existing ? [t("restoreMenu")] : []),
             ...(existing && operations?.notifications ? [t("delivery")] : []),
             ...(policy ? [t("httpsUpdates")] : []),
+            ...(existing ? [t("fontStatus")] : []),
           ],
           t("selectCategory"),
         );
@@ -486,6 +489,14 @@ async function runSession(host, io, operations) {
           return { applied: false };
         if (existing && selected === hostStart + choices.length)
           return { restore: true };
+        if (existing && selected === fontIndex) {
+          io.print(t("fontPolicy"));
+          io.print(t("fontAccount"));
+          io.print(t("fontAdmin"));
+          io.print(t("fontCli"));
+          io.print(fontStatusCommand);
+          continue;
+        }
         if (policy && selected === policyIndex) {
           await runIngressPolicyCui(policy, io);
           continue;

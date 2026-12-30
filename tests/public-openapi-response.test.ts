@@ -349,7 +349,10 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
       inProcess: true,
       authoringRuntime: `fixture@sha256:${"1".repeat(64)}`,
       authoringScopes: renderApiScopes.filter(
-        (scope) => scope !== "render:create" && scope !== "render:read:own",
+        (scope) =>
+          scope !== "render:create" &&
+          scope !== "render:read:own" &&
+          scope !== "render:fonts:prepare",
       ),
     },
   );

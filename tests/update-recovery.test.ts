@@ -26,6 +26,10 @@ import {
 } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  checkFontRestore,
+  prepareFontRestore,
+} from "./fixtures/font-update-restore.js";
+import {
   capturePredecessorHost,
   configurePredecessorRecovery,
   extractPredecessorRecovery,
@@ -262,6 +266,22 @@ async function recoveryCheckOptions(f: Awaited<ReturnType<typeof fixture>>) {
     data,
   };
 }
+
+it("cancels an interrupted font update at startup after a full update recovery point restore", async () => {
+  const f = await fixture();
+  const database = join(f.root, "renderer.sqlite3");
+  const saved = await prepareFontRestore(database, f.storage);
+  const options = await recoveryCheckOptions(f);
+  const databaseBefore = readRecoveryDatabase(database, saved.job.id);
+  const point = await f.store.create({ ...f, database });
+  const { recovered } = await verifyUpdateRecoveryPoint({
+    ...options,
+    release: f.release,
+    databaseBefore,
+    retained: { id: point.id, sha256: point.archive.sha256 },
+  });
+  await checkFontRestore(recovered, saved, "normal");
+});
 
 it("checks each hop against its pre-apply schema, migration ledger, owner, credential and seeded Job", async () => {
   const f = await fixture();

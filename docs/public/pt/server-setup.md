@@ -6,8 +6,8 @@ description: Configure autenticação, HTTPS e limites de execução em um servi
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "50c2a4ac6b19"
-translatedFrom: "0c4b176dd757"
+revision: "0269d7e49672"
+translatedFrom: "ea1c78a5bb23"
 ---
 
 ## Escolher o procedimento {#どの手順を使うか}
@@ -264,9 +264,23 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Recuperação pendente — `sudo n624-latex server config recover`
 
+## Estado das atualizações de fontes {#font-status}
+
+Num servidor já instalado, a vista geral no navegador e o menu do terminal mostram as regras comuns desta versão.
+
+Não há origens configuradas. Transferências, atualizações, ativação e reparação automática estão desativadas. Não se sabe se as fontes estão prontas ou se há atualizações.
+
+O assistente não pode confirmar a sua identidade de administrador, pelo que não consulta os seus alvos, quota ou histórico.
+
+- **Inicie sessão como administrador → [Sistema](/admin/system/) → Verificar as suas atualizações de fontes**
+- Use a CLI com a sua chave de administrador (`admin:system:read`)
+  `n624-latex admin system font-updates --format text`
+
 ## Envio de notificações {#notification-delivery}
 
 O envio vem desativado. Após a instalação, o proprietário do servidor pode escolher eventos por destino no navegador ou terminal, salvar e enviar um teste. Use HTTPS com chave HMAC de pelo menos 32 caracteres ou SMTP. Para SMTP, escolha TLS desde o início (geralmente na porta 465) ou STARTTLS (geralmente na porta 587).
+
+Selecione cada evento de fonte separadamente. Os nomes de fontes pessoais, arquivos, documentos e projetos são omitidos.
 
 Escolha os eventos. Deixe todos os campos do destino em branco para mantê-lo. Alterar ou desativar o destino apaga as mensagens pendentes. Se você mantiver o destino, só serão excluídas as mensagens pendentes dos eventos desmarcados.
 
@@ -277,6 +291,22 @@ Se o teste está na fila, o servidor o aceitou. Confirme o recebimento no destin
 Se o destino salvo ou os eventos deste canal mudarem durante a revisão, o assistente cancela o salvamento, a desativação ou o teste. Reabra as configurações de envio de notificações e confira os valores atuais.
 
 O servidor avisa quando um problema surge ou é resolvido, com até cinco tentativas. Os proprietários podem verificar falhas e a fila, corrigir as configurações e enviar um teste.
+
+**Webhook (JSON)**
+
+| Campo | Significado |
+| --- | --- |
+| `id` | ID do evento |
+| `kind` | Tipo de notificação |
+| `state` | Estado |
+| `severity` | Gravidade |
+| `time` | Data e hora |
+| `text` | Mensagem |
+| `link` | Link para notificações |
+| `backupFailure` | [Motivo da falha (opcional)](/pt/docs/backups/). Exemplo — `data_growth` (O volume de dados aumentou durante o backup) |
+| `nextBackupAt` | Próximo backup automático (UTC, opcional) |
+
+Apenas eventos `backup_failed` no estado `opened` podem incluir os dois últimos campos.
 
 ```sh
 sudo n624-latex server notifications status

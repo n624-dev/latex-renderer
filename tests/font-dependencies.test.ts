@@ -158,6 +158,31 @@ it("keeps a pending registration out of diagnosis even for the owner with its ID
   expect(direct.selectionIssues).toEqual([
     { id: item.row.id, reason: "missing_or_inaccessible" },
   ]);
+  const projectId = f.renders.createProject(actor, "Pending").id;
+  const revisionId = f.renders.attachProjectRevision(actor, {
+    projectId,
+    sourceId: source.id,
+    entrypoint: "main.tex",
+    engine: "lualatex",
+    displayName: "Empty",
+    originalFilename: "main.tex",
+    outputs: ["pdf"],
+  }).id;
+  const recorded = () =>
+    f.database.fonts.recordedRevisionSelection(revisionId, actor.userId);
+  expect(recorded()).toEqual([]);
+  // Simulate a bad pin with a matching selection and an unpublished registration.
+  f.database.raw
+    .prepare("UPDATE project_revisions SET font_selection=? WHERE id=?")
+    .run(item.row.id, revisionId);
+  f.database.raw
+    .prepare("INSERT INTO revision_fonts VALUES (?,?)")
+    .run(revisionId, item.row.id);
+  expect(recorded()).toBeNull();
+  expect(await f.client.checkFonts({ projectId, revisionId })).toMatchObject({
+    candidates: [],
+    selectionIssues: direct.selectionIssues,
+  });
 });
 
 it("checks owned includes, versions and saved pins over HTTP and MCP", async () => {
@@ -232,6 +257,21 @@ it("checks owned includes, versions and saved pins over HTTP and MCP", async () 
     .run(actor.userId);
   await client.changeFont(a.id, "share");
   expect((await outsider.checkFonts(owned)).items[0]?.status).toBe("available");
+  const reader = { ...actor, userId: "pipeline_other" };
+  const sharedProject = renders.createProject(reader, "Shared").id;
+  const sharedRevision = renders.attachProjectRevision(reader, {
+    ...owned,
+    projectId: sharedProject,
+    displayName: "Shared",
+    originalFilename: "main.tex",
+    outputs: ["pdf"],
+    fontIds: [a.id],
+  }).id;
+  const sharedDisplay = () =>
+    f.database.fonts.recordedRevisionSelection(sharedRevision, reader.userId);
+  expect(sharedDisplay()).toEqual([
+    { name: declaration.filename, id: a.id, version: declaration.version },
+  ]);
   const report = await client.checkFonts(input);
   const optIn = { ...input, diagnosis: {} };
   expect(report).not.toHaveProperty("diagnosis");
@@ -327,7 +367,20 @@ it("checks owned includes, versions and saved pins over HTTP and MCP", async () 
     (await client.checkFonts(check)).candidates.find((c) => c.selected)?.id,
   ).toBe(a.id);
   await client.changeFont(a.id, "disable");
-  expect(await client.checkFonts(check)).toMatchObject({ unavailable: [a.id] });
+  expect(await client.checkFonts(check)).toMatchObject({
+    unavailable: [a.id],
+    selectionIssues: [{ id: a.id, reason: "disabled" }],
+  });
+  expect(sharedDisplay()).toBeNull();
+  expect(
+    await outsider.checkFonts({
+      projectId: sharedProject,
+      revisionId: sharedRevision,
+    }),
+  ).toMatchObject({
+    candidates: [],
+    selectionIssues: [{ id: a.id, reason: "missing_or_inaccessible" }],
+  });
   expect((await outsider.checkFonts(owned)).candidates).toEqual([]);
   await client.changeFont(b.id, "delete");
   const stale = await client.checkFonts({ ...input, fontIds: [b.id] });
@@ -341,6 +394,9 @@ it("checks owned includes, versions and saved pins over HTTP and MCP", async () 
   await expect(client.checkFonts(check)).rejects.toMatchObject({
     code: "FONT_REVISION",
   });
+  expect(
+    f.database.fonts.recordedRevisionSelection(revisionId, actor.userId),
+  ).toBeNull();
   expect(await client.diagnoseFonts()).toMatchObject({
     findings: expect.arrayContaining([
       { kind: "broken_reference", id: revisionId },

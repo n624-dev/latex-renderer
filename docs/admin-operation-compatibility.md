@@ -17,7 +17,7 @@
 |  ×  | その入口では操作できません。                                                                       |
 |  —  | 設定値ではないため、対象外です。                                                                   |
 
-[追加フォント](font-manager.md)は利用者の Web 画面（`/app/fonts/`）、API、CLI で管理します。管理画面ではキーの権限を設定できます。
+[追加フォント](font-manager.md)は利用者の Web 画面（`/app/fonts/`）、API、CLI で管理します。管理画面ではキーの権限を設定できます。Remote MCP と公開 MCP の任意権限 `mcp:fonts:prepare` は本人が接続時に選びます。この同意で管理者や API キーの権限は変わりません。本人用 Web の変換結果、履歴メニュー、保存版の操作メニューと詳細では再変換に固定した版を確認できます。管理者の Job 閲覧権限には追加されません。
 
 | 追加フォント | CLI | App API | 公開 API | Web 画面 | レンダリングキーの権限 |
 | --- | --- | --- | --- | --- | --- |
@@ -27,6 +27,8 @@
 | 変換・保存版の書体選択 | ○ | ○ | ○ | ○ | 変換・保存の権限。Web は変換オプションとエディターで指定。Job 詳細と保存版の履歴で確認 |
 | 依存関係と候補を確認 | ○ | ○ | ○ | × | `render:fonts:read` と `render:project:read` |
 | パック入出力・診断・期限切れ登録の清掃 | ○ | ○ | ○ | × | 管理者の `render:fonts:share` と `render:fonts:write` |
+
+Local MCP の任意権限 `render:fonts:prepare` は、新しい描画用キーの発行時に管理 Web のチェック欄、管理 CLI の `api-keys create --scope`、管理 API の `scopes` で明示的に指定できます。既定ではオフです。キー交換は元の権限を維持します。本人の個人用フォントを取得・登録するツールは未提供です。[必要な権限と変更点](local-font-permissions.md)を参照してください。
 
 管理APIの `GET /jobs/{id}` と利用者Webのジョブ詳細には `engine` と実行時の `runtimeDigest` が含まれます。ジョブ全体の再試行では元のジョブ、保存版の再実行では同じ版の直前の記録と異なる場合に `previousRuntimeDigest` も返します。以前の記録がなければ比較できません。
 
@@ -105,6 +107,9 @@ Standalone の管理 Web の「システム」は `GET /admin/api/v1/system/stat
 | --------------------------------------------------- | :--: | :------: | :-----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 管理者のログイン・資格情報登録                      |  ○   |    ○     |    ○    | `auth login --api-key-stdin`。Webは設定済みのログイン方式。                                                                                                         |
 | 管理者のログアウト・保存した資格情報の削除          |  ○   |    ○     |    ○    | `auth logout`。端末に保存した管理APIキーを削除。Webは操作中のセッションを終了。                                                                                     |
+| 自分のフォント更新設定、容量、履歴を確認 | ○ | ○ | ○ | [システム](/admin/system/) または `system font-updates`（`GET /system/font-updates`）。予約分を含む使用量と保存済み設定を表示。履歴に保存先変更の記録がある場合だけ、取消に中断理由を併記します。回収済みの版は成功履歴の retired が true になり、管理 Web と CLI ではその版に戻せない理由を表示します。旧応答では省略されます。対象ごとの任意項目 retirement で回収無効を表示し、履歴の省略にかかわらず記録があれば前回の見送り理由と確認時刻（UTC）も表示します。管理 Web は取得時と保存時に X-Expected-Admin-Actor で利用者と権限の一致を確認します。サーバー設定の概要画面と端末では共通の状態と確認手順だけを表示し、この API は呼び出しません。 |
+| 自分の既存の対象ごとにフォント更新の希望を保存 | ○ | ○ | ○ | [システム](/admin/system/) の「編集」で理由を入力して保存。固定バージョンは変更不可。競合時は[再読込後に確認](font-supply-contract.md#b15b22-target-preferences)。 `system set-font-updates <id>`（`PATCH /system/font-updates`）。対象の有効化、通常の週次更新、セキュリティ更新を別々に保存。実際の更新は無効です。 |
+| 復元後の Fontsource 停止を確認・解除 | ○ | ○ | ○ | システムで停止中のみ表示。`system preview-fontsource`（`POST /system/fontsource/preview`）で再検査し、同じ管理者が `system confirm-fontsource --preview-token TOKEN --yes`（`POST /system/fontsource/confirm`）で一度だけ承認。 |
 | ダッシュボード・稼働状態                            |  ○   |    ○     |    ○    | `system status`。CLIは基礎データを表示。                                                                                                                            |
 | ユーザー一覧・検索・ページ送り                      |  ○   |    ○     |    ○    | `users list`。                                                                                                                                                      |
 | ユーザーの詳細・登録情報                            |  ○   |    ○     |    ○    | `users get`。Webは一覧に登録情報と操作を表示。                                                                                                                      |
@@ -158,8 +163,8 @@ Standalone の管理 Web の「システム」は `GET /admin/api/v1/system/stat
 | 保守モードの確認・開始・終了                        |  ○   |    ○     |    ○    | `maintenance status`、`maintenance enable`、`maintenance disable`。緊急停止（`--mode lockdown`）中も管理者はログイン、監査ログの閲覧、停止の解除が可能。一般の閲覧・転送は停止し、短時間の停止でも実行中のジョブ、プレビュー生成、PDF 検査、文書の動作確認は後処理を確認してから再試行回数を消費せず待ち行列に戻る。                                                                                                 |
 | Workerの状態・pause・resume・drain                  |  ○   |    ○     |    ○    | `worker status`、`worker pause`、`worker resume`、`worker drain`。                                                                                                  |
 | チケット署名鍵の一覧・失効                          |  ○   |    ○     |    ○    | `ticket-keys list`、`ticket-keys revoke`。管理画面の「システム」では、対象の旧鍵または失効記録がある場合のみ所有者に表示。                                                                                                                          |
-| 監査ログの表示・検索                                |  ○   |    ○     |    ○    | `audit list --format text` は管理画面と同じ操作単位で表示。`--outcome` で結果を絞り込む。JSON と API は全記録を保持し、`--result` は保存値に完全一致。`--view operations` で JSON も操作単位になる。                                                                                                                    |
-| 管理通知の一覧、詳細、既読                          |  ○   |    ○     |    ○    | `notifications list`、`notifications list --all`、`notifications get <id>`、`notifications seen <id> --yes`。管理Webの[通知](notifications.md)に未読数と履歴を表示。出力障害中はWorkerの通知を維持。空き容量の警告中は同じ障害の通知を追加しない。バックアップ、フォント障害、外部送信の状態はOwnerのみ。既読は全員で共有。外部送信の設定とテストは「サーバーの設定」の表を参照。 |
+| 監査ログの表示・検索                                |  ○   |    ○     |    ○    | `audit list --format text` は管理画面と同じ操作単位で表示。`--outcome` で結果を絞り込む。JSON と API は全記録を保持し、`--result` は保存値に完全一致。`--view operations` で JSON も操作単位になる。所有者向けに返されたバックアップ作成失敗の理由は管理画面と CLI テキストで結果に併記。 |
+| 管理通知の一覧、詳細、既読                          |  ○   |    ○     |    ○    | `notifications list`、`notifications list --all`、`notifications get <id>`、`notifications seen <id> --yes`。管理Webの[通知](notifications.md)に未読数と履歴を表示。出力障害中はWorkerの通知を維持。空き容量の警告中は同じ障害の通知を追加しない。バックアップ、フォント通知（一時障害と対象別の8種類）、外部送信の状態はOwnerのみ。既読は全員で共有し、解決とは別に記録。外部送信の設定とテストは「サーバーの設定」の表を参照。 |
 | 定期バックアップの状態、最終検証の表示              |  ○   |    ○     |    ○    | `backup status` と端末メニュー、`GET /backups/status` の省略可能な次回日時（nextRuns）でバックアップ、検証、システム整理の次回日時、予定なし、待機中を確認。                                                                                                                                                   |
 | バックアップ作成・検証を要求                        |  ○   |    ○     |    ○    | `backup create`、`backup verify`。                                                                                                                                  |
 | バックアップの保持日数・世代数・容量上限の確定      |  ○   |    ○     |    ○    | `backup retention set`、Admin API `POST /backups/retention`、または管理Webの「バックアップを残す期間と量」。確定時と以後のバックアップ成功時に整理。 |
@@ -180,9 +185,13 @@ Standalone の管理 Web の「システム」は `GET /admin/api/v1/system/stat
 | アプリ更新の操作結果・ログを確認                    |  ○   |    ○     |    ○    | `update operation`。                                                                                                                                                |
 | 管理対象Node.jsとCorepackの版・候補・切替結果       |  ○   |    ○     |    ○    | `update status` のツールチェーン情報。適用は対応するAPT更新で自動実行。                                                                                             |
 
+所有者向けの `GET /backups/status` と未解決の `backup_failed` の一覧・詳細・既読応答に、任意の `backupFailure`（`insufficient_space`、`timeout`、`mismatch`、`key`、`conflict`、`data_growth`（実行中にデータが増えた）、`other`）と `nextBackupAt`（UTC、ミリ秒3桁、末尾 `Z`）を追加。管理Webは待機・実行中も前回の確定失敗を示し、成功後は理由を消します。時刻不明時は省略します。旧応答、`nextRuns`、CLIの操作、利用者に必要な権限は変わりません。ホスト側では `backup request` に限り、[次回日時の確認用にバックアップタイマーの4項目を読み取れます](public/updates.md)。
+
 管理Webで保存期限の変更時に `RETENTION_CHANGED` が返ったら、「最新の内容を確認」を押してください。同じ条件とカーソルでそのページを開き直し、入力した理由を引き継ぎます。新しい期限と対象件数を確認してから再度確定します。
 
 パッケージ検索（`tex packages`）では、通常は `.sty` と `.cls` を探します。実行環境の一覧を確認できない場合は、パッケージとフォントの検索に旧一覧を使い、`state: not_checked` を返します。旧一覧のパッケージ検索には、配布名や補助ファイルも含まれる場合があります。
+
+`GET /audit-logs` と `audit list` の JSON では、バックアップ作成の失敗と実行 ID の一致を確認できた場合に限り、完了記録に `backupFailure` が付くことがあります。`data_growth` は「実行中にデータが増えた」を表します。`view=operations` では `completion.backupFailure` に入ります。閲覧できるのは所有者だけです。API キーには `admin:audit:read` と `admin:system:read` の両方が必要です。監査ログの書き出しと従来の記録形式は変わりません。
 
 管理 CLI の各 HTTP 操作は [Admin OpenAPI](../openapi/admin.openapi.yaml) と
 [Renderer OpenAPI](../openapi/renderer.openapi.yaml) の `x-admin-cli` に対応します。CLI から使わない Admin API 操作には、その理由を記載しています。
@@ -286,6 +295,7 @@ PSI上限は0より大きく100以下の割合（小数第2位まで）または
 
 | 操作・設定                                             | 対話 | コマンド | Webウィザード | 設定ファイル                                                                                | 補足                                                                                                                                                  |
 | ------------------------------------------------------ | :--: | :------: | :-----------: | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 添付の同時取込数・取得時間とPDFの保管数・検査待ち数・時間を変更 | × | × | × | ○ `renderer.env`、中継は `gateway.env` | [設定名・既定値・範囲](../RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections)。Renderer の設定一覧では参照のみ。変更後に対象サービスを再起動。 |
 | 初回の前提条件と空き容量を確認                         |  ○   |    ○     |       ○       | —                                                                                           | `server setup --plan`。対話は初回の準備前に空き容量と必要量を表示。Webウィザードは起動時に再確認。                                                                                                   |
 | 初期Ownerの表示名・任意メール・ログイン情報を入力      |  ○   |    ○     |       ○       | ×                                                                                           | コマンドではパスワードとsubjectを標準入力または専用ファイルで渡す。                                                                                   |
 | 初回のデプロイ用OSユーザーを指定                       |  ○   |    ○     |       ○       | △ `update-manager.env` の `UPDATE_DEPLOY_USER`                                              | 準備済みの非rootユーザーを選ぶ。                                                                                                                      |

@@ -4,10 +4,10 @@ category: API
 title: API pública
 description: Envía un ZIP por HTTP, consulta el estado de la conversión y descarga el PDF.
 navOrder: 70
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "a77a5a6ca8fa"
-translatedFrom: "e5dd6271ebed"
+revision: "b97a4636a47b"
+translatedFrom: "a7644271da94"
 ---
 
 ## Flujo de trabajo {#利用の流れ}
@@ -35,6 +35,7 @@ Envía todas las credenciales en la cabecera HTTP `Authorization: Bearer <TOKEN>
   - `render:draft:read` — Leer los metadatos y archivos del borrador compartido.
   - `render:draft:write` — Abrir, editar y guardar borradores compartidos.
   - `render:pdf:inspect` — Solicitar y leer inspecciones de PDF de los trabajos que pertenecen a esa clave.
+  - `render:fonts:prepare` — Local MCP solo podrá obtener y registrar las fuentes privadas del titular de la clave. Si no se marca la opción, la herramienta no aparecerá en la lista. Aún no está disponible. El administrador debe seleccionar este permiso al emitir una clave de API de renderizado nueva. También se requieren `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotación, las actualizaciones y la reconexión no añaden el permiso a las claves existentes. [Cambios de permisos desde v1.12.2 Stable](/es/docs/updates/#permission-changes)
 - **Tokens de corta duración (`uploadTicket` y `jobTicket`).** Se usan para subir el ZIP, consultar estado, cancelar, descargar archivos o eliminar un trabajo. Para cancelar o eliminar con un ticket renovado, la clave también necesita `render:create`.
 
 Selecciona expresamente, al emitir la clave, los permisos para leer o cambiar el estado del documento y para aplicar la limpieza de revisiones.

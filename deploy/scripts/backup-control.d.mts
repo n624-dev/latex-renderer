@@ -8,6 +8,7 @@ export function handleBackupRequest(
     directory?: string;
     databasePath?: string;
     receiptPath?: string;
+    coordinationDirectory?: string;
     fs?: typeof filesystem;
     statfs?: (
       path: string,

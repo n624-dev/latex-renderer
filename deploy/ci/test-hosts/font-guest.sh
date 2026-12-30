@@ -40,13 +40,19 @@ build() {
     timeout -k 10s 420s runuser -u runner -- env -i PATH="$path" HOME=/home/runner CI=true "$@"
 }
 cd "$tree"
-build tar --no-same-owner -xzf /assets/checkout.tar.gz
+build tar --no-same-owner -xzf - < /assets/checkout.tar.gz
 corepack=$runtime/corepack/dist/corepack.js
 build "$node" "$corepack" pnpm install --frozen-lockfile
 build "$node" "$corepack" pnpm --filter @latex-renderer/renderer-worker... --filter @latex-renderer/renderer-core... build
 cd /home/runner/work/transition
-# Only the CI fixture uses the engine from here until the guest is discarded.
-timeout -k 5s 90s systemctl stop latex-renderer-worker.service
+# Drain scheduled work before stopping both engine consumers. This is the
+# final phase of a disposable guest, after all restore assertions have passed.
+timeout -k 5s 120s "$node" --input-type=module -e '
+  import { execFileSync } from "node:child_process";
+  import { maintenancePause } from "./deploy/ci/host-maintenance.mjs";
+  await maintenancePause(execFileSync, {limitMs: 90000}).pause();
+'
+timeout -k 5s 90s systemctl stop latex-renderer-worker.service latex-renderer-image-manager.service
 "$node" deploy/ci/test-hosts/font-images.mjs "$1" "${package_digest%% *}"
 
 api=$(id -u latex-renderer)
@@ -63,18 +69,41 @@ install -d -o latex-render-worker -g latex-renderer -m 0700 "$scratch/results"
 # Vite writes transient configuration and dependency caches here.
 install -d -o latex-render-worker -g latex-renderer -m 0700 node_modules/.vite-temp node_modules/.vite
 common=(env -i PATH="$path" CI=true RENDERER_RUNTIME_MODE=classic)
-as_worker=(runuser -u latex-render-worker -- "${common[@]}" HOME=/var/lib/latex-render-worker
-    "DOCKER_HOST=unix:///run/user/$worker/docker.sock" FONT_INSPECTION_REQUIRED=1
-    "FONT_INSPECTION_TEST_IMAGE=$image" "$node")
+worker_env=(runuser -u latex-render-worker -- "${common[@]}" HOME=/var/lib/latex-render-worker
+    "DOCKER_HOST=unix:///run/user/$worker/docker.sock" FONT_INSPECTION_REQUIRED=1)
+as_worker=("${worker_env[@]}" "FONT_INSPECTION_TEST_IMAGE=$image" "$node")
 timeout -k 10s 600s "${as_worker[@]}" node_modules/vitest/vitest.mjs run \
     tests/font-inspection-restricted.test.ts --reporter=default --reporter=json --outputFile.json="$scratch/results/tests.json"
+# Both suites reserve the same fixed container name. Never overlap them.
+timeout -k 10s 900s "${as_worker[@]}" node_modules/vitest/vitest.mjs run \
+    tests/font-archive-restricted.test.ts --reporter=default --reporter=json --outputFile.json="$scratch/results/archives.json"
 
-# Exercise the existing B3 slot protocol separately. Web formats have no
-# permission to use this legacy direct-font channel.
+# Exercise the existing B3 TTF upload first, then web and archive transfers.
+# Open the private test reviews independently for each account. Only the
+# checked summaries join the artifact, never the reviews or input bytes.
 handoff=deploy/ci/test-hosts/font-handoff.mjs
-timeout -k 5s 135s runuser -u latex-renderer -- "${common[@]}" "$node" "$handoff" api "$api" "$worker" "$gid" &
+handoff_proof() {
+    (cd /home/runner/work/transition && umask 0022 &&
+        "$node" deploy/ci/test-hosts/font-handoff-proof.mjs "$1" "$api" "$worker" "$gid")
+}
+handoff_proof prepare
+timeout -k 5s 135s runuser -u latex-renderer -- "${common[@]}" "$node" "$handoff" api "$api" "$worker" "$gid" \
+    < "$scratch/reviews.json" > "$scratch/api.json" &
 publisher=$!
-timeout -k 5s 125s "${as_worker[@]}" "$handoff" worker "$api" "$worker" "$gid"
+timeout -k 5s 125s "${as_worker[@]}" "$handoff" worker "$api" "$worker" "$gid" \
+    < "$scratch/admissions.json" > "$scratch/worker.json"
 wait "$publisher"
+handoff_proof finish
+test -s "$proof/handoff.json"
+rm "$scratch/reviews.json" "$scratch/admissions.json" "$scratch/api.json" "$scratch/worker.json" \
+    "$scratch/results/handoff-woff.json" "$scratch/results/handoff-woff2.json" \
+    "$scratch/results/handoff-zip.json" "$scratch/results/handoff-debian.json"
+# The load suite accepts only the applied Runtime on this same daemon.
+(cd /home/runner/work/transition && umask 0022 && "$node" deploy/ci/test-hosts/font-images.mjs runtime)
+tex=$(< "$proof/runtime.id")
+[[ $tex =~ ^sha256:[0-9a-f]{64}$ && $tex != "$image" ]]
+timeout -k 10s 360s "${worker_env[@]}" "FONT_LOAD_TEST_IMAGE=$tex" "$node" node_modules/vitest/vitest.mjs run \
+    tests/font-load-restricted.test.ts --reporter=default --reporter=json --outputFile.json="$scratch/results/load.json"
 cd /home/runner/work/transition
 "$node" deploy/ci/test-hosts/font-images.mjs finish "$api" "$worker" "$gid"
+rm "$scratch/b14.env" "$scratch/b14-state.json" "$scratch/b14-approval.json" "$scratch/results/b14.json"

@@ -114,6 +114,21 @@ function first(
   return result;
 }
 
+it("withholds acquisition on a document page containing Fontsource, even with another visible match", () => {
+  const web = structuredClone(entry);
+  web.source.source = "fontsource";
+  for (const entries of [[web], [entry, web]]) {
+    expect(
+      first(report({ name: "Mincho-Regular" }), {
+        catalogue: { entries, complete: true },
+      }),
+    ).toEqual({
+      state: "not_checked",
+      guidance: { action: "not_checked" },
+    });
+  }
+});
+
 it("matches exact family, style, weight, PostScript name and collection face without choosing between versions", () => {
   const exact = {
     state: "missing",

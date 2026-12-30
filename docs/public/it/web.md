@@ -4,10 +4,10 @@ category: Applicazione web
 title: Convertire documenti nel browser
 description: Crea un PDF da un file TeX o ZIP e consulta i risultati delle conversioni precedenti.
 navOrder: 12
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "71150abfb784"
-translatedFrom: "f62e1d84895e"
+revision: "da682fbfbe33"
+translatedFrom: "d58ec8f66dff"
 ---
 
 ## Creare un PDF nel browser {#ブラウザでpdfへ変換}
@@ -33,6 +33,10 @@ Per usare un motore diverso da LuaLaTeX, selezionalo in **Destinazione e opzioni
 **Verifica font** Apri il sorgente caricato o il menu di una revisione salvata. La verifica usa il motore e i font selezionati. Non scarica né sostituisce font. Salva le modifiche in una nuova revisione. **Testo di esempio (facoltativo, fino a 32 unità UTF-16)** — Si verificano solo caratteri isolati se il Runtime identifica una sola variante. Anche i caratteri non verificati potrebbero essere disponibili. La sola registrazione non conferma il caricamento, la composizione dei glifi o l’incorporamento nel PDF. Controlla il log e il PDF.
 
 **[Font aggiuntivi](/app/fonts/)** — Indica versione, nome e testo completo della licenza al caricamento. Scegli i font nelle opzioni di conversione o al salvataggio di una revisione nell’editor. Solo gli amministratori possono condividerli. Serve LuaLaTeX o XeLaTeX. I font variabili richiedono LuaLaTeX. Fino a 16 file e 64 MiB in totale. Salva la revisione per usare i font nella prossima anteprima. I lavori esistenti mantengono questa versione. Disattivarla blocca le nuove conversioni. Non si può eliminare se un lavoro o una revisione la usa.
+
+Prima di ripetere la conversione, controlla nel menu della revisione i nomi dei file, le versioni e gli ID dei font salvati.
+
+Prima di ripetere la conversione, controlla i nomi dei file, le versioni e gli ID dei caratteri fissati nel risultato o nel menu della cronologia. Il PDF originale resta invariato. Le versioni correnti non sostituiscono quelle non verificabili. I dettagli della conversione mostrano anche la famiglia e lo stile del carattere, se disponibili. Per i caratteri usati nel PDF, consulta i dettagli di produzione.
 
 Per nuove condivisioni devono risultare registrati, tra gli altri, i diritti di condivisione e distribuzione dell’originale. Il caricamento e l’importazione di pacchetti non firmati non consentono ancora di registrarli. I font già condivisi restano disponibili.
 

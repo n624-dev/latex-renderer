@@ -989,6 +989,94 @@ console.log(UpdaterSlots.name, process.env.UPDATE_MANAGER_TOKEN_FILE, process.en
         launch.assert_called_once()
 
 
+class HelperAdmission(RuntimeFixture):
+    def setUp(self):
+        super().setUp()
+        self.updater()
+        self.mutation = Path(runtime.MUTATION_PATH)
+        self.serial = self.root / "update-staging/update-helper.lock"
+        self.enterContext(patch.object(runtime, "BOOT_SETTINGS", str(self.root / "settings")))
+        self.request = self.enterContext(patch.object(runtime, "_helper_input"))
+        saved = os.dup(0)
+        self.addCleanup(os.close, saved)
+        self.addCleanup(os.dup2, saved, 0)
+        self.dispatch = self.enterContext(patch.object(runtime, "dispatch"))
+        self.clock = self.enterContext(patch.object(runtime, "time"))
+        self.elapsed = 0
+        self.clock.monotonic.side_effect = lambda: self.elapsed
+        self.clock.sleep.side_effect = self.advance
+
+    def advance(self, seconds):
+        self.elapsed += seconds
+
+    def run_helper(self, verb, balance=None):
+        request = {"verb": verb}
+        if verb.endswith("-locked"):
+            request["lockProtocol"] = 2
+        if balance is not None:
+            request["lockWaitMs"] = balance
+        self.request.return_value = json.dumps(request).encode() + b"\n"
+        runtime.cli(["updater-helper"])
+
+    def test_short_gc_then_single_dispatch(self):
+        for verb, duration in (("apply-locked", 55), ("rollback-locked", 5), ("schedule-manager-restart", 55)):
+            with self.subTest(verb=verb), self.mutation.open() as held:
+                self.elapsed = 0
+                self.dispatch.reset_mock()
+                fcntl.flock(held, fcntl.LOCK_EX)
+
+                def release(seconds):
+                    self.advance(seconds)
+                    if self.elapsed == duration:
+                        fcntl.flock(held, fcntl.LOCK_UN)
+
+                self.clock.sleep.side_effect = release
+                self.run_helper(verb)
+                self.assertEqual(self.elapsed, duration)
+                self.dispatch.assert_called_once()
+                self.assertEqual(os.read(0, 32769), self.request.return_value)
+
+    def test_both_locks_share_one_deadline(self):
+        for verb, balance, limit in (("apply-locked", None, 60), ("apply-locked", 45000, 45),
+                                     ("rollback-locked", 1250, 1.25), ("apply-locked", 0, 0),
+                                     ("apply-locked", 60001, 0), ("apply-locked", True, 0),
+                                     ("schedule-manager-restart", None, 60), ("check-policy-recovery", None, 0)):
+            with (self.subTest(verb=verb, balance=balance), self.mutation.open() as first, self.serial.open() as second,
+                  patch.object(sys, "stderr", io.StringIO()) as errors, self.assertRaises(SystemExit) as exit):
+                self.elapsed = 0
+                fcntl.flock(first, fcntl.LOCK_EX)
+                fcntl.flock(second, fcntl.LOCK_EX)
+
+                def switch(seconds):
+                    self.advance(seconds)
+                    if self.elapsed == 5:
+                        fcntl.flock(first, fcntl.LOCK_UN)
+                    if self.elapsed > 5:
+                        # No mutation descriptor is retained during backoff.
+                        with self.mutation.open() as probe:
+                            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+                self.clock.sleep.side_effect = switch
+                self.run_helper(verb, balance)
+            self.assertEqual(exit.exception.code, 75)
+            self.assertEqual(errors.getvalue().strip(), "Host operation in progress.")
+            self.assertEqual(self.elapsed, limit)
+            self.dispatch.assert_not_called()
+
+    def test_restore_and_post_dispatch_busy_are_final(self):
+        self.dispatch.side_effect = runtime._HostLockBusy("Host operation in progress.")
+        with patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit) as exit:
+            self.run_helper("apply-locked")
+        self.assertEqual(exit.exception.code, 75)
+        self.write("restore-state/pending.json")
+        with patch.object(sys, "stderr", io.StringIO()) as errors, self.assertRaises(SystemExit) as exit:
+            self.run_helper("schedule-manager-restart")
+        self.assertEqual(exit.exception.code, 75)
+        self.assertIn("Finish backup restore", errors.getvalue())
+        self.dispatch.assert_called_once()
+        self.clock.sleep.assert_not_called()
+
+
 class SlotProcess(RuntimeFixture):
     def test_activation_backs_off_between_busy_attempts(self):
         attempts = [subprocess.CompletedProcess([], code) for code in [os.EX_TEMPFAIL] * 6 + [0]]
@@ -1109,7 +1197,8 @@ class SlotProcess(RuntimeFixture):
         self.write(Path(tools) / "node", mode=0o755)
         for script, uid, groups in (("backup", 1236, [1236]), ("run-update-refresh", 1234, [])):
             self.write(release / "deploy/scripts" / (script + ".mjs"))
-            with (patch.dict(os.environ, LATEX_RENDERER_TOOL_GENERATION=tools, UPDATE_REFRESH_POLL_MS="1500"),
+            with (patch.dict(os.environ, LATEX_RENDERER_TOOL_GENERATION=tools, UPDATE_REFRESH_POLL_MS="1500",
+                             INVOCATION_ID="b" * 32, SERVICE_RESULT="exit-code"),
                   patch.object(runtime.pwd, "getpwnam") as user, patch.object(runtime.grp, "getgrnam") as group,
                   patch.object(self.host, "setuid") as setuid, patch.object(self.host, "setgid") as setgid,
                   patch.object(self.host, "setgroups") as setgroups, runtime.GenerationPins() as pins):
@@ -1126,10 +1215,16 @@ class SlotProcess(RuntimeFixture):
                 _, args, env = launch.call_args.args
                 self.assertEqual(args[0], tools + "/node")
                 self.assertEqual("--create-only" in args, bool(groups))
+                self.assertEqual(env.get("INVOCATION_ID"), "b" * 32 if groups else None)
+                self.assertNotIn("SERVICE_RESULT", env)
                 if not groups:
                     self.assertEqual(env["UPDATE_REFRESH_POLL_MS"], "1500")
                 self.assertIn(str(release), pins.locks)
                 self.assertGreaterEqual(len(env["LATEX_RENDERER_GENERATION_FDS"].split(",")), 2)
+                if groups:
+                    os.environ["INVOCATION_ID"] += "\n"
+                    runtime.launch_account_command(pins, script)
+                    self.assertNotIn("INVOCATION_ID", launch.call_args.args[2])
 
     def test_dispatch_systemctl_and_mount_contracts(self):
         result = subprocess.run([os.environ["FIXTURE_NODE"], "--input-type=module", "-e", """
@@ -1139,6 +1234,35 @@ import {installDispatch} from './deploy/scripts/updater-slot-entry.mjs';
 cp.execFileSync = (file, args) => args;
 await installDispatch(process.argv[1], '/opt/latex-renderer', '/usr/local/libexec', new Map());
 const ctl = (...args) => cp.execFileSync('/usr/bin/systemctl', args);
+const timer = 'latex-renderer-backup.timer';
+const properties = '--property=LoadState,UnitFileState,ActiveState,NextElapseUSecRealtime';
+const query = ['show', properties, timer];
+if (process.argv[1] === 'backup' && process.argv[2] === 'request') {
+  assert.deepEqual(ctl(...query), query);
+  assert.throws(() => cp.execFileSync('systemctl', query), /supported host/);
+  assert.throws(() => cp.execFileSync('/bin/systemctl', query), /supported host/);
+  for (const args of [
+    ['show', timer, properties],
+    ['show', '--property=ActiveState,UnitFileState,LoadState,NextElapseUSecRealtime', timer],
+    ['show', '--property=NextElapseUSecRealtime', timer],
+    ['show', properties + ',Result', timer],
+    ['show', '--no-pager', properties, timer],
+    [...query, '--value'],
+    [...query, 'latex-renderer-cleanup.timer'],
+    ['show', properties, 'latex-renderer-backup-verify.timer'],
+    ['show', properties, 'latex-renderer-cleanup.timer'],
+    ['show', properties, 'latex-renderer-backup.service'],
+    ['show', '--property=ActiveState,Result', timer],
+    ['list-jobs'],
+    ['list-jobs', '--no-legend', '--plain', 'latex-renderer-backup.service',
+      'latex-renderer-backup-verify.service', 'latex-renderer-cleanup.service'],
+    ['list-jobs', timer],
+    ['--no-block', 'start', timer],
+    ['start', timer], ['stop', timer], ['restart', timer], ['enable', timer], ['disable', timer],
+  ]) assert.throws(() => ctl(...args), /supported host/, args.join(' '));
+} else {
+  assert.throws(() => ctl(...query), /supported host/);
+}
 const mount = (...args) => cp.execFileSync('/usr/bin/mount', ['--bind','--no-canonicalize',...args]);
 const lock = '/run/latex-renderer-mutation/mutation.lock', compat = '/run/latex-renderer/mutation.lock';
 assert.throws(() => mount(lock, '/other'), /supported host/);
@@ -1156,14 +1280,22 @@ if (process.argv[1] === 'install') {
   ctl('enable','latex-renderer-update-manager.service');
   ctl('disable','--now','latex-renderer-update-manager.socket');
 } else {
-  const start = () => ctl('--no-block', 'start', 'latex-renderer-backup.service');
-  if (process.argv[2] === 'request') start();
-  else assert.throws(start, /supported host/);
+  for (const service of ['latex-renderer-backup.service', 'latex-renderer-backup-verify.service']) {
+    for (const args of [
+      ['--no-block', 'start', service],
+      ['show', '--property=ActiveState,Result', service],
+      ['show', '--property=ActiveState,Result,InvocationID', service],
+    ]) {
+      if (process.argv[2] === 'request') assert.deepEqual(ctl(...args), args);
+      else assert.throws(() => ctl(...args), /supported host/);
+    }
+  }
   assert.throws(() => ctl('start', 'latex-renderer-backup.service'), /supported host/);
 }
 """, "install"], check=True)
+        subprocess.run([*result.args, "request"], check=True)
         subprocess.run([*result.args[:-1], "prepare"], check=True)
-        for verb in ("request", "verify-latest", "--retention-only"):
+        for verb in ("request", "verify-latest", "--retention-only", "--create-only"):
             subprocess.run([*result.args[:-1], "backup", verb], check=True)
 
     def test_controller_drops_privileges_after_opening_private_locks(self):
@@ -2133,6 +2265,25 @@ console.log(require('./version.cjs'));
         owner = self.write("owner.mjs", """
 import fs from 'node:fs';
 import {syncBuiltinESMExports} from 'node:module';
+import cp from "node:child_process";
+// The published verifier collapses spawn, exit and output failures into one
+// message. Keep the result intact and report only bounded probe metadata.
+const spawn = cp.spawnSync;
+cp.spawnSync = (file, args, options) => {
+  const result = spawn(file, args, options);
+  if (file === "/proc/self/fd/3" && args.at(-1) === "--version") {
+    const corepack = args.length > 1;
+    const expected = corepack ? "0.34.6" : process.version;
+    if (result.error || result.status !== 0 || result.stdout?.trim() !== expected)
+      console.error("Tagged probe failure", JSON.stringify({
+        corepack, status: result.status, signal: result.signal,
+        code: result.error?.code, syscall: result.error?.syscall,
+        matches: result.stdout?.trim() === expected,
+        stderrBytes: Buffer.byteLength(result.stderr ?? "")
+      }));
+  }
+  return result;
+};
 const fstat = fs.fstatSync;
 fs.fstatSync = (fd, options) => {
   const info = fstat(fd, options);
@@ -2144,7 +2295,7 @@ syncBuiltinESMExports();
         def check(_, argv, env):
             self.assertEqual(argv[-1], str(scripts / "refresh-host-runtime.mjs"))
             result = self.run_snapshot([*argv[:-1], str(driver)], env, before=owner)
-            self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+            self.assertEqual(result.returncode, 0, result.stderr[:500] + result.stderr[-1500:])
             self.assertIn("verified candidate", result.stdout)
 
         launch.side_effect = check

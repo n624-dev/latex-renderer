@@ -4,10 +4,10 @@ category: Projekty
 title: Przygotowanie plików TeX i ZIP
 description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony oraz bibliografię dla każdego silnika.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "207128dcf74b"
-translatedFrom: "b0625e2488c0"
+revision: "21231974348a"
+translatedFrom: "e33ba17897df"
 ---
 
 ## Struktura projektu {#構成}
@@ -62,6 +62,8 @@ pLaTeX i upLaTeX wymagają kolekcji japońskiej. `fontspec` działa z LuaLaTeX i
 Sposób przetwarzania bibliografii określa dokument. Tradycyjna bibliografia używa `\bibliographystyle{plain}` (w przykładach japońskich `jplain`) i `\bibliography{references}`. W przypadku Bibera umieść w preambule `\usepackage[backend=biber]{biblatex}` i `\addbibresource{references.bib}`, a w treści `\printbibliography`. W obu przypadkach potrzebne są `\cite{sample}` i plik `.bib` z odpowiednim wpisem. Kombinacje z tabeli to reprezentatywne przykłady, dla których CI obrazu renderera sprawdza rozwiązane cytowania i bibliografię.
 
 ## Zapisane projekty i rewizje {#保存projectと改訂}
+
+Przed ponowną konwersją sprawdź w menu rewizji zapisane nazwy plików, wersje i identyfikatory czcionek. Rozwiń dodatkowe czcionki w historii konwersji lub podczas sprawdzania czcionek. Jeśli ten sam wpis jest dostępny, zobaczysz też rodzinę i styl. Bieżące wersje nie zastępują niezweryfikowanych.
 
 Dokumenty konwertowane w aplikacji internetowej (`/app/`) są zapisywane w projektach.
 

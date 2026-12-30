@@ -4,10 +4,10 @@ category: 운영 및 개발
 title: 운영 및 개발 상세 규격
 description: 클라이언트 저장과 복구, MCP 인증 및 이전 버전 마이그레이션을 살펴봅니다.
 navOrder: 90
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "ccb270e7ee06"
-translatedFrom: "f43191573d43"
+revision: "e6adbec67dfd"
+translatedFrom: "568277fbfeac"
 ---
 
 ## 결과 파일 저장 및 복구 {#成果物の保存-復旧の仕様}
@@ -228,6 +228,8 @@ v1.7.4~v1.7.8에서 업그레이드할 때는 먼저 사전 점검을 실행하�
 ## 감사 로그 {#監査ログ}
 
 관리 화면에서 작업별 실행자, 대상, 결과를 표시합니다. 상세 정보에는 요청과 완료 시각이 나옵니다. 결과 기록이 없어도 실패를 뜻하지 않습니다.
+
+소유자는 관리 화면의 감사 로그에서 실패한 백업 요청을 필터링할 수 있습니다. 서버가 백업 중 데이터 증가를 확인하면 실패 결과 옆에 이유가 표시됩니다.
 
 `GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
 

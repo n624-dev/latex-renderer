@@ -6,8 +6,8 @@ description: Kompiler TeX i terminalen og hent PDF-filer, logger og forhåndsvis
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "dc25333bd5fb"
-translatedFrom: "ca9cf22eac4c"
+revision: "499696f30bbc"
+translatedFrom: "7c18f08b9f64"
 ---
 
 I mappen med `main.tex` kjører du `n624-latex main.tex` for å lagre PDF-filen i samme mappe. Ved første gangs bruk, [installer CLI](/no/docs/client/) og sett opp tilkoblingen.
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Se inndata, vilkår og målinger per trinn. Angi `--limit` og bruk `page.nextOffset` som `--offset` for neste side. Med `render:pdf:inspect` kan du også lese lagrede meldinger fra qpdf. PDF-en kan åpnes i noen tilfeller selv om strukturkontrollen mislykkes.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Se inndata, vilkår og målinger per trinn. Angi `--limit` og bruk `page.nextOffset` som `--offset` for neste side. Med `render:pdf:inspect` kan du også lese lagrede meldinger fra qpdf. PDF-en kan åpnes i noen tilfeller selv om strukturkontrollen mislykkes. Etter `projects render` eller `jobs retry` kjører du `jobs manifest <jobId>` via samme tilkobling med jobb-ID-en du fikk. `fontEvidence.pinned` viser låste versjoner og ID-er. Hvis serveren returnerer opplysningene ved mottak, vises de automatisk på stderr i terminalen eller i menyresultatet uten en ny forespørsel. Valget viser ikke om skriftene brukes i PDF-filen.
   - **Kontroll av PDF-struktur**
     - `passed` — Godkjent
     - `failed` — Ikke godkjent
@@ -434,3 +434,5 @@ Bruk LuaLaTeX for variable skrifter. Fargeskrifter støttes ikke. `fonts show <i
 ## Revisjonslogg {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` viser feil, inkludert avslag og tidsavbrudd. JSON beholder hver hendelse og legger til `outcome`.
+
+Med en eiernøkkel som gir lesetilgang til revisjonsloggen og systemstatusen, kan tekstutdata vise at datamengden økte under en mislykket sikkerhetskopiering.

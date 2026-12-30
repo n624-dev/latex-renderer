@@ -4,10 +4,10 @@ category: KI og MCP
 title: KI-tilkoblinger (Egen server)
 description: Koble ChatGPT eller Claude til din egen Renderer og administrer tilgang.
 navOrder: 46
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.9.0"
-revision: "06e91f2de925"
-translatedFrom: "acc261bc6bd8"
+revision: "2d863d453886"
+translatedFrom: "c8b74e2519c7"
 ---
 
 Bruk denne veiledningen for å koble til din egen server via den offentlige gatewayen. [KI-tilkoblinger (Dette nettstedet)](/no/docs/mcp/)
@@ -16,34 +16,35 @@ Den sentrale gatewayen videresender forespørsler. Dokumentene behandles på din
 
 ## Legg til appen {#アプリを追加する}
 
-Administratoren trenger bare å aktivere HTTPS-releet eller agenten én gang. Adressen i begge tabellene går til **den offentlige gatewayen**.
+Administratoren trenger bare å aktivere HTTPS-releet eller agenten én gang. Ved HTTPS oppgir du deretter din egen serveradresse på gatewayens side.
 
-**ChatGPT** — Slå på utviklermodus i appinnstillingene på nettet og opprett en app.
+**Den offentlige katalogen i Claude**
 
-| Felt | Verdi |
-| --- | --- |
-| Navn | Et navn du ikke har brukt før |
-| URL til MCP-serveren | `https://latex-mcp.n624.jp/mcp` |
-| Autentisering | OAuth |
-| Klient-ID og klienthemmelighet | La begge feltene stå tomme |
+Åpne `Connectors` → `Discover` og velg `LaTeX Renderer`. Velg `Connect` eller `Install` for å koble til.
 
-**Claude** — Åpne menyen for å legge til en utvidelse og velg en egendefinert kobling.
+**Alternativ i Claude**
 
-| Felt | Verdi |
-| --- | --- |
-| Serverens URL | `https://latex-mcp.n624.jp/mcp` |
-| Navn | Valgfritt navn |
-| Innloggingsmetode | OAuth (oppdages automatisk) |
-| OAuth-klient | `Claude's OAuth client (CIMD)` |
-| Ekstra HTTP-hoder | Ingen |
+1. Velg `Add` → `Custom` → `Web` på siden for koblinger for å legge til en egendefinert kobling.
+2. Oppgi et navn og URL-en til den offentlige gatewayen `https://latex-mcp.n624.jp/mcp` og velg `Continue`.
+3. Behold OAuth-innstillingene som ble funnet automatisk. Velg `Use Claude’s published identity (Recommended)` under `OAuth client`. Velg `Add` uten å legge til ekstra HTTP-hoder.
 
-Integrasjonen står ennå ikke i noen av katalogene. Sjekk abonnementet og innstillingene for arbeidsområdet.
+LaTeX Renderer finnes ennå ikke i katalogen til ChatGPT. Bruk tabellen til å konfigurere ChatGPT eller en egendefinert kobling i Claude manuelt.
 
-For begge appene oppgir du deretter **adressen til din egen LaTeX Renderer** på gatewayens side, for eksempel `latex.example.com`. Logg inn med LaTeX Renderer-kontoen din. Bruk en tilkoblingskode for en privat server.
+| Felt | ChatGPT | Claude |
+| --- | --- | --- |
+| Første trinn | Slå på utviklermodus i appinnstillingene på nettet og opprett en app. | Velg `Add` → `Custom` → `Web` på siden for koblinger for å legge til en egendefinert kobling. |
+| Navn | Et navn du ikke har brukt før | Valgfritt navn |
+| URL til MCP-serveren | `https://latex-mcp.n624.jp/mcp` | `https://latex-mcp.n624.jp/mcp` |
+| Autentisering | OAuth | OAuth (oppdages automatisk) |
+| Klient-ID og klienthemmelighet | La begge feltene stå tomme | — |
+| OAuth client | — | `Use Claude’s published identity (Recommended)` |
+| Ekstra HTTP-hoder | — | Ingen |
 
-Sjekk hvem som ber om tilgang og hvor nettleseren går tilbake. Hvis domenene er like, vises domenet bare én gang. Ikke stol på **Navn oppgitt av appen (ikke bekreftet)** alene. Velg **Avbryt** hvis du ikke ventet forespørselen eller en retur til en lokal app.
+Sjekk abonnementet og innstillingene for arbeidsområdet.
 
 ## Velg tilkoblingsmåte {#renderer-への接続方式を選ぶ}
+
+Sjekk hvem som ber om tilgang og hvor nettleseren går tilbake. Hvis domenene er like, vises domenet bare én gang. Ikke stol på **Navn oppgitt av appen (ikke bekreftet)** alene. Velg **Avbryt** hvis du ikke ventet forespørselen eller en retur til en lokal app.
 
 ### HTTPS {#https}
 
@@ -59,12 +60,15 @@ Sjekk at du kan åpne Renderer, for eksempel via lokalnettet eller VPN.
 
 ### Tillatelser {#権限}
 
-Standardvalgene er `mcp:read` og `mcp:render`. I Renderer velger du separat om appen kan avbryte jobber eller slette lagrede prosjekter og resultater. Begge valgene er av som standard. Sletting krever lese- eller renderingstilgang som du kan gi samtidig. Koble til på nytt for å legge til tillatelser. Bare tillatte verktøy vises. Oppdater listen i appen hvis den er utdatert.
+Standardvalgene er `mcp:read` og `mcp:render`.
 
 - **Se dokumenter og resultater** (`mcp:read`) — Appen kan også lese logger og innstillinger og laste ned filer.
 - **Opprette, redigere og konvertere dokumenter** (`mcp:render`) — Appen kan også legge til og fjerne filer i dokumentet.
 - **Tillat å stoppe konverteringer** (`mcp:cancel`) — Appen kan stoppe konverteringer i kø og under behandling.
 - **Tillat sletting av prosjekter og konverteringsresultater** (`mcp:delete`) — Appen kan også slette revisjoner, endre hvor lenge resultatene lagres og velge endelig versjon.
+- **Tillat nedlasting og registrering av personlige skrifttyper** (`mcp:fonts:prepare`) — Appen kan bare laste ned og registrere dine egne skrifttyper. Hvis du ikke merker av, vises ikke de aktuelle verktøyene i listen. Av som standard. Denne versjonen lagrer bare valget ditt. Den laster ikke ned eller registrerer skrifttyper. [Endrede tillatelser siden v1.12.2 Stable](/no/docs/updates/#permission-changes)
+
+I Renderer velger du separat om appen kan avbryte jobber eller slette lagrede prosjekter og resultater. Begge valgene er av som standard. Sletting krever lese- eller renderingstilgang som du kan gi samtidig. Koble til på nytt for å legge til tillatelser. Bare tillatte verktøy vises. Oppdater listen i appen hvis den er utdatert.
 
 Med eldre Renderer over HTTPS viser gatewayen en tom avkrysningsboks for avbryting bare hvis appen ber om det. Sletting krever en uttrykkelig forespørsel og tidligere lese- eller gjengivelsestilgang.
 
@@ -78,13 +82,19 @@ Sjekk **Server**, **Konto** og **Tillatelser** på gatewayen. Velg **Bekreft til
 
 ## Vedlegg og nedlastinger {#添付とダウンロード}
 
-Når import fra ChatGPT er aktivert, kan du legge ved ett TeX-arkiv i ZIP-format, 2–100 enkeltfiler eller én PDF til kontroll (maksimalt 20 MiB). PDF-en og rapporten er tilgjengelige i én time fra mottaket er godkjent.
+**ChatGPT** krever import via filenes URL-er. Med HTTPS henter Renderer vedleggene. Med agenten gjør gatewayen det.
+
+Legg ved ett TeX-arkiv i ZIP-format, 2–100 enkeltfiler eller én PDF til kontroll (maksimalt 20 MiB). PDF-en og rapporten er tilgjengelige i én time fra mottaket er godkjent.
+
+[Hent resultatet av en vedleggsimport](/no/docs/mcp/#添付の取り込み結果を確認する) / [Kontroller en PDF i ChatGPT](/no/docs/mcp/#chatgptに添付したpdfを検査する)
+
+Innebygd filoverføring i **Claude** krever katalogoppføring, godkjent vert og en kvalifisert konto. En egendefinert kobling er ikke nok. Slå på filoverføring i Claude. Direkte opplasting er som standard av og krever en profil med `mcp:render` som gatewayen har godkjent.
+
+Når overføring er aktivert, tar Claude imot ett ZIP-arkiv, 1–10 filer med innhold eller én PDF til kontroll per opplasting. Du kan laste ned opptil ti filer per svar.
+
+Hvis du ikke kan legge ved filer, kan du laste opp et ZIP-arkiv i [Renderers nettapp](/no/docs/web/) eller [sende det i deler](/no/docs/mcp/#chunked-upload).
 
 Som standard tillater Renderer 20 MiB per ZIP og totalt 100 MiB for inntil 500 utpakkede filer.
-
-Med HTTPS henter Renderer vedleggene. Med agenten gjør gatewayen det.
-
-Innebygd filoverføring i Claude krever katalogoppføring, godkjent vert og en kvalifisert konto. Når overføring er aktivert, tar Claude imot ett ZIP-arkiv, 1–10 filer med innhold eller én PDF til kontroll per opplasting. Du kan laste ned opptil ti filer per svar.
 
 Eksempeloppsettet tillater totalt 20 MiB per import via agenten og 200 MiB per nedlasting. Grensene til klienten og serveren gjelder også. Åpne beskyttede PDF- og ZIP-lenker i nettleseren du brukte til godkjenning. Hold dem private. Be om en ny lenke ved utløp (normalt ti minutter). Bruk nettappen til Renderer for store filer.
 
@@ -100,19 +110,21 @@ Gatewayen lagrer tilkoblingsdata, konto-ID-er, visningsnavn hvis Renderer oppgir
 
 ## Feilsøking {#接続できないとき}
 
+- Hvis to like bekreftelsessider åpnes samtidig etter innlogging via HTTPS, bekrefter du tilkoblingen på bare én av dem.
 - **Kunne ikke bekrefte tilkoblingen til Renderer** — Kontroller den offentlige HTTPS-adressen, Renderer-versjonen og innstillingene for videresending, og prøv igjen.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Be administratoren oppdatere agenten og Renderer.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Be administratoren sjekke importinnstillingene. Hvis en lenke er utløpt, sjekk om importen lyktes før du legger ved de samme filene igjen.
+- `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — Import er slått av. Be administratoren slå den på. [Vedlegg i ChatGPT](/no/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_ORIGIN_INVALID` — Sjekk om filens opprinnelse er tillatt. [Vedlegg i ChatGPT](/no/docs/self-hosting/#chatgpt-attachments)
+- `ATTACHMENT_EXPIRED` — Hvis en lenke er utløpt, sjekk om importen lyktes før du legger ved de samme filene igjen. [Hent resultatet av en vedleggsimport](/no/docs/mcp/#添付の取り込み結果を確認する)
+- Vent `retryAfterSeconds` sekunder ved `gateway_busy`. Hvis svaret uteblir, sjekk resultatet før du gjentar en skriveoperasjon.
+- `SVG_NOT_RETRYABLE` — Prøv SVG på nytt bare hvis PDF-en ble opprettet og SVG mislyktes.
+- `RETENTION_CONFLICT` — Sjekk lagringsmodus og gjeldende beskyttelse. Fest bare ubeskyttede resultater i individuell modus. Fjern bare eksisterende beskyttelse. Endre utløpstiden bare for tilgjengelige, ubeskyttede resultater som ikke lenger er i bruk.
 - Ved `invalid_client`, sjekk adressen og registrer appen på nytt.
 - Start på nytt ved ugyldig kode. Be administratoren sjekke agenten ved **Frakoblet fra nettverket**.
 - Vent ved **Under vedlikehold** eller `429`. Sjekk jobben etter avbrudd før du sender den på nytt.
 
 ## Serveradministrasjon {#管理者向けの操作}
 
-Åpne **HTTPS-relé** i serveroppsettet for å sjekke den offentlige adressen. `/mcp` og `/.well-known/oauth-protected-resource/mcp` må være tilgjengelige via HTTPS på port 443.
-
-Du kan også sjekke status med `sudo n624-latex server ai https status --json`. Se gjennom endringen med `sudo n624-latex server ai https enable` eller `sudo n624-latex server ai https disable` og gjenta kommandoen med `--approval ID` for å godkjenne. Vanligvis starter Remote MCP på nytt. Hvis tjenesten er stoppet eller har krasjet, lagres innstillingen uten å starte tjenesten. Reléet er fortsatt slått av ved neste oppstart. Nøkkelen som deles med agenten, beholdes når du slår av reléet.
-
-`server ai` godtar også det gamle navnet `server chatgpt`. Utsett oppsettet med `--skip`. Registrer agenten med `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, konfigurer og start tjenesten separat. Sjekk status med `sudo n624-latex server ai --status`.
-
-`--stop` stopper og deaktiverer tjenesten. `--retire-key` trekker først tilbake nøkkelen og stopper og deaktiverer deretter tjenesten. Legg til `--rotate-agent-key` i registreringskommandoen for å rotere nøkkelen. Start agenttjenesten på nytt når nøkkelen er rotert. Hvis du registrerer på nytt etter `--retire-key`, kjører du i stedet `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+- [Koble Renderer til den offentlige gatewayen](/no/docs/self-hosting/#ai-relay)
+- [Vedlegg i ChatGPT](/no/docs/self-hosting/#chatgpt-attachments)
+- [Drift av egen offentlig gateway](/no/docs/self-hosting/#public-mcp-gateway)

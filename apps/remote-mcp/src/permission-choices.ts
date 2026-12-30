@@ -1,5 +1,6 @@
 import {
   optionalMcpScope,
+  prepareFontsScope,
   type RendererMcpScope,
 } from "@latex-renderer/contracts";
 import { permissionChoice } from "@latex-renderer/shared/ai-messages";
@@ -8,6 +9,7 @@ import type { DisplayLocale } from "@latex-renderer/shared/locale";
 const choices = [
   ["allow_cancel", "mcp:cancel"],
   ["allow_delete", "mcp:delete"],
+  ["allow_fonts_prepare", prepareFontsScope],
 ] as const;
 
 export function permissionChoices(

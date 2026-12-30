@@ -20,7 +20,8 @@ overrides:
   # adapts its CLI to argparse's current API without changing YAML parsing.
   "js-yaml@3.15.2>argparse": 3.0.3
   # GHSA-c859-jr93-m5j4 / GHSA-cf2h-pxjq-68xw: lint consumers declare v11.
-  "minimatch@>=11.0.0 <=11.0.9": 11.0.10
+  # Dependabot alert #60: GHSA-p9q2-3w37-w9wr.
+  "minimatch@>=11.0.0 <11.0.25": 11.0.25
   # GHSA-w73w-hhm4-q25p: reject unsupported RSA private keys.
   "node-forge@>=1.0.0 <1.5.0": 1.5.0
   # GHSA-ghv9-86vm-4v8m / GHSA-w3gc-668g-rf8f: Windows process spawning fixes.

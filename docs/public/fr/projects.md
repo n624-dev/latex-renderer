@@ -4,10 +4,10 @@ category: Projets
 title: Préparer les fichiers TeX et ZIP
 description: Choisissez les fichiers à envoyer, vérifiez les limites et configurez les modèles et bibliographies pour chaque moteur.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "48901db83386"
-translatedFrom: "b0625e2488c0"
+revision: "58a9323b37c0"
+translatedFrom: "e33ba17897df"
 ---
 
 ## Structure du projet {#構成}
@@ -62,6 +62,8 @@ pLaTeX et upLaTeX nécessitent la collection japonaise. `fontspec` fonctionne av
 Le document détermine la façon dont sa bibliographie est traitée. Une bibliographie classique utilise `\bibliographystyle{plain}` (`jplain` dans les exemples japonais) et `\bibliography{references}`. Pour Biber, placez `\usepackage[backend=biber]{biblatex}` et `\addbibresource{references.bib}` dans le préambule et `\printbibliography` dans le corps du texte. Dans les deux cas, il faut `\cite{sample}` et un fichier `.bib` contenant l’entrée correspondante. Les combinaisons du tableau sont les exemples représentatifs pour lesquels la CI de l’image du moteur de rendu vérifie la résolution des citations et de la bibliographie.
 
 ## Projets et révisions enregistrés {#保存projectと改訂}
+
+Avant de relancer la conversion, vérifiez dans le menu de la révision les noms de fichiers, les versions et les identifiants des polices enregistrées. Dépliez les polices supplémentaires dans l’historique des conversions ou la vérification des polices. Si la même fiche est accessible, la famille et le style s’affichent aussi. Les versions actuelles ne remplacent jamais les versions non vérifiées.
 
 Les documents convertis dans l’application web (`/app/`) sont enregistrés dans des projets.
 

@@ -4,7 +4,11 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { AppError } from "@latex-renderer/shared";
 
-export async function validateUploadedPdf(path: string, maxBytes: number) {
+export async function validateUploadedPdf(
+  path: string,
+  maxBytes: number,
+  signal?: AbortSignal,
+) {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const info = await handle.stat();
@@ -21,7 +25,7 @@ export async function validateUploadedPdf(path: string, maxBytes: number) {
       );
     const prefix = Buffer.alloc(5);
     const { bytesRead } = await handle.read(prefix, 0, prefix.length, 0);
-    if (bytesRead !== prefix.length || prefix.toString("ascii") !== "%PDF-")
+    if (bytesRead !== prefix.length || !prefix.equals(Buffer.from("%PDF-")))
       throw new AppError(
         "PDF_UPLOAD_INVALID",
         "The attachment does not have a PDF header",
@@ -32,6 +36,7 @@ export async function validateUploadedPdf(path: string, maxBytes: number) {
       start: 0,
       end: info.size - 1,
       autoClose: false,
+      signal,
     }))
       hash.update(chunk as Buffer);
     return { size: info.size, sha256: hash.digest("hex") };

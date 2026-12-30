@@ -2,6 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import ts from "typescript";
 import {
   documentProbeSchema,
+  localFontPreparationMessage,
+  localFontPreparationScopes,
   renderOutputsSchema,
   projectBrowseInputSchema,
 } from "../packages/contracts/src/index.js";
@@ -10,6 +12,57 @@ import { expect, it } from "vitest";
 import { inputErrorTexts } from "../apps/mcp-server/src/input-error-texts.js";
 import { localizedDiagnostic } from "../packages/shared/src/diagnostic-locale.js";
 import { displayLocales } from "../packages/shared/src/locale.js";
+import { AppError } from "@latex-renderer/shared";
+import { mcpFailure } from "../packages/mcp-core/src/index.js";
+
+it.each(displayLocales)(
+  "uses the bundled private font recovery instructions in %s",
+  (locale) => {
+    const diagnostic =
+      locale === "en"
+        ? undefined
+        : (key: string) => inputErrorTexts[locale][key] ?? key;
+    for (const missing of [
+      ["render:create"],
+      ["render:fonts:prepare", "render:create"],
+    ]) {
+      const error = new AppError("INSUFFICIENT_SCOPE", "private-host", 403, {
+        purpose: "local_font_preparation",
+        missingScopes: missing,
+        alternative: { surface: "api_key" },
+      });
+      const template = localizedDiagnostic(localFontPreparationMessage, locale);
+      if (locale !== "en")
+        expect(template).not.toBe(localFontPreparationMessage);
+      const result = mcpFailure("list_projects", error, diagnostic);
+      expect(result.error).toEqual({
+        code: error.code,
+        status: 403,
+        message: template
+          .replace("{missing}", missing.join(", "))
+          .replace("{required}", localFontPreparationScopes.join(", ")),
+      });
+      expect(result.error.message).toContain(missing.join(", "));
+      expect(result.error.message).toContain(
+        localFontPreparationScopes.join(", "),
+      );
+      expect(result.error.message).not.toMatch(/private-host|\{\w+\}/);
+      for (const details of [
+        { missingScopes: missing, alternative: { surface: "api_key" } },
+        { ...error.details, purpose: "list_projects" },
+        { ...error.details, purpose: 42 },
+        { ...error.details, missingScopes: [...missing, "render:fonts:share"] },
+      ]) {
+        const invalid = new AppError(error.code, "private-host", 403, details);
+        expect(mcpFailure("list_projects", invalid, diagnostic).error).toEqual({
+          code: error.code,
+          status: 403,
+          message: localizedDiagnostic("The operation failed.", locale),
+        });
+      }
+    }
+  },
+);
 
 it("bundles the server's input errors, fallback and recovery guidance", () => {
   const locales = displayLocales.filter((locale) => locale !== "en");

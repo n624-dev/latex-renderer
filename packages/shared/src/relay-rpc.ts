@@ -11,6 +11,7 @@ interface PendingReply {
   reject: (error: RelayRpcError) => void;
   signal: AbortSignal;
   onAbort: () => void;
+  onReply: ((bytes: number) => void) | undefined;
 }
 
 export class RelayRpcError extends Error {
@@ -45,6 +46,7 @@ export class RelayRpc {
     payload: unknown,
     signal: AbortSignal,
     cancellable = false,
+    onReply?: (bytes: number) => void,
   ): Promise<unknown> {
     if (this.#closed) throw new RelayRpcError("disconnected");
     if (this.#pending.size >= this.capacity) throw new RelayRpcError("busy");
@@ -61,7 +63,7 @@ export class RelayRpc {
           }
         }
       };
-      this.#pending.set(id, { resolve, reject, signal, onAbort });
+      this.#pending.set(id, { resolve, reject, signal, onAbort, onReply });
       signal.addEventListener("abort", onAbort, { once: true });
       try {
         this.#write({ id, method, payload });
@@ -73,7 +75,8 @@ export class RelayRpc {
 
   async receive(wire: string): Promise<void> {
     if (this.#closed) return;
-    if (Buffer.byteLength(wire) > this.maximumBytes)
+    const bytes = Buffer.byteLength(wire);
+    if (bytes > this.maximumBytes)
       throw new Error("Relay message exceeded its limit");
     const frame: unknown = JSON.parse(wire);
     if (
@@ -90,6 +93,8 @@ export class RelayRpc {
         this.#incoming.get(id)?.abort();
         return;
       }
+      // The entire frame is resident, including the UTF-8 envelope.
+      this.#pending.get(id)?.onReply?.(bytes);
       if ("error" in frame)
         this.#settle(
           id,

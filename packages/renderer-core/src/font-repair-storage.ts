@@ -146,6 +146,7 @@ export async function observeFiles(
   directory: FileHandle,
   blobs: FontBlob[],
   signal: AbortSignal,
+  verified?: (blob: FontBlob) => void,
 ) {
   const observations = [];
   for (const blob of blobs) {
@@ -179,6 +180,7 @@ export async function observeFiles(
     requireRepair(
       identity(path) === before && (kind === "missing") === (before === null),
     );
+    if (kind === undefined && before !== null) verified?.(blob);
     observations.push({ blob, before, kind });
   }
   checkDirectory(directory, join(root, "fonts"));

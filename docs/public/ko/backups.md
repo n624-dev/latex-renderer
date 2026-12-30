@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 백업 생성, 검증 및 복구
 description: 정기 백업과 업데이트 복구 지점을 구분하고 백업을 검증한 뒤 데이터를 복구합니다.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "8fbf5c6a2fef"
-translatedFrom: "9d05a7a14185"
+revision: "7a4535e65012"
+translatedFrom: "55bbddd07aed"
 ---
 
 ## 백업에 포함되는 내용 {#何が保存されるか}
@@ -40,7 +40,19 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-관리 페이지와 터미널에서 systemd가 예약한 다음 백업, 검증 및 시스템 정리 시간을 확인할 수 있습니다. 대기 중인 작업은 시간 대신 상태가 표시됩니다. 기본적으로 검증은 수동으로 실행합니다.
+관리 페이지와 터미널에서 systemd가 예약한 다음 백업, 검증 및 시스템 정리 시간을 확인할 수 있습니다. 기본적으로 검증은 수동으로 실행합니다. [v1.12.2 Stable 이후 권한 변경](/ko/docs/updates/#permission-changes)
+
+소유자는 백업 화면과 미해결 알림에서 실패 사유를 확인할 수 있습니다. 다음 백업이 대기 중이거나 실행 중이어도 이전 실패가 표시되며 성공하면 사라집니다. 다음 자동 실행 시각은 확인된 경우에만 표시됩니다.
+
+| 필드 | 의미 |
+| --- | --- |
+| `insufficient_space` | 여유 공간이 부족했습니다. |
+| `timeout` | 백업 시간이 초과되었습니다. |
+| `mismatch` | 비교한 내용이 일치하지 않았습니다. |
+| `key` | 백업 키에 문제가 있었습니다. |
+| `conflict` | 다른 작업과 충돌했습니다. |
+| `data_growth` | 백업 중에 데이터가 늘어났습니다. |
+| `other` | 다른 이유로 백업에 실패했습니다. |
 
 생성이 끝나면 `n624-latex admin backup verify`를 실행합니다. `n624-latex admin backup status`의 `latestVerification`에서 파일 이름과 시각을 확인하세요. 서버는 백업을 `BACKUP_DIRECTORY`에 저장하며 기본값은 `/var/lib/latex-renderer/backups`입니다. `backup` 명령이 없는 이전 클라이언트에서는 위의 관리 페이지를 사용하세요.
 
@@ -125,6 +137,12 @@ sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 데이터베이스, 계정, 작업 및 입력을 교체합니다. 이후 변경 사항과 백업에 없는 파일이 사라집니다. 서버에서 같은 버전의 로컬 백업 이름을 지정하세요. `lostOrChanged` 를 확인한 뒤 ID를 `approval` 값으로 바꾸세요. 중단 후에는 `recover` 를 실행하세요. 잠금을 해제하기 전에 접근 권한을 확인하세요.
 
 `server restore`는 데이터베이스와 같은 백업에서 검증한 등록 글꼴로 `storage/fonts/`를 교체합니다. 글꼴이 없는 이전 백업은 미리 보기에 `restoreFonts: false`가 표시되며 현재 글꼴이 유지됩니다.
+
+복원 결과에 `fontsourcePaused: true`가 표시되면 최초 검사 기록이 일부 누락되었을 수 있습니다. Fontsource 다운로드와 업데이트만 일시 중지됩니다. 복원한 글꼴과 문서는 계속 사용할 수 있습니다.
+
+백업 이후 생성된 기록이 누락되었을 수 있습니다. 특정 버전의 파일에 남은 기록이 없으면 다음에 검사를 통과한 다운로드가 첫 다운로드로 처리됩니다. 남은 해시값은 모두 계속 일치해야 합니다.
+
+관리 화면의 시스템에서 저장된 파일을 검사하거나 `n624-latex admin system preview-fontsource` 명령을 실행하세요. 검사를 통과하면 같은 인터페이스에서 한 번만 확인하세요. CLI에서는 반환된 토큰을 `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` 명령에 넣으세요. 불일치하면 확인할 수 없습니다.
 
 `BACKUP_INPUT_UNAVAILABLE` — 백업에 입력 파일이 없어 작업이 취소되었습니다.
 

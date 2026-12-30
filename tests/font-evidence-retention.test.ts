@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { RendererDatabase } from "@latex-renderer/database";
+import { RendererDatabase, registrationBlobs } from "@latex-renderer/database";
 import { fontBackupRows } from "../deploy/scripts/backup-boundary.mjs";
 import {
   protectBackupFiles,
@@ -103,12 +103,19 @@ it.each([
     const { db, row, clean, names } = fixture();
     db.fonts.finish(row.id, "ready");
     const before = names();
+    const guard = db.raw
+      .prepare(
+        "SELECT sql FROM sqlite_schema WHERE name='immutable_font_registration_evidence'",
+      )
+      .get();
     db.raw.exec("DROP TRIGGER immutable_font_registration_evidence");
     db.raw
       .prepare(
         "UPDATE font_registration_evidence SET record_json=json_set(record_json,?,json(?))",
       )
       .run(key, JSON.stringify(value));
+    // Exercise the record check with the complete schema in place.
+    db.raw.exec(String(guard?.sql));
     expect(() => fontBackupRows(db.raw)).toThrow();
     db.raw.exec("UPDATE font_versions SET state='deleting'");
     await expect(clean()).rejects.toThrow();
@@ -138,6 +145,20 @@ it("rejects a size conflict between a document and an unrelated legacy output", 
       ?.font_id,
   ).toBe(row.id);
 });
+
+it.each(["DROP VIEW font_storage_blobs", "DROP TABLE font_pack_evidence"])(
+  "requires the combined inventory even for a single ordinary registration (%s)",
+  (sql) => {
+    const { db, row } = fixture();
+    db.fonts.finish(row.id, "ready");
+    expect([...registrationBlobs(db.raw, row.id)]).not.toEqual([]);
+    db.raw.exec(sql);
+    expect(() => [...registrationBlobs(db.raw, row.id)]).toThrow();
+    expect(() => fontBackupRows(db.raw)).toThrow(
+      /Incomplete font backup schema/,
+    );
+  },
+);
 
 it("does not silently downgrade an incomplete evidence schema to an output-only snapshot", () => {
   const { db, row } = fixture();

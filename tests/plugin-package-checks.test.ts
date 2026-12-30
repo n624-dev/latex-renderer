@@ -11,7 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -154,9 +154,11 @@ describe("ChatGPT plugin package", () => {
     ) as {
       description: string;
       interface: Json;
-      review: { test_cases: { negative: unknown[] } };
+      review: { test_cases: { positive: unknown[]; negative: unknown[] } };
     };
     expect(manifest.description).toBe(source.description);
+    // The 1.12.0-fix1 submission ZIP's plugin.json includes English policy
+    // links, all eight review cases and release notes in extensions["com.openai"].
     expect(listing.interface).toMatchObject({
       longDescription: source.interface.longDescription,
       displayName: "LaTeX Renderer",
@@ -164,18 +166,24 @@ describe("ChatGPT plugin package", () => {
       category: "Education & Research",
       logo: "./assets/icon.png",
       composerIcon: "./assets/icon.png",
-      privacyPolicyURL: "https://latex-render.n624.jp/privacy/",
-      termsOfServiceURL: "https://latex-render.n624.jp/terms/",
+      privacyPolicyURL: "https://latex-render.n624.jp/en/privacy/",
+      termsOfServiceURL: "https://latex-render.n624.jp/en/terms/",
       websiteURL: "https://latex-render.n624.jp/en/docs/",
     });
     expect(listing.publication).not.toHaveProperty("countries");
-    expect(JSON.stringify(manifest)).not.toContain("Initial public release");
+    expect(listing.publication).toHaveProperty(
+      "release_notes",
+      "Initial public release. Connect a compatible LaTeX Renderer server to edit LaTeX projects, compile PDFs, and review render results in ChatGPT.",
+    );
     expect(manifest.author).not.toHaveProperty("email");
     expect(listing.review.test_cases.positive).toHaveLength(5);
     expect(listing.review.test_cases.negative).toHaveLength(3);
-    expect(listing.review.test_cases.negative).toEqual(
-      source.review.test_cases.negative,
-    );
+    expect(listing.review.test_cases).toEqual(source.review.test_cases);
+    for (const item of listing.review.test_cases.negative)
+      expect(item).toHaveProperty(
+        "expected_behavior",
+        expect.stringMatching(/\S/),
+      );
     expect(Object.keys(listing.publication.translations).sort()).toEqual(
       [...listingTranslationLocales].sort(),
     );
@@ -311,6 +319,65 @@ describe("ChatGPT plugin package", () => {
   });
 });
 
+describe("Claude directory submission", () => {
+  const directory = "integrations/claude-directory";
+
+  it("matches the generated files and the package version", async () => {
+    await promisify(execFile)(
+      process.execPath,
+      ["client/build-claude-directory.mjs", "--check"],
+      { timeout: 10_000 },
+    );
+    const metadata = JSON.parse(await readFile("package.json", "utf8")) as Json;
+    const manifest = JSON.parse(
+      await readFile(join(directory, ".claude-plugin/plugin.json"), "utf8"),
+    ) as Json;
+    expect(manifest).toMatchObject({
+      version: metadata.version,
+      icon: "./.claude-plugin/icon.png",
+    });
+  });
+
+  it("contains only small, self-contained hosted plugin files", async () => {
+    const files = new Map<string, Buffer>();
+    for (const entry of await readdir(directory, {
+      recursive: true,
+      withFileTypes: true,
+    })) {
+      if (entry.isDirectory()) continue;
+      expect(entry.isFile(), entry.name).toBe(true);
+      const path = resolve(entry.parentPath, entry.name);
+      files.set(path, await readFile(path));
+    }
+    let bytes = 0;
+    for (const [path, data] of files) {
+      expect(data.subarray(0, 2).toString(), path).not.toBe("#!");
+      if (path === resolve(directory, ".claude-plugin/icon.png")) continue;
+      expect(
+        path === resolve(directory, "LICENSE") || /\.(md|json)$/.test(path),
+        path,
+      ).toBe(true);
+      bytes += data.length;
+      const body = data.toString();
+      expect(body, path).not.toMatch(
+        /(?:assets|agents|scripts)\/|workflow\.md|(?:japanese-[\w-]+|tikz-figure)\.tex|\w+\.(?:sh|ps1|mjs|mts)\b|openai\.yaml|n624-latex|\bCLI\b|Local (?:MCP|workflow)/i,
+      );
+      expect(body, path).not.toMatch(
+        /(?:^|[\s`])(?:bash|sh|zsh|pwsh|powershell|node|python\d*|ruby|perl)\s+[^\n`]*\.\w+/im,
+      );
+      for (const match of body.matchAll(/\]\(([^)]+)\)/g)) {
+        const target = match[1]?.split("#")[0];
+        if (!target || target.startsWith("https://")) continue;
+        expect(
+          files.has(resolve(dirname(path), target)),
+          `${path} -> ${target}`,
+        ).toBe(true);
+      }
+    }
+    expect(bytes).toBeLessThanOrEqual(500 * 1024);
+  });
+});
+
 describe("Claude plugin package", () => {
   it("is self-contained and leaves out the ChatGPT listing sources", () => {
     expect(() => checkClaudePackage(claude)).not.toThrow();
@@ -320,15 +387,24 @@ describe("Claude plugin package", () => {
         .find(({ path }) => path === ".claude-plugin/plugin.json")
         ?.data.toString() ?? "",
     ) as Json;
+    // policy-pages.ts exposes explicit English routes for both policies.
     expect(manifest).toMatchObject({
-      privacyPolicyUrl: "https://latex-render.n624.jp/privacy/",
-      termsOfServiceUrl: "https://latex-render.n624.jp/terms/",
+      description:
+        "Create and edit LaTeX projects, compile PDFs, and review page previews and compiler messages on your connected LaTeX Renderer server.",
+      privacyPolicyUrl: "https://latex-render.n624.jp/en/privacy/",
+      termsOfServiceUrl: "https://latex-render.n624.jp/en/terms/",
       documentationUrl: "https://latex-render.n624.jp/en/docs/",
       supportUrl: expect.stringMatching(
         /^https:\/\/latex-render\.n624\.jp\/en\/docs\/troubleshooting\/#/,
       ) as unknown,
     });
     expect(manifest.author).not.toHaveProperty("email");
+    const readme =
+      claude.find(({ path }) => path === "README.md")?.data.toString() ?? "";
+    expect(readme.trim().split(/\s+/).length).toBeGreaterThanOrEqual(40);
+    expect(readme).toContain("https://latex-mcp.n624.jp/mcp");
+    expect(readme).toContain(manifest.privacyPolicyUrl);
+    expect(readme).toContain(manifest.documentationUrl);
   });
 
   it("rejects an icon or Skill that is not in the bundle", () => {
@@ -396,7 +472,18 @@ describe("ChatGPT OAuth configuration", () => {
     )["com.openai"] as { auth: Json };
   }
 
-  it("declares the gateway authorization and token endpoints with CIMD", () => {
+  it("keeps the non-listing OAuth configuration unchanged", () => {
+    const mcp = JSON.parse(
+      authoring.find(({ path }) => path === "mcp.json")?.data.toString() ?? "",
+    ) as Json;
+    expect(auth(mcp).auth).toEqual({
+      type: "oauth",
+      client: { mode: "dcr" },
+      defaultScopes: ["mcp", "mcp:read", "mcp:render"],
+    });
+  });
+
+  it("declares the gateway resource and OAuth endpoints with CIMD", () => {
     const mcp = JSON.parse(
       chatgpt.find(({ path }) => path === "mcp.json")?.data.toString() ?? "",
     ) as Json;
@@ -406,10 +493,34 @@ describe("ChatGPT OAuth configuration", () => {
       tokenUrl: "https://latex-mcp.n624.jp/oauth/token",
       client: { mode: "cimd" },
       defaultScopes: ["mcp:read", "mcp:render"],
+      resource: "https://latex-mcp.n624.jp/mcp",
     });
   });
 
   it.each([
+    [
+      "a missing resource",
+      (value: Json) => {
+        delete auth(value).auth.resource;
+      },
+      /auth\.resource/,
+    ],
+    [
+      "a resource with an extra trailing slash",
+      (value: Json) => {
+        auth(value).auth.resource = "https://latex-mcp.n624.jp/mcp/";
+      },
+      /auth\.resource/,
+    ],
+    [
+      "a different resource even when the server URL matches it",
+      (value: Json) => {
+        const server = (value.mcpServers as Json)["latex-renderer"] as Json;
+        server.url = "https://latex-mcp.n624.jp/other";
+        auth(value).auth.resource = server.url;
+      },
+      /auth\.resource/,
+    ],
     [
       "a missing token URL",
       (value: Json) => {

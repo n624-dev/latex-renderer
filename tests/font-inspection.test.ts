@@ -1,4 +1,5 @@
 import { EventEmitter, once } from "node:events";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Writable } from "node:stream";
@@ -6,8 +7,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import { sha256Hex } from "@latex-renderer/shared";
 import * as docker from "../apps/renderer-worker/src/docker.js";
 import {
+  inspectFontArchiveIsolated,
   inspectFontIsolated,
   inspectFontSupplyIsolated,
+  loadFontIsolated,
+  loadFontsIsolated,
   recoverFontContainer,
 } from "../apps/renderer-worker/src/font-inspection.js";
 import {
@@ -15,6 +19,13 @@ import {
   verifyFontInspection,
 } from "../apps/renderer-worker/src/font-inspection-result.js";
 import { defined } from "./helpers/assert-defined.js";
+import {
+  loadPlan,
+  xeFamily,
+  xeObservation,
+} from "../packages/renderer-core/src/font-load-probe.js";
+import { inspectStructure } from "../packages/renderer-core/src/font-structure.js";
+import { reviewAxis } from "./helpers/font-archive.js";
 import { declaration, identity } from "./helpers/web-font.js";
 import { prepareFontSupply } from "../apps/renderer-worker/src/font-supply-inspection.js";
 import type { FontCatalogueEntry } from "@latex-renderer/contracts/font-supply";
@@ -62,6 +73,16 @@ const report = {
 const wire = (changes: object = {}) =>
   Buffer.from(JSON.stringify({ ...report, ...changes }));
 const verify = (body: Buffer) => verifyFontInspection("Pair.ttc", bytes, body);
+const repeatedName = faces.map((face) => ({
+  ...face,
+  postScriptName: defined(faces[0]).postScriptName,
+}));
+
+it("keeps duplicate PostScript names in ordinary inspection metadata", () => {
+  expect(verify(wire({ faces: repeatedName })).inspection.faces).toEqual(
+    repeatedName,
+  );
+});
 
 it("binds every face to the same unchanged input and computes eligibility across the collection", () => {
   const first = defined(faces[0]),
@@ -201,6 +222,61 @@ function fixture() {
     close,
   };
 }
+
+it.each(["zip", "reviewed-zip", "debian-main"])(
+  "mounts only the seven read-only inputs for %s and sends the archive on stdin",
+  async (mode) => {
+    const f = fixture();
+    const input = Buffer.from("opaque archive");
+    const member = "fonts/Axis.ttf";
+    const supply =
+      mode === "zip"
+        ? declaration("Fonts.zip", input)
+        : reviewAxis(
+            input,
+            member,
+            bytes,
+            bytes,
+            mode === "debian-main" ? mode : "github-releases",
+          );
+    f.stdin.once("finish", () => f.close(65));
+    await expect(
+      inspectFontArchiveIsolated(config, supply, input, f.controller.signal),
+    ).rejects.toMatchObject({ code: "INVALID_FONT" });
+    const args = defined(f.command.mock.calls[1])[0];
+    const core = (name: string) =>
+      resolve("packages/renderer-core/dist/" + name + ".js");
+    const files: [string, string][] = [
+      [process.execPath, "node"],
+      [core("font-inspector"), "font-inspector.mjs"],
+      ...["font-structure", "font-archive", "font-zip", "font-debian"].map(
+        (name): [string, string] => [core(name), name + ".js"],
+      ),
+      [resolve("packages/shared/dist/source-path.js"), "source-path.js"],
+    ];
+    expect(args.filter((arg) => arg === "--mount")).toHaveLength(7);
+    expect(args.filter((arg) => arg.startsWith("type=bind"))).toEqual(
+      files.map(
+        ([source, name]) =>
+          `type=bind,src=${source},dst=/work/${name},readonly`,
+      ),
+    );
+    expect(args.slice(-5)).toEqual([
+      "60",
+      "/work/node",
+      "/work/font-inspector.mjs",
+      mode,
+      String(input.length),
+    ]);
+    expect(args.join(" ")).not.toMatch(
+      /Axis\.ttf|Fonts\.zip|--volume|--privileged|docker\.sock/,
+    );
+    const wire = Buffer.concat(f.received);
+    expect(wire.subarray(0, 32).toString("hex")).toBe(sha256Hex(input));
+    expect(wire.subarray(mode === "zip" ? 32 : 100)).toEqual(input);
+    expect(f.cleanup).toHaveBeenCalledWith(id, true);
+  },
+);
 
 it("starts only the pinned, restricted reader and returns a private snapshot after verified cleanup", async () => {
   const f = fixture();
@@ -766,3 +842,541 @@ it("binds the transformed recipe to the signed snapshot, review and exact output
   ])
     expect(() => plan.verify(compressed, frame)).toThrow();
 });
+
+it.each([
+  "verified",
+  "duplicate name",
+  "missing name",
+  "wrong nonce",
+  "cache change",
+  "extra frame",
+  "early reply",
+  "empty",
+  "overflow",
+  "cancel",
+  "cleanup",
+])(
+  "keeps the restricted cache and challenged load on one attachment (%s)",
+  async (fault) => {
+    const f = fixture();
+    const journal = {
+      record: vi.fn(() => Promise.resolve()),
+      clear: vi.fn(() => Promise.resolve()),
+    };
+    const cache = Buffer.from("opaque");
+    const token = Buffer.alloc(32, 3);
+    const challenge = vi.fn((received: Buffer) => {
+      expect(received).toEqual(cache);
+      if (fault === "cancel") f.controller.abort();
+      return Promise.resolve(token);
+    });
+    if (fault === "cleanup")
+      f.cleanup.mockRejectedValueOnce(new Error("cleanup failed"));
+    const load = loadFontIsolated(
+      config,
+      "Pair.ttc",
+      bytes,
+      f.controller.signal,
+      journal,
+      challenge,
+    );
+    await vi.waitFor(() => expect(f.received).toHaveLength(1));
+    const header = Buffer.alloc(4);
+    header.writeUInt32BE(
+      fault === "empty"
+        ? 0
+        : fault === "overflow"
+          ? 32 * 1024 ** 2 + 1
+          : cache.length,
+    );
+    f.stdin.once("finish", () => {
+      const frame =
+        fault === "duplicate name"
+          ? wire({ faces: repeatedName })
+          : fault === "missing name"
+            ? wire({
+                faces: [faces[0], { ...faces[1], postScriptName: undefined }],
+              })
+            : wire();
+      const hash = createHash("sha256")
+        .update(fault === "wrong nonce" ? Buffer.alloc(32) : token)
+        .update(fault === "cache change" ? Buffer.from("broken") : cache)
+        .update(frame)
+        .digest();
+      f.stdout.emit("data", Buffer.concat([hash, frame]));
+      if (fault === "extra frame") f.stdout.emit("data", frame);
+      f.close(0);
+    });
+    f.stdout.emit("data", header.subarray(0, 1));
+    f.stdout.emit(
+      "data",
+      Buffer.concat([
+        header.subarray(1),
+        cache,
+        Buffer.alloc(fault === "early reply" ? 1 : 0),
+      ]),
+    );
+    if (fault === "verified") {
+      await expect(load).resolves.toEqual(verify(wire()));
+      expect(f.received).toEqual([bytes, token]);
+      expect(challenge).toHaveBeenCalledOnce();
+      const args = defined(f.command.mock.calls[1])[0];
+      expect(args).toContain("load-ttc");
+      expect(args).toContain(
+        "/tmp:rw,noexec,nosuid,nodev,size=128m,nr_inodes=1024,uid=10000,gid=10000",
+      );
+      expect(args).toContain("fsize=33554432:33554432");
+      expect(args.join(" ")).not.toMatch(
+        /Pair|--privileged|docker\.sock|\/bin\/sh/,
+      );
+      expect(journal.clear).toHaveBeenCalledOnce();
+    } else await expect(load).rejects.toThrow();
+    expect(f.cleanup).toHaveBeenCalledWith(id, true);
+    if (fault === "cleanup") expect(journal.clear).not.toHaveBeenCalled();
+  },
+);
+
+it("bounds the restricted load description before reading input", async () => {
+  expect(loadPlan("ttc", 1)).toEqual([{ format: "ttc", size: 1 }]);
+  expect(loadPlan(Array(16).fill("otf:1").join(","), 16)).toHaveLength(16);
+  for (const description of [
+    "ttf:1",
+    "ttf:1,ttc:2",
+    "ttc:0,otf:2",
+    "ttc:1,otf:01",
+    "A.ttf:1,otf:1",
+    "ttc:1,otf:1:1",
+    "ttc:1,tex:1",
+  ])
+    expect(() => loadPlan(description, 2)).toThrow();
+  expect(() => loadPlan(Array(17).fill("ttf:1").join(","), 17)).toThrow();
+  expect(() => loadPlan("ttc", 32 * 1024 ** 2 + 1)).toThrow();
+  const f = fixture();
+  const journal = { record: vi.fn(), clear: vi.fn() };
+  const load = (files: { filename: string; bytes: Buffer }[]) =>
+    loadFontsIsolated(config, files, f.controller.signal, journal, vi.fn());
+  await expect(
+    loadFontIsolated(
+      config,
+      "Pair.ttc",
+      bytes,
+      f.controller.signal,
+      journal,
+      vi.fn(),
+      "xelatex",
+    ),
+  ).rejects.toThrow();
+  await expect(load([])).rejects.toThrow();
+  await expect(
+    load(Array.from({ length: 17 }, () => ({ filename: "A.ttf", bytes }))),
+  ).rejects.toThrow();
+  const large = Buffer.alloc(16 * 1024 ** 2 + 1);
+  await expect(
+    load(["A.ttf", "B.ttf"].map((filename) => ({ filename, bytes: large }))),
+  ).rejects.toThrow();
+  expect(f.command).not.toHaveBeenCalled();
+  expect(journal.record).not.toHaveBeenCalled();
+});
+
+it("limits Xe family requests to plain, unambiguous static Regular faces", () => {
+  const read = (name: string) =>
+    inspectStructure(
+      name.slice(-3),
+      readFileSync("tests/fixtures/managed-fonts/" + name),
+    );
+  const face = defined(read("Features.otf")[0]);
+  expect(xeFamily("otf", [face])).toBe("ProofFeatures");
+  for (const name of ["Axis.ttf", "Colour.ttf", "Pair.ttc"])
+    expect(() => xeFamily(name.slice(-3), read(name))).toThrow(
+      "Font load failed",
+    );
+  for (const change of [
+    { family: "A}\\input{other" },
+    { family: "A:style=Bold" },
+    { family: "A.otf" },
+    { family: "[local]" },
+    { family: "A\nB" },
+    { family: "A".repeat(81) },
+    { legacyFamily: "Other" },
+    { style: "Bold" },
+    { weight: 700 },
+    { index: 1 },
+  ])
+    expect(() => xeFamily("otf", [{ ...face, ...change }])).toThrow();
+});
+
+function xePageFixture() {
+  const filename = "/tmp/fonts/lr" + "a".repeat(64) + ".otf";
+  const token = "b".repeat(64);
+  const special = (payload: Buffer, width = 1) => {
+    const header = Buffer.alloc(1 + width);
+    header[0] = 238 + width;
+    header.writeUIntBE(payload.length, 1, width);
+    return Buffer.concat([header, payload]);
+  };
+  const marker = special(Buffer.from("lr-" + token));
+  const preamble = Buffer.alloc(15);
+  preamble[0] = 247;
+  preamble[1] = 7;
+  const page = Buffer.alloc(45);
+  page[0] = 139;
+  page.writeInt32BE(-1, 41);
+  const native = Buffer.alloc(12 + filename.length + 4);
+  native[0] = 252;
+  native[11] = filename.length;
+  native.write(filename, 12);
+  const run = Buffer.alloc(18);
+  run[0] = 171;
+  run[1] = 253;
+  run.writeUInt16BE(1, 6);
+  run.writeUInt16BE(1, 16);
+  const make = (
+    instructions: Buffer[] = [marker, native, run],
+    definition = native,
+  ) => {
+    const body = Buffer.concat([
+      preamble,
+      page,
+      ...instructions,
+      Buffer.from([140]),
+    ]);
+    const post = Buffer.alloc(29);
+    post[0] = 248;
+    post.writeUInt32BE(preamble.length, 1);
+    post.writeUInt16BE(1, 25);
+    post.writeUInt16BE(1, 27);
+    const trailer = Buffer.from([249, 0, 0, 0, 0, 7, 223, 223, 223, 223]);
+    trailer.writeUInt32BE(body.length, 1);
+    return Buffer.concat([body, post, definition, trailer]);
+  };
+  const observe = (xdv: Buffer) => xeObservation(xdv, filename, token);
+  return { filename, token, special, marker, native, run, make, observe };
+}
+
+it("requires a single matching XDV native font on the challenged page and in the postamble", () => {
+  const { filename, token, marker, native, run, make, observe } =
+    xePageFixture();
+  expect(observe(make())).toBe(filename + "#0\n");
+  const other = Buffer.from(native);
+  other.write("/usr/fonts/", 12);
+  const wrongFace = Buffer.from(native);
+  wrongFace.writeUInt32BE(1, native.length - 4);
+  for (const xdv of [
+    make([marker, other, run]),
+    make([marker, other, run], other),
+    make([marker, wrongFace, run], wrongFace),
+    make([marker, native]),
+    make([marker, native, Buffer.from(run).fill(172, 0, 1)]),
+    make([marker, native, run], Buffer.concat([native, other])),
+    make().subarray(0, -1),
+    Buffer.from(token + " " + filename + "#0"),
+  ])
+    expect(() => observe(xdv)).toThrow();
+  expect(() => xeObservation(make(), filename, "warm")).toThrow();
+});
+
+it("never treats embedded XDV instructions or markers as page evidence", () => {
+  const { special, marker, native, run, make, observe, filename } =
+    xePageFixture();
+  const embedded = Buffer.concat([marker, native, run]);
+  for (const width of [1, 2, 3, 4]) {
+    const opaque = special(embedded, width);
+    for (const instructions of [
+      [opaque],
+      [marker, special(Buffer.concat([native, run]), width)],
+      [special(marker, width), native, run],
+      [marker, native, special(run, width)],
+    ])
+      expect(() => observe(make(instructions))).toThrow("Font load failed");
+    // A real page can also have driver specials and positioning commands.
+    expect(
+      observe(
+        make([
+          Buffer.from([141, 146, 0, 0, 0, 0, 147, 161]),
+          opaque,
+          special(marker.subarray(2), width),
+          native,
+          Buffer.from([235, 0]),
+          run.subarray(1),
+          Buffer.from([158, 0, 1, 142]),
+        ]),
+      ),
+    ).toBe(filename + "#0\n");
+  }
+});
+
+it("rejects duplicate or unknown XDV commands and operands crossing the page boundary", () => {
+  const { special, marker, native, run, make, observe } = xePageFixture();
+  const valid = [marker, native, run];
+  for (const instructions of [
+    [native, ...valid],
+    [marker, native, native, run],
+    [...valid, native],
+    [...valid, native, run],
+    [...valid, marker],
+    [special(Buffer.from("lr-warm")), ...valid],
+    [...valid, run],
+    [...valid, Buffer.from([255])],
+    [...valid, Buffer.alloc(64 * 1024, 138)],
+    [...valid, Buffer.from([141])],
+    [...valid, Buffer.from([142])],
+    [...valid, Buffer.from([146, 0, 0, 0])],
+    [...valid, Buffer.from([242, 0, 0])],
+    [...valid, Buffer.from([239, 1])],
+    [Buffer.from([242, 255, 255, 255, 255]), ...valid],
+    [Buffer.from(marker).fill(marker.length - 1, 1, 2), native, run],
+    [marker, native.subarray(0, -1)],
+    [marker, native, Buffer.from([238, 0, 0])],
+    [marker, native, run.subarray(0, -1)],
+    [marker, native, Buffer.from(run).fill(2, 7, 8)],
+  ])
+    expect(() => observe(make(instructions))).toThrow("Font load failed");
+
+  const badComment = make();
+  badComment[14] = 1;
+  const badPage = make();
+  const trailer = badPage.length - 10;
+  const post = badPage.readUInt32BE(trailer + 1);
+  badPage.writeUInt32BE(post - 1, post + 1);
+  const badPost = make();
+  badPost.writeUInt32BE(trailer, trailer + 1);
+  const badName = Buffer.from(native);
+  badName[11] = 255;
+  for (const xdv of [
+    badComment,
+    badPage,
+    badPost,
+    make([marker, badName, run], badName),
+  ])
+    expect(() => observe(xdv)).toThrow("Font load failed");
+});
+
+it.each([
+  "verified",
+  "Lua cache",
+  "wrong output",
+  "unrelated cache",
+  "Lua receipt",
+  "old challenge",
+  "other path",
+  "changed cache",
+  "cancel",
+])(
+  "binds the Xe attachment to the selected file, engine and fresh challenge (%s)",
+  async (fault) => {
+    const f = fixture();
+    const journal = { record: vi.fn(), clear: vi.fn() };
+    const input = readFileSync("tests/fixtures/managed-fonts/Features.otf");
+    const sha256 = sha256Hex(input);
+    const frame = wire({
+      format: "otf",
+      size: input.length,
+      sha256,
+      faceCount: 1,
+      faces: inspectStructure("otf", input),
+    });
+    const cache = Buffer.concat([
+      Buffer.from(fault === "Lua cache" ? "opaque" : "xelatex-fc-v1\n"),
+      Buffer.from(fault === "wrong output" ? report.sha256 : sha256, "hex"),
+      Buffer.from(
+        fault === "unrelated cache" ? "other" : "lr" + sha256 + ".otf\0",
+      ),
+    ]);
+    const token = Buffer.alloc(32, 5);
+    const challenge = vi.fn(() => {
+      if (fault === "cancel") f.controller.abort();
+      return Promise.resolve(token);
+    });
+    const pending = loadFontIsolated(
+      config,
+      "Features.otf",
+      input,
+      f.controller.signal,
+      journal,
+      challenge,
+      "xelatex",
+    );
+    await vi.waitFor(() => expect(f.received).toHaveLength(1));
+    const args = defined(f.command.mock.calls[1])[0];
+    expect(args).toContain("load-xelatex-otf");
+    expect(args.join(" ")).not.toMatch(
+      /Features|--privileged|docker\.sock|\/bin\/sh/,
+    );
+    expect(args.filter((arg) => arg === "--mount")).toHaveLength(4);
+    f.stdin.once("finish", () => {
+      const receipt = createHash("sha256");
+      if (fault !== "Lua receipt")
+        receipt
+          .update("xelatex-xdv7\0")
+          .update(
+            "/tmp/fonts/lr" +
+              (fault === "other path" ? report.sha256 : sha256) +
+              ".otf#0\n",
+          );
+      const digest = receipt
+        .update(fault === "old challenge" ? Buffer.alloc(32) : token)
+        .update(fault === "changed cache" ? Buffer.alloc(cache.length) : cache)
+        .update(frame)
+        .digest();
+      f.stdout.emit("data", Buffer.concat([digest, frame]));
+      f.close(0);
+    });
+    const header = Buffer.alloc(4);
+    header.writeUInt32BE(cache.length);
+    f.stdout.emit("data", Buffer.concat([header, cache]));
+    if (fault === "verified") {
+      await expect(pending).resolves.toEqual(
+        verifyFontInspection("Features.otf", input, frame),
+      );
+      expect(f.received).toEqual([input, token]);
+    } else await expect(pending).rejects.toThrow();
+    expect(challenge).toHaveBeenCalledTimes(
+      ["Lua cache", "wrong output", "unrelated cache"].includes(fault) ? 0 : 1,
+    );
+    expect(f.cleanup).toHaveBeenCalledWith(id, true);
+    expect(journal.clear).toHaveBeenCalledOnce();
+  },
+);
+
+it.each([
+  "verified",
+  "cache prefix",
+  "cache order",
+  "empty group",
+  "cache trailer",
+  "frame prefix",
+  "frame order",
+  "extra frame",
+  "substitution",
+  "duplicate name",
+  "wrong token",
+  "changed cache",
+  "cancel",
+  "timeout",
+  "face budget",
+  "frame budget",
+])(
+  "verifies the ordered load on one restricted attachment (%s)",
+  async (fault) => {
+    const f = fixture();
+    const journal = {
+      record: vi.fn(() => Promise.resolve()),
+      clear: vi.fn(() => Promise.resolve()),
+    };
+    const other = Buffer.from("second collection");
+    const files = [
+      { filename: "Pair.ttc", bytes },
+      { filename: "Next.ttc", bytes: other },
+    ];
+    const token = Buffer.alloc(32, 7);
+    const groups = files.map(({ bytes }, index) =>
+      Buffer.concat([
+        createHash("sha256").update(bytes).digest(),
+        Buffer.from([
+          0,
+          0,
+          0,
+          fault === "empty group" && index === 1 ? 0 : 1,
+          index,
+        ]),
+      ]),
+    );
+    if (fault === "cache prefix") groups.pop();
+    if (fault === "cache order") groups.reverse();
+    if (fault === "cache trailer") groups.push(Buffer.from("extra"));
+    const cache = Buffer.concat(groups);
+    const challenge = vi.fn((received: Buffer) => {
+      expect(received).toEqual(cache);
+      if (fault === "cancel") f.controller.abort();
+      return Promise.resolve(token);
+    });
+    const timer = new AbortController();
+    const clock = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(timer.signal);
+    const pending = loadFontsIsolated(
+      { ...config, jobTimeoutMs: 12000 },
+      files,
+      f.controller.signal,
+      journal,
+      challenge,
+    );
+    await vi.waitFor(() => expect(f.received).toHaveLength(1));
+    const header = Buffer.alloc(4);
+    header.writeUInt32BE(cache.length);
+    f.stdin.once("finish", () => {
+      if (fault === "timeout") {
+        f.stdout.emit("data", Buffer.alloc(32));
+        timer.abort();
+        return;
+      }
+      const next = Array.from(
+        { length: fault === "face budget" ? 31 : 1 },
+        (_, index) => ({
+          ...faces[0],
+          index,
+          family: `Next${index}`,
+          postScriptName:
+            fault === "duplicate name"
+              ? faces[0]?.postScriptName
+              : `Next-Regular${index}`,
+        }),
+      );
+      const frames = [
+        wire(),
+        wire({
+          size: other.length,
+          sha256: sha256Hex(fault === "substitution" ? bytes : other),
+          faceCount: next.length,
+          faces: next,
+        }),
+      ];
+      if (fault === "frame prefix") frames.pop();
+      if (fault === "frame order") frames.reverse();
+      if (fault === "extra frame") frames.push(wire());
+      if (fault === "frame budget")
+        frames.push(Buffer.alloc(maxInspectionResponseBytes));
+      const body = Buffer.from(
+        frames.map((frame) => frame.toString()).join("\n"),
+      );
+      const digest = createHash("sha256")
+        .update(fault === "wrong token" ? Buffer.alloc(32) : token)
+        .update(fault === "changed cache" ? Buffer.alloc(cache.length) : cache)
+        .update(body)
+        .digest();
+      f.stdout.emit("data", Buffer.concat([digest, body]));
+      f.close(0);
+    });
+    f.stdout.emit("data", Buffer.concat([header, cache]));
+    if (fault === "verified") {
+      const result = await pending;
+      expect(result.map(({ inspection }) => inspection.filename)).toEqual([
+        "Pair.ttc",
+        "Next.ttc",
+      ]);
+      expect(f.received).toEqual([Buffer.concat([bytes, other]), token]);
+      const args = defined(f.command.mock.calls[1])[0];
+      expect(args.slice(-2)).toEqual([
+        `load-ttc:${bytes.length},ttc:${other.length}`,
+        String(bytes.length + other.length),
+      ]);
+      expect(args.join(" ")).not.toMatch(
+        /Pair|Next|--privileged|docker\.sock|\/bin\/sh/,
+      );
+      expect(args.filter((arg) => arg === "--mount")).toHaveLength(4);
+      expect(args).toContain("12");
+    } else await expect(pending).rejects.toThrow();
+    expect(challenge).toHaveBeenCalledTimes(
+      ["cache prefix", "cache order", "empty group", "cache trailer"].includes(
+        fault,
+      )
+        ? 0
+        : 1,
+    );
+    expect(start).toHaveBeenCalledOnce();
+    expect(clock).toHaveBeenCalledExactlyOnceWith(12000);
+    expect(journal.record).toHaveBeenCalledOnce();
+    expect(journal.clear).toHaveBeenCalledOnce();
+    expect(f.cleanup).toHaveBeenCalledWith(id, true);
+  },
+);

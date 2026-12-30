@@ -4,10 +4,10 @@ category: 运维与开发
 title: 运维与开发参考
 description: 查询客户端存储与恢复机制、MCP 认证及旧版迁移流程。
 navOrder: 90
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "aa17043dd4ae"
-translatedFrom: "f43191573d43"
+revision: "070f9cf9217f"
+translatedFrom: "568277fbfeac"
 ---
 
 ## 输出文件的保存与恢复 {#成果物の保存-復旧の仕様}
@@ -228,6 +228,8 @@ translatedFrom: "f43191573d43"
 ## 审计日志 {#監査ログ}
 
 管理页面按操作显示执行者、目标和结果。详情显示请求和完成时间。未记录结果不代表失败。
+
+所有者可在管理界面的审计日志中筛选失败的备份请求。如果服务器确认备份期间数据量增加了，原因会显示在失败结果旁。
 
 `GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
 

@@ -17,7 +17,10 @@ export interface MenuTerminal {
 
 // Count wide glyphs conservatively. Keep long paths and IDs intact when
 // possible, and never discard the end of a confirmation target.
-export function writeMenuLine(io: MenuTerminal, value: string) {
+export function writeMenuLine(
+  io: Pick<MenuTerminal, "write" | "columns">,
+  value: string,
+) {
   const width = Math.max(2, io.columns || 80);
   let line = "";
   let used = 0;

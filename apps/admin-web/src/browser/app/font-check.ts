@@ -19,7 +19,15 @@ type Source = {
 };
 type Revision = { projectId: string; revisionId: string; engine: string };
 
-export function fontCheck(fetcher: Fetcher, target: Source | Revision) {
+export type MountFontReview = (
+  host: HTMLElement,
+  read: () => unknown,
+) => () => void;
+export function fontCheck(
+  fetcher: Fetcher,
+  target: Source | Revision,
+  mountReview?: MountFontReview,
+) {
   const root = document.createElement("section");
   root.className = "stack font-check";
   root.innerHTML = `${"sourceId" in target ? `<h2>${t("checkFonts")}</h2>` : ""}<label class="field"><span>${t("fontSample")}</span><input maxlength="32" autocomplete="off" spellcheck="false"><small>${t("fontCoverage")}</small></label>
@@ -32,7 +40,10 @@ export function fontCheck(fetcher: Fetcher, target: Source | Revision) {
     "findings",
   );
   let request: AbortController | undefined;
+  let closeReview: (() => void) | undefined;
   function clear() {
+    closeReview?.();
+    closeReview = undefined;
     request?.abort();
     request = undefined;
     result.replaceChildren();
@@ -162,6 +173,25 @@ export function fontCheck(fetcher: Fetcher, target: Source | Revision) {
       if (!active()) return;
       try {
         result.innerHTML = fontFindings(raw, current.engine, characters);
+        if (mountReview) {
+          const dialog = root.closest("dialog");
+          if (dialog)
+            access.observe(dialog, {
+              attributes: true,
+              attributeFilter: ["data-changed", "open"],
+            });
+          closeReview = mountReview(result, () => {
+            const latest = active() ? input() : null;
+            if (
+              !latest ||
+              latest.engine !== current.engine ||
+              sample.value !== characters ||
+              JSON.stringify(latest.body) !== JSON.stringify(current.body)
+            )
+              return null;
+            return JSON.parse(body) as unknown;
+          });
+        }
       } catch {
         result.textContent = msg("theServerReturnedAnInvalidResponse");
       }
@@ -184,5 +214,5 @@ export function fontCheck(fetcher: Fetcher, target: Source | Revision) {
       }
     }
   };
-  return { root, dispose };
+  return { root, dispose, clear };
 }

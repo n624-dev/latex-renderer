@@ -4,10 +4,10 @@ category: API
 title: Offentlig API
 description: Send et ZIP-arkiv via HTTP, kontroller konverteringsstatusen og last ned PDF-filen.
 navOrder: 70
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "48bbaa1d6824"
-translatedFrom: "e5dd6271ebed"
+revision: "a02e815cba9c"
+translatedFrom: "a7644271da94"
 ---
 
 ## Arbeidsflyt {#利用の流れ}
@@ -35,6 +35,7 @@ Send alle påloggingsopplysninger i HTTP-hodet `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Lese metadata og filer i det delte utkastet.
   - `render:draft:write` — Åpne, redigere og lagre delte utkast.
   - `render:pdf:inspect` — Be om og lese PDF-kontroller for jobber som eies av nøkkelen.
+  - `render:fonts:prepare` — Local MCP kan bare hente og registrere nøkkeleierens private skrifter. Uten dette valget vises ikke verktøyet i listen. Det er ennå ikke tilgjengelig. En administrator må velge denne tillatelsen ved utstedelse av en ny API-nøkkel for gjengivelse. Verktøyet krever også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøkler får ikke tillatelsen ved nøkkelbytte, oppdatering eller ny tilkobling. [Endrede tillatelser siden v1.12.2 Stable](/no/docs/updates/#permission-changes)
 - **Kortlivede token (`uploadTicket` og `jobTicket`).** Brukes til å laste opp ZIP, sjekke status, avbryte, laste ned filer eller slette en jobb. For å avbryte eller slette med en fornyet billett trenger nøkkelen også `render:create`.
 
 Velg uttrykkelig tilgangene for å lese eller endre dokumenttilstand og utføre opprydding av versjoner når nøkkelen utstedes.

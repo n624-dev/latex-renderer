@@ -4,13 +4,48 @@ category: Selbsthosting
 title: Server aktualisieren oder zur vorherigen Version zurückkehren
 description: Installieren Sie eine stabile Version, prüfen Sie das Ergebnis und wählen Sie bei Fehlern einen Wiederherstellungsweg.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.3.6"
-revision: "8ec418883bb6"
-translatedFrom: "62db26115570"
+revision: "b033dd51d70b"
+translatedFrom: "0197dee4d0f3"
 ---
 
+## Geänderte Berechtigungen seit v1.12.2 Stable {#permission-changes}
+
+Zwei optionale Berechtigungen gelten nur für den Download und die Registrierung eigener privater Schriften. Freigegebene und fremde Schriften sind ausgeschlossen. Beide sind standardmäßig aus. Updates, erneute Verbindungen und Schlüsselwechsel erweitern bestehende Zustimmungen, alte `mcp`-Freigaben und Schlüssel nicht automatisch.
+
+- Für Remote MCP und öffentliches MCP erneut verbinden, auf der Zustimmungsseite von Renderer `mcp:fonts:prepare` auswählen, bestätigen und die Werkzeugliste aktualisieren.
+- Für Local MCP bei der Administration einen neuen Render-API-Schlüssel mit `render:fonts:prepare` und den vier bestehenden Berechtigungen (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`) anfordern und in der Verbindung eintragen.
+
+Ohne Auswahl bleibt das Werkzeug auch nach der Freigabe verborgen. Nur die Auswahl wird gespeichert. Download, Registrierung, Bereinigung alter Versionen und Veröffentlichung des Werkzeugs bleiben im Produktivbetrieb deaktiviert.
+
+Für die Serververwaltung darf nur `backup request` vier Eigenschaften von `latex-renderer-backup.timer` lesen (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`), um den nächsten automatischen Sicherungstermin anzuzeigen. Timer ändern, andere Timer abfragen und Jobs auflisten ist ausgeschlossen. Bei älteren Richtlinien kann der Termin fehlen.
+
+Für `latex-renderer-ingress-completion.service` zur Prüfung der HTTPS-Wiederherstellung nach dem Start ist `/etc/latex-renderer/installation-transaction` die einzige Schreibausnahme. Benutzer erhalten keine zusätzlichen Rechte.
+
 ## Vor der Aktualisierung {#更新する前に}
+
+Administratoren können ihre eigenen Einstellungen für Schriftupdates, ihren Speicher und die letzten Vorgänge prüfen.
+
+**[System](/admin/system/) → Eigene Schriftupdates prüfen**
+
+Wählen Sie beim Ziel „Bearbeiten“. Die drei Optionen sind unabhängig. Beim Deaktivieren bleiben beide Updatewünsche erhalten. Die feste Version ist schreibgeschützt. Geben Sie für das Protokoll einen Grund mit bis zu 500 Zeichen ein und speichern Sie. Prüfen Sie bei Konflikten oder unklarem Ergebnis die neu geladenen Einstellungen.
+
+Keine Quellen eingerichtet. Downloads, Updates, Aktivierung und automatische Reparatur sind deaktiviert. Nutzbarkeit und verfügbare Updates sind ungeprüft. Der Speicherverbrauch des Kontos umfasst Reservierungen. Das Restkontingent garantiert keinen freien Speicherplatz.
+
+Wurde eine Aktualisierung wegen eines geänderten Speicherorts abgebrochen, erscheint dieser Grund im Verlauf.
+
+Das erfolgreiche Update bleibt im Verlauf. Wurde die Version entfernt, zeigt der Verlauf an, dass Sie nicht zu ihr zurückkehren können.
+
+Das Entfernen alter Versionen ist deaktiviert. Auch bei gekürztem Verlauf sehen Sie pro Ziel den letzten erfassten Grund für einen Aufschub und die Prüfzeit (UTC). Der aktuelle Sicherungsstatus bleibt offen. Fehlt der Eintrag, ist weder ein Aufschub noch die Sicherheit des Entfernens belegt.
+
+`n624-latex admin system font-updates --format text`
+
+Nur eigene vorhandene Ziele sind zulässig. Das Beispiel aktiviert das Ziel und Sicherheitsupdates, aber keine wöchentlichen regulären Updates. Alle drei Optionen sind anfangs aus. ID, Revision und Grund ersetzen. Bei Konflikten erneut prüfen. Speichern startet keine Updates.
+
+`admin:system:write`
+
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
 
 | Änderung | Zuständiger Bereich |
 | --- | --- |

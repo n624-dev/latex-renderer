@@ -257,7 +257,22 @@ it("validates a successful reply from every Browser App operation", async () => 
     fontEvidence: { pdf: { status: "not_recorded", items: [] } },
     page: { offset: 0, limit: 1 },
   });
-  await check(`GET ${revisionPath}/jobs`, 200, revision);
+  await expect(
+    check(`GET ${revisionPath}/jobs`, 200, revision),
+  ).resolves.not.toHaveProperty("fontEvidence");
+  await expect(
+    check(
+      `GET ${revisionPath}/jobs`,
+      200,
+      revision,
+      undefined,
+      "?includeFonts=true&pageSize=1",
+    ),
+  ).resolves.toMatchObject({
+    projectId: id,
+    revisionId,
+    fontEvidence: { pinned: { status: "recorded", items: [] } },
+  });
   await check("GET /projects/{id}", 200, project);
   await check("GET /jobs", 200);
   const input = String(database.jobs.getVisible(jobId)?.source_id);
@@ -301,6 +316,7 @@ it("validates a successful reply from every Browser App operation", async () => 
   await expect(check("GET /jobs/{id}", 200, job)).resolves.toMatchObject({
     engine: "lualatex",
     fontIds: [],
+    fontEvidence: { pinned: { status: "recorded", items: [] } },
     runtimeDigest: null,
   });
   const pdfSha256 = sha256Hex(pdf);

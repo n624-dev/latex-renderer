@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 
 function run(source: string) {
@@ -56,9 +56,20 @@ it("uses the upstream RSA fixes and removes every locked sprintf-js copy", () =>
   expect(lock).not.toMatch(
     /^ {2}(?:['"]?@anthropic-ai\/mcpb@|zod@3\.|zod-to-json-schema@)/m,
   );
-  expect(readFileSync(".gitattributes", "utf8")).toContain(
-    "patches/*.patch text eol=lf",
+});
+
+it("keeps LF patch bytes unchanged on Windows checkouts", () => {
+  // Unsetting text disables conversion in both directions, so also guard
+  // against committing CRLF bytes that would change pnpm's patch hashes.
+  expect(readFileSync(".gitattributes", "utf8")).toMatch(
+    /^patches\/\*\.patch -text whitespace=-blank-at-eol\r?$/m,
   );
+  const patches = readdirSync("patches").filter((name) =>
+    name.endsWith(".patch"),
+  );
+  expect(patches.length).toBeGreaterThan(0);
+  for (const name of patches)
+    expect(readFileSync(`patches/${name}`, "utf8"), name).not.toContain("\r");
 });
 
 it("rejects forged Ed25519 signatures under an identity public key through the real ACME dependency", () => {
@@ -149,7 +160,7 @@ it("uses bounded glob preprocessing through all real lint consumers", () => {
     const parser = createRequire(tseslint.resolve("@typescript-eslint/parser"));
     const estree = createRequire(parser.resolve("@typescript-eslint/typescript-estree"));
     for (const consumer of [eslint, array, estree]) {
-      assert.equal(consumer("minimatch/package.json").version, "11.0.10");
+      assert.equal(consumer("minimatch/package.json").version, "11.0.25");
       const { minimatch, Minimatch } = consumer("minimatch");
       assert(minimatch("apps/web/src/page.ts", "apps/**/*.ts"));
       assert(!minimatch("apps/web/dist/page.js", "apps/**/*.ts"));

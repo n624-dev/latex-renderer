@@ -6,8 +6,8 @@ description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbere
 navOrder: 64
 updated: "2026-12-29"
 since: "v1.4.0"
-revision: "e62626beba66"
-translatedFrom: "0c4b176dd757"
+revision: "1f92ba2181c9"
+translatedFrom: "ea1c78a5bb23"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -264,9 +264,23 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Herstel in afwachting — `sudo n624-latex server config recover`
 
+## Status van lettertype-updates {#font-status}
+
+Op een bestaande server tonen het browseroverzicht en het terminalmenu de algemene regels voor deze versie.
+
+Geen bronnen ingesteld. Downloads, updates, activering en automatisch herstel zijn uitgeschakeld. Het is onbekend of lettertypen bruikbaar zijn en of er updates zijn.
+
+De wizard kan je identiteit als beheerder niet verifiëren en haalt daarom je doelen, quotum en geschiedenis niet op.
+
+- **Meld je aan als beheerder → [Systeem](/admin/system/) → Controleer je lettertype-updates**
+- Gebruik de CLI met je eigen beheerderssleutel (`admin:system:read`)
+  `n624-latex admin system font-updates --format text`
+
 ## Meldingen versturen {#notification-delivery}
 
 Versturen staat standaard uit. Na installatie kan de servereigenaar in de browser of terminal gebeurtenissen per doel kiezen, opslaan en een test versturen. Gebruik HTTPS met een HMAC-sleutel van minimaal 32 tekens of SMTP. Kies voor SMTP tussen TLS vanaf het begin (meestal poort 465) en STARTTLS (meestal poort 587).
+
+Kies elke gebeurtenis voor lettertypen apart. Namen van persoonlijke lettertypen, bestanden, documenten en projecten worden weggelaten.
 
 Kies gebeurtenissen. Laat alle doelvelden leeg om het doel te behouden. Wijzigen of uitschakelen wist wachtende berichten. Als je de bestemming behoudt, verdwijnen alleen berichten voor uitgevinkte gebeurtenissen uit de wachtrij.
 
@@ -277,6 +291,22 @@ Als de test in de wachtrij staat, heeft de server deze geaccepteerd. Controleer 
 Als de opgeslagen bestemming of de gekozen gebeurtenissen voor dit kanaal tijdens de controle veranderen, annuleert de wizard het opslaan, uitschakelen of testen. Open de instellingen voor het verzenden van meldingen opnieuw en controleer de huidige waarden.
 
 De server meldt het begin en einde van een probleem en doet maximaal vijf pogingen. Eigenaren kunnen fouten en de wachtrij controleren, de instellingen aanpassen en een test versturen.
+
+**Webhook (JSON)**
+
+| Veld | Betekenis |
+| --- | --- |
+| `id` | Gebeurtenis-ID |
+| `kind` | Soort melding |
+| `state` | Status |
+| `severity` | Ernst |
+| `time` | Tijdstip |
+| `text` | Bericht |
+| `link` | Link naar meldingen |
+| `backupFailure` | [Oorzaak (optioneel)](/nl/docs/backups/). Voorbeeld — `data_growth` (De hoeveelheid gegevens nam toe tijdens de back-up) |
+| `nextBackupAt` | Volgende automatische back-up (UTC, optioneel) |
+
+Alleen bij `backup_failed` met de status `opened` kunnen de laatste twee velden voorkomen.
 
 ```sh
 sudo n624-latex server notifications status

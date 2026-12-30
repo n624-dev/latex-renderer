@@ -93,6 +93,8 @@ import {
   rendererMcpEnglishText,
   type RendererMcpTranslate,
 } from "./renderer-mcp-messages.js";
+export * from "./offline-font-tool.js";
+export { installMcpToolList, listedMcpTool } from "./mcp-tool-list.js";
 export {
   installMcpInputReplies,
   mcpParseOptions,
@@ -228,10 +230,10 @@ const idempotencyKey = z
   .max(200)
   .optional()
   .describe(
-    "Replay with the same key and inputs within 24h per user and operation. Use a new key for a new run.",
+    "The same key and inputs return the original result for 24h per user and operation. New runs need new keys.",
   );
 const draftIdempotencyKey = idempotencyKey.describe(
-  "Reuse the same key and inputs to replay for 24h. Keys are reserved for 7 days.",
+  "The same key and inputs return the original result for 24h. Keys stay reserved for 7 days.",
 );
 const chatGptFile = z
   .object({
@@ -910,11 +912,14 @@ const authoringTopic = z.enum(authoringTopics);
 export const documentInstructions =
   "If asked to compile, publish or edit and neither the request nor the conversation identifies the document, ask which document before starting a Job or choosing a saved project, even with just one project. Proceed without asking when the document is clear or the user requests a new one. Renderer cannot publish to other sites. Offer a PDF download and never describe publication as pending.";
 
+export const changeInstructions =
+  "Read a file completely, following nextOffset until it is null, before replacing it. Cancel a Job, delete a Job or Project, or adopt a revision only when the user explicitly requests it. Before deleting a Project, explain that its draft, change descriptions, PDF review notes, accessibility results and unused document conditions are permanently deleted, and offer to save any revision Source ZIPs the user still needs, because deletion ends access to them, then wait for the user's confirmation. Before replacing a draft and discarding its edits, applying revision cleanup, changing output retention, or replacing or clearing a Project final version, explain the effect, show exactly which draft, revisions or outputs it affects and wait for the user's confirmation.";
+
 export const authoringGuideToolDefinition = {
   _meta: oauthToolMeta("get_authoring_guide"),
   title: "Get the LaTeX authoring guide",
   description:
-    "Read overview, then remote or local before creating or revising a document. Check renderer capabilities. Renderer offers PDF downloads and cannot publish to other sites.",
+    "Returns the product’s LaTeX authoring reference documentation for the selected topic.",
   inputSchema: z.object({ topic: authoringTopic.default("overview") }).strict(),
   outputSchema: operationOutput(
     "get_authoring_guide",
@@ -1242,7 +1247,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("list_authoring_profiles"),
       title: "Read verified authoring profile availability",
       description:
-        "Check Runtime fixture evidence for the tagged Japanese PDF profile. See the accessibility guide for its scope.",
+        "Reports Runtime test evidence for the tagged Japanese PDF profile.",
       inputSchema: z.object({}).strict(),
       outputSchema: operationOutput(
         "list_authoring_profiles",
@@ -1279,7 +1284,7 @@ function rendererMcpRenderToolDefinitions(
       },
       title: "Verify attachment delivery origin",
       description:
-        "For the configured operator only. Reports the HTTPS origin of a file attached in ChatGPT without downloading it. Use only when the operator requests a delivery check.",
+        "Reports an attachment’s HTTPS origin without downloading it. Only the configured operator can check delivery.",
       inputSchema: z.object({ file: chatGptFile }).strict(),
       outputSchema: operationOutput(
         "verify_attachment_delivery_origin",
@@ -1519,9 +1524,7 @@ function rendererMcpRenderToolDefinitions(
             .min(1)
             .max(65_536)
             .optional()
-            .describe(
-              "Inline UTF-8 TeX, at most 65,536 bytes. For larger or multi-file input, use create_source or chunked upload.",
-            ),
+            .describe(translate("renderInlineSource")),
           sourceId: sourceId.optional(),
           sourceRef: z
             .string()
@@ -1538,7 +1541,7 @@ function rendererMcpRenderToolDefinitions(
           outputs: renderOutputsSchema
             .unwrap()
             .optional()
-            .describe("PDF is required; no duplicates. Defaults to PDF only."),
+            .describe(translate("renderOutputs")),
           idempotencyKey,
           reproducibility: dateProfileInput,
         }),
@@ -1617,7 +1620,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("request_render_quality_report"),
       title: "Request a PDF quality inspection",
       description:
-        "Request machine inspection for the exact Job PDF. Poll get_render_quality_report with the same Job and PDF digest.",
+        "Queues inspection of the exact PDF. get_render_quality_report returns results by Job and PDF digest.",
       inputSchema: targetPdf,
       outputSchema: operationOutput(
         "request_render_quality_report",
@@ -1634,7 +1637,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("get_render_quality_report"),
       title: "Read the PDF quality inspection",
       description:
-        "Read machine observations for the exact Job PDF. Follow report.nextCursors with the same Job and PDF digest.",
+        "Returns PDF observations. Each cursor in report.nextCursors requires the same Job and PDF digest.",
       inputSchema: targetPdf.extend({
         cursor: z.string().min(1).max(1024).optional(),
       }),
@@ -1650,7 +1653,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("get_render_preview_crop"),
       title: "Request or read an enlarged page region",
       description:
-        "Crop a physical page using 0–1 fractions from the displayed page’s top left. Repeat the request to poll.",
+        "Crops a physical page using fractions (0 to 1) measured from the displayed page’s top left. Identical requests return progress.",
       inputSchema: targetPdf.extend({ crop: pdfCropRequestSchema }),
       outputSchema: operationOutput(
         "get_render_preview_crop",
@@ -1670,7 +1673,7 @@ function rendererMcpRenderToolDefinitions(
       },
       title: "Inspect an attached PDF",
       description:
-        "Inspect the attached PDF. Poll get_attached_pdf_inspection with the returned upload ID and PDF digest.",
+        "Queues PDF inspection. The upload ID and digest identify the report in get_attached_pdf_inspection.",
       inputSchema: z
         .object({
           idempotencyKey: idempotencyKey.unwrap(),
@@ -1692,7 +1695,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("get_attached_pdf_inspection"),
       title: "Read the attached PDF report or zoom in",
       description:
-        "Read an attached PDF report or poll a crop using the upload ID and PDF digest. Crop coordinates use 0–1 fractions from the displayed page’s top left.",
+        "Returns a PDF report or crop status by upload ID and PDF digest. Crop coordinates are fractions (0 to 1) measured from the displayed page’s top left.",
       inputSchema: attachedTarget.extend({
         crop: pdfCropRequestSchema.optional(),
       }),
@@ -1711,7 +1714,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("locate_render_source"),
       title: "Find correspondence between a PDF and its TeX source",
       description:
-        "Find candidate source lines or PDF positions using unrotated page points from the top left. Repeat the request to poll.",
+        "Finds candidate source lines or PDF positions in unrotated page points from the top left. Identical requests return progress.",
       inputSchema: targetPdf.extend({ query: pdfSyncQuerySchema }),
       outputSchema: operationOutput(
         "locate_render_source",
@@ -2138,7 +2141,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("read_render_log"),
       title: "Read a compile log range",
       description:
-        "Read the tail of an owned PDF or SVG compile log, or specify a byte offset or a 1-based physical startLine with optional inclusive endLine. Each read is limited to 8192 bytes. Use a diagnostic's logLine for startLine and the report's logSha256 for sha256. Resume a bounded line range with cursor set to nextCursor and no range arguments. For byte continuation pass sha256 and nextByte as startByte.",
+        "Returns up to 8192 bytes of an owned PDF or SVG log from the tail, a byte offset or a 1-based physical startLine through optional inclusive endLine. A diagnostic’s logLine maps to startLine and the report’s logSha256 to sha256. Bounded ranges resume with nextCursor as cursor without range arguments. Byte reads resume with sha256 and nextByte as startByte.",
       inputSchema: constrainInput(
         z.strictObject({
           jobId,
@@ -2173,7 +2176,7 @@ function rendererMcpRenderToolDefinitions(
       _meta: oauthToolMeta("get_render_preview_pages"),
       title: "Get preview status and links for selected pages",
       description:
-        "Request or retrieve up to eight selected physical PDF pages, numbered from 1. Returns the state of each page without waiting. Use get_render_preview for the actual image if the client cannot fetch resources.",
+        "Requests up to eight physical PDF pages numbered from 1 and returns each preview’s status immediately. get_render_preview provides images for clients without resource access.",
       inputSchema: targetPdf.extend({
         pages: z
           .array(z.number().int().min(1).max(100))
@@ -2244,7 +2247,7 @@ function rendererMcpRenderToolDefinitions(
           .strict(),
       ),
       annotations: {
-        readOnlyHint: true,
+        readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: true,
         openWorldHint: false,
@@ -2747,7 +2750,7 @@ export const savedRevisionFileTools = {
     _meta: oauthToolMeta("list_project_revision_files"),
     title: "List files in a saved Project revision",
     description:
-      "List the exact saved revision's files, sizes in bytes, and kinds. Supply projectId and revisionId from get_project. Continue with nextOffset; use get_project_revision_file to read text.",
+      "Lists files, byte sizes and kinds by projectId and revisionId from get_project. nextOffset marks the next page.",
     inputSchema: z
       .object({
         projectId: projectIdSchema,
@@ -2771,7 +2774,7 @@ export const savedRevisionFileTools = {
     _meta: oauthToolMeta("get_project_revision_file"),
     title: "Read text from a saved Project revision",
     description:
-      "Read UTF-8 text from the exact saved revision without opening a draft. Use the path returned by list_project_revision_files. Offset is in UTF-16 code units; follow nextOffset until null before replacing a file.",
+      "Returns saved UTF-8 text without a draft. Paths come from list_project_revision_files. Offsets count UTF-16 code units. A null nextOffset marks the end.",
     inputSchema: z
       .object({
         projectId: projectIdSchema,
@@ -2943,7 +2946,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                 .boolean()
                 .optional()
                 .describe(
-                  "Include direct file edits alongside Draft saves. Defaults to Draft saves only.",
+                  "Includes direct file edits. Defaults to Draft saves only.",
                 ),
             })
             .strict()
@@ -2985,7 +2988,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("update_project_document_conditions"),
       title: "Update a Project's document conditions",
       description:
-        "Replace the set of authoring conditions, using expectedVersion from get_project_document_state, or 0 when unset. Preserve unchanged conditions and record the evidence for each.",
+        "Replaces all conditions, including unchanged ones, with evidence for each. Requires expectedVersion from get_project_document_state or 0 if unset.",
       inputSchema: z
         .object({
           projectId,
@@ -3004,13 +3007,13 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
           })
           .strict(),
       ),
-      annotations: mutate,
+      annotations: { ...mutate, destructiveHint: true },
     },
     adopt_project_revision: {
       _meta: oauthToolMeta("adopt_project_revision"),
       title: "Choose the adopted revision",
       description:
-        "Set or clear the explicitly adopted revision after the user makes that choice. Pass the currently adopted revision or null as expectedRevisionId.",
+        "Sets or clears the adopted revision. expectedRevisionId is the currently adopted revision or null.",
       inputSchema: z
         .object({
           projectId,
@@ -3022,13 +3025,13 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
         "adopt_project_revision",
         z.object({ projectId, adoptedRevisionId }).strict(),
       ),
-      annotations: mutate,
+      annotations: { ...mutate, destructiveHint: true },
     },
     record_project_pdf_review: {
       _meta: oauthToolMeta("record_project_pdf_review"),
       title: "Record checks for the exact reviewed PDF",
       description:
-        "Record observed machine checks, pages viewed, and comparisons with the supplied material. Supply the exact project, saved revision, Job, PDF hash and version of the conditions. Record any unperformed checks explicitly.",
+        "Records machine checks, pages viewed, comparisons with supplied material and unperformed checks for the exact Project, revision, Job, PDF hash and conditions version.",
       inputSchema: reviewInput.extend({ projectId }),
       outputSchema: operationOutput(
         "record_project_pdf_review",
@@ -3040,7 +3043,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("list_project_pdf_reviews"),
       title: "List recorded PDF reviews",
       description:
-        "List the recorded checks for a Project. Each entry refers to one exact saved revision, Job, and PDF hash. Use nextOffset for older entries.",
+        "Lists Project checks by saved revision, Job and PDF hash. nextOffset points to older entries.",
       inputSchema: z
         .object({
           projectId,
@@ -3083,13 +3086,13 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
         "protect_project_revision",
         z.object({ projectId, revisionId, protected: z.boolean() }).strict(),
       ),
-      annotations: mutate,
+      annotations: { ...mutate, destructiveHint: true },
     },
     plan_project_revision_cleanup: {
       _meta: oauthToolMeta("plan_project_revision_cleanup"),
       title: "Plan cleanup of selected saved revisions",
       description:
-        "Estimate reclaimable Source bytes and check retention for selected revisions. Replan if Project, Draft or Job references change.",
+        "Estimates reclaimable Source bytes and checks retention. Changes to Project, Draft or Job references invalidate the plan.",
       inputSchema: cleanupSelection,
       outputSchema: operationOutput(
         "plan_project_revision_cleanup",
@@ -3157,7 +3160,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("update_project_final_version"),
       title: "Set, replace or clear the Project final version",
       description:
-        "Keep one finished Job's PDF and published SVG outputs without expiry, or pass target null to clear the selection. Replacing or clearing returns the previous Job's outputs to their original expiry. That time may already have passed, and the outputs may then be deleted. Call get_project_final_version first. If a final version is set, tell the user which Job it is and what happens to its outputs, and continue only after the user confirms. Pass the returned selectionRevision, including null, as expectedSelectionRevision. After FINAL_VERSION_CHANGED, read it again and ask again.",
+        "Keeps a finished Job’s PDF and published SVGs indefinitely. A null target clears the selection. Replacing or clearing restores the previous outputs’ original expiry, which may have passed, allowing immediate deletion. expectedSelectionRevision requires the current selectionRevision from get_project_final_version, including null. FINAL_VERSION_CHANGED indicates a stale value.",
       inputSchema: projectFinalVersionUpdateSchema.extend({ projectId }),
       outputSchema: operationOutput(
         "update_project_final_version",
@@ -3186,7 +3189,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("open_project_draft"),
       title: "Open or replace the shared Project draft",
       description:
-        "Continue the draft or start from the latest revision. Use revisionId for an older revision. Supply replaceVersion only after the user confirms replacement.",
+        "Resumes the shared draft or starts from the latest revision or a specified revisionId. replaceVersion replaces that draft version and discards its edits.",
       inputSchema: constrainInput(
         z.strictObject({
           projectId,
@@ -3209,7 +3212,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("get_project_draft_file"),
       title: "Read text from the shared Project draft",
       description:
-        "Read UTF-8 text from the specified draft version. Continue with nextOffset, in UTF-16 code units. Reopen the draft after a version conflict.",
+        "Reads UTF-8 text at a draft version. nextOffset counts UTF-16 code units. Conflicts require a fresh draft version.",
       inputSchema: z
         .object({
           projectId,
@@ -3228,7 +3231,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("apply_project_changes"),
       title: "Apply changes to the shared Project draft",
       description:
-        "Edit files and settings on an exact draft version. Use text or base64, remove:true, or patch with the digest and exact old text. Replay lost replies with the same key and inputs. Set storageDiagnostics to v2 for quota details.",
+        "Edits files and settings at an exact draft version. Accepts text, base64, remove:true or a patch with digest and exact old text. The same key and inputs recover lost replies. storageDiagnostics v2 includes quota details.",
       inputSchema: z
         .object({
           projectId,
@@ -3276,7 +3279,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("render_project_draft"),
       title: "Render a shared draft preview",
       description:
-        "Render a fixed shared draft version as a PDF preview. If the document is unclear, ask first. The draft stays editable and no saved revision is created. Check the returned Job with get_render_status.",
+        "Renders a fixed draft version as a PDF preview without saving a revision. The draft stays editable. get_render_status reports Job progress.",
       inputSchema: z.strictObject({
         projectId,
         version: draftVersion,
@@ -3298,7 +3301,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
       _meta: oauthToolMeta("save_project_draft"),
       title: "Save a draft as a Project revision",
       description:
-        "Save the specified shared draft version with its build settings. Use render_project_revision for final output from the returned revision.",
+        "Saves the exact shared draft version and build settings as a revision available for final rendering.",
       inputSchema: z
         .object({
           projectId,
@@ -3438,7 +3441,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
           })
           .strict(),
       ),
-      annotations: mutate,
+      annotations: { ...mutate, destructiveHint: true },
     },
     delete_project: {
       _meta: oauthToolMeta("delete_project"),
@@ -3539,7 +3542,7 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
             .unwrap()
             .optional()
             .describe(
-              "Optional override. PDF is required and duplicates are rejected. Omit to use the saved outputs.",
+              "Optional override. Requires PDF without duplicates. Defaults to saved outputs.",
             ),
           idempotencyKey,
           reproducibility: dateProfileInput,

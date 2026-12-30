@@ -4,10 +4,10 @@ category: Gestione e sviluppo
 title: Riferimento per la gestione e lo sviluppo
 description: Consulta i dettagli su salvataggio e recupero nel client, autenticazione MCP e procedure di migrazione.
 navOrder: 90
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "5ab643a01266"
-translatedFrom: "f43191573d43"
+revision: "acb26b32dab6"
+translatedFrom: "568277fbfeac"
 ---
 
 ## Salvare e recuperare gli output {#成果物の保存-復旧の仕様}
@@ -228,6 +228,8 @@ L’editor supporta inglese, giapponese, cinese semplificato, coreano, spagnolo,
 ## Registro di controllo {#監査ログ}
 
 L’amministrazione mostra autore, destinazione ed esito di ogni operazione. I dettagli riportano entrambi gli orari. Un risultato assente non indica un errore.
+
+Come proprietario, filtra il registro di controllo per visualizzare i backup non riusciti. Se il server ha confermato un aumento dei dati durante il backup, il motivo appare accanto al risultato.
 
 `GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
 

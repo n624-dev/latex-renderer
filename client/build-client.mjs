@@ -76,6 +76,10 @@ const workspaceAliases = {
     repository,
     "packages/contracts/src/authoring-guide.ts",
   ),
+  "@latex-renderer/contracts/font-preparation": join(
+    repository,
+    "packages/contracts/src/font-preparation.ts",
+  ),
   "@latex-renderer/contracts/renderer-mcp-definitions": join(
     repository,
     "packages/contracts/src/renderer-mcp-definitions.ts",
@@ -83,6 +87,10 @@ const workspaceAliases = {
   "@latex-renderer/contracts/renderer-mcp-messages": join(
     repository,
     "packages/contracts/src/renderer-mcp-messages.ts",
+  ),
+  "@latex-renderer/contracts/font-supply": join(
+    repository,
+    "packages/contracts/src/font-supply.ts",
   ),
   "@latex-renderer/contracts/host-resource-wait": join(
     repository,

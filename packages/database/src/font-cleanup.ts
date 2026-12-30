@@ -25,7 +25,7 @@ export function collectFonts(
     .prepare(
       `SELECT id,sha256 FROM font_versions
     WHERE ${collectible}
-    AND (?=0 OR id NOT IN (SELECT font_id FROM font_registration_blobs
+    AND (?=0 OR id NOT IN (SELECT font_id FROM font_storage_blobs
       WHERE sha256 IN (SELECT substr(value,6) FROM json_each(?))))
     ORDER BY created_at,id LIMIT ?`,
     )
@@ -62,7 +62,7 @@ export function collectFonts(
         const remaining = new Set<string>();
         const references = db
           .prepare(
-            `SELECT sha256,size FROM font_registration_blobs
+            `SELECT sha256,size FROM font_storage_blobs
            WHERE sha256 IN (SELECT value FROM json_each(?))`,
           )
           .iterate(JSON.stringify([...pending.keys()]));

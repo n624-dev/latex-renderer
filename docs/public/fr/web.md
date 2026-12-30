@@ -4,10 +4,10 @@ category: Application web
 title: Convertir des documents dans le navigateur
 description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP et retrouvez vos conversions précédentes.
 navOrder: 12
-updated: "2026-12-29"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "62402dc9e0d5"
-translatedFrom: "f62e1d84895e"
+revision: "67f899020ebf"
+translatedFrom: "d58ec8f66dff"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}
@@ -33,6 +33,10 @@ Pour utiliser un moteur autre que LuaLaTeX, sélectionnez-le dans **Destination 
 **Vérifier les polices** Ouvrez la source envoyée ou le menu d’une révision enregistrée. La vérification utilise le moteur et les polices sélectionnés. Elle ne télécharge ni ne remplace de police. Enregistrez les modifications dans une nouvelle révision. **Exemple de texte (facultatif, 32 unités UTF-16 maximum)** — Seuls les caractères isolés sont vérifiés si une seule variante est identifiée dans le Runtime. Les caractères non vérifiés peuvent être disponibles. L’enregistrement seul ne confirme ni le chargement, ni la composition des glyphes, ni l’incorporation dans le PDF. Vérifiez le journal et le PDF.
 
 **[Polices supplémentaires](/app/fonts/)** — Indiquez la version, le nom et le texte intégral de la licence à l’importation. Sélectionnez les polices dans les options de conversion ou en enregistrant une révision dans l’éditeur. Seuls les administrateurs peuvent les partager. LuaLaTeX ou XeLaTeX requis. Polices variables avec LuaLaTeX uniquement. 16 fichiers et 64 Mio au total maximum. Enregistrez la révision pour utiliser ces polices au prochain aperçu. Les tâches existantes gardent cette version. La désactivation bloque les nouvelles conversions. Toute tâche ou révision qui l’utilise empêche sa suppression.
+
+Avant de relancer la conversion, vérifiez dans le menu de la révision les noms de fichiers, les versions et les identifiants des polices enregistrées.
+
+Avant de relancer la conversion, vérifiez les noms de fichiers, les versions et les identifiants des polices fixées dans le résultat ou le menu de l’historique. Le PDF d’origine reste intact. Les versions actuelles ne remplacent pas les versions invérifiables. Les détails de la conversion indiquent aussi la famille et le style de la police lorsque ces informations sont disponibles. Les détails de production indiquent les polices utilisées dans le PDF.
 
 Tout nouveau partage exige des droits enregistrés, notamment pour le partage et la distribution de l’original. L’envoi de fichiers et l’importation de paquets non signés ne permettent pas encore de les enregistrer. Les polices déjà partagées restent disponibles.
 

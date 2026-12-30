@@ -8,7 +8,7 @@ import {
   type RendererDatabase,
 } from "@latex-renderer/database";
 import { AppError, nowIso, sha256Hex } from "@latex-renderer/shared";
-import type { FontRepair } from "./font-repair.js";
+import type { FontRecheck, FontRepair } from "./font-repair.js";
 import { diagnoseFile } from "./font-repair-storage.js";
 
 export async function diagnoseFonts(
@@ -17,7 +17,11 @@ export async function diagnoseFonts(
   repair: string | undefined,
   authorize: () => void,
   audit: (id: string) => void,
-  scoped?: { userId: string; minimumFree: number; target: FontRepair },
+  scoped?: {
+    userId: string;
+    minimumFree: number;
+    target: FontRepair | FontRecheck;
+  },
 ) {
   authorize();
   // A scoped plan can never authorize the inventory's expired-upload
@@ -52,7 +56,7 @@ export async function diagnoseFonts(
   // Additional registration files share the output directory. Even pending
   // registrations can already have published one or more of their blobs.
   for (const row of db.raw
-    .prepare("SELECT sha256 FROM font_registration_blobs WHERE role<>'output'")
+    .prepare("SELECT sha256 FROM font_storage_blobs WHERE role<>'output'")
     .iterate())
     expected.add(String(row.sha256));
   const expired: string[] = [];
@@ -98,7 +102,7 @@ export async function diagnoseFonts(
       // its temporary ID or newly written evidence as an orphan.
       if (names.some((name) => !expected.has(name)))
         for (const row of db.raw
-          .prepare("SELECT font_id,sha256 FROM font_registration_blobs")
+          .prepare("SELECT font_id,sha256 FROM font_storage_blobs")
           .iterate()) {
           expected.add(String(row.font_id));
           expected.add(String(row.sha256));

@@ -6,10 +6,62 @@ Automatic repair is off. Only an internal caller can supply a
 keep their existing plans, limits and response fields. No route, timer,
 configuration key or production adapter enables recovery.
 
+## Recheck one registration (B17/B18)
+
+1. In the internal Admin API service, call
+   [Notifications.recheckFont](../apps/admin-api/src/services/notifications.ts)
+   with the configured storage root for that database, the owning administrator's
+   user ID and `{ fontId, expiresAt, signal, authorizationRevision }`. Use a
+   live cancellation signal and an absolute deadline in Unix milliseconds.
+   The synchronous revision lookup must check the existing diagnosis permission
+   for this owner and registration on each call. Return a stable nonnegative
+   integer, change it on access changes and return undefined when uncertain.
+   No Manager reservation, privileged helper, Worker or remote source is needed.
+2. The scoped scan checks a ready, selectable registration. It validates the
+   recorded roles and reads each distinct local SHA-256 and length, including
+   conversion options, licence files and documents. For legacy manual
+   uploads and unsigned offline imports the saved output is the original.
+   Follow the same-byte restore procedure below for manual loss. Run a fresh
+   recheck after restoration or repair, once per affected registration even
+   for identical files. Official updates also require the checks below.
+3. The service uses scan start time and the latest stored observation for this
+   registration. It revalidates ownership, authorization, metadata and file
+   identities around the notification write in one transaction. On conflict,
+   a tied or older timestamp, interruption or expiry (at most five minutes),
+   discard the attempt and start a fresh authorized scan. Never replay a report
+   with a new timestamp. A successful call may report damage. Only verified
+   reads of every role close the damage incident. Compatibility needs its own
+   check. Automatic repair failure needs a successful repair or explicit action.
+   No schedule or public endpoint starts this procedure.
+
+### Official pack recheck
+
+1. For an official update supply a synchronous `currentPack(owner, fontId)`
+   lookup alongside `authorizationRevision`. Return `undefined` on uncertainty
+   or revocation. Otherwise return the approved `operationId`, independent
+   current release `pins` (root first, including all dependencies) and a
+   stable offline `verify(manifest, proof, signal)` function. The revision
+   must cover access to the whole generation and changes to trust. The
+   verifier must honor cancellation. Never derive approval from stored
+   evidence, an archive check or a previous successful switch.
+2. Only the owner's enabled target and active successful operation qualify.
+   Check the ordered registrations, rights, target pin, generation digest
+   and [B19 evidence](font-supply-contract.md#durable-official-pack-evidence)
+   held by the first member even when checking another member. Check every
+   local length and SHA-256. Use `packSwitchVerifier` to authenticate each
+   release and rebuild the dependency graph, inventories and ordered file
+   plan. Include reviews for duplicate originals.
+3. The final transaction repeats the approval and registration lookups
+   around the notification write. A changed approval, maintenance generation,
+   file identity or competing observation invalidates the result. Only the
+   requested registration's damage notification can close. This grants no
+   repair, activation or Worker readiness. The [offline tests](../tests/font-pack-recheck.test.ts)
+   supply test keys. No production trust source is connected.
+
 ## Operation handoff
 
-1. Under the existing Update Manager admission and recovery procedure, pass
-   a fresh operation ID, one visible registration ID and the administrator
+1. After checking application update state, pass a fresh repair operation
+   ID, one visible registration ID and the administrator
    who owns it. Supply the managed backup coordination directory, current
    authorization revision, an actor-bound [B6 catalogue](font-supply-contract.md#b6-local-catalogue-and-source-boundary),
    a restricted Worker lease, cache recipe digest and cancellation signal.
@@ -29,12 +81,12 @@ configuration key or production adapter enables recovery.
    The second scan binds the observations and file identities to the complete
    review, membership, scope, owner security version, maintenance generation,
    policy, operation and Worker. The synchronous claim must consume the
-   Manager operation once across processes and survive a failed attempt.
+   repair operation once across processes and survive a failed attempt.
    Keep it independent of a rollback of the store transaction. On failure or
    cancellation reconcile the operation and use a new ID and scan for a retry.
 4. Only ready, selectable, reviewed provider records qualify. Check the
-   active B16 binding and target policy where present. Defer official packs
-   until release proofs and membership can be reauthenticated. Check all
+   active B16 binding and target policy where present. Official packs remain
+   excluded from automatic repair even after a successful recheck. Check all
    references to original and output hashes, including hidden and temporary
    rows. Require the same owner, full provenance, version, inspection and
    licence for each ID. Check rights separately for each scope. An unrelated
@@ -86,7 +138,7 @@ size and SHA-256 in bounded reads. After Worker verification it rechecks
 both names against the verified inode before removing only the private name.
 Mismatches, uncertain reads and unexpected links leave both names intact.
 A crash after publication can leave good bytes without a success audit.
-Reconcile the Manager journal and recheck the Worker separately. A clean
+Reconcile the repair record and recheck the Worker separately. A clean
 scan alone cannot reconstruct a load.
 
 [Offline fixtures](../tests/font-repair.test.ts) use local SQLite connections,
@@ -97,5 +149,4 @@ B3–5 extraction and inspection, real B14 and B16 loads on each supported
 architecture, cancellation and peak memory limits. Verify service ownership,
 same-filesystem links, directory sync, space limits and concurrent backup,
 collection and restore on a disposable installation. Approve quarantine
-retention, access and capacity before scheduling any work. Notifications
-and user interfaces remain separate.
+retention, access and capacity before scheduling any work. See [font notifications](notifications.md#フォントの対象別通知) for the evidence required by each cause.

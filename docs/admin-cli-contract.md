@@ -8,6 +8,42 @@ stdout are terminals. With redirected streams, specify a subcommand.
 
 `users get <id>` includes the effective storage and active Job limits, their sources and usage. The terminal menu shows a table. For `max_user_active_jobs` and `max_user_storage_bytes`, select `system config set` or `reset` and specify `--user <id>`. Leaving that field empty changes the whole server. See [account limits](../ADMIN_GUIDE.md#set-limits-for-one-user).
 
+## Review font updates
+
+`system font-updates --json` makes one `GET /system/font-updates` with
+`admin:system:read`. There is no account selector. The result is the
+[Admin snapshot](font-supply-contract.md#b22-administration-snapshot).
+`truncated` and each `historyTruncated` flag mean older entries were omitted.
+JSON preserves `failure` and the optional `cancellationReason`. Text output
+explains a storage change only when the reason is `storage_changed`.
+JSON keeps `retired: true` only when present. Text keeps the success status
+and explains why you cannot roll back to the removed version.
+Each target may include `retirement`. Text shows the disabled policy once
+per target. When `lastDeferral` is present and non-null, text also shows
+the past reason and UTC time. JSON preserves the fixed reason code and
+millisecond timestamp. Missing data makes no safety claim.
+Use `--format text` for a localized summary. Check `notifications list`
+separately for visible notices. No notice is marked seen by this command.
+
+`system set-font-updates 1 --expected-revision 0 --enabled on --normal-updates off --security-updates on --reason Review --yes`
+makes one `PATCH /system/font-updates` with `admin:system:write`. Replace
+the ID, revision and audit reason. All options are required. Use decimal
+integers and `on` or `off`. The CLI checks the returned ID, next revision,
+saved choices and disabled policy before printing. After a conflict or
+uncertain response, read again. See [target preferences](font-supply-contract.md#b15b22-target-preferences).
+
+## Review a Fontsource pause after restore
+
+`system status` includes `fontsourcePaused: true` only during the pause.
+`system preview-fontsource` posts an empty object to `/system/fontsource/preview`.
+Read the localized `message` and keep the returned `previewToken` for this
+review. [Confirm once](../CLI_GUIDE.md#fontsource-after-restore) with
+`system confirm-fontsource --preview-token TOKEN --yes`. This sends only
+`previewToken` to `POST /system/fontsource/confirm` with the same key.
+Both steps require `admin:system:write`. Success returns
+`{"fontsourcePaused":false}`. After an interrupted request, read status.
+Never replay an approval automatically.
+
 ## Apply shorter retention periods to existing data
 
 Both commands use `POST /system/retention`. Set the shell variable `USER_ID` to

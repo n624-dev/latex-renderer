@@ -6,8 +6,8 @@ description: Compile TeX no terminal e baixe o PDF, o registro e as prévias.
 navOrder: 30
 updated: "2026-12-29"
 since: "v1.0.0"
-revision: "eb48fd7c9f3f"
-translatedFrom: "ca9cf22eac4c"
+revision: "ec47069cba26"
+translatedFrom: "7c18f08b9f64"
 ---
 
 No diretório que contém `main.tex`, execute `n624-latex main.tex` para salvar o PDF nesse mesmo diretório. No primeiro uso, [instale a CLI](/pt/docs/client/) e configure a conexão.
@@ -341,7 +341,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Veja as entradas, as condições e as medições de cada etapa. Use `--limit` e passe `page.nextOffset` como `--offset` na página seguinte. Com `render:pdf:inspect`, você também pode ler as mensagens salvas do qpdf. O PDF pode abrir mesmo se a verificação da estrutura falhar.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Veja as entradas, as condições e as medições de cada etapa. Use `--limit` e passe `page.nextOffset` como `--offset` na página seguinte. Com `render:pdf:inspect`, você também pode ler as mensagens salvas do qpdf. O PDF pode abrir mesmo se a verificação da estrutura falhar. Após `projects render` ou `jobs retry`, use `jobs manifest <jobId>` na mesma conexão com o ID da tarefa retornado. `fontEvidence.pinned` mostra as versões e os IDs fixados. Se o servidor devolver esses dados ao aceitar o trabalho, a CLI os mostra automaticamente na saída de erro do terminal ou no resultado do menu, sem outra consulta. A seleção não comprova o uso no PDF.
   - **Verificação da estrutura do PDF**
     - `passed` — Aprovada
     - `failed` — Falhou
@@ -434,3 +434,5 @@ Use LuaLaTeX para fontes variáveis. Fontes coloridas não são aceitas. `fonts 
 ## Registro de auditoria {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` lista as falhas, incluindo recusas e tempos esgotados. O JSON mantém cada evento e adiciona `outcome`.
+
+Com uma chave de proprietário que permita ler o registro de auditoria e o estado do sistema, a saída de texto pode indicar que o volume de dados aumentou durante um backup com falha.

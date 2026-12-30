@@ -3053,11 +3053,15 @@ MUTATION_PATH = "/run/latex-renderer-mutation/mutation.lock"
 RESTORE_STATE = "/var/lib/latex-renderer-restore"
 
 
+class _HostLockBusy(GenerationBusy):
+    """An exclusive flock failed before dispatch."""
+
+
 def exclude(fd, path):
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        raise GenerationBusy("Host operation in progress.") from None
+        raise _HostLockBusy("Host operation in progress.") from None
     info = os.fstat(fd)
     if info.st_nlink != 1 or not os.path.samestat(info, os.lstat(path)):
         raise ValueError("Host lock identity changed")
@@ -3208,6 +3212,7 @@ def admission_locks(stack, args):
     # Clean boot recovery and controller readiness do not require admission.
     bootstrap = args in (["bootstrap-boot"], ["bootstrap-resume"]) or args[:1] == ["updater-bootstrap"]
     helper = bootstrap or args[:1] in (["updater-helper"], ["recovery-point"])
+    activating = args in (["updater-activation-step"], ["updater-activate"])
     if args[:1] == ["updater-bootstrap"]:
         if os.geteuid() != 0:
             raise SystemExit(77)
@@ -3219,7 +3224,7 @@ def admission_locks(stack, args):
     if args == ["updater-recover"]:
         if updater_state()["pending"] is None:
             return ()
-    elif not helper and args not in (["updater-activation-step"], ["updater-activate"], ["updater-resume"]):
+    elif not helper and not activating and args != ["updater-resume"]:
         return ()
     _, mutation = stack.enter_context(open_sealed(MUTATION_PATH))
     try:
@@ -3228,8 +3233,7 @@ def admission_locks(stack, args):
         if args != ["updater-helper"] or not activation_preparation(mutation):
             raise
         mutation = None
-    if (args in (["updater-activation-step"], ["updater-activate"], ["updater-resume"],
-                 ["updater-recover"], ["updater-helper"], ["recovery-point"])
+    if ((activating or args in (["updater-resume"], ["updater-recover"], ["updater-helper"], ["recovery-point"]))
             and os.path.lexists(APP + "/updater/host-policy-bootstrap.json")):
         raise GenerationBusy("Finish Updater bootstrap first.")
     require_restore_complete()
@@ -3238,12 +3242,18 @@ def admission_locks(stack, args):
         # Even opening the helper lock can create or chmod it. Check first.
         if stat.S_IMODE(info.st_mode) != 0o440 or info.st_gid != grp.getgrnam("latex-renderer").gr_gid:
             raise ValueError("Expected the protected host mutation lock")
-    # A pending controller can request independent host tool preparation.
-    # Its fixed nested request already proved the outer bootstrap owns mutation.
-    if collecting:
+    if activating:
+        # Exit 76 releases mutation after the listener and controller stop.
+        # The frozen bootstrap needs a fresh decision before slot selection.
+        require_updater_journals_idle("Updater activation")
+    elif args == ["updater-resume"] and updater_state()["pending"] is not None:
+        raise ValueError("Recover interrupted Updater activation first")
+    elif collecting:
         # The selected slot may predate journal-aware collection.
         require_updater_journals_idle("collection")
     elif bootstrap or args == ["updater-recover"] or (args == ["updater-helper"] and updater_state()["pending"] is not None):
+        # A pending controller's fixed nested request already proved the
+        # outer bootstrap owns mutation.
         require_updater_journals_idle()
     elif args == ["updater-helper"]:
         # Exit 75 is the controller's preparation refusal. A deployment
@@ -3374,6 +3384,102 @@ _UPDATE_GUARDS = ("refresh-host-runtime.mjs", "server-install-files.mjs", "serve
                   "ingress-reload-entry.mjs", "ingress-reload.mjs", "ingress-reload-store.mjs")
 
 
+def _checked_update_bytes(tree, name, maximum=4 * 1024 * 1024):
+    path = tree.root + "/" + name
+    with open_sealed(path) as (_, fd):
+        info = os.fstat(fd)
+        if (info.st_nlink != 1 or not 0 < info.st_size <= maximum or
+                file_version(info) != tree.versions[path]):
+            raise ValueError("Invalid update evidence")
+        with os.fdopen(fd, "rb", closefd=False) as source:
+            data = source.read(info.st_size + 1)
+        if (len(data) != info.st_size or file_version(os.fstat(fd)) != tree.versions[path] or
+                hashlib.sha256(data).hexdigest() != tree.digests[path]):
+            raise ValueError("Changed update evidence")
+    return data
+
+
+def _update_manifest(tree):
+    def unique(pairs):
+        value = dict(pairs)
+        if len(value) != len(pairs):
+            raise ValueError("Ambiguous release metadata")
+        return value
+
+    def invalid(_):
+        raise ValueError("Invalid release metadata")
+
+    raw = _checked_update_bytes(tree, ".latex-renderer-release.json", 128 * 1024)
+    manifest = json.loads(raw.decode("utf-8"), object_pairs_hook=unique, parse_constant=invalid)
+    version, commit = manifest["version"], manifest["commit"]
+    if (not re.fullmatch(VERSION + r"(?:-rc\.[1-9][0-9]*)?", version) or
+            not re.fullmatch("[a-f0-9]{40}", commit) or manifest["tag"] != "v" + version or
+            os.path.basename(tree.root) != "v" + version + "-" + commit[:12]):
+        raise ValueError("Inconsistent release metadata")
+    return manifest
+
+
+def _update_slot_tools(application, rollback, slot):
+    # The running controller can still belong to the retained release.
+    # Only an exact, unique envelope ID selects its checked originals.
+    slot_id = os.path.basename(slot.root)
+    if (not re.fullmatch("[a-f0-9]{64}", slot_id) or
+            slot.digests[slot.root + "/envelope.json"] != slot_id):
+        return False
+    sources = [tree for tree in (application, rollback)
+               if tree.digests.get(tree.root + "/.latex-renderer-updater.json") == slot_id]
+    if len(sources) != 1:
+        return False
+    source = sources[0]
+    slot.revalidate()
+    raw = _checked_update_bytes(slot, "envelope.json")
+    if raw != _checked_update_bytes(source, ".latex-renderer-updater.json", 128 * 1024):
+        return False
+    manifest = _update_manifest(source)
+    files = json.loads(raw.decode("utf-8"))["files"]
+    bundle = "deploy/scripts/host-tools.mjs"
+    required = {bundle, "deploy/scripts/update-manager.mjs", "deploy/scripts/update-manager-helper.mjs"}
+    if (not isinstance(files, dict) or not required <= files.keys() or
+            len(files) > 64 or len(slot.digests) != len(files) + 1):
+        return False
+    # Recreate the bootstrap-v1 envelope from checked payloads. Compare
+    # bytes so duplicate keys and alternate encodings cannot hide a claim.
+    payload = {}
+    for name in files:
+        if name != "package.json" and not re.fullmatch(r"deploy/scripts/[A-Za-z0-9_-]+\.(?:mjs|sh)", name):
+            return False
+        path = slot.root + "/" + name
+        size = slot.versions[path][1]
+        if not 0 < size <= 4 * 1024 * 1024:
+            return False
+        payload[name] = dict(sha256=slot.digests[path], bytes=size)
+    envelope = dict(schemaVersion=1, requiredNodeMajor=24, version=manifest["version"],
+                    commit=manifest["commit"], files=payload)
+    if raw != (json.dumps(envelope, separators=(",", ":")) + "\n").encode():
+        return False
+
+    # Only now read the bundle as data. Require the exact packageUpdaterTools
+    # encoding in its fixed order, including both delimiters and the final LF.
+    packed = _checked_update_bytes(slot, bundle)
+    if packed != _checked_update_bytes(source, bundle):
+        return False
+    prefix, suffix = b"export default ", b";\n"
+    embedded = json.loads(packed[len(prefix):-len(suffix)].decode("utf-8"))
+    tools = {}
+    for name in ("privileged-runtime.py", "install-github-cli.py"):
+        path = "deploy/scripts/" + name
+        if not isinstance(embedded[name], str):
+            return False
+        data = embedded[name].encode("utf-8")
+        digest = hashlib.sha256(data).hexdigest()
+        if (digest != source.digests[source.root + "/" + path] or
+                digest != application.digests[application.root + "/" + path] or
+                data != _checked_update_bytes(source, path)):
+            return False
+        tools[name] = embedded[name]
+    return packed == prefix + json.dumps(tools, ensure_ascii=False, separators=(",", ":")).encode() + suffix
+
+
 def _update_guard_refusal(application, rollback, slot, host):
     def matches(tree, names):
         for name in names:
@@ -3390,9 +3496,14 @@ def _update_guard_refusal(application, rollback, slot, host):
         expected = application.digests.get(application.root + path)
         if not expected or any(tree.digests.get(tree.root + path) != expected for tree in (host, rollback)):
             return "template-incompatible"
-    if not matches(slot, ("privileged-runtime.py", "update-manager-helper.mjs", "updater-slot-entry.mjs",
+    if not matches(slot, ("update-manager-helper.mjs", "updater-slot-entry.mjs",
                           "server-install-store.mjs", "mutation-lock.mjs", "release-retention.mjs",
                           "prepare-host.sh", "deploy-production-release.sh")):
+        return "updater-incompatible"
+    try:
+        if not _update_slot_tools(application, rollback, slot):
+            return "updater-incompatible"
+    except (KeyError, OSError, TypeError, ValueError, RecursionError):
         return "updater-incompatible"
     if not matches(host, ("privileged-runtime.py", "ingress-preload.mjs", "ingress-runtime-host.mjs",
                           "ingress-runtime-apply.mjs", "ingress-runtime-online.mjs", "ingress-candidate-probe.mjs",
@@ -3458,15 +3569,18 @@ def _apply_update_ingress(pins, rollback, version, pair, slot):
             refusal = _update_guard_refusal(application, rollback, slot, host)
             if refusal:
                 return refusal
-            manifest = runtime_policy(release + "/.latex-renderer-release.json")
-            if (manifest.get("version") != version or not re.fullmatch("[a-f0-9]{40}", manifest.get("commit", "")) or
-                    not release.endswith("-" + manifest["commit"][:12])):
+            try:
+                manifest = _update_manifest(application)
+            except (KeyError, OSError, TypeError, ValueError, RecursionError):
+                return "release-changed"
+            if manifest["version"] != version:
                 return "release-changed"
             # Activation cannot begin until this helper releases admission.
             # The running and nominated controllers must both be compatible.
             state = updater_state()
             target = application.digests.get(release + "/.latex-renderer-updater.json")
             if (state["pending"] is not None or state["current"] != os.path.basename(slot.root) or
+                    state["candidate"] == state["current"] or
                     target != (state["current"] if state["candidate"] is None else state["candidate"])):
                 return "updater-incompatible"
             nominated = slot if state["candidate"] is None else _checked_slot(pins, target)
@@ -3821,6 +3935,12 @@ def launch_updater(pins, action, arguments=()):
         else:
             if action == "resume":
                 trees.append(host_modules("activation"))
+                # ExecStopPost runs even on refusal before stop. Veto a new stop,
+                # but allow transport recovery for an already stopped controller.
+                try:
+                    require_updater_journals_idle("stopping the Updater")
+                except (OSError, ValueError):
+                    settings["LATEX_RENDERER_UPDATER_PRESERVE_RUNNING"] = "1"
             entry, args = "latex-renderer-updater-transport.mjs", (action,)
     elif action == "bootstrap":
         cwd = (APP + "/updater/bootstrap-recovery" if arguments[0] in ("bootstrap-boot", "bootstrap-resume")
@@ -4072,6 +4192,8 @@ def launch_account_command(pins, command):
         env = {k: v for k, v in os.environ.items() if k.startswith(("BACKUP_", "UPDATE_MANAGER_"))
                or k in ("DATABASE_PATH", "STORAGE_ROOT", "CREDENTIALS_DIRECTORY",
                         "UPDATE_REFRESH_MAX_WAIT_MS", "UPDATE_REFRESH_POLL_MS")}
+        if backup and re.fullmatch(r"[0-9a-f]{32}", os.environ.get("INVOCATION_ID", "")):
+            env["INVOCATION_ID"] = os.environ["INVOCATION_ID"]
         _run_node(tools + "/node", "deploy/scripts/" + command + ".mjs",
                   ("--create-only",) if backup else (), cwd=release, trees=(tree,), settings=env,
                   pins=pins, credentials=(user.pw_uid, group, groups))
@@ -4153,6 +4275,22 @@ def run_preflight():
     module["main"](sys.modules[__name__])
 
 
+def _helper_lock_wait(data):
+    try:
+        request = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return 0
+    if request == {"verb": "schedule-manager-restart"}:
+        return 60
+    if (isinstance(request, dict) and request.get("lockProtocol") == 2
+            and request.get("verb") in ("apply-locked", "rollback-locked")):
+        # Older controllers do not send a balance. Never extend the host limit.
+        remaining = request.get("lockWaitMs", 60000)
+        if type(remaining) is int and 0 <= remaining <= 60000:
+            return remaining / 1000
+    return 0
+
+
 def main(args):
     """Dispatch fixed host operations with their supported arguments."""
     if args == ["ingress-post-start"]:
@@ -4162,23 +4300,33 @@ def main(args):
         with open_sealed(APP + "/updater", stat.S_ISDIR) as (_, parent):
             if not has_entry(parent, "host-policy-bootstrap.json"):
                 return
+    data = None
+    deadline = None
     if args == ["updater-helper"]:
         data = _helper_input()
         if _status_request(data):
             return
-        if data:
-            _replay_helper_input(data)
+        if wait := _helper_lock_wait(data):
+            deadline = time.monotonic() + wait
     # The transient service starts while the manual owner still holds
     # admission. Drop every descriptor between bounded attempts.
     for attempt in range(120):
+        # Activation preparation can inspect stdin during a failed attempt.
+        if data:
+            _replay_helper_input(data)
+        delay = 1
         with ExitStack() as stack:
             try:
                 locks = admission_locks(stack, args)
-            except GenerationBusy:
+            except GenerationBusy as error:
                 if args == ["recovery-point", "gc"]:
                     print("Recovery GC deferred: update in progress")
                     return
-                if args != ["bootstrap-resume"] or attempt == 119:
+                if deadline is not None and isinstance(error, _HostLockBusy):
+                    delay = min(delay, deadline - time.monotonic())
+                    if delay <= 0 or attempt == 119:
+                        raise
+                elif args != ["bootstrap-resume"] or attempt == 119:
                     raise
             else:
                 if args == ["bootstrap-resume"]:
@@ -4191,7 +4339,7 @@ def main(args):
                 with GenerationPins() as pins:
                     pins.admission = locks
                     return dispatch(args, pins)
-        time.sleep(1)
+        time.sleep(delay)
 
 
 def dispatch(args, pins):

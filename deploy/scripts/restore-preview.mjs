@@ -129,6 +129,69 @@ function preserveTicketRevocations(db) {
       WHERE excluded.expires_at > revoked_tickets.expires_at`);
 }
 
+// Compare before taking the union. A second pass after stopping writers
+// sees the already normalized private copy, so a pause must be sticky.
+function preserveFontsource(db) {
+  const live = db
+    .prepare(
+      "SELECT generation,paused FROM main.fontsource_continuity WHERE singleton=1",
+    )
+    .get();
+  const saved = db
+    .prepare(
+      "SELECT generation,paused FROM saved.fontsource_continuity WHERE singleton=1",
+    )
+    .get();
+  requireRestore(live && saved);
+  requireRestore(
+    !db
+      .prepare(
+        `SELECT 1 FROM main.fontsource_pins a
+    JOIN saved.fontsource_pins b USING(path)
+    WHERE a.sha256<>b.sha256 OR a.size<>b.size OR a.review_sha256<>b.review_sha256 LIMIT 1`,
+      )
+      .get(),
+  );
+  const different =
+    live.paused ||
+    saved.paused ||
+    live.generation !== saved.generation ||
+    db
+      .prepare(
+        `SELECT 1 FROM main.fontsource_pins a FULL JOIN saved.fontsource_pins b USING(path)
+      WHERE a.path IS NULL OR b.path IS NULL LIMIT 1`,
+      )
+      .get();
+  if (different) {
+    db.exec(`UPDATE saved.fontsource_continuity SET paused=1;
+      INSERT INTO saved.fontsource_pins
+      SELECT a.* FROM main.fontsource_pins a
+      WHERE NOT EXISTS (SELECT 1 FROM saved.fontsource_pins b WHERE b.path=a.path)`);
+  }
+}
+
+// Keep both histories on the private copy. Neither side can clear a
+// revocation or replace a binding. No row grants current approval.
+function preserveCatalogueReviews(db) {
+  requireRestore(
+    !db
+      .prepare(
+        `SELECT 1 FROM main.font_catalogue_reviews a
+    JOIN saved.font_catalogue_reviews b USING(source,item_id,version)
+    WHERE a.artifact_sha256<>b.artifact_sha256 OR a.artifact_size<>b.artifact_size
+       OR a.review_sha256<>b.review_sha256 OR a.review<>b.review LIMIT 1`,
+      )
+      .get(),
+  );
+  db.exec(`INSERT INTO saved.font_catalogue_reviews
+    SELECT a.* FROM main.font_catalogue_reviews a
+    WHERE NOT EXISTS (SELECT 1 FROM saved.font_catalogue_reviews b
+      WHERE (b.source,b.item_id,b.version)=(a.source,a.item_id,a.version));
+    UPDATE saved.font_catalogue_reviews AS b SET revoked=1
+    WHERE b.revoked=0 AND EXISTS (SELECT 1 FROM main.font_catalogue_reviews a
+      WHERE (a.source,a.item_id,a.version)=(b.source,b.item_id,b.version) AND a.revoked=1)`);
+}
+
 function compare(current, backup, version, createdAt) {
   const db = new DatabaseSync(current);
   try {
@@ -147,7 +210,12 @@ function compare(current, backup, version, createdAt) {
     // Both preview and the post-stop comparison use a private copy of live data.
     if (tables.some(({ name }) => name === "revoked_tickets"))
       preserveTicketRevocations(db);
-    const sources = inputs(backup, createdAt);
+    preserveFontsource(db);
+    const mergeReviews = !!db
+      .prepare("SELECT 1 FROM main.font_catalogue_reviews LIMIT 1")
+      .get();
+    if (mergeReviews) preserveCatalogueReviews(db);
+    const sources = inputs(backup, createdAt, mergeReviews);
     const lostOrChanged = {},
       newer = {};
     for (const { name, type } of tables) {
@@ -279,10 +347,12 @@ export async function inspectCurrent(
   }
 }
 
-function inputs(path, createdAt) {
+function inputs(path, createdAt, mergedReviews) {
   const db = new DatabaseSync(path);
   try {
     db.exec("PRAGMA trusted_schema=OFF");
+    // Check the merged history and its total budget before switching.
+    if (mergedReviews) fontBackupRows(db);
     for (const table of ["project_revisions", "project_draft_files"]) {
       requireRestore(
         !db
@@ -477,8 +547,15 @@ export async function stageRestore(host, work, candidate) {
     await rename(join(work, "project-sources", source.id, "source.zip"), path);
   }
   const db = new DatabaseSync(backup);
+  let fontsourcePaused;
   try {
     db.exec("PRAGMA trusted_schema=OFF; BEGIN");
+    fontsourcePaused =
+      db
+        .prepare(
+          "UPDATE fontsource_continuity SET generation=lower(hex(randomblob(32))) WHERE singleton=1 AND paused=1",
+        )
+        .run().changes === 1;
     const setting = db.prepare(
       "INSERT OR REPLACE INTO system_settings(key,value_json,updated_by,updated_at) VALUES(?,?,'host-restore',?)",
     );
@@ -510,7 +587,7 @@ export async function stageRestore(host, work, candidate) {
   );
   await syncDirectory(work);
   await capacity(host, 0);
-  return { files, expected };
+  return { files, expected, fontsourcePaused };
 }
 
 export async function verifyInstalled(host, { files, expected }) {
