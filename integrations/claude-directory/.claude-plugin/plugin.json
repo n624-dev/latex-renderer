@@ -1,0 +1,16 @@
+{
+  "name": "latex-renderer",
+  "displayName": "LaTeX Renderer",
+  "version": "1.12.2",
+  "description": "Create and edit LaTeX projects, compile PDFs, and review page previews and compiler messages on your connected LaTeX Renderer server.",
+  "author": {
+    "name": "n624-dev",
+    "url": "https://github.com/n624-dev"
+  },
+  "license": "Apache-2.0",
+  "icon": "./.claude-plugin/icon.png",
+  "privacyPolicyUrl": "https://latex-render.n624.jp/en/privacy/",
+  "supportUrl": "https://latex-render.n624.jp/en/docs/troubleshooting/#%E5%95%8F%E3%81%84%E5%90%88%E3%82%8F%E3%81%9B",
+  "termsOfServiceUrl": "https://latex-render.n624.jp/en/terms/",
+  "documentationUrl": "https://latex-render.n624.jp/en/docs/"
+}
