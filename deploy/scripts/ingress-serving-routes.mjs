@@ -74,9 +74,14 @@ async function probeServing(input, version, io, cancellation, request) {
   const pause = io.pause ?? delay;
   const wait = () => pause(25, undefined, { signal });
   // Synchronous procfs and unit checks can delay timer delivery.
+  const expired = () =>
+    stage?.(cancellation?.aborted ? "routes-cancelled" : "routes-deadline");
   function checkDeadline() {
+    if (signal.aborted) expired();
     signal.throwIfAborted();
-    requireProof(globalThis.performance.now() < until);
+    const live = globalThis.performance.now() < until;
+    if (!live) expired();
+    requireProof(live);
   }
   const inspect = async (resume) => {
     checkDeadline();
@@ -165,8 +170,9 @@ async function probeServing(input, version, io, cancellation, request) {
         }
         checkDeadline();
         stage?.(name + "-request");
+        const mark = stage ? (step) => stage(name + "-" + step) : undefined;
         const response = await boundedIngressRequest(
-          io.request,
+          mark ? (options) => io.request(options, mark) : io.request,
           {
             hostname: host,
             port,
@@ -183,7 +189,7 @@ async function probeServing(input, version, io, cancellation, request) {
             signal,
           },
           "Serving route request failed",
-          { body, raw: request !== undefined },
+          { body, raw: request !== undefined, mark },
         );
         requireProof(
           isDeepStrictEqual(worker, await inspect(name + "-generation")),
@@ -245,6 +251,9 @@ async function probeServing(input, version, io, cancellation, request) {
   });
   try {
     return await Promise.race([verify(), deadline]);
+  } catch (error) {
+    if (signal.aborted) expired();
+    throw error;
   } finally {
     signal.removeEventListener("abort", abort);
   }

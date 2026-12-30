@@ -38,43 +38,47 @@ export function boundedIngressRequest(
   send,
   options,
   failure,
-  { body, raw = false } = {},
+  { body, raw = false, mark = undefined } = {},
 ) {
   const { signal } = options;
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
+    mark?.("send");
     const call = send(options);
     let done = false;
-    const fail = () => {
+    const fail = (reason) => {
       if (done) return;
       done = true;
-      signal.removeEventListener("abort", fail);
+      mark?.(signal.aborted ? "abort" : reason);
+      signal.removeEventListener("abort", abort);
       call.destroy();
       reject(new Error(failure));
     };
-    call.on("error", fail);
-    signal.addEventListener("abort", fail, { once: true });
+    const abort = () => fail("abort");
+    call.on("error", () => fail("call-error"));
+    signal.addEventListener("abort", abort, { once: true });
     call.on("upgrade", (_response, socket) => {
       socket.destroy();
-      fail();
+      fail("upgrade");
     });
     call.on("response", (response) => {
       let size = 0;
       const chunks = [];
-      response.on("error", fail);
-      response.on("aborted", fail);
+      response.on("error", () => fail("body-error"));
+      response.on("aborted", () => fail("body-aborted"));
       response.on("data", (chunk) => {
         if (done) return;
         size += chunk.length;
-        if (size > 16384) fail();
+        if (size > 16384) fail("oversize");
         else chunks.push(chunk);
       });
       response.on("end", () => {
         if (done) return;
-        if (!response.complete || response.rawTrailers.length || signal.aborted)
-          return fail();
+        if (!response.complete) return fail("incomplete");
+        if (response.rawTrailers.length) return fail("trailers");
+        if (signal.aborted) return abort();
         done = true;
-        signal.removeEventListener("abort", fail);
+        signal.removeEventListener("abort", abort);
         const bytes = Buffer.concat(chunks);
         resolve({
           status: response.statusCode,
@@ -84,11 +88,11 @@ export function boundedIngressRequest(
       });
     });
     try {
-      if (signal.aborted) fail();
+      if (signal.aborted) abort();
       else if (body === undefined) call.end();
       else call.end(body);
     } catch {
-      fail();
+      fail("end-error");
     }
   });
 }

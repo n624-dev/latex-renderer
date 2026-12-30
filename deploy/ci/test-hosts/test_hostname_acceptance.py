@@ -104,6 +104,8 @@ class TerminalTest(unittest.TestCase):
     def test_activation_failure_only_reads_fixed_stage_and_preserves_rejection(self):
         for result in ("readers", "stop", "health", "config", "listen", "probe", "armed", "ready",
                        "routes-review", "routes-resample-listener", "routes-journal-match", "routes-snapshot-read",
+                       "routes-health-leaf-read", "routes-health-peer-match", "routes-health-call-error",
+                       "routes-health-body-aborted", "routes-deadline", "routes-cancelled",
                        "routes-gateway-response", "routes-host-tls", "routes-private", "routes-health-request-private",
                        "private", subprocess.CalledProcessError(1, "private")):
             action = Mock(side_effect=[result, {}])

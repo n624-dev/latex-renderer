@@ -117,17 +117,44 @@ it("bounds even a stalled worker inspection with the common deadline", async () 
     .mockReturnValue(timer.signal);
   try {
     const { io } = fixture();
+    const stages: string[] = [];
     const result = verifyServingRoutes(custom, "1.13.0", {
       ...io,
+      routeStage: (name: string) => stages.push(name),
       routeWorker: () => new Promise<never>(() => {}),
     });
     expect(deadline).toHaveBeenCalledWith(12000);
     timer.abort();
     await expect(result).rejects.toThrow("interrupted");
+    expect(stages.at(-1)).toBe("routes-deadline");
     expect(io.connect).not.toHaveBeenCalled();
   } finally {
     deadline.mockRestore();
   }
+});
+
+it("distinguishes cancellation during the first request from the route deadline", async () => {
+  const { io, requests } = fixture();
+  const signal = new AbortController();
+  const stages: string[] = [];
+  await expect(
+    verifyServingRoutes(
+      custom,
+      "1.13.0",
+      {
+        ...io,
+        routeStage: (name: string) => stages.push(name),
+        request(options: Parameters<typeof io.request>[0]) {
+          const call = io.request(options);
+          call.end = () => signal.abort();
+          return call;
+        },
+      },
+      signal.signal,
+    ),
+  ).rejects.toThrow();
+  expect(requests).toHaveLength(1);
+  expect(stages.at(-1)).toBe("routes-cancelled");
 });
 
 it("uses only the private backend for automatic LAN", async () => {

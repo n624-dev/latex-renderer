@@ -227,13 +227,16 @@ export async function verifyReturnDestination(
         },
         // The route verifier checks SNI, trust and process ownership. Also
         // require the installed leaf on every actual request socket.
-        request(options) {
+        request(options, mark = undefined) {
+          mark?.("leaf-read");
           const socket = options.createConnection();
-          requireProof(
-            socket.getPeerX509Certificate().fingerprint256 ===
-              leaf.fingerprint256,
-          );
-          return io.request(options);
+          const peer = socket.getPeerX509Certificate();
+          mark?.("leaf-match");
+          requireProof(peer && peer.fingerprint256 === leaf.fingerprint256);
+          mark?.("send");
+          return mark && observer.open
+            ? io.request(options, mark)
+            : io.request(options);
         },
       },
       signal,

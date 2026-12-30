@@ -288,13 +288,15 @@ export function installationDestinationObserver(
           pinned ??= Object.freeze(current);
           return pinned;
         },
-        request(options) {
+        request(options, mark = undefined) {
+          mark?.("authorized");
           const socket = options.createConnection();
-          requireProof(
-            socket.authorized === true &&
-              socket.getPeerX509Certificate()?.fingerprint256 ===
-                leaf.fingerprint256,
-          );
+          requireProof(socket.authorized === true);
+          mark?.("peer-read");
+          const peer = socket.getPeerX509Certificate();
+          mark?.("peer-match");
+          requireProof(peer?.fingerprint256 === leaf.fingerprint256);
+          mark?.("send");
           return io.request(options);
         },
       };

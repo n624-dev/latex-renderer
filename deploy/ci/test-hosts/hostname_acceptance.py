@@ -144,7 +144,7 @@ ROUTE_STAGES = {
     "routes-" + name for name in (
         "generate", "nginx", "management", "auth", "certificate", "open", "phase", "unit", "profile", "chain", "window",
         "origin", "input", "worker", "version", "review", "lock", "pin", "journal-read", "journal-match",
-        "snapshot-read", "snapshot-match", "relock", "stability", "challenge", "template", "result",
+        "snapshot-read", "snapshot-match", "relock", "stability", "challenge", "template", "result", "deadline", "cancelled",
     )
 } | {
     "routes-" + sample + "-" + step
@@ -153,7 +153,9 @@ ROUTE_STAGES = {
 } | {
     "routes-" + probe + "-" + step
     for probe in ("health", "gateway", "host", "relay")
-    for step in ("interface", "connect", "socket", "tls", "request", "generation", "response")
+    for step in ("interface", "connect", "socket", "tls", "request", "generation", "response",
+                 "leaf-read", "leaf-match", "authorized", "peer-read", "peer-match", "send", "end-error",
+                 "abort", "call-error", "upgrade", "body-error", "body-aborted", "oversize", "incomplete", "trailers")
 }
 
 

@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { expect, it, vi } from "vitest";
 import { verifyReturnDestination } from "../deploy/scripts/public-address-return-health.mjs";
 import { installationDestinationObserver } from "../deploy/scripts/public-address-return-observer.mjs";
@@ -95,6 +96,19 @@ it.each([
   ["pin", "routes-pin"],
   ["peer", "routes-health-socket"],
   ["tls", "routes-health-tls"],
+  ["leaf-read", "routes-health-leaf-read"],
+  ["leaf-match", "routes-health-leaf-match"],
+  ["peer-read", "routes-health-peer-read"],
+  ["peer-match", "routes-health-peer-match"],
+  ["send", "routes-health-send"],
+  ["end-error", "routes-health-end-error"],
+  ["call-error", "routes-health-call-error"],
+  ["upgrade", "routes-health-upgrade"],
+  ["body-error", "routes-health-body-error"],
+  ["body-aborted", "routes-health-body-aborted"],
+  ["oversized route", "routes-health-oversize"],
+  ["incomplete", "routes-health-incomplete"],
+  ["trailers", "routes-health-trailers"],
   ["health", "routes-health-response"],
   ["stale", "routes-gateway-response"],
   ["missing HSTS", "routes-host-response"],
@@ -136,6 +150,64 @@ it.each([
           f.controls.directory++;
           return Promise.resolve();
         });
+    const send = vi.spyOn(f.io, "request");
+    if (
+      ["leaf-read", "leaf-match", "peer-read", "peer-match"].includes(fault)
+    ) {
+      const connect = f.io.tlsConnect.getMockImplementation();
+      if (!connect) throw new Error("Missing TLS fixture");
+      f.io.tlsConnect.mockImplementationOnce((options) => {
+        const socket = connect(options);
+        const read = socket.getPeerX509Certificate;
+        let reads = 0;
+        socket.getPeerX509Certificate = () => {
+          if (++reads === 1 && fault.startsWith("peer-")) return read();
+          if (fault.endsWith("-read")) throw new Error("private");
+          return undefined;
+        };
+        return socket;
+      });
+    }
+    if (
+      [
+        "send",
+        "end-error",
+        "call-error",
+        "upgrade",
+        "body-error",
+        "body-aborted",
+        "oversized route",
+        "incomplete",
+        "trailers",
+      ].includes(fault)
+    )
+      send.mockImplementationOnce(() => {
+        if (fault === "send") throw new Error("private");
+        const call = new EventEmitter();
+        return Object.assign(call, {
+          destroy: f.destroy,
+          end() {
+            if (fault === "end-error") throw new Error("private");
+            if (fault === "call-error")
+              call.emit("error", new Error("private"));
+            else if (fault === "upgrade")
+              call.emit("upgrade", {}, { destroy: vi.fn() });
+            else {
+              const response = Object.assign(new EventEmitter(), {
+                complete: fault !== "incomplete",
+                rawTrailers: fault === "trailers" ? ["private", "private"] : [],
+              });
+              call.emit("response", response);
+              if (fault === "body-error")
+                response.emit("error", new Error("private"));
+              if (fault === "body-aborted") response.emit("aborted");
+              if (fault === "oversized route")
+                response.emit("data", Buffer.alloc(16385));
+              response.emit("end");
+            }
+          },
+        });
+      });
     const stages: string[] = [];
     await expect(
       verifyReturnDestination(
@@ -151,6 +223,9 @@ it.each([
       ),
     ).rejects.toThrow();
     expect(stages.at(-1)).toBe(expected);
+    if (fault.startsWith("leaf-") || fault.startsWith("peer-"))
+      expect(send).not.toHaveBeenCalled();
+    expect(stages.join(" ")).not.toContain("private");
     expect(stages).not.toContain("config");
     expect(f.wire).not.toHaveBeenCalled();
     f.closed();
