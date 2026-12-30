@@ -3,9 +3,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes, X509Certificate } from "node:crypto";
+import { constants } from "node:fs";
 import {
   appendFile,
   lstat,
+  open,
   readFile,
   realpath,
   unlink,
@@ -16,12 +18,19 @@ import { URL } from "node:url";
 import { parseEnv } from "node:util";
 import { generateManagedIngressFiles } from "../../../packages/server-setup-core/src/ingress-management.mjs";
 import { importServerSetupReview } from "../../../packages/server-setup-core/src/runtime-review.mjs";
-import { httpServiceStatus } from "../../scripts/http-services.mjs";
+import {
+  httpServiceStatus,
+  httpSocketUnit,
+} from "../../scripts/http-services.mjs";
 import {
   acquireMutationLock,
+  acquireMutationLockOnHandle,
   applicationRuntimeGroup,
 } from "../../scripts/mutation-lock.mjs";
-import { publicAddressReturnStore } from "../../scripts/public-address-return-store.mjs";
+import {
+  publicAddressReturnStore,
+  selectInstallationHostname,
+} from "../../scripts/public-address-return-store.mjs";
 import { hostnameCandidate } from "../../scripts/public-address-return.mjs";
 import {
   installationStore,
@@ -305,6 +314,201 @@ async function provisionDual(bridge, ownerId) {
   }
 }
 
+// A failed terminal remains failed. Sample the same read-only checks under
+// a new lock, without running setup, staging files or requesting approval.
+async function diagnosePlan(bridge) {
+  let stage = "lock";
+  let lock, pin;
+  try {
+    lock = await acquireMutationLock();
+    stage = "release";
+    const {
+      controlledServerSetupRelease,
+      createInitialServerSetupHost,
+      lockedInstallationHost,
+      serverSetupEnvironmentFile,
+    } = await import("../../scripts/server-setup-initial-host.mjs");
+    const release = await controlledServerSetupRelease();
+    stage = "pin";
+    pin = await acquireMutationLockOnHandle(
+      await open(
+        "/opt/latex-renderer/generation-locks/" + hash(release) + ".lock",
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      ),
+      { shared: true },
+    );
+    stage = "accounts";
+    const read = (path, ...args) =>
+      execFileSync(path, args, {
+        encoding: "utf8",
+        timeout: 5000,
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+    const account = (name) => {
+      const uid = Number(read("/usr/bin/id", "-u", name));
+      assert(Number.isSafeInteger(uid) && uid > 0);
+      return uid;
+    };
+    const gid = applicationRuntimeGroup();
+    const identity = {
+      release,
+      gid,
+      uid: account("latex-renderer"),
+      databasePath: "/var/lib/latex-renderer/renderer.sqlite3",
+    };
+    const updater = account("latex-renderer-update");
+    const worker = account("latex-render-worker");
+    const setup = installationStore(gid);
+    const host = lockedInstallationHost(
+      { kind: "ingress" },
+      setup,
+      lock,
+      identity,
+    );
+    stage = "selection";
+    const environment = await setup.read(setup.slot("environment"));
+    const review = importServerSetupReview(environment);
+    const origin = review.deployment.ingress.publicOrigin;
+    assert(
+      [oldName, newName].some((name) => origin === "https://" + name + ":8443"),
+    );
+    assert.deepEqual(review.deployment.ingress, lan(bridge, origin));
+    const { candidate } = await selectInstallationHostname(
+      setup,
+      host,
+      origin === "https://" + oldName + ":8443"
+        ? { operation: "publish", publicOrigin: "https://" + newName + ":8443" }
+        : { operation: "consume" },
+    );
+    stage = "update-settings";
+    await setup.read(setup.slot("updateEnv"));
+    stage = "snapshot";
+    const files = await setup.snapshot(candidate);
+    assert(files.environment === environment && files.lanConfig === null);
+    stage = "environment";
+    const after = serverSetupEnvironmentFile(
+      "ingress",
+      environment,
+      candidate,
+      worker,
+    );
+    stage = "review";
+    const ingress = await createInitialServerSetupHost("ingress");
+    const plan = await ingress.inspect(candidate, {});
+    assert(plan.pendingId === null && !plan.unchanged);
+    stage = "database";
+    const { databaseIdentity } =
+      await import("../../scripts/oidc-confirmation.mjs");
+    databaseIdentity(identity);
+    const database = await lstat(identity.databasePath);
+    assert(
+      database.gid === gid && [0o640, 0o660].includes(database.mode & 0o7777),
+    );
+    stage = "runtime";
+    const { installationUnitActive } =
+      await import("../../scripts/server-install-transaction.mjs");
+    const systemctl = (...args) => read("/usr/bin/systemctl", ...args);
+    const show = (unit, key) =>
+      systemctl("show", "--property=" + key, "--value", unit);
+    const recovery = "latex-renderer-authentication-recovery.service";
+    const units = [...setupRuntimeUnits, setupIngressUnit];
+    for (const unit of units) {
+      const load = show(unit, "LoadState");
+      assert(load === "loaded");
+      assert(
+        httpSocketUnit(unit)
+          ? httpServiceStatus(unit, { run: systemctl }).active
+          : installationUnitActive(load, show(unit, "ActiveState")),
+      );
+    }
+    stage = "recovery";
+    const { requireServerSetupRecoveryOrdering } =
+      await import("../../scripts/configure-authentication.mjs");
+    requireServerSetupRecoveryOrdering(
+      show(recovery, "Before"),
+      show("latex-renderer-api.service", "Requires"),
+      units,
+    );
+    assert(show(setupIngressUnit, "Requires").split(/\s+/).includes(recovery));
+    assert(
+      installationUnitActive(
+        show(recovery, "LoadState"),
+        show(recovery, "ActiveState"),
+      ),
+    );
+    stage = "sockets";
+    const {
+      verifyIngressInterface,
+      verifyProductionIngressTls,
+      checkIngressHttpsHealth,
+    } = await import("../../scripts/server-ingress.mjs");
+    verifyIngressInterface(candidate.deployment.ingress);
+    const { assertServerSetupSockets } =
+      await import("../../scripts/server-setup-network.mjs");
+    assertServerSetupSockets(
+      read("/usr/bin/ss", "-H", "-ltn"),
+      candidate.deployment.ingress,
+      { fresh: false, requireInternal: true, checkIngressPort: false },
+    );
+    stage = "key-directories";
+    const { ServerSetupSecrets } =
+      await import("../../scripts/server-setup-secrets.mjs");
+    for (const directory of ["secrets", "ticket-keys"])
+      await new ServerSetupSecrets(
+        "/etc/latex-renderer/" + directory,
+        gid,
+        0,
+        0,
+        true,
+      ).directory();
+    stage = "tls";
+    for (const value of [review, candidate])
+      verifyProductionIngressTls(value.deployment.ingress, gid);
+    stage = "https";
+    await checkIngressHttpsHealth(origin);
+    stage = "reader-state";
+    const { inspectReturnReaders } =
+      await import("../../scripts/public-address-return-readers.mjs");
+    const readers = await inspectReturnReaders(
+      "/",
+      release,
+      updater,
+      (...args) => {
+        if (args[0] === "show") stage = "reader-boot";
+        else stage = "reader-jobs";
+        const result = systemctl(...args);
+        if (args[0] === "list-units" && !result) stage = "reader-publication";
+        return result;
+      },
+    );
+    stage = "owner";
+    await host.returnOwnerEvidence(setup, environment, after);
+    stage = "worker";
+    const { baselineWorker } =
+      await import("../../scripts/public-address-return-observer.mjs");
+    await baselineWorker(
+      setup,
+      identity,
+      files,
+      globalThis.AbortSignal.timeout(10000),
+    );
+    stage = "reader-recheck";
+    assert(
+      (await inspectReturnReaders("/", release, updater, systemctl)) ===
+        readers,
+    );
+    return { stage: "not-reproduced" };
+  } catch {
+    return { stage };
+  } finally {
+    try {
+      await pin?.release();
+    } finally {
+      await lock?.release();
+    }
+  }
+}
+
 async function action() {
   const host = await guest();
   assert(
@@ -318,6 +522,7 @@ async function action() {
   );
   assert.deepEqual(saved, host);
   const command = process.argv[2];
+  if (command === "diagnose-plan") return diagnosePlan(bridge);
   if (command === "inspect") return { ...(await inspect(bridge)), ownerId };
   if (command === "dual") return provisionDual(bridge, ownerId);
   if (command === "activate") {

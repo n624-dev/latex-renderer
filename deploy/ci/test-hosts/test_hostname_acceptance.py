@@ -79,6 +79,37 @@ class TerminalTest(unittest.TestCase):
             self.assertEqual(ci.STAGE, "hostname-change-input" + ("-unexpected-output" if bad.startswith("{") else ""))
             self.assertEqual(self.actions, [])
 
+    def test_failed_plan_probes_once_after_terminal_and_never_accepts_output_as_evidence(self):
+        phase = "hostname-change"
+        error = json.dumps(dict(format=1, ok=False, error=dict(code="OPERATION_FAILED", message="private")))
+        for result, detail in (({"stage": "snapshot"}, "snapshot"), ({"stage": "recovery"}, "recovery"),
+                               ({"stage": "reader-publication"}, "reader-publication"),
+                               ({"stage": "not-reproduced"}, "not-reproduced"),
+                               ({"stage": "private"}, "unavailable"),
+                               ({"stage": "owner", "value": "private"}, "unavailable"),
+                               (subprocess.TimeoutExpired("private", 100), "unavailable")):
+            action = Mock(side_effect=[result, {}])
+            with (self.subTest(detail=detail), self.assertRaisesRegex(ValueError, "^Hostname terminal failed$"),
+                  ci.credentials(action, Mock()), ci.diagnose_plan(action, phase)):
+                try:
+                    self.decide(True, [dialogue(True)[0], error])
+                finally:
+                    action.assert_not_called()
+            self.assertEqual([call.args for call in action.call_args_list], [("diagnose-plan",), ("revoke",)])
+            self.assertEqual(ci.STAGE, phase + "-plan-operation-failed-" + detail)
+            self.assertEqual(self.actions, [ci.AFTER])
+
+    def test_no_second_inspection_for_success_other_errors_or_partial_plan(self):
+        action = Mock()
+        with ci.diagnose_plan(action, "hostname-change"):
+            self.decide(True, dialogue(True))
+        for index, code in ((0, "OPERATION_FAILED"), (1, "RECOVERY_REQUIRED"), (2, "OPERATION_FAILED")):
+            lines = dialogue(True)
+            lines[index] = json.dumps(dict(format=1, ok=False, error=dict(code=code)))
+            with self.assertRaises(ValueError), ci.diagnose_plan(action, "hostname-change"):
+                self.decide(True, lines)
+        action.assert_not_called()
+
     def test_terminal_eof_and_timeout_do_not_advance_the_plan(self):
         for chunk, detail in ((b"", "eof"), (OSError(ci.errno.EIO, "private"), "eof"),
                               (OSError(ci.errno.EBADF, "private"), "read-failed"), (None, "timeout")):
@@ -421,19 +452,24 @@ class EvidenceTest(unittest.TestCase):
                 echo private >&2
                 case "$2" in
                     rm) return "$guest_status" ;;
-                    volume) return "$volume_status" ;;
+                    volume)
+                        [[ $1 == 30s && $3 == rm && $4 == private-opt && $5 == private-etc && $6 == private-var ]] || exit 2
+                        echo private
+                        return "$fixture_volume_status" ;;
                     image) return 0 ;;
                 esac
             }
-            guest_status=$2 volume_status=$3
+            guest_status=$2 fixture_volume_status=$3
             cleanup
         """
-        for guest, volumes in ((0, 0), (1, 0), (0, 1), (1, 1)):
+        for guest, volumes in ((0, 0), (1, 0), (0, 1), (1, 1), (0, 124), (1, 124), (0, 137), (124, 0)):
             with tempfile.TemporaryDirectory() as runner:
                 result = subprocess.run(["bash", "-euc", script, "fixture", runner, str(guest), str(volumes)],
                                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
-                self.assertEqual(result.returncode, guest or volumes)
-                self.assertEqual(result.stdout + result.stderr, "")
+                self.assertEqual(result.returncode, int(bool(guest or volumes)))
+                self.assertEqual(result.stdout, "")
+                diagnostic = "destroy-volume-timeout" if volumes == 124 else "destroy-volume-failed"
+                self.assertEqual(result.stderr, diagnostic + "\n" if volumes else "")
                 record = Path(runner, "transition.jsonl")
                 if guest or volumes:
                     self.assertEqual(json.loads(record.read_text()), dict(phase="failed", stage="destroy",

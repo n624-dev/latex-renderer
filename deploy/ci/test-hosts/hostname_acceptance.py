@@ -140,6 +140,29 @@ def case_phase(dual, case):
     return ("dual-" if dual else "hostname-") + case
 
 
+@contextmanager
+def diagnose_plan(action, phase):
+    global STAGE
+    try:
+        yield
+    except ValueError:
+        if STAGE == phase + "-plan-operation-failed":
+            detail = "unavailable"
+            try:
+                result = action("diagnose-plan")
+                if (type(result) is dict and result.keys() == {"stage"} and
+                        result["stage"] in ("lock", "release", "pin", "accounts", "selection", "snapshot",
+                                            "update-settings", "environment", "review", "database", "runtime", "recovery",
+                                            "sockets", "key-directories", "tls", "https", "reader-state", "reader-jobs",
+                                            "reader-publication", "reader-boot", "owner", "worker", "reader-recheck",
+                                            "not-reproduced")):
+                    detail = result["stage"]
+            except (ValueError, OSError, subprocess.SubprocessError):
+                pass
+            STAGE += "-" + detail
+        raise
+
+
 def decide(tty, operation, sign_in, seen, dual=False, refusal=None):
     global STAGE
     require(refusal is None or (dual and operation == "change" and refusal in ("wrong-owner", "expired")))
@@ -308,7 +331,8 @@ def run(name, package):
         return docker("exec", cid, *args)
 
     def action(command):
-        return json.loads(docker("exec", "-e", "GITHUB_RUN_ID=" + run_id, cid,
+        trust = ("-e", "NODE_USE_SYSTEM_CA=1") if command == "diagnose-plan" else ()
+        return json.loads(docker("exec", "-e", "GITHUB_RUN_ID=" + run_id, *trust, cid,
                                  "/usr/local/bin/node", FIXTURE, command))
 
     def inspect():
@@ -370,7 +394,7 @@ def run(name, package):
                         password_session.read_owner(owner)
 
                 with credentials(action, client, password_session, refusal, restored if refusal else None):
-                    with terminal(cid, operation, refusal) as tty:
+                    with diagnose_plan(action, phase), terminal(cid, operation, refusal) as tty:
                         generation, elapsed = decide(tty, operation, login, seen, dual, refusal)
                     STAGE = phase + "-installed"
                     installed = inspect()
