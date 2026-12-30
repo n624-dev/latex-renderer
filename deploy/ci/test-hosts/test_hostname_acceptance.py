@@ -84,6 +84,8 @@ class TerminalTest(unittest.TestCase):
         error = json.dumps(dict(format=1, ok=False, error=dict(code="OPERATION_FAILED", message="private")))
         for result, detail in (({"stage": "snapshot"}, "snapshot"), ({"stage": "recovery"}, "recovery"),
                                ({"stage": "reader-publication"}, "reader-publication"),
+                               ({"stage": "reader-dropins"}, "reader-dropins"),
+                               ({"stage": "reader-controller"}, "reader-controller"),
                                ({"stage": "not-reproduced"}, "not-reproduced"),
                                ({"stage": "private"}, "unavailable"),
                                ({"stage": "owner", "value": "private"}, "unavailable"),
@@ -447,35 +449,65 @@ class EvidenceTest(unittest.TestCase):
         source = (ROOT / "container-restart.sh").read_text()
         cleanup = source[source.index("cleanup() {"):source.index("trap cleanup EXIT")]
         script = cleanup + """
-            HOSTNAME_ACCEPTANCE=true RUNNER_TEMP=$1 name=private image=private stage=hostname
+            HOSTNAME_ACCEPTANCE=$5 RUNNER_TEMP=$1 name=private image=private stage=$6 mode=compact
             run_docker() {
                 echo private >&2
                 case "$2" in
                     rm) return "$guest_status" ;;
                     volume)
-                        [[ $1 == 30s && $3 == rm && $4 == private-opt && $5 == private-etc && $6 == private-var ]] || exit 2
+                        echo "$3 $1" >> "$RUNNER_TEMP/calls"
+                        if [[ $3 == ls ]]; then
+                            [[ $1 == 10s && $4 == --quiet && $5 == --filter && $6 == name=private- ]] || return 2
+                            case "$verification" in
+                                remaining) echo private-var ;;
+                                failed) return 1 ;;
+                            esac
+                            return 0
+                        fi
+                        [[ $3 == rm && $4 == private-opt && $5 == private-etc && $6 == private-var ]] || exit 2
                         echo private
                         return "$fixture_volume_status" ;;
                     image) return 0 ;;
                 esac
             }
-            guest_status=$2 fixture_volume_status=$3
+            guest_status=$2 fixture_volume_status=$3 verification=$4
+            if [[ $# == 7 ]]; then
+                transition_failure() { echo "failure $1" >> "$RUNNER_TEMP/calls"; }
+                trap cleanup EXIT
+                exit "$7"
+            fi
             cleanup
         """
-        for guest, volumes in ((0, 0), (1, 0), (0, 1), (1, 1), (0, 124), (1, 124), (0, 137), (124, 0)):
+        cases = [(guest, volumes, "") for guest, volumes in
+                 ((0, 0), (1, 0), (0, 1), (1, 1), (0, 124), (1, 124), (0, 137), (124, 0))]
+        for guest, volumes, verification in cases + [(0, 0, "remaining"), (0, 0, "failed")]:
             with tempfile.TemporaryDirectory() as runner:
-                result = subprocess.run(["bash", "-euc", script, "fixture", runner, str(guest), str(volumes)],
+                result = subprocess.run(["bash", "-euc", script, "fixture", runner, str(guest), str(volumes),
+                                         verification, "true", "hostname"],
                                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
-                self.assertEqual(result.returncode, int(bool(guest or volumes)))
+                self.assertEqual(Path(runner, "calls").read_text(), "rm 90s\n" + ("" if volumes else "ls 10s\n"))
+                failed = bool(volumes or verification)
+                self.assertEqual(result.returncode, int(bool(guest or failed)))
                 self.assertEqual(result.stdout, "")
                 diagnostic = "destroy-volume-timeout" if volumes == 124 else "destroy-volume-failed"
-                self.assertEqual(result.stderr, diagnostic + "\n" if volumes else "")
+                self.assertEqual(result.stderr, diagnostic + "\n" if failed else "")
                 record = Path(runner, "transition.jsonl")
-                if guest or volumes:
+                if guest or failed:
                     self.assertEqual(json.loads(record.read_text()), dict(phase="failed", stage="destroy",
-                                                                         status=1, guest=not guest, volumes=not volumes))
+                                                                         status=1, guest=not guest, volumes=not failed))
                 else:
                     self.assertFalse(record.exists())
+
+        for enabled, stage, calls in (("true", "evidence", "rm 90s\nls 10s\n"),
+                                      ("true", "apply", "rm 30s\n"),
+                                      ("false", "hostname", "rm 30s\n"),
+                                      ("false", "evidence", "rm 30s\n")):
+            with self.subTest(enabled=enabled, stage=stage), tempfile.TemporaryDirectory() as runner:
+                result = subprocess.run(["bash", "-euc", script, "fixture", runner, "0", "0", "", enabled, stage, "75"],
+                                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 75)
+                self.assertEqual(result.stdout + result.stderr, "")
+                self.assertEqual(Path(runner, "calls").read_text(), "failure 75\n" + calls)
 
     def test_runner_relay_requires_branch_opt_in_and_propagates_client_failure(self):
         with tempfile.TemporaryDirectory() as runner:

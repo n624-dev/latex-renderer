@@ -10,7 +10,10 @@ import {
   stat,
 } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { stageHostMutationBoot } from "./host-mutation-policy.mjs";
+import {
+  stageHostMutationBoot,
+  stageLegacyUnitPolicy,
+} from "./host-mutation-policy.mjs";
 import { optionalStat, policyReadyContents } from "./host-mutation-boot.mjs";
 import { acquireMutationLockOnHandle, sameInode } from "./mutation-lock.mjs";
 import { assertTrustedBuild } from "./release-assembly.mjs";
@@ -126,6 +129,7 @@ export async function inspectReturnReaders(
   release,
   updaterUid,
   systemctl,
+  stage = () => undefined,
 ) {
   const uid = process.getuid();
   const app = join(root, "opt/latex-renderer");
@@ -230,6 +234,7 @@ export async function inspectReturnReaders(
   }
 
   async function inspectRelease(id) {
+    stage("reader-manifest");
     const path = join(releases, id);
     await directory(path);
     const manifest = await json(join(path, ".latex-renderer-release.json"), {
@@ -248,15 +253,21 @@ export async function inspectReturnReaders(
         envelope.commit === manifest.commit &&
         typeof manifest.rollbackCompatible === "boolean",
     );
+    stage("reader-receipts");
     for (const file of [buildReceiptName, ".host-prepare-source-complete"])
       await json(join(path, file));
     await assertRollbackPublication(path, id, uid);
+    stage("reader-publication");
     await verifyPublishedRelease(path, id);
+    stage("reader-build");
     const proof = await assertTrustedBuild(path, id);
+    stage("reader-prerequisites");
     for (const file of prerequisites)
       await read(join(path, file), 4 * 1024 * 1024);
     const scripts = join(path, "deploy/scripts");
+    stage("reader-protocol");
     await reviewed(scripts, protocolFiles, protocolDigest);
+    stage("reader-dispatch");
     const bootUnit = hash(
       await read(join(path, "deploy/systemd", service + ".service")),
     );
@@ -328,11 +339,21 @@ export async function inspectReturnReaders(
     join(root, "etc/latex-renderer/authentication-transaction/journal.json"),
   ];
   const preflight = join(policy, "preflight.json");
+  let legacy;
   if (await optionalStat(preflight)) {
+    stage("reader-preflight");
     const record = JSON.parse(
       (await read(preflight, 4 * 1024 * 1024)).toString("utf8"),
     );
     requireReader(record.policyVersion === 1 && record.phase === "complete");
+    requireReader(
+      typeof record.tools === "string" &&
+        /^\/opt\/latex-renderer\/legacy-tools\/[a-f0-9]{64}$/.test(
+          record.tools,
+        ),
+    );
+    legacy = record;
+    stage("reader-state");
   } else pending.push(preflight);
   const direct = join(root, "run/latex-renderer-direct-deployment.json");
   if (await optionalStat(direct)) {
@@ -436,6 +457,7 @@ export async function inspectReturnReaders(
     await checkPins(names);
     // A transient finish carries its own absolute release even after a
     // current switch. Never assume that an existing job uses this reader.
+    stage("reader-jobs");
     const finish = service + "-finish.service";
     requireReader(
       !systemctl(
@@ -457,6 +479,7 @@ export async function inspectReturnReaders(
   }
   await settled();
 
+  stage("reader-controller");
   const options = { controller: true, indent: 2 };
   const state = await json(join(controller, "state.json"), options);
   requireReader(
@@ -465,6 +488,7 @@ export async function inspectReturnReaders(
       state.lastError === null,
   );
   if (state.lastOperationId !== null) {
+    stage("reader-operation");
     const id = state.lastOperationId;
     requireReader(
       typeof id === "string" && /^updop_[A-Za-z0-9_-]{1,128}$/.test(id),
@@ -482,6 +506,7 @@ export async function inspectReturnReaders(
   }
 
   const active = await inspectRelease(selected);
+  stage("reader-selection");
   const slots = new UpdaterSlots(updater, uid);
   const selection = await json(join(updater, "state.json"));
   requireReader(
@@ -490,14 +515,17 @@ export async function inspectReturnReaders(
       selection.candidate === null &&
       selection.current === active.slot,
   );
+  stage("reader-slot");
   await directory(join(updater, "slots", selection.current));
   const slot = await slots.verify(selection.current);
   await read(join(slot.root, "envelope.json"));
+  stage("reader-switch");
   for (const name of switchFiles)
     requireReader(Object.hasOwn(slot.envelope.files, "deploy/scripts/" + name));
   await reviewed(join(slot.root, "deploy/scripts"), switchFiles, switchDigest);
   await reviewed(join(release, "deploy/scripts"), switchFiles, switchDigest);
   // Compact boot loads bootstrap-v1 before entering the application.
+  stage("reader-bootstrap");
   for (const name of [
     "updater-bootstrap",
     "updater-entry",
@@ -515,6 +543,7 @@ export async function inspectReturnReaders(
       ),
     );
   }
+  stage("reader-helper");
   for (const [target, source] of [
     ["latex-renderer-updater-slot-entry.mjs", "updater-slot-entry.mjs"],
     ["latex-renderer-update-helper", "update-manager-helper-launcher.sh"],
@@ -527,11 +556,13 @@ export async function inspectReturnReaders(
 
   // A controller veto alone cannot remove a possible application reader.
   // A false, receipt-bound manifest is independently enforced by the helper.
+  stage("reader-rollback");
   requireReader(state.previousRollbackCompatible === active.rollback);
   let fallback = null;
   if (active.rollback) {
     requireReader(prior !== null);
     fallback = await inspectRelease(prior);
+    stage("reader-fallback");
     requireReader(
       active.dispatch.every((digest, i) => digest === fallback.dispatch[i]) &&
         active.bootUnit === fallback.bootUnit,
@@ -540,6 +571,7 @@ export async function inspectReturnReaders(
 
   // Boot executes the installed policy copy before entering the selected
   // application. The queued finish uses that same absolute release root.
+  stage("reader-markers");
   for (const marker of [
     "ready",
     "host-tools-v1-ready",
@@ -552,6 +584,7 @@ export async function inspectReturnReaders(
         ((await observe(path)).mode & 0o7777n) === 0o644n,
     );
   }
+  stage("reader-policy");
   for (const name of [
     "host-mutation-boot.mjs",
     "mutation-lock.mjs",
@@ -566,17 +599,45 @@ export async function inspectReturnReaders(
       ),
     );
   }
+  stage("reader-unit");
   const unit = join(root, "etc/systemd/system", service + ".service");
   requireReader(hash(await read(unit)) === active.bootUnit);
-  await stageHostMutationBoot(async (name, text) => {
+  // update-preflight installs the same boot entry plus a generation binding
+  // for both recovery units. The guard verifies the mounted tree on launch.
+  const render = legacy ? stageLegacyUnitPolicy : stageHostMutationBoot;
+  const expected = new Map();
+  stage("reader-dropins");
+  if (legacy) await directory(join(root, legacy.tools));
+  await render(async (name, template) => {
     if (!name.startsWith(service)) return;
     const path = join(root, "etc/systemd/system", name);
-    requireReader((await read(path)).equals(Buffer.from(text)));
-    const overrides = (await readdir(dirname(path))).filter((entry) =>
+    const text = legacy
+      ? template.replaceAll("@TOOLS@", legacy.tools)
+      : template;
+    const bytes = await read(path);
+    requireReader(bytes.equals(Buffer.from(text)));
+    if (legacy) {
+      requireReader(
+        ((await observe(path)).mode & 0o7777n) === 0o644n &&
+          legacy.files?.["/etc/systemd/system/" + name] === hash(bytes),
+      );
+    }
+    const dir = dirname(path);
+    if (!expected.has(dir)) expected.set(dir, new Map());
+    expected.get(dir).set(path, text);
+  });
+  for (const [dir, entries] of expected) {
+    stage("reader-dropins");
+    const paths = [...entries.keys()].sort();
+    const overrides = (await readdir(dir)).filter((entry) =>
       entry.endsWith(".conf"),
     );
-    requireReader(overrides.length === 1 && overrides[0] === basename(path));
-    if (name.startsWith(service + ".service.")) {
+    requireReader(
+      overrides.length === paths.length &&
+        paths.every((path) => overrides.includes(basename(path))),
+    );
+    if (dir === unit + ".d") {
+      stage("reader-boot");
       const show = (property) =>
         systemctl(
           "show",
@@ -584,14 +645,18 @@ export async function inspectReturnReaders(
           "--value",
           service + ".service",
         ).trim();
-      const command = text.split("ExecStart=").at(-1).trim();
+      const command = entries
+        .get(join(dir, "30-host-mutation.conf"))
+        .split("ExecStart=")
+        .at(-1)
+        .trim();
       const start = show("ExecStart");
       requireReader(
         show("ActiveState") === "active" &&
           show("SubState") === "exited" &&
           show("NeedDaemonReload") === "no" &&
           show("FragmentPath") === unit &&
-          show("DropInPaths") === path &&
+          show("DropInPaths") === paths.join(" ") &&
           start.startsWith(
             "{ path=/usr/bin/python3 ; argv[]=" +
               command +
@@ -600,8 +665,10 @@ export async function inspectReturnReaders(
           start.split("argv[]=").length === 2,
       );
     }
-  });
+  }
+  stage("reader-settled");
   await settled();
+  stage("reader-stability");
   for (const [path, version] of observations)
     requireReader(stamp(await lstat(path, { bigint: true })) === version);
   return installationSnapshotDigest({

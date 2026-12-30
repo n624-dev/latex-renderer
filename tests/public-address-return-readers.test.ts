@@ -16,7 +16,10 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
-import { stageHostMutationBoot } from "../deploy/scripts/host-mutation-policy.mjs";
+import {
+  stageHostMutationBoot,
+  stageLegacyUnitPolicy,
+} from "../deploy/scripts/host-mutation-policy.mjs";
 import { installUpdaterBootstrap } from "../deploy/scripts/install-updater-bootstrap.mjs";
 import { acquireMutationLockOnHandle } from "../deploy/scripts/mutation-lock.mjs";
 import { inspectReturnReaders } from "../deploy/scripts/public-address-return-readers.mjs";
@@ -409,7 +412,7 @@ async function installed(fault = "") {
     if (name.startsWith(service))
       await put(join(root, "etc/systemd/system", name), text);
   });
-  const show = (verb: string, property: string) => {
+  const show = (verb: string, property: string): string => {
     if (verb === "list-jobs")
       return fault === "queued"
         ? "42 " + service + "-finish.service start waiting"
@@ -435,8 +438,16 @@ async function installed(fault = "") {
         throw new Error("Unexpected inspection");
     }
   };
-  const inspect = () => inspectReturnReaders(root, release, uid, show);
+  const stages: string[] = [];
+  const inspect = (serviceInspector = show) => {
+    stages.length = 0;
+    return inspectReturnReaders(root, release, uid, serviceInspector, (name) =>
+      stages.push(name),
+    );
+  };
   return {
+    show,
+    stages,
     root,
     app,
     release,
@@ -455,6 +466,55 @@ async function installed(fault = "") {
     inspect,
   };
 }
+
+it("binds both preflight recovery drop-ins to the recorded generation and loaded unit", async () => {
+  const f = await installed("disabled old fallback");
+  const tools = "/opt/latex-renderer/legacy-tools/" + "a".repeat(64);
+  await mkdir(join(f.root, tools), { recursive: true });
+  const files: Record<string, string> = {};
+  const unit = join(f.root, "etc/systemd/system", service + ".service");
+  const policy = ".d/zz-host-policy.conf";
+  await stageLegacyUnitPolicy(async (name: string, template: string) => {
+    if (!name.startsWith(service)) return;
+    const path = "/etc/systemd/system/" + name;
+    const text = template.replaceAll("@TOOLS@", tools);
+    files[path] = createHash("sha256").update(text).digest("hex");
+    await put(join(f.root, path), text);
+    await chmod(join(f.root, path), 0o644);
+  });
+  const loaded = (verb: string, property: string) =>
+    f.show(verb, property) +
+    (property === "--property=DropInPaths" ? " " + unit + policy : "");
+  const record = join(f.policy, "preflight.json");
+  const save = () =>
+    put(
+      record,
+      JSON.stringify({ policyVersion: 1, phase: "complete", tools, files }) +
+        "\n",
+    );
+  await expect(f.inspect(loaded)).rejects.toThrow();
+  expect(f.stages.at(-1)).toBe("reader-dropins");
+  await save();
+  await expect(f.inspect(loaded)).resolves.toMatch(/^[a-f0-9]{64}$/);
+  await expect(f.inspect()).rejects.toThrow();
+  expect(f.stages.at(-1)).toBe("reader-boot");
+  const finish = "/etc/systemd/system/" + service + "-finish.service" + policy;
+  const path = join(f.root, finish);
+  const original = await readFile(path, "utf8");
+  await unlink(path);
+  await expect(f.inspect(loaded)).rejects.toThrow();
+  await put(path, original);
+  await chmod(path, 0o644);
+  files[finish] = "b".repeat(64);
+  await save();
+  await expect(f.inspect(loaded)).rejects.toThrow();
+  const changed = original.replaceAll(tools, tools.slice(0, -1) + "b");
+  files[finish] = createHash("sha256").update(changed).digest("hex");
+  await save();
+  await writeFile(path, changed);
+  await expect(f.inspect(loaded)).rejects.toThrow();
+  expect(f.stages.at(-1)).toBe("reader-dropins");
+});
 
 it("pins the actual current and fallback readers and detects a byte-identical replacement", async () => {
   const f = await installed();
@@ -582,6 +642,10 @@ it.each([
         (await readFile(f.controller, "utf8")).replace(priorId, currentId),
       );
     await expect(f.inspect()).rejects.toThrow();
+    if (fault === "false controller")
+      expect(f.stages.at(-1)).toBe("reader-controller");
+    if (fault === "running") expect(f.stages.at(-1)).toBe("reader-operation");
+    if (fault === "slot drift") expect(f.stages.at(-1)).toBe("reader-slot");
   },
 );
 

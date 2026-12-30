@@ -4,6 +4,7 @@ export function inspectReturnReaders(
   release: string,
   updaterUid: number,
   systemctl: InspectService,
+  stage?: (name: string) => void,
 ): Promise<string>;
 export function installedReturnReaders(
   release: string,

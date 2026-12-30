@@ -473,12 +473,9 @@ async function diagnosePlan(bridge) {
       "/",
       release,
       updater,
-      (...args) => {
-        if (args[0] === "show") stage = "reader-boot";
-        else stage = "reader-jobs";
-        const result = systemctl(...args);
-        if (args[0] === "list-units" && !result) stage = "reader-publication";
-        return result;
+      systemctl,
+      (name) => {
+        stage = name;
       },
     );
     stage = "owner";

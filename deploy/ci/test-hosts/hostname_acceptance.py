@@ -154,7 +154,13 @@ def diagnose_plan(action, phase):
                         result["stage"] in ("lock", "release", "pin", "accounts", "selection", "snapshot",
                                             "update-settings", "environment", "review", "database", "runtime", "recovery",
                                             "sockets", "key-directories", "tls", "https", "reader-state", "reader-jobs",
-                                            "reader-publication", "reader-boot", "owner", "worker", "reader-recheck",
+                                            "reader-preflight", "reader-controller", "reader-operation", "reader-manifest",
+                                            "reader-receipts",
+                                            "reader-publication", "reader-build", "reader-prerequisites", "reader-protocol",
+                                            "reader-dispatch", "reader-selection", "reader-slot", "reader-switch",
+                                            "reader-bootstrap", "reader-helper", "reader-rollback", "reader-fallback",
+                                            "reader-markers", "reader-policy", "reader-unit", "reader-dropins", "reader-boot",
+                                            "reader-settled", "reader-stability", "owner", "worker", "reader-recheck",
                                             "not-reproduced")):
                     detail = result["stage"]
             except (ValueError, OSError, subprocess.SubprocessError):

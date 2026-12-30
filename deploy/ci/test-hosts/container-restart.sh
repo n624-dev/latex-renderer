@@ -89,7 +89,17 @@ cleanup() {
     fi
     local removed=true guest_removed=true volumes_removed=true volume_status=0
     run_docker 10s rm -f "$name" >/dev/null 2>&1 || guest_removed=false
-    run_docker 30s volume rm "$name-opt" "$name-etc" "$name-var" >/dev/null 2>&1 || volume_status=$?
+    # Only the hostname stages with jq-only failure reporting can spend
+    # the extra time on removal within the outer 150s kill grace.
+    local volume_limit=30s remaining
+    if [[ -n $mode && ${HOSTNAME_ACCEPTANCE:-false} == true && ($stage == hostname || $stage == evidence) ]]; then
+        volume_limit=90s
+    fi
+    run_docker "$volume_limit" volume rm "$name-opt" "$name-etc" "$name-var" >/dev/null 2>&1 || volume_status=$?
+    if [[ $volume_limit == 90s ]] && (( volume_status == 0 )); then
+        remaining=$(run_docker 10s volume ls --quiet --filter "name=$name-" 2>/dev/null) || volume_status=$?
+        if (( volume_status == 0 )) && [[ -n $remaining ]]; then volume_status=1; fi
+    fi
     if (( volume_status != 0 )); then volumes_removed=false; fi
     if [[ $guest_removed == false || $volumes_removed == false ]]; then removed=false; fi
     if [[ ${HTTPS_PREDECESSOR_GUEST:-false} == true || ${HTTPS_CONFIG_RECOVERY:-false} == true ]]; then
