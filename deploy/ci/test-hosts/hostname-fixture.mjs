@@ -273,16 +273,20 @@ export function dualEnvironment(original) {
 
 // Only between completed round trips. Leave the hostname pair, return slot
 // and setup journal untouched. The installed services read the new policy.
+let provisioning;
 async function provisionDual(bridge, ownerId) {
+  provisioning = "dual-inspect";
   const initial = await inspect(bridge);
   assert(
     !initial.oidcEnabled &&
       initial.prior === null &&
       initial.origin === "https://" + oldName + ":8443",
   );
+  provisioning = "dual-lock";
   const setup = installationStore(applicationRuntimeGroup());
   const lock = await acquireMutationLock();
   try {
+    provisioning = "dual-environment";
     const env = setup.slot("environment"),
       secret = setup.slot("oidcSecret");
     const original = await setup.read(env);
@@ -297,8 +301,10 @@ async function provisionDual(bridge, ownerId) {
         )) === null,
       );
     }
+    provisioning = "dual-preflight";
     await check();
     assert((await setup.read(secret)) === null);
+    provisioning = "dual-secret";
     await setup.write(
       secret,
       randomBytes(32).toString("base64url"),
@@ -306,8 +312,22 @@ async function provisionDual(bridge, ownerId) {
       undefined,
       { exclusive: true },
     );
-    const result = await databaseAction("link", ownerId);
+    provisioning = "dual-link";
+    const result = await databaseAction("link", ownerId).catch((error) => {
+      for (const step of [
+        "identities",
+        "invitation",
+        "principal",
+        "first-owner",
+        "second-owner",
+        "commit",
+      ])
+        if (error.stdout === step) provisioning = "dual-link-" + step;
+      throw error;
+    });
+    provisioning = "dual-publish";
     await setup.write(env, next, check, undefined, { exclusive: true });
+    provisioning = "dual-unlock";
     return result;
   } finally {
     await lock.release();
@@ -523,8 +543,12 @@ async function action() {
   if (command === "inspect") return { ...(await inspect(bridge)), ownerId };
   if (command === "dual") return provisionDual(bridge, ownerId);
   if (command === "activate") {
+    provisioning = "activate-inspect";
     assert((await inspect(bridge)).oidcEnabled);
-    execFileSync("/usr/bin/systemctl", restartArguments(), {
+    provisioning = "activate-selection";
+    const args = restartArguments();
+    provisioning = "activate-restart";
+    execFileSync("/usr/bin/systemctl", args, {
       stdio: "ignore",
       timeout: 90000,
     });
@@ -572,6 +596,8 @@ if (isMainModule(import.meta.url)) {
   try {
     process.stdout.write(JSON.stringify(await action()));
   } catch {
+    if (provisioning)
+      process.stdout.write(JSON.stringify({ failed: provisioning }));
     process.exitCode = 1;
   }
 }

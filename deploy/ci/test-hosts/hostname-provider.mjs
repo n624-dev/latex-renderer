@@ -118,6 +118,12 @@ export function provider(secret, now = Date.now) {
   };
 }
 
+let startup = "guest";
+function startupFailure() {
+  process.stdout.write(JSON.stringify({ failed: startup }) + "\n");
+  process.exitCode = 1;
+}
+
 function serve(address, client) {
   assert(
     process.getuid() !== 0 &&
@@ -129,6 +135,7 @@ function serve(address, client) {
       address !== client &&
       lstatSync("/.dockerenv").isFile(),
   );
+  startup = "marker";
   for (const file of [
     "/run/hostname-acceptance.json",
     "/etc/latex-renderer-ci-host.json",
@@ -138,10 +145,13 @@ function serve(address, client) {
   }
   const read = (name) =>
     readFileSync("/etc/latex-renderer/secrets/" + name, "utf8");
+  startup = "secret";
   const secret = read("oidc-client-secret");
   assert(/^[\w-]{43}$/.test(secret));
+  startup = "signing";
   const login = provider(secret),
     stop = random();
+  startup = "tls";
   const server = createServer(
     {
       key: read("https-key.pem"),
@@ -208,12 +218,21 @@ function serve(address, client) {
       }
     },
   );
-  server.listen(9443, address, () =>
+  startup = "listen";
+  server.once("error", startupFailure);
+  server.listen(9443, address, () => {
+    server.off("error", startupFailure);
     process.stdout.write(
       JSON.stringify({ tickets: login.tickets, stop }) + "\n",
-    ),
-  );
+    );
+  });
   globalThis.setTimeout(() => process.exit(1), 35 * 60 * 1000).unref();
 }
 
-if (process.argv[1] === "-") serve(...process.argv.slice(2));
+if (process.argv[1] === "-") {
+  try {
+    serve(...process.argv.slice(2));
+  } catch {
+    startupFailure();
+  }
+}

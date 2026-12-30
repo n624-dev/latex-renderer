@@ -8,6 +8,7 @@ import {
   rehearsalPair,
   requireHostnameAdmission,
 } from "../deploy/scripts/public-address-return-host.mjs";
+import { serverSetupEnvironmentFile } from "../deploy/scripts/server-setup-initial-host.mjs";
 import { installationStore } from "../deploy/scripts/server-install-files.mjs";
 import * as locks from "../deploy/scripts/mutation-lock.mjs";
 import { provider } from "../deploy/ci/test-hosts/hostname-provider.mjs";
@@ -119,6 +120,41 @@ it("gives the hostname terminal only a managed private bridge and two covered na
   expect(calls[1]).toContain(
     "subjectAltName=DNS:before.renderer.test,DNS:after.renderer.test",
   );
+});
+
+it("adds the issuer to the installed password round trip and preserves both methods on return", () => {
+  const { environment } = hostnamePair(
+    standaloneEnvironment(readFileSync(".env.example", "utf8")),
+    "172.17.0.2 172.17.0.1",
+  );
+  const before = "https://before.renderer.test:8443";
+  const after = "https://after.renderer.test:8443";
+  const change = (contents: string, origin: string) =>
+    serverSetupEnvironmentFile(
+      "ingress",
+      contents,
+      hostnameCandidate(contents, origin),
+      1001,
+    );
+  const restored = change(change(environment, after), before);
+  const dual = dualEnvironment(restored);
+  const changed = change(dual, after);
+  for (const contents of [dual, changed, change(changed, before)]) {
+    const { deployment } = importServerSetupReview(contents);
+    expect(deployment.authentication.authentication).toMatchObject({
+      backend: "native",
+      passwordEnabled: true,
+      oidcEnabled: true,
+      oidc: {
+        issuer: "https://issuer.renderer.test:9443",
+        clientId: "hostname-review",
+        allowedAlgorithms: ["ES256"],
+      },
+    });
+    expect(deployment.ingress?.publicOrigin).toBe(
+      contents === changed ? after : before,
+    );
+  }
 });
 
 it("refuses an ordinary checkout before any hostname write, even for the reserved pair", async () => {

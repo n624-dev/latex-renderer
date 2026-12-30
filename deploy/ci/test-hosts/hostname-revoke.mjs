@@ -23,6 +23,7 @@ for (const path of [
 assert(/^user_[0-9a-f]{32}$/.test(owner));
 const { RendererDatabase } = await import("./packages/database/dist/index.js");
 const db = new RendererDatabase("/var/lib/latex-renderer/renderer.sqlite3");
+let linking;
 try {
   const loginName = "release-e2e";
   const user = db.users.get(owner);
@@ -38,8 +39,10 @@ try {
   const result = db.transaction(() => {
     const now = new Date().toISOString();
     if (action === "link") {
+      linking = "identities";
       assert(!identity("primary") && !identity("other"));
       const other = id("user");
+      linking = "invitation";
       db.users.insertInvitation({
         id: other,
         displayName: "Disposable second owner",
@@ -48,11 +51,13 @@ try {
         createdBy: "local-bootstrap",
         timestamp: now,
       });
+      linking = "principal";
       db.webPrincipals.ensure(other);
       for (const [subject, user_id] of [
         ["primary", owner],
         ["other", other],
-      ])
+      ]) {
+        linking = subject === "primary" ? "first-owner" : "second-owner";
         db.browserAuth.insertIdentity({
           id: id("identity"),
           user_id,
@@ -64,6 +69,8 @@ try {
           linked_at: now,
           last_seen_at: now,
         });
+      }
+      linking = "commit";
       return { other };
     }
     const second = identity("other");
@@ -135,6 +142,10 @@ try {
     });
   }
   process.stdout.write(JSON.stringify(result));
+} catch (error) {
+  if (!linking) throw error;
+  process.stdout.write(linking);
+  process.exitCode = 1;
 } finally {
   db.close();
 }

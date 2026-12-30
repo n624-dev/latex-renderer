@@ -225,6 +225,54 @@ class TerminalTest(unittest.TestCase):
         self.assertEqual(tty.answer.call_count, 2)
 
 
+class ProvisionTest(unittest.TestCase):
+    def test_guest_failure_requires_exact_command_specific_diagnostic(self):
+        for command, label, expected in (
+                ("dual", "dual-link-second-owner", "dual-link-second-owner"), ("dual", "dual-secret", "dual-secret"),
+                ("activate", "activate-restart", "activate-restart"), ("activate", "dual-link", "activate"),
+                ("dual", "private", "dual")):
+            output = json.dumps({"failed": label}, separators=(",", ":")).encode()
+            action = Mock(side_effect=subprocess.CalledProcessError(1, "private", output=output))
+            with self.assertRaises(subprocess.CalledProcessError):
+                ci.provision_action(action, command)
+            self.assertEqual(ci.STAGE, "provision-" + expected)
+            action.assert_called_once_with(command)
+
+    def test_provider_startup_failures_never_advance_to_activation(self):
+        for line, stage in ((b"", "exit"), (b"private", "ready"), (b"{}", "ready"),
+                            (b"{\"failed\":\"private\"}", "ready"),
+                            (b"{\"failed\":\"secret\"}", "secret"),
+                            (b"{\"failed\":\"listen\"}", "listen")):
+            with (patch.object(ci.subprocess, "Popen") as launch,
+                  patch.object(ci.select, "select", return_value=([7], [], []))):
+                process = launch.return_value.__enter__.return_value
+                process.stdout.readline.return_value = line
+                process.poll.return_value = None
+                with self.assertRaises((KeyError, ValueError)), ci.provider("guest", "bridge", Mock()):
+                    self.fail("Unexpected provider readiness")
+                self.assertEqual(ci.STAGE, "provision-provider-" + stage)
+                process.kill.assert_called_once_with()
+
+    def test_two_distinct_owners_and_activation_before_second_pair(self):
+        owner, other = "user_" + "a"*32, "user_" + "b"*32
+        for linked, activated, stage in ((owner, True, "other-owner"), ("private", True, "other-owner"),
+                                         (other, False, "activate"), (other, True, "inspect")):
+            action = Mock(side_effect=[{"other": linked}, {"activated": activated}])
+            inspect = Mock(side_effect=ValueError("private"))
+            pair = Mock()
+            with patch.object(ci, "provider") as start, self.assertRaises(ValueError):
+                ci.dual_pair(action, owner, "guest", "bridge", Mock(), inspect, pair)
+            self.assertEqual(ci.STAGE, "provision-" + stage)
+            self.assertEqual(start.call_count, int(linked == other))
+            pair.assert_not_called()
+        action = Mock(side_effect=[{"other": other}, {"activated": True}])
+        with patch.object(ci, "provider") as start:
+            tickets = start.return_value.__enter__.return_value
+            ci.dual_pair(action, owner, "guest", "bridge", Mock(), Mock(return_value="base"), pair)
+        self.assertEqual([call.args for call in action.call_args_list], [("dual",), ("activate",)])
+        pair.assert_called_once_with("base", tickets, other)
+
+
 class ClientTest(unittest.TestCase):
     def test_rollback_revokes_both_owners_on_the_restored_listener(self):
         primary, other, restored = Mock(), Mock(), Mock()

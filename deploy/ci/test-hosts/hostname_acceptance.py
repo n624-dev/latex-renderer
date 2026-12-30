@@ -323,8 +323,29 @@ def credentials(action, client, password_session=None, refusal=None, restored=No
         client.verify_revoked()
 
 
+def provision_action(action, command):
+    global STAGE
+    labels = {
+        "dual": ("dual-inspect", "dual-lock", "dual-environment", "dual-preflight", "dual-secret",
+                 "dual-link", "dual-link-identities", "dual-link-invitation", "dual-link-principal",
+                 "dual-link-first-owner", "dual-link-second-owner", "dual-link-commit", "dual-publish", "dual-unlock"),
+        "activate": ("activate-inspect", "activate-selection", "activate-restart"),
+    }[command]
+    STAGE = "provision-" + command
+    try:
+        return action(command)
+    except subprocess.CalledProcessError as error:
+        # Compare complete fixed responses. Never report child output.
+        for label in labels:
+            if error.stdout == json.dumps({"failed": label}, separators=(",", ":")).encode():
+                STAGE = "provision-" + label
+        raise
+
+
 @contextmanager
 def provider(cid, bridge, issuer):
+    global STAGE
+    STAGE = "provision-provider-launch"
     source = Path(__file__).with_name("hostname-provider.mjs").read_bytes()
     args = [DOCKER, "exec", "-i", "--user", "latex-renderer", "--workdir", "/opt/latex-renderer/current",
             cid, "/usr/local/bin/node", "--input-type=module", "-", *bridge.split()]
@@ -333,18 +354,42 @@ def provider(cid, bridge, issuer):
         try:
             process.stdin.write(source)
             process.stdin.close()
+            STAGE = "provision-provider-timeout"
             require(select.select([process.stdout], [], [], 20)[0])
-            ready = json.loads(process.stdout.readline(512))
+            STAGE = "provision-provider-exit"
+            line = process.stdout.readline(512)
+            require(line)
+            STAGE = "provision-provider-ready"
+            ready = json.loads(line)
+            for label in ("guest", "marker", "secret", "signing", "tls", "listen"):
+                if ready == {"failed": label}:
+                    STAGE = "provision-provider-" + label
+                    require(False)
             tickets = ready["tickets"]
             require(len(tickets) == 4 and len(set(tickets + [ready["stop"]])) == 5)
             try:
                 yield iter(tickets)
+                STAGE = "provision-provider-close"
             finally:
                 issuer.request("/close", 204, data={}, headers={"Authorization": "Bearer " + ready["stop"]})
                 require(process.wait(timeout=10) == 0)
         finally:
             if process.poll() is None:
                 process.kill()
+
+
+def dual_pair(action, owner, cid, bridge, issuer, inspect, pair):
+    global STAGE
+    linked = provision_action(action, "dual")
+    STAGE = "provision-other-owner"
+    other = linked["other"]
+    require(other != owner and re.fullmatch("user_[a-f0-9]{32}", other))
+    with provider(cid, bridge, issuer) as tickets:
+        require(provision_action(action, "activate") == {"activated": True})
+        STAGE = "provision-inspect"
+        base = inspect()
+        STAGE = "provision-baseline"
+        pair(base, tickets, other)
 
 
 def run(name, package):
@@ -414,6 +459,8 @@ def run(name, package):
             dual = tickets is not None
             require(base["origin"] == BEFORE and base["prior"] is None and base["oidcEnabled"] is dual and
                     all(base[k] == initial[k] for k in ("leaf", "ownerId", "slot")))
+            if dual:
+                STAGE = "provision-origin"
             restored = Client(BEFORE, bridge, pem, leaf, dual)
             restored.check_origin()
             methods = ["password", "oidc"] if dual else ["password"]
@@ -470,12 +517,8 @@ def run(name, package):
                                     admin=200, revoked=True, **result))
 
         pair(initial)
-        STAGE = "provision-issuer"
-        other = action("dual")["other"]
-        require(other != owner and re.fullmatch("user_[a-f0-9]{32}", other))
-        with provider(cid, bridge, issuer) as tickets:
-            require(action("activate") == {"activated": True})
-            pair(inspect(), tickets, other)
+        dual_pair(action, owner, cid, bridge, issuer, inspect, pair)
+        STAGE = "round-trip-evidence"
         for field in ("job", "source", "output", "configuration"):
             require(len({record[field] for record in records if "job" in record}) == 4)
         STAGE = "retirement"
