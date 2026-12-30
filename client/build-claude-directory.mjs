@@ -97,6 +97,17 @@ replace(
   "upload it with the CLI or API",
   "upload it to the server",
 );
+// The directory refuses a bundled icon when other text names image files.
+replace(
+  refs + "/latex-rules.md",
+  "`.txt`, `.png`, `.jpg`, `.jpeg`, and `.pdf`.",
+  "`.txt`, and `.pdf`, plus PNG and JPEG images.",
+);
+replace(
+  refs + "/latex-rules.md",
+  "for example `\\setmainfont{Example.ttf}` or `\\newfontface\\second[FontIndex=1]{Pair.ttc}`.",
+  "passing the uploaded font's file name with its extension to `\\setmainfont` or `\\newfontface`. For a font collection, select the face with `FontIndex`, for example `[FontIndex=1]`.",
+);
 replace(
   refs + "/error-handling.md",
   " With the CLI or downloaded results, read `errors.json` in the Job's output directory.",
@@ -130,6 +141,16 @@ replace(
   " or running `n624-latex jobs compare <before-job-id> <before-pdf-sha256> <after-job-id> <after-pdf-sha256>`",
   "",
 );
+
+for (const [path, data] of files)
+  if (
+    path !== manifest &&
+    path !== icon &&
+    /\.(?:avif|bmp|gif|ico|jpe?g|otf|png|svg|tiff?|tt[cf]|webp|woff2?)\b/i.test(
+      data.toString(),
+    )
+  )
+    throw new Error(`${path}: do not name image or font files`);
 
 checkClaudePackage(Array.from(files, ([path, data]) => ({ path, data })));
 if (
