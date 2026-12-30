@@ -285,7 +285,7 @@ it("resumes all maintenance before recording the applied release and checking it
 
 it("checks both ranked releases against the private postflight ledger", async () => {
   const root = "/opt/latex-renderer/releases/";
-  const current = { id: "v1.13.0-rc.901-728ce80263a3", verifiedAt: 2 };
+  const current = { id: "v7.8.9-rc.4-abcdef123456", verifiedAt: 2 };
   const prior = { id: "v1.7.4-9cffd2e562f5", verifiedAt: 1 };
   const ledger = {
     format: 1,
