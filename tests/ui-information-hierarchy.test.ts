@@ -183,8 +183,11 @@ describe("concise public UI", () => {
       /class="brand" href="\/ja\/"><img [^>]+>LaTeX Renderer/,
     );
     expect(html).toContain('href="/ja/docs/cli/">コマンドライン</a>');
-    expect(html.match(/<dt>/g)).toHaveLength(4);
+    expect(html.match(/<dt>/g)).toHaveLength(5);
     expect(html).toContain(">AI連携</a>");
+    expect(html).toContain(
+      '<dt><a href="https://claude.ai/plugins/id/fe9a51f9-03b9-4f45-9c0b-87eeb570f3f4%40anthropic-plugin-directory?via=directory">Claude</a></dt>',
+    );
   });
 
   it("retains latest and exact-version downloads while moving detailed instructions to docs", () => {
