@@ -15,6 +15,9 @@ import { humanText, humanDiagnostic } from "./messages.js";
 const locale = terminalDisplayLocale(process.env);
 const t = terminalMessages(locale);
 export const documentHelp = {
+  pick: t.pickHelp,
+  deniedList: t.deniedList,
+  untitled: t.untitled,
   listOneOffSources: t.listOneOffSources,
   sourceFileName: t.sourceFileName,
   sourceProject: t.sourceProject,

@@ -1,3 +1,4 @@
+import { reviewTerminal } from "./terminal-approval.mjs";
 import { retentionCode } from "../../packages/server-setup-core/src/retention-options.mjs";
 import { setupEnvironmentInventory } from "./server-settings-inventory.mjs";
 import { freshImageUpdatePolicy } from "./image-update-policy.mjs";
@@ -218,6 +219,10 @@ function helpRequest(args) {
 }
 
 export function parseServerConfigArgs(args) {
+  return parseCommand(args, false);
+}
+
+function parseCommand(args, allowReview) {
   const owner = args[0] === "auth";
   const action = args[1];
   const oidc = owner && action === "oidc";
@@ -319,7 +324,12 @@ export function parseServerConfigArgs(args) {
     (values.format !== undefined && !formats.includes(values.format)) ||
     (values.scope &&
       !["initial", "existing", "ingress"].includes(values.scope)) ||
-    (action === "apply" && !values.approval) ||
+    (action === "apply" &&
+      !values.approval &&
+      (!allowReview ||
+        values.approval !== undefined ||
+        values.format === "json" ||
+        values["secrets-stdin"])) ||
     (values.approval && !approvals.test(values.approval)) ||
     (values["secrets-file"] && values["secrets-stdin"]) ||
     ((values["secrets-file"] || values["secrets-stdin"]) &&
@@ -1458,7 +1468,7 @@ function hostnameError(code) {
 export async function runServerConfigCommand(
   args,
   context,
-  { input, terminal, output },
+  { input, terminal, output, stdout = process.stdout },
 ) {
   const phase = { value: "input" };
   const oidc = args[0] === "auth" && args[1] === "oidc";
@@ -1478,12 +1488,53 @@ export async function runServerConfigCommand(
       : output(result);
   try {
     if (!context.authorized) fail("PERMISSION_DENIED");
-    const result = await execute(
-      parseServerConfigArgs(args),
-      context,
-      { input, terminal },
-      phase,
-    );
+    const review =
+      args[0] === "config" &&
+      ["apply", "backup-retention"].includes(args[1]) &&
+      input &&
+      reviewTerminal(input, stdout);
+    let parsed = parseCommand(args, Boolean(review));
+    if (parsed.action === "apply" && parsed.values.approval === undefined) {
+      const preview = await execute(
+        { ...parsed, action: "preview" },
+        context,
+        { input, terminal },
+        phase,
+      );
+      if (!review || !approvals.test(preview.approval)) fail("INVALID_INPUT");
+      const plan = { format: 1, ok: true, ...preview };
+      output(plan, serverConfigText(plan));
+      if ((await review()) !== "y") return 2;
+      // Reopen the patch and private files. The ordinary apply path checks
+      // the resulting binding again under the host mutation lock.
+      parsed = parseServerConfigArgs([
+        ...args.slice(0, 2),
+        "--approval",
+        preview.approval,
+        ...args.slice(2),
+      ]);
+    }
+    let result = await execute(parsed, context, { input, terminal }, phase);
+    if (
+      review &&
+      parsed.action === "backup-retention" &&
+      !parsed.values.confirm &&
+      parsed.values["max-age-days"] !== undefined &&
+      parsed.values.format !== "json" &&
+      result.status === "review" &&
+      Array.isArray(result.proposedPlan?.delete) &&
+      /^[a-f0-9]{64}$/.test(result.previewToken)
+    ) {
+      const plan = { format: 1, ok: true, ...result, limits: parsed.values };
+      output(plan, serverConfigText(plan));
+      if ((await review()) !== "y") return 2;
+      parsed = parseServerConfigArgs([
+        ...args,
+        "--confirm",
+        result.previewToken,
+      ]);
+      result = await execute(parsed, context, { input, terminal }, phase);
+    }
     write({ format: 1, ok: true, ...result });
     return 0;
   } catch (error) {

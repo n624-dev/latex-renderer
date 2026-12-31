@@ -19,9 +19,12 @@ import {
 } from "./messages.js";
 import { fileOptions, reviewFiles, type FileOptions } from "./preflight.js";
 import { connectionMenu } from "./connection-menu.js";
+import { back, exit } from "./picker.js";
+import { configureTargetSelection } from "./targets.js";
 import { clientMenu } from "./menu.js";
 import { menuText } from "./menu-messages.js";
 import {
+  isTerminalStatus,
   pinnedFontLines,
   receiptLines,
   resultLine,
@@ -1661,6 +1664,15 @@ async function runMenuCommand(
   }
 }
 
+configureTargetSelection(program, interactive, async (resolve) => {
+  if (menuSession) throw back;
+  menuSession = {};
+  try {
+    await resolve(menuTerminal, runMenuCommand, revisionZipWarning);
+  } finally {
+    menuSession = undefined;
+  }
+});
 if (localized) configureDocumentHelp(program);
 const userArgs = process.argv.slice(2);
 if (interactive && userArgs.length === 0) userArgs.push("menu");
@@ -1691,6 +1703,10 @@ if (userArgs[0] === "admin") {
   void program
     .parseAsync(userArgs, { from: "user" })
     .catch((error: unknown) => {
+      if (error === back || error === exit) {
+        process.exitCode = 130;
+        return;
+      }
       if (
         error instanceof CommanderError &&
         ["commander.helpDisplayed", "commander.version"].includes(error.code)
@@ -2066,18 +2082,6 @@ function printSetupStatus(status: SetupStatus): void {
         check.path ? ` (${check.path})` : ""
       }`,
     );
-}
-
-function isTerminalStatus(status: string): boolean {
-  return [
-    "succeeded",
-    "failed",
-    "timeout",
-    "canceled",
-    "rejected",
-    "deleted",
-    "expired",
-  ].includes(status);
 }
 
 async function readStdin(): Promise<string> {

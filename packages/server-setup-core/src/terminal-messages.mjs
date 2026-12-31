@@ -1,6 +1,21 @@
 // Construct only the selected catalog, including in single-file client bundles.
 const catalogs = {
   en: () => ({
+    empty: "None",
+    manual: "Enter an ID",
+    next: "More",
+    keyInUse: "In use. Cannot remove.",
+    planHelp:
+      "In a terminal, omit {option} to review the plan and type y to apply.",
+    applyQuestion: "Apply these changes?",
+    approvalHelp:
+      "In a terminal, omit --approval to review and type y to apply.",
+    archiveHelp:
+      "In a terminal, omit --approval and type the exact archive name to restore.",
+    pickHelp:
+      "In a terminal, omit the ID to select with the up and down arrows and Enter. Esc cancels.",
+    deniedList: "No permission to list. Enter an ID.",
+    untitled: "Untitled",
     hostnameUnproven:
       "Hostname changes and returns are unavailable. The active sign-in methods have not been verified together.",
     hostnameInput:
@@ -374,6 +389,20 @@ const catalogs = {
       "Set {field} to 5–1440 minutes, or 0 to disable it. New jobs are rejected if resource shortages prevent all jobs from starting for that long.",
   }),
   ja: () => ({
+    empty: "なし",
+    manual: "IDを入力",
+    next: "続きを見る",
+    keyInUse: "使用中のため削除できません。",
+    planHelp: "端末では {option} を省くと計画が表示され、y で適用できます。",
+    applyQuestion: "この内容で変更しますか？",
+    approvalHelp:
+      "端末で --approval を省くと、内容を確認して y で適用できます。",
+    archiveHelp:
+      "端末で --approval を省くと、バックアップ名を正確に入力して復元できます。",
+    pickHelp:
+      "端末では ID を省き、上下キー と Enter で選べます。Esc で戻ります。",
+    deniedList: "一覧を読む権限がありません。ID を入力してください。",
+    untitled: "無題",
     hostnameUnproven:
       "現在のログイン方法の構成では動作が未確認のため、ホスト名の変更と復帰はできません。",
     hostnameInput:
@@ -777,6 +806,17 @@ const catalogs = {
       "{field} には 5～1440 分を指定します。資源不足でどのジョブも開始できない状態がその時間続くと新規ジョブを拒否しますが、0 を指定するとこの制限を無効にできます。",
   }),
   "zh-CN": () => ({
+    empty: "无",
+    manual: "输入 ID",
+    next: "更多",
+    keyInUse: "正在使用，无法删除。",
+    planHelp: "在终端中省略 {option} 可查看计划，输入 y 应用。",
+    applyQuestion: "应用这些更改吗？",
+    approvalHelp: "在终端中省略 --approval 可查看更改，输入 y 应用。",
+    archiveHelp: "在终端中省略 --approval 后，准确输入备份名称即可恢复。",
+    pickHelp: "在终端中省略 ID，用 上下方向键 和 Enter 选择。按 Esc 取消。",
+    deniedList: "无权查看列表。请输入 ID。",
+    untitled: "无标题",
     hostnameUnproven: "当前登录方式的组合尚未验证，无法更改或还原主机名。",
     hostnameInput: "输入新的 HTTPS 源地址，包括非默认端口。输入内容不显示。",
     hostnamePlan:
@@ -1097,6 +1137,19 @@ const catalogs = {
       "请将 {field} 设为 5 至 1440 分钟，设为 0 可关闭限制。如果资源不足导致所有作业在这段时间内都无法启动，服务器将拒绝新作业。",
   }),
   ko: () => ({
+    empty: "없음",
+    manual: "ID 입력",
+    next: "더 보기",
+    keyInUse: "사용 중이어서 삭제할 수 없습니다.",
+    planHelp: "터미널에서 {option} 없이 계획을 확인하고 y를 입력해 적용하세요.",
+    applyQuestion: "이 변경을 적용할까요?",
+    approvalHelp: "터미널에서 --approval을 생략하면 검토 후 y로 적용합니다.",
+    archiveHelp:
+      "터미널에서 --approval을 생략한 뒤 백업 이름을 정확히 입력하면 복원합니다.",
+    pickHelp:
+      "터미널에서 ID를 생략하고 위아래 방향키 및 Enter로 선택하세요. Esc로 취소합니다.",
+    deniedList: "목록을 볼 권한이 없습니다. ID를 입력하세요.",
+    untitled: "제목 없음",
     hostnameUnproven:
       "현재 로그인 방식 구성이 검증되지 않아 호스트 이름을 변경하거나 복원할 수 없습니다.",
     hostnameInput:
@@ -1480,6 +1533,21 @@ const catalogs = {
       "{field} 값은 5분에서 1440분 사이로 설정하며 0으로 설정하면 제한이 해제됩니다. 자원 부족으로 이 시간 동안 어떤 작업도 시작하지 못하면 새 작업을 거부합니다.",
   }),
   es: () => ({
+    empty: "Ninguno",
+    manual: "Introducir un ID",
+    next: "Ver más",
+    keyInUse: "En uso. No se puede eliminar.",
+    planHelp:
+      "En la terminal, omita {option} para revisar el plan y escriba y para aplicarlo.",
+    applyQuestion: "¿Aplicar estos cambios?",
+    approvalHelp:
+      "En la terminal, omite --approval para revisar y escribe y para aplicar.",
+    archiveHelp:
+      "En la terminal, omite --approval y escribe el nombre exacto del archivo para restaurarlo.",
+    pickHelp:
+      "En la terminal, omite el ID y elige con las flechas arriba y abajo y Enter. Esc cancela.",
+    deniedList: "Sin permiso para ver la lista. Introduce un ID.",
+    untitled: "Sin título",
     hostnameUnproven:
       "No se puede cambiar ni restaurar el nombre del servidor. Falta verificar la configuración de inicio de sesión actual.",
     hostnameInput:
@@ -1879,6 +1947,21 @@ const catalogs = {
       "Configura {field} entre 5 y 1440 minutos, o usa 0 para desactivarlo. Se rechazan los trabajos nuevos si la falta de recursos impide iniciar cualquier trabajo durante ese tiempo.",
   }),
   pt: () => ({
+    empty: "Nenhum",
+    manual: "Inserir um ID",
+    next: "Ver mais",
+    keyInUse: "Em uso. Não é possível remover.",
+    planHelp:
+      "No terminal, omita {option} para rever o plano e digite y para aplicar.",
+    applyQuestion: "Aplicar estas alterações?",
+    approvalHelp:
+      "No terminal, omita --approval para revisar e digite y para aplicar.",
+    archiveHelp:
+      "No terminal, omita --approval e digite o nome exato do arquivo para restaurar.",
+    pickHelp:
+      "No terminal, omita o ID e escolha com as setas para cima e para baixo e Enter. Esc cancela.",
+    deniedList: "Sem permissão para listar. Digite um ID.",
+    untitled: "Sem título",
     hostnameUnproven:
       "Não é possível alterar ou restaurar o nome do servidor. A configuração de login atual ainda não foi verificada.",
     hostnameInput:
@@ -2272,6 +2355,21 @@ const catalogs = {
       "Defina {field} entre 5 e 1440 minutos ou use 0 para desativar o limite. Novos trabalhos serão recusados se a falta de recursos impedir o início de qualquer trabalho durante esse período.",
   }),
   fr: () => ({
+    empty: "Aucun",
+    manual: "Saisir un ID",
+    next: "Voir la suite",
+    keyInUse: "Clé utilisée. Suppression impossible.",
+    planHelp:
+      "Dans le terminal, omettez {option} pour vérifier le plan et tapez y pour appliquer.",
+    applyQuestion: "Appliquer ces changements ?",
+    approvalHelp:
+      "Dans le terminal, omettez --approval pour vérifier puis tapez y pour appliquer.",
+    archiveHelp:
+      "Dans le terminal, omettez --approval et saisissez le nom exact de la sauvegarde pour restaurer.",
+    pickHelp:
+      "Dans le terminal, omettez l’ID et choisissez avec les flèches haut et bas et Entrée. Échap annule.",
+    deniedList: "Accès à la liste refusé. Saisissez un ID.",
+    untitled: "Sans titre",
     hostnameUnproven:
       "Impossible de modifier ou de rétablir le nom d’hôte. La configuration de connexion actuelle reste à vérifier.",
     hostnameInput:
@@ -2691,6 +2789,20 @@ const catalogs = {
       "Réglez {field} entre 5 et 1440 minutes, ou sur 0 pour désactiver la limite. Les nouvelles tâches sont refusées si le manque de ressources empêche toute tâche de démarrer pendant cette durée.",
   }),
   de: () => ({
+    empty: "Keine",
+    manual: "ID eingeben",
+    next: "Mehr",
+    keyInUse: "In Gebrauch. Löschen nicht möglich.",
+    planHelp: "Im Terminal {option} weglassen, Plan prüfen und mit y anwenden.",
+    applyQuestion: "Änderungen übernehmen?",
+    approvalHelp:
+      "Im Terminal --approval weglassen, Änderungen prüfen und mit y übernehmen.",
+    archiveHelp:
+      "Im Terminal --approval weglassen und zum Wiederherstellen den genauen Archivnamen eingeben.",
+    pickHelp:
+      "Im Terminal ID weglassen und mit den Pfeiltasten und Enter wählen. Esc bricht ab.",
+    deniedList: "Kein Zugriff auf die Liste. ID eingeben.",
+    untitled: "Ohne Titel",
     hostnameUnproven:
       "Der Hostname kann weder geändert noch wiederhergestellt werden. Die aktuellen Anmeldeverfahren wurden in dieser Kombination noch nicht geprüft.",
     hostnameInput:
@@ -3125,6 +3237,21 @@ const catalogs = {
       "Setzen Sie {field} auf 5 bis 1440 Minuten oder zum Deaktivieren auf 0. Kann wegen Ressourcenmangels so lange kein Auftrag starten, werden neue Aufträge abgelehnt.",
   }),
   it: () => ({
+    empty: "Nessuno",
+    manual: "Inserisci un ID",
+    next: "Altri",
+    keyInUse: "In uso. Impossibile rimuovere.",
+    planHelp:
+      "Nel terminale ometti {option} per esaminare il piano e digita y per applicarlo.",
+    applyQuestion: "Applicare le modifiche?",
+    approvalHelp:
+      "Nel terminale ometti --approval per verificare e digita y per applicare.",
+    archiveHelp:
+      "Nel terminale ometti --approval e digita il nome esatto dell’archivio per ripristinare.",
+    pickHelp:
+      "Nel terminale ometti l’ID e scegli con le frecce su e giù e Invio. Esc annulla.",
+    deniedList: "Accesso all’elenco negato. Inserisci un ID.",
+    untitled: "Senza titolo",
     hostnameUnproven:
       "Impossibile cambiare o ripristinare il nome host. La configurazione di accesso attuale non è ancora stata verificata.",
     hostnameInput:
@@ -3521,6 +3648,21 @@ const catalogs = {
       "Imposta {field} tra 5 e 1440 minuti o su 0 per disattivare il limite. Se per tutto questo tempo nessun processo può avviarsi per mancanza di risorse, i nuovi processi vengono rifiutati.",
   }),
   ru: () => ({
+    empty: "Нет",
+    manual: "Ввести ID",
+    next: "Ещё",
+    keyInUse: "Используется. Удаление невозможно.",
+    planHelp:
+      "В терминале опустите {option}, проверьте план и введите y для применения.",
+    applyQuestion: "Применить изменения?",
+    approvalHelp:
+      "В терминале опустите --approval для проверки и введите y для применения.",
+    archiveHelp:
+      "В терминале опустите --approval и введите точное имя архива для восстановления.",
+    pickHelp:
+      "В терминале опустите ID и выберите с помощью стрелок вверх и вниз и Enter. Esc отменяет выбор.",
+    deniedList: "Нет доступа к списку. Введите ID.",
+    untitled: "Без названия",
     hostnameUnproven:
       "Изменить или вернуть имя хоста нельзя. Текущий набор способов входа ещё не проверен.",
     hostnameInput:
@@ -3918,6 +4060,21 @@ const catalogs = {
       "Укажите для {field} от 5 до 1440 минут или 0 для отключения. Если за это время из-за нехватки ресурсов не удастся запустить ни одного задания, новые задания будут отклоняться.",
   }),
   tr: () => ({
+    empty: "Yok",
+    manual: "ID gir",
+    next: "Daha fazla",
+    keyInUse: "Kullanımda. Silinemez.",
+    planHelp:
+      "Terminalde {option} olmadan planı inceleyin ve uygulamak için y yazın.",
+    applyQuestion: "Değişiklikler uygulansın mı?",
+    approvalHelp:
+      "Terminalde --approval seçeneğini atlayın, inceleyin ve uygulamak için y yazın.",
+    archiveHelp:
+      "Terminalde --approval seçeneğini atlayın ve geri yüklemek için arşiv adını tam olarak yazın.",
+    pickHelp:
+      "Terminalde ID yazmadan yukarı ve aşağı okları ve Enter ile seçin. Esc iptal eder.",
+    deniedList: "Listeleme izniniz yok. ID girin.",
+    untitled: "Başlıksız",
     hostnameUnproven:
       "Geçerli oturum açma yöntemleri birlikte doğrulanmadığı için ana bilgisayar adı değiştirilemez veya geri alınamaz.",
     hostnameInput:
@@ -4306,6 +4463,21 @@ const catalogs = {
       "{field} değerini 5 ile 1440 dakika arasında ayarlayın veya kapatmak için 0 girin. Kaynak yetersizliği yüzünden bu süre boyunca hiçbir iş başlayamazsa yeni işler reddedilir.",
   }),
   pl: () => ({
+    empty: "Brak",
+    manual: "Wpisz ID",
+    next: "Więcej",
+    keyInUse: "W użyciu. Nie można usunąć.",
+    planHelp:
+      "W terminalu pomiń {option}, sprawdź plan i wpisz y, aby go zastosować.",
+    applyQuestion: "Zastosować zmiany?",
+    approvalHelp:
+      "W terminalu pomiń --approval, sprawdź zmiany i wpisz y, aby je zastosować.",
+    archiveHelp:
+      "W terminalu pomiń --approval i wpisz dokładną nazwę archiwum, aby przywrócić dane.",
+    pickHelp:
+      "W terminalu pomiń ID i wybierz za pomocą strzałek w górę i w dół i Enter. Esc anuluje.",
+    deniedList: "Brak dostępu do listy. Wpisz ID.",
+    untitled: "Bez tytułu",
     hostnameUnproven:
       "Nie można zmienić ani przywrócić nazwy hosta. Obecny zestaw metod logowania nie został jeszcze sprawdzony.",
     hostnameInput:
@@ -4694,6 +4866,21 @@ const catalogs = {
       "Ustaw {field} na 5–1440 minut lub 0, aby wyłączyć limit. Nowe zadania są odrzucane, jeśli przez ten czas z braku zasobów nie można uruchomić żadnego zadania.",
   }),
   cs: () => ({
+    empty: "Žádné",
+    manual: "Zadat ID",
+    next: "Další",
+    keyInUse: "Používá se. Nelze odstranit.",
+    planHelp:
+      "V terminálu vynechte {option}, zkontrolujte plán a potvrďte klávesou y.",
+    applyQuestion: "Použít změny?",
+    approvalHelp:
+      "V terminálu vynechte --approval, zkontrolujte změny a potvrďte je zadáním y.",
+    archiveHelp:
+      "V terminálu vynechte --approval a pro obnovu zadejte přesný název archivu.",
+    pickHelp:
+      "V terminálu vynechte ID a vyberte pomocí šipek nahoru a dolů a Enter. Esc výběr zruší.",
+    deniedList: "Nemáte přístup k seznamu. Zadejte ID.",
+    untitled: "Bez názvu",
     hostnameUnproven:
       "Název hostitele nelze změnit ani obnovit. Aktuální sada způsobů přihlášení zatím nebyla ověřena.",
     hostnameInput:
@@ -5074,6 +5261,21 @@ const catalogs = {
       "Nastavte {field} na 5 až 1440 minut nebo na 0 pro vypnutí limitu. Nové úlohy se odmítnou, pokud kvůli nedostatku prostředků po tuto dobu nelze spustit žádnou úlohu.",
   }),
   nl: () => ({
+    empty: "Geen",
+    manual: "ID invoeren",
+    next: "Meer",
+    keyInUse: "In gebruik. Verwijderen kan niet.",
+    planHelp:
+      "Laat {option} weg in de terminal, controleer het plan en typ y om toe te passen.",
+    applyQuestion: "Wijzigingen toepassen?",
+    approvalHelp:
+      "Laat in de terminal --approval weg, controleer en typ y om toe te passen.",
+    archiveHelp:
+      "Laat in de terminal --approval weg en typ de exacte archiefnaam om te herstellen.",
+    pickHelp:
+      "Laat in de terminal de ID weg en kies met de pijltjestoetsen en Enter. Esc annuleert.",
+    deniedList: "Geen toegang tot de lijst. Voer een ID in.",
+    untitled: "Naamloos",
     hostnameUnproven:
       "De hostnaam kan niet worden gewijzigd of hersteld. De huidige combinatie van aanmeldmethoden is nog niet getest.",
     hostnameInput:
@@ -5478,6 +5680,21 @@ const catalogs = {
       "Stel {field} in op 5 tot 1440 minuten of op 0 om de limiet uit te schakelen. Nieuwe taken worden geweigerd als er door een gebrek aan middelen zo lang geen taak kan starten.",
   }),
   sv: () => ({
+    empty: "Inga",
+    manual: "Ange ID",
+    next: "Visa fler",
+    keyInUse: "Används. Kan inte tas bort.",
+    planHelp:
+      "Utelämna {option} i terminalen, granska planen och skriv y för att tillämpa den.",
+    applyQuestion: "Tillämpa ändringarna?",
+    approvalHelp:
+      "Utelämna --approval i terminalen för att granska och skriv y för att tillämpa.",
+    archiveHelp:
+      "Utelämna --approval i terminalen och skriv arkivets exakta namn för att återställa.",
+    pickHelp:
+      "Utelämna ID i terminalen och välj med piltangenterna och Enter. Esc avbryter.",
+    deniedList: "Åtkomst till listan nekad. Ange ett ID.",
+    untitled: "Utan titel",
     hostnameUnproven:
       "Värdnamnet kan inte ändras eller återställas. Den aktuella kombinationen av inloggningsmetoder har inte verifierats.",
     hostnameInput:
@@ -5867,6 +6084,21 @@ const catalogs = {
       "Ange 5–1440 minuter för {field} eller 0 för att stänga av gränsen. Nya jobb nekas om resursbrist hindrar alla jobb från att starta under hela den tiden.",
   }),
   no: () => ({
+    empty: "Ingen",
+    manual: "Skriv inn ID",
+    next: "Vis flere",
+    keyInUse: "I bruk. Kan ikke fjernes.",
+    planHelp:
+      "Utelat {option} i terminalen, se gjennom planen og skriv y for å bruke den.",
+    applyQuestion: "Bruke endringene?",
+    approvalHelp:
+      "Utelat --approval i terminalen for å se gjennom og skriv y for å bruke endringene.",
+    archiveHelp:
+      "Utelat --approval i terminalen og skriv nøyaktig arkivnavn for å gjenopprette.",
+    pickHelp:
+      "Utelat ID i terminalen og velg med piltastene og Enter. Esc avbryter.",
+    deniedList: "Ingen tilgang til listen. Skriv inn ID.",
+    untitled: "Uten tittel",
     hostnameUnproven:
       "Vertsnavnet kan ikke endres eller gjenopprettes. Den gjeldende kombinasjonen av påloggingsmetoder er ikke verifisert.",
     hostnameInput:
@@ -6252,6 +6484,21 @@ const catalogs = {
       "Sett {field} til 5–1440 minutter eller 0 for å slå av grensen. Nye jobber avvises hvis ressursmangel hindrer alle jobber i å starte så lenge.",
   }),
   da: () => ({
+    empty: "Ingen",
+    manual: "Indtast ID",
+    next: "Vis flere",
+    keyInUse: "I brug. Kan ikke fjernes.",
+    planHelp:
+      "Udelad {option} i terminalen, gennemgå planen, og skriv y for at anvende den.",
+    applyQuestion: "Anvend ændringerne?",
+    approvalHelp:
+      "Udelad --approval i terminalen for at gennemgå ændringerne og skriv y for at anvende dem.",
+    archiveHelp:
+      "Udelad --approval i terminalen og skriv arkivets nøjagtige navn for at gendanne.",
+    pickHelp:
+      "Udelad ID i terminalen og vælg med piletasterne og Enter. Esc afbryder.",
+    deniedList: "Ingen adgang til listen. Indtast ID.",
+    untitled: "Uden titel",
     hostnameUnproven:
       "Værtsnavnet kan ikke ændres eller gendannes. Den aktuelle kombination af loginmetoder er endnu ikke bekræftet.",
     hostnameInput:
@@ -6634,6 +6881,21 @@ const catalogs = {
       "Sæt {field} til 5–1440 minutter eller 0 for at slå grænsen fra. Nye job afvises, hvis ressourcemangel i hele perioden forhindrer alle job i at starte.",
   }),
   fi: () => ({
+    empty: "Ei mitään",
+    manual: "Syötä ID",
+    next: "Näytä lisää",
+    keyInUse: "Käytössä. Ei voi poistaa.",
+    planHelp:
+      "Jätä {option} pois päätteessä, tarkista suunnitelma ja ota se käyttöön kirjoittamalla y.",
+    applyQuestion: "Otetaanko muutokset käyttöön?",
+    approvalHelp:
+      "Jätä --approval pois päätteessä, tarkista muutokset ja hyväksy kirjoittamalla y.",
+    archiveHelp:
+      "Jätä --approval pois päätteessä ja palauta kirjoittamalla arkiston tarkka nimi.",
+    pickHelp:
+      "Jätä ID pois päätteessä ja valitse näppäimillä ylös, alas ja Enter. Esc peruuttaa.",
+    deniedList: "Ei oikeutta luetteloon. Anna ID.",
+    untitled: "Nimetön",
     hostnameUnproven:
       "Isäntänimeä ei voi vaihtaa tai palauttaa. Nykyistä kirjautumistapojen yhdistelmää ei ole vielä tarkistettu.",
     hostnameInput:

@@ -250,6 +250,17 @@ export function terminalMessages(locale: string): Readonly<{
   mismatch: string;
   wizard: string;
   interface: string;
+  empty: string;
+  manual: string;
+  next: string;
+  keyInUse: string;
+  planHelp: string;
+  applyQuestion: string;
+  approvalHelp: string;
+  archiveHelp: string;
+  pickHelp: string;
+  deniedList: string;
+  untitled: string;
   confirmSetup: string;
   interfaceHelp: string;
   agentConnect: string;

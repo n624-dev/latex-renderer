@@ -1,3 +1,4 @@
+import { listBackupArchives } from "./backup-retention.mjs";
 import {
   lstat,
   mkdir,
@@ -285,8 +286,14 @@ async function apply(host, work, candidate) {
   });
 }
 
-export async function runRestore(host, { action, name, approval }) {
-  requireRestore(["preview", "apply", "recover"].includes(action));
+export function listRestoreArchives(host) {
+  return restoreOperation(host, { action: "list" });
+}
+export async function runRestore(host, request) {
+  requireRestore(["preview", "apply", "recover"].includes(request.action));
+  return restoreOperation(host, request);
+}
+async function restoreOperation(host, { action, name, approval }) {
   if (action === "apply")
     requireRestore(
       typeof approval === "string" && token.test(approval),
@@ -318,6 +325,10 @@ export async function runRestore(host, { action, name, approval }) {
       const work = workspace(host);
       requireRestore(!(await optional(work)), "RESTORE_RECOVER");
       await host.checkJournals();
+      if (action === "list")
+        return (await listBackupArchives(host.backups))
+          .filter((a) => a.bytes > 0)
+          .sort((a, b) => b.name.localeCompare(a.name));
       await mkdir(work, { mode: 0o700 });
       try {
         await host.step?.("scratch");

@@ -2382,3 +2382,31 @@ export function humanDiagnostic(message: string): string {
     : undefined;
   return key === undefined ? message : humanText(key);
 }
+
+const notificationLabels = {
+    update_failed: humanText("update_failed"),
+    update_withheld: humanText("update_withheld"),
+    image_failed: humanText("image_failed"),
+    image_withheld: humanText("image_withheld"),
+    security_fix_missing: humanText("security_fix_missing"),
+    security_check_failed: humanText("security_check_failed"),
+    backup_failed: humanText("backup_failed"),
+    backup_stale: humanText("backup_stale"),
+    storage_low: humanText("storage_low"),
+    worker_unavailable: humanText("worker_unavailable"),
+    sign_in_pending: humanText("sign_in_pending"),
+    delivery_failed: humanText("delivery_failed"),
+    font_update_available: humanText("font_update_available"),
+    font_pack_update_available: humanText("font_pack_update_available"),
+    font_license_changed: humanText("font_license_changed"),
+    font_security_issue: humanText("font_security_issue"),
+    font_original_damaged: humanText("font_original_damaged"),
+    font_compatibility_changed: humanText("font_compatibility_changed"),
+    font_auto_update_failed: humanText("font_auto_update_failed"),
+    font_auto_repair_failed: humanText("font_auto_repair_failed"),
+    font_unavailable: humanText("font_unavailable"),
+    updater_unavailable: humanText("updater_unavailable"),
+  };
+export function notificationLabel(cause:unknown){
+return typeof cause==="string"&&Object.hasOwn(notificationLabels,cause)?notificationLabels[cause as keyof typeof notificationLabels]:undefined;
+}

@@ -498,6 +498,7 @@ describe("server config help and output", () => {
       expect(text).toContain(t.usage + ":");
       expect(text).toContain(t.example + ":");
       expect(text).toContain("--approval ID");
+      expect(text).toContain(t.approvalHelp);
       if (locale !== "en") expect(text).toContain(t.samePreview);
       const failure = await run([...bad, "--format=text"]);
       expect(failure.result).toEqual(error.result);
@@ -845,6 +846,92 @@ describe("server config help and output", () => {
     }
   });
 
+  it.each([
+    "y",
+    "Y",
+    "yes",
+    "y ",
+    "",
+    "\u0003",
+    "\u001b",
+    "stale",
+    "json",
+    "pipe",
+    "redirect",
+  ])("reviews config apply on a terminal only, answer %j", async (answer) => {
+    const applied = vi.fn();
+    const reviewed = {
+      current,
+      overrides: {},
+      binding: { revision: 1 },
+      unchanged: false,
+      units: [],
+    };
+    const inspect = vi.fn(() => reviewed);
+    const context = host({
+      inspectSetupOperation: inspect,
+      applySetupOperation: async (...args: unknown[]) => {
+        await (args[3] as (value: unknown) => Promise<void>)({
+          ...reviewed,
+          binding: { revision: answer === "stale" ? 2 : 1 },
+        });
+        applied(args.at(-1));
+        return { unchanged: false };
+      },
+    });
+    const input = Object.assign(new PassThrough(), {
+      isTTY: answer !== "pipe",
+    });
+    const stdout = Object.assign(new PassThrough(), {
+      isTTY: answer !== "redirect",
+      columns: 26,
+    });
+    const output = vi.fn();
+    let prompts = "";
+    stdout.on("data", (chunk: Buffer) => {
+      prompts += chunk.toString();
+    });
+    const unattended = ["pipe", "redirect", "json"].includes(answer);
+    const result = runServerConfigCommand(
+      [
+        "config",
+        "apply",
+        "--set",
+        "runtime.maxQueueLength=71",
+        "--reason",
+        "review",
+        ...(answer === "json" ? ["--format=json"] : []),
+      ],
+      context,
+      { input, stdout, output },
+    );
+    if (!unattended) {
+      await vi.waitFor(() => expect(prompts).toContain("[y/N]"));
+      expect(output.mock.calls[0]?.[0]).toMatchObject({
+        status: "previewed",
+        approval: expect.stringMatching(/^v1\./) as unknown,
+      });
+      expect(applied).not.toHaveBeenCalled();
+      input.write(
+        answer === "stale"
+          ? "y\r"
+          : answer === "\u001b" || answer === "\u0003"
+            ? answer
+            : answer + "\r",
+      );
+    }
+    expect(await result).toBe(answer === "y" ? 0 : 2);
+    expect(applied).toHaveBeenCalledTimes(answer === "y" ? 1 : 0);
+    if (answer === "y")
+      expect(applied).toHaveBeenCalledWith({ reason: "review" });
+    if (answer === "stale")
+      expect(output.mock.calls.at(-1)?.[0]).toMatchObject({
+        error: { code: "STALE_APPROVAL" },
+      });
+    if (unattended) expect(inspect).not.toHaveBeenCalled();
+    expect(input.listenerCount("keypress")).toBe(0);
+  });
+
   it("passes the reason to the host and returns the audit result", async () => {
     const reviewed = {
       current,
@@ -1189,3 +1276,62 @@ describe("installed ingress policy command", () => {
     },
   );
 });
+
+it.each(["y", "Y", "json", "stale"])(
+  "binds terminal backup limits to the reviewed preview, %s",
+  async (answer) => {
+    const previewToken = "b".repeat(64);
+    const save = vi.fn();
+    const setupBackupRetention = vi.fn((request: { confirmation?: string }) => {
+      if (!request.confirmation)
+        return {
+          status: "review",
+          previewToken,
+          proposedPlan: { delete: ["old.tar.age"] },
+        };
+      if (answer === "stale")
+        throw new Error("RETENTION_CONFIRMATION_REQUIRED");
+      save(request);
+      return { status: "confirmed" };
+    });
+    const input = Object.assign(new PassThrough(), { isTTY: true });
+    const stdout = Object.assign(new PassThrough(), { isTTY: true });
+    let prompt = "";
+    stdout.on("data", (chunk: Buffer) => {
+      prompt += chunk.toString();
+    });
+    const output = vi.fn();
+    const result = runServerConfigCommand(
+      [
+        "config",
+        "backup-retention",
+        "--max-age-days",
+        "7",
+        "--max-generations",
+        "2",
+        "--max-total-bytes",
+        "0",
+        ...(answer === "json" ? ["--format=json"] : []),
+      ],
+      host({ setupBackupRetention }),
+      { input, stdout, output },
+    );
+    if (answer !== "json") {
+      await vi.waitFor(() => expect(prompt).toContain("[y/N]"));
+      expect(output.mock.calls[0]?.[1]).toContain("old.tar.age");
+      expect(save).not.toHaveBeenCalled();
+      input.write((answer === "stale" ? "y" : answer) + "\r");
+    }
+    const code = await result;
+    expect(code === 0).toBe(answer === "y" || answer === "json");
+    expect(save).toHaveBeenCalledTimes(answer === "y" ? 1 : 0);
+    expect(setupBackupRetention).toHaveBeenCalledTimes(
+      answer === "stale" || answer === "y" ? 2 : 1,
+    );
+    if (answer === "y")
+      expect(save).toHaveBeenCalledWith({
+        policy: { maxAgeDays: 7, maxGenerations: 2, maxTotalBytes: 0 },
+        confirmation: previewToken,
+      });
+  },
+);

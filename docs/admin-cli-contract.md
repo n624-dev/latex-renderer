@@ -8,6 +8,29 @@ stdout are terminals. With redirected streams, specify a subcommand.
 
 `users get <id>` includes the effective storage and active Job limits, their sources and usage. The terminal menu shows a table. For `max_user_active_jobs` and `max_user_storage_bytes`, select `system config set` or `reset` and specify `--user <id>`. Leaving that field empty changes the whole server. See [account limits](../ADMIN_GUIDE.md#set-limits-for-one-user).
 
+## Terminal selection and server approval
+
+The document CLI and the server launcher have separate prompts. Neither changes Admin API permissions.
+With both input and output on a terminal, omit the ID in `n624-latex jobs download`, `get`, `cancel`, `delete`, `retry`, `retry-svg` or `manifest`. Use the up and down arrows and Enter, or type a menu number. Choose More to load the next page. Esc or Ctrl+C cancels the current selection. In the menu, Jobs then Download opens recent jobs directly.
+
+The same controls select a project before its saved revision, or a source for `source get` and `source download`. If a key cannot list targets, enter a known ID. The service still checks access and availability. Check the name and ID before confirming deletion. For a supplied ID, deletion still requires `--yes`. Keep any required plan hash and version arguments.
+
+On the server, omit `--approval` in a terminal to review the plan for `ai https enable`, `ai https disable`, `config apply`, `ticket-keys rotate` or `ticket-keys remove`. Supply the same change options, including the required key change reason. Only a line containing exactly `y` approves. For `restore apply ARCHIVE`, type the exact archive name instead. Each operation rechecks the displayed approval. If the plan changes, review it again. OIDC, hostname changes and returns, and ingress policy retain their own confirmation steps.
+
+Scripts should supply IDs and approvals explicitly. Redirecting either stream or requesting JSON with `--json` or `--format json` disables these prompts. Without an approval, HTTPS and ticket key operations then return their preview, while configuration and restore apply reject the request. Piped secrets still require a separate preview and approval.
+
+## Select an admin target
+
+With both streams on a terminal, omit the ID for users, sign-in requests, external identities, service accounts, API keys, jobs, sources, ticket key revocation, font update preferences, notifications and TeX operations. The numbered admin menu uses the same selector. Keep required options such as `--reason` and `--output`. For `update operation`, supply the ID from the update request. The update service has no history endpoint.
+
+For `api-keys create`, choose an active service account and enter a name. The rendering preset grants `render:create` and `render:read:own`. Use advanced selection for individual render or admin scopes. Review the account, name and scopes before confirming. The key list excludes expired and revoked keys and uses the service account ID if the name is unavailable. `api-keys rotate` immediately invalidates the old value. Use a private terminal and save the new value when it appears. It is shown only once.
+
+When selecting a target, check its name and ID before typing lowercase `y`. Supplying `--yes` before selecting a target does not confirm that selection. With explicit IDs, continue using the documented flags. A caller without list permission can still use an explicit ID and the existing authorization checks.
+
+For `system apply-retention`, omit `--plan-hash` to review the same kind, account and cursor. For `backup retention set`, specify all three limits before `set` and omit `--preview-token`. Review the limits and permanent deletions. Only `y` submits the displayed plan hash or preview token. A stale plan requires a new review. The first server policy also supports review by omitting `--confirm` from `server config backup-retention`.
+
+Omit the archive in `server restore preview` or `server restore apply` to select by time, byte size and filename. Apply still requires the exact filename. Omit the key ID in `server ticket-keys remove --reason TEXT` to select a removable key. Active and waiting keys are shown separately.
+
 ## Review font updates
 
 `system font-updates --json` makes one `GET /system/font-updates` with

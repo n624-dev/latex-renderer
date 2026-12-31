@@ -16,10 +16,11 @@ import {
 } from "@latex-renderer/client-core";
 import { humanDiagnostic, humanJobStatus, humanText } from "./messages.js";
 import { menuText as t } from "./menu-messages.js";
-import { writeMenuLine, type MenuTerminal } from "./menu-terminal.js";
+import type { MenuTerminal } from "./menu-terminal.js";
+import { navigation, back, exit, type Run } from "./picker.js";
 import {
-  pageOf,
   resultLine,
+  selectable,
   sourceLines,
   jobLines,
   jobLabel,
@@ -34,7 +35,6 @@ import {
   storageLines,
   planLines,
   cleanupLines,
-  type Entry,
   type Job,
   type DraftResult,
   type Conditions,
@@ -42,15 +42,7 @@ import {
   type Cleanup,
 } from "./menu-results.js";
 
-type Run = (
-  command: string,
-  operands?: string[],
-  options?: string[],
-) => Promise<unknown>;
 type Action = readonly [string, () => Promise<unknown>];
-const back = new Error("back");
-const exit = new Error("exit");
-
 export async function clientMenu(
   io: MenuTerminal,
   run: Run,
@@ -64,41 +56,23 @@ export async function clientMenu(
   manager?: SystemClientPackage["manager"],
 ) {
   let profile = initialProfile;
-  const write = (value: string) => writeMenuLine(io, value);
-  async function read() {
-    const answer = await io.ask();
-    if (answer === null) throw exit;
-    if (answer === undefined) throw back;
-    return answer.trim();
-  }
-  async function ask(label: string, fallback?: string) {
-    write(
-      fallback === undefined
-        ? label
-        : label + " [" + (fallback || t.optional) + "]",
-    );
-    const value = await read();
-    if (!value && fallback === undefined) throw back;
-    return value || fallback || "";
-  }
-  async function yes(label: string) {
-    write(label + " [y/N]");
-    return /^y(es)?$/i.test(await read());
-  }
-  async function confirm(label: string, ...targets: string[]) {
-    for (const target of targets) write(target);
-    if (!(await yes(label))) throw back;
-  }
-  async function choose(title: string, items: readonly string[], root = false) {
-    for (;;) {
-      write(title);
-      items.forEach((item, i) => write(String(i + 1) + ". " + item));
-      write("0. " + (root ? t.exit : t.back));
-      const value = await read();
-      if (!value || value === "0") throw back;
-      if (/^[1-9]\d*$/.test(value) && Number(value) <= items.length)
-        return Number(value) - 1;
-    }
+  let lastPlan: { projectId: string; hash: string } | undefined;
+  const {
+    write,
+    ask,
+    yes,
+    confirm,
+    choose,
+    last,
+    lines,
+    remember,
+    choiceLabel,
+    list,
+    pick,
+    pickRevisions,
+  } = navigation(io, run);
+  function report(error: unknown) {
+    for (const line of explain(error)) write(line);
   }
   async function group(
     title: string,
@@ -128,135 +102,23 @@ export async function clientMenu(
       }
     }
   }
-  function report(error: unknown) {
-    for (const line of explain(error)) write(line);
-  }
-  type Kind = "Project" | "revision" | "Job" | "Source";
-  type Choice = Entry & { projectId?: string; revisionId?: string };
-  let last: Partial<Record<Kind, Choice>> = {};
-  let lastPlan: { projectId: string; hash: string } | undefined;
-  const lines = (values: string[]) => values.forEach(write);
-  const titles = {
-    Project: t.project,
-    revision: t.revision,
-    Job: t.job,
-    Source: t.source,
-  };
-  const commands = {
-    Project: "projects list",
-    revision: "projects get",
-    Job: "projects jobs",
-    Source: "source list",
-  };
-  function remember(kind: Kind, entry: Entry, parents: string[] = []) {
-    last[kind] = {
-      ...entry,
-      ...(parents[0] ? { projectId: parents[0] } : {}),
-      ...(parents[1] ? { revisionId: parents[1] } : {}),
-    };
-    return entry.id;
-  }
-  function choiceLabel({ id, label }: Entry, recent: boolean) {
-    const choice = label === id ? label : label + " (" + id.slice(-6) + ")";
-    return recent ? resultLine(t.recent, choice) : choice;
-  }
-  async function page(
-    command: string,
-    args: string[],
-    cursor?: string,
-    options: string[] = [],
-  ) {
-    return pageOf(
-      command,
-      await run(
-        command,
-        args,
-        cursor ? [...options, "--cursor=" + cursor] : options,
-      ),
-    );
-  }
-  async function list(command: string, args: string[] = []) {
-    let cursor: string | undefined;
-    for (;;) {
-      const { heading, rows, next } = await page(command, args, cursor);
-      if (heading) lines(heading);
-      if (!rows.length) write(t.empty);
-      for (const { label, id } of rows) {
-        write(label);
-        if (id) write(id);
-      }
-      if (!next) return;
-      await choose(t.list, [t.next]);
-      cursor = next;
-    }
-  }
-  async function pick(
-    kind: Kind,
-    parents: string[] = [],
-    excluded: string[] = [],
-    historyOptions?: string[],
-  ) {
-    const title = titles[kind];
-    const recent = last[kind];
-    let cursor: string | undefined;
-    for (;;) {
-      let rows: Entry[] = [];
-      let next: string | null = null;
-      try {
-        ({ rows, next } = await page(
-          historyOptions ? "jobs list" : commands[kind],
-          parents,
-          cursor,
-          historyOptions,
-        ));
-      } catch (error) {
-        // Some keys can act on a known ID without permission to list.
-        report(error);
-      }
-      rows = rows.filter((row) => !excluded.includes(row.id));
-      if (
-        !historyOptions &&
-        !cursor &&
-        recent &&
-        recent.projectId === parents[0] &&
-        recent.revisionId === parents[1] &&
-        !excluded.includes(recent.id)
-      ) {
-        const entry = rows.find((row) => row.id === recent.id) ?? recent;
-        rows = [entry, ...rows.filter((row) => row.id !== recent.id)];
-      }
-      const index = await choose(title, [
-        ...rows.map((row) => choiceLabel(row, row.id === recent?.id)),
-        ...(next ? [t.next] : []),
-        t.manual,
-      ]);
-      const row = rows[index];
-      if (row) return remember(kind, row, parents);
-      if (next && index === rows.length) {
-        cursor = next;
-        continue;
-      }
-      const id = await ask(title + " ID");
-      if (!excluded.includes(id))
-        return remember(kind, { id, label: id }, parents);
-    }
-  }
   const project = () => pick("Project");
   const revision = (id: string) => pick("revision", [id]);
   async function saved() {
-    const id = await project();
+    const id = await pick("Project", [], [], undefined, "revision");
     return [id, await revision(id)];
   }
-  async function history() {
+  async function history(operation = "") {
     const index = await choose(t.history, [
       t.all,
       ...jobStatuses.map(humanJobStatus),
     ]);
     const status = jobStatuses[index - 1];
-    return pick("Job", [], [], status ? ["--status=" + status] : []);
+    return pick("Job", [], [], status ? ["--status=" + status] : [], operation);
   }
-  async function job() {
-    const recent = last.Job;
+  async function job(operation = "get") {
+    const recent =
+      last.Job && selectable(last.Job, operation) ? last.Job : undefined;
     const index = await choose(t.job, [
       ...(recent ? [choiceLabel(recent, true)] : []),
       t.project + " → " + t.revision,
@@ -264,13 +126,20 @@ export async function clientMenu(
       t.history,
     ]);
     if (recent && index === 0) return recent.id;
-    if (index === (recent ? 1 : 0)) return pick("Job", await saved());
-    if (index === (recent ? 3 : 2)) return history();
+    if (index === (recent ? 1 : 0))
+      return pick("Job", await saved(), [], undefined, operation);
+    if (index === (recent ? 3 : 2)) return history(operation);
     const id = await ask(t.job + " ID");
     return remember("Job", { id, label: id });
   }
   async function source(details = false) {
-    const id = await pick("Source");
+    const id = await pick(
+      "Source",
+      [],
+      [],
+      undefined,
+      details ? "get" : "source download",
+    );
     try {
       lines(sourceLines(await run("source get", [id])));
     } catch (error) {
@@ -348,10 +217,18 @@ export async function clientMenu(
     const target: string[] = [];
     if (!clear) {
       const rev = await revision(id);
-      target.push(rev, await pick("Job", [id, rev]));
+      target.push(
+        rev,
+        await pick("Job", [id, rev], [], undefined, "mark-final"),
+      );
     }
     if (selectionRevision) write(t.expiry);
-    await confirm(clear ? t.unmark : t.mark, id, ...target);
+    await confirm(
+      clear ? t.unmark : t.mark,
+      last.Project?.label ?? id,
+      id,
+      ...target,
+    );
     if (clear && selectionRevision)
       return lines(
         finalLines(await run("projects unmark-final", [id, selectionRevision])),
@@ -394,7 +271,15 @@ export async function clientMenu(
   };
   async function jobDetails(id: string) {
     const { job } = (await run("jobs get", [id])) as { job: Job };
-    if (last.Job?.id === id) last.Job.label = jobLabel(job);
+    if (last.Job?.id === id) {
+      if (!last.Job.job)
+        last.Job.label = jobLabel(job) + " " + (job.entrypoint ?? "");
+      last.Job.job = {
+        ...last.Job.job,
+        status: job.status,
+        stages: job.stages,
+      };
+    }
     return job;
   }
   async function rendered(
@@ -406,7 +291,21 @@ export async function clientMenu(
       value as RenderResult;
     const id = job?.id ?? jobId;
     if (!id) return;
-    remember("Job", { id, label: job ? jobLabel(job) : id }, parents);
+    remember(
+      "Job",
+      job
+        ? {
+            id,
+            label: jobLabel(job) + " " + (job.entrypoint ?? ""),
+            job: {
+              status: job.status,
+              stages: job.stages,
+              revisionId: parents[1],
+            },
+          }
+        : { id, label: id },
+      parents,
+    );
     const sourceId = source?.sourceId ?? job?.sourceId;
     if (sourceId) remember("Source", { id: sourceId, label: sourceId });
     // Keep an accepted Job reachable even if its status cannot be read.
@@ -470,20 +369,18 @@ export async function clientMenu(
   }
   async function cleanup() {
     const id = await project();
-    const selected: Entry[] = [];
-    const ids: string[] = [];
-    do {
-      const revisionId = await pick("revision", [id], ids);
-      ids.push(revisionId);
-      selected.push(last.revision ?? { id: revisionId, label: revisionId });
-    } while (ids.length < 50 && (await yes(t.another)));
-    const args = [id, ...ids];
+    const selected = await pickRevisions(id);
+    const args = [id, ...selected.map((item) => item.id)];
     const plan = (await run("projects plan-cleanup", args)) as Plan;
     lastPlan = { projectId: id, hash: plan.planHash };
     const summary = planLines(plan, selected);
     lines(summary.lines);
     if (summary.blocked) return;
-    await confirm(humanText("removePlannedRevisions"), id);
+    await confirm(
+      humanText("removePlannedRevisions"),
+      last.Project?.label ?? id,
+      id,
+    );
     const result = (await run("projects cleanup", args, [
       "--plan-hash=" + plan.planHash,
       "--yes",
@@ -517,7 +414,7 @@ export async function clientMenu(
     ]);
     const next = connections[index - 1]?.name ?? initialProfile;
     if (next !== profile) {
-      last = {};
+      for (const key of Object.keys(last)) Reflect.deleteProperty(last, key);
       lastPlan = undefined;
     }
     profile = next;
@@ -578,9 +475,9 @@ export async function clientMenu(
   }
   async function compare() {
     write("PDF 1");
-    const before = await job();
+    const before = await job("compare");
     write("PDF 2");
-    const after = await job();
+    const after = await job("compare");
     const operands: string[] = [];
     for (const id of [before, after]) {
       let hash = await ask(resultLine(id, "PDF SHA-256 (" + t.auto + ")"), "");
@@ -772,6 +669,7 @@ export async function clientMenu(
             const id = await project();
             await confirm(
               t.remove,
+              last.Project?.label ?? id,
               id,
               operationMessages[terminalDisplayLocale(process.env)].revisionZip,
             );
@@ -888,38 +786,45 @@ export async function clientMenu(
         [
           t.cancel,
           async () => {
-            const id = await job();
-            await confirm(t.cancel, id);
+            const id = await job("cancel");
+            await confirm(t.cancel, last.Job?.label ?? id, id);
             return run("jobs cancel", [id]);
           },
         ],
         [
           t.remove,
           async () => {
-            const id = await job();
-            await confirm(t.remove, id);
+            const id = await job("delete");
+            await confirm(t.remove, last.Job?.label ?? id, id);
             await run("jobs delete", [id], ["--yes"]);
             delete last.Job;
           },
         ],
-        [t.download, async () => download(await job())],
+        [
+          t.download,
+          async () => download(await pick("Job", [], [], [], "download")),
+        ],
         [
           t.retry,
           async () =>
-            rendered(await run("jobs retry", [await job()]), [], true),
+            rendered(await run("jobs retry", [await job("retry")]), [], true),
         ],
         [
           t.retry + " (SVG)",
           async () =>
             rendered(
-              await run("jobs retry-svg", [await job()], [await output(true)]),
+              await run(
+                "jobs retry-svg",
+                [await job("retry-svg")],
+                [await output(true)],
+              ),
             ),
         ],
         [t.history, history],
         [
           t.manifest,
           async () => {
-            const id = await job();
+            const id = await job("manifest");
             lines(manifestLines(await run("jobs manifest", [id]), id));
           },
         ],
@@ -945,7 +850,12 @@ export async function clientMenu(
           t.unprotect,
           async () => {
             const args = await saved();
-            await confirm(t.unprotect, ...args);
+            await confirm(
+              t.unprotect,
+              last.Project?.label ?? "",
+              last.revision?.label ?? "",
+              ...args,
+            );
             await run("projects unprotect", args);
             lines([t.unprotect, ...args]);
           },

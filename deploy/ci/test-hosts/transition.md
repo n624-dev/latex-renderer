@@ -97,6 +97,18 @@ Each deadline is subordinate to the remaining guest budget.
 The installed services receive no test settings. The guest and volumes
 must be discarded. No image is selected for rendering or pushed.
 
+In run 1032 the recovered Debian amd64 guest reached the load suite with
+`libatomic1` missing from the Apply image. The subsequent destroy record
+did not identify the failing operation. Elapsed time alone cannot establish
+a timeout. For `font-inspection`, check the destroy record's `guest` and
+`volumes` booleans and the fixed `destroy-guest-*` and `destroy-volume-*`
+diagnostics. Only status 124 produces the timeout suffix. Within the 150s
+outer grace, subtract failure reporting and guest removal from 105s and cap
+volume removal at 90s. The remaining 45s cover forced termination, the
+volume listing, image cleanup and scheduling slack. Require guest removal,
+successful volume removal and a successful empty listing for the guest
+prefix. Successful cleanup preserves the original failure status.
+
 Require a successful job and the separate artifact
 `font-proof-<commit>-<architecture>-<attempt>` for **each** architecture.
 Branch validation on `test/v1.13-hosts` keeps font and transition evidence

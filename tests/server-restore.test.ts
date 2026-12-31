@@ -1448,7 +1448,14 @@ describe.skipIf(!enabled)(
       run("stale", approval);
       expect(existsSync(join(dir, "stopped"))).toBe(false);
     });
-    it.each(["cli", "menu", "concurrent", "resumeFailure"])(
+    it.each([
+      "cli",
+      "interactive",
+      "pick",
+      "menu",
+      "concurrent",
+      "resumeFailure",
+    ])(
       "confirms exactly once via %s",
       async (scenario) => {
         const { approval } = preview();

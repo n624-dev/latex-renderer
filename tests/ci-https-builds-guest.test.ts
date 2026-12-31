@@ -1,5 +1,13 @@
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import {
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import {
   copyFile,
   mkdir,
@@ -15,7 +23,10 @@ import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { fixture } from "./fixtures/ci-release-artifact.js";
 import { stageBuilds } from "../deploy/ci/https-builds.mjs";
-import { verifyGuestBuilds } from "../deploy/ci/test-hosts/https-builds-guest.mjs";
+import {
+  guestVerifier,
+  verifyGuestBuilds,
+} from "../deploy/ci/test-hosts/https-builds-guest.mjs";
 import { validationAttestationArgs } from "../deploy/scripts/ci-release-artifact.mjs";
 import {
   serverArchive,
@@ -162,65 +173,240 @@ async function transfer() {
   };
 }
 
+const repositories = ["tuf-repo.github.com", "tuf-repo-cdn.sigstore.dev"];
+const roots = repositories.map((uri) => ({
+  mediaType: "application/vnd.dev.sigstore.trustedroot+json;version=0.1",
+  certificateAuthorities: [{ uri }],
+}));
+type Options = { env: { HOME: string; XDG_CACHE_HOME: string } };
+
+// Model the files left by the normal B command, including multiline targets.
+function cacheTrust({ env }: Options, fault = "") {
+  for (const [index, name] of repositories.entries()) {
+    const directory = join(env.XDG_CACHE_HOME, "gh/.sigstore/root", name);
+    const target = join(directory, "targets/trusted_root.json");
+    const bytes = JSON.stringify(roots[index], null, 2) + "\n";
+    const change = index === 1 ? fault : "";
+    if (change === "missing") continue;
+    mkdirSync(join(directory, "targets"), { recursive: true });
+    for (const role of ["root", "timestamp", "snapshot", "targets"]) {
+      const expires =
+        change === role ? "2020-01-01T00:00:00Z" : "2099-01-01T00:00:00Z";
+      const signed = {
+        _type: role,
+        expires,
+        version: 1,
+        meta: {
+          "snapshot.json": { version: 1 },
+          "targets.json": { version: change === "version" ? 2 : 1 },
+        },
+        targets: {
+          "trusted_root.json": {
+            length: Buffer.byteLength(bytes),
+            hashes: { sha256: sha(bytes).slice(7) },
+          },
+        },
+      };
+      writeFileSync(
+        join(directory, role + ".json"),
+        JSON.stringify({ signed }),
+        { mode: 0o600 },
+      );
+    }
+    if (change === "link") {
+      writeFileSync(target + ".other", bytes);
+      symlinkSync(target + ".other", target);
+    } else {
+      writeFileSync(
+        target,
+        change === "digest" ? bytes.replace("sigstore", "unsealed") : bytes,
+        { mode: 0o600 },
+      );
+    }
+  }
+}
+
+it("stops before A on missing, unsafe, changed or expired trust even after a successful phase", async () => {
+  const { guest, statement } = await transfer();
+  const { root } = await guest();
+  for (const fault of [
+    "",
+    "missing",
+    "link",
+    "digest",
+    "version",
+    "root",
+    "timestamp",
+    "snapshot",
+    "targets",
+  ]) {
+    const run = vi.fn((file: string, _args: string[], opts: Options) => {
+      if (file === "/usr/local/bin/gh") cacheTrust(opts, fault);
+      return Buffer.from(
+        JSON.stringify([statement(file === "/usr/bin/unshare")]),
+      );
+    });
+    const verify = await guestVerifier(root, run);
+    await verify([], false);
+    if (!fault) await verify([], true);
+    else {
+      const expired = ["root", "timestamp", "snapshot", "targets"];
+      const kind = expired.includes(fault) ? "expired" : "invalid";
+      const reason = fault === "missing" ? "missing" : kind;
+      await expect(verify([], true)).rejects.toThrow(
+        new Error(`HTTPS build A failed (cache-${reason})`),
+      );
+    }
+    expect(run).toHaveBeenCalledTimes(fault ? 1 : 2);
+  }
+});
+
 it.each([
-  ["pause", "amd64"],
-  ["apply", "arm64"],
-])("verifies both private copies before %s on %s", async (phase, arch) => {
-  const { a, b, guest, verify } = await transfer();
-  const options = await guest();
-  options.env.TRANSITION_PHASE = phase;
-  options.env.CI_ARCHITECTURE = arch;
-  const { root, candidate } = options;
-  const handoff = await verifyGuestBuilds(options, verify);
-  const archive = join(root, "https-predecessor", a.name);
-  const bundle = join(root, "https-predecessor", proof);
-  expect(verify.mock.calls).toEqual([
-    [
-      validationAttestationArgs({
+  ["B", "trust", "trusted root"],
+  ["A", "namespace", "unshare: failed"],
+  ["A", "network", "dial tcp"],
+  ["A", "verification", "bad signature"],
+  ["A", "output", ""],
+  ["B", "statement", ""],
+])(
+  "reports only a fixed %s failure (%s) without retry",
+  async (build, kind, stderr) => {
+    const { guest, statement } = await transfer();
+    const options = await guest();
+    const run = vi.fn((file: string, _args: string[], opts: Options) => {
+      if (file === "/usr/local/bin/gh" && build === "A") {
+        cacheTrust(opts);
+        return Buffer.from(JSON.stringify([statement(false)]));
+      }
+      if (kind === "statement") {
+        const result = statement(false);
+        result.verificationResult.statement.predicate.runDetails.builder.id =
+          "secret identity";
+        return Buffer.from(JSON.stringify([result]));
+      }
+      if (!stderr) return Buffer.from("secret output");
+      throw Object.assign(new Error("secret command"), {
+        stdout: "secret output",
+        stderr: stderr + " secret details",
+      });
+    });
+    const result = verifyGuestBuilds(
+      options,
+      await guestVerifier(options.root, run),
+    );
+    await expect(result).rejects.toThrow(
+      new Error(`HTTPS build ${build} failed (${kind})`),
+    );
+    expect(run).toHaveBeenCalledTimes(build === "A" ? 2 : 1);
+  },
+);
+
+it.each([
+  ["pause", "amd64", "false", "false"],
+  ["pause", "amd64", "true", "false"],
+  ["pause", "amd64", "false", "true"],
+  ["apply", "arm64", "false", "false"],
+])(
+  "uses only B's private roots for A on %s %s (serving=%s, recovery=%s)",
+  async (phase, arch, serving, recovery) => {
+    const { a, b, guest, statement } = await transfer();
+    const options = await guest();
+    const { root, candidate } = options;
+    Object.assign(options.env, {
+      TRANSITION_PHASE: phase,
+      CI_ARCHITECTURE: arch,
+      HTTPS_PREDECESSOR_GUEST: serving,
+      HTTPS_CONFIG_RECOVERY: recovery,
+    });
+    const run = vi.fn((file: string, _args: string[], opts: Options) => {
+      const offline = file === "/usr/bin/unshare";
+      if (!offline) cacheTrust(opts);
+      return Buffer.from(JSON.stringify([statement(offline)]));
+    });
+    const handoff = await verifyGuestBuilds(
+      options,
+      await guestVerifier(root, run),
+    );
+    const archive = join(root, "https-predecessor", a.name);
+    const bundle = join(root, "https-predecessor", proof);
+    expect(run).toHaveBeenCalledTimes(2);
+    const [first, second] = run.mock.calls;
+    assert(first && second);
+    const [file, args, settings] = first;
+    const [isolate, offline, next] = second;
+    expect(file).toBe("/usr/local/bin/gh");
+    expect(args).toEqual([
+      ...validationAttestationArgs({
         ...candidate,
         bundle: candidate.attestationBundle,
       }),
-      false,
-    ],
-    [
-      validationAttestationArgs({
+      "--format",
+      "json",
+    ]);
+    expect(settings).toMatchObject({
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 120_000,
+      maxBuffer: 8 * 1024 ** 2,
+    });
+    expect(settings.env).not.toHaveProperty("GH_TOKEN");
+    expect(settings.env).not.toHaveProperty("GITHUB_TOKEN");
+    expect(settings.env).toMatchObject({
+      GH_NO_UPDATE_NOTIFIER: "1",
+      GH_TELEMETRY: "disabled",
+    });
+    expect(settings.env.HOME.startsWith(root + "/verifier-")).toBe(true);
+    expect(next).toEqual(settings);
+    const trust = join(settings.env.HOME, "..", "trusted_root.jsonl");
+    expect(isolate).toBe("/usr/bin/unshare");
+    expect(offline).toEqual([
+      "--net",
+      "--",
+      file,
+      ...validationAttestationArgs({
         artifact: archive,
         bundle,
         sourceRef,
         commit: a.pin.commit,
         tag: a.tag,
       }),
-      true,
-    ],
-  ]);
-  execFileSync("tar", ["-xzf", candidate.artifact, "-C", root]);
-  const target = {
-    ...candidate,
-    source: join(root, serverDirectory(b.pin.version)),
-    version: b.pin.version,
-  };
-  const pair = await handoff(target);
-  expect(pair).toMatchObject({
-    previous: {
-      artifact: archive,
-      attestationBundle: bundle,
-      commit: a.pin.commit,
-      digest: a.digest,
-      provenanceDigest: a.provenanceDigest,
-    },
-    current: candidate,
-    prerequisitesOnly: true,
-    published: false,
-    qualified: false,
-  });
-  await expect(handoff({ ...target, source: root })).rejects.toThrow();
-  const pkg = await readFile(join(target.source, "package.json"));
-  await writeFile(join(target.source, "package.json"), "{}");
-  await expect(handoff(target)).rejects.toThrow();
-  await writeFile(join(target.source, "package.json"), pkg);
-  await copyFile(candidate.artifact, archive);
-  await expect(handoff(target)).rejects.toThrow();
-});
+      "--format",
+      "json",
+      "--custom-trusted-root",
+      trust,
+    ]);
+    expect(lstatSync(trust).mode & 0o777).toBe(0o600);
+    expect(readFileSync(trust, "utf8")).toBe(
+      roots.map((value) => JSON.stringify(value) + "\n").join(""),
+    );
+    execFileSync("tar", ["-xzf", candidate.artifact, "-C", root]);
+    const target = {
+      ...candidate,
+      source: join(root, serverDirectory(b.pin.version)),
+      version: b.pin.version,
+    };
+    const pair = await handoff(target);
+    expect(pair).toMatchObject({
+      previous: {
+        artifact: archive,
+        attestationBundle: bundle,
+        commit: a.pin.commit,
+        digest: a.digest,
+        provenanceDigest: a.provenanceDigest,
+      },
+      current: candidate,
+      prerequisitesOnly: true,
+      published: false,
+      qualified: false,
+    });
+    await expect(handoff({ ...target, source: root })).rejects.toThrow();
+    const pkg = await readFile(join(target.source, "package.json"));
+    await writeFile(join(target.source, "package.json"), "{}");
+    await expect(handoff(target)).rejects.toThrow();
+    await writeFile(join(target.source, "package.json"), pkg);
+    await copyFile(candidate.artifact, archive);
+    await expect(handoff(target)).rejects.toThrow();
+  },
+);
 
 it("rejects missing workflow pins, wrong cells, runs and B identities before verification", async () => {
   const { guest, verify } = await transfer();

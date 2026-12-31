@@ -1,0 +1,9 @@
+api-keys rotate
+1. Report  Editorial  demo  render  2026-01-05T10:00:00Z  key_1
+0. Back
+↑ ↓ Enter [1] Report  Editorial  demo  render  2026-01-05T10:00:00Z  key_1 >
+api-keys rotate
+Report  Editorial  demo  render  2026-01-05T10:00:00Z  key_1
+The old key will be revoked and a new key issued. The old value will stop working immediately.
+Apply these changes? [y/N]
+>

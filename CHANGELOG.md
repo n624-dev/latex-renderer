@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- In a terminal, select recent jobs, projects, saved revisions and sources with the arrow keys and Enter. The menu still accepts numbers. Download opens recent jobs directly, and deletion asks for confirmation after selection.
+- Server commands for HTTPS relay changes, configuration and ticket signing keys can now show a plan and accept a single lowercase `y`. Interactive restore requires the exact backup name. Scripts can keep using explicit approval IDs.
+
+- The admin CLI can select users, accounts, active API keys, jobs, sources, notifications and TeX operations. Review the target before rotating a key or applying a retention plan. Server restore lists local archives, and ticket key removal explains which keys must stay.
+
+- Managed TeX Runtime builds now include the native Debian `libatomic1` package needed by the packaged Node executable for isolated font loading on amd64 and arm64.
+
 - Periodic update cleanup now preserves the root group and private permissions on the release retention ledger so rollback checks can still verify the previous release.
 
 - Narrow Admin screens now stack font update and TeX policy values below their labels. Japanese status messages clarify which backup leases and security advisories were checked.

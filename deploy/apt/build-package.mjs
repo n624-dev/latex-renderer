@@ -234,6 +234,7 @@ export async function stageServer(server, version) {
     "server-host-commands.mjs",
     "setup-messages.mjs",
     "server-config-cli.mjs",
+    "terminal-approval.mjs",
     "server-config-help.mjs",
     "server-settings-inventory.mjs",
     "runtime-builder-image.mjs",

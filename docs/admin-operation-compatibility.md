@@ -4,6 +4,14 @@
 
 関連Issueは [#381](https://github.com/n624-dev/latex-renderer/issues/381) と [#399](https://github.com/n624-dev/latex-renderer/issues/399) です。
 
+利用者 CLI の `jobs`、`projects`、`source` では、端末で対象 ID を省くと上下キーと Enter で選べます。保存版はプロジェクトを選んでから指定します。数字も使えます。Esc または Ctrl+C で取り消せます。一覧の権限がない場合は ID を入力します。削除は選択後に対象名と ID を確認します。
+
+サーバーの対話確認で使う承認 ID は表示した計画に限り有効です。変更後は再確認が必要です。OIDC と公開アドレスの変更・復帰には従来の確認が必要です。標準入力か標準出力が端末以外の場合と JSON を明示した場合は、対象選択も承認の質問も行いません。
+
+管理 CLI の端末と数字メニューでは、ユーザー、利用申請、外部 ID、サービスアカウント、API キー、ジョブ、ソース、通知、TeX 操作履歴、フォント設定、チケット鍵の対象を選べます。`update operation` は履歴一覧がないため引き続き ID が必要です。API キーの作成では用途や個別権限を選べます。失効済みと期限切れは候補から除外します。交換すると旧キーは直ちに失効し、新しい値は従来どおり一度だけ表示します。
+
+`system apply-retention` と `backup retention set` は、端末で確認値を省くと計画を表示します。半角小文字の `y` だけで表示した `planHash` または `previewToken` を渡し、変更時は再確認します。サーバーの初回保存上限も同様です。復元は日時とサイズから選び、適用時にファイル名を完全一致で入力します。チケット署名鍵の削除では使用中や待機中の鍵を選べません。
+
 所有者は Web アプリ、公開 API、利用者 CLI で、成果物の自動削除後も保存期間内の履歴を確認できます。`jobs list --status expired` で絞り込めます。管理画面、管理 API、管理 CLI のジョブ一覧の表示範囲と権限は従来どおりです。
 
 ジョブ詳細の `observedAt` は状態を読み取った時刻です。失敗時の `error_message` は最初のエラーか終了コードを示します。管理画面では、前の TeX 処理の警告を件数付きで別に表示します。`errors.json` には従来どおり全処理の記録が残ります。
@@ -335,11 +343,11 @@ PSI上限は0より大きく100以下の割合（小数第2位まで）または
 | 適用前に確認・明示的に適用・取消                       |  ○   |    ○     |       ○       | —                                                                                           | 対話の確認は `APPLY`。                                                                                                                                |
 | セットアップの状態を確認・中断を復旧                   |  ○   |    ○     |       ○       | —                                                                                           | コマンドは `config status` と `config recover`。対話の復旧は初回・Ingressの `RECOVER`。                                                               |
 | サービス・資格情報・Ownerの準備状態をまとめて確認      |  ○   |    ○     |       ○       | —                                                                                           | `config status` の `diagnostics`。サービスは起動しない。                                                                                              |
-| 設定の適用・復旧を監査ログに記録                       |  ○   |    ○     |       ○       | —                                                                                           | 既存・Ingressが対象。コマンドは `config apply --reason` で理由を追加。                                                                                |
-| HTTPS リレーの確認、有効化、無効化 | ○ | ○ | ○ | — | `server ai https status`、`enable`、`disable`。JSON 出力は `--json`。変更はプレビュー後に `--approval ID` で確定。エージェントと同じ鍵を使用。Remote MCP の停止・失敗を確認できた場合は、起動せずに次回起動時の無効化を保存。 |
+| 設定の適用・復旧を監査ログに記録                       |  ○   |    ○     |       ○       | —                                                                                           | 既存・Ingressが対象。コマンドは `config apply --reason` で理由を追加。端末で承認 ID を省くと、同じ変更内容を表示し、半角小文字の `y` だけで確定。                                                                                |
+| HTTPS リレーの確認、有効化、無効化 | ○ | ○ | ○ | — | `server ai https status`、`enable`、`disable`。JSON 出力は `--json`。変更はプレビュー後に `--approval ID` または端末で `y` を入力して確定。エージェントと同じ鍵を使用。Remote MCP の停止・失敗を確認できた場合は、起動せずに次回起動時の無効化を保存。 |
 | 通知の外部送信（Webhook、SMTP）の設定、停止、テスト | ○ | ○ | ○ | — | 導入後に「通知の送信」で設定。Webと対話では送信方法とIDを確認して保存済みの宛先にテスト送信。Webではその送信方法の変更を先に適用。Webと対話では確認中に同じ送信方法の宛先や通知の種類が変わると、設定・停止・テストには再確認が必要。コマンドは `server notifications status`、`set`、`test`、`disable`。[設定手順](notifications.md#外部送信)。 |
-| チケット署名鍵の確認・交換・削除 | ○ | ○ | ○ | △ `TICKET_SIGNING_KID` | 既存ホストの `server ticket-keys status`、`rotate`、`remove`。理由と承認 ID で確定。中断後は `server config recover`。 |
-| 定期バックアップの復元内容を確認・承認・中断後に復旧 | ○ | ○ | × | — | 既存ホストのみ。設定の対話メニューまたは `server restore preview` で登録フォントの置換有無と件数も確認。`restoreFonts: false` なら現在のフォントを残します。`apply --approval` で確定。中断後は `recover`。復元後は緊急停止。[復旧手順](public/backups.md)を参照。 |
+| チケット署名鍵の確認・交換・削除 | ○ | ○ | ○ | △ `TICKET_SIGNING_KID` | 既存ホストの `server ticket-keys status`、`rotate`、`remove`。理由は必須。承認 ID または端末で `y` を入力して確定。中断後は `server config recover`。 |
+| 定期バックアップの復元内容を確認・承認・中断後に復旧 | ○ | ○ | × | — | 既存ホストのみ。設定の対話メニューまたは `server restore preview` で登録フォントの置換有無と件数も確認。`restoreFonts: false` なら現在のフォントを残します。`apply --approval` で確定。端末で承認 ID を省いた場合はバックアップ名の完全一致が必要。中断後は `recover`。復元後は緊急停止。[復旧手順](public/backups.md)を参照。 |
 | アプリ更新による復旧状態を確認                         |  ○   |    ○     |       ○       | —                                                                                           | 別コマンドの `server recovery status`。                                                                                                               |
 
 Webウィザードと端末の対話では、設定変更の成否にかかわらず、監査ログへの記録に失敗すると警告を表示します。適用済みの変更は取り消されません。

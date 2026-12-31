@@ -5,7 +5,7 @@ import {
   retentionWord,
   readableRetentionRow,
 } from "../../../packages/server-setup-core/src/retention-options.mjs";
-import { humanText } from "./messages.js";
+import { humanText, notificationLabel } from "./messages.js";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { createWriteStream, realpathSync } from "node:fs";
@@ -69,6 +69,8 @@ import {
   fontUpdatesOutput,
 } from "./font-updates.js";
 import { fontsourceLabels, systemStatusOutput } from "./system-status.js";
+import { installPicker, cancelled } from "./picker.js";
+import { terminalIO } from "../../../packages/server-setup-core/src/terminal-picker.mjs";
 import { openAdminMenu } from "./menu.js";
 import {
   pollUpdateOperation,
@@ -1800,36 +1802,11 @@ notifications
 
 function printNotifications(value: unknown) {
   if (jsonOutput()) return print(value);
-  const labels = {
-    update_failed: humanText("update_failed"),
-    update_withheld: humanText("update_withheld"),
-    image_failed: humanText("image_failed"),
-    image_withheld: humanText("image_withheld"),
-    security_fix_missing: humanText("security_fix_missing"),
-    security_check_failed: humanText("security_check_failed"),
-    backup_failed: humanText("backup_failed"),
-    backup_stale: humanText("backup_stale"),
-    storage_low: humanText("storage_low"),
-    worker_unavailable: humanText("worker_unavailable"),
-    sign_in_pending: humanText("sign_in_pending"),
-    delivery_failed: humanText("delivery_failed"),
-    font_update_available: humanText("font_update_available"),
-    font_pack_update_available: humanText("font_pack_update_available"),
-    font_license_changed: humanText("font_license_changed"),
-    font_security_issue: humanText("font_security_issue"),
-    font_original_damaged: humanText("font_original_damaged"),
-    font_compatibility_changed: humanText("font_compatibility_changed"),
-    font_auto_update_failed: humanText("font_auto_update_failed"),
-    font_auto_repair_failed: humanText("font_auto_repair_failed"),
-    font_unavailable: humanText("font_unavailable"),
-    updater_unavailable: humanText("updater_unavailable"),
-  };
   const describe = (input: unknown) => {
     const item = asRecord(input);
     const cause = item.cause;
-    return typeof cause === "string" && Object.hasOwn(labels, cause)
-      ? { message: labels[cause as keyof typeof labels], ...item }
-      : item;
+    const message = notificationLabel(cause);
+    return message ? { message, ...item } : item;
   };
   const { items, delivery } = asRecord(value);
   process.stdout.write(
@@ -1845,6 +1822,7 @@ function printNotifications(value: unknown) {
 }
 
 configureAdminHelp(program);
+const parseInteractive = installPicker(program);
 type AdminStdin = Readable & { readonly isTTY?: boolean };
 let commandInput: AdminStdin | undefined;
 let terminalSecret: string | undefined;
@@ -1860,6 +1838,7 @@ export async function runAdminCli(
     await run(argv, stdin);
     return 0;
   } catch (error) {
+    if (error === cancelled) return 1;
     return reportAdminError(error, jsonOutput());
   } finally {
     commandInput = undefined;
@@ -1889,21 +1868,38 @@ function jsonOutput(): boolean {
 }
 
 async function run(argv: string[], stdin: AdminStdin): Promise<void> {
-  if (argv.length !== 2 || !stdin.isTTY || !process.stdout.isTTY) {
+  const args = argv.slice(2);
+  if (
+    !stdin.isTTY ||
+    !process.stdout.isTTY ||
+    args.some(
+      (arg, i) =>
+        ["--json", "--help", "-h", "--format=json", "help"].includes(arg) ||
+        (arg === "--format" && args[i + 1] === "json"),
+    )
+  ) {
     await program.parseAsync(argv);
     return;
   }
+  const ctx = {
+    io: terminalIO(stdin, process.stdout),
+    request,
+    backup: requestBackup,
+    limits: parseBackupRetentionLimits,
+  };
+  if (args.length) return parseInteractive(ctx, args);
   const invocation = await openAdminMenu(
     program,
     loadRenderEngines,
     menuSettings,
+    ctx,
   );
   if (invocation === undefined) return;
   inMenu = true;
   terminalSecret = invocation.secret;
   delete invocation.secret;
   try {
-    await program.parseAsync(invocation.args, { from: "user" });
+    await parseInteractive(ctx, invocation.args);
   } finally {
     terminalSecret = undefined;
     inMenu = false;

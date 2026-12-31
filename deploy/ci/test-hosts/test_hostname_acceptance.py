@@ -2,6 +2,7 @@
 import base64
 from copy import deepcopy
 from email.message import Message
+from itertools import product
 import json
 from pathlib import Path
 import subprocess
@@ -591,11 +592,13 @@ class EvidenceTest(unittest.TestCase):
         source = (ROOT / "container-restart.sh").read_text()
         cleanup = source[source.index("cleanup() {"):source.index("trap cleanup EXIT")]
         script = cleanup + """
+            unset SECONDS
+            SECONDS=0
             HOSTNAME_ACCEPTANCE=$5 RUNNER_TEMP=$1 name=private image=private stage=$6 mode=compact
             run_docker() {
                 echo private >&2
                 case "$2" in
-                    rm) return "$guest_status" ;;
+                    rm) return "$fixture_guest_status" ;;
                     volume)
                         echo "$3 $1" >> "$RUNNER_TEMP/calls"
                         if [[ $3 == ls ]]; then
@@ -612,9 +615,12 @@ class EvidenceTest(unittest.TestCase):
                     image) return 0 ;;
                 esac
             }
-            guest_status=$2 fixture_volume_status=$3 verification=$4
+            fixture_guest_status=$2 fixture_volume_status=$3 verification=$4
             if [[ $# == 7 ]]; then
-                transition_failure() { echo "failure $1" >> "$RUNNER_TEMP/calls"; }
+                transition_failure() {
+                    echo "failure $1" >> "$RUNNER_TEMP/calls"
+                    SECONDS=$((SECONDS + 70))
+                }
                 trap cleanup EXIT
                 exit "$7"
             fi
@@ -622,17 +628,23 @@ class EvidenceTest(unittest.TestCase):
         """
         cases = [(guest, volumes, "") for guest, volumes in
                  ((0, 0), (1, 0), (0, 1), (1, 1), (0, 124), (1, 124), (0, 137), (124, 0))]
-        for guest, volumes, verification in cases + [(0, 0, "remaining"), (0, 0, "failed")]:
-            with tempfile.TemporaryDirectory() as runner:
+        cases += [(0, 0, "remaining"), (0, 0, "failed")]
+        for (enabled, stage), (guest, volumes, verification) in product(
+                [("true", "hostname"), ("false", "font-inspection")], cases):
+            with self.subTest(stage=stage, guest=guest, volumes=volumes, check=verification), tempfile.TemporaryDirectory() as runner:
                 result = subprocess.run(["bash", "-euc", script, "fixture", runner, str(guest), str(volumes),
-                                         verification, "true", "hostname"],
+                                         verification, enabled, stage],
                                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
                 self.assertEqual(Path(runner, "calls").read_text(), "rm 90s\n" + ("" if volumes else "ls 10s\n"))
                 failed = bool(volumes or verification)
                 self.assertEqual(result.returncode, int(bool(guest or failed)))
                 self.assertEqual(result.stdout, "")
                 diagnostic = "destroy-volume-timeout" if volumes == 124 else "destroy-volume-failed"
-                self.assertEqual(result.stderr, diagnostic + "\n" if failed else "")
+                expected = diagnostic + "\n" if failed else ""
+                if stage == "font-inspection" and guest:
+                    prefix = "destroy-guest-timeout" if guest == 124 else "destroy-guest-failed"
+                    expected = prefix + "\n" + expected
+                self.assertEqual(result.stderr, expected)
                 record = Path(runner, "transition.jsonl")
                 if guest or failed:
                     self.assertEqual(json.loads(record.read_text()), dict(phase="failed", stage="destroy",
@@ -643,7 +655,8 @@ class EvidenceTest(unittest.TestCase):
         for enabled, stage, calls in (("true", "evidence", "rm 90s\nls 10s\n"),
                                       ("true", "apply", "rm 30s\n"),
                                       ("false", "hostname", "rm 30s\n"),
-                                      ("false", "evidence", "rm 30s\n")):
+                                      ("false", "evidence", "rm 30s\n"),
+                                      ("false", "font-inspection", "rm 35s\nls 10s\n")):
             with self.subTest(enabled=enabled, stage=stage), tempfile.TemporaryDirectory() as runner:
                 result = subprocess.run(["bash", "-euc", script, "fixture", runner, "0", "0", "", enabled, stage, "75"],
                                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)

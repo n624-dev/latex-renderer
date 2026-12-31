@@ -7,6 +7,7 @@ import {
   appliedRuntime,
   passedTests,
   recipes,
+  runtimePackages,
   verifyArchives,
   verifyLoad,
   verifyPackages,
@@ -229,6 +230,28 @@ it.skipIf(process.platform !== "linux")(
         ).toBe(true);
       });
     }
+  },
+);
+
+it.each(["amd64", "arm64"])(
+  "requires native Node libraries in the Apply image on %s",
+  (arch) => {
+    const libc = "libc6:" + arch + "\t2.36";
+    const atomic = "libatomic1:" + arch + "\t12.2";
+    const packages = { image: "applied", rows: [atomic, libc] };
+    expect(runtimePackages(arch, "applied", packages)).toBe(
+      atomic + "\n" + libc + "\n",
+    );
+    expect(() => runtimePackages(arch, "reader", packages)).toThrow();
+    const other = arch === "amd64" ? "arm64" : "amd64";
+    for (const rows of [
+      [libc],
+      [atomic.replace(arch, other), libc],
+      [libc, atomic],
+    ])
+      expect(() =>
+        runtimePackages(arch, "applied", { ...packages, rows }),
+      ).toThrow();
   },
 );
 

@@ -1,0 +1,231 @@
+import { Command } from "commander";
+import { expect, it, vi } from "vitest";
+import { AppError } from "@latex-renderer/shared";
+import { terminalWidth } from "../../../packages/server-setup-core/src/text-view.mjs";
+import { configureTargetSelection } from "./targets.js";
+import { back, exit, navigation, type Run } from "./picker.js";
+import { PassThrough } from "node:stream";
+import { readMenuAnswer, type MenuTerminal } from "./menu-terminal.js";
+import { pageOf, selectable } from "./menu-results.js";
+
+const createdAt = "2026-12-31T03:30:00Z";
+const job = {
+  createdAt,
+  id: "job_123456",
+  status: "succeeded",
+  documentName: "報告書",
+};
+const failed = {
+  ...job,
+  status: "failed",
+  stages: {
+    pdf: { status: "succeeded" },
+    svg: { status: "failed", attempt: 7 },
+  },
+};
+const page = (items: unknown[], nextCursor: string | null = null) => ({
+  items,
+  nextCursor,
+});
+function fixture(
+  answers: (string | null | undefined)[],
+  run: Run = () => Promise.resolve(page([job])),
+  interactive = true,
+) {
+  const lines: string[] = [];
+  const io: MenuTerminal = {
+    columns: 18,
+    write: (line) => lines.push(line),
+    ask: (move) => {
+      const answer = answers.shift();
+      if (answer === "down" || answer === "up") {
+        if (!move) throw Error("No choice");
+        lines.push(move(answer === "down" ? 1 : -1));
+        return Promise.resolve("");
+      }
+      return Promise.resolve(answer);
+    },
+  };
+  const action = vi.fn();
+  const program = new Command()
+    .exitOverride()
+    .configureOutput({ writeErr: () => {} });
+  const jobs = program.command("jobs");
+  jobs.command("delete <id>").requiredOption("--yes").action(action);
+  jobs.command("download <id>").action(action);
+  const projects = program.command("projects");
+  projects.command("render <project-id> <revision-id>").action(action);
+  projects.command("delete <id>").requiredOption("--yes").action(action);
+  program.command("source").command("download <id>").action(action);
+  const read = vi.fn(run);
+  configureTargetSelection(program, interactive, (resolve) =>
+    resolve(io, read, "ZIP"),
+  );
+  return {
+    action,
+    lines,
+    read,
+    io,
+    parse: (...args: string[]) => program.parseAsync(args, { from: "user" }),
+  };
+}
+it("keeps explicit IDs, --yes and unattended parsing independent of target selection", async () => {
+  const f = fixture([]);
+  await f.parse("jobs", "delete", "id", "--yes");
+  expect(f.action.mock.calls[0]?.[0]).toBe("id");
+  await expect(f.parse("jobs", "delete", "id")).rejects.toMatchObject({
+    code: "commander.missingMandatoryOptionValue",
+  });
+  expect(f.action).toHaveBeenCalledOnce();
+  expect(f.read).not.toHaveBeenCalled();
+  const non = fixture([], undefined, false);
+  await expect(non.parse("jobs", "download")).rejects.toMatchObject({
+    code: "commander.missingArgument",
+  });
+  expect(non.read).not.toHaveBeenCalled();
+});
+it("filters by connection, stage, attempt and operation", () => {
+  const rows = pageOf(
+    "jobs list",
+    page([
+      job,
+      failed,
+      { ...job, status: "queued" },
+      {
+        ...failed,
+        stages: { ...failed.stages, svg: { status: "failed", attempt: 8 } },
+      },
+      { ...job, detailAccess: "different_connection" },
+      { ...job, status: "expired", detailAccess: "expired", revisionId: null },
+    ]),
+  ).rows;
+  for (const [operation, expected] of Object.entries({
+    cancel: [2],
+    download: [0, 1, 3],
+    retry: [0, 1, 3, 5],
+    "retry-svg": [1],
+    get: [0, 1, 2, 3],
+    manifest: [0, 1, 2, 3],
+    delete: [0, 1, 3],
+  }))
+    expect(
+      rows.flatMap((row, i) => (selectable(row, operation) ? [i] : [])),
+    ).toEqual(expected);
+});
+it("uses arrows on later pages and distinguishes untitled jobs on a narrow terminal", async () => {
+  vi.stubEnv("NO_COLOR", "1");
+  try {
+    const f = fixture(["1", "down"], (_cmd, _args, options) =>
+      Promise.resolve(
+        options?.length
+          ? page([job, { ...job, id: "job_654321", documentName: "" }])
+          : page([{ ...job, status: "queued" }], "opaque"),
+      ),
+    );
+    await f.parse("jobs", "download");
+    expect(f.read.mock.calls[1]).toEqual([
+      "jobs list",
+      [],
+      ["--cursor=opaque"],
+    ]);
+    expect(f.action.mock.calls[0]?.[0]).toBe("job_654321");
+    expect(f.lines.join("")).toContain("Untitled job_654321");
+    expect(f.lines.join("")).not.toContain("\u001b");
+    expect(f.lines.every((line) => terminalWidth(line) <= 18)).toBe(true);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+it("selects the project before its revision and uses an explicit parent directly", async () => {
+  const run: Run = (cmd) =>
+    Promise.resolve(
+      cmd === "projects list"
+        ? page([{ id: "p", updatedAt: createdAt, displayName: "Notes" }])
+        : {
+            id: "p",
+            updatedAt: createdAt,
+            displayName: "Notes",
+            revisionCount: 1,
+            revisions: [
+              { id: "r", createdAt, displayName: "版", revisionNumber: 1 },
+            ],
+            revisionsNextCursor: null,
+          },
+    );
+  for (const args of [[], ["p"]]) {
+    const f = fixture(["", ""], run);
+    await f.parse("projects", "render", ...args);
+    expect(f.read.mock.calls.at(-1)).toEqual(["projects get", ["p"], []]);
+    expect(f.read).toHaveBeenCalledTimes(args.length ? 1 : 2);
+    expect(f.action.mock.calls[0]?.slice(0, 2)).toEqual(["p", "r"]);
+  }
+});
+it("confirms the project name after selection and before deletion", async () => {
+  const f = fixture(["", "n"], () =>
+    Promise.resolve(
+      page([{ id: "project-id", displayName: "Notes", updatedAt: createdAt }]),
+    ),
+  );
+  await expect(f.parse("projects", "delete")).rejects.toBe(back);
+  expect(f.action).not.toHaveBeenCalled();
+  expect(f.lines.join("")).toContain("Notesproject-idZIPDelete [y/N]");
+});
+it("never treats selection or --yes as confirmation of a picked target", async () => {
+  for (const answer of ["", "n", null, undefined, "y"]) {
+    const f = fixture(["", answer]);
+    const result = f.parse("jobs", "delete", "--yes");
+    if (answer === "y") await result;
+    else await expect(result).rejects.toBe(answer === null ? exit : back);
+    expect(f.action).toHaveBeenCalledTimes(answer === "y" ? 1 : 0);
+    expect(f.lines.join("")).toContain("報告書job_123456Delete [y/N]");
+  }
+});
+it("allows manual entry on denial, and never submits on an empty list or lost connection", async () => {
+  const f = fixture(["1", "source-id"], () =>
+    Promise.reject(new AppError("FORBIDDEN", "Denied", 403)),
+  );
+  await f.parse("source", "download");
+  expect(f.action.mock.calls[0]?.[0]).toBe("source-id");
+  expect(f.lines.join("")).toContain("No permission");
+  const empty = fixture([undefined], () => Promise.resolve(page([])));
+  await expect(empty.parse("jobs", "download")).rejects.toBe(back);
+  expect(empty.lines).toContain("None");
+  expect(empty.action).not.toHaveBeenCalled();
+  const lost = fixture(["1", "y"], (_cmd, _args, opts) =>
+    opts?.length
+      ? Promise.reject(Error("offline"))
+      : Promise.resolve(page([], "more")),
+  );
+  await expect(lost.parse("jobs", "delete")).rejects.toThrow("offline");
+  expect(lost.action).not.toHaveBeenCalled();
+});
+it("wraps up and preserves numeric choices", async () => {
+  const { io, read } = fixture(["up", "2"]);
+  const { choose } = navigation(io, read);
+  expect(await choose("A", ["one", "two"])).toBe(1);
+  expect(await choose("A", ["one", "two"])).toBe(1);
+});
+
+it.each([
+  ["\u001b[B\r", 1],
+  ["\u001b[A\r", 2],
+  ["2\r", 1],
+  ["\u001b", -1],
+  ["\u0003", -1],
+] as const)(
+  "handles terminal input %j and releases the terminal",
+  async (keys, expected) => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const { choose } = navigation(
+      { write: () => {}, ask: (move) => readMenuAnswer(input, output, move) },
+      vi.fn(),
+    );
+    const choice = choose("Test", ["A", "B", "C"]);
+    input.write(keys);
+    if (expected === -1) await expect(choice).rejects.toBe(back);
+    else expect(await choice).toBe(expected);
+    expect(input.listenerCount("keypress")).toBe(0);
+    expect(input.isPaused()).toBe(true);
+  },
+);

@@ -27,21 +27,33 @@ RESOURCE_INVENTORY
   chmod 0444 /opt/renderer/resource-inventory.tsv
   exit 0
 fi
-# Older immutable Base images do not include Poppler's Adobe-Japan1 data.
-# Reuse the signed Debian snapshot configured by that Base only when the
-# Japanese collection is selected. Current Base images skip this download.
+# Use the signed Debian snapshot from the immutable Base for missing Runtime packages.
+# The packaged Node executable is mounted without its host libraries.
+# Keep the existing build hook so older builders use the same fingerprinted recipe.
 if [ "$1" = --prepare-poppler-data ]; then
   [ "$#" -eq 1 ] || exit 64
-  if ! grep -Fxq 'collection-langjapanese' /opt/renderer/language-collections.txt ||
-      [ -s /usr/share/poppler/cidToUnicode/Adobe-Japan1 ]; then
-    exit 0
+  arch=$(dpkg --print-architecture)
+  atomic=libatomic1:$arch
+  installed_atomic() {
+    [ "$(dpkg-query -W -f='${db:Status-Status}' "$atomic" 2>/dev/null)" = installed ]
+  }
+  set --
+  if grep -Fxq 'collection-langjapanese' /opt/renderer/language-collections.txt &&
+      [ ! -s /usr/share/poppler/cidToUnicode/Adobe-Japan1 ]; then
+    set -- poppler-data
   fi
+  if ! installed_atomic; then set -- "$@" "$atomic"; fi
+  [ "$#" -gt 0 ] || exit 0
   export DEBIAN_FRONTEND=noninteractive
   timeout -s TERM -k 5 180 apt-get -o Acquire::https::Timeout=25 -o Acquire::Retries=2 \
       -o Acquire::Languages=none update --error-on=any
   timeout -s TERM -k 5 90 apt-get -o Acquire::https::Timeout=25 -o Acquire::Retries=2 \
-      -y --no-install-recommends install poppler-data
-  test -s /usr/share/poppler/cidToUnicode/Adobe-Japan1
+      -y --no-install-recommends install "$@"
+  if [ "$1" = poppler-data ]; then test -s /usr/share/poppler/cidToUnicode/Adobe-Japan1; fi
+  installed_atomic
+  dpkg-query -W -f='${binary:Package}\t${Version}\n' > /opt/renderer/debian-packages.unsorted
+  LC_ALL=C sort /opt/renderer/debian-packages.unsorted > /opt/renderer/debian-packages.txt
+  rm -f /opt/renderer/debian-packages.unsorted
   rm -rf /var/lib/apt/lists/*
   exit 0
 fi

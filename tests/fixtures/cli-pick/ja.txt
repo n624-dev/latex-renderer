@@ -1,0 +1,9 @@
+api-keys rotate
+1. Report  Editorial  demo  render  2026-01-05T10:00:00Z  key_1
+0. 戻る
+↑ ↓ Enter [1] Report  Editorial  demo  render  2026-01-05T10:00:00Z  key_1 >
+api-keys rotate
+Report  Editorial  demo  render  2026-01-05T10:00:00Z  key_1
+古いキーを失効し、新しいキーを発行します。古い値は直ちに利用できなくなります。
+この内容で変更しますか？ [y/N]
+>

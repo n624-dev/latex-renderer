@@ -609,10 +609,64 @@ switch (recovering ? "recover" : scenario) {
     break;
   }
   case "cli":
+  case "pick":
+  case "interactive":
   case "menu": {
     const lines = [];
     const write = (line) => lines.push(line);
-    if (scenario === "cli") {
+    if (scenario === "pick") {
+      const screen = [];
+      const io = { write: (line) => screen.push(line), ask: async () => "" };
+      assert.equal(
+        await restoreCommand(
+          ["preview"],
+          write,
+          host,
+          async () => assert.fail(),
+          io,
+        ),
+        0,
+      );
+      assert.equal(JSON.parse(lines[0]).approval, approval);
+      assert.ok(screen.some((line) => line.includes(name)));
+      assert.ok(
+        screen
+          .join(" ")
+          .includes(String(statSync(join(root, "backups", name)).size) + " B"),
+      );
+      assert.match(screen.join(" "), /\d{4}-\d\d-\d\dT\d\d:\d\d:/);
+      for (const answer of ["y", name + " ", undefined, name]) {
+        const result = await restoreCommand(
+          ["apply"],
+          write,
+          host,
+          async (target) => {
+            assert.equal(target, name);
+            assert.ok(lines.at(-1).includes(approval));
+            return answer;
+          },
+          io,
+        );
+        assert.equal(result, answer === name ? 0 : 1);
+        if (answer !== name) assert.ok(!existsSync(marker));
+      }
+    } else if (scenario === "interactive") {
+      for (const answer of ["y", name + " ", undefined, name]) {
+        const before = lines.length;
+        const code = await restoreCommand(
+          ["apply", name],
+          write,
+          host,
+          async (target) => {
+            assert.equal(target, name);
+            assert.ok(lines[before].includes(approval));
+            return answer;
+          },
+        );
+        assert.equal(code, answer === name ? 0 : 1);
+        if (answer !== name) assert.ok(!existsSync(marker));
+      }
+    } else if (scenario === "cli") {
       assert.equal(await restoreCommand(["preview", name], write, host), 0);
       const plan = JSON.parse(lines[0]);
       assert.equal(plan.approval, approval);

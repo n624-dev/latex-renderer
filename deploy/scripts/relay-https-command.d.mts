@@ -6,6 +6,7 @@ export function relayCommand(
   args: string[],
   print: (text: string) => void,
   run?: Run,
+  review?: () => Promise<string | undefined>,
 ): Promise<number>;
 export function relayMenu(
   io: Parameters<typeof hostChoose>[0],

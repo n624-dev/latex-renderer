@@ -1,3 +1,4 @@
+import { reviewTerminal } from "./terminal-approval.mjs";
 import { wrapTerminal } from "../../packages/server-setup-core/src/text-view.mjs";
 import { terminalSetupText as t } from "./setup-messages.mjs";
 import {
@@ -37,12 +38,17 @@ function describe(result, words) {
   return lines.join("\n");
 }
 
-export async function relayCommand(args, print, run = setupRelay) {
+export async function relayCommand(
+  args,
+  print,
+  run = setupRelay,
+  review = reviewTerminal(),
+) {
   const usage =
     "server ai https status|enable|disable [--approval ID] [--json]";
   const [action, ...flags] = args;
   if (action === "--help" && !flags.length) {
-    print(usage);
+    print(usage + "\n" + keyCommandMessages().approvalHelp);
     return 0;
   }
   let json = false,
@@ -68,7 +74,26 @@ export async function relayCommand(args, print, run = setupRelay) {
       approval = flags.shift();
     else return invalid();
   }
-  const result = await run({ action, approval });
+  const input = { action, approval };
+  let result = await run(input);
+  const displayed = result.approval;
+  if (
+    review &&
+    !json &&
+    action !== "status" &&
+    !approval &&
+    !result.error &&
+    displayed
+  ) {
+    print(
+      wrapTerminal(
+        describe(result, { ...keyCommandMessages(), approval: "" }).trimEnd(),
+        process.stdout.columns,
+      ),
+    );
+    if ((await review()) !== "y") return 2;
+    result = await run({ ...input, approval: displayed });
+  }
   if (json) print(JSON.stringify({ ...result, message: message(result) }));
   else
     print(

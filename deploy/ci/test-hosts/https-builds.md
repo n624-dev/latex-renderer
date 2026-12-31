@@ -56,8 +56,9 @@ identities, commits, versions, archive names, SHA-256 and proof hashes.
 On this validation branch all transfers, transition evidence and font
 proofs have one-day retention. Only A's unchanged server archive,
 `PROVENANCE.jsonl` and the receipt travel in the extra same-run transfer.
-They land in `/assets/https-predecessor/` in the historical and dedicated
-serving A guests. B and its proof stay in `/assets/`.
+They land in `/assets/https-predecessor/` in the historical, serving A
+and [configuration recovery](https-config-recovery.md) guests when the
+caller supplies the pair. B and its proof stay in `/assets/`.
 The release workflow, ordinary restore, historical `rollback-incompatible`
 check and C6 hostname guest retain their existing paths.
 
@@ -72,13 +73,27 @@ pin, duplicate evidence or either failed verification stops the guest.
 On **pause** and **apply**, the [guest verifier](https-builds-guest.mjs)
 checks fresh private copies before the driver extracts B. It runs the
 branch verifier on B and then A. Each must have one verified statement
-with the expected builder, run, attempt and server subject. The additional
-A check runs in an isolated network namespace. If the verifier cannot
-use locally available trust data, stop and investigate. Never retry with
-another source, proof, trust root or network access.
+with the expected builder, run, attempt and server subject.
 
-Require one `https-builds-guest` log record per phase in each of those
-guests on each native CPU. Check `predecessorGuest` against the job.
+The [guest installer](../../scripts/install-github-cli.py) pins gh 2.98.0.
+Each phase starts with an empty private CLI home and cache under the
+driver's staging directory. B runs the normal verification once. Only
+after B passes all checks, read the two default `targets/trusted_root.json`
+files under `$XDG_CACHE_HOME/gh/.sigstore/root/` for `tuf-repo.github.com`
+and `tuf-repo-cdn.sigstore.dev`. The CLI authenticates the TUF data.
+Check local metadata expiry, snapshot and targets versions, target lengths
+and SHA-256 before passing those same roots as a private JSONL file to
+`--custom-trusted-root`. Require unexpired metadata through A verification.
+
+Keep A's own `--bundle` and all identity checks under `unshare --net`.
+The bundle supplies the statement and signature. The explicit roots let
+gh verify them without refreshing TUF. Never run a second retrieval,
+reuse another phase's cache, substitute a proof or retry online. Missing
+or inconsistent cache data stops the phase. The driver removes the CLI
+state with the other private inputs on success or failure.
+
+Require one `https-builds-guest` log record per phase in the historical
+and serving A guests on each native CPU. Check `predecessorGuest` against the job.
 Compare the receipt digest and both archive digests across phases and
 against the runner's selection. Require `prerequisitesOnly=true`,
 `published=false` and `qualified=false`. The handoff checks B's extracted package against its Git
@@ -86,6 +101,18 @@ blob and carries both private archive and proof paths with their pins
 only for the current phase. Cleanup removes the staging directory. Only
 the [dedicated guest](https-predecessor.md) installs A. The historical
 guest keeps its existing JSONL contract and proceeds to B as before.
+The configuration recovery wrapper suppresses guest output. Review only
+its allowlisted evidence. On failure, `pause/https-builds-verification`
+or `apply/https-builds-verification` identifies the shared check. Where
+guest logs are available, use the fixed build and failure category for
+diagnosis. Never export child output, environment or private paths.
+
+In rehearsal 1030 on Debian amd64 classic, all three `transition.jsonl`
+artifacts recorded `pause/https-builds-verification` with status 1.
+The historical job 163721863462 and serving A job 163721863385 stopped
+in the isolated A command. Its stderr was discarded. The recovery job
+163721863408 identifies only the shared stage. These records do not
+establish which internal gh operation failed.
 
 ## Remaining blockers
 

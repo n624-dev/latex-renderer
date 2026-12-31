@@ -1,3 +1,6 @@
+import { pickFields } from "./picker.js";
+import { keyWords } from "./terminal.js";
+import { formatTerminal } from "../../../packages/server-setup-core/src/terminal-messages.mjs";
 import { fontLabels } from "./font-updates.js";
 import { fontsourceLabels } from "./system-status.js";
 import { commandLabels, optionLabels, conditionLabels } from "./labels.js";
@@ -202,6 +205,27 @@ export function configureAdminHelp(command: Command, path = ""): void {
       command.description(names[path] ?? description);
     const note = [
       notes[path] ?? conditions[path],
+      pickFields(command, path).positional ||
+      path === "service-accounts create" ||
+      path === "sources create" ||
+      path === "api-keys create"
+        ? words.pickHelp
+        : undefined,
+      path === "api-keys rotate" ? keyWords.theOldKeyWillBeRevoked : undefined,
+      path === "api-keys create"
+        ? [
+            keyWords.renderingKey + " (render:create, render:read:own)",
+            keyWords.advancedActions + " (--scope)",
+          ].join("\n")
+        : undefined,
+      path === "system apply-retention" || path === "backup retention set"
+        ? formatTerminal(words.planHelp, {
+            option:
+              path === "backup retention set"
+                ? "--preview-token"
+                : "--plan-hash",
+          })
+        : undefined,
       path === "system set-font-updates"
         ? fontLabels.fontUpdatesOff
         : undefined,

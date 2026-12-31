@@ -911,7 +911,7 @@ async function main() {
   if (ai && args.length === 3 && args[1] === "https" && args[2] === "--help") {
     help(
       english
-        ? [aiUsage]
+        ? [aiUsage, t.approvalHelp]
         : [
             aiUsage,
             format(t.relay, {
@@ -920,6 +920,7 @@ async function main() {
               disable: "disable",
             }),
             format(t.approval, { option: "--approval ID" }),
+            t.approvalHelp,
           ],
     );
     return;

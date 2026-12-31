@@ -262,6 +262,7 @@ const replies: Record<string, unknown> = {
   "source get": source,
   "source upload": { sourceId: "upload", size: 456, files: 2 },
   "jobs get": { job },
+  "jobs list": page([job]),
   "jobs download": { job },
   "requirements show": { conditions: null },
   "requirements check": { engine: "lualatex", items: [] },
@@ -469,7 +470,6 @@ it("backs out of root, submenus, pickers, manual input and confirmation", async 
   for (const answers of [
     [undefined],
     ["3", undefined, undefined],
-    ["6", "4", "2", "job", undefined, undefined, undefined],
     ["3", "5", undefined, undefined, undefined],
     ["3", "5", "2", undefined, undefined, undefined],
     ["3", "5", "1", undefined, undefined, undefined],
@@ -480,6 +480,26 @@ it("backs out of root, submenus, pickers, manual input and confirmation", async 
       true,
     );
   }
+});
+
+it("opens the download list directly and backs out before downloading", async () => {
+  const { run } = await drive([
+    "6",
+    "4",
+    "2",
+    "job",
+    undefined,
+    undefined,
+    undefined,
+  ]);
+  expect(run.mock.calls).toEqual([["jobs list", [], []]]);
+});
+it("downloads the first recent job without the project or filter menus", async () => {
+  const { run } = await drive(["6", "4", "1", "1", "n", "out", "y", "0", "0"]);
+  expect(run.mock.calls).toEqual([
+    ["jobs list", [], []],
+    ["jobs download", ["j"], ["--output=out"]],
+  ]);
 });
 
 it("reuses a Project key after an uncertain menu submission", async () => {
@@ -550,6 +570,7 @@ it("asks before replacing outputs, conditions or managed settings", async () => 
     ].flat(),
   );
   expect(run.mock.calls.map(([name]) => name)).toEqual([
+    "jobs list",
     "projects list",
     "requirements show",
   ]);
@@ -741,7 +762,8 @@ it("can enter an ID without a Project or read access to a list", async () => {
   const { run } = await drive(
     ["6", "1", "2", "other", "0", "3", "5", "1", "p", "y", "0", "0"],
     (name) => {
-      if (name === "projects list") throw Error("denied");
+      if (name === "projects list")
+        throw new AppError("FORBIDDEN", "denied", 403);
       return replies[name];
     },
   );
@@ -1222,6 +1244,49 @@ it("lists account Jobs as JSON under both CLI names", async () => {
     });
   }
 }, 65000);
+
+it("uses the real list action for an omitted ID and never deletes after a negative answer", async () => {
+  const f = await sourcePipelineFixture({}, { sameOriginUploads: true });
+  onTestFinished(f.close);
+  const env = {
+    LATEX_RENDER_PROFILE: undefined,
+    LATEX_RENDER_BASE_URL: f.origin,
+    LATEX_RENDER_API_KEY: f.token,
+  };
+  await expect(
+    start(
+      ["jobs", "delete", "--yes"],
+      [true, true],
+      ["1", "job_" + "a".repeat(32), "n"],
+      env,
+    ),
+  ).rejects.toMatchObject({
+    code: 130,
+    stdout: expect.stringContaining("Delete [y/N]") as unknown,
+  });
+}, 35000);
+
+it("does not ask for a missing job with either stream redirected or with JSON", async () => {
+  for (const tty of [
+    [true, false],
+    [false, true],
+    [true, true],
+  ] as const) {
+    const json = tty.every(Boolean);
+    await expect(
+      start(["jobs", "download", ...(json ? ["--json"] : [])], [...tty]),
+    ).rejects.toMatchObject({
+      code: 1,
+      ...(json
+        ? { stdout: expect.stringContaining("CLI_USAGE_ERROR") as unknown }
+        : {
+            stderr: expect.stringContaining(
+              "missing required argument",
+            ) as unknown,
+          }),
+    });
+  }
+}, 95000);
 
 it("does not prompt with redirected input, redirected output or JSON", async () => {
   for (const tty of [

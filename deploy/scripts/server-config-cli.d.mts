@@ -34,6 +34,7 @@ export function runServerConfigCommand(
   },
   io: {
     input: Readable & { isTTY?: boolean; isRaw?: boolean };
+    stdout?: Writable & { isTTY?: boolean };
     terminal?: Writable & { isTTY?: boolean };
     /** `text` is the readable form, present when the caller asked for it. */
     output: (result: Record<string, unknown>, text?: string) => void;

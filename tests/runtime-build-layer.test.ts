@@ -99,6 +99,84 @@ esac
 describe.skipIf(process.platform === "win32")(
   "Runtime build layer boundaries",
   () => {
+    it.each(["amd64", "arm64"])(
+      "prepares native Node dependencies from the Base snapshot on %s",
+      (arch) => {
+        const f = fixture();
+        const built = f.build([]);
+        expect(built.result.status, built.result.stderr).toBe(0);
+        expect(built.dockerfile).toContain(
+          "install-language-packages.sh --prepare-poppler-data",
+        );
+        const helper = readFileSync(
+          "renderer/install-language-packages.sh",
+          "utf8",
+        )
+          .replaceAll("/opt/renderer/", "./")
+          .replaceAll("/usr/share/poppler/cidToUnicode/", "./")
+          .replaceAll("/var/lib/apt/lists/", "./lists/");
+        const run = (mode: string, japanese = false) => {
+          writeFileSync(
+            join(f.root, "language-collections.txt"),
+            japanese ? "collection-langjapanese\n" : "",
+          );
+          return spawnSync(
+            "bash",
+            [
+              "-c",
+              `
+dpkg() { echo "$ARCH"; }
+dpkg-query() {
+  if [ "$#" = 2 ]; then printf 'libc6:%s\\t2.36\\nlibatomic1:%s\\t12.2\\n' "$ARCH" "$ARCH"; return; fi
+  [ "$3" = "libatomic1:$ARCH" ] || exit 80
+  echo "$MODE"
+}
+timeout() {
+  echo "$*"
+  case "$*" in
+    *update*) if [ "$MODE" = rejected ]; then return 100; fi ;;
+    *install*)
+      if [ "$MODE" != broken ]; then MODE=installed; fi
+      case "$*" in *poppler-data*) echo data > Adobe-Japan1 ;; esac ;;
+    *) exit 81 ;;
+  esac
+}
+${helper}`,
+              "fixture",
+              "--prepare-poppler-data",
+            ],
+            {
+              cwd: f.root,
+              encoding: "utf8",
+              timeout: fixtureCommandTimeout,
+              env: { ...process.env, ARCH: arch, MODE: mode },
+            },
+          );
+        };
+        const ready = run("installed");
+        expect(ready.status).toBe(0);
+        expect(ready.stdout).toBe("");
+        const rejected = run("rejected");
+        expect(rejected.status).toBe(100);
+        expect(rejected.stdout).not.toContain("install");
+        expect(run("broken").status).not.toBe(0);
+        const missing = run("missing");
+        expect(missing.status, missing.stderr).toBe(0);
+        expect(missing.stdout).toContain("update --error-on=any");
+        expect(missing.stdout).toContain("install libatomic1:" + arch);
+        expect(missing.stdout).not.toContain("poppler-data");
+        expect(readFileSync(join(f.root, "debian-packages.txt"), "utf8")).toBe(
+          `libatomic1:${arch}\t12.2\nlibc6:${arch}\t2.36\n`,
+        );
+        const both = run("missing", true);
+        expect(both.status, both.stderr).toBe(0);
+        expect(both.stdout).toContain(
+          "install poppler-data libatomic1:" + arch,
+        );
+        expect(run("installed", true).stdout).toBe("");
+      },
+    );
+
     it("puts only the language installer before the expensive layer, keeping renderer ARG/COPY afterwards", () => {
       const f = fixture(),
         built = f.build();

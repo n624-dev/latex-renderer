@@ -56,9 +56,19 @@ It builds two native local images through the Debian installation in
 addition and checks the resulting prefix and installer against the two
 SHA-256 values from `aba5c286e`. Both builds use the same pinned Bookworm
 parent, snapshot, built-in frontend, user and working directory. If the
-packaged Node links to `libatomic.so.1`, only the disposable candidate
-explicitly requests `libatomic1` and records its pin and notice. Check
-`atomic` and `added` together before deciding the release dependency.
+packaged Node links to `libatomic.so.1`, the disposable candidate explicitly
+requests `libatomic1` and records its pin and notice. Check `atomic` and
+`added` together when comparing the two Debian stages.
+
+The [managed Runtime build](../deploy/scripts/build-language-runtime.sh)
+inherits the selected immutable Base. The Worker mounts the packaged Node
+executable alone. Its Debian package declares `libatomic1` on both amd64 and
+arm64. The fingerprinted [installer](install-language-packages.sh) checks the
+native package independently of language selection in the existing
+`--prepare-poppler-data` step. Missing packages use the Base's signed Debian
+snapshot during the build. Verify installation and the refreshed
+`debian-packages.txt` against the applied image. This requires a new Runtime
+build with the updated fingerprint. Published Base digests stay unchanged.
 
 The [build check](../deploy/ci/test-hosts/font-indexes.sh) rechecks both
 InRelease signatures, the uncompressed native Packages hashes and each

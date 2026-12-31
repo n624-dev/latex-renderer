@@ -1,5 +1,11 @@
 // Shared with the client packager.
 export const adminKeys = [
+  "theServerReturnedAnInvalidResponse",
+  "renderingKey",
+  "adminKeyOwnersOnly",
+  "advancedActions",
+  "theOldKeyWillBeRevoked",
+  "save",
   "aShortLivedReferenceForPassing",
   "actions",
   "fontPreferences",

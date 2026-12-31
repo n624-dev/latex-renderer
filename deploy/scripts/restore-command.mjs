@@ -1,4 +1,11 @@
 import {
+  chooseTerminal,
+  terminalIO,
+  writeMenuLine,
+} from "../../packages/server-setup-core/src/terminal-picker.mjs";
+import { reviewTerminal } from "./terminal-approval.mjs";
+import { textView } from "../../packages/server-setup-core/src/text-view.mjs";
+import {
   formatTerminal,
   terminalMessages,
 } from "../../packages/server-setup-core/src/terminal-messages.mjs";
@@ -7,7 +14,7 @@ import {
   terminalSetupText as t,
   terminalSetupLocale,
 } from "./setup-messages.mjs";
-import { runRestore } from "./server-restore.mjs";
+import { runRestore, listRestoreArchives } from "./server-restore.mjs";
 import { restoreHost } from "./restore-host.mjs";
 
 const usage = [
@@ -53,14 +60,21 @@ function output(result) {
       ) + (result.fontsourcePaused ? " " + t("restoreFontsourcePaused") : ""),
   };
 }
-function restoreHelp() {
+function restoreHelp(interactive = false) {
   const locale = terminalSetupLocale();
   const words = terminalMessages(locale);
-  return locale === "en"
+  const synopsis = interactive
     ? usage
+        .replaceAll(" ARCHIVE", " [ARCHIVE]")
+        .replace("--approval ID", "[--approval ID]") +
+      "\n" +
+      words.archiveHelp
+    : usage;
+  return locale === "en"
+    ? synopsis
     : wrapTerminal(
         [
-          usage,
+          synopsis,
           t("restoreWarning"),
           formatTerminal(words.approval, { option: "--approval ID" }),
           formatTerminal(words.restore, { command: "server restore recover" }),
@@ -68,13 +82,52 @@ function restoreHelp() {
         process.stdout.columns,
       );
 }
-export async function restoreCommand(args, print, host) {
+export async function restoreCommand(
+  args,
+  print,
+  host,
+  review = reviewTerminal(),
+  io = terminalIO(),
+) {
   if (args.length === 1 && args[0] === "--help") {
-    print(restoreHelp());
+    print(restoreHelp(true));
     return 0;
   }
-  const [action, name, flag, approval] = args;
+  if (review && args.length === 1 && ["apply", "preview"].includes(args[0])) {
+    try {
+      host ??= restoreHost();
+      const files = await listRestoreArchives(host);
+      const words = terminalMessages(terminalSetupLocale());
+      if (!files.length) {
+        writeMenuLine(io, words.empty);
+        return 1;
+      }
+      const index = await chooseTerminal(
+        io,
+        "server restore " + args[0],
+        files.map(
+          ({ name, bytes, modifiedAt }) =>
+            modifiedAt.toISOString() + "  " + bytes + " B  " + name,
+        ),
+        words.back,
+      );
+      if (index == null) return 1;
+      args = [args[0], files[index].name];
+    } catch (error) {
+      print(JSON.stringify(failure(error)));
+      return 1;
+    }
+  }
+  const [action, name, flag] = args;
+  let approval = args[3];
+  const interactive =
+    review &&
+    action === "apply" &&
+    args.length === 2 &&
+    name &&
+    !name.startsWith("-");
   if (!(
+    interactive ||
     (action === "recover" && args.length === 1) ||
     (action === "preview" && args.length === 2) ||
     (action === "apply" &&
@@ -86,6 +139,16 @@ export async function restoreCommand(args, print, host) {
     return 1;
   }
   try {
+    if (interactive) {
+      host ??= restoreHost();
+      const plan = await runRestore(host, { action: "preview", name });
+      const displayed = plan.approval;
+      print(
+        wrapTerminal(textView(output(plan)).trimEnd(), process.stdout.columns),
+      );
+      if (!displayed || (await review(name)) !== name) return 1;
+      approval = displayed;
+    }
     print(
       JSON.stringify(
         output(

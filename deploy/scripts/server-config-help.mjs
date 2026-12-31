@@ -372,9 +372,26 @@ function readableCommands(entries, { t, setup: s }) {
 function helpText(result, language) {
   const { usage, outputModeHelp, outputModeWarning } = result;
   const { english, t } = language;
-  const entries = english
+  const localized = english
     ? result.commands
     : readableCommands(result.commands, language);
+  const entries = localized.map((entry) =>
+    entry.command === "server config apply"
+      ? {
+          ...entry,
+          required: [],
+          description: entry.description + "\n" + t.approvalHelp,
+        }
+      : entry.command === "server config backup-retention"
+        ? {
+            ...entry,
+            description:
+              entry.description +
+              "\n" +
+              format(t.planHelp, { option: "--confirm" }),
+          }
+        : entry,
+  );
   const lines = (values) =>
     values
       .map((line) =>

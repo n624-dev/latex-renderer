@@ -2,10 +2,18 @@
 // marker check. Never load code from either transfer to verify the pair.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { lstat, mkdir, readFile, readdir, realpath } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { verifyCiValidationArtifact } from "../../scripts/ci-release-artifact.mjs";
-import { upstream } from "../../scripts/github-cli.mjs";
+import { githubCliEnvironment, upstream } from "../../scripts/github-cli.mjs";
 import {
   serverArchive,
   serverAsset,
@@ -147,18 +155,117 @@ async function requireArchive(path) {
   );
 }
 
-function verifyStatement(args, offline) {
-  // B is the normal guest verification. A can use only its transferred
-  // bundle and the trust data already available to the same verifier.
-  const command = ["/usr/local/bin/gh", ...args, "--format", "json"];
-  if (offline) command.unshift("/usr/bin/unshare", "--net", "--");
-  return JSON.parse(
-    execFileSync(command[0], command.slice(1), {
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 120_000,
-      maxBuffer: 8 * 1024 ** 2,
-    }),
+// Only gh verifying B has populated this new private cache. Keep its two
+// default TUF repositories fixed. Never discover roots by scanning the host.
+async function cachedRoot(directory) {
+  async function read(name) {
+    const path = join(directory, name);
+    assert.equal(await realpath(path), path);
+    const info = await lstat(path);
+    assert(info.uid === process.getuid() && !(info.mode & 0o022));
+    return bounded(path, 1024 ** 2);
+  }
+  let expires = Infinity;
+  async function metadata(role) {
+    const { signed } = JSON.parse(await read(role + ".json"));
+    assert.equal(signed._type, role);
+    positive(signed.version);
+    assert.equal(typeof signed.expires, "string");
+    expires = Math.min(expires, Date.parse(signed.expires));
+    return signed;
+  }
+  await metadata("root");
+  const timestamp = await metadata("timestamp");
+  const snapshot = await metadata("snapshot");
+  const targets = await metadata("targets");
+  assert.equal(timestamp.meta["snapshot.json"].version, snapshot.version);
+  assert.equal(snapshot.meta["targets.json"].version, targets.version);
+  const pin = targets.targets["trusted_root.json"];
+  const bytes = await read("targets/trusted_root.json");
+  assert.equal(bytes.length, pin.length);
+  assert.equal(sha256(bytes), "sha256:" + pin.hashes.sha256);
+  const root = JSON.parse(bytes);
+  assert.equal(
+    root.mediaType,
+    "application/vnd.dev.sigstore.trustedroot+json;version=0.1",
   );
+  return { line: JSON.stringify(root), expires };
+}
+
+// Never attach a cause. Child errors contain argv and both streams, and
+// parser errors can quote private data. Only fixed categories may escape.
+function verificationFailure(offline, kind) {
+  return new Error(`HTTPS build ${offline ? "A" : "B"} failed (${kind})`);
+}
+
+async function offlineTrust(state, env) {
+  const directory = join(env.XDG_CACHE_HOME, "gh/.sigstore/root");
+  const path = join(state, "trusted_root.jsonl");
+  try {
+    const github = await cachedRoot(join(directory, "tuf-repo.github.com"));
+    const publicGood = await cachedRoot(
+      join(directory, "tuf-repo-cdn.sigstore.dev"),
+    );
+    assert.notEqual(github.line, publicGood.line);
+    await writeFile(path, github.line + "\n" + publicGood.line + "\n", {
+      mode: 0o600,
+      flag: "wx",
+    });
+    return { path, expires: Math.min(github.expires, publicGood.expires) };
+  } catch (error) {
+    throw verificationFailure(
+      true,
+      error?.code === "ENOENT" ? "cache-missing" : "cache-invalid",
+    );
+  }
+}
+
+function failureKind(error) {
+  const stderr = String(error?.stderr ?? "");
+  if (error?.code === "ETIMEDOUT") return "timeout";
+  if (/^unshare:/m.test(stderr)) return "namespace";
+  if (/network is unreachable|dial tcp|no such host/i.test(stderr))
+    return "network";
+  if (/trusted root|TUF|expired/i.test(stderr)) return "trust";
+  return "verification";
+}
+
+export async function guestVerifier(root, run) {
+  const execute = run ?? execFileSync;
+  const state = await mkdtemp(join(root, "verifier-"));
+  const env = await githubCliEnvironment(state);
+  env.GH_NO_UPDATE_NOTIFIER = "1";
+  return async function verifyStatement(args, offline) {
+    const command = ["/usr/local/bin/gh", ...args, "--format", "json"];
+    const trust = offline ? await offlineTrust(state, env) : undefined;
+    if (trust) {
+      command.unshift("/usr/bin/unshare", "--net", "--");
+      command.push("--custom-trusted-root", trust.path);
+    }
+    const checkExpiry = () => {
+      if (trust && !(Date.now() < trust.expires))
+        throw verificationFailure(true, "cache-expired");
+    };
+    checkExpiry();
+    let output;
+    try {
+      output = execute(command[0], command.slice(1), {
+        env,
+        cwd: env.HOME,
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 120_000,
+        maxBuffer: 8 * 1024 ** 2,
+      });
+    } catch (error) {
+      throw verificationFailure(offline, failureKind(error));
+    }
+    checkExpiry();
+    try {
+      return JSON.parse(output);
+    } catch {
+      throw verificationFailure(offline, "output");
+    }
+  };
 }
 
 function checkStatement(results, build) {
@@ -192,7 +299,12 @@ async function verifyBuild(
   };
   assert.equal(await proofDigest(attestationBundle), build.provenanceDigest);
   await verifyCiValidationArtifact(pin, async (args) => {
-    checkStatement(await verify(args, offline), build);
+    const results = await verify(args, offline);
+    try {
+      checkStatement(results, build);
+    } catch {
+      throw verificationFailure(offline, "statement");
+    }
   });
   // The frozen verifier has checked signature, archive layout, validation
   // manifest and package manager. Also require the exact committed package.
@@ -216,7 +328,7 @@ async function verifyBuild(
 
 export async function verifyGuestBuilds(
   { root, assets, candidate, env },
-  verify = verifyStatement,
+  verify,
 ) {
   assert(
     env.GITHUB_ACTIONS === "true" &&
@@ -272,6 +384,7 @@ export async function verifyGuestBuilds(
   const archive = await stageCandidateArchive(stage, input, a.tag);
   const bundle = join(stage, proof);
   await copyAsCaller(join(directory, proof), bundle);
+  verify ??= await guestVerifier(root);
   const current = await verifyBuild(
     b,
     candidate.artifact,

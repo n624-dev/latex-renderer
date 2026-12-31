@@ -80,23 +80,31 @@ transition_failure() {
 }
 
 cleanup() {
-    local status=$?
+    local status=$? cleanup_start=$SECONDS
     if (( status != 0 )) && [[ -n $mode ]]; then
         transition_failure "$status" || true
     elif (( status != 0 )); then
         run_docker 10s logs --tail 80 "$name" >&2 || true
         guest journalctl -b -u stage0-prepare -u stage0-record --no-pager -n 40 >&2 || true
     fi
-    local removed=true guest_removed=true volumes_removed=true volume_status=0
-    run_docker 10s rm -f "$name" >/dev/null 2>&1 || guest_removed=false
-    # Only the hostname stages with jq-only failure reporting can spend
-    # the extra time on removal within the outer 150s kill grace.
-    local volume_limit=30s remaining
+    local removed=true guest_removed=true volumes_removed=true guest_status=0 volume_status=0
+    run_docker 10s rm -f "$name" >/dev/null 2>&1 || guest_status=$?
+    if (( guest_status != 0 )); then guest_removed=false; fi
+    local volume_limit=30s remaining verify_volumes=false
     if [[ -n $mode && ${HOSTNAME_ACCEPTANCE:-false} == true && ($stage == hostname || $stage == evidence) ]]; then
         volume_limit=90s
+        verify_volumes=true
+    elif [[ $stage == font-inspection ]]; then
+        # Charge failure collection and guest removal against the 150s grace.
+        # Reserve 5s for KILL, 15s each for ls and image rm, and 10s slack.
+        local budget=$((105 - (SECONDS - cleanup_start)))
+        if (( budget > 90 )); then budget=90; fi
+        if (( budget < 1 )); then budget=1; fi
+        volume_limit=${budget}s
+        verify_volumes=true
     fi
     run_docker "$volume_limit" volume rm "$name-opt" "$name-etc" "$name-var" >/dev/null 2>&1 || volume_status=$?
-    if [[ $volume_limit == 90s ]] && (( volume_status == 0 )); then
+    if [[ $verify_volumes == true ]] && (( volume_status == 0 )); then
         remaining=$(run_docker 10s volume ls --quiet --filter "name=$name-" 2>/dev/null) || volume_status=$?
         if (( volume_status == 0 )) && [[ -n $remaining ]]; then volume_status=1; fi
     fi
@@ -117,7 +125,14 @@ cleanup() {
         exit "$status"
     fi
     run_docker 10s image rm "$image" >/dev/null 2>&1 || true
-    if [[ ${HOSTNAME_ACCEPTANCE:-false} == true && $removed == false ]]; then
+    if [[ $removed == false && (${HOSTNAME_ACCEPTANCE:-false} == true || $stage == font-inspection) ]]; then
+        if [[ $stage == font-inspection && $guest_removed == false ]]; then
+            if (( guest_status == 124 )); then
+                echo 'destroy-guest-timeout' >&2
+            else
+                echo 'destroy-guest-failed' >&2
+            fi
+        fi
         if (( volume_status == 124 )); then
             echo 'destroy-volume-timeout' >&2
         elif (( volume_status != 0 )); then
@@ -125,10 +140,6 @@ cleanup() {
         fi
         printf '{"phase":"failed","stage":"destroy","status":1,"guest":%s,"volumes":%s}\n' \
             "$guest_removed" "$volumes_removed" >> "$RUNNER_TEMP/transition.jsonl"
-        exit 1
-    fi
-    if [[ $stage == font-inspection && $removed == false ]]; then
-        echo '{"phase":"failed","stage":"destroy","status":1}' >> "$RUNNER_TEMP/transition.jsonl"
         exit 1
     fi
 }

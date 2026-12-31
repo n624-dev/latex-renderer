@@ -773,6 +773,15 @@ export function verifyLoad(image, name, bytes, receipt) {
   return receipt;
 }
 
+export function runtimePackages(arch, image, packages) {
+  assert.equal(packages.image, image);
+  const installed = packages.rows.join("\n") + "\n";
+  const entries = inventory(installed);
+  for (const name of ["libc6", "libatomic1"])
+    assert(entries.has(name + ":" + arch), "Missing native " + name);
+  return installed;
+}
+
 async function finish(arch, api, worker, gid) {
   const images = JSON.parse(read(proof + "images.json"));
   const image = read(proof + "candidate.id").trim();
@@ -806,10 +815,11 @@ async function finish(arch, api, worker, gid) {
       result(name),
     ),
   );
-  const packages = result("runtime-packages");
-  assert.equal(packages.image, runtime.image);
-  const installed = packages.rows.join("\n") + "\n";
-  inventory(installed);
+  const installed = runtimePackages(
+    arch,
+    runtime.image,
+    result("runtime-packages"),
+  );
   write("runtime-packages.txt", installed);
   const limits = result("limits");
   assert.equal(limits.node, images.node);

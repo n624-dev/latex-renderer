@@ -1,3 +1,4 @@
+import { documentHelp } from "./terminal.js";
 import { retentionLabel } from "@latex-renderer/shared/retention-labels";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import {
@@ -20,7 +21,73 @@ type Reply<K extends keyof RendererClient> = Awaited<
 >;
 export type Job = Awaited<ReturnType<typeof getJob>>;
 export type Plan = Awaited<ReturnType<typeof planProjectRevisionCleanup>>;
-export type Entry = { id: string; label: string };
+type Summary = Reply<"listJobs">["items"][number];
+export type Entry = {
+  id: string;
+  label: string;
+  job?: Pick<Summary, "status" | "detailAccess"> & {
+    revisionId?: unknown;
+    stages?: unknown;
+  };
+  ready?: boolean;
+  hasRevisions?: boolean;
+};
+
+export function isTerminalStatus(status: string): boolean {
+  return [
+    "succeeded",
+    "failed",
+    "timeout",
+    "canceled",
+    "rejected",
+    "deleted",
+    "expired",
+  ].includes(status);
+}
+
+export function selectable(entry: Entry, operation: string) {
+  const job = entry.job;
+  if (operation === "revision") return entry.hasRevisions !== false;
+  if (!job) return operation !== "source download" || entry.ready !== false;
+  if (
+    job.detailAccess === "different_connection" ||
+    ["deleted", "deleting"].includes(job.status)
+  )
+    return false;
+  const retired = job.detailAccess === "expired";
+  const closed = isTerminalStatus(job.status);
+  if (operation === "retry")
+    return closed && (!retired || job.revisionId == null);
+  if (retired) return false;
+  if (operation === "delete") return closed;
+  const stages = job.stages as Partial<NonNullable<Job["stages"]>> | undefined;
+  const pdf = stages?.pdf?.status === "succeeded";
+  switch (operation) {
+    case "cancel":
+      return !closed;
+    case "retry-svg": {
+      const failed = ["failed", "timeout", "canceled"];
+      return (
+        failed.includes(job.status) &&
+        pdf &&
+        stages.svg !== undefined &&
+        failed.includes(stages.svg.status) &&
+        stages.svg.attempt < 8
+      );
+    }
+    case "download":
+    case "compare":
+    case "mark-final":
+    case "pin":
+      return (
+        job.status !== "expired" &&
+        (job.status === "succeeded" || pdf) &&
+        (operation !== "mark-final" || closed)
+      );
+    default:
+      return true;
+  }
+}
 export type Page = { rows: Entry[]; next: string | null; heading?: string[] };
 
 export function resultLine(label: string, value: string | number) {
@@ -37,7 +104,13 @@ function projectLabel(project: Reply<"listProjects">["items"][number]) {
 
 function sourceLabel(source: Reply<"listSources">["items"][number]) {
   const status = source.availability === "ready" ? "" : " " + t.unavailable;
-  return `${date(source.createdAt)} ${source.size} B${status}`;
+  return [
+    date(source.createdAt),
+    source.matchedPath,
+    String(source.size) + " B" + status,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function jobLabel(job: Pick<Job, "status" | "createdAt">) {
@@ -49,7 +122,11 @@ export function pageOf(command: string, result: unknown): Page {
     case "projects list": {
       const { items, nextCursor } = result as Reply<"listProjects">;
       return {
-        rows: items.map((item) => ({ id: item.id, label: projectLabel(item) })),
+        rows: items.map((item) => ({
+          id: item.id,
+          label: projectLabel(item),
+          hasRevisions: item.revisionCount !== 0,
+        })),
         next: nextCursor,
       };
     }
@@ -74,11 +151,12 @@ export function pageOf(command: string, result: unknown): Page {
       return {
         rows: items.map((job) => ({
           id: job.id,
+          job,
           label:
             jobLabel(job) +
-            (typeof job.documentName === "string"
+            (typeof job.documentName === "string" && job.documentName.trim()
               ? " " + job.documentName
-              : "") +
+              : " " + documentHelp.untitled + " " + job.id) +
             (job.detailAccess === "different_connection"
               ? " " + t.otherConnection
               : ""),
@@ -89,7 +167,11 @@ export function pageOf(command: string, result: unknown): Page {
     case "source list": {
       const { items, nextCursor } = result as Reply<"listSources">;
       return {
-        rows: items.map((item) => ({ id: item.id, label: sourceLabel(item) })),
+        rows: items.map((item) => ({
+          id: item.id,
+          label: sourceLabel(item),
+          ready: item.availability === "ready",
+        })),
         next: nextCursor,
       };
     }

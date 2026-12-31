@@ -42,6 +42,12 @@ it.each(displayLocales)(
       expect(slots(value), key).toEqual(slots(en[key as keyof typeof en]));
     }
     for (const key of [
+      "keyInUse",
+      "planHelp",
+      "deniedList",
+      "approvalHelp",
+      "archiveHelp",
+      "pickHelp",
       "listOneOffSources",
       "sourceFileName",
       "sourceProject",
@@ -163,7 +169,11 @@ it.each(["en", "ja"] as const)(
         ["source", "list"],
         [t.listOneOffSources, t.sourceFileName, t.sourceProject, t.sourceDate],
       ],
-      [document, ["jobs", "download"], [t.jobDownload, t.jobBundle]],
+      [
+        document,
+        ["jobs", "download"],
+        [t.jobDownload, t.jobBundle, t.pickHelp],
+      ],
       [document, ["projects", "retention"], [t.showOutputRetention]],
       [
         document,
@@ -278,6 +288,8 @@ it.each(displayLocales)(
       const t = terminalMessages(locale);
       const unwrapped = (line: string) => line.replace(/\s/g, "");
       expect(unwrapped(keys)).toContain(unwrapped(t.leak));
+      expect(unwrapped(keys)).toContain(unwrapped(t.approvalHelp));
+      expect(unwrapped(restore)).toContain(unwrapped(t.archiveHelp));
       expect(keys).not.toMatch(separators);
       expect(restore).not.toMatch(separators);
       if (locale !== "en")
