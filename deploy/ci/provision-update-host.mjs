@@ -136,7 +136,12 @@ run(
     `ghcr.io/n624-dev/latex-renderer-texlive@${baseDigest}`,
   ],
   {
-    env: { ...process.env, DOCKER_HOST: `unix://${dockerSocket}` },
+    env: {
+      ...process.env,
+      DOCKER_HOST: `unix://${dockerSocket}`,
+      CI_TRANSITION_BASE_DIGEST:
+        process.argv[2] === "transition" ? baseDigest : "",
+    },
     timeout: 5_500_000,
   },
 );

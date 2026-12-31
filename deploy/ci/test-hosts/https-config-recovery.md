@@ -34,15 +34,14 @@ runtime, network, trust, time limits and cleanup. No live host or local run.
    `applied` record, maintenance pause and `rehearsePair`. In this separate
    case pass the verified in-process `target`, current `slot` and
    `historical` baseline root to [rehearseIngress](ingress-fixture.mjs).
-   After writing the pair and environment, restart the application units
-   with the installed Web service so they load the new port 8443 origin.
-   Do this before observer preparation and listener startup. Continue only
-   after Python `access` succeeds. Classic
-   returns no worker digest. The module measures the live worker itself.
-2. After the access checks, while journals are still idle, reuse the boot
-   fixture's listener enablement and confirmed runtime staging under its
-   mutation lock. Enable only the listener with `--no-reload` to preserve
-   the running master's `ExecStartEx` evidence. Release the lock.
+   After writing the pair and environment, enable only the listener with
+   `--no-reload` under the same mutation lock. Restart the application
+   units with the installed Web service to load the new port 8443 origin.
+   Observer preparation loads the boot dependency before listener startup.
+2. Continue only after Python `access` succeeds. Classic returns no worker
+   digest. Measure the live worker without changing unit files or reloading
+   systemd between probes. With both journals idle, stage the confirmed
+   runtime under the mutation lock. Release the lock.
 3. **Before stopping the listener**, outside `fixtureStore.locked`, call
    `stageConfigRecovery({ target, slot, historical, journal, seed })` with
    that fixture's unused in-memory template and exclusive seed function.
@@ -116,6 +115,12 @@ to locate a failure in the installation reader. At `config-classify`,
 require an active managed listener on the local test origin at port 8443.
 At `config-pair`, compare both files with the reviewed pair. Expect
 template `1.13.0` before recording and `1.11.0-rc.2` after rollback.
+
+In rehearsal 1192, `apply/config-service` placed the failure after the
+management record check. It did not identify the systemd property.
+Check `config-service-state` for unit state, `config-service-reload` for
+stale definitions and `config-service-pid` for process identity.
+The suffixes `pre`, `start` and `hup` identify the three command checks.
 
 On failure use only the fixed stage and status. During Apply, distinguish
 guest admission and selection (`config-guest` through `config-selection`),

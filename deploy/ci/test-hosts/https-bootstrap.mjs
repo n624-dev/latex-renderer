@@ -1,8 +1,9 @@
 // Additional constraints on the in-process installA callback. These comparisons
 // do not authenticate inputs. Only the installed verifier can admit the hop.
 import assert from "node:assert/strict";
-import { readFile, readlink, realpath } from "node:fs/promises";
+import { lstat, readFile, readlink, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { sameInode } from "../../scripts/mutation-lock.mjs";
 import { compareReleaseVersions } from "../../scripts/release-version.mjs";
 import {
   buildFileDigest,
@@ -21,6 +22,30 @@ import { proof, proofDigest, sourceRef } from "../https-builds-policy.mjs";
 import { verifyControllerIdentity } from "../installed-update-apply.mjs";
 import { requirePairGuest } from "./https-pair-guest.mjs";
 import { verifyPackedTools } from "./https-pair.mjs";
+
+// The legacy unit binds its private tool directory over /usr/local/bin.
+// Resolve a mount-local name through the process root, never the guest alias.
+export async function checkImageManagerNode(
+  proc,
+  tools,
+  readTarget = (path) => readlink(path),
+) {
+  const expected = join(tools, "node");
+  const exe = join(proc, "exe");
+  const alias = "/usr/local/bin/node";
+  const options = { bigint: true };
+  const selected = await lstat(expected, options);
+  assert(selected.isFile() && (await realpath(expected)) === expected);
+  const target = await readTarget(exe);
+  if (target === alias) {
+    const mounted = join(proc, "root/usr/local/bin");
+    assert(
+      sameInode(await lstat(mounted, options), await lstat(tools, options)),
+    );
+    assert(sameInode(await lstat(join(mounted, "node"), options), selected));
+  } else assert.equal(target, expected);
+  assert(sameInode(await stat(exe, options), selected));
+}
 
 export function servingPackage(version, arch) {
   assert.match(version, /^1\.13\.0-rc\.[1-9]\d*$/);

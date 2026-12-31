@@ -202,12 +202,13 @@ it("keeps the live negative control outside idle staging and before any historic
     )[1] ?? "";
   let last = -1;
   for (const operation of [
+    'stage("config-enable")',
+    '"--no-reload", "enable", unit',
     'stage("config-services")',
     '"restart", ...fixtureRuntimeUnits()',
     '"prepare-observer"',
     '"start", unit',
     'python, "access", rollback',
-    '"--no-reload", "enable", unit',
     "assert(!worker)",
     "await locked(prepareRuntime)",
     "await recovery(journal, seed)",
@@ -415,6 +416,9 @@ const linux = it.skipIf(process.platform !== "linux");
 linux.each([
   ["config-unit", "apply/config-unit"],
   ["config-service", "apply/config-service"],
+  ["config-service-start", "apply/config-service-start"],
+  ["config-service-reload", "apply/config-service-reload"],
+  ["config-service-private", "apply"],
   ["config-classify", "apply/config-classify"],
   ["config-pair", "apply/config-pair"],
   ["config-selection", "apply/config-selection"],

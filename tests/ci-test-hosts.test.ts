@@ -4,6 +4,68 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 
+const pinnedBase =
+  "ghcr.io/n624-dev/latex-renderer-texlive@sha256:" + "a".repeat(64);
+const missingLayer =
+  "failed to copy: httpReadSeeker: failed open: could not fetch content descriptor sha256:" +
+  "b".repeat(64) +
+  " (application/vnd.docker.image.rootfs.diff.tar.gzip) from remote: not found";
+
+it.each([
+  [pinnedBase, missingLayer, 3],
+  [pinnedBase.replace("a".repeat(64), "c".repeat(64)), missingLayer, 1],
+  [pinnedBase.replace(/@sha256:.*$/, ":latest"), missingLayer, 1],
+  [pinnedBase, "manifest unknown", 1],
+  [pinnedBase, "HTTP 404\n" + missingLayer, 1],
+  [pinnedBase, "digest mismatch\n" + missingLayer, 1],
+  [pinnedBase, "unauthorized\n" + missingLayer, 1],
+  [
+    pinnedBase,
+    missingLayer.replace("rootfs.diff.tar.gzip", "manifest.v2+json"),
+    1,
+  ],
+] as const)(
+  "keeps the native Base pin and fails after bounded attempts for %s %s",
+  (image, message, count) => {
+    const preload = `
+    import child from "node:child_process";
+    import timers from "node:timers/promises";
+    import {syncBuiltinESMExports} from "node:module";
+    timers.setTimeout = async () => {};
+    child.spawnSync = (program,args) => {
+      console.log([program,...args].join(" "));
+      return {status:1,stderr:process.env.FAILURE};
+    };
+    syncBuiltinESMExports();
+  `;
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "data:text/javascript," + encodeURIComponent(preload),
+        "deploy/ci/retry-download.mjs",
+        "docker",
+        "pull",
+        image,
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: "",
+          FAILURE: message + "\n",
+          CI_TRANSITION_BASE_DIGEST: "sha256:" + "a".repeat(64),
+        },
+        timeout: 5000,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe(("docker pull " + image + "\n").repeat(count));
+    expect(result.stderr.split(message)).toHaveLength(count + 1);
+  },
+);
+
 function runContainerRestart(
   startResult: "timeout" | "success",
   exitCode = 130,

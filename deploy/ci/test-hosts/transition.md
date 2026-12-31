@@ -20,6 +20,14 @@ actual durations in the first hosted rehearsal.
 
 ## Evidence by scenario
 
+If provisioning stops during the TeX Live pull, check the final Docker
+error. In rehearsal 1192 the registry reported a missing compressed layer
+after the native image was selected. The download helper retries that
+specific error up to twice with the same digest. It keeps each error in
+the log. A missing manifest, permission failure or digest mismatch still
+stops the pull. If the layer remains unavailable, check the published
+image before repeating the rehearsal.
+
 | Scenario | CI coverage | Scope |
 | --- | --- | --- |
 | Earlier versions | The predecessor jobs check automatic deferral on v1.7.3 before the explicit hop to v1.7.4. PR CI runs `frozen-bootstrap.test.ts` and `managed-bootstrap.test.ts`. | The installed matrix starts at v1.7.4 and v1.7.8. |

@@ -71,12 +71,16 @@ transition_failure() {
                     stage=$stage/$detail ;;
                 https-stage|https-bootstrap|https-preflight|https-historical|https-deb|https-deb-file|https-deb-owner|https-deb-mode|https-deb-match|https-dpkg|https-extract|https-payload|https-launcher|\
                 https-policy|https-verifier|https-maintenance|https-transfer|https-dispatch|https-updater|https-apply|https-deployed|\
-                https-publication|https-runtime|https-trial|https-rebind|https-restart|https-inventory|https-notify|https-recovery|\
+                https-publication|https-runtime|https-trial|https-rebind|https-restart|https-manager-socket|https-units-ready|\
+                https-trial-check|https-controller|https-image-node|https-update-node|https-manager-pids|\
+                https-trial-smoke|https-trial-lock|https-confirm|https-host-recheck|https-inventory|https-notify|https-recovery|\
                 https-point-create|https-point-check|https-serving|https-snapshot|https-decrypt|https-tls|\
                 https-seed|https-services|https-gateway|https-listener|https-routes|https-recheck|https-cleanup)
                     if [[ ${HTTPS_PREDECESSOR_GUEST:-false} == true ]]; then stage=$stage/$detail; fi ;;
-                config-services|config-runtime|config-recording|config-guest|config-lock|config-release|config-access|\
-                config-selection|config-sample|config-environment|config-installation|config-unit|config-nginx|config-service|config-classify|config-pair|config-tls|config-worker|config-files|config-intent|config-routes|\
+                config-enable|config-services|config-runtime|config-recording|config-guest|config-lock|config-release|config-access|\
+                config-selection|config-sample|config-environment|config-installation|config-unit|config-nginx|config-service|\
+                config-service-state|config-service-reload|config-service-pid|config-service-pre|config-service-start|config-service-hup|\
+                config-classify|config-pair|config-tls|config-worker|config-files|config-intent|config-routes|\
                 config-inspect|config-seed|config-journal|config-rejection|config-recheck|config-binding|config-append|\
                 config-stop|ingress-access|ingress-helper|ingress-observer-start)
                     if [[ ${HTTPS_CONFIG_RECOVERY:-false} == true ]]; then stage=$stage/$detail; fi ;;

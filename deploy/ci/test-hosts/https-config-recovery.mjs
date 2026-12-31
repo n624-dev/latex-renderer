@@ -47,7 +47,7 @@ import {
   show,
   verifyOldRoutes,
 } from "./https-predecessor-guest.mjs";
-import { stage } from "./transition-stage.mjs";
+import { stage, stageSync } from "./transition-stage.mjs";
 import { checkMembers } from "./ingress-access.mjs";
 
 const app = "/opt/latex-renderer";
@@ -168,6 +168,35 @@ export function requireSampleInstallation(installation, gid, old) {
   );
 }
 
+export function serviceProbe(run, mark) {
+  return (file, args) => {
+    if (file === "/usr/bin/busctl") {
+      switch (args.at(-1)) {
+        case "NeedDaemonReload":
+          mark("config-service-reload");
+          break;
+        case "MainPID":
+        case "ControlPID":
+        case "InvocationID":
+          mark("config-service-pid");
+          break;
+        case "ExecStartPreEx":
+          mark("config-service-pre");
+          break;
+        case "ExecStartEx":
+          mark("config-service-start");
+          break;
+        case "ExecReloadEx":
+          mark("config-service-hup");
+          break;
+        default:
+          mark("config-service-state");
+      }
+    }
+    return run(file, args);
+  };
+}
+
 async function sample({ setup, gid }, old) {
   const policy = decodeIngressManagementRecord(
     await setup.read(setup.slot("ingressManagement")),
@@ -178,7 +207,7 @@ async function sample({ setup, gid }, old) {
   const { identity, installation } = await ingressInstallationEvidence(
     policy.disabledId !== undefined,
     {
-      run: query,
+      run: old ? query : serviceProbe(query, stageSync),
       async read(slot) {
         if (
           !old &&

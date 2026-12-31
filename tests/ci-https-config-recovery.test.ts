@@ -12,6 +12,7 @@ import {
   requireHistoricalAccess,
   requireRejectedWorker,
   requireSampleInstallation,
+  serviceProbe,
   requireRetainedDecision,
   stageConfigRecovery,
 } from "../deploy/ci/test-hosts/https-config-recovery.mjs";
@@ -27,7 +28,14 @@ import {
   previous,
   reloadFixture,
 } from "./fixtures/ingress-reload-host.js";
-import { custom, fragment, snapshot, unit } from "./fixtures/online-ingress.js";
+import { ingressService } from "../deploy/scripts/ingress-installation.mjs";
+import {
+  custom,
+  fragment,
+  online,
+  snapshot,
+  unit,
+} from "./fixtures/online-ingress.js";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 
 const digest = (value: number | object) =>
@@ -39,6 +47,26 @@ beforeAll(() => {
   return tls.cleanup;
 });
 const { config, record } = snapshot(custom);
+
+it("preserves the live service checks and records only fixed probe names", () => {
+  const { io, properties } = online();
+  properties.InvocationID = Array(16).fill(1);
+  properties.ControlPID = 0;
+  const stages: string[] = [];
+  const run = serviceProbe(io.run.bind(io), (name: string) =>
+    stages.push(name),
+  );
+  const inspect = () => ingressService(run, config.path, false);
+  expect(inspect()).toEqual({ pid: 123, invocation: "01".repeat(16) });
+  properties.NeedDaemonReload = true;
+  expect(inspect()).toBe(false);
+  expect(stages.at(-1)).toBe("config-service-reload");
+  properties.NeedDaemonReload = false;
+  properties.ExecStartEx = [["private"]];
+  expect(inspect()).toBe(false);
+  expect(stages.at(-1)).toBe("config-service-start");
+  expect(stages.join(" ")).not.toContain("private");
+});
 
 it("checks the live B pair before recording and the historical pair only after recovery", () => {
   const live = snapshot({

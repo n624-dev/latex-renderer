@@ -311,6 +311,12 @@ export async function rehearseIngress(rollback, stage, ownerId, recovery) {
           undefined,
           { exclusive: true },
         );
+      if (recovery) {
+        // Let prepare-observer load the boot dependency before the first
+        // live sample. Do not change unit files between the three probes.
+        await stage("config-enable");
+        run("/usr/bin/systemctl", "--no-reload", "enable", unit);
+      }
     });
     if (hostname) {
       await stage("hostname-listener");
@@ -339,11 +345,7 @@ export async function rehearseIngress(rollback, stage, ownerId, recovery) {
     assert(!worker || /^[a-f0-9]{64}$/.test(worker));
     async function prepareRuntime() {
       await stage(recovery ? "config-runtime" : "ingress-stopped");
-      // Enable only the guest listener while both journals are idle.
-      // The installed timer and its dependencies stay untouched.
-      // Preserve ExecStartEx on the running master until the negative control.
-      if (recovery) run("/usr/bin/systemctl", "--no-reload", "enable", unit);
-      else if (worker) run("/usr/bin/systemctl", "enable", unit);
+      if (worker) run("/usr/bin/systemctl", "enable", unit);
       // The historical transition uses registered tools. Give just the boot
       // fixture confirmed selectors without replacing any installed launcher.
       const root = "/opt/latex-renderer/host-runtime";

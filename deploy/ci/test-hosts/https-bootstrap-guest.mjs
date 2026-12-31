@@ -44,6 +44,7 @@ import { baseline, ready } from "./transition.mjs";
 import { verifyRuntime } from "./https-pair-guest.mjs";
 import { requireRegularVerifier } from "./https-builds-guest.mjs";
 import {
+  checkImageManagerNode,
   checkPackagePolicy,
   checkServingPackage,
   servingPackage,
@@ -334,9 +335,11 @@ async function migrate(context, a, slot, inputs, output) {
     ...setupRuntimeUnits.filter((unit) => unit.endsWith(".service")),
     ...setupManagerUnits,
   ]);
+  await context.stage("https-manager-socket");
   run("/bin/sh", [
     app + "/current/deploy/scripts/wait-update-manager-socket.sh",
   ]);
+  await context.stage("https-units-ready");
   run(node, [
     services,
     "ready",
@@ -344,9 +347,12 @@ async function migrate(context, a, slot, inputs, output) {
     ...setupManagerUnits,
   ]);
   const check = async () => {
+    await context.stage("https-controller");
     assert.equal(await ready(slots, a, a), slot);
     const pids = [];
     for (const unit of setupManagerUnits) {
+      const image = unit === "latex-renderer-image-manager.service";
+      await context.stage(image ? "https-image-node" : "https-update-node");
       const pid = output(
         "/usr/bin/systemctl",
         "show",
@@ -357,28 +363,36 @@ async function migrate(context, a, slot, inputs, output) {
       );
       assert.match(pid, /^[1-9]\d*$/);
       const exe = "/proc/" + pid + "/exe";
-      assert.equal(
-        await realpath(exe),
-        unit === "latex-renderer-image-manager.service"
-          ? tools + "/node"
-          : join(runtime, generation, "bin/node"),
-      );
+      if (image) await checkImageManagerNode("/proc/" + pid, tools);
+      else
+        assert.equal(
+          await realpath(exe),
+          join(runtime, generation, "bin/node"),
+        );
       assert.equal(await buildFileDigest(exe), inputs.node);
       pids.push(pid);
     }
     return pids;
   };
+  await context.stage("https-trial-check");
   await verifyTrial(runtime, dirname(node), generation, inputs);
   const started = await check();
+  await context.stage("https-trial-smoke");
   run("/usr/bin/env", standaloneSmokeArgs);
+  await context.stage("https-trial-lock");
   await locked(target, a, slot, async (idle, admit) => {
     await admit();
-    assert.deepEqual(await check(), started);
+    const current = await check();
+    await context.stage("https-manager-pids");
+    assert.deepEqual(current, started);
+    await context.stage("https-confirm");
     await idle();
     await verifyTrial(runtime, dirname(node), generation, inputs);
     await replaceHostRuntimeLink(runtime + "/confirmed", generation);
     await verifyRuntime(runtime, { ...inputs, generation });
-    assert.deepEqual(await check(), started);
+    const confirmed = await check();
+    await context.stage("https-manager-pids");
+    assert.deepEqual(confirmed, started);
   });
 }
 
@@ -445,6 +459,7 @@ export async function installA(context, a) {
   await maintenance.pause();
   await stage("https-trial");
   await migrate(context, a, slot, inputs, output);
+  await stage("https-host-recheck");
   await scope(context, a, output);
   await settled(target);
   await stage("https-inventory");

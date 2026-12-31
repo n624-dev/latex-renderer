@@ -22,6 +22,7 @@ import {
 import { pinnedReleaseFixture } from "../deploy/ci/installed-update-apply.mjs";
 import { installA } from "../deploy/ci/test-hosts/https-bootstrap-guest.mjs";
 import {
+  checkImageManagerNode,
   checkPackagePolicy,
   checkServingPackage,
   servingPackage,
@@ -57,6 +58,26 @@ async function directory() {
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   return root;
 }
+
+it("binds the Image Manager executable to the private tool inode across mount names", async () => {
+  const proc = await directory();
+  const tools = join(proc, "root/usr/local/bin");
+  await mkdir(tools, { recursive: true });
+  const node = join(tools, "node");
+  await writeFile(node, "verified");
+  const exe = join(proc, "exe");
+  await symlink(node, exe);
+  const mounted = () => Promise.resolve("/usr/local/bin/node");
+  await checkImageManagerNode(proc, tools);
+  await checkImageManagerNode(proc, tools, mounted);
+  const other = await directory();
+  await copyFile(node, join(other, "node"));
+  await expect(checkImageManagerNode(proc, other, mounted)).rejects.toThrow();
+  await rm(exe);
+  await symlink(join(other, "node"), exe);
+  await expect(checkImageManagerNode(proc, tools, mounted)).rejects.toThrow();
+  await expect(checkImageManagerNode(proc, tools)).rejects.toThrow();
+});
 
 const series = [1, 13, 0].join(".");
 const previous = {

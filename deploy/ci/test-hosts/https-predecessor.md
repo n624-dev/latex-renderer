@@ -177,6 +177,13 @@ runner build. During Apply, `https-deb` checks the directory.
 requires mode 0644. `https-deb-match` compares the copy with the runner
 digest again. Keep the signed installation and payload checks even if they match.
 
+Rehearsal 1192 reached `apply/https-restart`. That stage also covered
+readiness, executable checks, rendering and confirmation. For the Image
+Manager, verify the running executable against the exact private tool file.
+If it appears under `/usr/local/bin`, check the directory and file through
+the process root. The guest launcher can point to a different file with
+identical contents.
+
 Read the fixed `apply/` stage in the artifact. The job log admits only
 the two public record formats above. A stage identifies work in progress.
 
@@ -186,7 +193,10 @@ the two public record formats above. A stage identifies work in progress.
 | `https-deb` through `https-verifier` | B package metadata, unpacked payload, launcher, shared policy and verifier |
 | `https-transfer`, `https-dispatch`, `https-updater` | A archive and proof, installed bootstrap, exact running Updater |
 | `https-apply`, `https-deployed`, `https-publication` | Controller Apply, maintenance and readiness, receipt and envelope |
-| `https-runtime` through `https-restart` | Deferred work, trial, preflight rebinding and service checks |
+| `https-runtime` through `https-restart` | Deferred work, trial, preflight rebinding and bulk restart |
+| `https-manager-socket`, `https-units-ready` | Controller socket and service readiness |
+| `https-trial-check` through `https-manager-pids` | Trial selectors, controller, manager executables and stable process IDs |
+| `https-trial-smoke` through `https-host-recheck` | Render, locks, confirmation and final host checks |
 | `https-inventory` through `https-point-check` | Historical inventory, notify policy and new A point |
 | `https-snapshot`, `https-decrypt`, `https-recovery` | Installed state, decrypted contents and live restore |
 | `https-tls` through `https-recheck` | Guest certificate, old files, services, gateway, listener, routes and final checks |
