@@ -6,8 +6,8 @@ description: Configura autenticazione, HTTPS e limiti di esecuzione su un server
 navOrder: 64
 updated: "2026-12-31"
 since: "v1.4.0"
-revision: "7e15a0daf51e"
-translatedFrom: "9c2d6ed8009c"
+revision: "06ac86affc77"
+translatedFrom: "1984f47ddbe9"
 ---
 
 ## Scegliere una procedura {#どの手順を使うか}
@@ -79,6 +79,8 @@ Apri una categoria e seleziona le impostazioni da modificare. Premi Invio per co
 La configurazione iniziale mostra requisiti e spazio libero. Puoi registrare l’agente o saltare il passaggio. Sul server installato verifica lo stato e il ripristino dopo un aggiornamento, gestisci l’agente o scegli il ripristino locale. Verifica la destinazione prima di digitare `APPLY`. La revoca di tutte le chiavi esterne disattiva anche quelle di rendering. In `n624-latex admin` scegli `tex` → `history` per vedere motivi ed esiti.
 
 Nel terminale puoi omettere `--approval` per `config apply`, modifiche al relay HTTPS e rotazione o rimozione delle chiavi dei ticket. Controlla il piano e digita `y` per applicarlo. Per `restore apply`, digita il nome esatto del backup.
+
+Se il ripristino si interrompe, scegli `RECOVER` nel menu di ripristino e digita `RECOVER` per confermare, anche se l’elenco non si carica.
 
 ### Configurazione non interattiva {#non-interactive-server-settings}
 

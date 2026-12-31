@@ -69,14 +69,31 @@ export function showAccount(person: {
     link.hidden = key !== "owner";
 }
 
-export function loadAdminAccount() {
+export function loadAdminAccount(check?: {
+  matches: (person: { userId: string; role: string }) => boolean;
+  redirect: (error: unknown) => boolean;
+}) {
   return fetch("/admin/api/v1/me", {
     credentials: "same-origin",
     cache: "no-store",
     redirect: "error",
   })
     .then(async (response) => {
-      if (!response.ok) return;
+      if (!response.ok) {
+        if (check) {
+          const body =
+            response.status === 403
+              ? ((await response.json().catch(() => null)) as {
+                  error?: { code?: string };
+                } | null)
+              : null;
+          if (
+            check.redirect({ status: response.status, code: body?.error?.code })
+          )
+            return false as const;
+        }
+        return;
+      }
       const person = (await response.json()) as {
         role?: string;
         displayName?: string;
@@ -84,7 +101,9 @@ export function loadAdminAccount() {
       };
       if (
         (person.role === "owner" || person.role === "admin") &&
-        person.userId
+        typeof person.userId === "string" &&
+        person.userId &&
+        (!check || check.matches({ userId: person.userId, role: person.role }))
       ) {
         recordSignIn();
         showAccount(person);

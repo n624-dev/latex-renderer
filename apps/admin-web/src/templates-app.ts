@@ -14,6 +14,7 @@ import {
   brand,
   preferences,
   siteMessageMetadata,
+  sessionGate,
 } from "./templates-shared.js";
 
 function appHeader(page: string, locale: DisplayLocale): string {
@@ -54,7 +55,7 @@ function shell(
     nonce === undefined
       ? ""
       : ` id="app-editor-script" nonce="${escapeHtml(nonce)}"${editorAssets ? ` data-editor-entrypoint="${editorAssets}editor.js"` : ""}`;
-  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">${siteMessageMetadata(locale, page === "editor")}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title><link rel="stylesheet" href="${editorAssets ? editorAssets + "styles.css" : `/app/assets/styles.css?v=${assetHash(styles)}`}"><script data-cfasync="false" src="/app/assets/site.js?v=${assetHash(readBrowserAsset("site"))}"></script></head><body data-app-page="${escapeHtml(page)}"><a class="skip-link" href="#main-content" data-editor-message="skipContent">${escapeHtml(t("skipToContent"))}</a>${page === "editor" ? "" : appHeader(page, locale)}<main id="main-content"${page === "editor" ? "" : ' class="page"'}><div id="app-error" role="alert"></div><p id="app-status" role="status" aria-live="polite"></p>${content}</main><script${editorNonce} data-cfasync="false" type="module" src="/app/assets/app.js?locale=${locale}&amp;page=${escapeHtml(page)}&amp;v=${assetHash(localizedAppScript(locale, page))}"></script></body></html>`;
+  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">${siteMessageMetadata(locale, page === "editor")}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title><link rel="stylesheet" href="${editorAssets ? editorAssets + "styles.css" : `/app/assets/styles.css?v=${assetHash(styles)}`}"><script data-cfasync="false" src="/app/assets/site.js?v=${assetHash(readBrowserAsset("site"))}"></script></head><body data-app-page="${escapeHtml(page)}">${sessionGate(locale, `<a class="skip-link" href="#main-content" data-editor-message="skipContent">${escapeHtml(t("skipToContent"))}</a>${page === "editor" ? "" : appHeader(page, locale)}<main id="main-content"${page === "editor" ? "" : ' class="page"'}><div id="app-error" role="alert"></div><p id="app-status" role="status" aria-live="polite"></p>${content}</main>`)}<script${editorNonce} data-cfasync="false" type="module" src="/app/assets/app.js?locale=${locale}&amp;page=${escapeHtml(page)}&amp;v=${assetHash(localizedAppScript(locale, page))}"></script></body></html>`;
 }
 
 function loadingStatus(message: string): string {

@@ -6,7 +6,7 @@ description: 準備済みサーバーで端末またはブラウザーから認�
 navOrder: 64
 updated: "2026-12-31"
 since: "v1.4.0"
-revision: "9c2d6ed8009c"
+revision: "1984f47ddbe9"
 ---
 
 ## どの手順を使うか
@@ -78,6 +78,8 @@ sudo /usr/bin/n624-latex server setup --cui
 初回は前提条件と空き容量が表示されます。構築後のエージェント登録はスキップできます。構築済みのサーバーでは準備状態や更新後の復旧状態を確認し、エージェント管理や障害時のローカル管理を選べます。`APPLY` の入力前に対象を確認してください。外部キーの一括失効は変換用キーも対象です。TeXの操作理由と結果は `n624-latex admin` の `tex` → `history` で確認できます。
 
 端末では `config apply`、HTTPS リレーの切り替え、チケット鍵の交換と削除で `--approval` を省き、内容を確認して `y` で適用できます。`restore apply` ではバックアップ名を正確に入力します。
+
+復元が中断したら、一覧が開かなくても復元メニューで `RECOVER` を選び、`RECOVER` と入力して確認します。
 
 ### 端末での非対話設定 {#non-interactive-server-settings}
 

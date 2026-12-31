@@ -4,10 +4,10 @@ category: Webapp
 title: Konvertér dokumenter i browseren
 description: Opret en PDF fra en TeX-fil eller et ZIP-arkiv, og se resultater fra tidligere konverteringer.
 navOrder: 12
-updated: "2026-12-30"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "b1aad361ead8"
-translatedFrom: "d58ec8f66dff"
+revision: "aebccc659a39"
+translatedFrom: "ef14368d1581"
 ---
 
 ## Opret en PDF i browseren {#ブラウザでpdfへ変換}
@@ -28,7 +28,7 @@ Vælg en mappe eller ZIP, og tryk på **Upload uden konvertering** for at gemme 
 
 Job med ukendt status tæller med i grænsen på tre. Hvis dokumenter venter, skal du vælge **Send igen**, når forbindelsen er tilbage. Browseren genoptager kontrollen af accepterede job.
 
-Vil du bruge en anden motor end LuaLaTeX, skal du vælge den under **Destination og outputindstillinger → Motor**. I [renderingsmiljøet](/app/environment/) kan du se de tilgængelige motorer, og om PDF, SVG og SVG-placering er verificeret. pLaTeX og upLaTeX kræver den japanske sprogsamling på serveren.
+Vil du bruge en anden motor end LuaLaTeX, skal du vælge den under **Destination og outputindstillinger → Motor**. I [renderingsmiljøet](/app/environment/) kan du se de tilgængelige motorer, og om PDF og SVG er verificeret. pLaTeX og upLaTeX kræver den japanske sprogsamling på serveren.
 
 **Tjek skrifttyper** Åbn den uploadede kilde eller menuen for en gemt version. Kontrollen bruger den valgte motor og de valgte skrifttyper. Ingen skrifttyper hentes eller erstattes. Gem ændringerne som en ny version. **Eksempeltekst (valgfri, højst 32 UTF-16-enheder)** — Kun enkeltstående tegn kontrolleres, når én skriftvariant kan identificeres i kørselsmiljøet. Ukontrollerede tegn kan være understøttet. Registrering alene bekræfter ikke indlæsning, tegnformning eller indlejring i PDF-filen. Kontrollér loggen og PDF-filen.
 

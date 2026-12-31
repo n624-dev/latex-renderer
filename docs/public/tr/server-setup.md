@@ -6,8 +6,8 @@ description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalı�
 navOrder: 64
 updated: "2026-12-31"
 since: "v1.4.0"
-revision: "b06f4ea5e732"
-translatedFrom: "9c2d6ed8009c"
+revision: "92b3aab6918f"
+translatedFrom: "1984f47ddbe9"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -79,6 +79,8 @@ Bir kategori açın ve değiştirmek istediğiniz ayarları seçin. Değeri koru
 İlk kurulumda gereksinimler ve boş alan gösterilir. Aracıyı kaydedebilir veya bu adımı atlayabilirsiniz. Kurulu sunucuda durumu ve güncelleme sonrası kurtarmayı kontrol edin, aracıyı yönetin veya yerel kurtarmayı seçin. `APPLY` yazmadan önce hedefi kontrol edin. Tüm harici anahtarları iptal etmek işleme anahtarlarını da devre dışı bırakır. Nedenleri ve sonuçları görmek için `n624-latex admin` içinde `tex` → `history` seçin.
 
 Terminalde `config apply`, HTTPS aktarıcısı değişiklikleri ve bilet anahtarlarını yenileme veya kaldırma için `--approval` seçeneğini atlayabilirsiniz. Planı kontrol edip uygulamak için `y` yazın. `restore apply` için yedeğin tam adını girin.
+
+Geri yükleme kesilirse liste yüklenemese bile geri yükleme menüsünde `RECOVER` seçeneğini seçin ve onaylamak için `RECOVER` yazın.
 
 ### Etkileşimsiz kurulum {#non-interactive-server-settings}
 

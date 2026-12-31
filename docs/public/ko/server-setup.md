@@ -6,8 +6,8 @@ description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS �
 navOrder: 64
 updated: "2026-12-31"
 since: "v1.4.0"
-revision: "f26adcb0cca1"
-translatedFrom: "9c2d6ed8009c"
+revision: "f54deb373895"
+translatedFrom: "1984f47ddbe9"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -79,6 +79,8 @@ sudo /usr/bin/n624-latex server setup --cui
 첫 설정 시 필수 조건과 여유 공간을 표시합니다. 에이전트를 등록하거나 건너뛸 수 있습니다. 설치된 서버에서는 준비 상태와 업데이트 후 복구 상태를 확인하고 에이전트를 관리하거나 로컬 복구를 선택하세요. `APPLY` 입력 전에 대상을 확인하세요. 모든 외부 키를 폐기하면 렌더링 키도 비활성화됩니다. `n624-latex admin`에서 `tex` → `history`를 선택해 사유와 결과를 확인하세요.
 
 터미널에서 `config apply`, HTTPS 릴레이 전환, 티켓 키 교체 및 제거 시 `--approval`을 생략할 수 있습니다. 내용을 확인하고 `y`를 입력하면 적용됩니다. `restore apply`에는 백업 이름을 정확히 입력하세요.
+
+복원이 중단되면 목록을 불러올 수 없어도 복원 메뉴에서 `RECOVER`를 선택하고 `RECOVER`를 입력해 확인하세요.
 
 ### 비대화형 설정 {#non-interactive-server-settings}
 

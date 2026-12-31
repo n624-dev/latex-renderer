@@ -6,17 +6,19 @@ description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy
 navOrder: 30
 updated: "2026-12-31"
 since: "v1.0.0"
-revision: "e8db727127b3"
-translatedFrom: "ba51ac0c9b70"
+revision: "a0b8b6997928"
+translatedFrom: "969e5244dcf3"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
 
 Nápovědu v jazyce terminálu zobrazíte příkazem `n624-latex render --help` nebo `n624-latex admin --help`. Na serveru použijte `sudo n624-latex server config --help --format text`. Konfigurace serveru ve výchozím nastavení vrací JSON. Ve skriptech přidejte k příkazům pro dokumenty a správu volbu `--json`.
 
-V terminálu spusťte `n624-latex` bez argumentů nebo použijte `n624-latex menu` (`latex-render menu`). Zadejte číslo. Esc nebo Ctrl+C vás vrátí zpět nebo zavře nabídku. Změna připojení platí jen pro tuto relaci. Klávesou Enter odmítnete smazání nebo nahrazení. S volbou `--json` ani při přesměrování vstupu nebo výstupu se nabídka neotevře.
+V terminálu spusťte `n624-latex` bez argumentů nebo použijte `n624-latex menu` (`latex-render menu`). Zadejte číslo. Esc vrátí předchozí nabídku. Ctrl+C nebo konec vstupu nabídku zavře. Změna připojení platí jen pro tuto relaci. Klávesou Enter odmítnete smazání nebo nahrazení. S volbou `--json` ani při přesměrování vstupu nebo výstupu se nabídka neotevře.
 
 V terminálu můžete u `n624-latex jobs download` a `n624-latex admin api-keys rotate` vynechat ID. Přesuňte `>` šipkami a stiskněte Enter nebo zadejte číslo. Před odstraněním nebo výměnou ověřte název.
+
+V CLI správce zobrazí `api-keys get` všechny klíče, `revoke` zahrnuje i neodvolané klíče s prošlou platností a `rotate` zobrazí jen aktivní klíče. Pokud seznam i podrobnosti vrátí kód 403, zkontrolujte před potvrzením změny zadané ID. Před schválením přihlášení ověřte jméno, e-mail a poskytovatele. Bez určení totožnosti žadatele nelze žádost schválit. Při propojení ověřte také jméno a e-mail stávajícího účtu.
 
 Vyberte ze seznamu Project, verzi, Job nebo Source. Volbou **Další** přejdete na další stránku. Filtrujte úlohy účtu podle stavu včetně jednorázových úloh. Náhledy konceptů se nezobrazují. Výběrem Source zobrazíte soubory. Naposledy vybraná nebo vytvořená položka je první až do změny připojení.
 
@@ -142,7 +144,7 @@ aby běhové prostředí serveru zahrnovalo japonskou jazykovou kolekci.
 | XeLaTeX | Podporuje `fontspec`. Ověřte, zda dokument používá balíčky určené výhradně pro LuaTeX. |
 | pLaTeX / upLaTeX | Použijte japonskou dokumentovou třídu odpovídající enginu. U `jsarticle` v upLaTeXu určete volbu třídy `uplatex`. |
 
-Zpracování bibliografie závisí na balíčcích a konfiguraci dokumentu. Zahrňte `.bib` a své vlastní `.bst`. Dokumenty BibTeX používají v pLaTeXu pBibTeX a v upLaTeXu upBibTeX. Ověření PDF, SVG a poloh SVG popisuje [prostředí vykreslování](/app/environment/).
+Zpracování bibliografie závisí na balíčcích a konfiguraci dokumentu. Zahrňte `.bib` a své vlastní `.bst`. Dokumenty BibTeX používají v pLaTeXu pBibTeX a v upLaTeXu upBibTeX. Ověření PDF a SVG popisuje [prostředí vykreslování](/app/environment/).
 
 ### Převod ZIP nebo získání více výstupů {#zip-複数の出力を指定する}
 

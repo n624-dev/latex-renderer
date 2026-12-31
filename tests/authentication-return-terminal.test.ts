@@ -269,7 +269,14 @@ it.each(["POLICY", "RETAINED"])(
   },
 );
 
-it.each(["", "yes", "POLICY\rRETURN POLICY", "x".repeat(129), "\u0003"])(
+it.each([
+  "",
+  "yes",
+  "POLICY\rRETURN POLICY",
+  "x".repeat(129),
+  "\u001b",
+  "\u0003",
+])(
   "rejects missing, unsolicited or interrupted choices before taking the lock (case %#)",
   async (choice) => {
     const f = fixture("password");
@@ -305,7 +312,7 @@ it("refuses invalid owners, wrong final words and unexpected review kinds", asyn
 });
 
 it("cannot approve after an interrupted or prematurely answered final prompt", async () => {
-  for (const answer of ["\u0003", "RETURN POLICY\rRETURN POLICY\r"]) {
+  for (const answer of ["\u0003", "\u001b", "RETURN POLICY\rRETURN POLICY\r"]) {
     const f = fixture();
     f.answers.set("approve", answer);
     await expect(f.start()).resolves.toBe(false);

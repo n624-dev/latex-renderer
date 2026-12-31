@@ -278,7 +278,13 @@ describe("Localized user Web states", () => {
         const panel = page.locator(selector);
         try {
           await page.goto(origin + path);
-          expect(await panel.getByRole("status").innerText()).toBe(
+          expect(
+            await panel
+              .getByRole("status", { includeHidden: true })
+              .innerText(),
+          ).toBe(distinctMessage(locale, "loading"));
+          expect(await panel.getByRole("status").count()).toBe(0);
+          expect(await page.getByRole("status").innerText()).toBe(
             distinctMessage(locale, "loading"),
           );
         } finally {
@@ -320,6 +326,7 @@ describe("Localized user Web states", () => {
               locale,
             );
             const menu = page.locator(".top .menu > summary");
+            await menu.waitFor();
             await menu.press("Enter");
             await page
               .getByRole("navigation", {
@@ -428,12 +435,16 @@ describe("Localized user Web states", () => {
           name: distinctMessage(locale, "verificationByEngine"),
         });
         await table.waitFor();
+        expect(await table.getByRole("columnheader").allTextContents()).toEqual(
+          [messages.engine, "PDF", "SVG"],
+        );
+        expect(await summary.locator("table ~ *").count()).toBe(0);
         const row = table.getByRole("row").filter({
           has: page.getByRole("rowheader", { name: "LuaLaTeX", exact: true }),
         });
+        expect(await row.getByRole("cell").count()).toBe(2);
         expect(await row.locator("td .state").allTextContents()).toEqual([
           messages.verified,
-          messages.unverified,
           messages.unverified,
         ]);
         const limits = page.locator("#app-limits dd");

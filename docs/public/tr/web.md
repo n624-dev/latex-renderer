@@ -4,10 +4,10 @@ category: Web uygulaması
 title: Belgeleri tarayıcıda dönüştürme
 description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönüşümlerin sonuçlarını görüntüleyin.
 navOrder: 12
-updated: "2026-12-30"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "d9bc55b068f3"
-translatedFrom: "d58ec8f66dff"
+revision: "2fcf1ce79923"
+translatedFrom: "ef14368d1581"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -28,7 +28,7 @@ Bir klasör veya ZIP seçin ve **Dönüştürmeden yükle** düğmesine basın. 
 
 Durumu bilinmeyen işler de üç iş sınırına dahildir. Bekleyen belgeler varsa bağlantı geri geldiğinde **Tekrar gönder** seçeneğini kullanın. Tarayıcı kabul edilen işleri izlemeye devam eder.
 
-LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri → Motor** bölümünden seçin. [İşleme ortamında](/app/environment/) kullanılabilen motorları ve PDF, SVG, SVG konumları için doğrulama durumunu görebilirsiniz. pLaTeX ve upLaTeX için sunucuda Japonca koleksiyonu gerekir.
+LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri → Motor** bölümünden seçin. [İşleme ortamında](/app/environment/) kullanılabilen motorları ve PDF ve SVG için doğrulama durumunu görebilirsiniz. pLaTeX ve upLaTeX için sunucuda Japonca koleksiyonu gerekir.
 
 **Yazı tiplerini kontrol et** Yüklenen kaynağı veya kayıtlı bir sürümün menüsünü açın. Denetim seçilen motoru ve yazı tiplerini kullanır. Yazı tiplerini indirmez veya değiştirmez. Değişiklikleri yeni bir sürüm olarak kaydedin. **Örnek metin (isteğe bağlı, en çok 32 UTF-16 birimi)** — Çalışma ortamında tek bir yazı tipi çeşidi belirlenebilirse yalnızca tek başına duran karakterler denetlenir. Denetlenmeyen karakterler desteklenebilir. Kayıt tek başına yüklemeyi, glif biçimlendirmeyi veya PDF’ye gömmeyi doğrulamaz. Günlüğü ve PDF’yi kontrol edin.
 

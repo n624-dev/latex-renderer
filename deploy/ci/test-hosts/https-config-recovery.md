@@ -34,8 +34,10 @@ runtime, network, trust, time limits and cleanup. No live host or local run.
    `applied` record, maintenance pause and `rehearsePair`. In this separate
    case pass the verified in-process `target`, current `slot` and
    `historical` baseline root to [rehearseIngress](ingress-fixture.mjs).
-   Use its existing environment, pair, certificate, listener, helper and
-   observer checks. Continue only after Python `access` succeeds. Classic
+   After writing the pair and environment, restart the application units
+   with the installed Web service so they load the new port 8443 origin.
+   Do this before observer preparation and listener startup. Continue only
+   after Python `access` succeeds. Classic
    returns no worker digest. The module measures the live worker itself.
 2. After the access checks, while journals are still idle, reuse the boot
    fixture's listener enablement and confirmed runtime staging under its
@@ -100,10 +102,31 @@ Accept only these three lines in order, with no failure or extra record.
 3. `destroyed` confirms removal of the guest, all three volumes and image.
    A missing line or failed removal invalidates the run.
 
-On failure use only the fixed stage and status. Check `config-pending` for
+Rehearsal 1061 job 163842542492 reported both `apply/config-recording`
+and `destroy`. Neither record identifies the failed check or proves
+that the journal was written. The original recording stage began after
+the helper and observer checks. A shared failure with serving A remains
+unconfirmed.
+
+On failure use only the fixed stage and status. During Apply, distinguish
+guest admission and selection (`config-guest` through `config-selection`),
+the live service, TLS, worker and files (`config-sample` through
+`config-files`), and the intent, routes and observer (`config-intent`,
+`config-routes`, `config-inspect`). Only then can `config-seed` create
+the journal. `config-journal`, `config-rejection` and `config-recheck`
+cover the independent read, unchanged-worker refusal and final checks.
+`config-binding` and `config-append` cover the evidence handoff.
+Check `config-pending` for
 the first two boot identities and the handoff, `config-observe` for early
 sampling or scheduled completion, `evidence` for the final comparison and
 `destroy` for disposal. Do not reuse records from a previous attempt.
+
+Both dedicated guests keep the 30-second volume removal limit inside
+the existing 150-second cleanup grace. A successful
+removal must also leave no matching volumes. Fixed `destroy/guest`,
+`destroy/volumes`, `destroy/image` and `destroy/files` failures precede
+the terminal `destroy` failure. A timeout adds `-timeout`. Preserve any
+earlier Apply failure even if several cleanup steps fail.
 
 ## Evidence and retry rules
 

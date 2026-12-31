@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, symlink } from "node:fs/promises";
+import { httpServiceStatus } from "../../scripts/http-services.mjs";
+import { setupRuntimeUnits } from "../../scripts/server-setup-units.mjs";
 import { validateLedger } from "../../scripts/release-retention.mjs";
 import { stageHostRuntime } from "../../scripts/host-runtime-generation.mjs";
 import { managedIngressFixtureEnvironment } from "../retained-ingress-fixture.mjs";
@@ -34,6 +36,16 @@ const run = (command, ...args) =>
     timeout: 180000,
     stdio: "ignore",
   });
+
+export function fixtureRuntimeUnits() {
+  // An upgraded guest can still own port 3101 through admin-web.socket,
+  // even while its service is idle. Resolve it again for each policy.
+  return setupRuntimeUnits.map((unit) =>
+    unit === "latex-renderer-web.service"
+      ? httpServiceStatus(unit).service
+      : unit,
+  );
+}
 
 export function rehearsalJournal(
   original,
@@ -102,7 +114,7 @@ function fixtureStore(stage) {
       await action();
     });
   async function seed(journal) {
-    // The separate recording control keeps its config-recording marker.
+    // The recording control owns its own stage marker.
     if (journal.phase === "committed") await stage("ingress-seed");
     await setup.checkSetupJournals();
     const path = installationJournalRoot + "/ingress-reload.json";
@@ -303,6 +315,12 @@ export async function rehearseIngress(rollback, stage, ownerId, recovery) {
     if (hostname) {
       await stage("hostname-listener");
       return await hostname.startPair(ownerId, run, stage);
+    }
+    if (recovery) {
+      // The running application still has the smoke proxy origin on port 443.
+      // Load the fixture environment before starting the observed master.
+      await stage("config-services");
+      run("/usr/bin/systemctl", "restart", ...fixtureRuntimeUnits());
     }
     await stage("ingress-listener");
     run("/usr/bin/python3", "-I", "-B", "-S", python, "prepare-observer");

@@ -816,6 +816,9 @@ async function oidcCommand({ operation, values }, api, input, terminal) {
   const controller = new globalThis.AbortController();
   const cancel = () => controller.abort();
   let reader, timer;
+  const escape = (_text, key) => {
+    if (key.name === "escape") cancel();
+  };
   async function ask(message, answer) {
     if (!reader) {
       // Never echo a misplaced credential or retain it in terminal history.
@@ -830,6 +833,8 @@ async function oidcCommand({ operation, values }, api, input, terminal) {
         terminal: true,
         historySize: 0,
       });
+      input.prependListener("keypress", escape);
+      input.prependListener("end", cancel);
       reader.on("SIGINT", cancel);
       reader.on("close", cancel);
       timer = setTimeout(cancel, 5 * 60_000);
@@ -842,6 +847,7 @@ async function oidcCommand({ operation, values }, api, input, terminal) {
       if (reader.line) fail("OIDC_CANCELLED");
       terminal.write(prompt + "\n");
       const line = await reader.question("", { signal: controller.signal });
+      controller.signal.throwIfAborted();
       if (line === answer) return;
     } catch {
       // EOF, interruption and timeout never grant consent.
@@ -880,6 +886,8 @@ async function oidcCommand({ operation, values }, api, input, terminal) {
     // The backend deadline can win while readline is awaiting an answer.
     clearTimeout(timer);
     cancel();
+    input.off("keypress", escape);
+    input.off("end", cancel);
     reader?.close();
   }
 }

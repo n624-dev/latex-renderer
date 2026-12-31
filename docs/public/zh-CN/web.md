@@ -4,10 +4,10 @@ category: Web
 title: 在浏览器中转换文档
 description: 将 TeX 文件或 ZIP 转换为 PDF，查看结果和以往的转换记录。
 navOrder: 12
-updated: "2026-12-30"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "b490baf01636"
-translatedFrom: "d58ec8f66dff"
+revision: "2c8fa2fc0f6b"
+translatedFrom: "ef14368d1581"
 ---
 
 ## 在浏览器中生成 PDF {#ブラウザでpdfへ変換}
@@ -28,7 +28,7 @@ translatedFrom: "d58ec8f66dff"
 
 状态未知的任务也计入同时处理 3 个任务的上限。如果还有文档在等待，请在连接恢复后点击**重新发送**。浏览器会继续查询已受理任务的状态。
 
-要使用 LuaLaTeX 以外的引擎，请在**保存位置与输出选项**中选择**引擎**。[渲染环境](/app/environment/)会列出可用引擎，以及 PDF、SVG 和 SVG 定位的验证情况。使用 pLaTeX 或 upLaTeX 需要服务器安装日语集合。
+要使用 LuaLaTeX 以外的引擎，请在**保存位置与输出选项**中选择**引擎**。[渲染环境](/app/environment/)会列出可用引擎，以及 PDF 和 SVG的验证情况。使用 pLaTeX 或 upLaTeX 需要服务器安装日语集合。
 
 **查询字体** 打开已上传的源文件或已保存版本的菜单。检查使用所选引擎和字体，不会下载或替换字体。请将更改保存为新版本。 **示例文字（可选，最多 32 个 UTF-16 代码单元）** — 仅在运行环境中能确定唯一字体时检查单个字符。未检查的字符也可能受支持。 仅凭注册无法确认加载、字形处理或 PDF 嵌入。请检查日志和 PDF。
 

@@ -1,10 +1,13 @@
 import type { Readable, Writable } from "node:stream";
+export const interrupted: Error;
+export const menuBack: Error;
 export interface MenuTerminal {
   readonly rows?: number;
+  readonly inputRows?: number;
   redraw?: (height: number) => void;
   readonly columns?: number;
   write: (line: string) => void;
-  // undefined = back, null = end of input.
+  // undefined = back, null = end of input, Ctrl+C rejects with interrupted.
   ask: (
     selection?: (step: number) => string,
   ) => Promise<string | undefined | null>;
@@ -20,10 +23,12 @@ export function readMenuAnswer(
   output: Writable,
   selection?: (step: number) => string,
   prompt?: string,
+  signal?: AbortSignal,
 ): Promise<string | null | undefined>;
 export function terminalIO(
   input?: Readable,
   output?: Writable & { columns?: number },
+  signal?: AbortSignal,
 ): MenuTerminal;
 export function chooseTerminal(
   io: MenuTerminal,
@@ -37,12 +42,14 @@ export function chooseTerminal(
 export function confirmTerminal(
   io: MenuTerminal,
   question: string,
+  navigate?: boolean,
 ): Promise<boolean>;
 
 export type TargetRow = {
   id: string;
   name: string;
   date?: string;
+  context?: string;
   before?: string[];
   details?: string[];
 };

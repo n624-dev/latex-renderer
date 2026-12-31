@@ -15,9 +15,15 @@ export const header = `
 .tabs, .brand, .top-end > .btn { flex-shrink: 0; }
 .top-end, .top-end > .menu, .top-end > .menu > summary { min-inline-size: 0; max-inline-size: 100%; }
 .name { max-inline-size: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-end [data-name] { inline-size: 10rem; text-align: start; }
+html:has(#session-content > .top, [data-admin-session]) { scrollbar-gutter: stable; }
 .only-phone { display: none; }
 
 /* Admin */
+/* The API guide stays readable while the optional account lookup runs. */
+@media (scripting: enabled) {
+  [data-admin-session=""], [data-admin-session=""] + .admin > .side-nav { visibility: hidden; }
+}
 .admin { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); }
 .side-nav { position: sticky; inset-block-start: var(--header); align-self: start; block-size: calc(100dvh - var(--header)); overflow: auto; padding: 1rem 0.625rem; border-inline-end: var(--border); background: var(--bg-subtle); }
 /* A heading is a small label. A link is larger, starts with its icon and is set in from the heading. */
@@ -27,9 +33,9 @@ export const header = `
 .group a svg { color: var(--text-muted); }
 .group a:hover svg { color: var(--text); }
 .group a[aria-current] svg { color: inherit; }
-.notification-link [data-notification-count] { flex: none; white-space: nowrap; }
+.group .menu-count { flex: none; inline-size: 3ch; block-size: 1lh; font-weight: 500; text-align: end; white-space: nowrap; }
 .side-nav .notification-link:lang(de) { container: notification / inline-size; gap: var(--space-1); padding-inline-end: var(--space-1); }
-.side-nav .notification-link:lang(de) [data-notification-count] { font-size: var(--font-xs); }
+.side-nav .notification-link:lang(de) .menu-count { font-size: var(--font-xs); }
 /* A non-overlay sidebar scrollbar can take another digit or two of space. */
 @container notification (max-width: 12rem) { .notification-link > span { font-size: var(--font-xs); } }
 .admin .page { max-inline-size: var(--wide); margin-inline: 0; padding: 1.75rem 2rem 4rem; }

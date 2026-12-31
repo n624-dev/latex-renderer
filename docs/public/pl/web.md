@@ -4,10 +4,10 @@ category: Aplikacja internetowa
 title: Konwersja dokumentów w przeglądarce
 description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcześniejszych konwersji.
 navOrder: 12
-updated: "2026-12-30"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "2fc68e8bbc87"
-translatedFrom: "d58ec8f66dff"
+revision: "c79be241a73a"
+translatedFrom: "ef14368d1581"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -28,7 +28,7 @@ Wybierz folder lub ZIP i kliknij **Prześlij bez konwersji**, aby zapisać tymcz
 
 Do limitu trzech zadań wliczają się też te o nieznanym stanie. Jeśli dokumenty czekają, po przywróceniu połączenia wybierz **Wyślij ponownie**. Przeglądarka wznowi sprawdzanie przyjętych zadań.
 
-Aby użyć innego silnika niż LuaLaTeX, wybierz go w **Miejsce zapisu i opcje wyjściowe → Silnik**. [Środowisko renderowania](/app/environment/) pokazuje dostępne silniki i wyniki weryfikacji PDF, SVG oraz położenia SVG. pLaTeX i upLaTeX wymagają kolekcji japońskiej na serwerze.
+Aby użyć innego silnika niż LuaLaTeX, wybierz go w **Miejsce zapisu i opcje wyjściowe → Silnik**. [Środowisko renderowania](/app/environment/) pokazuje dostępne silniki i wyniki weryfikacji PDF i SVG. pLaTeX i upLaTeX wymagają kolekcji japońskiej na serwerze.
 
 **Sprawdź czcionki** Otwórz przesłane źródło lub menu zapisanej wersji. Kontrola używa wybranego silnika i czcionek. Nie pobiera ani nie zastępuje czcionek. Zapisz zmiany jako nową wersję. **Przykładowy tekst (opcjonalnie, do 32 jednostek UTF-16)** — Sprawdzane są tylko pojedyncze znaki przy jednoznacznym rozpoznaniu odmiany kroju w Runtime. Niesprawdzone znaki mogą być dostępne. Sama rejestracja nie potwierdza wczytania, kształtowania glifów ani osadzenia w PDF. Sprawdź dziennik i PDF.
 

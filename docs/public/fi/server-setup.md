@@ -6,8 +6,8 @@ description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla 
 navOrder: 64
 updated: "2026-12-31"
 since: "v1.4.0"
-revision: "79027b1b1ad7"
-translatedFrom: "9c2d6ed8009c"
+revision: "8bfb771477ff"
+translatedFrom: "1984f47ddbe9"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -79,6 +79,8 @@ Avaa luokka ja valitse muutettavat asetukset. Säilytä nykyinen arvo painamalla
 Alkuasetuksissa näkyvät vaatimukset ja vapaa tila. Voit rekisteröidä agentin tai ohittaa vaiheen. Asennetulla palvelimella voit tarkistaa valmiuden ja päivityksen jälkeisen palautuksen, hallita agenttia tai valita paikallisen palautuksen. Tarkista kohde ennen kuin kirjoitat `APPLY`. Kaikkien ulkoisten avainten kumoaminen poistaa käytöstä myös hahmonnusavaimet. Näet syyt ja tulokset valitsemalla `n624-latex admin` -valikosta `tex` → `history`.
 
 Päätteessä voit jättää valitsimen `--approval` pois komennosta `config apply`, HTTPS-välityksen muutoksista sekä lippuavainten vaihdosta ja poistosta. Tarkista suunnitelma ja hyväksy se kirjoittamalla `y`. Anna komennolle `restore apply` varmuuskopion tarkka nimi.
+
+Jos palautus keskeytyy, valitse palautusvalikosta `RECOVER` ja vahvista kirjoittamalla `RECOVER`, vaikka luettelo ei latautuisi.
 
 ### Ei-vuorovaikutteinen määritys {#non-interactive-server-settings}
 

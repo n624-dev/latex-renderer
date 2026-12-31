@@ -4,10 +4,10 @@ category: Nettapp
 title: Konverter dokumenter i nettleseren
 description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra tidligere konverteringer.
 navOrder: 12
-updated: "2026-12-30"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "0bd3f8f94370"
-translatedFrom: "d58ec8f66dff"
+revision: "e5a02a732f5b"
+translatedFrom: "ef14368d1581"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
@@ -28,7 +28,7 @@ Velg en mappe eller ZIP og trykk på **Last opp uten å konvertere** for å lagr
 
 Jobber med ukjent status teller med i grensen på tre. Hvis dokumenter venter, velger du **Send på nytt** når forbindelsen er tilbake. Nettleseren fortsetter å sjekke statusen til godkjente jobber.
 
-Hvis du vil bruke en annen motor enn LuaLaTeX, velger du den under **Mål og utdatavalg → Motor**. I [renderingsmiljøet](/app/environment/) ser du hvilke motorer som finnes, og om PDF, SVG og SVG-plassering er verifisert. pLaTeX og upLaTeX krever den japanske språksamlingen på serveren.
+Hvis du vil bruke en annen motor enn LuaLaTeX, velger du den under **Mål og utdatavalg → Motor**. I [renderingsmiljøet](/app/environment/) ser du hvilke motorer som finnes, og om PDF og SVG er verifisert. pLaTeX og upLaTeX krever den japanske språksamlingen på serveren.
 
 **Sjekk skrifter** Åpne den opplastede kilden eller menyen for en lagret versjon. Kontrollen bruker valgt motor og valgte skrifter. Ingen skrifter lastes ned eller erstattes. Lagre endringene som en ny versjon. **Eksempeltekst (valgfritt, opptil 32 UTF-16-enheter)** — Bare frittstående tegn kontrolleres når én skriftvariant kan identifiseres i kjøremiljøet. Ukontrollerte tegn kan være støttet. Registrering alene bekrefter ikke innlasting, tegnforming eller innbygging i PDF-filen. Kontroller loggen og PDF-filen.
 

@@ -4,10 +4,10 @@ category: Webanwendung
 title: Dokumente im Browser umwandeln
 description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie frühere Ergebnisse ab.
 navOrder: 12
-updated: "2026-12-30"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "341baf30f381"
-translatedFrom: "d58ec8f66dff"
+revision: "481c4e7004a4"
+translatedFrom: "ef14368d1581"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}
@@ -28,7 +28,7 @@ Wählen Sie einen Ordner oder eine ZIP-Datei und dann **Ohne Konvertierung hochl
 
 Aufträge mit unbekanntem Status zählen zum Limit von drei Aufträgen. Wenn Dokumente warten, wählen Sie nach dem Wiederverbinden **Erneut senden**. Der Browser prüft den Status angenommener Aufträge weiter.
 
-Um einen anderen Satzmotor als LuaLaTeX zu verwenden, wählen Sie ihn unter **Ziel und Ausgabeoptionen → Engine**. Die [Render-Umgebung](/app/environment/) zeigt verfügbare Motoren und die Prüfergebnisse für PDF, SVG und SVG-Positionen. pLaTeX und upLaTeX erfordern die japanische Sammlung auf dem Server.
+Um einen anderen Satzmotor als LuaLaTeX zu verwenden, wählen Sie ihn unter **Ziel und Ausgabeoptionen → Engine**. Die [Render-Umgebung](/app/environment/) zeigt verfügbare Motoren und die Prüfergebnisse für PDF und SVG. pLaTeX und upLaTeX erfordern die japanische Sammlung auf dem Server.
 
 **Schriften prüfen** Öffnen Sie die hochgeladene Quelle oder das Menü einer gespeicherten Revision. Die Prüfung verwendet die gewählte Engine und Schriftauswahl. Sie lädt keine Schriften herunter und ersetzt keine. Speichern Sie Änderungen als neue Revision. **Beispieltext (optional, bis zu 32 UTF-16-Einheiten)** — Nur einzeln stehende Zeichen werden bei eindeutigem Schriftschnitt in der Laufzeitumgebung geprüft. Ungeprüfte Zeichen können verfügbar sein. Die Registrierung allein bestätigt weder das Laden noch die Formung der Zeichen oder die Einbettung ins PDF. Prüfen Sie Protokoll und PDF.
 

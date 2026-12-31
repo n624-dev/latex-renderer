@@ -73,6 +73,10 @@ async function fixture() {
     expired: false,
     failMark: false,
     includeHidden: false,
+    delivery: [
+      { channel: "webhook", enabled: true, failed: true, pending: 3 },
+      { channel: "smtp", enabled: false, failed: false, pending: 0 },
+    ],
     entries: causes.map<{
       id: string;
       cause: (typeof causes)[number][0] | (typeof fontCauses)[number];
@@ -131,10 +135,7 @@ async function fixture() {
     response.writeHead(200, { "Content-Type": "application/json" }).end(
       JSON.stringify({
         items,
-        delivery: [
-          { channel: "webhook", enabled: true, failed: true, pending: 3 },
-          { channel: "smtp", enabled: false, failed: false, pending: 0 },
-        ],
+        delivery: state.delivery,
       }),
     );
   });
@@ -207,6 +208,114 @@ it("shows delivery failures and queued counts only for owners", async () => {
   await page.locator("#notificationOpen").waitFor();
   expect(await status.count()).toBe(0);
 });
+
+const setupCommand = "sudo n624-latex server setup --web";
+
+it("keeps delivery controls focused through queue changes and removes them on demotion", async () => {
+  const { page, state, changed, writes } = await fixture();
+  state.entries = [];
+  const [webhook, smtp] = state.delivery;
+  if (!webhook || !smtp) throw new Error("Missing delivery fixture");
+  webhook.pending = 0;
+  await page.goto(path);
+  const panel = page.locator("#delivery");
+  const rows = panel.getByRole("listitem");
+  const summary = panel.locator("summary");
+  const copy = panel.getByRole("button", { name: labels.copyCredential });
+  await summary.waitFor();
+  expect(await rows.first().innerText()).toContain(labels.enabled);
+  expect(await rows.first().innerText()).toContain(labels.failed);
+  expect(await rows.last().innerText()).toContain(labels.disabled);
+  expect(await panel.innerText()).not.toMatch(/Queued|0/);
+  expect(await panel.locator("code").isVisible()).toBe(false);
+  expect(await copy.count()).toBe(0);
+
+  await summary.press("Enter");
+  await copy.waitFor();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: (text: string) => {
+          document.body.dataset.copied = text;
+          return Promise.resolve();
+        },
+      },
+    });
+  });
+  await copy.press("Enter");
+  expect(await page.locator("body").getAttribute("data-copied")).toBe(
+    setupCommand,
+  );
+  smtp.pending = 1;
+  changed();
+  await refresh(page);
+  await rows.last().getByText("Queued 1", { exact: true }).waitFor();
+  expect(await rows.last().innerText()).toContain(labels.disabled);
+  expect(await copy.evaluate((node) => node === document.activeElement)).toBe(
+    true,
+  );
+
+  await summary.press("Enter");
+  smtp.pending = 0;
+  webhook.failed = false;
+  changed();
+  await refresh(page);
+  await expect.poll(() => panel.innerText()).not.toContain(labels.failed);
+  expect(await panel.innerText()).not.toContain(labels.queued);
+  expect(await panel.locator("details[open]").count()).toBe(0);
+  expect(
+    await summary.evaluate((node) => node === document.activeElement),
+  ).toBe(true);
+
+  await summary.press("Enter");
+  await copy.focus();
+  state.role = "admin";
+  await refresh(page);
+  await expect.poll(() => panel.count()).toBe(0);
+  await page.locator("#notificationOpen").waitFor();
+  expect(await page.locator("#content").textContent()).not.toContain(
+    setupCommand,
+  );
+  expect(writes).toEqual([]);
+});
+
+for (const locale of ["ja", "en"] as const) {
+  it(`wraps the open delivery setup on desktop and phone in ${locale}`, async ({
+    annotate,
+  }) => {
+    const { page, state } = await fixture();
+    state.entries = [];
+    const messages = adminCatalog(locale);
+    await page.goto(`/admin/notifications/?locale=${locale}`);
+    const panel = page.locator("#delivery");
+    await panel.getByText(messages.deliverySetup, { exact: true }).click();
+    await panel
+      .getByRole("button", { name: messages.copyCredential })
+      .waitFor();
+    expect(await panel.locator("code").innerText()).toBe(setupCommand);
+    expect(await panel.locator("p").innerText()).toBe(
+      locale === "ja"
+        ? "サーバーの端末で実行し、開いた設定画面で「通知の送信」を選びます。"
+        : "Run this command in a terminal on the server. In the setup screen that opens, select “Notification delivery”.",
+    );
+    expect(await panel.locator("li strong").allTextContents()).toEqual([
+      "Webhook",
+      locale === "ja" ? "メール（SMTP）" : "Email (SMTP)",
+    ]);
+    expect(await panel.innerText()).toContain(
+      locale === "ja" ? "送信待ち 3件" : "Queued 3",
+    );
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      await checkTextReflow(panel);
+      if (process.env.CI)
+        await annotate(`Notification delivery ${locale} ${width}px`, {
+          body: await page.screenshot({ fullPage: true }),
+          contentType: "image/png",
+        });
+    }
+  });
+}
 
 it("shows the open unseen count on other pages and reads history once on the notification page", async () => {
   const { page, reads, writes } = await fixture();

@@ -1,5 +1,6 @@
 import { icon } from "./assets/icons.js";
 import { adminLabels } from "./admin-messages.js";
+import { appLabels } from "./app-messages.js";
 import { readBrowserAsset } from "./browser-assets.js";
 import { styles } from "./assets/styles.js";
 import { publicAssetUrl } from "./asset-url.js";
@@ -102,6 +103,15 @@ export function preferences(
  <div>${phone ? `<div class="only-phone">${phone}<hr></div>` : ""}${identity}${accountLinks}${logout ? `<a class="item" data-ai-connection hidden>${icon("keys")}<span>${escapeHtml(t("aiIntegrations"))}</span></a>` : ""}
  <p class="label">${escapeHtml(t("appearance"))}</p><div class="seg" role="group" aria-label="${escapeHtml(t("appearance"))}">${(["system", "light", "dark"] as const).map((value) => `<button type="button" data-theme-set="${value}" aria-pressed="${value === "system"}">${escapeHtml(t(value === "system" ? "themeSystem" : value === "dark" ? "themeDark" : "themeLight"))}</button>`).join("")}</div>
  ${siteLanguagePicker(locale, languageUrl, languages)}${signOut}</div></details>`;
+}
+
+export function sessionGate(locale: DisplayLocale, content: string) {
+  const site = siteText(locale);
+  return `<div id="session-pending" class="page narrow">
+<p role="status">${escapeHtml(appLabels(locale)("loading"))}</p>
+<noscript>${escapeHtml(site("signInJavascript"))}</noscript>
+<p class="muted">${escapeHtml(site("sessionReload"))}</p>
+</div><div id="session-content" hidden inert>${content}</div>`;
 }
 
 export function shell(

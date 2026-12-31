@@ -1,5 +1,7 @@
 import {
   chooseTerminal,
+  menuBack,
+  interrupted,
   alignColumns,
   localDate,
   terminalIO,
@@ -89,8 +91,27 @@ function restorePlan(plan) {
   delete view.approval;
   return reviewContent(t("restoreMenu"), textView(view));
 }
+async function pickRecovery(io, error) {
+  const locale = terminalSetupLocale();
+  writeMenuLine(io, failure(error).message);
+  const index = await chooseTerminal(
+    io,
+    t("restoreMenu"),
+    ["RECOVER"],
+    terminalMessages(locale).back,
+    locale,
+  );
+  if (index === 0) return "RECOVER";
+}
 async function pickArchive(host, io, action, menu = false) {
-  const files = await listRestoreArchives(host);
+  let files;
+  try {
+    files = await listRestoreArchives(host);
+  } catch (error) {
+    if (!menu) throw error;
+    // Recovery has its own admission checks and does not need a usable archive.
+    return pickRecovery(io, error);
+  }
   const locale = terminalSetupLocale();
   const words = terminalMessages(locale);
   if (!files.length && !menu) {
@@ -134,6 +155,7 @@ export async function restoreCommand(
       if (!selected) return 1;
       args = [args[0], selected];
     } catch (error) {
+      if (error === interrupted) return 1;
       print(JSON.stringify(failure(error)));
       return 1;
     }
@@ -182,38 +204,59 @@ export async function restoreCommand(
   }
 }
 
+async function confirmRecovery(io, host) {
+  if ((await io.ask(t("confirmRecovery") + " ")).trim() !== "RECOVER")
+    return { applied: false };
+  const result = await runRestore(host ?? restoreHost(), { action: "recover" });
+  io.print(output(result).message);
+  return { applied: result.phase === "committed" };
+}
+
+async function applyFromMenu(io, host, name) {
+  const preview = await runRestore(host, { action: "preview", name });
+  io.print(restorePlan(preview));
+  const approval = preview.approval;
+  const answer = await io.ask(
+    formatTerminal(terminalMessages(terminalSetupLocale()).confirmSetup, {
+      word: name,
+    }) + " ",
+  );
+  if (!approval || answer !== name) {
+    if (answer) io.print(t("restoreChanged"));
+    return { applied: false };
+  }
+  const result = await runRestore(host, { action: "apply", name, approval });
+  io.print(output(result).message);
+  return { applied: true };
+}
+
 export async function restoreMenu(io, host) {
-  try {
-    host ??= restoreHost();
-    const name =
-      io.picker && !io.recoveringRestore
-        ? await pickArchive(host, io.picker, "apply", true)
-        : (await io.ask(t("restorePrompt") + " ")).trim();
-    if (!name) return { applied: false };
-    if (name === "RECOVER") {
-      if ((await io.ask(t("confirmRecovery") + " ")).trim() !== "RECOVER")
-        return { applied: false };
-      const result = await runRestore(host, { action: "recover" });
-      io.print(output(result).message);
-      return { applied: result.phase === "committed" };
-    }
-    const preview = await runRestore(host, { action: "preview", name });
-    io.print(restorePlan(preview));
-    const approval = preview.approval;
-    const answer = await io.ask(
-      formatTerminal(terminalMessages(terminalSetupLocale()).confirmSetup, {
-        word: name,
-      }) + " ",
-    );
-    if (!approval || answer !== name) {
-      if (answer) io.print(t("restoreChanged"));
+  for (;;) {
+    let name;
+    try {
+      if (io.picker && !io.recoveringRestore) {
+        host ??= restoreHost();
+        name = await pickArchive(host, io.picker, "apply", true);
+        if (!name) throw menuBack;
+      } else {
+        name = (await io.ask(t("restorePrompt") + " ")).trim();
+      }
+      if (!name) return { applied: false };
+      if (name === "RECOVER") return await confirmRecovery(io, host);
+      host ??= restoreHost();
+      try {
+        return await applyFromMenu(io, host, name);
+      } catch (error) {
+        if (!io.picker || error.code !== "RESTORE_RECOVER") throw error;
+        // The setup command returns when this menu closes. Offer recovery now.
+        if (!(await pickRecovery(io.picker, error))) throw menuBack;
+        return await confirmRecovery(io, host);
+      }
+    } catch (error) {
+      if (error === menuBack && name) continue;
+      if (error === menuBack || error.name === "AbortError") throw error;
+      io.print(failure(error).message);
       return { applied: false };
     }
-    const result = await runRestore(host, { action: "apply", name, approval });
-    io.print(output(result).message);
-    return { applied: true };
-  } catch (error) {
-    io.print(failure(error).message);
-    return { applied: false };
   }
 }

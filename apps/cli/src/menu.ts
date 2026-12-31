@@ -806,7 +806,11 @@ export async function clientMenu(
           t.render,
           async () => {
             const args = await exact();
-            await confirm(t.render);
+            await confirm(
+              t.render,
+              last.Project?.label ?? args[0] ?? "",
+              ...args.slice(1),
+            );
             return rendered(await run("draft render", args));
           },
         ],

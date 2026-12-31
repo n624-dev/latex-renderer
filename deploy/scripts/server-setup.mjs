@@ -4,10 +4,7 @@ import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import {
-  readMenuAnswer,
-  terminalIO,
-} from "../../packages/server-setup-core/src/terminal-picker.mjs";
+import { menuBack } from "../../packages/server-setup-core/src/terminal-picker.mjs";
 import { Writable } from "node:stream";
 import { promisify } from "node:util";
 import {
@@ -21,7 +18,7 @@ import {
 } from "./server-setup-initial-host.mjs";
 import { freshPreflight } from "./server-setup-preflight.mjs";
 import { setupAgent, setupUpdateRecovery } from "./server-host-commands.mjs";
-import { offerAgent } from "./server-host-cui.mjs";
+import { offerAgent, setupTerminal } from "./server-host-cui.mjs";
 import { prepareServerApplication } from "./server-setup-prepare.mjs";
 import {
   createExistingSetupWizardHost,
@@ -291,27 +288,12 @@ async function main() {
     const controller = new globalThis.AbortController();
     const abort = () => controller.abort();
     process.on("SIGINT", abort);
-    const question = async (prompt) => {
-      controller.signal.throwIfAborted();
-      const answer = await readMenuAnswer(
-        process.stdin,
-        output,
-        undefined,
-        prompt,
-      );
-      if (answer == null) abort();
-      controller.signal.throwIfAborted();
-      return answer;
-    };
-    const picker = terminalIO();
-    const ask = picker.ask;
-    picker.ask = async (move) => {
-      controller.signal.throwIfAborted();
-      const answer = await ask(move);
-      if (answer == null) abort();
-      controller.signal.throwIfAborted();
-      return answer;
-    };
+    const { picker, question } = setupTerminal(
+      process.stdin,
+      process.stdout,
+      output,
+      controller,
+    );
     try {
       const io = {
         picker,
@@ -368,6 +350,7 @@ async function main() {
         if (!controller.signal.aborted) await offerAgent(io, operations);
       }
     } catch (error) {
+      if (error === menuBack) return;
       if (!controller.signal.aborted || error.name !== "AbortError")
         throw error;
     } finally {

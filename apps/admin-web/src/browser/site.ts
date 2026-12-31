@@ -3,6 +3,7 @@ import { installSessionHistory, finishSignOut } from "./login-link.js";
 import { installPublicStatus } from "./public-status.js";
 import { installMenus } from "./menus.js";
 import { loadAdminAccount } from "./account.js";
+import { protectCachedPage } from "./session-gate.js";
 import {
   matchDisplayLocale,
   resolveDisplayLocale,
@@ -465,7 +466,14 @@ if (!navigateToPreferredLocale()) {
     }
     installMenus();
     installPublicStatus();
-    if (document.querySelector("[data-admin-session]")) void loadAdminAccount();
+    const guide = document.querySelector<HTMLElement>("[data-admin-session]");
+    if (guide) {
+      protectCachedPage();
+      // The guide does not require a session. On failure use the guest menu.
+      void loadAdminAccount().finally(() => {
+        guide.dataset.adminSession = "ready";
+      });
+    }
     installTheme(theme, text);
     installLogout(text);
     installCodeCopy(text);

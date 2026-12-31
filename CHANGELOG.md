@@ -2,12 +2,22 @@
 
 ## Unreleased
 
+- Disposable HTTPS update rehearsals now select the installed Web service, report the failed check without exposing guest errors, and verify volume removal before reporting successful cleanup.
+
+- Interactive admin approval shows the requester’s name, email and provider, checks ambiguous identities and identifies the account being linked. Esc returns to the previous menu. Ctrl+C and end of input exit. Invalid choices redraw the current list.
+
+- The rendering environment table now shows only the engine and its PDF and SVG verification results.
+
+- Owners can see whether webhook and email delivery are enabled even when delivery fails. Admin Notifications shows queue counts only when messages are pending. Expand **Set up destinations** to copy the server setup command.
+
+- App and administration pages show their menus and controls once sign-in is verified. Owners see Backups with the first menu, and notification counts load without moving the links. The API guide stays readable during the account check. Going back after signing out keeps the previous screen hidden.
+
 - When input or output is redirected, server help shows the required restore archive, restore approval ID and ticket key ID.
 
 - In a terminal, select recent jobs, projects, saved revisions and sources with the arrow keys and Enter. Move `>` through a scrolling list or enter a number. Local dates and translated statuses line up beside document names. Matching names and dates show a short ID. Download opens recent jobs directly, and deletion asks for confirmation after selection.
 - Server commands for HTTPS relay changes, configuration and ticket signing keys can now show a plan and accept a single lowercase `y`. Interactive reviews keep approval values internal. Interactive restore requires the exact backup name. Scripts can keep using explicit approval IDs.
 
-- The admin CLI can select users, accounts, active API keys, jobs, sources, notifications and TeX operations. Review the target before rotating a key or applying a retention plan. Server restore lists local archives, and ticket key removal explains which keys must stay.
+- The admin CLI can select users, accounts, API keys, jobs, sources, notifications and TeX operations. Key details include expired and revoked keys. Expired keys can still be revoked. Write-only callers can confirm a known ID when reads are denied. Review the target before rotating a key or applying a retention plan. Server restore offers recovery even when local archives cannot be listed, and ticket key removal explains which keys must stay.
 
 - Managed TeX Runtime builds now include the native Debian `libatomic1` package needed by the packaged Node executable for isolated font loading on amd64 and arm64.
 

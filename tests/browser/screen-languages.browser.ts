@@ -96,6 +96,8 @@ it.each(routes.map(({ path }) => path))(
           loading,
           nav: app.applicationNavigation,
           signInError: site.signInError,
+          sessionReload: site.sessionReload,
+          sessionLoading: app.loading,
           messages,
         });
       }
@@ -108,6 +110,8 @@ it.each(routes.map(({ path }) => path))(
           loading,
           nav,
           signInError,
+          sessionReload,
+          sessionLoading,
           messages,
         } of variants) {
           const html = await (await fetch(href)).text();
@@ -115,6 +119,25 @@ it.each(routes.map(({ path }) => path))(
           doc.querySelectorAll("script").forEach((script) => script.remove());
           document.documentElement.lang = doc.documentElement.lang;
           document.body.replaceWith(doc.body);
+          // This layout fixture strips scripts. Check the initial state and
+          // then expose the same content as the authenticated controller.
+          const content =
+            document.querySelector<HTMLElement>("#session-content");
+          if (content) {
+            const pending =
+              document.querySelector<HTMLElement>("#session-pending");
+            if (
+              !content.hidden ||
+              !content.inert ||
+              pending?.querySelector('[role="status"]')?.textContent !==
+                sessionLoading ||
+              pending.querySelector(".muted")?.textContent !== sessionReload ||
+              document.documentElement.scrollWidth > innerWidth
+            )
+              errors.push(locale + " incorrect session state");
+            pending?.remove();
+            content.hidden = content.inert = false;
+          }
           if (
             document.documentElement.lang !== locale ||
             document.querySelector(".skip-link")?.textContent !== skip ||

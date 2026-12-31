@@ -69,8 +69,12 @@ import {
   fontUpdatesOutput,
 } from "./font-updates.js";
 import { fontsourceLabels, systemStatusOutput } from "./system-status.js";
-import { installPicker, cancelled } from "./picker.js";
-import { terminalIO } from "../../../packages/server-setup-core/src/terminal-picker.mjs";
+import { installPicker, cancelled, type PickerContext } from "./picker.js";
+import {
+  terminalIO,
+  menuBack,
+  interrupted,
+} from "../../../packages/server-setup-core/src/terminal-picker.mjs";
 import { openAdminMenu } from "./menu.js";
 import {
   pollUpdateOperation,
@@ -1838,7 +1842,8 @@ export async function runAdminCli(
     await run(argv, stdin);
     return 0;
   } catch (error) {
-    if (error === cancelled) return 1;
+    if (error === interrupted) return 130;
+    if (error === cancelled || error === menuBack) return 1;
     return reportAdminError(error, jsonOutput());
   } finally {
     commandInput = undefined;
@@ -1881,28 +1886,36 @@ async function run(argv: string[], stdin: AdminStdin): Promise<void> {
     await program.parseAsync(argv);
     return;
   }
-  const ctx = {
-    io: terminalIO(stdin, process.stdout),
+  const controller = new AbortController();
+  const ctx: PickerContext = {
+    io: terminalIO(stdin, process.stdout, controller.signal),
     request,
     backup: requestBackup,
     limits: parseBackupRetentionLimits,
   };
   if (args.length) return parseInteractive(ctx, args);
-  const invocation = await openAdminMenu(
-    program,
-    loadRenderEngines,
-    menuSettings,
-    ctx,
-  );
-  if (invocation === undefined) return;
-  inMenu = true;
-  terminalSecret = invocation.secret;
-  delete invocation.secret;
-  try {
-    await parseInteractive(ctx, invocation.args);
-  } finally {
-    terminalSecret = undefined;
-    inMenu = false;
+  ctx.menu = { parent: [], controller };
+  for (;;) {
+    try {
+      const invocation = await openAdminMenu(
+        program,
+        loadRenderEngines,
+        menuSettings,
+        ctx,
+      );
+      if (invocation === undefined) return;
+      inMenu = true;
+      terminalSecret = invocation.secret;
+      delete invocation.secret;
+      try {
+        return await parseInteractive(ctx, invocation.args);
+      } finally {
+        terminalSecret = undefined;
+        inMenu = false;
+      }
+    } catch (error) {
+      if (error !== menuBack) throw error;
+    }
   }
 }
 

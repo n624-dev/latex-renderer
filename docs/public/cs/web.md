@@ -4,10 +4,10 @@ category: Webová aplikace
 title: Převod dokumentů v prohlížeči
 description: Vytvořte PDF ze souboru TeX nebo ZIP a prohlédněte si výsledky dřívějších převodů.
 navOrder: 12
-updated: "2026-12-30"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "e02317db4863"
-translatedFrom: "d58ec8f66dff"
+revision: "c3f61e219615"
+translatedFrom: "ef14368d1581"
 ---
 
 ## Vytvoření PDF v prohlížeči {#ブラウザでpdfへ変換}
@@ -28,7 +28,7 @@ Vyberte složku nebo ZIP a zvolte **Nahrát bez převodu**. Dočasný Source se 
 
 Do limitu tří úloh se počítají i úlohy s neznámým stavem. Pokud dokumenty čekají, po obnovení připojení zvolte **Odeslat znovu**. Prohlížeč obnoví kontrolu přijatých úloh.
 
-Chcete-li použít jiný engine než LuaLaTeX, vyberte jej v části **Cíl a možnosti výstupu → Sázecí nástroj**. V [prostředí vykreslování](/app/environment/) najdete dostupné enginy i informaci, zda byly ověřeny výstupy PDF, SVG a souřadnice SVG. pLaTeX a upLaTeX vyžadují na serveru japonskou jazykovou kolekci.
+Chcete-li použít jiný engine než LuaLaTeX, vyberte jej v části **Cíl a možnosti výstupu → Sázecí nástroj**. V [prostředí vykreslování](/app/environment/) najdete dostupné enginy i informaci, zda byly ověřeny výstupy PDF a SVG. pLaTeX a upLaTeX vyžadují na serveru japonskou jazykovou kolekci.
 
 **Ověřit písma** Otevřete nahraný zdroj nebo nabídku uložené revize. Kontrola používá vybraný engine a písma. Písma nestahuje ani nenahrazuje. Změny uložte jako novou revizi. **Ukázkový text (volitelný, nejvýše 32 jednotek UTF-16)** — Ověřují se jen samostatné znaky při jednoznačném určení řezu písma v Runtime. Neověřené znaky mohou být dostupné. Samotná registrace nepotvrzuje načtení, tvarování glyfů ani vložení do PDF. Zkontrolujte protokol a PDF.
 

@@ -1,0 +1,13 @@
+承認する利用申請を選んでください
+
+> 1. Demo  one@example.test  oidc  1月5日 10:00
+  2. Demo  two@example.test  oidc  1月5日 11:00
+  0. 戻る
+
+↑↓で選んでEnter、または番号を入力
+
+メールアドレスは認証元の情報です。別の方法で本人を確認してください。
+Demo（two@example.test、oidc、1月5日 11:00）の利用申請を承認します。
+このログインを Sample（link@example.test） [user_1] に紐付け、そのアカウントのすべての権限を付与します。
+この内容で変更しますか？ [y/N]
+>

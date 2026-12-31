@@ -493,7 +493,6 @@ export const english = {
   svgLog: "SVG log",
   svgOutputIsUnverifiedForThis:
     "SVG output is unverified for this engine; only PDF will be generated.",
-  svgPlacement: "SVG placement",
   taskCouldNotStartConversion: "{task}: Could not start conversion.",
   taskServerBusyWaitingToRetry: "{task}: Server busy; waiting to retry…",
   taskTheStatusCheckWasInterrupted:
@@ -562,7 +561,6 @@ export const english = {
   loadableNamesTruncated: "Only the first 10 loadable names are shown.",
   packageSpelling: "{name} is unavailable. Use {spelling}.",
   searchHint: "Try part of the name.",
-  verifiedHere: "Verified on this server.",
   environmentLimits: "Environment and limits",
   selectFolder: "Choose folder",
   changed: "This conversion changed. Check its status.",

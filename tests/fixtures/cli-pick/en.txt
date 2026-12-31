@@ -1,12 +1,11 @@
-Replace an API key  Choose a target
+Choose an API key to replace
 
-> 1. Report  Editorial  demo  render  Jan 5 10:00
+> 1. Report  Editorial  demo  render  Jan 5 10:00  Active
   0. Back
 
 Use ↑↓ and Enter, or type a number
 
-Replace an API key
-Replace an API key — Report  Editorial  demo  render  Jan 5 10:00. This cannot be undone.
+This will replace the API key Report (Editorial, Jan 5 10:00). This cannot be undone.
 The old key will be revoked and a new key issued. The old value will stop working immediately.
 Apply these changes? [y/N]
 >

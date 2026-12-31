@@ -1,5 +1,6 @@
 import { requestError } from "./request-error.js";
 import { finishSignOut } from "./login-link.js";
+import { installSessionGate } from "./session-gate.js";
 import { installDialogTriggers } from "./dialogs.js";
 import { fontCheck } from "./app/font-check.js";
 import { installFonts } from "./app/fonts-page.js";
@@ -79,6 +80,7 @@ export function installApp(
       pause();
     return response;
   };
+  const gate = installSessionGate("#app-error");
   const startup = establishSession(fetcher)
     .then(async (authenticated) => {
       if (!authenticated) return;
@@ -92,6 +94,7 @@ export function installApp(
         showError,
       );
       if (selected === false) return;
+      gate?.open();
       const page = document.body.dataset.appPage;
       if (page === "projects" || page === "storage" || page === "fonts") {
         installDialogTriggers();
@@ -206,7 +209,10 @@ export function installApp(
       initialized = true;
     })
     .catch((error: unknown) => {
-      if (!notice) showInitialLoadError(document, error);
+      if (!notice) {
+        showInitialLoadError(document, error);
+        gate?.fail();
+      }
     });
   document.querySelector("#app-logout")?.addEventListener("click", () => {
     void fetcher("/auth/logout", {

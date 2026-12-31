@@ -60,6 +60,22 @@ Admin API additionally requires `owner` or `admin`. Admin CLI authenticates with
 an independent `lra_` key before browser logic, so it does not depend on an IdP,
 cookies, or Cloudflare headers.
 
+App and administration pages send the navigation and main content inside a
+hidden, inert container. The existing session and profile checks reveal it
+before page data loads. When the session includes a user, the profile must
+match its ID and role. The menu uses the verified profile for the name and
+owner-only backup links. Counts have reserved space so they can load later.
+API authorization remains server-side.
+
+The static guide at `/admin/docs/` is readable immediately. Only its navigation
+waits for the optional admin profile, with a guest menu on failure. It makes
+no session request on startup.
+
+On history navigation, the page hides the document before caching. A changed
+or unreadable logout generation forces a fresh load. Otherwise the app and
+batch renderer retain their state, and the administration controller repeats
+its existing session check before showing the cached view.
+
 The [HTTP API route map](docs/http-api-routes.md) links each client-facing
 contract to its service and lists the browser and operational routes.
 

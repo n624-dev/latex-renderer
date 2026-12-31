@@ -6,8 +6,8 @@ description: Configure authentication, HTTPS, and execution limits on a prepared
 navOrder: 64
 updated: "2026-12-31"
 since: "v1.4.0"
-revision: "aa506894edf2"
-translatedFrom: "9c2d6ed8009c"
+revision: "eb9b7c1e2b56"
+translatedFrom: "1984f47ddbe9"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -79,6 +79,8 @@ Open a category and select the items you want to change. Press Enter to keep a v
 First setup shows requirements and free space. You can register the agent or skip it. On an installed server, check readiness and update recovery, manage the agent or choose local recovery. Review the target before typing `APPLY`. Revoking all external keys also disables render keys. In `n624-latex admin`, choose `tex` → `history` for reasons and results.
 
 In a terminal, omit `--approval` for `config apply`, HTTPS relay changes and ticket key rotation or removal. Review the plan and type `y` to apply. For `restore apply`, type the exact backup name.
+
+After an interrupted restore, choose `RECOVER` in the restore menu and type `RECOVER` to confirm, even if the archive list cannot load.
 
 ### Non-interactive setup {#non-interactive-server-settings}
 

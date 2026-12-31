@@ -43,6 +43,7 @@ import {
 } from "../../scripts/server-setup-units.mjs";
 import { UpdaterSlots } from "../../scripts/updater-slots.mjs";
 import { managedIngressFixtureEnvironment } from "../retained-ingress-fixture.mjs";
+import { fixtureRuntimeUnits } from "./ingress-fixture.mjs";
 import { prepareCiCertificate } from "../standalone-https.mjs";
 import { isMainModule } from "../../scripts/is-main-module.mjs";
 
@@ -138,14 +139,7 @@ export function hostnamePair(original, bridge) {
 }
 
 function restartArguments() {
-  // An upgraded guest can still own port 3101 through admin-web.socket,
-  // even while its service is idle. Resolve it again for each policy.
-  const units = setupRuntimeUnits.map((unit) =>
-    unit === "latex-renderer-web.service"
-      ? httpServiceStatus(unit).service
-      : unit,
-  );
-  return ["restart", ...units, setupIngressUnit];
+  return ["restart", ...fixtureRuntimeUnits(), setupIngressUnit];
 }
 
 export async function startPair(ownerId, run, stage) {

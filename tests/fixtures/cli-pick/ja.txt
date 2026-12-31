@@ -1,12 +1,11 @@
-APIキーを交換  対象を選んでください
+交換するAPIキーを選んでください
 
-> 1. Report  Editorial  demo  render  1月5日 10:00
+> 1. Report  Editorial  demo  render  1月5日 10:00  有効
   0. 戻る
 
 ↑↓で選んでEnter、または番号を入力
 
-APIキーを交換
-Report  Editorial  demo  render  1月5日 10:00に「APIキーを交換」を実行します。元に戻せません。
+Report（Editorial、1月5日 10:00）のAPIキーを交換します。元に戻せません。
 古いキーを失効し、新しいキーを発行します。古い値は直ちに利用できなくなります。
 この内容で変更しますか？ [y/N]
 >

@@ -459,6 +459,43 @@ switch (recovering ? "recover" : scenario) {
     await assert.rejects(runRestore(host, apply), { code: "RESTORE_CHANGED" });
     assert.equal(readFileSync(marker, "utf8"), "resumed");
     break;
+  case "menuRecovery": {
+    const resume = host.resume;
+    let attempts = 0;
+    host.resume = () => {
+      attempts++;
+      throw new Error("resume failed");
+    };
+    const answers = [name, "y", "RECOVER"];
+    const lines = [];
+    const io = {
+      recoveringRestore: false,
+      ask(prompt) {
+        if (answers.length < 3)
+          assert.equal(prompt, terminalSetupText("confirmRecovery") + " ");
+        return answers.shift();
+      },
+      print: (line) => lines.push(line),
+      picker: { write: (line) => lines.push(line), ask: async () => "1" },
+    };
+    assert.deepEqual(await restoreMenu(io, host), { applied: false });
+    assert.deepEqual(answers, ["RECOVER"]);
+    assert.equal(attempts, 1);
+    assert.ok(lines.every((line) => !line.includes(approval)));
+    host.resume = resume;
+    assert.ok(lines.includes(terminalSetupText("restoreRequired")));
+    assert.ok(lines.some((line) => line.includes("1. RECOVER")));
+    await assert.rejects(runRestore(host, preview), {
+      code: "RESTORE_RECOVER",
+    });
+    lines.length = 0;
+    assert.deepEqual(await restoreMenu(io, host), { applied: true });
+    assert.ok(lines.some((line) => line.includes("1. RECOVER")));
+    assert.deepEqual(answers, []);
+    assert.equal(readFileSync(marker, "utf8"), "resumed");
+    assert.ok(lines.every((line) => !line.includes(approval)));
+    break;
+  }
   case "resumeFailure":
     host.resume = () => {
       throw new Error("resume failed");

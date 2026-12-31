@@ -4,10 +4,10 @@ category: Webbapp
 title: Konvertera dokument i webbläsaren
 description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från tidigare konverteringar.
 navOrder: 12
-updated: "2026-12-30"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "8dd85ffce7db"
-translatedFrom: "d58ec8f66dff"
+revision: "19171c136976"
+translatedFrom: "ef14368d1581"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -28,7 +28,7 @@ Välj en mapp eller ZIP och tryck på **Ladda upp utan att konvertera** för att
 
 Jobb med okänd status räknas in i gränsen på tre. Om dokument väntar väljer du **Skicka igen** när anslutningen är tillbaka. Webbläsaren fortsätter att kontrollera de godkända jobben.
 
-Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**. I [renderingsmiljön](/app/environment/) ser du vilka motorer som finns och om PDF, SVG och SVG-positioner har verifierats. pLaTeX och upLaTeX kräver den japanska språksamlingen på servern.
+Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**. I [renderingsmiljön](/app/environment/) ser du vilka motorer som finns och om PDF och SVG har verifierats. pLaTeX och upLaTeX kräver den japanska språksamlingen på servern.
 
 **Kontrollera typsnitt** Öppna den uppladdade källan eller menyn för en sparad version. Kontrollen använder vald motor och valda typsnitt. Inga typsnitt hämtas eller ersätts. Spara ändringarna som en ny version. **Exempeltext (valfritt, högst 32 UTF-16-enheter)** — Endast fristående tecken kontrolleras om en enda typsnittsvariant kan identifieras i körmiljön. Okontrollerade tecken kan ha stöd. Registreringen i sig bekräftar inte inläsning, teckenformning eller inbäddning i PDF-filen. Kontrollera loggen och PDF-filen.
 

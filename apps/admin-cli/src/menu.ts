@@ -9,6 +9,8 @@ import { fontsourceLabels } from "./system-status.js";
 import { auditMenuOptions } from "./audit.js";
 import {
   chooseTerminal,
+  menuBack,
+  interrupted,
   readMenuAnswer,
   writeMenuLine,
 } from "../../../packages/server-setup-core/src/terminal-picker.mjs";
@@ -83,7 +85,7 @@ export async function openAdminMenu(
       else process.stdout.write(chunk, done);
     },
   });
-  const controller = new AbortController();
+  const controller = ctx?.menu?.controller ?? new AbortController();
   const abort = () => controller.abort();
   process.on("SIGINT", abort);
   try {
@@ -100,7 +102,9 @@ export async function openAdminMenu(
               output,
               undefined,
               secret ? "" : prompt,
+              controller.signal,
             );
+            if (answer === undefined && ctx?.menu) throw menuBack;
             if (answer == null) throw cancelled;
             return answer;
           } finally {
@@ -115,7 +119,12 @@ export async function openAdminMenu(
       ctx,
     );
   } catch (error) {
-    if (!controller.signal.aborted && error !== cancelled) throw error;
+    if (
+      !controller.signal.aborted &&
+      error !== cancelled &&
+      error !== interrupted
+    )
+      throw error;
     return undefined;
   } finally {
     process.off("SIGINT", abort);
@@ -183,6 +192,14 @@ export async function chooseAdminInvocation(
     path: string[],
   ): Promise<{ command: Command; path: string[] } | undefined> {
     if (command.commands.length === 0) return { command, path };
+    const resume = ctx?.menu?.parent.shift();
+    if (resume) {
+      const child = command.commands.find((item) => item.name() === resume);
+      if (child) {
+        const selected = await select(child, [...path, resume]);
+        if (selected) return selected;
+      }
+    }
     for (;;) {
       if (!ctx)
         terminal.write(
@@ -288,6 +305,7 @@ export async function chooseAdminInvocation(
         message.back,
         locale,
       );
+      if (index === undefined && ctx.menu) throw menuBack;
       if (index == null) throw cancelled;
       return options[index]?.[0];
     }
@@ -320,6 +338,10 @@ export async function chooseAdminInvocation(
   const selection = await select(program, []);
   if (selection === undefined) return undefined;
   const { command: selected, path } = selection;
+  if (ctx?.menu) {
+    ctx.menu.parent = selected.commands.length ? path : path.slice(0, -1);
+    delete ctx.menu.link;
+  }
 
   if (
     loadSettings &&
@@ -368,6 +390,7 @@ export async function chooseAdminInvocation(
   )
     chain.unshift(command);
   const flags: string[] = [];
+  const filterTargets: string[] = [];
   const flagsByCommand = new Map<Command, string[]>(
     chain.map((command) => [command, []]),
   );
@@ -444,9 +467,12 @@ export async function chooseAdminInvocation(
         selected.name(),
         [],
         !valueRequired(command, option),
+        approval ? "users approve" : group + " filter",
       );
       if (choice.id) {
-        writeMenuLine(ctx.io, choice.label);
+        if (approval && ctx.menu) ctx.menu.link = choice;
+        if (!approval) filterTargets.push(choice.target);
+        writeMenuLine(ctx.io, choice.target);
         push(command, flag + "=" + choice.id);
       }
       continue;
@@ -506,6 +532,18 @@ export async function chooseAdminInvocation(
       // An ancestor command can consume a separate value that looks like a flag.
       push(command, `${flag}${value}`);
     }
+  }
+  if (ctx && !fields?.enabled) {
+    writeMenuLine(ctx.io, path.join(" "));
+    for (const value of [...positions, ...filterTargets])
+      writeMenuLine(ctx.io, value);
+    for (const flag of flags)
+      if (
+        /^--(role|display-name|email|authentication|login-name|subject|preferred-username|email-at-provider|user)=/.test(
+          flag,
+        )
+      )
+        writeMenuLine(ctx.io, flag);
   }
   if (userLimit) {
     const scoped = flags.find((flag) => flag.startsWith("--user="));

@@ -6,8 +6,8 @@ description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort s
 navOrder: 64
 updated: "2026-12-31"
 since: "v1.4.0"
-revision: "d0784cebad89"
-translatedFrom: "9c2d6ed8009c"
+revision: "73bc289d4308"
+translatedFrom: "1984f47ddbe9"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -79,6 +79,8 @@ sudo /usr/bin/n624-latex server setup --cui
 Første oppsett viser krav og ledig plass. Du kan registrere agenten eller hoppe over dette. På en installert server kan du kontrollere status og gjenoppretting etter oppdateringer, administrere agenten eller velge lokal gjenoppretting. Kontroller målet før du skriver `APPLY`. Tilbakekalling av alle eksterne nøkler deaktiverer også gjengivelsesnøklene. Velg `tex` → `history` i `n624-latex admin` for årsaker og resultater.
 
 I terminalen kan du utelate `--approval` for `config apply`, endringer av HTTPS-reléet og bytte eller fjerning av billettnøkler. Se gjennom planen og skriv `y` for å bruke den. Oppgi nøyaktig navn på sikkerhetskopien for `restore apply`.
+
+Hvis gjenopprettingen avbrytes, velger du `RECOVER` i gjenopprettingsmenyen og skriver `RECOVER` for å bekrefte, selv om listen ikke lastes inn.
 
 ### Ikke-interaktivt oppsett {#non-interactive-server-settings}
 

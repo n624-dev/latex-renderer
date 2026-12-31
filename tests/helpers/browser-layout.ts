@@ -310,6 +310,7 @@ export async function checkConsentLayout(page: Page) {
 
 export async function checkMenu(page: Page) {
   const toggle = page.locator(".top .menu > summary, #editor-more > summary");
+  await toggle.waitFor();
   await toggle.press("Enter");
   const open = page.locator(".top .menu[open], #editor-more[open]");
   await open.waitFor();

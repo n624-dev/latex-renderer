@@ -138,6 +138,40 @@ it("refuses the callback outside the sealed guest driver before any host command
   expect(commands).toEqual([]);
 });
 
+it("keeps the signed hop, trial and fresh recovery point in separate diagnostic stages", async () => {
+  const source = await readFile(
+    "deploy/ci/test-hosts/https-bootstrap-guest.mjs",
+    "utf8",
+  );
+  const runner = await readFile(
+    "deploy/ci/test-hosts/container-restart.sh",
+    "utf8",
+  );
+  let position = source.indexOf("export async function installA");
+  for (const [stage, action] of [
+    ["https-preflight", "await settled(target)"],
+    ["https-historical", "await slots.state()"],
+    ["https-deb", "await packageInputs("],
+    ["https-transfer", "await checkTransfer(root, a)"],
+    ["https-dispatch", "await applyWithInstalledController("],
+    ["https-updater", "await requireExactUpdater("],
+    ["https-apply", 'await stage("https-deployed")'],
+    ["https-publication", "await verifyInstalledEnvelope("],
+    ["https-runtime", "await completeDeferredRuntimeRebuild()"],
+    ["https-trial", "await migrate("],
+    ["https-inventory", "await recovery.points()"],
+    ["https-notify", 'await call("/v1/policy", notify)'],
+    ["https-point-create", 'runtimeGuard, "recovery-point", "create"'],
+    ["https-point-check", "freshPoint(before,"],
+  ] as const) {
+    const marker = source.indexOf(`await stage("${stage}")`, position);
+    expect(marker, stage).toBeGreaterThan(position);
+    position = source.indexOf(action, marker);
+    expect(position, action).toBeGreaterThan(marker);
+    expect(runner).toContain(stage + "|");
+  }
+});
+
 it.each(["amd64", "arm64"])(
   "requires a distinct Debian %s classic Apply guest and frozen A/B handoff",
   (arch) => {

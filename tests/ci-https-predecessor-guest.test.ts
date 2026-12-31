@@ -1,6 +1,7 @@
 import { X509Certificate } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import {
+  fixtureTransport,
   ingressFiles,
   prepareServingPredecessor,
   requirePredecessorGuest,
@@ -218,11 +219,35 @@ function routes(fault = "") {
     );
   return { ...t, installation, verify, confirm };
 }
+it("rejects a caller-supplied socket even with the expected fixture leaf", () => {
+  const leaf = new X509Certificate(certificate);
+  const options = {
+    createConnection: () => ({
+      authorized: true,
+      getPeerX509Certificate: () => leaf,
+    }),
+  };
+  type Request = (input: typeof options) => void;
+  const request = vi.fn<Request>();
+  const transport = fixtureTransport(
+    { request },
+    certificate,
+    leaf.fingerprint256,
+  ) as { request: Request };
+  expect(() => transport.request(options)).toThrow();
+  expect(request).not.toHaveBeenCalled();
+});
+
 it("pins the same old worker and guest leaf on four fresh requests", async () => {
   const t = routes();
   const worker = await t.verify();
   expect(worker.generationSha256).toMatch(/^[0-9a-f]{64}$/);
   expect(t.io.tlsConnect).toHaveBeenCalledTimes(4);
+  for (const socket of t.io.tlsConnect.mock.results) {
+    expect(socket.type).toBe("return");
+    if (socket.type === "return")
+      expect(socket.value.getPeerX509Certificate).toHaveBeenCalledTimes(1);
+  }
   expect(t.io.tlsConnect).toHaveBeenCalledWith(
     expect.objectContaining({
       ca: certificate,

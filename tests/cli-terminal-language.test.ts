@@ -21,6 +21,7 @@ import {
   terminalWidth,
   wrapTerminal,
 } from "../packages/server-setup-core/src/text-view.mjs";
+import { pickerMessages } from "../apps/admin-cli/src/picker-messages.js";
 import { adminKeys } from "../apps/admin-cli/src/web-keys.js";
 import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import { renderRecoveryMessage } from "../packages/client-core/src/index.js";
@@ -70,6 +71,20 @@ it.each(displayLocales)(
       catalog.includeInput,
     ])
       expect(line).toMatch(/[.。]$/u);
+    const prompts = pickerMessages[locale];
+    expect(Object.keys(prompts).sort()).toEqual(
+      Object.keys(pickerMessages.en).sort(),
+    );
+    for (const operation of Object.keys(prompts) as (keyof typeof prompts)[]) {
+      const words: readonly string[] = prompts[operation];
+      const reference: readonly string[] = pickerMessages.en[operation];
+      expect(words.map(slots), operation).toEqual(reference.map(slots));
+      for (const text of words) {
+        expect(text.trim(), operation).not.toBe("");
+        expect(text, operation).not.toMatch(separators);
+        if (locale !== "en") expect(reference, operation).not.toContain(text);
+      }
+    }
     const web = adminCatalog(locale);
     for (const key of adminKeys) {
       expect(web[key].trim(), key).not.toBe("");

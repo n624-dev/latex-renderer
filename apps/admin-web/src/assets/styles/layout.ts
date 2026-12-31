@@ -10,7 +10,6 @@ export const layout = `
 /* Lists, tables, rows and their buttons end at the right edge of the page. Only running text and form fields are kept to a readable width. */
 .page p, .ops p, .notice > div { max-inline-size: 46rem; }
 .narrow { max-inline-size: 42rem; }
-.under { margin-block-start: 0.25rem; font-size: var(--font-sm); }
 .sec-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.25rem 1rem; margin-block-end: 0.5rem; }
 
 /* Heading rows: the first line of the title and everything beside it are centred on one line.

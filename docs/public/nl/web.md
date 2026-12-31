@@ -4,10 +4,10 @@ category: Webapp
 title: Documenten omzetten in de browser
 description: Maak een PDF van een TeX-bestand of ZIP-archief en bekijk de resultaten van eerdere conversies.
 navOrder: 12
-updated: "2026-12-30"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "06ade2c9ce61"
-translatedFrom: "d58ec8f66dff"
+revision: "44bfba35f55b"
+translatedFrom: "ef14368d1581"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}
@@ -28,7 +28,7 @@ Kies een map of ZIP en klik op **Uploaden zonder conversie** om een tijdelijke S
 
 Taken met een onbekende status tellen mee voor de limiet van drie. Staan er documenten in de wacht, kies dan **Opnieuw verzenden** zodra de verbinding is hersteld. De browser volgt de geaccepteerde taken weer.
 
-Wil je een andere engine dan LuaLaTeX gebruiken, kies die dan onder **Bestemming en uitvoeropties → Engine**. In de [renderomgeving](/app/environment/) zie je welke engines beschikbaar zijn en of de PDF, SVG en SVG-posities zijn gecontroleerd. Voor pLaTeX en upLaTeX moet de Japanse taalcollectie op de server aanwezig zijn.
+Wil je een andere engine dan LuaLaTeX gebruiken, kies die dan onder **Bestemming en uitvoeropties → Engine**. In de [renderomgeving](/app/environment/) zie je welke engines beschikbaar zijn en of PDF en SVG zijn gecontroleerd. Voor pLaTeX en upLaTeX moet de Japanse taalcollectie op de server aanwezig zijn.
 
 **Lettertypen controleren** Open de geüploade bron of het menu van een opgeslagen revisie. De controle gebruikt de gekozen engine en lettertypen. Er worden geen lettertypen gedownload of vervangen. Sla wijzigingen op als een nieuwe revisie. **Voorbeeldtekst (optioneel, maximaal 32 UTF-16-eenheden)** — Alleen losse tekens worden gecontroleerd als de Runtime één lettertypevariant herkent. Ongecontroleerde tekens kunnen beschikbaar zijn. Registratie alleen bevestigt het laden, de vormgeving van tekens of de insluiting in de PDF niet. Controleer het logboek en de PDF.
 

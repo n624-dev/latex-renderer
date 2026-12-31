@@ -4,10 +4,10 @@ category: Aplicativo web
 title: Converter documentos no navegador
 description: Crie um PDF a partir de um arquivo TeX ou ZIP e consulte resultados atuais e anteriores.
 navOrder: 12
-updated: "2026-12-30"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "27b2a1e402f4"
-translatedFrom: "d58ec8f66dff"
+revision: "2d1b02c9b6a3"
+translatedFrom: "ef14368d1581"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}
@@ -28,7 +28,7 @@ Escolha uma pasta ou ZIP e selecione **Enviar sem converter** para salvar um Sou
 
 As tarefas com estado desconhecido contam para o limite de três. Se houver documentos em espera, clique em **Reenviar** quando a ligação for restabelecida. O navegador retoma a verificação das tarefas aceites.
 
-Para usar outro mecanismo além do LuaLaTeX, abra **Destino e opções de saída** e selecione **Motor**. O [ambiente de renderização](/app/environment/) mostra os mecanismos disponíveis e a verificação de PDF, SVG e posicionamento dos SVGs. O pLaTeX e o upLaTeX exigem a coleção de japonês no servidor.
+Para usar outro mecanismo além do LuaLaTeX, abra **Destino e opções de saída** e selecione **Motor**. O [ambiente de renderização](/app/environment/) mostra os mecanismos disponíveis e a verificação de PDF e SVG. O pLaTeX e o upLaTeX exigem a coleção de japonês no servidor.
 
 **Verificar fontes** Abra o original enviado ou o menu de uma revisão salva. A verificação usa o mecanismo e as fontes selecionados. Nenhuma fonte é baixada ou substituída. Salve as alterações em uma nova revisão. **Texto de exemplo (opcional, até 32 unidades UTF-16)** — Só são verificados caracteres isolados quando há uma única variante identificada no Runtime. Caracteres não verificados podem estar disponíveis. O cadastro por si só não confirma o carregamento, a composição dos glifos ou a incorporação no PDF. Confira o log e o PDF.
 

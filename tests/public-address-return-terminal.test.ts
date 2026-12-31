@@ -134,6 +134,7 @@ function fixture(operation = "change", fault = "", replay = "") {
           answers.push(word);
           answer = word;
           if (word.startsWith("COMMIT")) {
+            if (fault === "escape") answer = "\x1b";
             if (fault === "decline") answer = "";
             if (fault === "replay") answer = replay;
           } else if (fault === "paste") answer += "\rCOMMIT";
@@ -282,6 +283,7 @@ it.each([
   "reject",
   "paste",
   "decline",
+  "escape",
   "expired",
   "late",
   "disconnect",

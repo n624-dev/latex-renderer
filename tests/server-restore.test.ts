@@ -1453,6 +1453,7 @@ describe.skipIf(!enabled)(
       "interactive",
       "pick",
       "menu",
+      "menuRecovery",
       "concurrent",
       "resumeFailure",
     ])(

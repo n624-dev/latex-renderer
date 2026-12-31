@@ -39,8 +39,18 @@ export function writeMenuLine(io, value) {
 }
 
 // Release raw mode between questions, particularly while a command owns SIGINT.
-export function terminalIO(input = process.stdin, output = process.stdout) {
+export const interrupted = new Error("SIGINT");
+export const menuBack = new Error("back");
+export function terminalIO(
+  input = process.stdin,
+  output = process.stdout,
+  signal,
+) {
+  let inputRows;
   return {
+    get inputRows() {
+      return inputRows;
+    },
     get columns() {
       return output.columns || 80;
     },
@@ -51,14 +61,37 @@ export function terminalIO(input = process.stdin, output = process.stdout) {
       if (height) output.write("\r\x1b[" + height + "A\x1b[J");
     },
     write: (line) => output.write(line + "\n"),
-    ask: (selection) => readMenuAnswer(input, output, selection),
+    ask(selection) {
+      inputRows = undefined;
+      return readMenuAnswer(
+        input,
+        output,
+        selection,
+        undefined,
+        signal,
+        (rows) => {
+          inputRows = rows;
+        },
+      );
+    },
   };
 }
-export async function confirmTerminal(io, question) {
+export async function confirmTerminal(io, question, navigate = false) {
   writeMenuLine(io, question + " [y/N]");
-  return (await io.ask()) === "y";
+  const answer = await io.ask();
+  if (navigate && answer === undefined) throw menuBack;
+  return answer === "y";
 }
-export async function readMenuAnswer(input, output, selection, prompt = "> ") {
+export async function readMenuAnswer(
+  input,
+  output,
+  selection,
+  prompt = "> ",
+  signal,
+  measure,
+) {
+  if (input.readableEnded || input.destroyed) return null;
+  if (signal?.aborted) throw interrupted;
   const wasRaw = input.isRaw;
   const line = createInterface({
     input,
@@ -68,7 +101,9 @@ export async function readMenuAnswer(input, output, selection, prompt = "> ") {
     escapeCodeTimeout: 150,
   });
   const cancel = new globalThis.AbortController();
-  const back = () => cancel.abort();
+  const back = () => cancel.abort(menuBack);
+  const interrupt = () => cancel.abort(interrupted);
+  const end = () => cancel.abort("end");
   let failure;
   const failed = (error) => {
     failure = error;
@@ -78,6 +113,15 @@ export async function readMenuAnswer(input, output, selection, prompt = "> ") {
   output.on("error", failed);
   const onKey = (_text, key) => {
     if (key.name === "escape") back();
+    if (
+      measure &&
+      selection &&
+      ["return", "enter"].includes(key.name) &&
+      line.cursor === line.line.length
+    ) {
+      // Readline includes the prompt, edits and wrapped wide characters.
+      measure(line.getCursorPos().rows + 1);
+    }
     if (
       !cancel.signal.aborted &&
       selection &&
@@ -93,8 +137,12 @@ export async function readMenuAnswer(input, output, selection, prompt = "> ") {
     }
   };
   input.prependListener("keypress", onKey);
-  line.on("SIGINT", back);
-  line.on("close", () => cancel.abort("end"));
+  line.on("SIGINT", interrupt);
+  line.on("close", end);
+  // Abort before readline submits a partially typed line on EOF.
+  input.prependListener("end", end);
+  input.on("close", end);
+  signal?.addEventListener("abort", interrupt);
   try {
     return await line.question(selection?.(0) ?? prompt, {
       signal: cancel.signal,
@@ -103,8 +151,12 @@ export async function readMenuAnswer(input, output, selection, prompt = "> ") {
     if (!cancel.signal.aborted) throw error;
     if (failure) throw failure;
     output.write("\n");
+    if (cancel.signal.reason === interrupted) throw interrupted;
     return cancel.signal.reason === "end" ? null : undefined;
   } finally {
+    signal?.removeEventListener("abort", interrupt);
+    input.off("end", end);
+    input.off("close", end);
     output.off("error", failed);
     input.off("keypress", onKey);
     line.close();
@@ -151,39 +203,55 @@ export function alignColumns(rows) {
 export function targetRows(entries, locale) {
   const groups = new Map();
   const data = entries.map(
-    ({ id, name, date = "", before = [], details = [] }) => {
+    ({ id, name, date = "", context = "", before = [], details = [] }) => {
       const title =
         terminalText(name).trim() || terminalMessages(locale).untitled;
       const when = terminalText(localDate(date, locale));
-      const key = JSON.stringify([title, when]);
+      const key = JSON.stringify([
+        title.normalize("NFKC").replace(/\s+/gu, " "),
+        when,
+      ]);
       if (!groups.has(key)) groups.set(key, new Set());
       const ids = groups.get(key);
       ids.add(id);
-      return { title, when, ids, id, before, details };
+      return {
+        title,
+        when,
+        context: terminalText(context),
+        ids,
+        id,
+        before,
+        details,
+      };
     },
   );
   const targets = [];
-  const rows = data.map(({ title, when, ids, id, before, details }) => {
-    let suffix = "";
-    if (ids.size > 1) {
-      let size = 6;
-      while (
-        size < id.length &&
-        [...ids].some(
-          (other) => other !== id && other.slice(-size) === id.slice(-size),
+  const rows = data.map(
+    ({ title, when, context, ids, id, before, details }) => {
+      let suffix = "";
+      if (ids.size > 1) {
+        let size = 6;
+        while (
+          size < id.length &&
+          [...ids].some(
+            (other) => other !== id && other.slice(-size) === id.slice(-size),
+          )
         )
-      )
-        size++;
-      suffix = " [" + id.slice(-size) + "]";
-    }
-    const stamp = !when
-      ? ""
-      : locale === "ja"
-        ? "（" + when + "）"
-        : " (" + when + ")";
-    targets.push(title + stamp + suffix);
-    return [title, ...before, when, ...details, suffix.trim()];
-  });
+          size++;
+        suffix = " [" + id.slice(-size) + "]";
+      }
+      const info = [context, when]
+        .filter(Boolean)
+        .join(locale === "ja" ? "、" : ", ");
+      const stamp = !info
+        ? ""
+        : locale === "ja"
+          ? "（" + info + "）"
+          : " (" + info + ")";
+      targets.push(title + stamp + suffix);
+      return [title, ...before, when, ...details, suffix.trim()];
+    },
+  );
   return { labels: alignColumns(rows), targets };
 }
 
@@ -221,33 +289,18 @@ export async function chooseTerminal(
       foot = [];
     }
     if (limit === 1) head = [];
-    const space = limit - head.length - foot.length;
     function row(i) {
       const number = String(i === items.length ? 0 : i + 1).padStart(digits);
       const prefix = (i === selected ? "> " : "  ") + number + ". ";
-      const value = prefix + options[i];
-      const lines = wrap(value, width);
-      // On a very small screen keep part of the name alongside the number.
-      if (space === 1 && lines.length > 1) {
-        let text = "";
-        let used = 1;
-        for (const ch of terminalText(value)) {
-          used += terminalWidth(ch);
-          if (used > width) break;
-          text += ch;
-        }
-        return [text + "…"];
-      }
-      if (lines.length > space) {
-        lines.length = space;
-        const tail = lines.at(-1);
-        lines[space - 1] = [...tail].slice(0, -1).join("") + "…";
-      }
-      return lines;
+      return wrap(prefix + options[i], width);
     }
     if (step < 0 && selected === items.length) start = 0;
     start = Math.min(start, selected);
     const body = row(selected);
+    // Keep the selected identity intact, even on a very small terminal.
+    if (body.length + head.length + foot.length > limit) foot = [];
+    if (body.length + head.length > limit) head = [];
+    const space = limit - head.length - foot.length;
     let first = selected;
     while (first > start) {
       const prev = row(first - 1);
@@ -284,6 +337,26 @@ export async function chooseTerminal(
       );
       if (index >= 0) return index;
     }
-    height = 0;
+    if (io.inputRows !== undefined) {
+      height += io.inputRows;
+      continue;
+    }
+    // Selection uses an empty readline prompt. Enter advances one row
+    // beyond the cursor, including the pending wrap at the right margin.
+    const width = Math.max(2, io.columns || 80);
+    let column = 0;
+    height++;
+    for (const ch of answer) {
+      const cells = ch === "\t" ? 8 - (column % 8) : terminalWidth(ch);
+      if (column + cells > width) {
+        height++;
+        column = 0;
+      }
+      column += cells;
+      if (column >= width) {
+        height += Math.floor(column / width);
+        column %= width;
+      }
+    }
   }
 }

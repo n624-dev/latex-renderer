@@ -6,8 +6,8 @@ description: Ställ in autentisering, HTTPS och körningsgränser på en förber
 navOrder: 64
 updated: "2026-12-31"
 since: "v1.4.0"
-revision: "b59264f87395"
-translatedFrom: "9c2d6ed8009c"
+revision: "7b86da8ae4e0"
+translatedFrom: "1984f47ddbe9"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -79,6 +79,8 @@ sudo /usr/bin/n624-latex server setup --cui
 Första installationen visar krav och ledigt utrymme. Du kan registrera agenten eller hoppa över steget. Kontrollera status och återställning efter uppdateringar på en installerad server, hantera agenten eller välj lokal återställning. Kontrollera målet innan du skriver `APPLY`. Om alla externa nycklar återkallas slutar även renderingsnycklarna fungera. Välj `tex` → `history` i `n624-latex admin` för orsaker och resultat.
 
 I terminalen kan du utelämna `--approval` för `config apply`, ändringar av HTTPS-reläet och byte eller borttagning av biljettnycklar. Granska planen och skriv `y` för att tillämpa den. Ange säkerhetskopians exakta namn för `restore apply`.
+
+Om återställningen avbryts väljer du `RECOVER` i återställningsmenyn och skriver `RECOVER` för att bekräfta, även om listan inte kan läsas in.
 
 ### Icke-interaktiv konfiguration {#non-interactive-server-settings}
 

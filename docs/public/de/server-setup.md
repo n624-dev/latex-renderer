@@ -6,8 +6,8 @@ description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf eine
 navOrder: 64
 updated: "2026-12-31"
 since: "v1.4.0"
-revision: "39051e437b08"
-translatedFrom: "9c2d6ed8009c"
+revision: "103bfe3bc2b1"
+translatedFrom: "1984f47ddbe9"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -79,6 +79,8 @@ sudo /usr/bin/n624-latex server setup --cui
 Die Ersteinrichtung zeigt Voraussetzungen und freien Speicher. Sie können den Agenten registrieren oder diesen Schritt überspringen. Auf installierten Servern können Sie Status und Wiederherstellung nach Updates prüfen, den Agenten verwalten oder die lokale Wiederherstellung wählen. Prüfen Sie vor `APPLY` das Ziel. Der Widerruf aller externen Schlüssel deaktiviert auch Render-Schlüssel. Gründe und Ergebnisse finden Sie in `n624-latex admin` unter `tex` → `history`.
 
 Im Terminal können Sie bei `config apply`, Änderungen am HTTPS-Relay und beim Wechseln oder Entfernen von Ticketschlüsseln `--approval` weglassen. Prüfen Sie den Plan und bestätigen Sie mit `y`. Geben Sie bei `restore apply` den genauen Sicherungsnamen ein.
+
+Nach einer Unterbrechung wählen Sie im Wiederherstellungsmenü `RECOVER` und geben zur Bestätigung `RECOVER` ein. Das geht auch ohne Archivliste.
 
 ### Nicht interaktive Einrichtung {#non-interactive-server-settings}
 

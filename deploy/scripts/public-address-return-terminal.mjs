@@ -60,7 +60,7 @@ async function interact(operation, host, { input, write }) {
     command;
   const bound = (chunk) => {
     budget -= Buffer.byteLength(chunk);
-    if (budget < 0) cancel();
+    if (budget < 0 || chunk.includes("\x1b")) cancel();
   };
   function check() {
     signal.throwIfAborted();

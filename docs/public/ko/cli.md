@@ -6,17 +6,19 @@ description: 터미널에서 TeX를 컴파일하고 PDF, 로그 및 미리 보�
 navOrder: 30
 updated: "2026-12-31"
 since: "v1.0.0"
-revision: "0f55e0d77058"
-translatedFrom: "ba51ac0c9b70"
+revision: "c94f5818e13d"
+translatedFrom: "969e5244dcf3"
 ---
 
 `main.tex`가 있는 폴더에서 `n624-latex main.tex`을 실행하면 같은 폴더에 PDF가 저장됩니다. 처음이라면 [CLI 설치](/ko/docs/client/)에 따라 연결을 설정하세요.
 
 터미널 언어로 도움말을 보려면 `n624-latex render --help` 또는 `n624-latex admin --help` 을 실행하세요. 서버에서는 `sudo n624-latex server config --help --format text` 을 사용하세요. 서버 설정은 기본적으로 JSON을 출력합니다. 스크립트에서는 문서 및 관리 명령에 `--json` 을 추가하세요.
 
-터미널에서 `n624-latex` 명령을 인수 없이 실행하거나 `n624-latex menu` (`latex-render menu`) 명령을 실행하세요. 번호를 입력해 선택하고 Esc 또는 Ctrl+C로 돌아가거나 종료합니다. 연결 변경은 이번 세션에만 적용됩니다. 삭제나 교체를 확인할 때 Enter를 누르면 취소됩니다. `--json` 옵션을 사용하거나 입력 또는 출력을 리디렉션하면 메뉴가 열리지 않습니다.
+터미널에서 `n624-latex` 명령을 인수 없이 실행하거나 `n624-latex menu` (`latex-render menu`) 명령을 실행하세요. 번호를 입력해 선택하고 Esc로 이전 메뉴로 돌아갑니다. Ctrl+C를 누르거나 입력이 끝나면 종료됩니다. 연결 변경은 이번 세션에만 적용됩니다. 삭제나 교체를 확인할 때 Enter를 누르면 취소됩니다. `--json` 옵션을 사용하거나 입력 또는 출력을 리디렉션하면 메뉴가 열리지 않습니다.
 
 터미널에서 `n624-latex jobs download` 또는 `n624-latex admin api-keys rotate`의 ID를 생략할 수 있습니다. 위아래 키로 `>`를 옮기고 Enter를 누르거나 번호를 입력하세요. 삭제나 교체 전에 이름을 확인하세요.
+
+관리 CLI에서 `api-keys get`은 모든 키를, `revoke`는 만료된 키를 포함해 아직 폐기되지 않은 키를, `rotate`는 유효한 키만 표시합니다. 목록과 상세 조회가 모두 403을 반환하면 입력한 ID를 확인한 후 변경을 승인하세요. 로그인 신청을 승인하기 전에 이름, 이메일, 인증 제공자를 확인하세요. 신청자를 식별할 수 없으면 승인할 수 없습니다. 기존 계정에 연결할 때는 해당 계정의 이름과 이메일도 확인하세요.
 
 목록에서 Project, 저장본, Job 또는 Source를 고르세요. **더 보기**로 다음 페이지를 엽니다. 일회성 렌더링을 포함한 계정 작업을 상태별로 볼 수 있습니다. 초안 미리보기는 제외됩니다. Source를 고르면 파일을 볼 수 있습니다. 최근 선택하거나 새로 만든 항목이 먼저 나오며 연결을 바꾸면 선택 기록이 지워집니다.
 
@@ -142,7 +144,7 @@ Git에 공유하면 다른 기기에서도 같은 엔진을 선택합니다.
 | XeLaTeX | `fontspec`를 지원합니다. LuaTeX 전용 패키지가 있는지 확인합니다. |
 | pLaTeX / upLaTeX | 엔진에 맞는 일본어 문서 클래스를 사용합니다. upLaTeX에서 `jsarticle`을 사용할 때는 클래스 옵션 `uplatex`을 지정합니다. |
 
-참고문헌 처리는 문서의 패키지와 설정을 따릅니다. `.bib`와 사용자 정의 `.bst`도 함께 업로드하세요. pLaTeX와 upLaTeX로 BibTeX 문서를 처리할 때는 각각 pBibTeX와 upBibTeX를 사용합니다. 서버의 [렌더링 환경](/app/environment/)에서 PDF, SVG, SVG 배치 검증 여부를 확인할 수 있습니다.
+참고문헌 처리는 문서의 패키지와 설정을 따릅니다. `.bib`와 사용자 정의 `.bst`도 함께 업로드하세요. pLaTeX와 upLaTeX로 BibTeX 문서를 처리할 때는 각각 pBibTeX와 upBibTeX를 사용합니다. 서버의 [렌더링 환경](/app/environment/)에서 PDF 및 SVG 검증 여부를 확인할 수 있습니다.
 
 ### ZIP 또는 여러 출력 지정 {#zip-複数の出力を指定する}
 

@@ -297,6 +297,7 @@ function records(architecture: string) {
 const shell = `
 timeout() {
   [[ $3 == docker ]] || return 98
+  if [[ $4 == volume && $5 == rm && $2 != 30s ]]; then return 97; fi
   shift 3
   echo "$stage $*" >> "$RUNNER_TEMP/calls"
   case "$*" in
@@ -309,9 +310,14 @@ timeout() {
     *"sha256sum /assets/"*) echo "$B_DIGEST" ;;
     *"head -c 16385 /var/lib/transition.jsonl")
       if [[ $stage == pause ]]; then head -n 1 "$RUNNER_TEMP/mock"; else cat "$RUNNER_TEMP/mock"; fi ;;
-    *"/run/transition-stage") echo https-recovery ;;
-    *TRANSITION_PHASE=apply*) if [[ $FAULT == apply ]]; then return 75; fi ;;
+    *"/run/transition-stage") echo "$DETAIL" ;;
+    *TRANSITION_PHASE=apply*)
+      echo 'https-encrypted-restore {"private":"data"}'
+      echo 'private exception' >&2
+      if [[ -n $PUBLIC ]]; then echo "$PUBLIC"; fi
+      if [[ $FAULT == apply ]]; then return 75; fi ;;
     "volume rm "*) if [[ $FAULT == destroy ]]; then return 1; fi ;;
+    "volume ls "*) if [[ $FAULT == remaining ]]; then echo private; fi ;;
   esac
 }
 source "$0"
@@ -351,6 +357,8 @@ function driver(
           RUNNER_TEMP: root,
           B_DIGEST: current.digest.slice(7),
           FAULT: "",
+          PUBLIC: "",
+          DETAIL: "https-recovery",
           ...change,
         },
         encoding: "utf8",
@@ -375,12 +383,77 @@ function driver(
 }
 
 const linux = it.skipIf(process.platform !== "linux");
+linux.each([
+  ["https-preflight", "apply/https-preflight"],
+  ["https-payload", "apply/https-payload"],
+  ["https-updater", "apply/https-updater"],
+  ["https-point-check", "apply/https-point-check"],
+  ["https-routes", "apply/https-routes"],
+  ["https-policy-private", "apply"],
+  ["config-tls", "apply"],
+])("exports only the serving stage for %s", (detail, stage) => {
+  const result = driver("amd64", records("amd64"), {
+    FAULT: "apply",
+    DETAIL: detail,
+  });
+  expect(result.status).toBe(75);
+  expect(result.evidence[0]).toEqual({ phase: "failed", stage, status: 75 });
+  expect(result.stdout + result.stderr).toBe("");
+});
+
+linux(
+  "refuses leftover volumes even after a successful removal command",
+  () => {
+    const result = driver("amd64", records("amd64"), { FAULT: "remaining" });
+    expect(result.status).toBe(1);
+    expect(result.evidence.slice(-2)).toEqual([
+      { phase: "failed", stage: "destroy/volumes", status: 1 },
+      { phase: "failed", stage: "destroy", status: 1 },
+    ]);
+    expect(JSON.stringify(result.evidence)).not.toMatch(/private|destroyed/);
+  },
+);
 linux.each(["amd64", "arm64"])(
   "ends the %s guest after verified A and destruction",
   (arch) => {
     const lines = records(arch);
-    const result = driver(arch, lines);
+    const { recovery, ciphertext, schema } = lines[1].result;
+    const logs = [
+      "https-builds-guest " +
+        JSON.stringify({
+          ...flags,
+          phase: "apply",
+          predecessorGuest: true,
+          architecture: arch,
+          receipt: env.HTTPS_BUILDS_DIGEST,
+          previous: previous.digest,
+          current: current.digest,
+        }),
+      "https-encrypted-restore " +
+        JSON.stringify({
+          architecture: arch,
+          version: previous.tag.slice(1),
+          commit: previous.commit,
+          digest: previous.digest,
+          recovery,
+          ciphertext,
+          sqliteUserVersion: 0,
+          schema,
+          storageFiles: 1,
+          database: true,
+          ownerLogin: true,
+          logout: true,
+          freshRender: true,
+          ...flags,
+        }),
+    ].join("\n");
+    const result = driver(arch, lines, { PUBLIC: logs });
     expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe(logs + "\n");
+    expect(result.stderr).toBe("");
+    expect(result.calls).toContain(
+      "volume ls --quiet --filter name=stage0-host-",
+    );
     expect(result.calls.match(/TRANSITION_PHASE=\w+/g)).toEqual([
       "TRANSITION_PHASE=pause",
       "TRANSITION_PHASE=apply",

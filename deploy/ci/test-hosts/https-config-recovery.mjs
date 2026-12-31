@@ -41,11 +41,13 @@ import { ciCertificate, ciPrivateKey } from "../standalone-fixture.mjs";
 import { installedRelease, requirePairGuest } from "./https-pair-guest.mjs";
 import { reviewedPair, sha256 } from "./https-pair.mjs";
 import {
+  fixtureTransport,
   ingressFiles,
   query,
   show,
   verifyOldRoutes,
 } from "./https-predecessor-guest.mjs";
+import { stage } from "./transition-stage.mjs";
 import { checkMembers } from "./ingress-access.mjs";
 
 const app = "/opt/latex-renderer";
@@ -183,6 +185,7 @@ async function sample({ setup, gid }, old) {
     ),
   );
   const expected = old ? pair.before : pair.after;
+  if (!old) await stage("config-tls");
   const certificate = await setup.read({
     path: ciCertificate,
     mode: 0o644,
@@ -200,6 +203,7 @@ async function sample({ setup, gid }, old) {
     Buffer.from(certificate),
     Buffer.from(key),
   );
+  if (!old) await stage("config-worker");
   const account = ingressIdentity(query, gid);
   const workers = serving(
     fs,
@@ -209,6 +213,7 @@ async function sample({ setup, gid }, old) {
   assert.equal(workers.length, 1);
   const [worker] = workers;
   checkMembers(fs, identity.pid, worker.worker);
+  if (!old) await stage("config-files");
   const beforeStart = ingressFiles(fs, setup, identity.pid);
   const confirm = async () => {
     for (const [name, value] of Object.entries({
@@ -348,11 +353,14 @@ export async function stageConfigRecovery({
 }) {
   try {
     const architecture = await guest(target.sourceRef, true);
+    await stage("config-lock");
     return await locked(async (scope) => {
       const { setup, gid, boot, lock } = scope;
       await setup.checkSetupJournals();
+      await stage("config-release");
       await installedRelease(setup, target, slot, historical);
       const { commit, digest: archive } = target;
+      await stage("config-access");
       const records = await text("/var/lib/transition.jsonl");
       assert(Buffer.byteLength(records) <= 16384);
       requireHistoricalAccess(
@@ -362,23 +370,18 @@ export async function stageConfigRecovery({
           .map((line) => JSON.parse(line)),
         { boot, architecture, commit, archive, slot },
       );
+      await stage("config-selection");
       const application = await selection(setup, commit, archive, slot);
+      await stage("config-sample");
       const { pair, worker, proof, evidence } = await sample(scope, false);
       const { ingress } = proof.installation;
       assert.deepEqual(journal.ingress, ingress);
       assert.equal(journal.rendererGid, gid);
+      await stage("config-intent");
       const intent = recoveryIntent(journal, pair, evidence.worker);
+      await stage("config-routes");
       const routes = await verifyServingRoutes(ingress, "1.13.0", {
-        ...transport,
-        tlsConnect: (options) =>
-          tlsConnect({ ...options, ca: proof.certificate }),
-        request(options) {
-          assert.equal(
-            options.createConnection().getPeerX509Certificate()?.fingerprint256,
-            proof.fingerprint,
-          );
-          return request(options);
-        },
+        ...fixtureTransport(transport, proof.certificate, proof.fingerprint),
         async routeWorker() {
           await proof.confirm();
           return {
@@ -401,6 +404,7 @@ export async function stageConfigRecovery({
         manualOverride: () => proof.installation.manualOverride,
         journal: ingressReloadStore(gid, setup, { fresh: true }).journal,
       };
+      await stage("config-inspect");
       const current = await ingressReloadHost(source).inspect();
       assert(
         current.tlsSha256 === intent.tlsSha256 &&
@@ -408,14 +412,18 @@ export async function stageConfigRecovery({
       );
       await scope.held();
       await proof.confirm();
+      await stage("config-seed");
       await seed(intent);
       // A fresh reader must observe the durable intent, independent of the writer.
+      await stage("config-journal");
       const store = ingressReloadStore(gid, setup, { fresh: true });
       assert.deepEqual(await store.journal(), intent);
+      await stage("config-rejection");
       await requireRejectedWorker(
         ingressReloadHost({ ...source, journal: store.journal }),
         intent,
       );
+      await stage("config-recheck");
       await proof.confirm();
       assert.deepEqual(await store.journal(), intent);
       assert.equal(await selection(setup, commit, archive, slot), application);

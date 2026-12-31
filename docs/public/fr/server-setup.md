@@ -6,8 +6,8 @@ description: Configurez l’authentification, HTTPS et les limites d’exécutio
 navOrder: 64
 updated: "2026-12-31"
 since: "v1.4.0"
-revision: "727c2dc77fbd"
-translatedFrom: "9c2d6ed8009c"
+revision: "91cf99d5801e"
+translatedFrom: "1984f47ddbe9"
 ---
 
 ## Choisir une procédure {#どの手順を使うか}
@@ -79,6 +79,8 @@ Ouvrez une catégorie et sélectionnez les réglages à modifier. Appuyez sur En
 La configuration initiale affiche les prérequis et l’espace libre. Vous pouvez enregistrer l’agent ou passer cette étape. Sur un serveur installé, vérifiez l’état et la récupération après mise à jour, gérez l’agent ou choisissez la récupération locale. Vérifiez la cible avant de saisir `APPLY`. La révocation de toutes les clés externes désactive aussi les clés de rendu. Dans `n624-latex admin`, choisissez `tex` → `history` pour consulter les motifs et résultats.
 
 Dans le terminal, omettez `--approval` pour `config apply`, les changements du relais HTTPS et la rotation ou la suppression de clés de ticket. Vérifiez le plan et tapez `y` pour l’appliquer. Pour `restore apply`, tapez le nom exact de la sauvegarde.
+
+Si la restauration est interrompue, choisissez `RECOVER` dans le menu de restauration et saisissez `RECOVER` pour confirmer, même si la liste ne se charge pas.
 
 ### Configuration non interactive {#non-interactive-server-settings}
 

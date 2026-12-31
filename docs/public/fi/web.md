@@ -4,10 +4,10 @@ category: Verkkosovellus
 title: Asiakirjan muuntaminen selaimessa
 description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele aiempien muunnosten tuloksia.
 navOrder: 12
-updated: "2026-12-30"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "04fb42dcb1ed"
-translatedFrom: "d58ec8f66dff"
+revision: "427a93ddaa6c"
+translatedFrom: "ef14368d1581"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}
@@ -28,7 +28,7 @@ Valitse kansio tai ZIP ja paina **Lähetä muuntamatta**. Tilapäinen Source tal
 
 Kolmen työn rajaan lasketaan myös työt, joiden tilaa ei tiedetä. Jos asiakirjoja on odottamassa, valitse yhteyden palattua **Lähetä uudelleen**. Selain jatkaa hyväksyttyjen töiden tilan tarkistamista.
 
-Jos haluat käyttää muuta käännösmoottoria kuin LuaLaTeXia, valitse se kohdasta **Kohde ja tulostusasetukset → Ladontamoottori**. [Renderöintiympäristöstä](/app/environment/) näet käytettävissä olevat moottorit ja sen, onko PDF, SVG ja SVG-kuvien sijainti tarkistettu. pLaTeX ja upLaTeX tarvitsevat palvelimelle japanin kielikokoelman.
+Jos haluat käyttää muuta käännösmoottoria kuin LuaLaTeXia, valitse se kohdasta **Kohde ja tulostusasetukset → Ladontamoottori**. [Renderöintiympäristöstä](/app/environment/) näet käytettävissä olevat moottorit ja sen, onko PDF ja SVG tarkistettu. pLaTeX ja upLaTeX tarvitsevat palvelimelle japanin kielikokoelman.
 
 **Tarkista fontit** Avaa ladattu lähde tai tallennetun version valikko. Tarkistus käyttää valittua moottoria ja fontteja. Se ei lataa eikä korvaa fontteja. Tallenna muutokset uutena versiona. **Näyteteksti (valinnainen, enintään 32 UTF-16-yksikköä)** — Vain erilliset merkit tarkistetaan, jos suoritusympäristössä tunnistetaan yksi kirjasinleikkaus. Tarkistamattomiakin merkkejä saatetaan tukea. Pelkkä rekisteröinti ei vahvista latausta, merkkien muotoilua tai upotusta PDF-tiedostoon. Tarkista loki ja PDF.
 

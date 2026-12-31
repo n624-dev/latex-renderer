@@ -4,11 +4,45 @@ import {
   terminalText,
   textView,
 } from "../../packages/server-setup-core/src/text-view.mjs";
-import { chooseTerminal } from "../../packages/server-setup-core/src/terminal-picker.mjs";
+import {
+  chooseTerminal,
+  menuBack,
+  interrupted,
+  terminalIO,
+  readMenuAnswer,
+} from "../../packages/server-setup-core/src/terminal-picker.mjs";
 import {
   terminalSetupLocale,
   terminalSetupText as t,
 } from "./setup-messages.mjs";
+
+export function setupTerminal(input, output, questions, controller) {
+  const { signal } = controller;
+  const picker = terminalIO(input, output, signal);
+  const ask = picker.ask;
+  async function read(operation) {
+    signal.throwIfAborted();
+    let answer;
+    try {
+      answer = await operation();
+    } catch (error) {
+      if (error !== interrupted) throw error;
+      controller.abort();
+    }
+    if (answer === null) controller.abort();
+    signal.throwIfAborted();
+    return answer;
+  }
+  picker.ask = (move) => read(() => ask(move));
+  const question = async (prompt) => {
+    const answer = await read(() =>
+      readMenuAnswer(input, questions, undefined, prompt, signal),
+    );
+    if (answer === undefined) throw menuBack;
+    return answer;
+  };
+  return { picker, question };
+}
 
 export async function choose(io, options, label, words) {
   if (io.picker) {
@@ -126,6 +160,7 @@ export async function offerAgent(io, operations) {
     if (choice === 2) await openRelay(io);
     if (choice === 1) await agentAction(io, operations, "agentRegister");
   } catch (error) {
+    if (error === menuBack) return;
     if (error.name === "AbortError") throw error;
     io.print(t("hostFailure"));
   }
@@ -189,6 +224,7 @@ const targets = () => ({
 async function ownerInput(io, action) {
   const methods = ["password", "oidc", "cloudflare-access"];
   const authMode = methods[await choose(io, methods, t("prepareMethod"))];
+  if (!authMode && io.picker) throw menuBack;
   if (!authMode) return;
   const input = { authMode };
   if (action === "bootstrap") {
@@ -353,6 +389,15 @@ async function localAction(io, operations) {
 }
 
 export async function runHostChoice(io, operations, index) {
+  for (;;) {
+    try {
+      return await hostChoice(io, operations, index);
+    } catch (error) {
+      if (error !== menuBack) throw error;
+    }
+  }
+}
+async function hostChoice(io, operations, index) {
   try {
     if (process.geteuid?.() !== 0) throw new Error("Root required");
     switch (index) {
@@ -400,6 +445,7 @@ export async function runHostChoice(io, operations, index) {
         break;
     }
   } catch (error) {
+    if (error === menuBack) throw error;
     if (error.name === "AbortError") throw error;
     if (
       error.code === "LOCAL_SCHEMA_MISMATCH" ||

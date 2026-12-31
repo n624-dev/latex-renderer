@@ -6,17 +6,19 @@ description: Kompiluj TeX w terminalu i pobieraj PDF, dzienniki i podglądy.
 navOrder: 30
 updated: "2026-12-31"
 since: "v1.0.0"
-revision: "9539ec5589cf"
-translatedFrom: "ba51ac0c9b70"
+revision: "8bfa4742ce05"
+translatedFrom: "969e5244dcf3"
 ---
 
 W katalogu zawierającym `main.tex` wykonaj `n624-latex main.tex`, aby zapisać PDF w tym samym katalogu. Przy pierwszym użyciu [zainstaluj CLI](/pl/docs/client/) i skonfiguruj połączenie.
 
 Aby wyświetlić pomoc w języku terminala, uruchom `n624-latex render --help` lub `n624-latex admin --help`. Na serwerze użyj `sudo n624-latex server config --help --format text`. Konfiguracja serwera domyślnie zwraca JSON. W skryptach dodaj `--json` do poleceń obsługi dokumentów i administracji.
 
-W terminalu uruchom `n624-latex` bez argumentów lub użyj `n624-latex menu` (`latex-render menu`). Wpisz numer. Esc lub Ctrl+C pozwala wrócić lub wyjść. Połączenie zmienia się tylko na tę sesję. Naciśnij Enter, aby odmówić usunięcia lub zastąpienia. Menu nie otwiera się z opcją `--json` ani po przekierowaniu wejścia lub wyjścia.
+W terminalu uruchom `n624-latex` bez argumentów lub użyj `n624-latex menu` (`latex-render menu`). Wpisz numer. Esc wraca do poprzedniego menu. Ctrl+C lub koniec danych zamyka menu. Połączenie zmienia się tylko na tę sesję. Naciśnij Enter, aby odmówić usunięcia lub zastąpienia. Menu nie otwiera się z opcją `--json` ani po przekierowaniu wejścia lub wyjścia.
 
 W terminalu możesz pominąć ID w `n624-latex jobs download` i `n624-latex admin api-keys rotate`. Przesuń `>` strzałkami i naciśnij Enter lub wpisz numer. Przed usunięciem lub wymianą sprawdź nazwę.
+
+W CLI administratora `api-keys get` pokazuje wszystkie klucze, `revoke` obejmuje też wygasłe klucze, których nie unieważniono, a `rotate` pokazuje tylko aktywne klucze. Jeśli lista i szczegóły zwracają kod 403, sprawdź wpisany identyfikator przed zatwierdzeniem zmiany. Przed zatwierdzeniem logowania sprawdź nazwę, e-mail i dostawcę tożsamości. Bez identyfikacji wnioskodawcy nie można zatwierdzić wniosku. Przy łączeniu sprawdź też nazwę i e-mail istniejącego konta.
 
 Wybierz Project, wersję, Job lub Source z listy. **Więcej** otwiera następną stronę. Filtruj zadania konta według stanu, w tym zadania jednorazowe. Podglądy szkiców są pomijane. Wybierz Source, aby zobaczyć pliki. Ostatnio wybrany lub utworzony element jest pierwszy do czasu zmiany połączenia.
 
@@ -142,7 +144,7 @@ aby środowisko wykonawcze serwera zawierało japońską kolekcję językową.
 | XeLaTeX | Obsługuje `fontspec`. Sprawdź, czy dokument korzysta z pakietów przeznaczonych wyłącznie dla LuaTeX. |
 | pLaTeX / upLaTeX | Użyj japońskiej klasy dokumentu zgodnej z silnikiem. Przy `jsarticle` w upLaTeX podaj opcję klasy `uplatex`. |
 
-Przetwarzanie bibliografii zależy od pakietów i konfiguracji dokumentu. Dołącz pliki `.bib` oraz własne `.bst`. Dokumenty BibTeX w pLaTeX i upLaTeX korzystają odpowiednio z pBibTeX i upBibTeX. Informacje o weryfikacji PDF, SVG i położenia SVG znajdziesz w opisie [środowiska renderowania](/app/environment/).
+Przetwarzanie bibliografii zależy od pakietów i konfiguracji dokumentu. Dołącz pliki `.bib` oraz własne `.bst`. Dokumenty BibTeX w pLaTeX i upLaTeX korzystają odpowiednio z pBibTeX i upBibTeX. Informacje o weryfikacji PDF i SVG znajdziesz w opisie [środowiska renderowania](/app/environment/).
 
 ### Konwersja ZIP i pobieranie wielu plików wynikowych {#zip-複数の出力を指定する}
 

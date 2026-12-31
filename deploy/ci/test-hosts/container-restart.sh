@@ -34,6 +34,21 @@ stage=build
 if [[ ${HTTPS_CONFIG_RECOVERY:-false} == true ]]; then
     # Only the allowlisted artifact can leave this guest, including on failure.
     exec >/dev/null 2>&1
+elif [[ ${HTTPS_PREDECESSOR_GUEST:-false} == true ]]; then
+    # Only the two public guest records may reach the job log. In particular
+    # the deployment helper can report failures on stdout as well as stderr.
+    exec 2>/dev/null > >(
+        flags='"prerequisitesOnly":true,"published":false,"qualified":false'
+        builds='^https-builds-guest \{'
+        builds+=$flags
+        builds+=',"phase":"(pause|apply)","predecessorGuest":true,"architecture":"(amd64|arm64)"'
+        builds+=',"receipt":"sha256:[a-f0-9]{64}","previous":"sha256:[a-f0-9]{64}","current":"sha256:[a-f0-9]{64}"\}$'
+        restore='^https-encrypted-restore \{"architecture":"(amd64|arm64)","version":"1\.13\.0-rc\.[1-9][0-9]*"'
+        restore+=',"commit":"[a-f0-9]{40}","digest":"sha256:[a-f0-9]{64}","recovery":"rp-[0-9]{13}-[a-f0-9]{12}"'
+        restore+=',"ciphertext":"[a-f0-9]{64}","sqliteUserVersion":[0-9]+,"schema":[0-9]+,"storageFiles":[0-9]+'
+        restore+=',"database":true,"ownerLogin":true,"logout":true,"freshRender":true,'
+        LC_ALL=C grep --line-buffered -aE -e "$builds" -e "$restore$flags"'\}$'
+    )
 fi
 copy_evidence() {
     # Replace the previous copy only with complete records from this boot.
@@ -52,9 +67,18 @@ transition_failure() {
         if [[ $stage == pause || $stage == apply ]]; then
             detail=$(guest head -c 64 /run/transition-stage 2>/dev/null) || detail=
             case "$detail" in
-                https-builds-verification|fence|fenced-boot|preflight-retry|https-stage|https-bootstrap|https-runtime|https-recovery|https-serving|https-cleanup)
+                https-builds-verification|fence|fenced-boot|preflight-retry)
                     stage=$stage/$detail ;;
-                config-runtime|config-recording|config-stop|ingress-access|ingress-helper|ingress-observer-start)
+                https-stage|https-bootstrap|https-preflight|https-historical|https-deb|https-dpkg|https-extract|https-payload|https-launcher|\
+                https-policy|https-verifier|https-maintenance|https-transfer|https-dispatch|https-updater|https-apply|https-deployed|\
+                https-publication|https-runtime|https-trial|https-rebind|https-restart|https-inventory|https-notify|https-recovery|\
+                https-point-create|https-point-check|https-serving|https-snapshot|https-decrypt|https-tls|\
+                https-seed|https-services|https-gateway|https-listener|https-routes|https-recheck|https-cleanup)
+                    if [[ ${HTTPS_PREDECESSOR_GUEST:-false} == true ]]; then stage=$stage/$detail; fi ;;
+                config-services|config-runtime|config-recording|config-guest|config-lock|config-release|config-access|\
+                config-selection|config-sample|config-tls|config-worker|config-files|config-intent|config-routes|\
+                config-inspect|config-seed|config-journal|config-rejection|config-recheck|config-binding|config-append|\
+                config-stop|ingress-access|ingress-helper|ingress-observer-start)
                     if [[ ${HTTPS_CONFIG_RECOVERY:-false} == true ]]; then stage=$stage/$detail; fi ;;
             esac
         fi
@@ -94,6 +118,8 @@ cleanup() {
     if [[ -n $mode && ${HOSTNAME_ACCEPTANCE:-false} == true && ($stage == hostname || $stage == evidence) ]]; then
         volume_limit=90s
         verify_volumes=true
+    elif [[ ${HTTPS_CONFIG_RECOVERY:-false} == true || ${HTTPS_PREDECESSOR_GUEST:-false} == true ]]; then
+        verify_volumes=true
     elif [[ $stage == font-inspection ]]; then
         # Charge failure collection and guest removal against the 150s grace.
         # Reserve 5s for KILL, 15s each for ls and image rm, and 10s slack.
@@ -111,13 +137,28 @@ cleanup() {
     if (( volume_status != 0 )); then volumes_removed=false; fi
     if [[ $guest_removed == false || $volumes_removed == false ]]; then removed=false; fi
     if [[ ${HTTPS_PREDECESSOR_GUEST:-false} == true || ${HTTPS_CONFIG_RECOVERY:-false} == true ]]; then
-        run_docker 10s image rm "$image" >/dev/null 2>&1 || removed=false
+        local image_status=0 files_status=0 detail
+        run_docker 10s image rm "$image" >/dev/null 2>&1 || image_status=$?
         if [[ ${HTTPS_CONFIG_RECOVERY:-false} == true ]]; then
-            rm -f "$RUNNER_TEMP/config-recovery.jsonl" "$RUNNER_TEMP/config-recovery.jsonl.next" || removed=false
+            rm -f "$RUNNER_TEMP/config-recovery.jsonl" "$RUNNER_TEMP/config-recovery.jsonl.next" || files_status=$?
         else
-            rm -f "$RUNNER_TEMP/serving-a.jsonl" "$RUNNER_TEMP/serving-a.jsonl.next" || removed=false
+            rm -f "$RUNNER_TEMP/serving-a.jsonl" "$RUNNER_TEMP/serving-a.jsonl.next" || files_status=$?
         fi
-        if [[ $removed == false ]]; then
+        if (( image_status != 0 || files_status != 0 )) || [[ $removed == false ]]; then
+            # Preserve the terminal destroy failure even on multiple faults.
+            for detail in guest volumes image files; do
+                local code
+                case "$detail" in
+                    guest) code=$guest_status ;;
+                    volumes) code=$volume_status ;;
+                    image) code=$image_status ;;
+                    files) code=$files_status ;;
+                esac
+                if (( code != 0 )); then
+                    if (( code == 124 )); then detail=$detail-timeout; fi
+                    printf '{"phase":"failed","stage":"destroy/%s","status":1}\n' "$detail" >> "$RUNNER_TEMP/transition.jsonl"
+                fi
+            done
             echo '{"phase":"failed","stage":"destroy","status":1}' >> "$RUNNER_TEMP/transition.jsonl"
             exit 1
         fi

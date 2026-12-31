@@ -4,10 +4,10 @@ category: Web app
 title: Edit and compile in the browser
 description: Compile a TeX file or ZIP, edit project drafts, and download PDF and SVG output.
 navOrder: 12
-updated: "2026-12-30"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "5a6ca8b1e925"
-translatedFrom: "d58ec8f66dff"
+revision: "2e65becf4955"
+translatedFrom: "ef14368d1581"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -28,7 +28,7 @@ Choose a folder or ZIP and select **Upload without converting** to save a tempor
 
 The browser counts jobs with unknown status toward the limit of three. If documents are waiting, choose **Send again** when the connection returns. The browser resumes checking accepted jobs.
 
-To use an engine other than LuaLaTeX, open **Destination and output options** and select **Engine**. The [rendering environment](/app/environment/) lists available engines and shows which support verified PDF output, SVG output, and SVG placement. pLaTeX and upLaTeX require the Japanese collection on the server.
+To use an engine other than LuaLaTeX, open **Destination and output options** and select **Engine**. The [rendering environment](/app/environment/) lists available engines and shows which support verified PDF and SVG output. pLaTeX and upLaTeX require the Japanese collection on the server.
 
 **Check fonts** Open the uploaded Source or the menu for a saved revision. A check uses the selected engine and fonts. It never downloads or replaces fonts. Save changes as a new revision. **Sample text (optional, up to 32 UTF-16 units)** — Only isolated characters in a unique Runtime face can be checked. Unchecked characters may still be supported. Registration alone cannot confirm loading, shaping or PDF embedding. Check the log and PDF.
 

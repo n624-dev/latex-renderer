@@ -223,7 +223,7 @@ it.each([
   ["\u001b[A\u001b[A\r", 2],
   ["2\r", 1],
   ["\u001b", -1],
-  ["\u0003", -1],
+  ["\u0003", -2],
 ] as const)(
   "handles terminal input %j and releases the terminal",
   async (keys, expected) => {
@@ -235,7 +235,8 @@ it.each([
     );
     const choice = choose("Test", ["A", "B", "C"]);
     input.write(keys);
-    if (expected === -1) await expect(choice).rejects.toBe(back);
+    if (expected === -2) await expect(choice).rejects.toBe(exit);
+    else if (expected === -1) await expect(choice).rejects.toBe(back);
     else expect(await choice).toBe(expected);
     expect(input.listenerCount("keypress")).toBe(0);
     expect(input.isPaused()).toBe(true);
@@ -344,6 +345,7 @@ it.each(["enter", "escape", "interrupt", "eof", "error", "output", "redraw"])(
       );
     if (mode === "output" || mode === "error" || mode === "redraw")
       await expect(result).rejects.toThrow("failed");
+    else if (mode === "interrupt") await expect(result).rejects.toBe(exit);
     else
       expect(await result).toBe(
         mode === "enter" ? 1 : mode === "eof" ? null : undefined,
@@ -358,3 +360,80 @@ it.each(["enter", "escape", "interrupt", "eof", "error", "output", "redraw"])(
     expect(input.isRaw).toBe(false);
   },
 );
+
+it("erases the frame and each wrapped invalid number or alias before retrying", async () => {
+  const answers = ["99", "abcd界界界", "界界界界界界界界", "second"];
+  const rows: number[] = [];
+  let count = 0;
+  const io: MenuTerminal = {
+    columns: 5,
+    rows: 7,
+    write: (line) => {
+      expect(terminalWidth(line)).toBeLessThanOrEqual(5);
+      count++;
+    },
+    redraw: (n) => {
+      rows.push(n - count);
+      count = 0;
+    },
+    ask: (move) => {
+      expect(move?.(0)).toBe("");
+      return Promise.resolve(answers.shift());
+    },
+  };
+  expect(
+    await chooseTerminal(io, "選択", ["A", "B"], "戻る", "ja", [
+      "first",
+      "second",
+    ]),
+  ).toBe(1);
+  expect(rows).toEqual([1, 3, 4]);
+});
+
+it.each(["\x1b", "\x03", "EOF"])(
+  "cancels text, defaults and confirmations on %j",
+  async (key) => {
+    for (const confirm of [false, true]) {
+      const input = new PassThrough();
+      const nav = navigation(terminalIO(input, new PassThrough()), vi.fn());
+      const result = confirm
+        ? nav.confirm("Apply")
+        : nav.ask("File", "main.tex");
+      if (key === "EOF") input.end("y");
+      else input.write("y" + key);
+      await expect(result).rejects.toBe(key === "\x1b" ? back : exit);
+      expect(input.listenerCount("keypress")).toBe(0);
+    }
+  },
+);
+
+it("uses readline's actual input rows across invalid entries and arrow recovery", async () => {
+  const input = new PassThrough();
+  const output = Object.assign(new PassThrough(), { columns: 10, rows: 20 });
+  const io = terminalIO(input, output);
+  const frames: number[] = [];
+  let count = 0;
+  const write = io.write;
+  io.write = (line) => {
+    count++;
+    write(line);
+  };
+  io.redraw = (height) => {
+    frames.push(height - count);
+    count = 0;
+  };
+  const ask = io.ask;
+  const keys = ["99\r", "界界界界界界界界界界界\r", "bad\r", "\x1b[B\r"];
+  io.ask = (move) => {
+    const pending = ask(move);
+    const key = keys.shift();
+    if (!key) throw Error("extra read");
+    input.write(key);
+    return pending;
+  };
+  expect(
+    await chooseTerminal(io, "Pick", ["A", "B"], "Back", "en", ["a", "b"]),
+  ).toBe(1);
+  expect(frames).toEqual([1, 3, 1, 0]);
+  expect(input.listenerCount("keypress")).toBe(0);
+});

@@ -6,8 +6,8 @@ description: Configura la autenticación, HTTPS y los límites de ejecución en 
 navOrder: 64
 updated: "2026-12-31"
 since: "v1.4.0"
-revision: "0a62dd69ab15"
-translatedFrom: "9c2d6ed8009c"
+revision: "a5aa212100fd"
+translatedFrom: "1984f47ddbe9"
 ---
 
 ## Elegir un procedimiento {#どの手順を使うか}
@@ -79,6 +79,8 @@ Abre una categoría y selecciona los ajustes que quieras cambiar. Pulsa Enter pa
 La configuración inicial muestra los requisitos y el espacio libre. Puedes registrar el agente u omitirlo. En un servidor instalado, consulta el estado y la recuperación tras actualizar, gestiona el agente o elige la recuperación local. Revisa el destino antes de escribir `APPLY`. Revocar todas las claves externas también desactiva las de renderizado. En `n624-latex admin`, elige `tex` → `history` para ver motivos y resultados.
 
 En la terminal puedes omitir `--approval` con `config apply`, al cambiar el relé HTTPS o al rotar o eliminar claves de tickets. Revisa el plan y escribe `y` para aplicarlo. Para `restore apply`, escribe el nombre exacto de la copia.
+
+Si se interrumpe la restauración, elige `RECOVER` en el menú de restauración y escribe `RECOVER` para confirmar, aunque no se cargue la lista.
 
 ### Configuración no interactiva {#non-interactive-server-settings}
 

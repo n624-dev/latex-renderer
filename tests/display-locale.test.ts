@@ -31,6 +31,7 @@ import { menuCatalog } from "../apps/cli/src/menu-messages.js";
 import { adminCliCatalog } from "../apps/admin-cli/src/messages.js";
 import {
   adminCatalog,
+  createAdminMessage,
   validateAdminCatalogs,
 } from "../apps/admin-web/src/admin-messages.js";
 import {
@@ -175,6 +176,26 @@ describe("display locale", () => {
       expect(admin.cleanupUnchanged).toBe(app.cleanupUnchanged);
       expect(app.cleanupUnchanged).not.toBe(app.cleanupRemove);
       expect(admin.cleanupBackup).not.toBe(admin.cleanupBackupPending);
+    },
+  );
+
+  it.each(displayLocales)(
+    "names the delivery setting exactly as in server setup in %s",
+    (locale) => {
+      const admin = adminCatalog(locale);
+      const setting = setupTexts(locale).delivery;
+      expect(admin.delivery).toBe(setting);
+      const help = createAdminMessage(admin)("deliverySetupHelp", {
+        delivery: admin.delivery,
+      });
+      expect(help).toContain(setting);
+      for (const text of [
+        admin.deliveryEmail,
+        admin.deliveryPending,
+        admin.deliverySetup,
+        help,
+      ])
+        expect(text).not.toMatch(/[・·/]/);
     },
   );
 

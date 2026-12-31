@@ -502,6 +502,11 @@ it.each([
         t.stableChannel,
       );
     } else {
+      const labels = page
+        .locator(".engine-table tbody tr")
+        .first()
+        .locator('td .phone-only[aria-hidden="true"]:visible');
+      expect(await labels.allTextContents()).toEqual(["PDF", "SVG"]);
       expect(
         await page
           .locator(".engine-table .st")
@@ -509,6 +514,7 @@ it.each([
           .evaluate((el) => getComputedStyle(el).columnGap),
       ).toBe("6px");
       await page.setViewportSize({ width: 1440, height: 850 });
+      expect(await labels.count()).toBe(0);
       const lines = await page
         .locator(".engine-table tbody tr")
         .first()
@@ -516,6 +522,7 @@ it.each([
         .evaluateAll((cells) =>
           cells.map((el) => getComputedStyle(el).borderTopColor),
         );
+      expect(lines).toHaveLength(3);
       expect(new Set(lines).size).toBe(1);
     }
   } finally {

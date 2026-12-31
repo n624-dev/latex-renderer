@@ -1,5 +1,6 @@
 import {
   chooseTerminal,
+  interrupted,
   terminalIO,
   writeMenuLine,
 } from "../../packages/server-setup-core/src/terminal-picker.mjs";
@@ -231,7 +232,10 @@ export async function ticketCommand(
       ids,
       words.back,
       terminalSetupLocale(),
-    );
+    ).catch((error) => {
+      if (error !== interrupted) throw error;
+      return null;
+    });
     if (index == null) return 2;
     kid = ids[index];
   }

@@ -6,17 +6,19 @@ description: Compila TeX en una terminal y descarga PDF, registros y vistas prev
 navOrder: 30
 updated: "2026-12-31"
 since: "v1.0.0"
-revision: "456f77fdf771"
-translatedFrom: "ba51ac0c9b70"
+revision: "1106b42c3144"
+translatedFrom: "969e5244dcf3"
 ---
 
 En la carpeta que contiene `main.tex`, ejecuta `n624-latex main.tex` para guardar el PDF en esa misma carpeta. Si es tu primera vez, [instala la CLI](/es/docs/client/) y configura la conexión.
 
 Para ver la ayuda en el idioma del terminal, ejecuta `n624-latex render --help` o `n624-latex admin --help`. En el servidor usa `sudo n624-latex server config --help --format text`. La configuración del servidor devuelve JSON por defecto. En scripts añade `--json` a los comandos de documentos y administración.
 
-En una terminal, ejecuta `n624-latex` sin argumentos o usa `n624-latex menu` (`latex-render menu`). Elige un número. Esc o Ctrl+C permite volver o salir. El cambio de conexión solo dura esta sesión. Pulsa Intro para rechazar el borrado o la sustitución. El menú no se abre con `--json` ni al redirigir la entrada o la salida.
+En una terminal, ejecuta `n624-latex` sin argumentos o usa `n624-latex menu` (`latex-render menu`). Elige un número. Esc vuelve al menú anterior. Ctrl+C o el fin de la entrada cierra el menú. El cambio de conexión solo dura esta sesión. Pulsa Intro para rechazar el borrado o la sustitución. El menú no se abre con `--json` ni al redirigir la entrada o la salida.
 
 En la terminal puedes omitir el ID en `n624-latex jobs download` o `n624-latex admin api-keys rotate`. Mueve `>` con las flechas y pulsa Enter o escribe un número. Comprueba el nombre antes de eliminar o rotar.
+
+En la CLI de administración, `api-keys get` muestra todas las claves, `revoke` incluye las caducadas sin revocar y `rotate` solo muestra las activas. Si la lista y los detalles devuelven 403, revisa el ID introducido antes de confirmar el cambio. Antes de aprobar el acceso, compruebe el nombre, el correo y el proveedor. Sin identificar al solicitante no se puede aprobar. Si vincula una cuenta existente, compruebe también su nombre y correo.
 
 Elige un Project, una revisión, un Job o un Source de la lista. Pulsa **Ver más** para pasar de página. Filtra por estado los trabajos de la cuenta, incluidos los puntuales. Se excluyen las vistas previas de borradores. Selecciona un Source para ver sus archivos. Lo último que elegiste o creaste aparece primero hasta que cambies de conexión.
 
@@ -142,7 +144,7 @@ que el entorno de ejecución del servidor incluya la colección de japonés.
 | XeLaTeX | Admite `fontspec`. Comprueba si hay paquetes exclusivos de LuaTeX. |
 | pLaTeX / upLaTeX | Usa una clase de documento japonesa compatible con el motor. Para `jsarticle` en upLaTeX, especifica la opción de clase `uplatex`. |
 
-El procesamiento bibliográfico depende de los paquetes y la configuración del documento. Incluye los `.bib` y los `.bst` propios. Los documentos BibTeX en pLaTeX y upLaTeX usan pBibTeX y upBibTeX, respectivamente. Consulta en el [entorno de renderizado](/app/environment/) la verificación de PDF, SVG y posición de los SVG.
+El procesamiento bibliográfico depende de los paquetes y la configuración del documento. Incluye los `.bib` y los `.bst` propios. Los documentos BibTeX en pLaTeX y upLaTeX usan pBibTeX y upBibTeX, respectivamente. Consulta en el [entorno de renderizado](/app/environment/) la verificación de PDF y SVG.
 
 ### Convertir un ZIP o solicitar varias salidas {#zip-複数の出力を指定する}
 

@@ -6,8 +6,8 @@ description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotow
 navOrder: 64
 updated: "2026-12-31"
 since: "v1.4.0"
-revision: "122ff6b7b0fc"
-translatedFrom: "9c2d6ed8009c"
+revision: "80bca0d2864a"
+translatedFrom: "1984f47ddbe9"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -79,6 +79,8 @@ Otwórz kategorię i wybierz ustawienia, które chcesz zmienić. Naciśnij Enter
 Przy pierwszej konfiguracji zobaczysz wymagania i wolne miejsce. Możesz zarejestrować agenta lub pominąć ten krok. Na zainstalowanym serwerze sprawdź gotowość i odzyskiwanie po aktualizacji, zarządzaj agentem lub wybierz odzyskiwanie lokalne. Sprawdź cel przed wpisaniem `APPLY`. Unieważnienie wszystkich kluczy zewnętrznych wyłącza też klucze renderowania. Aby zobaczyć powody i wyniki, wybierz `tex` → `history` w `n624-latex admin`.
 
 W terminalu możesz pominąć `--approval` przy `config apply`, zmianach przekaźnika HTTPS oraz wymianie lub usuwaniu kluczy biletów. Sprawdź plan i wpisz `y`, aby go zastosować. Przy `restore apply` wpisz dokładną nazwę kopii.
+
+Po przerwaniu przywracania wybierz `RECOVER` w menu przywracania i wpisz `RECOVER`, aby potwierdzić, nawet jeśli lista się nie ładuje.
 
 ### Konfiguracja nieinteraktywna {#non-interactive-server-settings}
 

@@ -5,6 +5,8 @@ import {
 } from "../../../packages/server-setup-core/src/terminal-messages.mjs";
 import {
   chooseTerminal,
+  interrupted,
+  menuBack,
   targetRows,
 } from "../../../packages/server-setup-core/src/terminal-picker.mjs";
 import { AppError } from "@latex-renderer/shared";
@@ -18,8 +20,8 @@ export type Run = (
   operands?: string[],
   options?: string[],
 ) => Promise<unknown>;
-export const back = new Error("back");
-export const exit = new Error("exit");
+export const back = menuBack;
+export const exit = interrupted;
 
 export function navigation(io: MenuTerminal, run: Run) {
   const locale = terminalDisplayLocale(process.env);

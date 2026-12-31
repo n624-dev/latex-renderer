@@ -1424,6 +1424,7 @@ it.each([
   "keeps %s controls usable on phones, tablets, desktop and 200 percent layout zoom",
   async (kind) => {
     const { page, errors } = await fixture(kind);
+    if (kind === "docs") await page.locator(".top .menu > summary").waitFor();
     if (kind !== "docs")
       await page.waitForFunction(() =>
         Boolean(document.querySelector("#updated")?.textContent),

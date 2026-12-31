@@ -1,3 +1,4 @@
+import { menuBack } from "../../packages/server-setup-core/src/terminal-picker.mjs";
 import {
   deliveryFeedback,
   deliveryConfirmation,
@@ -229,10 +230,18 @@ async function ownerPreparation(io, requirements) {
     result.loginName = (await io.ask(t("ownerLoginName") + " ")).trim();
     result.password = await passwordInput(io);
   } else {
-    result.secretOnly =
-      method === "oidc" &&
-      requirements.canStageSecretOnly &&
-      (await choose(io, [t("secretOnly")], t("chooseSecretOnly"))) === 0;
+    result.secretOnly = false;
+    if (method === "oidc" && requirements.canStageSecretOnly) {
+      const choice = io.picker
+        ? await choose(
+            io,
+            [t("exactProviderSubjectNotEmail"), t("secretOnly")],
+            t("prepareMethod"),
+          )
+        : await choose(io, [t("secretOnly")], t("chooseSecretOnly"));
+      if (io.picker && choice < 0) return;
+      result.secretOnly = choice === (io.picker ? 1 : 0);
+    }
     if (!result.secretOnly)
       result.subject = await io.askSecret(
         t("exactProviderSubjectNotEmail") + " ",
@@ -367,15 +376,29 @@ function showConfirmation(io, fields, value, initial, ingress) {
 }
 
 export async function runServerSetupCui(host, io, operations, finish) {
-  const result = await runSession(host, io, operations);
-  if (result.restore) {
-    const { restoreMenu } = await import("./restore-command.mjs");
-    return restoreMenu(io);
+  for (;;) {
+    const result = await runSession(host, io, operations);
+    if (result.restore) {
+      const { restoreMenu } = await import("./restore-command.mjs");
+      try {
+        return await restoreMenu(io);
+      } catch (error) {
+        if (error === menuBack) continue;
+        throw error;
+      }
+    }
+    if (result.applied) await finish?.();
+    return result;
   }
-  if (result.applied) await finish?.();
-  return result;
 }
 
+async function askOrBack(io, prompt) {
+  try {
+    return await io.ask(prompt);
+  } catch (error) {
+    if (error !== menuBack) throw error;
+  }
+}
 async function runSession(host, io, operations) {
   const session = createServerSetupSession(host);
   function warnIfUnaudited(result) {
@@ -523,7 +546,10 @@ async function runSession(host, io, operations) {
           continue;
         }
         if (selected === categories.length + 1) {
-          if ((await io.ask(t("confirmRecovery") + " ")).trim() !== "RECOVER")
+          if (
+            (await askOrBack(io, t("confirmRecovery") + " "))?.trim() !==
+            "RECOVER"
+          )
             continue;
           const result = await recover();
           if (result.phase === "complete") {
@@ -560,7 +586,11 @@ async function runSession(host, io, operations) {
                 )
               ];
             if (!item) break;
-            await editSetting(io, item, draft, edited);
+            try {
+              await editSetting(io, item, draft, edited);
+            } catch (error) {
+              if (error !== menuBack) throw error;
+            }
           }
           continue;
         }
@@ -602,6 +632,9 @@ async function runSession(host, io, operations) {
           continue;
         }
         let checked;
+        // Session validation masks credential errors. Keep terminal cancellation
+        // local so a cancelled read never becomes a validation retry.
+        let interruptedRead;
         try {
           checked = await session.preview(patch, {
             patch: true,
@@ -613,7 +646,11 @@ async function runSession(host, io, operations) {
                       review,
                       false,
                       canReuseWizardTls(state),
-                    ),
+                    ).catch((error) => {
+                      if (error === menuBack || error.name === "AbortError")
+                        interruptedRead = error;
+                      throw error;
+                    }),
                 }
               : {}),
           });
@@ -644,20 +681,29 @@ async function runSession(host, io, operations) {
             });
           }
         } catch (error) {
+          if (interruptedRead === menuBack || error === menuBack) continue;
+          if (interruptedRead) throw interruptedRead;
+          if (error.name === "AbortError") throw error;
           io.print(t(error.code ?? "retrySettings"));
           continue;
         }
         const value = wizardConfirmation(state, checked);
         if (!value.confirmation) continue;
         showConfirmation(io, fields, value, initial, ingress);
-        const credentials = initial
-          ? await installCredentials(io, value.review, true, false)
-          : undefined;
-        if (
-          (await io.ask(t("typeApplyToApplyAnythingElse") + " ")) !== "APPLY"
-        ) {
-          io.print(t("cancelledNoSettingsApplied"));
-          return { applied: false };
+        let credentials;
+        try {
+          credentials = initial
+            ? await installCredentials(io, value.review, true, false)
+            : undefined;
+          if (
+            (await io.ask(t("typeApplyToApplyAnythingElse") + " ")) !== "APPLY"
+          ) {
+            io.print(t("cancelledNoSettingsApplied"));
+            return { applied: false };
+          }
+        } catch (error) {
+          if (error === menuBack) continue;
+          throw error;
         }
         try {
           warnIfUnaudited(await session.apply(value.confirmation, credentials));
@@ -731,6 +777,7 @@ async function runIngressPolicyCui(run, io) {
     io.print(t("hostDone"));
     if (result.audit === "failed") io.print(t("auditWriteFailed"));
   } catch (error) {
+    if (error === menuBack) return;
     if (error.name === "AbortError") throw error;
     io.print(
       t(error.code === "SETTINGS_CHANGED" ? error.code : "couldNotVerify"),
@@ -743,127 +790,34 @@ export async function runDeliveryCui(run, io) {
   try {
     const review = await run({ action: "status" });
     const channels = ["webhook", "smtp"];
-    const channel =
-      channels[
-        await choose(
-          io,
-          channels.map(
-            (name) =>
-              name +
-              ": " +
-              t(review[name].length ? "enabled" : "disabled") +
-              (review.saved[name] ? " (ID " + review.saved[name] + ")" : ""),
-          ),
-          t("delivery"),
-        )
-      ];
-    if (!channel) return;
-    const current = review[channel];
-    const actions = current.length
-      ? ["change", "deliveryKinds", "deliveryTest", "deliveryDisable"]
-      : ["change"];
-    const operation =
-      actions[
-        await choose(
-          io,
-          actions.map((key) => t(key)),
-          t("selectAnOption"),
-        )
-      ];
-    if (!operation) return;
-    const action =
-      operation === "deliveryTest"
-        ? "test"
-        : operation === "deliveryDisable"
-          ? "disable"
-          : "set";
-    const expectedVersion = review.versions?.[channel];
-    if (!expectedVersion) return io.print(t("SETTINGS_CHANGED"));
-    const request = {
-      action,
-      channel,
-      expectedId: review.saved[channel],
-      expectedVersion,
-    };
-    if (action === "set") {
-      io.print(t("deliveryHelp"));
-      const selected = new Set(current);
-      for (;;) {
-        const index = await choose(
-          io,
-          [
-            ...review.kinds.map(
-              (kind) => (selected.has(kind) ? "[x] " : "[ ] ") + t(kind),
+    for (;;) {
+      const channel =
+        channels[
+          await choose(
+            io,
+            channels.map(
+              (name) =>
+                name +
+                ": " +
+                t(review[name].length ? "enabled" : "disabled") +
+                (review.saved[name] ? " (ID " + review.saved[name] + ")" : ""),
             ),
-            t("applyTheseSettings"),
-          ],
-          t("deliveryKinds"),
-        );
-        if (index < 0) return;
-        if (index === review.kinds.length) break;
-        const kind = review.kinds[index];
-        if (selected.has(kind)) selected.delete(kind);
-        else selected.add(kind);
-      }
-      if (!selected.size) {
-        io.print(t("invalidSettings"));
-        return;
-      }
-      request.kinds = [...selected];
-      if (operation === "change") {
-        const destination = {};
-        for (const key of review.fields[channel]) {
-          const label =
-            key === "password" ? t("password") : t("delivery_" + key);
-          if (key === "connection") {
-            const modes = ["tls", "starttls", "plainLoopback"];
-            const mode =
-              modes[
-                await choose(
-                  io,
-                  modes.map((name) => t("delivery_" + name)),
-                  label,
-                )
-              ];
-            if (!mode) return;
-            destination[key] = mode;
-          } else if (key === "login")
-            destination[key] = (await io.askSecret(label + " ")).trim();
-          else if (["url", "key", "password"].includes(key))
-            destination[key] = await io.askSecret(label + " ");
-          else {
-            const value = (await io.ask(label + " ")).trim();
-            destination[key] = key === "port" ? Number(value) : value;
-          }
+            t("delivery"),
+          )
+        ];
+      if (!channel) return;
+      for (;;) {
+        try {
+          if ((await deliveryAction(run, io, review, channel)) === menuBack)
+            break;
+          return;
+        } catch (error) {
+          if (error !== menuBack) throw error;
         }
-        request.destination = destination;
       }
     }
-    const confirmation = deliveryConfirmation(review, request, t);
-    if (!confirmation) return io.print(t("invalidSettings"));
-    io.print(confirmation.question);
-    for (const [label, value] of confirmation.rows)
-      io.print(label + ": " + value);
-    if (confirmation.help) io.print(confirmation.help);
-    if (
-      (await io.ask(t("typeApplyToApplyAnythingElse") + " ")).trim() !== "APPLY"
-    )
-      return;
-    try {
-      await run(request);
-    } catch (error) {
-      if (error?.code === "SETTINGS_CHANGED") throw error;
-      const rejected = [
-        "INVALID_REQUEST",
-        "SESSION_BUSY",
-        "REQUEST_TOO_LARGE",
-      ].includes(error?.code);
-      return io.print(
-        deliveryFeedback(channel, action, rejected ? "rejected" : "unknown", t),
-      );
-    }
-    io.print(deliveryFeedback(channel, action, "accepted", t));
   } catch (error) {
+    if (error.name === "AbortError") throw error;
     io.print(
       t(
         error?.code === "SETTINGS_CHANGED"
@@ -872,6 +826,114 @@ export async function runDeliveryCui(run, io) {
       ),
     );
   }
+}
+async function deliveryAction(run, io, review, channel) {
+  const current = review[channel];
+  const actions = current.length
+    ? ["change", "deliveryKinds", "deliveryTest", "deliveryDisable"]
+    : ["change"];
+  const operation =
+    actions[
+      await choose(
+        io,
+        actions.map((key) => t(key)),
+        t("selectAnOption"),
+      )
+    ];
+  if (!operation) return io.picker ? menuBack : undefined;
+  const action =
+    operation === "deliveryTest"
+      ? "test"
+      : operation === "deliveryDisable"
+        ? "disable"
+        : "set";
+  const expectedVersion = review.versions?.[channel];
+  if (!expectedVersion) return io.print(t("SETTINGS_CHANGED"));
+  const request = {
+    action,
+    channel,
+    expectedId: review.saved[channel],
+    expectedVersion,
+  };
+  if (action === "set") {
+    io.print(t("deliveryHelp"));
+    const selected = new Set(current);
+    for (;;) {
+      const index = await choose(
+        io,
+        [
+          ...review.kinds.map(
+            (kind) => (selected.has(kind) ? "[x] " : "[ ] ") + t(kind),
+          ),
+          t("applyTheseSettings"),
+        ],
+        t("deliveryKinds"),
+      );
+      if (index < 0 && io.picker) throw menuBack;
+      if (index < 0) return;
+      if (index === review.kinds.length) break;
+      const kind = review.kinds[index];
+      if (selected.has(kind)) selected.delete(kind);
+      else selected.add(kind);
+    }
+    if (!selected.size) {
+      io.print(t("invalidSettings"));
+      return;
+    }
+    request.kinds = [...selected];
+    if (operation === "change") {
+      const destination = {};
+      for (const key of review.fields[channel]) {
+        const label = key === "password" ? t("password") : t("delivery_" + key);
+        if (key === "connection") {
+          const modes = ["tls", "starttls", "plainLoopback"];
+          const mode =
+            modes[
+              await choose(
+                io,
+                modes.map((name) => t("delivery_" + name)),
+                label,
+              )
+            ];
+          if (!mode && io.picker) throw menuBack;
+          if (!mode) return;
+          destination[key] = mode;
+        } else if (key === "login")
+          destination[key] = (await io.askSecret(label + " ")).trim();
+        else if (["url", "key", "password"].includes(key))
+          destination[key] = await io.askSecret(label + " ");
+        else {
+          const value = (await io.ask(label + " ")).trim();
+          destination[key] = key === "port" ? Number(value) : value;
+        }
+      }
+      request.destination = destination;
+    }
+  }
+  const confirmation = deliveryConfirmation(review, request, t);
+  if (!confirmation) return io.print(t("invalidSettings"));
+  io.print(confirmation.question);
+  for (const [label, value] of confirmation.rows)
+    io.print(label + ": " + value);
+  if (confirmation.help) io.print(confirmation.help);
+  if (
+    (await io.ask(t("typeApplyToApplyAnythingElse") + " ")).trim() !== "APPLY"
+  )
+    return;
+  try {
+    await run(request);
+  } catch (error) {
+    if (error?.code === "SETTINGS_CHANGED") throw error;
+    const rejected = [
+      "INVALID_REQUEST",
+      "SESSION_BUSY",
+      "REQUEST_TOO_LARGE",
+    ].includes(error?.code);
+    return io.print(
+      deliveryFeedback(channel, action, rejected ? "rejected" : "unknown", t),
+    );
+  }
+  io.print(deliveryFeedback(channel, action, "accepted", t));
 }
 
 export async function runSetupBackupCui(retention, io) {
@@ -897,7 +959,10 @@ export async function runSetupBackupCui(retention, io) {
         [t("createFirstBackup"), t("refreshBackup")],
         t("backupChoose"),
       );
-      if (selected === -1) return;
+      if (selected === -1) {
+        if (io.picker) throw menuBack;
+        return;
+      }
       review = await retention(selected === 0 ? { create: true } : {});
     }
     if (review.status !== "review") return;
@@ -926,6 +991,7 @@ export async function runSetupBackupCui(retention, io) {
     );
     for (const warning of result.prune.warnings) io.print(t(warning));
   } catch (error) {
+    if (error === menuBack || error.name === "AbortError") throw error;
     io.print(
       t(
         error.code === "RETENTION_CONFIRMATION_REQUIRED"

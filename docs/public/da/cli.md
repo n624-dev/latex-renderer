@@ -6,17 +6,19 @@ description: Kompilér TeX i terminalen, og hent PDF-filer, logfiler og forhånd
 navOrder: 30
 updated: "2026-12-31"
 since: "v1.0.0"
-revision: "24102d11958c"
-translatedFrom: "ba51ac0c9b70"
+revision: "462c5636da87"
+translatedFrom: "969e5244dcf3"
 ---
 
 I mappen med `main.tex` skal du køre `n624-latex main.tex` for at gemme PDF-filen i samme mappe. Er det første gang, så [installér CLI](/da/docs/client/), og konfigurer forbindelsen.
 
 Kør `n624-latex render --help` eller `n624-latex admin --help` for at få hjælp på terminalens sprog. Brug `sudo n624-latex server config --help --format text` på serveren. Serverkonfigurationen giver som standard JSON. Tilføj `--json` til dokument- og administrationskommandoer i scripts.
 
-Kør `n624-latex` uden argumenter eller brug `n624-latex menu` (`latex-render menu`) i en terminal. Indtast et nummer. Esc eller Ctrl+C går tilbage eller afslutter. Forbindelsen ændres kun i denne session. Tryk på Enter for at afvise sletning eller erstatning. Menuen åbner ikke med `--json` eller ved omdirigering af input eller output.
+Kør `n624-latex` uden argumenter eller brug `n624-latex menu` (`latex-render menu`) i en terminal. Indtast et nummer. Esc går én menu tilbage. Ctrl+C eller afsluttet input lukker menuen. Forbindelsen ændres kun i denne session. Tryk på Enter for at afvise sletning eller erstatning. Menuen åbner ikke med `--json` eller ved omdirigering af input eller output.
 
 I terminalen kan du udelade ID for `n624-latex jobs download` og `n624-latex admin api-keys rotate`. Flyt `>` med piletasterne og tryk Enter eller indtast et nummer. Tjek navnet før sletning eller udskiftning.
+
+I administratorens CLI viser `api-keys get` alle nøgler, `revoke` også udløbne nøgler, der ikke er tilbagekaldt, og `rotate` kun aktive nøgler. Hvis både listen og detaljerne giver 403, skal du kontrollere det indtastede ID, før du bekræfter ændringen. Kontrollér navn, e-mail og udbyder før godkendelse af login. Hvis ansøgeren ikke kan identificeres, kan anmodningen ikke godkendes. Kontrollér også navn og e-mail på en eksisterende konto, der skal tilknyttes.
 
 Vælg Project, version, Job eller Source på listen. **Vis flere** åbner næste side. Filtrer kontoens job efter status, også engangsjob. Forhåndsvisninger af kladder er udeladt. Vælg en Source for at se filerne. Det senest valgte eller oprettede element står øverst, indtil du skifter forbindelse.
 
@@ -142,7 +144,7 @@ at serverens kørselsmiljø indeholder den japanske sprogsamling.
 | XeLaTeX | Understøtter `fontspec`. Se efter pakker, som kun virker med LuaTeX. |
 | pLaTeX / upLaTeX | Brug en japansk dokumentklasse, som passer til motoren. Ved `jsarticle` i upLaTeX skal du angive klassevalget `uplatex`. |
 
-Bibliografibehandlingen afhænger af dokumentets pakker og indstillinger. Medtag `.bib` og dine egne `.bst`. BibTeX-dokumenter bruger henholdsvis pBibTeX og upBibTeX i pLaTeX og upLaTeX. Se [renderingsmiljøet](/app/environment/) for verifikation af PDF, SVG og SVG-placering.
+Bibliografibehandlingen afhænger af dokumentets pakker og indstillinger. Medtag `.bib` og dine egne `.bst`. BibTeX-dokumenter bruger henholdsvis pBibTeX og upBibTeX i pLaTeX og upLaTeX. Se [renderingsmiljøet](/app/environment/) for verifikation af PDF og SVG.
 
 ### Konvertér et ZIP-arkiv eller anmod om flere outputfiler {#zip-複数の出力を指定する}
 

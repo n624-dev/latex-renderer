@@ -9,6 +9,7 @@ import { hasText, readPage } from "./list-responses.js";
 import { adminSource, updatePanel } from "./management-refresh.js";
 import { isReceipt, showNotificationCount } from "./notification-count.js";
 import {
+  copyText,
   dailyHeader,
   identityCheck,
   refreshDaily,
@@ -69,12 +70,6 @@ function isEntry(value: unknown): value is Entry {
 export function createNotifications(view: AdminView) {
   const { adminMessage: t, esc, fmt, out, me, err, ok, request } = view;
   const label = (key: AdminMessage) => esc(t(key));
-  // The controller stops its readers on pagehide. Recheck the session
-  // when returning from a service page through the back/forward cache.
-  window.addEventListener("pageshow", (event) => {
-    if (event.persisted && document.body.dataset.page === "notifications")
-      document.querySelector<HTMLButtonElement>("#refresh")?.click();
-  });
   return function notifications() {
     const signal = view.beginManagerWatch();
     dailyHeader(out);
@@ -101,9 +96,20 @@ export function createNotifications(view: AdminView) {
           typeof item.failed !== "boolean"
         )
           throw new Error(invalid);
-        return `<li><strong>${item.channel === "webhook" ? "Webhook" : "SMTP"}</strong> <span>${label(item.failed ? "failed" : item.enabled ? "enabled" : "disabled")}</span> <span>${label("queued")} ${item.pending}</span></li>`;
+        const queued =
+          item.pending > 0
+            ? `<span>${esc(t("deliveryPending", { count: item.pending }))}</span>`
+            : "";
+        const failure = item.failed ? statusBadge("failed", t("failed")) : "";
+        return `<li><strong>${item.channel === "webhook" ? "Webhook" : label("deliveryEmail")}</strong>
+          <div class="actions"><span>${label(item.enabled ? "enabled" : "disabled")}</span>${queued}${failure}</div></li>`;
       });
-      return `<section id="delivery"><h2>${label("delivery")}</h2><ul class="ops" role="list">${lines.join("")}</ul><code>sudo n624-latex server setup --web</code></section>`;
+      return `<section id="delivery"><h2>${label("delivery")}</h2><ul class="ops" role="list">${lines.join("")}</ul>
+        <details id="delivery-setup"><summary>${label("deliverySetup")}</summary>
+          <p>${esc(t("deliverySetupHelp", { delivery: t("delivery") }))}</p>
+          <div class="actions"><code>sudo n624-latex server setup --web</code>
+            <button type="button" data-copy-delivery>${label("copyCredential")}</button></div>
+        </details></section>`;
     }
     const pending = new Set<string>();
     const invalid = t("theServerReturnedAnInvalidResponse");
@@ -192,6 +198,11 @@ export function createNotifications(view: AdminView) {
       const button =
         event.target instanceof Element ? event.target.closest("button") : null;
       if (!button || button.disabled) return;
+      if (button.hasAttribute("data-copy-delivery")) {
+        const code = button.closest("details")?.querySelector("code");
+        if (code) copyText(button, code.textContent, t, { source: code });
+        return;
+      }
       const id = button.dataset.notificationDetails ?? button.dataset.seen;
       const item = items.find((entry) => entry.id === id);
       if (!item) return;

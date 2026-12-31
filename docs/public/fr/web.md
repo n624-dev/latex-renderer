@@ -4,10 +4,10 @@ category: Application web
 title: Convertir des documents dans le navigateur
 description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP et retrouvez vos conversions précédentes.
 navOrder: 12
-updated: "2026-12-30"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "67f899020ebf"
-translatedFrom: "d58ec8f66dff"
+revision: "efa202d755b6"
+translatedFrom: "ef14368d1581"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}
@@ -28,7 +28,7 @@ Choisissez un dossier ou un ZIP puis **Envoyer sans convertir** pour enregistrer
 
 Les tâches dont l’état est inconnu comptent dans la limite de trois. Si des documents sont en attente, cliquez sur **Renvoyer** une fois la connexion rétablie. Le navigateur reprend le suivi des tâches acceptées.
 
-Pour utiliser un moteur autre que LuaLaTeX, sélectionnez-le dans **Destination et options de sortie → Moteur**. L’[environnement de rendu](/app/environment/) indique les moteurs disponibles et les vérifications réalisées pour le PDF, les SVG et leur position. pLaTeX et upLaTeX nécessitent la collection japonaise sur le serveur.
+Pour utiliser un moteur autre que LuaLaTeX, sélectionnez-le dans **Destination et options de sortie → Moteur**. L’[environnement de rendu](/app/environment/) indique les moteurs disponibles et les vérifications réalisées pour le PDF et les SVG. pLaTeX et upLaTeX nécessitent la collection japonaise sur le serveur.
 
 **Vérifier les polices** Ouvrez la source envoyée ou le menu d’une révision enregistrée. La vérification utilise le moteur et les polices sélectionnés. Elle ne télécharge ni ne remplace de police. Enregistrez les modifications dans une nouvelle révision. **Exemple de texte (facultatif, 32 unités UTF-16 maximum)** — Seuls les caractères isolés sont vérifiés si une seule variante est identifiée dans le Runtime. Les caractères non vérifiés peuvent être disponibles. L’enregistrement seul ne confirme ni le chargement, ni la composition des glyphes, ni l’incorporation dans le PDF. Vérifiez le journal et le PDF.
 

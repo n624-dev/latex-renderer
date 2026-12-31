@@ -6,17 +6,19 @@ description: Compileer TeX vanuit de terminal en download PDF's, logboeken en vo
 navOrder: 30
 updated: "2026-12-31"
 since: "v1.0.0"
-revision: "71b63ba5b32e"
-translatedFrom: "ba51ac0c9b70"
+revision: "502f38e1efdf"
+translatedFrom: "969e5244dcf3"
 ---
 
 Voer in de map met `main.tex` de opdracht `n624-latex main.tex` uit om de PDF in diezelfde map op te slaan. [Installeer bij het eerste gebruik de CLI](/nl/docs/client/) en stel de verbinding in.
 
 Gebruik `n624-latex render --help` of `n624-latex admin --help` voor hulp in de taal van de terminal. Gebruik op de server `sudo n624-latex server config --help --format text`. De serverconfiguratie geeft standaard JSON terug. Voeg in scripts `--json` toe aan opdrachten voor documenten en beheer.
 
-Voer in een terminal `n624-latex` zonder argumenten of `n624-latex menu` (`latex-render menu`) uit. Kies een nummer. Met Esc of Ctrl+C gaat u terug of sluit u af. De verbinding wijzigt alleen voor deze sessie. Druk op Enter om verwijderen of vervangen te weigeren. Het menu blijft gesloten met `--json` of bij omgeleide invoer of uitvoer.
+Voer in een terminal `n624-latex` zonder argumenten of `n624-latex menu` (`latex-render menu`) uit. Kies een nummer. Esc gaat één menu terug. Ctrl+C of het einde van de invoer sluit het menu. De verbinding wijzigt alleen voor deze sessie. Druk op Enter om verwijderen of vervangen te weigeren. Het menu blijft gesloten met `--json` of bij omgeleide invoer of uitvoer.
 
 In de terminal kunt u de ID weglaten bij `n624-latex jobs download` en `n624-latex admin api-keys rotate`. Verplaats `>` met de pijltjestoetsen en druk op Enter of typ een nummer. Controleer de naam voordat u iets verwijdert of vervangt.
+
+In de beheer-CLI toont `api-keys get` alle sleutels, `revoke` ook verlopen sleutels die nog niet zijn ingetrokken en `rotate` alleen actieve sleutels. Als de lijst en de details beide 403 teruggeven, controleer dan de ingevoerde ID voordat u de wijziging bevestigt. Controleer vóór goedkeuring van een aanmelding de naam, het e-mailadres en de aanbieder. Zonder identificatie van de aanvrager is goedkeuring onmogelijk. Controleer bij koppeling ook de naam en het e-mailadres van het bestaande account.
 
 Kies een Project, revisie, Job of Source uit de lijst. **Meer** opent de volgende pagina. Filter de taken van het account op status, inclusief eenmalige taken. Voorbeelden van concepten zijn uitgesloten. Selecteer een Source om de bestanden te zien. Het laatst gekozen of gemaakte item staat bovenaan tot je van verbinding wisselt.
 
@@ -142,7 +144,7 @@ de Japanse taalcollectie aanwezig zijn in de uitvoeringsomgeving op de server.
 | XeLaTeX | Ondersteunt `fontspec`. Controleer op pakketten die alleen voor LuaTeX werken. |
 | pLaTeX / upLaTeX | Gebruik een Japanse documentklasse voor de gekozen engine. Geef bij `jsarticle` in upLaTeX de klasseoptie `uplatex` op. |
 
-Bibliografieverwerking hangt af van de pakketten en instellingen van het document. Voeg de `.bib`-bestanden en eigen `.bst`-bestanden toe. BibTeX-documenten gebruiken in pLaTeX en upLaTeX respectievelijk pBibTeX en upBibTeX. Zie de [renderomgeving](/app/environment/) voor de verificatie van PDF, SVG en SVG-posities.
+Bibliografieverwerking hangt af van de pakketten en instellingen van het document. Voeg de `.bib`-bestanden en eigen `.bst`-bestanden toe. BibTeX-documenten gebruiken in pLaTeX en upLaTeX respectievelijk pBibTeX en upBibTeX. Zie de [renderomgeving](/app/environment/) voor de verificatie van PDF en SVG.
 
 ### Een ZIP converteren of meerdere uitvoerbestanden opvragen {#zip-複数の出力を指定する}
 

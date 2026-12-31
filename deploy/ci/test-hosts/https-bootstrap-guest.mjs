@@ -116,13 +116,14 @@ async function scope(context, a, output) {
   return arch;
 }
 
-async function packageInputs({ target, run }, a, arch, output) {
+async function packageInputs({ target, run, stage }, a, arch, output) {
   const version = target.version.replace("-rc.", "~rc.");
   const deb = "/repo/n624-latex_" + version + "_" + arch + ".deb";
   const info = await lstat(deb);
   assert(
     info.isFile() && info.uid === 0 && info.nlink === 1 && !(info.mode & 0o022),
   );
+  await stage("https-dpkg");
   assert.equal(
     output(
       "/usr/bin/dpkg-query",
@@ -132,15 +133,18 @@ async function packageInputs({ target, run }, a, arch, output) {
     ),
     "install ok installed " + version + " " + arch,
   );
+  await stage("https-extract");
   const extracted = join(dirname(a.source), "bootstrap-package");
   await absent(extracted);
   const digest = await buildFileDigest(deb);
   run("/usr/bin/dpkg-deb", ["--extract", deb, extracted], { timeout: 60000 });
+  await stage("https-payload");
   for (const path of [library + "/server", library + "/runtime"])
     assert.equal(
       await buildTreeDigest(path),
       await buildTreeDigest(extracted + path),
     );
+  await stage("https-launcher");
   const launcher = await buildFileDigest("/usr/bin/n624-latex");
   assert.equal(
     launcher,
@@ -150,7 +154,9 @@ async function packageInputs({ target, run }, a, arch, output) {
     launcher,
     await buildFileDigest(join(target.source, "deploy/apt/launcher.sh")),
   );
+  await stage("https-policy");
   const { policy, verifier } = await checkPackagePolicy(server, target, a);
+  await stage("https-verifier");
   assert.equal(
     await requireRegularVerifier(),
     verifier[output("/usr/bin/uname", "-m")],
@@ -306,6 +312,7 @@ async function beginTrial({ target, run }, a, slot, inputs) {
 async function migrate(context, a, slot, inputs, output) {
   const { run, maintenance, target } = context;
   const generation = await beginTrial(context, a, slot, inputs);
+  await context.stage("https-rebind");
   // Only the public preflight can republish the private legacy unit bindings.
   await retryHostJob((options) =>
     run("/usr/bin/n624-latex", ["server", "update-preflight"], options),
@@ -315,6 +322,7 @@ async function migrate(context, a, slot, inputs, output) {
   assert.equal(release, releasePath(a));
   assert.match(tools, /^\/opt\/latex-renderer\/legacy-tools\/[a-f0-9]{64}$/);
   assert.equal(await buildFileDigest(tools + "/node"), inputs.node);
+  await context.stage("https-restart");
   const services = app + "/current/deploy/scripts/http-services.mjs";
   run(node, [
     services,
@@ -389,27 +397,37 @@ export async function installA(context, a) {
   await stage("https-bootstrap");
   assert.equal(process.versions.node.split(".")[0], "24");
   await absent(runtime);
+  await stage("https-preflight");
   const preflight = await settled(target);
+  await stage("https-historical");
   assert.equal(preflight.release, context.historical);
   assert.deepEqual(await slots.state(), preflight.slot);
   assert.equal(await realpath(app + "/current"), context.historical);
+  await stage("https-deb");
   const inputs = await packageInputs(context, a, arch, output);
+  await stage("https-maintenance");
   await maintenance.pause();
+  await stage("https-transfer");
   await checkTransfer(root, a);
+  await stage("https-dispatch");
   await applyWithInstalledController({
     run,
     slots,
     from: baseline,
     release: a,
     packagedReady: async (slot) => {
+      await stage("https-updater");
       assert.equal(await ready(slots, baseline, a), slot);
       const call = await installedController();
       await requireExactUpdater(baseline, a, slot, await call("/v1/state"));
       await settled(target);
+      await stage("https-apply");
     },
   });
+  await stage("https-deployed");
   await maintenance.deployed(true);
   const slot = await ready(slots, a, a);
+  await stage("https-publication");
   const installed = await realpath(app + "/current");
   assert.equal(installed, releasePath(a));
   await verifyPublishedRelease(installed, basename(installed));
@@ -421,10 +439,11 @@ export async function installA(context, a) {
   await completeDeferredRuntimeRebuild();
   run("/usr/bin/env", standaloneSmokeArgs);
   await maintenance.pause();
+  await stage("https-trial");
   await migrate(context, a, slot, inputs, output);
   await scope(context, a, output);
   await settled(target);
-  await stage("https-recovery");
+  await stage("https-inventory");
   const before = await recovery.points();
   assert.deepEqual(before[0]?.release, {
     version: baseline.version,
@@ -435,9 +454,11 @@ export async function installA(context, a) {
   );
   // The first managed hop checks restoration of the historical policy.
   // End that test before serving A or resuming any refresh triggers.
+  await stage("https-notify");
   const call = await installedController();
   const notify = { channel: "stable", mode: "notify" };
   assert.deepEqual(await call("/v1/policy", notify), notify);
+  await stage("https-point-create");
   const result = run(
     "/usr/bin/python3",
     ["-I", "-B", "-S", runtimeGuard, "recovery-point", "create"],
@@ -453,6 +474,7 @@ export async function installA(context, a) {
     },
   );
   await settled(target);
+  await stage("https-point-check");
   const point = freshPoint(before, await recovery.points(), result, a);
   await stage("https-serving");
   return point;

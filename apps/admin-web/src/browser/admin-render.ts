@@ -1,6 +1,7 @@
 import { browserFetch } from "./request-error.js";
 import { sessionMatches } from "./session-recovery.js";
-import { loginLink, recordSignIn } from "./login-link.js";
+import { installSessionGate, redirectSessionError } from "./session-gate.js";
+import { loginLink } from "./login-link.js";
 import { loadAdminAccount } from "./account.js";
 import type { AdminRenderMessage } from "../assets/admin-render-messages.js";
 import { installRenderWorkflow } from "./admin-render/workflow.js";
@@ -13,7 +14,10 @@ interface RenderConfig {
   upload: UploadCatalog;
 }
 
-async function startRenderPage(config: RenderConfig): Promise<void> {
+async function startRenderPage(
+  config: RenderConfig,
+  open: () => void,
+): Promise<void> {
   const response = await browserFetch("/auth/session", {
     credentials: "same-origin",
     cache: "no-store",
@@ -42,10 +46,13 @@ async function startRenderPage(config: RenderConfig): Promise<void> {
     !session.csrfToken
   )
     throw new Error(config.messages.couldNotSignIn);
-  recordSignIn();
-  const me = await loadAdminAccount();
-  if (!me || typeof me.userId !== "string" || !sessionMatches(me, session))
-    throw new Error(config.messages.couldNotSignIn);
+  const me = await loadAdminAccount({
+    matches: (person) => sessionMatches(person, session),
+    redirect: redirectSessionError,
+  });
+  if (me === false) return;
+  if (!me) throw new Error(config.messages.couldNotSignIn);
+  open();
   installRenderWorkflow(
     session.csrfToken,
     me,
@@ -55,17 +62,20 @@ async function startRenderPage(config: RenderConfig): Promise<void> {
 }
 
 export function installAdminRender(config: RenderConfig): void {
+  const gate = installSessionGate("#render-error");
   const output = document.querySelector("#render-error");
   const retry = document.createElement("button");
   retry.type = "button";
   retry.textContent = config.messages.refresh;
   const start = () => {
     retry.remove();
+    gate?.resetError();
     if (output) output.textContent = "";
-    void startRenderPage(config).catch((error: unknown) => {
+    void startRenderPage(config, () => gate?.open()).catch((error: unknown) => {
       if (!output) return;
       output.textContent =
         error instanceof Error ? error.message : String(error);
+      gate?.fail();
       output.after(retry);
     });
   };

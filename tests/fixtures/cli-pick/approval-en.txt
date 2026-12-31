@@ -1,0 +1,13 @@
+Choose a request to approve
+
+> 1. Demo  one@example.test  oidc  Jan 5 10:00
+  2. Demo  two@example.test  oidc  Jan 5 11:00
+  0. Back
+
+Use ↑↓ and Enter, or type a number
+
+Email supplied by the identity provider. Verify identity separately.
+This will approve the request Demo (two@example.test, oidc, Jan 5 11:00).
+Link this sign-in to Sample (link@example.test) [user_1] and grant it all the rights of that account.
+Apply these changes? [y/N]
+>

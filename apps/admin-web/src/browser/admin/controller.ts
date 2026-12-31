@@ -1,6 +1,7 @@
 import { browserFetch, requestError } from "../request-error.js";
 import type { AuditLabels } from "@latex-renderer/shared/audit";
 import { sessionMatches } from "../session-recovery.js";
+import { installSessionGate, redirectSessionError } from "../session-gate.js";
 import { loginLink, recordSignIn, finishSignOut } from "../login-link.js";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import { startRefresh } from "@latex-renderer/client-core/browser-refresh";
@@ -323,6 +324,7 @@ export function installAdmin(
   )
     Object.assign(pages, createSystem(context, catalog.audit));
 
+  const gate = installSessionGate("#error", () => void load());
   const load = async () => {
     const generation = ++loadGeneration;
     stopCount?.();
@@ -352,7 +354,15 @@ export function installAdmin(
       if (!response.ok || typeof token !== "string" || !token)
         throw new Error(messageFrom(session, adminMessage("couldNotSignIn")));
 
-      const person = asRecord(await request("/me"));
+      let profile: unknown;
+      try {
+        profile = await request("/me", { expectedStatus: 200 });
+      } catch (error) {
+        if (generation !== loadGeneration || redirectSessionError(error))
+          return;
+        throw error;
+      }
+      const person = asRecord(profile);
       if (generation !== loadGeneration) return;
       if (
         (person?.role !== "admin" && person?.role !== "owner") ||
@@ -364,9 +374,13 @@ export function installAdmin(
         !sessionMatches({ role: person.role, userId: person.userId }, session)
       )
         throw new Error(adminMessage("couldNotSignIn"));
-      if (me.role === "owner" && person.role !== "owner") {
+      if (
+        (me.userId && me.userId !== person.userId) ||
+        (me.role === "owner" && person.role !== "owner")
+      ) {
         controls.closeAdminDialog();
         out.textContent = "";
+        ok.textContent = "";
       }
       me.requestCount =
         typeof person.requestCount === "number" ? person.requestCount : 0;
@@ -403,6 +417,7 @@ export function installAdmin(
       );
       if (locale === false) return;
       showAccount(me);
+      gate?.open();
       stopCount = watchNotificationCount();
       const page =
         typeof __ADMIN_BROWSER_PAGE__ === "undefined"
@@ -424,6 +439,7 @@ export function installAdmin(
         out.querySelector("[data-admin-loading]")?.remove();
         controls.stopManagerWatch();
         showError(error);
+        gate?.fail();
       }
     }
   };
@@ -436,9 +452,6 @@ export function installAdmin(
     controls.closeAdminDialog();
   };
   addEventListener("pagehide", stop);
-  addEventListener("pageshow", (event) => {
-    if (event.persisted) void load();
-  });
   try {
     sessionStorage.removeItem("issued-key");
   } catch {

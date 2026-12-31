@@ -29,7 +29,10 @@ import {
   rm,
   symlink,
 } from "node:fs/promises";
-import { createInterface } from "node:readline/promises";
+import {
+  readMenuAnswer,
+  interrupted,
+} from "../../packages/server-setup-core/src/terminal-picker.mjs";
 import { basename, dirname, join } from "node:path";
 import { text } from "node:stream/consumers";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
@@ -1207,55 +1210,46 @@ async function main() {
     throw new Error(
       "Server setup uses an interactive terminal. Use --plan to inspect the mode.",
     );
-  const prompt = createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
-  const controller = new globalThis.AbortController();
-  prompt.on("close", () => controller.abort());
-  prompt.on("SIGINT", () => controller.abort());
   const question = (label) =>
-    prompt.question(label, { signal: controller.signal });
+    readMenuAnswer(process.stdin, process.stdout, undefined, label);
   let frontend;
   try {
-    frontend = web
-      ? "--web"
-      : shell
-        ? "--cui"
-        : (
-              await question(
-                !english
-                  ? t.interface + " [1] "
-                  : "Setup interface: 1 terminal / 2 browser [1]: ",
-              )
-            ).trim() === "2"
-          ? "--web"
-          : "--cui";
-    if (!release) {
+    for (;;) {
+      if (web || shell) frontend = web ? "--web" : "--cui";
+      else {
+        const answer = await question(
+          !english
+            ? t.interface + " [1] "
+            : "Setup interface: 1 terminal / 2 browser [1]: ",
+        );
+        if (answer == null) return;
+        const value = answer.trim();
+        if (value && value !== "1" && value !== "2") continue;
+        frontend = value === "2" ? "--web" : "--cui";
+      }
+      if (release) break;
       const identity = deploymentIdentity(process.env.SUDO_USER);
       console.log(
         !english
           ? format(t.prepare, { version: "v" + version })
-          : `Prepare signed application v${version}, required system packages, service Node.js paths, dedicated users and rootless Docker.`,
+          : "Prepare signed application v" +
+              version +
+              ", required system packages, service Node.js paths, dedicated users and rootless Docker.",
       );
-      if (
-        (
-          await question(
-            english
-              ? "Type PREPARE to apply: "
-              : format(t.confirmSetup, { word: "PREPARE" }) + " ",
-          )
-        ).trim() !== "PREPARE"
-      )
-        return;
+      const answer = await question(
+        english
+          ? "Type PREPARE to apply: "
+          : format(t.confirmSetup, { word: "PREPARE" }) + " ",
+      );
+      if (answer === undefined && !web && !shell) continue;
+      if (answer?.trim() !== "PREPARE") return;
       release = await initialise(identity, version);
       scope = "--initial";
+      break;
     }
   } catch (error) {
-    if (controller.signal.aborted && error.name === "AbortError") return;
+    if (error === interrupted) return;
     throw error;
-  } finally {
-    prompt.close();
   }
   const env = {
     ...environment,

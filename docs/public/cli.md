@@ -6,16 +6,20 @@ description: ターミナルでTeXを変換し、PDF、ログ、プレビュー�
 navOrder: 30
 updated: "2026-12-31"
 since: "v1.0.0"
-revision: "ba51ac0c9b70"
+revision: "969e5244dcf3"
 ---
 
 `main.tex` のあるフォルダーで `n624-latex main.tex` を実行すると、同じフォルダーに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。
 
 端末の言語でヘルプを読むには `n624-latex render --help` または `n624-latex admin --help` を実行します。サーバーでは `sudo n624-latex server config --help --format text` を使います。サーバー設定の既定の出力は JSON です。スクリプトでは文書コマンドや管理コマンドに `--json` を付けます。
 
-端末で `n624-latex` を引数なしで実行するか、`n624-latex menu` (`latex-render menu`) を実行するとメニューが開きます。番号を入力し、Esc または Ctrl+C で戻ります。接続先の変更は今回だけ有効です。削除や置き換えの確認では、Enter で中止します。標準入力か標準出力が端末でない場合や `--json` を付けた場合は開きません。
+端末で `n624-latex` を引数なしで実行するか、`n624-latex menu` (`latex-render menu`) を実行するとメニューが開きます。番号で選びます。Esc で一つ前のメニューに戻ります。Ctrl+C または入力の終了でメニューを閉じます。接続先の変更は今回だけ有効です。削除や置き換えの確認では、Enter で中止します。標準入力か標準出力が端末でない場合や `--json` を付けた場合は開きません。
 
 端末では `n624-latex jobs download` や `n624-latex admin api-keys rotate` で ID を省けます。上下キーで `>` を動かして Enter を押すか、番号を入力します。削除や交換の前に対象名を確認してください。
+
+管理 CLI の `api-keys get` は全キー、`revoke` は期限切れを含む未失効のキー、`rotate` は有効なキーを表示します。一覧も詳細も 403 なら、入力した ID を確認してから変更してください。
+
+ログイン申請の承認では名前、メール、認証元を確認します。申請者を識別できない場合は承認できません。既存アカウントに紐付ける場合は、その名前とメールも確認してください。
 
 Project、改訂、ジョブ、Source は一覧から選べます。「続きを見る」で次のページに進みます。単発を含むアカウントのジョブを状態で絞り込めます。下書きのプレビューは除きます。Source を選ぶとファイルを確認できます。最後に選んだものや新しく作ったものが先頭に出ます。接続先を切り替えると選択は消えます。
 
@@ -141,7 +145,7 @@ Runtime に日本語コレクションがある場合に使えます。
 | XeLaTeX | `fontspec` を使えます。LuaTeX 専用のパッケージがないか確認します。 |
 | pLaTeX / upLaTeX | エンジンに対応した日本語クラスを使います。`jsarticle` を upLaTeX で使う場合はクラスに `uplatex` を指定します。 |
 
-書誌処理は文書のパッケージと設定に従います。`.bib` や独自の `.bst` は文書と一緒に送ります。pLaTeX と upLaTeX の BibTeX 文書では、対応する pBibTeX と upBibTeX が使われます。PDF、SVG、SVG の配置は、接続先の[レンダリング環境](/app/environment/)でそれぞれ確認できます。
+書誌処理は文書のパッケージと設定に従います。`.bib` や独自の `.bst` は文書と一緒に送ります。pLaTeX と upLaTeX の BibTeX 文書では、対応する pBibTeX と upBibTeX が使われます。PDF と SVG は、接続先の[レンダリング環境](/app/environment/)でそれぞれ確認できます。
 
 ### ZIP、複数の出力を指定する
 

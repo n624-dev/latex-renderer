@@ -1,5 +1,6 @@
 import { requestError } from "../request-error.js";
 import { loginLink, recordSignIn } from "../login-link.js";
+import { redirectSessionError } from "../session-gate.js";
 import {
   sessionRecovery,
   sessionMatches,
@@ -114,7 +115,16 @@ export async function establishSession(fetcher: Fetcher) {
     !session.csrfToken
   )
     throw new Error(session.error?.message ?? appMessage("couldNotSignIn"));
-  const me = (await json(fetcher, "/app/api/v1/me")) as {
+  let profile: unknown;
+  try {
+    profile = await json(fetcher, "/app/api/v1/me");
+  } catch (error) {
+    if (redirectSessionError(error)) return false;
+    throw error;
+  }
+  if (!profile || typeof profile !== "object" || Array.isArray(profile))
+    throw new Error(appMessage("couldNotSignIn"));
+  const me = profile as {
     isAdmin: boolean;
     displayName?: string;
     role?: string;

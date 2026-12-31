@@ -6,17 +6,19 @@ description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
 updated: "2026-12-31"
 since: "v1.0.0"
-revision: "4b06148e5124"
-translatedFrom: "ba51ac0c9b70"
+revision: "244d79f35776"
+translatedFrom: "969e5244dcf3"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
 
 Terminal dilinde yardım için `n624-latex render --help` veya `n624-latex admin --help` çalıştırın. Sunucuda `sudo n624-latex server config --help --format text` kullanın. Sunucu yapılandırmasının varsayılan çıktısı JSON’dır. Betiklerde belge ve yönetim komutlarına `--json` ekleyin.
 
-Terminalde `n624-latex` komutunu bağımsız değişken olmadan çalıştırın veya `n624-latex menu` (`latex-render menu`) kullanın. Bir numara girin. Esc veya Ctrl+C ile geri dönün ya da çıkın. Bağlantı yalnız bu oturum için değişir. Silme veya değiştirmeyi reddetmek için Enter tuşuna basın. `--json` kullanıldığında ya da giriş veya çıkış yönlendirildiğinde menü açılmaz.
+Terminalde `n624-latex` komutunu bağımsız değişken olmadan çalıştırın veya `n624-latex menu` (`latex-render menu`) kullanın. Bir numara girin. Esc önceki menüye döner. Ctrl+C veya girişin sonu menüyü kapatır. Bağlantı yalnız bu oturum için değişir. Silme veya değiştirmeyi reddetmek için Enter tuşuna basın. `--json` kullanıldığında ya da giriş veya çıkış yönlendirildiğinde menü açılmaz.
 
 Terminalde `n624-latex jobs download` veya `n624-latex admin api-keys rotate` için kimliği atlayabilirsiniz. Ok tuşlarıyla `>` işaretini taşıyıp Enter tuşuna basın veya numara girin. Silmeden veya değiştirmeden önce adı kontrol edin.
+
+Yönetim CLI’sinde `api-keys get` tüm anahtarları, `revoke` süresi dolmuş olanlar dahil iptal edilmemiş anahtarları, `rotate` ise yalnızca etkin anahtarları gösterir. Liste ve ayrıntılar 403 döndürürse değişikliği onaylamadan önce girdiğiniz kimliği kontrol edin. Oturum açma isteğini onaylamadan önce adı, e-postayı ve sağlayıcıyı kontrol edin. Başvuran belirlenemezse onay verilemez. Mevcut bir hesabı bağlarken hesabın adını ve e-postasını da kontrol edin.
 
 Listeden Project, revizyon, Job veya Source seçin. **Daha fazla** ile sonraki sayfaya geçin. Tek seferlik işler dahil hesap işlerini duruma göre filtreleyin. Taslak önizlemeleri hariçtir. Dosyaları görmek için Source seçin. Bağlantıyı değiştirene kadar son seçtiğiniz veya oluşturduğunuz öğe ilk sırada yer alır.
 
@@ -142,7 +144,7 @@ sunucudaki çalışma ortamında Japonca koleksiyonu bulunmalıdır.
 | XeLaTeX | `fontspec` desteklenir. Yalnızca LuaTeX’e özgü paketleri kontrol edin. |
 | pLaTeX / upLaTeX | Motorla uyumlu bir Japonca belge sınıfı kullanın. upLaTeX altında `jsarticle` için `uplatex` sınıf seçeneğini belirtin. |
 
-Kaynakça işleme belgenin paketlerine ve ayarlarına bağlıdır. `.bib` ve özel `.bst` dosyalarını ekleyin. pLaTeX ve upLaTeX altında BibTeX belgeleri sırasıyla pBibTeX ve upBibTeX kullanır. PDF, SVG ve SVG konumu doğrulamasını [işleme ortamında](/app/environment/) inceleyin.
+Kaynakça işleme belgenin paketlerine ve ayarlarına bağlıdır. `.bib` ve özel `.bst` dosyalarını ekleyin. pLaTeX ve upLaTeX altında BibTeX belgeleri sırasıyla pBibTeX ve upBibTeX kullanır. PDF ve SVG doğrulamasını [işleme ortamında](/app/environment/) inceleyin.
 
 ### ZIP dönüştürme veya birden fazla çıktı isteme {#zip-複数の出力を指定する}
 

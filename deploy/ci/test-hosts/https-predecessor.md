@@ -68,7 +68,9 @@ package and runtime, controller and slot, retention, idle journals and the
 decrypted point against the live database, owner, Job and sentinel. It
 requires empty ingress slots and an inactive dedicated service. It uses the
 existing guest PEM and the frozen custom template on loopback port 8443.
-After restarting the application units and starting the dedicated listener,
+It resolves the installed Web service from the service and socket state,
+including an idle legacy admin-web listener. After restarting the application
+units and starting the dedicated listener,
 it binds fresh TLS requests to one worker, checks the exact peer certificate,
 health, direct Gateway route and local denials, and rechecks protected state.
 The old template has no challenge echo. Its evidence depends on the clean
@@ -149,6 +151,30 @@ The line precedes listener shutdown and guest destruction. Discard it if
 either fails. The existing `recoveryVerified` field alone cannot establish
 restoration. Missing A, a failed admission or one CPU alone leaves the
 two-architecture result unproven.
+
+### Failure review
+
+In rehearsal 1061, job 163842542391 reached `apply/https-bootstrap`
+after the fenced retry and reported `destroyed`. That marker covered
+everything from checking the historical host to checking the installed
+release. It cannot establish that the installed verifier ran or refused A.
+The [configuration recovery job](https-config-recovery.md) had already
+applied B when it failed. The two failures have no demonstrated common
+signature or recovery cause.
+
+Read the fixed `apply/` stage in the artifact. The job log admits only
+the two public record formats above. A stage identifies work in progress.
+
+| Stage | Check |
+| --- | --- |
+| `https-preflight`, `https-historical` | Completed package policy, original slot and release |
+| `https-deb` through `https-verifier` | B package metadata, unpacked payload, launcher, shared policy and verifier |
+| `https-transfer`, `https-dispatch`, `https-updater` | A archive and proof, installed bootstrap, exact running Updater |
+| `https-apply`, `https-deployed`, `https-publication` | Controller Apply, maintenance and readiness, receipt and envelope |
+| `https-runtime` through `https-restart` | Deferred work, trial, preflight rebinding and service checks |
+| `https-inventory` through `https-point-check` | Historical inventory, notify policy and new A point |
+| `https-snapshot`, `https-decrypt`, `https-recovery` | Installed state, decrypted contents and live restore |
+| `https-tls` through `https-recheck` | Guest certificate, old files, services, gateway, listener, routes and final checks |
 
 The [offline restore tests](../../../tests/ci-https-encrypted-restore.test.ts)
 exercise encrypted points, SQLite and file replacement with simulated host

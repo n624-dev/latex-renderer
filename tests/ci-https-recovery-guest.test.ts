@@ -202,6 +202,8 @@ it("keeps the live negative control outside idle staging and before any historic
     )[1] ?? "";
   let last = -1;
   for (const operation of [
+    'stage("config-services")',
+    '"restart", ...fixtureRuntimeUnits()',
     '"prepare-observer"',
     '"start", unit',
     'python, "access", rollback',
@@ -308,6 +310,7 @@ it("requires one canonical matched pair after the historical refusal and observe
 const shell = `
 timeout() {
   [[ $3 == docker ]] || return 98
+  if [[ $4 == volume && $5 == rm && $2 != 30s ]]; then return 97; fi
   shift 3
   echo "$stage $*" >> "$RUNNER_TEMP/calls"
   case "$*" in
@@ -329,15 +332,18 @@ timeout() {
       cmp - "$RUNNER_TEMP/input" || return 92
       if [[ $FAULT == late ]]; then echo private >&2; return 75; fi
       cat "$RUNNER_TEMP/result" ;;
-    *"/run/transition-stage") echo private ;;
-    *TRANSITION_PHASE=apply*) if [[ $FAULT == apply ]]; then echo private; return 75; fi ;;
+    *"/run/transition-stage") echo "$DETAIL" ;;
+    *TRANSITION_PHASE=apply*) if [[ $FAULT == apply* ]]; then echo private; return 75; fi ;;
+    "rm -f "*) if [[ $FAULT == apply-cleanup ]]; then return 1; fi ;;
     "volume rm "*) if [[ $FAULT == destroy ]]; then return 1; fi ;;
+    "volume ls "*) if [[ $FAULT == apply-cleanup ]]; then return 124; fi ;;
+    "image rm "*) if [[ $FAULT == apply-cleanup ]]; then return 1; fi ;;
   esac
 }
 source "$0"
 `;
 
-function exercise(architecture: string, fault = "") {
+function exercise(architecture: string, fault = "", detail = "private") {
   const { env, prefix, pending, result } = fixture(architecture);
   const root = mkdtempSync(join(tmpdir(), "config-case-"));
   try {
@@ -374,6 +380,7 @@ function exercise(architecture: string, fault = "") {
           PATH: dirname(process.execPath) + ":/usr/bin:/bin",
           RUNNER_TEMP: root,
           FAULT: fault,
+          DETAIL: detail,
           ARCHIVE: sha256("archive"),
           PAUSE: boots[0],
           APPLY: boots[1],
@@ -402,6 +409,32 @@ function exercise(architecture: string, fault = "") {
 }
 
 const linux = it.skipIf(process.platform !== "linux");
+linux.each([
+  ["config-selection", "apply/config-selection"],
+  ["config-routes", "apply/config-routes"],
+  ["config-seed", "apply/config-seed"],
+  ["config-rejection", "apply/config-rejection"],
+  ["config-append", "apply/config-append"],
+  ["https-dispatch", "apply"],
+  ["config-seed\nprivate", "apply"],
+])(
+  "keeps the first failure and reports each cleanup failure for %s",
+  (detail, stage) => {
+    const result = exercise("amd64", "apply-cleanup", detail);
+    expect(result.status).toBe(1);
+    expect(result.evidence).toBe(
+      encode(
+        { phase: "failed", stage, status: 75 },
+        ...[
+          "destroy/guest",
+          "destroy/volumes-timeout",
+          "destroy/image",
+          "destroy",
+        ].map((stage) => ({ phase: "failed", stage, status: 1 })),
+      ),
+    );
+  },
+);
 linux.each(["amd64", "arm64"])(
   "binds both restarts and teardown to the %s case",
   (architecture) => {

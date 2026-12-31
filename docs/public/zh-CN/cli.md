@@ -6,17 +6,19 @@ description: 在终端编译 TeX，下载 PDF、日志和页面预览。
 navOrder: 30
 updated: "2026-12-31"
 since: "v1.0.0"
-revision: "6ad762800869"
-translatedFrom: "ba51ac0c9b70"
+revision: "dad284d9010b"
+translatedFrom: "969e5244dcf3"
 ---
 
 在 `main.tex` 所在目录运行 `n624-latex main.tex`，即可将 PDF 保存到同一目录。首次使用请参见[安装 CLI](/zh-CN/docs/client/)配置连接。
 
 运行 `n624-latex render --help` 或 `n624-latex admin --help` 可用终端语言查看帮助。在服务器上运行 `sudo n624-latex server config --help --format text`。服务器配置默认输出 JSON。脚本中的文档和管理命令请加 `--json`。
 
-在终端中运行不带参数的 `n624-latex`，或运行 `n624-latex menu` (`latex-render menu`)。输入数字选择操作，按 Esc 或 Ctrl+C 返回或退出。切换连接仅对本次会话有效。确认删除或替换时，按回车取消。使用 `--json` 或重定向输入或输出时不会打开菜单。
+在终端中运行不带参数的 `n624-latex`，或运行 `n624-latex menu` (`latex-render menu`)。输入数字选择操作，按 Esc 返回上一级菜单，按 Ctrl+C 或结束输入可退出。切换连接仅对本次会话有效。确认删除或替换时，按回车取消。使用 `--json` 或重定向输入或输出时不会打开菜单。
 
 在终端运行 `n624-latex jobs download` 或 `n624-latex admin api-keys rotate` 时可省略 ID。用上下键移动 `>` 后按 Enter，或输入编号。删除或轮换前请确认名称。
+
+在管理 CLI 中，`api-keys get` 显示所有密钥，`revoke` 包括已过期但未吊销的密钥，`rotate` 仅显示有效密钥。如果列表和详情均返回 403，请核对输入的 ID 后再确认更改。批准登录申请前，请核对姓名、邮箱和身份提供商。无法识别申请人时不能批准。关联已有账号时，还要核对该账号的姓名和邮箱。
 
 从列表选择 Project、保存版本、Job 或 Source。选择“更多”翻页。可按状态筛选账户任务，包括一次性渲染，不含草稿预览。选择 Source 可查看文件。上次选择或新建的项目排在首位，切换连接后清空选择。
 
@@ -142,7 +144,7 @@ Git，即可在其他设备上使用相同的引擎。
 | XeLaTeX | 支持 `fontspec`。请检查是否有 LuaTeX 专用宏包。 |
 | pLaTeX / upLaTeX | 选择匹配引擎的日文文档类。用 upLaTeX 编译 `jsarticle` 时需指定类选项 `uplatex`。 |
 
-参考文献按文档中的宏包及设置处理。请一并上传 `.bib` 文件和自定义 `.bst` 文件。使用 BibTeX 的 pLaTeX 和 upLaTeX 文档分别由 pBibTeX 和 upBibTeX 处理。可在[渲染环境](/app/environment/)中分别查看 PDF、SVG 及 SVG 定位的验证情况。
+参考文献按文档中的宏包及设置处理。请一并上传 `.bib` 文件和自定义 `.bst` 文件。使用 BibTeX 的 pLaTeX 和 upLaTeX 文档分别由 pBibTeX 和 upBibTeX 处理。可在[渲染环境](/app/environment/)中分别查看 PDF 和 SVG的验证情况。
 
 ### 转换 ZIP 或获取多种输出 {#zip-複数の出力を指定する}
 

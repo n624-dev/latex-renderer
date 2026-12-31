@@ -6,6 +6,7 @@ import { appendFile } from "node:fs/promises";
 import { sourceRef } from "../https-builds-policy.mjs";
 import { requirePairGuest } from "./https-pair-guest.mjs";
 import { sha256 } from "./https-pair.mjs";
+import { stage } from "./transition-stage.mjs";
 import { baseline } from "./transition.mjs";
 import {
   observeConfigRecovery,
@@ -80,6 +81,7 @@ export function recoveryContext(target, slot, historical, control) {
     assert.equal(sha256(journal.before.nginx), control.oldConfig);
     assert.equal(sha256(journal.before.ingressManagement), control.oldRecord);
     assert.equal(sha256(journal.after.nginx), control.candidateConfig);
+    await stage("config-guest");
     const pending = await stageConfigRecovery({
       target,
       slot,
@@ -87,6 +89,7 @@ export function recoveryContext(target, slot, historical, control) {
       journal,
       seed,
     });
+    await stage("config-binding");
     assert.equal(pending.config, control.candidateConfig);
     assert.equal(pending.record, sha256(journal.after.ingressManagement));
     assert.equal(pending.oldConfig, control.oldConfig);
@@ -94,6 +97,7 @@ export function recoveryContext(target, slot, historical, control) {
     const record = { ...binding, ...pending, controlGuard: control.guard };
     const line = encode(record);
     checkPending(readFileSync(stream, "utf8") + line, binding);
+    await stage("config-append");
     await appendFile(stream, line);
   };
 }

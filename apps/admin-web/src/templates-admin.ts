@@ -17,6 +17,7 @@ import {
   brand,
   preferences,
   siteMessageMetadata,
+  sessionGate,
 } from "./templates-shared.js";
 
 const groups: readonly (readonly [
@@ -67,8 +68,14 @@ function header(page: string, locale: DisplayLocale) {
   const t = adminLabels(locale);
   const label = (key: AdminMessage) => escapeHtml(t(key));
   const count = `<span data-notification-count hidden title="${label("notificationUnseen")}"><span class="sr">${label("notificationUnseen")}</span> <strong class="num"></strong></span>`;
+  const requests = `<strong class="num" data-request-count hidden title="${label("sign_in_pending")}"></strong>`;
+  const badge = (id: string) => {
+    const content =
+      id === "notifications" ? count : id === "users" ? requests : "";
+    return content ? `<span class="menu-count num">${content}</span>` : "";
+  };
   const nav = (phone: boolean) =>
-    `<nav class="${phone ? "phone" : "side-nav"}" aria-label="${label("administrationNavigation")}">${groups.map(([heading, links]) => `<div class="group">${heading ? `<h2>${label(heading)}</h2>` : ""}${links.map(([id, key, url]) => `<a href="${url}"${id === "notifications" ? ' class="notification-link"' : ""}${id === page ? ' aria-current="page"' : ""}${id === "backups" ? " data-owner-only hidden" : ""}>${icon(id === "tex" ? "environment" : id === "notifications" ? "partial" : id)}<span>${label(key)}</span>${id === "notifications" ? count : id === "users" ? `<strong class="num" data-request-count hidden title="${label("sign_in_pending")}"></strong>` : ""}</a>`).join("")}</div>`).join("")}</nav>`;
+    `<nav class="${phone ? "phone" : "side-nav"}" aria-label="${label("administrationNavigation")}">${groups.map(([heading, links]) => `<div class="group">${heading ? `<h2>${label(heading)}</h2>` : ""}${links.map(([id, key, url]) => `<a href="${url}"${id === "notifications" ? ' class="notification-link"' : ""}${id === page ? ' aria-current="page"' : ""}${id === "backups" ? " data-owner-only hidden" : ""}>${icon(id === "tex" ? "environment" : id === "notifications" ? "partial" : id)}<span>${label(key)}</span>${badge(id)}</a>`).join("")}</div>`).join("")}</nav>`;
   const phone =
     nav(true) +
     `<hr><a class="item" href="/app/">${icon("convert")}${label("convertToPdf")}</a>`;
@@ -106,7 +113,7 @@ export function adminPage(page: string, locale: DisplayLocale = "ja"): string {
     page === "sources"
       ? ` data-render-engine-label="${escapeHtml(appLabels(locale)("engine"))}"`
       : "";
-  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">${siteMessageMetadata(locale)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(t("administrationLatexRenderer"))}</title><link rel="stylesheet" href="/admin/assets/styles.css?v=${assetHash(styles)}"><script data-cfasync="false" src="/admin/assets/site.js?v=${assetHash(readBrowserAsset("site"))}"></script></head><body data-page="${escapeHtml(page)}"${engineLabel}><a class="skip-link" href="#main-content">${escapeHtml(t("skipToContent"))}</a>${header(page, locale)}<main id="main-content" class="page"><div class="head" id="admin-title"><h1>${escapeHtml(t(title))}</h1><div class="actions"><span class="small muted num" id="updated"${automatic ? " hidden" : ""}></span><button type="button" id="refresh"${automatic ? " hidden" : ""}>${escapeHtml(t("refresh"))}</button></div></div><div id="error" role="alert"></div><p id="success" role="status"></p><div id="content"><section data-admin-loading role="status">${escapeHtml(t("loading2"))}</section></div></main></div><script data-cfasync="false" type="module" src="/admin/assets/admin.js?${escapeHtml(scriptQuery.toString())}"></script></body></html>`;
+  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">${siteMessageMetadata(locale)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(t("administrationLatexRenderer"))}</title><link rel="stylesheet" href="/admin/assets/styles.css?v=${assetHash(styles)}"><script data-cfasync="false" src="/admin/assets/site.js?v=${assetHash(readBrowserAsset("site"))}"></script></head><body data-page="${escapeHtml(page)}"${engineLabel}>${sessionGate(locale, `<a class="skip-link" href="#main-content">${escapeHtml(t("skipToContent"))}</a>${header(page, locale)}<main id="main-content" class="page"><div class="head" id="admin-title"><h1>${escapeHtml(t(title))}</h1><div class="actions"><span class="small muted num" id="updated"${automatic ? " hidden" : ""}></span><button type="button" id="refresh"${automatic ? " hidden" : ""}>${escapeHtml(t("refresh"))}</button></div></div><div id="error" role="alert"></div><p id="success" role="status"></p><div id="content"><section data-admin-loading role="status">${escapeHtml(t("loading2"))}</section></div></main></div>`)}<script data-cfasync="false" type="module" src="/admin/assets/admin.js?${escapeHtml(scriptQuery.toString())}"></script></body></html>`;
 }
 
 export function adminRenderPage(locale: DisplayLocale = "ja"): string {
@@ -115,7 +122,9 @@ export function adminRenderPage(locale: DisplayLocale = "ja"): string {
   const label = (key: AdminMessage) => escapeHtml(t(key));
   const engineOptions = `<label>${escapeHtml(app("engine"))}<select id="render-engine" name="engine"><option value="lualatex">LuaLaTeX</option></select></label>`;
   const engineNotice = `<p id="render-engine-notice" hidden>${escapeHtml(app("svgOutputIsUnverifiedForThis"))}</p>`;
-  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">${siteMessageMetadata(locale)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(t("webRenderingLatexRendererAdministration"))}</title><link rel="stylesheet" href="/admin/assets/styles.css?v=${assetHash(styles)}"><script data-cfasync="false" src="/admin/assets/site.js?v=${assetHash(readBrowserAsset("site"))}"></script></head><body><a class="skip-link" href="#main-content">${escapeHtml(t("skipToContent"))}</a>${header("render", locale)}<main id="main-content" class="page"><p id="session-error" role="alert"></p><div class="head"><div><h1>${label("batchConversion")}</h1><ol class="steps"><li aria-current="step">${label("message1SelectFiles")}</li><li data-icon="next">${label("message2RenderTargets")}</li><li data-icon="next">${label("message3Progress")}</li></ol></div></div>
+  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">${siteMessageMetadata(locale)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(t("webRenderingLatexRendererAdministration"))}</title><link rel="stylesheet" href="/admin/assets/styles.css?v=${assetHash(styles)}"><script data-cfasync="false" src="/admin/assets/site.js?v=${assetHash(readBrowserAsset("site"))}"></script></head><body>${sessionGate(
+    locale,
+    `<a class="skip-link" href="#main-content">${escapeHtml(t("skipToContent"))}</a>${header("render", locale)}<main id="main-content" class="page"><p id="session-error" role="alert"></p><div class="head"><div><h1>${label("batchConversion")}</h1><ol class="steps"><li aria-current="step">${label("message1SelectFiles")}</li><li data-icon="next">${label("message2RenderTargets")}</li><li data-icon="next">${label("message3Progress")}</li></ol></div></div>
 <p id="render-error" role="alert"></p><p id="render-status" role="status"></p>
 <form id="render-preflight" class="stack">
 <div class="batch-drop"><strong class="mouse">${escapeHtml(app("dropFilesOrFolder"))}</strong><strong class="touch">${label("filesOrZip")}</strong><div class="actions">
@@ -138,7 +147,8 @@ ${engineOptions}<label><input id="render-svg" name="render-svg" type="checkbox">
 <div class="sec-head"><div id="render-batch-summary" class="counts"></div><div class="actions">
 <button id="retry-failed-render" class="primary" type="button" disabled>${label("retryFailedJobsOnly")}</button><button id="download-successful-render" type="button" disabled>${label("downloadAllSuccessfulPdfs")}</button><button id="cancel-all-render" class="danger" type="button">${label("cancelAll")}</button></div></div>
 <table role="table" class="list stack jobs"><thead role="rowgroup"><tr role="row"><th role="columnheader">${label("document")}</th><th role="columnheader">${label("status")}</th><th role="columnheader" id="batch-engine">${label("dailyEngine")}</th><th role="columnheader" id="batch-id">${label("jobId2")}</th><th role="columnheader">${label("actions")}</th></tr></thead><tbody role="rowgroup" id="render-items"></tbody></table>
-<button class="quiet" data-batch-reset type="button">${label("dailyReselect")}</button></section></main></div><script data-cfasync="false" type="module" src="/admin/assets/render.js?${locale === "ja" ? "" : `locale=${locale}&amp;`}v=${assetHash(localizedAdminRenderScript(locale))}"></script></body></html>`;
+<button class="quiet" data-batch-reset type="button">${label("dailyReselect")}</button></section></main></div>`,
+  )}<script data-cfasync="false" type="module" src="/admin/assets/render.js?${locale === "ja" ? "" : `locale=${locale}&amp;`}v=${assetHash(localizedAdminRenderScript(locale))}"></script></body></html>`;
 }
 
 export function adminDocsPage(

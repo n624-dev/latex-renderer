@@ -6,8 +6,8 @@ description: Nastavte přihlášení, HTTPS a provozní limity připraveného se
 navOrder: 64
 updated: "2026-12-31"
 since: "v1.4.0"
-revision: "adbac2712f59"
-translatedFrom: "9c2d6ed8009c"
+revision: "5f7ccf05c41e"
+translatedFrom: "1984f47ddbe9"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -79,6 +79,8 @@ Otevřete kategorii a vyberte položky, které chcete změnit. Enter zachová st
 První nastavení zobrazí požadavky a volné místo. Agenta můžete zaregistrovat nebo krok přeskočit. Na nainstalovaném serveru ověřte stav a obnovu po aktualizaci, spravujte agenta nebo zvolte místní obnovu. Před zadáním `APPLY` zkontrolujte cíl. Zrušením všech externích klíčů vypnete i klíče vykreslování. Důvody a výsledky najdete v `n624-latex admin` pod `tex` → `history`.
 
 V terminálu můžete u `config apply`, při změně přenosu HTTPS a výměně nebo odstranění klíčů tiketů vynechat `--approval`. Zkontrolujte plán a potvrďte ho zadáním `y`. U `restore apply` zadejte přesný název zálohy.
+
+Po přerušení obnovy vyberte v nabídce obnovení `RECOVER` a potvrďte zadáním `RECOVER`, i když se seznam nenačte.
 
 ### Neinteraktivní nastavení {#non-interactive-server-settings}
 

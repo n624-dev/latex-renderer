@@ -327,6 +327,19 @@ describe("unified web", () => {
       );
     }
   });
+  it("keeps sign-in and API guides outside the session gate", async () => {
+    const app = createWebApp(dist);
+    for (const path of [
+      "/login/",
+      "/en/docs/",
+      "/en/docs/api/",
+      "/admin/docs/",
+    ]) {
+      const response = await app.request(path);
+      expect(response.status).toBe(200);
+      expect(await response.text()).not.toContain('id="session-content"');
+    }
+  });
   it("keeps administrator assets on the Access-protected namespace", async () => {
     const app = createWebApp(dist);
     const page = await app.request("/admin/");
@@ -352,6 +365,7 @@ describe("unified web", () => {
         [`/app/sources/source_${"a".repeat(32)}/`, "source"],
         [`/app/jobs/job_${"a".repeat(32)}/`, "history"],
         ["/app/projects/", "projects"],
+        [`/app/projects/project_${"a".repeat(32)}/`, "projects"],
         ["/app/storage/", "storage"],
         ["/app/fonts/", "fonts"],
         [`/app/projects/project_${"a".repeat(32)}/storage/`, "storage"],
@@ -365,6 +379,9 @@ describe("unified web", () => {
           /<script[^>]* type="module" src="([^"]+)"/,
         )?.[1];
         if (!source) throw new Error(`Missing controller for ${path}`);
+        expect(html).toMatch(
+          /<div id="session-content" hidden inert><a class="skip-link"[\s\S]*<main id="main-content"[\s\S]*<\/main>(?:<\/div>){1,2}<script/,
+        );
         expect(html).toContain(`<html lang="${locale}">`);
         expect(html).not.toMatch(/<script\b[^>]*>(?!<\/script>)/);
         expect(page.headers.get("content-security-policy")).toMatch(

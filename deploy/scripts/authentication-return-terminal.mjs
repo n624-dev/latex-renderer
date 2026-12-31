@@ -108,7 +108,7 @@ async function run({ input, write }, messages, host) {
 
   function boundInput(chunk) {
     budget -= Buffer.byteLength(chunk);
-    if (budget < 0) cancel();
+    if (budget < 0 || chunk.includes("\x1b")) cancel();
   }
   function check(expected) {
     signal.throwIfAborted();

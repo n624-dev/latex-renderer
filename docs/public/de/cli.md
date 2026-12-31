@@ -6,17 +6,19 @@ description: Kompilieren Sie TeX im Terminal und laden Sie PDF, Protokolle und V
 navOrder: 30
 updated: "2026-12-31"
 since: "v1.0.0"
-revision: "483e1b20f9b9"
-translatedFrom: "ba51ac0c9b70"
+revision: "40bd9896afb7"
+translatedFrom: "969e5244dcf3"
 ---
 
 Führen Sie im Ordner mit `main.tex` den Befehl `n624-latex main.tex` aus, um das PDF dort zu speichern. Bei der ersten Verwendung [installieren Sie die CLI](/de/docs/client/) und richten die Verbindung ein.
 
 Hilfe in der Terminalsprache erhalten Sie mit `n624-latex render --help` oder `n624-latex admin --help`. Auf dem Server verwenden Sie `sudo n624-latex server config --help --format text`. Die Serverkonfiguration gibt standardmäßig JSON aus. In Skripten ergänzen Sie Dokument- und Verwaltungsbefehle um `--json`.
 
-Starten Sie `n624-latex` ohne Argumente oder `n624-latex menu` (`latex-render menu`) im Terminal. Wählen Sie eine Nummer. Esc oder Strg+C führt zurück oder beendet das Menü. Die Verbindung wechselt nur für diese Sitzung. Die Eingabetaste lehnt das Löschen oder Ersetzen ab. Mit `--json` oder bei umgeleiteter Ein- oder Ausgabe bleibt das Menü geschlossen.
+Starten Sie `n624-latex` ohne Argumente oder `n624-latex menu` (`latex-render menu`) im Terminal. Wählen Sie eine Nummer. Esc geht ein Menü zurück. Strg+C oder das Eingabeende beendet das Menü. Die Verbindung wechselt nur für diese Sitzung. Die Eingabetaste lehnt das Löschen oder Ersetzen ab. Mit `--json` oder bei umgeleiteter Ein- oder Ausgabe bleibt das Menü geschlossen.
 
 Im Terminal können Sie bei `n624-latex jobs download` und `n624-latex admin api-keys rotate` die ID weglassen. Verschieben Sie `>` mit den Pfeiltasten und drücken Sie Enter oder geben Sie eine Nummer ein. Prüfen Sie vor dem Löschen oder Austauschen den Namen.
+
+In der Admin-CLI zeigt `api-keys get` alle Schlüssel an, `revoke` auch abgelaufene, noch nicht widerrufene Schlüssel und `rotate` nur aktive Schlüssel. Wenn Liste und Detailansicht den Fehler 403 melden, prüfen Sie vor der Bestätigung die eingegebene ID. Prüfen Sie vor der Genehmigung einer Anmeldung Name, E-Mail und Anbieter. Ohne eindeutige Identität ist keine Genehmigung möglich. Prüfen Sie bei einer Verknüpfung auch Name und E-Mail des bestehenden Kontos.
 
 Wählen Sie Project, Version, Job oder Source aus der Liste. **Mehr** öffnet die nächste Seite. Filtern Sie die Aufträge des Kontos einschließlich einmaliger Aufträge nach Status. Entwurfsvorschauen sind ausgenommen. Wählen Sie eine Source, um ihre Dateien zu sehen. Der zuletzt gewählte oder erstellte Eintrag steht bis zum Verbindungswechsel an erster Stelle.
 
@@ -142,7 +144,7 @@ dass die Laufzeitumgebung des Servers die japanische Sammlung enthält.
 | XeLaTeX | Unterstützt `fontspec`. Auf nur mit LuaTeX nutzbare Pakete prüfen. |
 | pLaTeX / upLaTeX | Eine zum Motor passende japanische Dokumentklasse verwenden. Für `jsarticle` unter upLaTeX die Klassenoption `uplatex` angeben. |
 
-Die Literaturverarbeitung richtet sich nach Paketen und Dokumentkonfiguration. Legen Sie `.bib` und eigene `.bst` bei. BibTeX-Dokumente unter pLaTeX bzw. upLaTeX verwenden pBibTeX bzw. upBibTeX. Prüfergebnisse für PDF, SVG und SVG-Positionen finden Sie in der [Render-Umgebung](/app/environment/).
+Die Literaturverarbeitung richtet sich nach Paketen und Dokumentkonfiguration. Legen Sie `.bib` und eigene `.bst` bei. BibTeX-Dokumente unter pLaTeX bzw. upLaTeX verwenden pBibTeX bzw. upBibTeX. Prüfergebnisse für PDF und SVG finden Sie in der [Render-Umgebung](/app/environment/).
 
 ### ZIP umwandeln oder mehrere Ausgaben anfordern {#zip-複数の出力を指定する}
 

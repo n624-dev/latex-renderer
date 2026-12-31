@@ -1,5 +1,6 @@
 import {
   readMenuAnswer,
+  interrupted,
   alignColumns,
   writeMenuLine,
 } from "../../packages/server-setup-core/src/terminal-picker.mjs";
@@ -24,7 +25,9 @@ export function reviewTerminal(input = process.stdin, output = process.stdout) {
         output,
         undefined,
         wrapTerminal(question, output.columns) + " ",
-      )) ?? undefined
+      ).catch((error) => {
+        if (error !== interrupted) throw error;
+      })) ?? undefined
     );
   };
 }

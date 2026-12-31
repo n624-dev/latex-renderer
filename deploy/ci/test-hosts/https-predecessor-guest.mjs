@@ -26,7 +26,10 @@ import {
 } from "../../scripts/ingress-legacy-reload.mjs";
 import { ingressCommandRunner } from "../../scripts/ingress-reload-entry.mjs";
 import { ingressRuntimeChecks } from "../../scripts/ingress-runtime-checks.mjs";
-import { verifyServingRoutes } from "../../scripts/ingress-serving-routes.mjs";
+import {
+  servingPeerFingerprint,
+  verifyServingRoutes,
+} from "../../scripts/ingress-serving-routes.mjs";
 import { serving } from "../../scripts/ingress-worker-evidence.mjs";
 import {
   acquireMutationLock,
@@ -40,10 +43,7 @@ import { isHostRuntimeGeneration } from "../../scripts/host-runtime-generation.m
 import { verifyPublishedRelease } from "../../scripts/release-publication.mjs";
 import { installationStore } from "../../scripts/server-install-files.mjs";
 import { installationSnapshotDigest } from "../../scripts/server-install-transaction.mjs";
-import {
-  setupIngressUnit,
-  setupRuntimeUnits,
-} from "../../scripts/server-setup-units.mjs";
+import { setupIngressUnit } from "../../scripts/server-setup-units.mjs";
 import { RecoveryStore } from "../../scripts/update-recovery.mjs";
 import {
   installedController,
@@ -58,6 +58,7 @@ import {
 } from "../predecessor-recovery.mjs";
 import { managedIngressFixtureEnvironment } from "../retained-ingress-fixture.mjs";
 import { ciCertificate, ciPrivateKey } from "../standalone-fixture.mjs";
+import { fixtureRuntimeUnits } from "./ingress-fixture.mjs";
 import { checkMembers } from "./ingress-access.mjs";
 import {
   installedRelease,
@@ -303,6 +304,18 @@ export function ingressFiles(proc, setup, pid) {
   );
 }
 
+// Use the same authorized socket and leaf check for both template generations.
+export function fixtureTransport(io, certificate, fingerprint) {
+  return {
+    ...io,
+    tlsConnect: (options) => io.tlsConnect({ ...options, ca: certificate }),
+    request(options) {
+      assert.equal(servingPeerFingerprint(options), fingerprint);
+      return io.request(options);
+    },
+  };
+}
+
 export async function verifyOldRoutes(
   {
     setup,
@@ -341,15 +354,7 @@ export async function verifyOldRoutes(
     installation.ingress,
     "1.11.0-rc.2",
     {
-      ...io,
-      tlsConnect: (options) => io.tlsConnect({ ...options, ca: certificate }),
-      request(options) {
-        assert.equal(
-          options.createConnection().getPeerX509Certificate()?.fingerprint256,
-          fingerprint,
-        );
-        return io.request(options);
-      },
+      ...fixtureTransport(io, certificate, fingerprint),
       async routeWorker() {
         await confirm();
         assert.deepEqual(sample(), first);
@@ -415,6 +420,7 @@ async function prepare(context, a, slot, arch, retained, lock) {
   const version = context.target.version.replace("-rc.", "~rc.");
   const deb = "/repo/n624-latex_" + version + "_" + arch + ".deb";
   const capture = () => snapshot(context, a, slot, setup, arch, recovery, deb);
+  await context.stage("https-snapshot");
   const before = await capture();
   const policy = await verifyPackageRuntime(
     a.source,
@@ -435,6 +441,7 @@ async function prepare(context, a, slot, arch, retained, lock) {
   };
   await checkData();
   requireRecoveryPoint(before.points, retained, a, schema);
+  await context.stage("https-decrypt");
   const { recovered } = await verifyUpdateRecoveryPoint({
     root: dirname(a.source),
     recovery,
@@ -478,6 +485,7 @@ async function prepare(context, a, slot, arch, retained, lock) {
       join(a.source, "tests/fixtures/ingress-v1.11.0-rc.2-custom.conf"),
     ),
   );
+  await context.stage("https-tls");
   const certificate = await setup.read({
     path: ciCertificate,
     mode: 0o644,
@@ -511,6 +519,7 @@ async function prepare(context, a, slot, arch, retained, lock) {
   await assert.rejects(lstat("/var/lib/latex-renderer/ingress"), {
     code: "ENOENT",
   });
+  await context.stage("https-seed");
   const confirm = await seedOldIngress(setup, idle, original, {
     certificate,
     privateKey,
@@ -526,7 +535,8 @@ async function prepare(context, a, slot, arch, retained, lock) {
     "0750",
     "/var/lib/latex-renderer/ingress",
   ]);
-  ctl("restart", ...setupRuntimeUnits);
+  await context.stage("https-services");
+  ctl("restart", ...fixtureRuntimeUnits());
   await confirm();
   assert(ingressService(query, setup.slot("nginx").path, true));
   const gateway = "latex-renderer-standalone-gateway.service";
@@ -549,15 +559,18 @@ async function prepare(context, a, slot, arch, retained, lock) {
     assert(inode);
     return inode;
   };
+  await context.stage("https-gateway");
   const inode = await gatewaySocket();
   const beforeStart = ingressFiles(fs, setup, "self");
   await confirm();
+  await context.stage("https-listener");
   context.startingIngress();
   ctl("start", setupIngressUnit);
   const inspect = () =>
     ingressInstallationEvidence(false, { run: query }, false);
   const { identity, installation } = await inspect();
   assert.deepEqual(installation.ingress, ingress);
+  await context.stage("https-routes");
   const worker = await verifyOldRoutes(
     {
       setup,
@@ -571,6 +584,7 @@ async function prepare(context, a, slot, arch, retained, lock) {
     },
     { proc: fs, interfaces: networkInterfaces, connect, tlsConnect, request },
   );
+  await context.stage("https-recheck");
   await checkData();
   assert.deepEqual(await capture(), before);
   assert.equal(await gatewaySocket(), inode);

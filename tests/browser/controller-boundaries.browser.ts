@@ -147,7 +147,21 @@ describe("Served browser controllers", () => {
             { times: 1 },
           );
           try {
-            await page.goto(origin + path);
+            const response = await page.goto(origin + path);
+            expect(await response?.text()).toContain(
+              '<div id="session-content" hidden inert>',
+            );
+            expect(await page.locator("#session-pending").isVisible()).toBe(
+              true,
+            );
+            expect(await page.locator("#main-content").isVisible()).toBe(false);
+            expect(await page.getByRole("heading").count()).toBe(0);
+            expect(await page.getByRole("navigation").count()).toBe(0);
+            expect(await page.getByRole("button").count()).toBe(0);
+            await page.keyboard.press("Tab");
+            expect(await page.locator("#session-content :focus").count()).toBe(
+              0,
+            );
             if (batch) {
               expect(await page.locator("#render-target").isDisabled()).toBe(
                 true,
@@ -173,6 +187,7 @@ describe("Served browser controllers", () => {
             .locator("#error, #render-error, #app-error")
             .filter({ hasText: message })
             .waitFor();
+          expect(await page.locator("#main-content").isVisible()).toBe(false);
           expect(
             await page
               .locator(
@@ -211,6 +226,7 @@ describe("Served browser controllers", () => {
       try {
         await page.goto(origin + "/admin/docs/?locale=en");
         await expect.poll(() => requests).toContain("GET /admin/api/v1/me");
+        await page.locator(".top .menu > summary").waitFor();
         await page.locator(".top .menu > summary").press("Enter");
         expect(
           await page.locator("[data-owner-only]:not([hidden])").count(),
