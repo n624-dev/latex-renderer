@@ -1,7 +1,7 @@
 {
   "name": "latex-renderer",
   "displayName": "LaTeX Renderer",
-  "version": "1.13.0-rc.909",
+  "version": "1.13.0-rc.910",
   "description": "Create and edit LaTeX projects, compile PDFs, and review page previews and compiler messages on your connected LaTeX Renderer server.",
   "author": {
     "name": "n624-dev",
