@@ -32,6 +32,27 @@ stage=assets
 guest mkdir /assets /repo
 run_docker 90s cp "$RUNNER_TEMP/transition-assets/." "$name:/assets"
 run_docker 60s cp "$RUNNER_TEMP/transition-repo/." "$name:/repo"
+if [[ $predecessor == true ]]; then
+    # Preserve the runner build independently of the public file: APT source.
+    stage=https-package-name
+    packages=("$RUNNER_TEMP"/transition-repo/*.deb)
+    deb_version=${RELEASE_TAG#v}
+    deb_name=n624-latex_${deb_version/-rc./~rc.}_${CI_ARCHITECTURE}.deb
+    [[ ${#packages[@]} == 1 && ${packages[0]##*/} == "$deb_name" ]]
+    [[ -f ${packages[0]} && ! -L ${packages[0]} ]]
+    stage=https-package-metadata
+    [[ $(stat -c %u:%h:%a "${packages[0]}") == "$EUID:1:644" ]]
+    package_digest=$(sha256sum "${packages[0]}")
+    stage=https-package-copy
+    guest mkdir -m 0700 /ci-native
+    guest test ! -L "/repo/$deb_name"
+    guest test -f "/repo/$deb_name"
+    run_docker 60s exec "$name" install -o root -g root -m 0644 "/repo/$deb_name" "/ci-native/$deb_name"
+    stage=https-package-digest
+    native_digest=$(guest sha256sum "/ci-native/$deb_name")
+    [[ ${native_digest%% *} == "${package_digest%% *}" ]]
+    stage=assets
+fi
 work=/home/runner/work/transition
 guest mkdir -p "$work"
 guest tar --no-same-owner -xzf /assets/checkout.tar.gz -C "$work"
@@ -114,7 +135,9 @@ if [[ -n ${HTTPS_PREDECESSOR_ID:-} || -n ${HTTPS_BUILDS_DIGEST:-} ]]; then
     [[ ${HTTPS_PREDECESSOR_ID:-} =~ ^[1-9][0-9]*$ && ${HTTPS_BUILDS_DIGEST:-} =~ ^sha256:[a-f0-9]{64}$ ]]
     driver+=(-e HTTPS_PREDECESSOR_ID -e HTTPS_BUILDS_DIGEST -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA
         -e CI_ARCHITECTURE -e HOST_LABEL)
-    if [[ $predecessor == true ]]; then driver+=(-e HTTPS_PREDECESSOR_GUEST); fi
+    if [[ $predecessor == true ]]; then
+        driver+=(-e HTTPS_PREDECESSOR_GUEST -e "CI_NATIVE_PACKAGE_SHA256=${package_digest%% *}")
+    fi
 fi
 if [[ $config_recovery == true ]]; then
     packages=("$RUNNER_TEMP"/transition-repo/*.deb)

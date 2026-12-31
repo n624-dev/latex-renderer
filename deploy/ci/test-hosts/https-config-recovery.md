@@ -108,6 +108,15 @@ that the journal was written. The original recording stage began after
 the helper and observer checks. A shared failure with serving A remains
 unconfirmed.
 
+Rehearsal 1139 stopped at `apply/config-sample` before the certificate
+check or journal creation. Read `config-sample` for the management record
+and `config-environment` for the installed settings. Check
+`config-installation`, `config-unit`, `config-nginx` and `config-service`
+to locate a failure in the installation reader. At `config-classify`,
+require an active managed listener on the local test origin at port 8443.
+At `config-pair`, compare both files with the reviewed pair. Expect
+template `1.13.0` before recording and `1.11.0-rc.2` after rollback.
+
 On failure use only the fixed stage and status. During Apply, distinguish
 guest admission and selection (`config-guest` through `config-selection`),
 the live service, TLS, worker and files (`config-sample` through
@@ -121,12 +130,17 @@ the first two boot identities and the handoff, `config-observe` for early
 sampling or scheduled completion, `evidence` for the final comparison and
 `destroy` for disposal. Do not reuse records from a previous attempt.
 
-Both dedicated guests keep the 30-second volume removal limit inside
-the existing 150-second cleanup grace. A successful
-removal must also leave no matching volumes. Fixed `destroy/guest`,
-`destroy/volumes`, `destroy/image` and `destroy/files` failures precede
-the terminal `destroy` failure. A timeout adds `-timeout`. Preserve any
-earlier Apply failure even if several cleanup steps fail.
+Both 1139 guests reported `destroy/volumes-timeout`. That stage
+covered both removal and the subsequent check. Now `destroy/volumes`
+identifies removal and `destroy/volume-check` identifies the listing.
+Only a timeout adds `-timeout`. Require successful removal and an empty
+listing. Reject any `destroy` failure, including `destroy/guest`,
+`destroy/image` or `destroy/files`. Keep the earlier Apply failure.
+
+Both guests use the [existing cleanup budget](transition.md).
+Subtract failure collection and guest removal from 105 seconds. Allow
+up to 90 seconds for volume removal. Reserve the remaining 45 seconds
+of the 150-second grace period for termination, listing and image cleanup.
 
 ## Evidence and retry rules
 

@@ -58,6 +58,7 @@ import {
 } from "../predecessor-recovery.mjs";
 import { managedIngressFixtureEnvironment } from "../retained-ingress-fixture.mjs";
 import { ciCertificate, ciPrivateKey } from "../standalone-fixture.mjs";
+import { servingPackage } from "./https-bootstrap.mjs";
 import { fixtureRuntimeUnits } from "./ingress-fixture.mjs";
 import { checkMembers } from "./ingress-access.mjs";
 import {
@@ -417,8 +418,7 @@ async function prepare(context, a, slot, arch, retained, lock) {
       await assert.rejects(lstat(path), { code: "ENOENT" });
   };
   await idle();
-  const version = context.target.version.replace("-rc.", "~rc.");
-  const deb = "/repo/n624-latex_" + version + "_" + arch + ".deb";
+  const deb = servingPackage(context.target.version, arch);
   const capture = () => snapshot(context, a, slot, setup, arch, recovery, deb);
   await context.stage("https-snapshot");
   const before = await capture();

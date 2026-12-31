@@ -23,6 +23,8 @@ import { pinnedReleaseFixture } from "../deploy/ci/installed-update-apply.mjs";
 import { installA } from "../deploy/ci/test-hosts/https-bootstrap-guest.mjs";
 import {
   checkPackagePolicy,
+  checkServingPackage,
+  servingPackage,
   checkTransfer,
   freshPoint,
   requireBootstrapInputs,
@@ -136,6 +138,31 @@ it("refuses the callback outside the sealed guest driver before any host command
     installA({ ...context, run: (file: string) => commands.push(file) }, a),
   ).rejects.toThrow();
   expect(commands).toEqual([]);
+});
+
+it("binds the private native copy to B and rejects unsafe metadata", async () => {
+  for (const arch of ["amd64", "arm64"])
+    expect(servingPackage("1.13.0-rc.906", arch)).toBe(
+      "/ci-native/n624-latex_1.13.0~rc.906_" + arch + ".deb",
+    );
+  const info = { isFile: () => true, uid: 0, gid: 0, nlink: 1, mode: 0o100644 };
+  const stages: string[] = [];
+  const stage = (name: string) => {
+    stages.push(name);
+  };
+  await checkServingPackage(info, stage);
+  expect(stages).toEqual(["https-deb-owner", "https-deb-mode"]);
+  for (const change of [
+    { isFile: () => false },
+    { nlink: 2 },
+    { uid: 1000 },
+    { gid: 1000 },
+    { mode: 0o100664 },
+    { mode: 0o104644 },
+  ])
+    await expect(
+      checkServingPackage({ ...info, ...change }, stage),
+    ).rejects.toThrow();
 });
 
 it("keeps the signed hop, trial and fresh recovery point in separate diagnostic stages", async () => {

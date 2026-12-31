@@ -11,6 +11,7 @@ import {
   recoveryIntent,
   requireHistoricalAccess,
   requireRejectedWorker,
+  requireSampleInstallation,
   requireRetainedDecision,
   stageConfigRecovery,
 } from "../deploy/ci/test-hosts/https-config-recovery.mjs";
@@ -38,6 +39,27 @@ beforeAll(() => {
   return tls.cleanup;
 });
 const { config, record } = snapshot(custom);
+
+it("checks the live B pair before recording and the historical pair only after recovery", () => {
+  const live = snapshot({
+    ...custom,
+    publicOrigin: "https://latex-renderer-ci.test:8443",
+  });
+  const pair = reviewedPair(live.ingress, old);
+  requireSampleInstallation(live, 901, false);
+  expect(() => requireSampleInstallation(live, 901, true)).toThrow();
+  expect(() => requireSampleInstallation(live, 902, false)).toThrow();
+  expect(() =>
+    requireSampleInstallation(snapshot(custom), 901, false),
+  ).toThrow();
+  live.config.contents = pair.before.nginx;
+  expect(() => requireSampleInstallation(live, 901, false)).toThrow();
+  live.record.contents = pair.before.ingressManagement;
+  requireSampleInstallation(live, 901, true);
+  expect(() => requireSampleInstallation(live, 901, false)).toThrow();
+  live.service.active = false;
+  expect(() => requireSampleInstallation(live, 901, true)).toThrow();
+});
 
 it("only derives a new intent from the unused in-memory fixture and frozen pair", () => {
   const { journal } = rehearsalJournal(

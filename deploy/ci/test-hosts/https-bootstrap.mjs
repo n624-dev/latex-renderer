@@ -22,6 +22,26 @@ import { verifyControllerIdentity } from "../installed-update-apply.mjs";
 import { requirePairGuest } from "./https-pair-guest.mjs";
 import { verifyPackedTools } from "./https-pair.mjs";
 
+export function servingPackage(version, arch) {
+  assert.match(version, /^1\.13\.0-rc\.[1-9]\d*$/);
+  assert(["amd64", "arm64"].includes(arch));
+  return (
+    "/ci-native/n624-latex_" +
+    version.replace("-rc.", "~rc.") +
+    "_" +
+    arch +
+    ".deb"
+  );
+}
+
+export async function checkServingPackage(info, stage) {
+  assert(info.isFile() && info.nlink === 1);
+  await stage("https-deb-owner");
+  assert(info.uid === 0 && info.gid === 0);
+  await stage("https-deb-mode");
+  assert.equal(info.mode & 0o7777, 0o644);
+}
+
 export function requireBootstrapInputs(
   { root, target, httpsBuilds },
   a,

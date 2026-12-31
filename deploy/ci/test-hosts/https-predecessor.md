@@ -162,6 +162,21 @@ The [configuration recovery job](https-config-recovery.md) had already
 applied B when it failed. The two failures have no demonstrated common
 signature or recovery cause.
 
+In rehearsal 1139, serving A stopped at `apply/https-deb` before the
+installed package query. Both guests expected B at
+`/repo/n624-latex_1.13.0~rc.906_amd64.deb`. The recovery guest read that
+file. Its success there cannot establish the file owner, permissions or
+link count in the serving guest.
+
+Check `https-package-name` and `https-package-metadata` on the runner.
+Before APT runs, `https-package-copy` saves the single build in a private
+directory owned by root. `https-package-digest` compares it with the
+runner build. During Apply, `https-deb` checks the directory.
+`https-deb-file` checks for a regular file with one link.
+`https-deb-owner` requires root ownership and group. `https-deb-mode`
+requires mode 0644. `https-deb-match` compares the copy with the runner
+digest again. Keep the signed installation and payload checks even if they match.
+
 Read the fixed `apply/` stage in the artifact. The job log admits only
 the two public record formats above. A stage identifies work in progress.
 

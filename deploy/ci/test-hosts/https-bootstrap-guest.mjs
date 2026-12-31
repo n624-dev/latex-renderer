@@ -45,6 +45,8 @@ import { verifyRuntime } from "./https-pair-guest.mjs";
 import { requireRegularVerifier } from "./https-builds-guest.mjs";
 import {
   checkPackagePolicy,
+  checkServingPackage,
+  servingPackage,
   checkTransfer,
   freshPoint,
   requireBootstrapInputs,
@@ -118,11 +120,14 @@ async function scope(context, a, output) {
 
 async function packageInputs({ target, run, stage }, a, arch, output) {
   const version = target.version.replace("-rc.", "~rc.");
-  const deb = "/repo/n624-latex_" + version + "_" + arch + ".deb";
-  const info = await lstat(deb);
-  assert(
-    info.isFile() && info.uid === 0 && info.nlink === 1 && !(info.mode & 0o022),
-  );
+  const deb = servingPackage(target.version, arch);
+  const dir = await lstat("/ci-native");
+  assert(dir.isDirectory() && dir.uid === 0 && (dir.mode & 0o7777) === 0o700);
+  await stage("https-deb-file");
+  await checkServingPackage(await lstat(deb), stage);
+  await stage("https-deb-match");
+  const digest = await buildFileDigest(deb);
+  assert.equal(digest, process.env.CI_NATIVE_PACKAGE_SHA256);
   await stage("https-dpkg");
   assert.equal(
     output(
@@ -136,7 +141,6 @@ async function packageInputs({ target, run, stage }, a, arch, output) {
   await stage("https-extract");
   const extracted = join(dirname(a.source), "bootstrap-package");
   await absent(extracted);
-  const digest = await buildFileDigest(deb);
   run("/usr/bin/dpkg-deb", ["--extract", deb, extracted], { timeout: 60000 });
   await stage("https-payload");
   for (const path of [library + "/server", library + "/runtime"])

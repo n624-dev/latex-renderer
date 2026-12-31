@@ -69,14 +69,14 @@ transition_failure() {
             case "$detail" in
                 https-builds-verification|fence|fenced-boot|preflight-retry)
                     stage=$stage/$detail ;;
-                https-stage|https-bootstrap|https-preflight|https-historical|https-deb|https-dpkg|https-extract|https-payload|https-launcher|\
+                https-stage|https-bootstrap|https-preflight|https-historical|https-deb|https-deb-file|https-deb-owner|https-deb-mode|https-deb-match|https-dpkg|https-extract|https-payload|https-launcher|\
                 https-policy|https-verifier|https-maintenance|https-transfer|https-dispatch|https-updater|https-apply|https-deployed|\
                 https-publication|https-runtime|https-trial|https-rebind|https-restart|https-inventory|https-notify|https-recovery|\
                 https-point-create|https-point-check|https-serving|https-snapshot|https-decrypt|https-tls|\
                 https-seed|https-services|https-gateway|https-listener|https-routes|https-recheck|https-cleanup)
                     if [[ ${HTTPS_PREDECESSOR_GUEST:-false} == true ]]; then stage=$stage/$detail; fi ;;
                 config-services|config-runtime|config-recording|config-guest|config-lock|config-release|config-access|\
-                config-selection|config-sample|config-tls|config-worker|config-files|config-intent|config-routes|\
+                config-selection|config-sample|config-environment|config-installation|config-unit|config-nginx|config-service|config-classify|config-pair|config-tls|config-worker|config-files|config-intent|config-routes|\
                 config-inspect|config-seed|config-journal|config-rejection|config-recheck|config-binding|config-append|\
                 config-stop|ingress-access|ingress-helper|ingress-observer-start)
                     if [[ ${HTTPS_CONFIG_RECOVERY:-false} == true ]]; then stage=$stage/$detail; fi ;;
@@ -114,13 +114,11 @@ cleanup() {
     local removed=true guest_removed=true volumes_removed=true guest_status=0 volume_status=0
     run_docker 10s rm -f "$name" >/dev/null 2>&1 || guest_status=$?
     if (( guest_status != 0 )); then guest_removed=false; fi
-    local volume_limit=30s remaining verify_volumes=false
+    local volume_step=volumes volume_limit=30s remaining verify_volumes=false
     if [[ -n $mode && ${HOSTNAME_ACCEPTANCE:-false} == true && ($stage == hostname || $stage == evidence) ]]; then
         volume_limit=90s
         verify_volumes=true
-    elif [[ ${HTTPS_CONFIG_RECOVERY:-false} == true || ${HTTPS_PREDECESSOR_GUEST:-false} == true ]]; then
-        verify_volumes=true
-    elif [[ $stage == font-inspection ]]; then
+    elif [[ $stage == font-inspection || ${HTTPS_CONFIG_RECOVERY:-false} == true || ${HTTPS_PREDECESSOR_GUEST:-false} == true ]]; then
         # Charge failure collection and guest removal against the 150s grace.
         # Reserve 5s for KILL, 15s each for ls and image rm, and 10s slack.
         local budget=$((105 - (SECONDS - cleanup_start)))
@@ -131,6 +129,7 @@ cleanup() {
     fi
     run_docker "$volume_limit" volume rm "$name-opt" "$name-etc" "$name-var" >/dev/null 2>&1 || volume_status=$?
     if [[ $verify_volumes == true ]] && (( volume_status == 0 )); then
+        volume_step=volume-check
         remaining=$(run_docker 10s volume ls --quiet --filter "name=$name-" 2>/dev/null) || volume_status=$?
         if (( volume_status == 0 )) && [[ -n $remaining ]]; then volume_status=1; fi
     fi
@@ -146,11 +145,11 @@ cleanup() {
         fi
         if (( image_status != 0 || files_status != 0 )) || [[ $removed == false ]]; then
             # Preserve the terminal destroy failure even on multiple faults.
-            for detail in guest volumes image files; do
+            for detail in guest "$volume_step" image files; do
                 local code
                 case "$detail" in
                     guest) code=$guest_status ;;
-                    volumes) code=$volume_status ;;
+                    volumes|volume-check) code=$volume_status ;;
                     image) code=$image_status ;;
                     files) code=$files_status ;;
                 esac

@@ -310,7 +310,10 @@ it("requires one canonical matched pair after the historical refusal and observe
 const shell = `
 timeout() {
   [[ $3 == docker ]] || return 98
-  if [[ $4 == volume && $5 == rm && $2 != 30s ]]; then return 97; fi
+  if [[ $4 == volume && $5 == rm ]]; then
+    [[ $2 =~ ^[1-9][0-9]?s$ && \${2%s} -le 90 ]] || return 97
+    echo "volume-limit $2" >> "$RUNNER_TEMP/calls"
+  fi
   shift 3
   echo "$stage $*" >> "$RUNNER_TEMP/calls"
   case "$*" in
@@ -410,6 +413,10 @@ function exercise(architecture: string, fault = "", detail = "private") {
 
 const linux = it.skipIf(process.platform !== "linux");
 linux.each([
+  ["config-unit", "apply/config-unit"],
+  ["config-service", "apply/config-service"],
+  ["config-classify", "apply/config-classify"],
+  ["config-pair", "apply/config-pair"],
   ["config-selection", "apply/config-selection"],
   ["config-routes", "apply/config-routes"],
   ["config-seed", "apply/config-seed"],
@@ -427,7 +434,7 @@ linux.each([
         { phase: "failed", stage, status: 75 },
         ...[
           "destroy/guest",
-          "destroy/volumes-timeout",
+          "destroy/volume-check-timeout",
           "destroy/image",
           "destroy",
         ].map((stage) => ({ phase: "failed", stage, status: 1 })),
@@ -440,6 +447,7 @@ linux.each(["amd64", "arm64"])(
   (architecture) => {
     const { status, calls, evidence, pending, result } = exercise(architecture);
     expect(status, evidence).toBe(0);
+    expect(calls).toContain("volume-limit 90s");
     expect(calls.match(/ stop stage0-host-/g)).toHaveLength(2);
     expect(calls.match(/https-recovery-watch.py/g)).toHaveLength(1);
     expect(evidence).toBe(

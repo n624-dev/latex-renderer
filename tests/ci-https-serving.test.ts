@@ -297,7 +297,10 @@ function records(architecture: string) {
 const shell = `
 timeout() {
   [[ $3 == docker ]] || return 98
-  if [[ $4 == volume && $5 == rm && $2 != 30s ]]; then return 97; fi
+  if [[ $4 == volume && $5 == rm ]]; then
+    [[ $2 =~ ^[1-9][0-9]?s$ && \${2%s} -le 90 ]] || return 97
+    echo "volume-limit $2" >> "$RUNNER_TEMP/calls"
+  fi
   shift 3
   echo "$stage $*" >> "$RUNNER_TEMP/calls"
   case "$*" in
@@ -307,6 +310,8 @@ timeout() {
     *"uname -m") uname -m ;;
     *findmnt*) echo tmpfs ;;
     *"dpkg --print-architecture") echo "$CI_ARCHITECTURE" ;;
+    *"sha256sum /ci-native/"*)
+      if [[ $FAULT == digest ]]; then echo wrong; else sha256sum "$RUNNER_TEMP"/transition-repo/*.deb; fi ;;
     *"sha256sum /assets/"*) echo "$B_DIGEST" ;;
     *"head -c 16385 /var/lib/transition.jsonl")
       if [[ $stage == pause ]]; then head -n 1 "$RUNNER_TEMP/mock"; else cat "$RUNNER_TEMP/mock"; fi ;;
@@ -316,7 +321,8 @@ timeout() {
       echo 'private exception' >&2
       if [[ -n $PUBLIC ]]; then echo "$PUBLIC"; fi
       if [[ $FAULT == apply ]]; then return 75; fi ;;
-    "volume rm "*) if [[ $FAULT == destroy ]]; then return 1; fi ;;
+    "volume rm "*) if [[ $FAULT == destroy ]]; then return 1; fi
+      if [[ $FAULT == timeout ]]; then return 124; fi ;;
     "volume ls "*) if [[ $FAULT == remaining ]]; then echo private; fi ;;
   esac
 }
@@ -334,7 +340,13 @@ function driver(
     mkdirSync(directory, { recursive: true });
     writeFileSync(join(directory, "builds.json"), receipt);
     mkdirSync(join(root, "transition-repo"));
-    writeFileSync(join(root, "transition-repo/package.deb"), "deb");
+    const filename =
+      change.FAULT === "name"
+        ? "package.deb"
+        : "n624-latex_1.13.0~rc.10_" + arch + ".deb";
+    writeFileSync(join(root, "transition-repo", filename), "deb", {
+      mode: 0o644,
+    });
     writeFileSync(
       join(root, "mock"),
       lines.map((line) => JSON.stringify(line) + "\n").join(""),
@@ -383,7 +395,34 @@ function driver(
 }
 
 const linux = it.skipIf(process.platform !== "linux");
+linux.each(["name", "digest"])(
+  "rejects a wrong native package %s before provision",
+  (fault) => {
+    const result = driver("amd64", records("amd64"), { FAULT: fault });
+    expect(result.status).not.toBe(0);
+    expect(result.evidence[0]).toEqual({
+      phase: "failed",
+      stage: "https-package-" + fault,
+      status: 1,
+    });
+    expect(result.calls).not.toContain("provision-update-host");
+  },
+);
+
+linux("keeps a removal timeout distinct from a residual volume", () => {
+  const result = driver("amd64", records("amd64"), { FAULT: "timeout" });
+  expect(result.status).toBe(1);
+  expect(result.evidence.slice(-2)).toEqual([
+    { phase: "failed", stage: "destroy/volumes-timeout", status: 1 },
+    { phase: "failed", stage: "destroy", status: 1 },
+  ]);
+  expect(result.calls).not.toContain("volume ls");
+});
+
 linux.each([
+  ["https-deb-owner", "apply/https-deb-owner"],
+  ["https-deb-mode", "apply/https-deb-mode"],
+  ["https-deb-match", "apply/https-deb-match"],
   ["https-preflight", "apply/https-preflight"],
   ["https-payload", "apply/https-payload"],
   ["https-updater", "apply/https-updater"],
@@ -407,7 +446,7 @@ linux(
     const result = driver("amd64", records("amd64"), { FAULT: "remaining" });
     expect(result.status).toBe(1);
     expect(result.evidence.slice(-2)).toEqual([
-      { phase: "failed", stage: "destroy/volumes", status: 1 },
+      { phase: "failed", stage: "destroy/volume-check", status: 1 },
       { phase: "failed", stage: "destroy", status: 1 },
     ]);
     expect(JSON.stringify(result.evidence)).not.toMatch(/private|destroyed/);
@@ -449,6 +488,14 @@ linux.each(["amd64", "arm64"])(
     ].join("\n");
     const result = driver(arch, lines, { PUBLIC: logs });
     expect(result.status, result.stderr).toBe(0);
+    const deb = "n624-latex_1.13.0~rc.10_" + arch + ".deb";
+    expect(result.calls).toContain(
+      "CI_NATIVE_PACKAGE_SHA256=" + sha256("deb").slice(7),
+    );
+    expect(result.calls).toContain(
+      "install -o root -g root -m 0644 /repo/" + deb + " /ci-native/" + deb,
+    );
+    expect(result.calls).toContain("volume-limit 90s");
     expect(result.stdout).toBe(logs + "\n");
     expect(result.stderr).toBe("");
     expect(result.calls).toContain(

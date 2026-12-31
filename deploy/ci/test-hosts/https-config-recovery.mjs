@@ -153,16 +153,7 @@ async function selection(setup, commit, archive, slot) {
   return digest([root, receipt, state, ledger]);
 }
 
-async function sample({ setup, gid }, old) {
-  const policy = decodeIngressManagementRecord(
-    await setup.read(setup.slot("ingressManagement")),
-  );
-  const environment = await setup.read(setup.slot("environment"));
-  const { identity, installation } = await ingressInstallationEvidence(
-    policy.disabledId !== undefined,
-    { run: query },
-    false,
-  );
+export function requireSampleInstallation(installation, gid, old) {
   assert.deepEqual(classifyIngressManagement(installation), {
     status: "managed",
     templateVersion: old ? "1.11.0-rc.2" : "1.13.0",
@@ -175,6 +166,43 @@ async function sample({ setup, gid }, old) {
       ingress.listenAddress === "127.0.0.1" &&
       ingress.accessScope === "local",
   );
+}
+
+async function sample({ setup, gid }, old) {
+  const policy = decodeIngressManagementRecord(
+    await setup.read(setup.slot("ingressManagement")),
+  );
+  if (!old) await stage("config-environment");
+  const environment = await setup.read(setup.slot("environment"));
+  if (!old) await stage("config-installation");
+  const { identity, installation } = await ingressInstallationEvidence(
+    policy.disabledId !== undefined,
+    {
+      run: query,
+      async read(slot) {
+        if (
+          !old &&
+          slot.path === "/etc/systemd/system/latex-renderer-ingress.service"
+        )
+          await stage("config-unit");
+        if (!old && slot.path === setup.slot("nginx").path)
+          await stage("config-nginx");
+        const value = await setup.read(slot);
+        if (slot.path === setup.slot("environment").path)
+          assert(value === environment);
+        if (slot.path === setup.slot("ingressManagement").path) {
+          assert.deepEqual(decodeIngressManagementRecord(value), policy);
+          if (!old) await stage("config-service");
+        }
+        return value;
+      },
+    },
+    false,
+  );
+  if (!old) await stage("config-classify");
+  requireSampleInstallation(installation, gid, old);
+  const { ingress } = installation;
+  if (!old) await stage("config-pair");
   const pair = reviewedPair(
     ingress,
     await text(
@@ -185,6 +213,8 @@ async function sample({ setup, gid }, old) {
     ),
   );
   const expected = old ? pair.before : pair.after;
+  assert.equal(installation.config.contents, expected.nginx);
+  assert.equal(installation.record.contents, expected.ingressManagement);
   if (!old) await stage("config-tls");
   const certificate = await setup.read({
     path: ciCertificate,
