@@ -21,6 +21,8 @@ import {
 } from "../deploy/ci/https-builds-policy.mjs";
 import { pinnedReleaseFixture } from "../deploy/ci/installed-update-apply.mjs";
 import { installA } from "../deploy/ci/test-hosts/https-bootstrap-guest.mjs";
+import { rehearsalSmoke } from "../deploy/ci/test-hosts/transition.mjs";
+import { standaloneSmokeArgs } from "../deploy/ci/standalone-fixture.mjs";
 import {
   checkImageManagerNode,
   checkPackagePolicy,
@@ -185,6 +187,98 @@ it("binds the private native copy to B and rejects unsafe metadata", async () =>
       checkServingPackage({ ...info, ...change }, stage),
     ).rejects.toThrow();
 });
+
+it("confirms the checked generation and releases admission before submitting the smoke Job", async () => {
+  const source = await readFile(
+    "deploy/ci/test-hosts/https-bootstrap-guest.mjs",
+    "utf8",
+  );
+  const migration = source.slice(
+    source.indexOf("async function migrate("),
+    source.indexOf("export async function installA"),
+  );
+  let last = -1;
+  for (const operation of [
+    'run(node, [services, "restart", ...units])',
+    'run(node, [services, "ready", ...units])',
+    "const started = await check()",
+    "await locked(target, a, slot,",
+    "await admit()",
+    "assert.deepEqual(current, started)",
+    "await idle()",
+    "await verifyTrial(",
+    'await replaceHostRuntimeLink(runtime + "/confirmed", generation)',
+    "await verifyRuntime(",
+    "assert.deepEqual(confirmed, started)",
+    "\n  });",
+    'await rehearsalSmoke(run, context.stage, "https-trial-smoke")',
+    "await verifyRuntime(",
+    "assert.deepEqual(afterSmoke, started)",
+  ]) {
+    const next = migration.indexOf(operation, last + 1);
+    expect(next, operation).toBeGreaterThan(last);
+    last = next;
+  }
+  expect(migration.match(/rehearsalSmoke\(/g)).toHaveLength(1);
+  expect(migration).not.toContain("standaloneSmokeArgs");
+});
+
+it.each(["config-smoke", "https-trial-smoke"])(
+  "keeps the installed smoke and exports only fixed failure steps for %s",
+  async (phase) => {
+    const marks: string[] = [];
+    const mark = (name: string) => {
+      marks.push(name);
+    };
+    const calls: unknown[][] = [];
+    await rehearsalSmoke((...args: unknown[]) => calls.push(args), mark, phase);
+    expect(calls).toEqual([
+      [
+        "/usr/bin/env",
+        standaloneSmokeArgs,
+        { stdio: ["ignore", "ignore", "pipe"], encoding: "utf8" },
+      ],
+    ]);
+    expect(marks).toEqual([phase]);
+    const script = await readFile(
+      "deploy/scripts/smoke-test-production.sh",
+      "utf8",
+    );
+    for (const [line, suffix] of [
+      [
+        "Production smoke check: local-credentials-cleanup",
+        "credentials-cleanup",
+      ],
+      [
+        "Production smoke check: local-credentials-create",
+        "credentials-create",
+      ],
+      ["Production smoke check: client-login", "login"],
+      ["Production smoke check: render-and-preview", "render"],
+      ["Production smoke check: artifact-verification", "artifacts"],
+      ["Production smoke check: job-cleanup", "job-cleanup"],
+      ["Production smoke credential revocation failed", "revocation"],
+    ] as const) {
+      expect(script).toContain(line);
+      marks.length = 0;
+      await expect(
+        rehearsalSmoke(
+          () => {
+            throw Object.assign(new Error("private"), {
+              stderr:
+                "Production smoke check: client-login\n" +
+                line +
+                "\nprivate\nProduction smoke check: job-cleanup private\n",
+            });
+          },
+          mark,
+          phase,
+        ),
+      ).rejects.toThrow(/^Installed rehearsal smoke failed$/);
+      expect(marks).toEqual([phase, phase + "-" + suffix]);
+    }
+  },
+);
 
 it("keeps the signed hop, trial and fresh recovery point in separate diagnostic stages", async () => {
   const source = await readFile(

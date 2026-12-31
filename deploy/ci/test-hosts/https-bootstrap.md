@@ -72,10 +72,15 @@ Release both locks for the public preflight, which takes its own locks.
 Its same-package refresh republishes private legacy tool bindings.
 Follow the [host restart order](../../../docs/independent-updater.md).
 Require service readiness, the Image Manager on the new legacy tool copy,
-the Update Manager on the actual named generation, stable PIDs and a real
-render smoke. Reacquire both locks, recheck the trial and idle state and
-only then advance `confirmed`. Recheck both selectors and executable
-digests. On any failure preserve state for review and discard the guest.
+the Update Manager on the actual named generation and stable PIDs.
+Reacquire both locks, recheck the trial and idle state and only then
+advance `confirmed`. Recheck both selectors, executable digests and PIDs.
+
+Release both locks before submitting the render job. The Worker needs
+a shared activation lock and matching `active` and `confirmed` selectors
+to claim it. After rendering, recheck the runtime and manager processes
+before creating the recovery point. On failure preserve the allowed
+evidence for review and discard the guest.
 Never retry a partial conversion or manufacture a refresh result.
 
 ## Driver handoff and decision

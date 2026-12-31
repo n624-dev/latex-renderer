@@ -316,7 +316,7 @@ it("resumes all maintenance before recording the applied release and checking it
     source.indexOf('await stage("ingress-fixture")'),
   );
   expect(applied).toMatch(
-    /\n {2}maintenance\.resume\(\);\s*await evidence\(target, "applied"[\s\S]*await maintenance\.pause\(\);/,
+    /\n {2}maintenance\.resume\(\);\s*if \(configRecovery\) await stage\("config-applied"\);\s*await evidence\(target, "applied"[\s\S]*await maintenance\.pause\(\);/,
   );
   expect(applied).not.toContain("maintenance.resume([timer])");
 });

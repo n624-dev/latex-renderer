@@ -65,24 +65,44 @@ transition_failure() {
         # Export only fixed stage names, never guest diagnostics or partial JSONL.
         local detail
         if [[ $stage == pause || $stage == apply ]]; then
-            detail=$(guest head -c 64 /run/transition-stage 2>/dev/null) || detail=
+            if ! detail=$(guest head -c 64 /run/transition-stage 2>/dev/null); then
+                stage=$stage/marker-unavailable
+                detail=
+            elif [[ -z $detail ]]; then
+                stage=$stage/marker-empty
+            fi
             case "$detail" in
-                https-builds-verification|fence|fenced-boot|preflight-retry)
+                candidate-verification|https-builds-verification|fence|fenced-boot|preflight-retry)
                     stage=$stage/$detail ;;
+                https-trial-smoke-*|config-smoke-*)
+                    if [[ $stage == apply && ( ( ${HTTPS_PREDECESSOR_GUEST:-false} == true && $detail == https-trial-smoke-* ) ||
+                        ( ${HTTPS_CONFIG_RECOVERY:-false} == true && $detail == config-smoke-* ) ) ]]; then
+                        case "${detail#*-smoke-}" in
+                            credentials-cleanup|credentials-create|login|render|artifacts|job-cleanup|revocation)
+                                stage=$stage/$detail ;;
+                        esac
+                    fi ;;
+                ingress-*)
+                    if [[ $stage == apply && ${HTTPS_CONFIG_RECOVERY:-false} == true ]] &&
+                        printf '%s' "$detail" | /usr/bin/python3 -I -B -S "$fixture_dir/transition_failure.py" ingress-stage; then
+                        stage=$stage/$detail
+                    fi ;;
                 https-stage|https-bootstrap|https-preflight|https-historical|https-deb|https-deb-file|https-deb-owner|https-deb-mode|https-deb-match|https-dpkg|https-extract|https-payload|https-launcher|\
                 https-policy|https-verifier|https-maintenance|https-transfer|https-dispatch|https-updater|https-apply|https-deployed|\
                 https-publication|https-runtime|https-trial|https-rebind|https-restart|https-manager-socket|https-units-ready|\
                 https-trial-check|https-controller|https-image-node|https-update-node|https-manager-pids|\
-                https-trial-smoke|https-trial-lock|https-confirm|https-host-recheck|https-inventory|https-notify|https-recovery|\
+                https-trial-smoke|https-post-smoke|https-trial-lock|https-confirm|https-host-recheck|https-inventory|https-notify|https-recovery|\
                 https-point-create|https-point-check|https-serving|https-snapshot|https-decrypt|https-tls|\
                 https-seed|https-services|https-gateway|https-listener|https-routes|https-recheck|https-cleanup)
                     if [[ ${HTTPS_PREDECESSOR_GUEST:-false} == true ]]; then stage=$stage/$detail; fi ;;
+                bootstrap|controller-apply|runtime-rebuild|candidate-smoke|config-fixture|config-smoke|config-resume|config-applied|config-pause|config-context|\
+                https-pair|https-pair-runtime|https-pair-template|https-pair-controls|https-pair-readers|https-pair-guard|https-pair-recheck|\
                 config-enable|config-services|config-runtime|config-recording|config-guest|config-lock|config-release|config-access|\
                 config-selection|config-sample|config-environment|config-installation|config-unit|config-nginx|config-service|\
                 config-service-state|config-service-reload|config-service-pid|config-service-pre|config-service-start|config-service-hup|\
                 config-classify|config-pair|config-tls|config-worker|config-files|config-intent|config-routes|\
                 config-inspect|config-seed|config-journal|config-rejection|config-recheck|config-binding|config-append|\
-                config-stop|ingress-access|ingress-helper|ingress-observer-start)
+                config-stop)
                     if [[ ${HTTPS_CONFIG_RECOVERY:-false} == true ]]; then stage=$stage/$detail; fi ;;
             esac
         fi

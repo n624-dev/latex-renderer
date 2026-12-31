@@ -92,4 +92,7 @@ def logs(root=Path("/var/lib"), limit=24_000):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["ingress-stage"]:
+        # Runner-side validation only. Never inspect the host or print input.
+        sys.exit(0 if INGRESS_STAGE.fullmatch(sys.stdin.read(65)) else 1)
     print(logs() if sys.argv[1] == "logs" else collect(sys.argv[1], int(sys.argv[2])))

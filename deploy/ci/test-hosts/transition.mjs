@@ -67,6 +67,39 @@ const local = "/usr/local/bin/gh";
 const system = "/usr/bin/gh";
 const sentinel = "/var/lib/latex-renderer/storage/update-e2e-sentinel";
 export { stage };
+
+// Keep the installed smoke script and its cleanup trap intact. Only the
+// script's fixed checkpoints may leave either dedicated guest.
+const smokeChecks = new Map([
+  ["Production smoke check: local-credentials-cleanup", "credentials-cleanup"],
+  ["Production smoke check: local-credentials-create", "credentials-create"],
+  ["Production smoke check: client-login", "login"],
+  ["Production smoke check: render-and-preview", "render"],
+  ["Production smoke check: artifact-verification", "artifacts"],
+  ["Production smoke check: job-cleanup", "job-cleanup"],
+  ["Production smoke credential revocation failed", "revocation"],
+]);
+
+export async function rehearsalSmoke(run, mark, phase) {
+  assert(["https-trial-smoke", "config-smoke"].includes(phase));
+  await mark(phase);
+  try {
+    run("/usr/bin/env", standaloneSmokeArgs, {
+      stdio: ["ignore", "ignore", "pipe"],
+      encoding: "utf8",
+    });
+    return;
+  } catch (error) {
+    if (typeof error?.stderr === "string") {
+      const line = error.stderr
+        .split(/\r?\n/)
+        .findLast((line) => smokeChecks.has(line));
+      if (line) await mark(phase + "-" + smokeChecks.get(line));
+    }
+  }
+  // The child error can contain credentials. Never attach it to the report.
+  throw new Error("Installed rehearsal smoke failed");
+}
 const mode = process.env.TRANSITION_MODE;
 const tag = transitionBaselineTag();
 export const baseline = {
@@ -888,9 +921,12 @@ export async function resumeTransition({
   await completeDeferredRuntimeRebuild();
   await stage("candidate-smoke");
   const slot = await ready(slots, target, target);
+  const configRecovery = process.env.HTTPS_CONFIG_RECOVERY === "true";
+  if (configRecovery) await stage("config-fixture");
   await verifyPredecessorFixture(fixture, await expectedSchema(target.source));
   assert.equal(await readFile(sentinel, "utf8"), data);
-  run("/usr/bin/env", standaloneSmokeArgs);
+  if (configRecovery) await rehearsalSmoke(run, stage, "config-smoke");
+  else run("/usr/bin/env", standaloneSmokeArgs);
   // Recovery restores the predecessor's Manager state. Keep only the
   // candidate's public identity in the already bounded applied record.
   let fontRuntime;
@@ -904,12 +940,15 @@ export async function resumeTransition({
     const { captureRuntime } = await import("./font-images.mjs");
     fontRuntime = await captureRuntime(imageRoot, target.source);
   }
+  if (configRecovery) await stage("config-resume");
   maintenance.resume();
+  if (configRecovery) await stage("config-applied");
   await evidence(target, "applied", slot, {
     data: true,
     render: true,
     fontRuntime,
   });
+  if (configRecovery) await stage("config-pause");
   await maintenance.pause();
   if (process.env.INGRESS_REHEARSAL === "true") {
     assert(
@@ -931,7 +970,8 @@ export async function resumeTransition({
     }
     await stage("ingress-fixture");
     const { rehearseIngress } = await import("./ingress-fixture.mjs");
-    if (process.env.HTTPS_CONFIG_RECOVERY === "true") {
+    if (configRecovery) {
+      await stage("config-context");
       assert(control);
       const { recoveryContext } = await import("./https-recovery-guest.mjs");
       return rehearseIngress(

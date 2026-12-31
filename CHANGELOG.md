@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Disposable HTTPS update rehearsals verify the Debian package handoff and the installed services. Failure reports distinguish service checks, restart steps and volume cleanup without exposing guest errors.
+- Disposable HTTPS update rehearsals verify the Debian package handoff and the installed services. They confirm the trial runtime before submitting a render job. Failure reports distinguish service checks, restart steps, rendering and volume cleanup without exposing guest errors.
 
 - Interactive admin approval shows the requester’s name, email and provider, checks ambiguous identities and identifies the account being linked. Esc returns to the previous menu. Ctrl+C and end of input exit. Invalid choices redraw the current list.
 

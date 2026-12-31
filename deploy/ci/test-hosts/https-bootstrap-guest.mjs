@@ -40,7 +40,7 @@ import {
 } from "../installed-update-apply.mjs";
 import { transitionBaselineTag } from "../update-baseline.mjs";
 import { standaloneSmokeArgs } from "../standalone-fixture.mjs";
-import { baseline, ready } from "./transition.mjs";
+import { baseline, ready, rehearsalSmoke } from "./transition.mjs";
 import { verifyRuntime } from "./https-pair-guest.mjs";
 import { requireRegularVerifier } from "./https-builds-guest.mjs";
 import {
@@ -329,23 +329,17 @@ async function migrate(context, a, slot, inputs, output) {
   assert.equal(await buildFileDigest(tools + "/node"), inputs.node);
   await context.stage("https-restart");
   const services = app + "/current/deploy/scripts/http-services.mjs";
-  run(node, [
-    services,
-    "restart",
+  const units = [
     ...setupRuntimeUnits.filter((unit) => unit.endsWith(".service")),
     ...setupManagerUnits,
-  ]);
+  ];
+  run(node, [services, "restart", ...units]);
   await context.stage("https-manager-socket");
   run("/bin/sh", [
     app + "/current/deploy/scripts/wait-update-manager-socket.sh",
   ]);
   await context.stage("https-units-ready");
-  run(node, [
-    services,
-    "ready",
-    "latex-renderer-worker.service",
-    ...setupManagerUnits,
-  ]);
+  run(node, [services, "ready", ...units]);
   const check = async () => {
     await context.stage("https-controller");
     assert.equal(await ready(slots, a, a), slot);
@@ -377,8 +371,6 @@ async function migrate(context, a, slot, inputs, output) {
   await context.stage("https-trial-check");
   await verifyTrial(runtime, dirname(node), generation, inputs);
   const started = await check();
-  await context.stage("https-trial-smoke");
-  run("/usr/bin/env", standaloneSmokeArgs);
   await context.stage("https-trial-lock");
   await locked(target, a, slot, async (idle, admit) => {
     await admit();
@@ -394,6 +386,14 @@ async function migrate(context, a, slot, inputs, output) {
     await context.stage("https-manager-pids");
     assert.deepEqual(confirmed, started);
   });
+  // Worker admission needs matching selectors and a shared activation lock.
+  // Submit the real Job only after confirmation and release of both locks.
+  await rehearsalSmoke(run, context.stage, "https-trial-smoke");
+  await context.stage("https-post-smoke");
+  await verifyRuntime(runtime, { ...inputs, generation });
+  const afterSmoke = await check();
+  await context.stage("https-manager-pids");
+  assert.deepEqual(afterSmoke, started);
 }
 
 export async function installA(context, a) {

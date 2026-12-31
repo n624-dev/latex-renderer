@@ -196,10 +196,15 @@ the two public record formats above. A stage identifies work in progress.
 | `https-runtime` through `https-restart` | Deferred work, trial, preflight rebinding and bulk restart |
 | `https-manager-socket`, `https-units-ready` | Controller socket and service readiness |
 | `https-trial-check` through `https-manager-pids` | Trial selectors, controller, manager executables and stable process IDs |
-| `https-trial-smoke` through `https-host-recheck` | Render, locks, confirmation and final host checks |
+| `https-trial-lock`, `https-confirm` | Reacquire both locks, check idle state and confirm the trial |
+| `https-trial-smoke`, `https-post-smoke`, `https-host-recheck` | Render after releasing both locks, recheck the runtime and verify the host |
 | `https-inventory` through `https-point-check` | Historical inventory, notify policy and new A point |
 | `https-snapshot`, `https-decrypt`, `https-recovery` | Installed state, decrypted contents and live restore |
 | `https-tls` through `https-recheck` | Guest certificate, old files, services, gateway, listener, routes and final checks |
+
+Rehearsal 1251 stopped at `https-trial-smoke`. That record cannot identify
+which smoke check failed. On later runs, a suffix identifies the last
+checkpoint reported by the installed script, including cleanup failures.
 
 The [offline restore tests](../../../tests/ci-https-encrypted-restore.test.ts)
 exercise encrypted points, SQLite and file replacement with simulated host

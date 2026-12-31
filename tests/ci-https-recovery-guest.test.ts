@@ -331,12 +331,15 @@ timeout() {
     *"dpkg --print-architecture") echo "$CI_ARCHITECTURE" ;;
     *"sha256sum /assets/"*) echo "$ARCHIVE" ;;
     *"head -c 16385 /var/lib/transition.jsonl")
+      if [[ $FAULT == copy && $stage != pause ]]; then return 1; fi
       if [[ $stage == pause ]]; then head -n 1 "$RUNNER_TEMP/input"; else cat "$RUNNER_TEMP/input"; fi ;;
     *https-recovery-watch.py)
       cmp - "$RUNNER_TEMP/input" || return 92
       if [[ $FAULT == late ]]; then echo private >&2; return 75; fi
       cat "$RUNNER_TEMP/result" ;;
-    *"/run/transition-stage") echo "$DETAIL" ;;
+    *"/run/transition-stage")
+      if [[ $FAULT == apply-unavailable ]]; then return 1; fi
+      echo "$DETAIL" ;;
     *TRANSITION_PHASE=apply*) if [[ $FAULT == apply* ]]; then echo private; return 75; fi ;;
     "rm -f "*) if [[ $FAULT == apply-cleanup ]]; then return 1; fi ;;
     "volume rm "*) if [[ $FAULT == destroy ]]; then return 1; fi ;;
@@ -413,6 +416,41 @@ function exercise(architecture: string, fault = "", detail = "private") {
 }
 
 const linux = it.skipIf(process.platform !== "linux");
+linux("keeps the original status when the stage cannot be read", () => {
+  const result = exercise("amd64", "apply-unavailable");
+  expect(result.status).toBe(75);
+  expect(result.evidence).toBe(
+    encode(
+      { phase: "failed", stage: "apply/marker-unavailable", status: 75 },
+      { phase: "destroyed", guest: true, volumes: true, image: true },
+    ),
+  );
+});
+linux.each([
+  ["controller-apply", "apply/controller-apply"],
+  ["candidate-smoke", "apply/candidate-smoke"],
+  ["config-smoke-revocation", "apply/config-smoke-revocation"],
+  ["https-trial-smoke-render", "apply"],
+  ["https-pair-guard", "apply/https-pair-guard"],
+  ["ingress-lock", "apply/ingress-lock"],
+  ["ingress-access-exec-start", "apply/ingress-access-exec-start"],
+  ["ingress-observer-result", "apply/ingress-observer-result"],
+  ["ingress-helper\nprivate", "apply"],
+  ["ingress-private", "apply"],
+  ["", "apply/marker-empty"],
+])(
+  "records %s without exposing guest output or losing successful cleanup",
+  (detail, stage) => {
+    const result = exercise("amd64", "apply", detail);
+    expect(result.status).toBe(75);
+    expect(result.evidence).toBe(
+      encode(
+        { phase: "failed", stage, status: 75 },
+        { phase: "destroyed", guest: true, volumes: true, image: true },
+      ),
+    );
+  },
+);
 linux.each([
   ["config-unit", "apply/config-unit"],
   ["config-service", "apply/config-service"],
@@ -466,6 +504,7 @@ linux.each(["amd64", "arm64"])(
 );
 linux.each([
   ["apply", "apply"],
+  ["copy", "config-copy"],
   ["late", "config-observe"],
   ["extra", "evidence"],
   ["destroy", "destroy"],

@@ -168,6 +168,7 @@ for phase in pause apply recovered; do
         "$artifact" "$RELEASE_TAG" "$SOURCE_COMMIT" "sha256:${digest%% *}" \
         /assets/PROVENANCE.jsonl "${ref[@]}"
     spare=$((limit - (SECONDS - started)))
+    if [[ $config_recovery == true && $phase == apply ]]; then stage=config-copy; fi
     copy_evidence
     if [[ $predecessor == true && $phase == apply ]]; then break; fi
     if [[ $hostname_acceptance == true && $phase == apply ]]; then

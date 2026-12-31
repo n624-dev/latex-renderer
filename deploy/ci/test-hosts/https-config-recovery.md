@@ -122,6 +122,14 @@ Check `config-service-state` for unit state, `config-service-reload` for
 stale definitions and `config-service-pid` for process identity.
 The suffixes `pre`, `start` and `hup` identify the three command checks.
 
+Rehearsal 1251 reported only `apply`. That record does not establish
+whether the guest reached the service checks. Check `config-fixture`
+for the saved data and `config-smoke` for the installed render test.
+`config-resume`, `config-applied` and `config-pause` distinguish maintenance
+changes from writing the applied record. The pair and ingress checks
+report their own stages. Check `config-copy` if the runner could not
+copy and validate the guest records.
+
 On failure use only the fixed stage and status. During Apply, distinguish
 guest admission and selection (`config-guest` through `config-selection`),
 the live service, TLS, worker and files (`config-sample` through
