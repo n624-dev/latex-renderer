@@ -1,6 +1,6 @@
 {
   "name": "@latex-renderer/setup-core",
-  "version": "1.13.0-rc.901",
+  "version": "1.13.0-rc.902",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
