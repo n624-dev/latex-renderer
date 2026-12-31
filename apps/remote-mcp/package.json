@@ -1,6 +1,6 @@
 {
   "name": "@latex-renderer/remote-mcp",
-  "version": "1.13.0-rc.911",
+  "version": "1.13.0-rc.912",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
