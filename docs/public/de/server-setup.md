@@ -4,10 +4,10 @@ category: Selbsthosting
 title: Einrichtungsassistent für den Server
 description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf einem vorbereiteten Server im Browser oder Terminal.
 navOrder: 64
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.4.0"
-revision: "fed05dbe3ad6"
-translatedFrom: "ea1c78a5bb23"
+revision: "39051e437b08"
+translatedFrom: "9c2d6ed8009c"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -77,6 +77,8 @@ sudo /usr/bin/n624-latex server setup --cui
 Öffnen Sie eine Kategorie und wählen Sie die Einstellungen aus, die Sie ändern möchten. Mit der Eingabetaste behalten Sie einen Wert bei. Kehren Sie zur Überprüfung der Änderungen zum Menü zurück. Automatisches LAN-HTTPS finden Sie in der Kategorie für Netzwerk und HTTPS.
 
 Die Ersteinrichtung zeigt Voraussetzungen und freien Speicher. Sie können den Agenten registrieren oder diesen Schritt überspringen. Auf installierten Servern können Sie Status und Wiederherstellung nach Updates prüfen, den Agenten verwalten oder die lokale Wiederherstellung wählen. Prüfen Sie vor `APPLY` das Ziel. Der Widerruf aller externen Schlüssel deaktiviert auch Render-Schlüssel. Gründe und Ergebnisse finden Sie in `n624-latex admin` unter `tex` → `history`.
+
+Im Terminal können Sie bei `config apply`, Änderungen am HTTPS-Relay und beim Wechseln oder Entfernen von Ticketschlüsseln `--approval` weglassen. Prüfen Sie den Plan und bestätigen Sie mit `y`. Geben Sie bei `restore apply` den genauen Sicherungsnamen ein.
 
 ### Nicht interaktive Einrichtung {#non-interactive-server-settings}
 

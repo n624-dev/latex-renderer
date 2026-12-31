@@ -1,9 +1,12 @@
-api-keys rotate
-1. Report  Editorial  demo  render  2026-01-05T10:00:00Z  key_1
-0. Back
-↑ ↓ Enter [1] Report  Editorial  demo  render  2026-01-05T10:00:00Z  key_1 >
-api-keys rotate
-Report  Editorial  demo  render  2026-01-05T10:00:00Z  key_1
+Replace an API key  Choose a target
+
+> 1. Report  Editorial  demo  render  Jan 5 10:00
+  0. Back
+
+Use ↑↓ and Enter, or type a number
+
+Replace an API key
+Replace an API key — Report  Editorial  demo  render  Jan 5 10:00. This cannot be undone.
 The old key will be revoked and a new key issued. The old value will stop working immediately.
 Apply these changes? [y/N]
 >

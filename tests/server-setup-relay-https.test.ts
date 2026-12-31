@@ -408,8 +408,10 @@ describe("public HTTPS relay setup", () => {
       () => Promise.resolve(0),
       f.run,
     );
-    expect(lines.join(" ")).toContain(terminalSetupText("relayOffline"));
-    expect(lines.join(" ")).not.toContain(terminalSetupText("relayKeep"));
+    // writeMenuLine keeps the space at a word boundary when wrapping.
+    const terminal = lines.map((text) => text.replaceAll("\n", "")).join(" ");
+    expect(terminal).toContain(terminalSetupText("relayOffline"));
+    expect(terminal).not.toContain(terminalSetupText("relayKeep"));
     expect(
       await relayCommand(
         ["disable", "--approval", approval, "--json"],
@@ -781,6 +783,7 @@ describe("public HTTPS relay setup", () => {
         f.run,
       ),
     ).toBe(2);
+    lines.length = 0;
     await relayMenu(
       { print, ask: () => Promise.resolve("wrong") },
       () => Promise.resolve(0),
@@ -788,11 +791,12 @@ describe("public HTTPS relay setup", () => {
     );
     expect(f.host.runOwnerUnit).not.toHaveBeenCalled();
     await relayMenu(
-      { print, ask: () => Promise.resolve(approval) },
+      { print, ask: () => Promise.resolve("y") },
       () => Promise.resolve(0),
       f.run,
     );
     expect(f.host.runOwnerUnit).toHaveBeenCalledOnce();
+    expect(lines.join(" ")).not.toContain(approval);
     expect(lines.join(" ")).not.toMatch(/PRIVATE KEY|private-marker/);
   });
 });

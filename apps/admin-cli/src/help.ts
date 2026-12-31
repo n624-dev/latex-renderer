@@ -209,7 +209,7 @@ export function configureAdminHelp(command: Command, path = ""): void {
       path === "service-accounts create" ||
       path === "sources create" ||
       path === "api-keys create"
-        ? words.pickHelp
+        ? words.pickHelp + "\n" + formatTerminal(words.pickKeys, { keys: "▲▼" })
         : undefined,
       path === "api-keys rotate" ? keyWords.theOldKeyWillBeRevoked : undefined,
       path === "api-keys create"

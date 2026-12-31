@@ -273,6 +273,47 @@ it("explains how to include the input files in the admin download", () => {
   );
 }, 90000);
 
+it.each([
+  { input: false, output: false, interactive: false },
+  { input: false, output: true, interactive: false },
+  { input: true, output: false, interactive: false },
+  { input: true, output: true, interactive: true },
+])(
+  "shows server help for stdin TTY=$input and stdout TTY=$output",
+  ({ input, output, interactive }) => {
+    const result = run(
+      "--input-type=module",
+      "en",
+      [
+        "-e",
+        `
+          import { restoreCommand } from "./deploy/scripts/restore-command.mjs";
+          import { ticketCommand } from "./deploy/scripts/ticket-key-command.mjs";
+          Object.defineProperty(process.stdin, "isTTY", { value: ${input} });
+          await restoreCommand(["--help"], console.log);
+          await ticketCommand(["--help"], console.log);
+        `,
+      ],
+      output ? 120 : undefined,
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const help = result.stdout;
+    if (interactive) {
+      expect(help).toContain("server restore preview [ARCHIVE]");
+      expect(help).toContain("server restore apply [ARCHIVE] [--approval ID]");
+      expect(help).toContain(terminalMessages("en").archiveHelp);
+      expect(help).toContain("server ticket-keys remove [KID] --reason TEXT");
+    } else {
+      expect(help).toContain("server restore preview ARCHIVE");
+      expect(help).toContain("server restore apply ARCHIVE --approval ID");
+      expect(help).not.toContain(terminalMessages("en").archiveHelp);
+      expect(help).toContain("server ticket-keys remove KID --reason TEXT");
+    }
+    expect(help).toContain("server restore recover");
+  },
+  30000,
+);
+
 it.each(displayLocales)(
   "shows key and restore advice in %s",
   async (locale) => {
@@ -282,8 +323,10 @@ it.each(displayLocales)(
       const print = (line: string) => {
         output.push(line);
       };
-      await ticketCommand(["--help"], print);
-      await restoreCommand(["--help"], print, undefined);
+      const review = vi.fn(() => Promise.resolve(undefined));
+      await ticketCommand(["--help"], print, undefined, review);
+      await restoreCommand(["--help"], print, undefined, review);
+      expect(review).not.toHaveBeenCalled();
       const [keys = "", restore = ""] = output;
       const t = terminalMessages(locale);
       const unwrapped = (line: string) => line.replace(/\s/g, "");

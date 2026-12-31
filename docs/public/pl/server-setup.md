@@ -4,10 +4,10 @@ category: Własny serwer
 title: Kreator konfiguracji serwera
 description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotowanym serwerze w przeglądarce lub terminalu.
 navOrder: 64
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.4.0"
-revision: "95e0a6bc15f7"
-translatedFrom: "ea1c78a5bb23"
+revision: "122ff6b7b0fc"
+translatedFrom: "9c2d6ed8009c"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -77,6 +77,8 @@ sudo /usr/bin/n624-latex server setup --cui
 Otwórz kategorię i wybierz ustawienia, które chcesz zmienić. Naciśnij Enter, aby zachować wartość. Wróć do menu, aby przejrzeć zmiany. Automatyczny HTTPS w sieci LAN znajdziesz w kategorii sieci i HTTPS.
 
 Przy pierwszej konfiguracji zobaczysz wymagania i wolne miejsce. Możesz zarejestrować agenta lub pominąć ten krok. Na zainstalowanym serwerze sprawdź gotowość i odzyskiwanie po aktualizacji, zarządzaj agentem lub wybierz odzyskiwanie lokalne. Sprawdź cel przed wpisaniem `APPLY`. Unieważnienie wszystkich kluczy zewnętrznych wyłącza też klucze renderowania. Aby zobaczyć powody i wyniki, wybierz `tex` → `history` w `n624-latex admin`.
+
+W terminalu możesz pominąć `--approval` przy `config apply`, zmianach przekaźnika HTTPS oraz wymianie lub usuwaniu kluczy biletów. Sprawdź plan i wpisz `y`, aby go zastosować. Przy `restore apply` wpisz dokładną nazwę kopii.
 
 ### Konfiguracja nieinteraktywna {#non-interactive-server-settings}
 

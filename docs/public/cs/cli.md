@@ -4,10 +4,10 @@ category: CLI
 title: Převod dokumentů a stažení výsledků v CLI
 description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy.
 navOrder: 30
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "3a38c0aa3f77"
-translatedFrom: "7c18f08b9f64"
+revision: "e8db727127b3"
+translatedFrom: "ba51ac0c9b70"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
@@ -15,6 +15,8 @@ Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se ulož
 Nápovědu v jazyce terminálu zobrazíte příkazem `n624-latex render --help` nebo `n624-latex admin --help`. Na serveru použijte `sudo n624-latex server config --help --format text`. Konfigurace serveru ve výchozím nastavení vrací JSON. Ve skriptech přidejte k příkazům pro dokumenty a správu volbu `--json`.
 
 V terminálu spusťte `n624-latex` bez argumentů nebo použijte `n624-latex menu` (`latex-render menu`). Zadejte číslo. Esc nebo Ctrl+C vás vrátí zpět nebo zavře nabídku. Změna připojení platí jen pro tuto relaci. Klávesou Enter odmítnete smazání nebo nahrazení. S volbou `--json` ani při přesměrování vstupu nebo výstupu se nabídka neotevře.
+
+V terminálu můžete u `n624-latex jobs download` a `n624-latex admin api-keys rotate` vynechat ID. Přesuňte `>` šipkami a stiskněte Enter nebo zadejte číslo. Před odstraněním nebo výměnou ověřte název.
 
 Vyberte ze seznamu Project, verzi, Job nebo Source. Volbou **Další** přejdete na další stránku. Filtrujte úlohy účtu podle stavu včetně jednorázových úloh. Náhledy konceptů se nezobrazují. Výběrem Source zobrazíte soubory. Naposledy vybraná nebo vytvořená položka je první až do změny připojení.
 

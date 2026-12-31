@@ -17,7 +17,10 @@ import {
   inheritedMutationStdio,
 } from "../../deploy/scripts/inherited-mutation-lock.mjs";
 import { runRestore } from "../../deploy/scripts/server-restore.mjs";
-import { terminalSetupText } from "../../deploy/scripts/setup-messages.mjs";
+import {
+  terminalSetupText,
+  terminalSetupLocale,
+} from "../../deploy/scripts/setup-messages.mjs";
 import {
   restoreCommand,
   restoreMenu,
@@ -278,7 +281,7 @@ switch (recovering ? "recover" : scenario) {
       writeFileSync(path, "private transaction", { mode: 0o600 });
       return active();
     };
-    const answers = [name, approval];
+    const answers = [name, name];
     const lines = [];
     const result = await restoreMenu(
       {
@@ -627,14 +630,30 @@ switch (recovering ? "recover" : scenario) {
         ),
         0,
       );
-      assert.equal(JSON.parse(lines[0]).approval, approval);
+      assert.ok(lines[0].includes(name));
+      assert.ok(lines.every((line) => !line.includes(approval)));
       assert.ok(screen.some((line) => line.includes(name)));
       assert.ok(
         screen
           .join(" ")
           .includes(String(statSync(join(root, "backups", name)).size) + " B"),
       );
-      assert.match(screen.join(" "), /\d{4}-\d\d-\d\dT\d\d:\d\d:/);
+      const modified = statSync(join(root, "backups", name)).mtime;
+      const locale = terminalSetupLocale();
+      assert.ok(
+        screen.join(" ").includes(
+          modified.toLocaleDateString(locale, {
+            day: "numeric",
+            month: "short",
+          }) +
+            " " +
+            modified.toLocaleTimeString(locale, {
+              hour: "2-digit",
+              minute: "2-digit",
+              hourCycle: "h23",
+            }),
+        ),
+      );
       for (const answer of ["y", name + " ", undefined, name]) {
         const result = await restoreCommand(
           ["apply"],
@@ -642,7 +661,8 @@ switch (recovering ? "recover" : scenario) {
           host,
           async (target) => {
             assert.equal(target, name);
-            assert.ok(lines.at(-1).includes(approval));
+            assert.ok(lines.at(-1).includes(name));
+            assert.ok(!lines.at(-1).includes(approval));
             return answer;
           },
           io,
@@ -650,6 +670,7 @@ switch (recovering ? "recover" : scenario) {
         assert.equal(result, answer === name ? 0 : 1);
         if (answer !== name) assert.ok(!existsSync(marker));
       }
+      assert.ok(lines.every((line) => !line.includes(approval)));
     } else if (scenario === "interactive") {
       for (const answer of ["y", name + " ", undefined, name]) {
         const before = lines.length;
@@ -659,13 +680,15 @@ switch (recovering ? "recover" : scenario) {
           host,
           async (target) => {
             assert.equal(target, name);
-            assert.ok(lines[before].includes(approval));
+            assert.ok(lines[before].includes(name));
+            assert.ok(!lines[before].includes(approval));
             return answer;
           },
         );
         assert.equal(code, answer === name ? 0 : 1);
         if (answer !== name) assert.ok(!existsSync(marker));
       }
+      assert.ok(lines.every((line) => !line.includes(approval)));
     } else if (scenario === "cli") {
       assert.equal(await restoreCommand(["preview", name], write, host), 0);
       const plan = JSON.parse(lines[0]);
@@ -686,16 +709,17 @@ switch (recovering ? "recover" : scenario) {
         0,
       );
     } else {
-      for (const confirm of ["", approval]) {
+      for (const confirm of ["", "y", name + " ", approval, name]) {
         const answers = [name, confirm];
         const result = await restoreMenu(
           { ask: () => answers.shift(), print: write },
           host,
         );
-        assert.equal(result.applied, Boolean(confirm));
-        if (!confirm) assert.ok(!existsSync(marker));
+        assert.equal(result.applied, confirm === name);
+        if (confirm !== name) assert.ok(!existsSync(marker));
       }
-      assert.equal(JSON.parse(lines[0]).approval, approval);
+      assert.ok(lines[0].includes(name));
+      assert.ok(lines.every((line) => !line.includes(approval)));
     }
     break;
   }

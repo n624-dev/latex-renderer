@@ -4,9 +4,9 @@ category: CLI
 title: CLI で変換と結果取得
 description: ターミナルでTeXを変換し、PDF、ログ、プレビューを取得する方法です。
 navOrder: 30
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "7c18f08b9f64"
+revision: "ba51ac0c9b70"
 ---
 
 `main.tex` のあるフォルダーで `n624-latex main.tex` を実行すると、同じフォルダーに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。
@@ -14,6 +14,8 @@ revision: "7c18f08b9f64"
 端末の言語でヘルプを読むには `n624-latex render --help` または `n624-latex admin --help` を実行します。サーバーでは `sudo n624-latex server config --help --format text` を使います。サーバー設定の既定の出力は JSON です。スクリプトでは文書コマンドや管理コマンドに `--json` を付けます。
 
 端末で `n624-latex` を引数なしで実行するか、`n624-latex menu` (`latex-render menu`) を実行するとメニューが開きます。番号を入力し、Esc または Ctrl+C で戻ります。接続先の変更は今回だけ有効です。削除や置き換えの確認では、Enter で中止します。標準入力か標準出力が端末でない場合や `--json` を付けた場合は開きません。
+
+端末では `n624-latex jobs download` や `n624-latex admin api-keys rotate` で ID を省けます。上下キーで `>` を動かして Enter を押すか、番号を入力します。削除や交換の前に対象名を確認してください。
 
 Project、改訂、ジョブ、Source は一覧から選べます。「続きを見る」で次のページに進みます。単発を含むアカウントのジョブを状態で絞り込めます。下書きのプレビューは除きます。Source を選ぶとファイルを確認できます。最後に選んだものや新しく作ったものが先頭に出ます。接続先を切り替えると選択は消えます。
 

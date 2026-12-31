@@ -4,10 +4,10 @@ category: CLI
 title: Konwersja dokumentów i pobieranie wyników w CLI
 description: Kompiluj TeX w terminalu i pobieraj PDF, dzienniki i podglądy.
 navOrder: 30
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "1621ebfb349f"
-translatedFrom: "7c18f08b9f64"
+revision: "9539ec5589cf"
+translatedFrom: "ba51ac0c9b70"
 ---
 
 W katalogu zawierającym `main.tex` wykonaj `n624-latex main.tex`, aby zapisać PDF w tym samym katalogu. Przy pierwszym użyciu [zainstaluj CLI](/pl/docs/client/) i skonfiguruj połączenie.
@@ -15,6 +15,8 @@ W katalogu zawierającym `main.tex` wykonaj `n624-latex main.tex`, aby zapisać 
 Aby wyświetlić pomoc w języku terminala, uruchom `n624-latex render --help` lub `n624-latex admin --help`. Na serwerze użyj `sudo n624-latex server config --help --format text`. Konfiguracja serwera domyślnie zwraca JSON. W skryptach dodaj `--json` do poleceń obsługi dokumentów i administracji.
 
 W terminalu uruchom `n624-latex` bez argumentów lub użyj `n624-latex menu` (`latex-render menu`). Wpisz numer. Esc lub Ctrl+C pozwala wrócić lub wyjść. Połączenie zmienia się tylko na tę sesję. Naciśnij Enter, aby odmówić usunięcia lub zastąpienia. Menu nie otwiera się z opcją `--json` ani po przekierowaniu wejścia lub wyjścia.
+
+W terminalu możesz pominąć ID w `n624-latex jobs download` i `n624-latex admin api-keys rotate`. Przesuń `>` strzałkami i naciśnij Enter lub wpisz numer. Przed usunięciem lub wymianą sprawdź nazwę.
 
 Wybierz Project, wersję, Job lub Source z listy. **Więcej** otwiera następną stronę. Filtruj zadania konta według stanu, w tym zadania jednorazowe. Podglądy szkiców są pomijane. Wybierz Source, aby zobaczyć pliki. Ostatnio wybrany lub utworzony element jest pierwszy do czasu zmiany połączenia.
 

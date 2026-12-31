@@ -4,10 +4,10 @@ category: Egen server
 title: Guide til serveropsætning
 description: Konfigurer godkendelse, HTTPS og kørselsgrænser på en klargjort server fra browseren eller terminalen.
 navOrder: 64
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.4.0"
-revision: "55606c19bd53"
-translatedFrom: "ea1c78a5bb23"
+revision: "0c5e5ee1d81b"
+translatedFrom: "9c2d6ed8009c"
 ---
 
 ## Vælg fremgangsmåde {#どの手順を使うか}
@@ -77,6 +77,8 @@ sudo /usr/bin/n624-latex server setup --cui
 Åbn en kategori, og vælg de indstillinger, du vil ændre. Tryk på Enter for at bevare en værdi. Gå tilbage til menuen for at gennemgå ændringerne. Automatisk HTTPS på lokalnettet vælges i kategorien for netværk og HTTPS.
 
 Den første opsætning viser krav og ledig plads. Du kan registrere agenten eller springe dette trin over. På en installeret server kan du kontrollere status og gendannelse efter opdatering, administrere agenten eller vælge lokal gendannelse. Kontrollér målet, før du skriver `APPLY`. Tilbagekaldelse af alle eksterne nøgler deaktiverer også renderingsnøglerne. Vælg `tex` → `history` i `n624-latex admin` for årsager og resultater.
+
+I terminalen kan du udelade `--approval` ved `config apply`, ændring af HTTPS-relæet og udskiftning eller fjernelse af billetnøgler. Gennemgå planen og skriv `y` for at anvende den. Angiv sikkerhedskopiens nøjagtige navn ved `restore apply`.
 
 ### Ikke-interaktiv opsætning {#non-interactive-server-settings}
 

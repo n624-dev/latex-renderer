@@ -4,13 +4,16 @@ import { adminApiScopes, renderApiScopes } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 import {
   chooseTerminal,
+  targetRows,
   confirmTerminal,
   writeMenuLine,
   type MenuTerminal,
 } from "../../../packages/server-setup-core/src/terminal-picker.mjs";
 import { textView } from "../../../packages/server-setup-core/src/text-view.mjs";
 import { record } from "./diagnostics.js";
-import { words as t, keyWords, adminLabels } from "./terminal.js";
+import { commandLabels } from "./labels.js";
+import { formatTerminal } from "../../../packages/server-setup-core/src/terminal-messages.mjs";
+import { locale, words as t, keyWords, adminLabels } from "./terminal.js";
 
 type Row = Record<string, unknown>;
 type Request = (
@@ -121,37 +124,91 @@ function available(row: Row, group: string, action: string) {
   return true;
 }
 function describe(r: Row, id: string, account?: string) {
-  return [
-    r.name ??
-      r.display_name ??
-      r.displayName ??
-      r.entrypoint ??
-      list(r.entrypoints)[0] ??
-      r.apiKeyName ??
-      notificationLabel(r.cause) ??
-      r.cause ??
-      r.preferred_username ??
-      r.provider ??
-      r.type ??
-      t.untitled,
-    account ?? r.serviceAccountName ?? r.service_account_id,
-    r.prefix,
-    r.kind,
-    r.userLabel,
+  const name =
+    scalar(
+      r.name ??
+        r.display_name ??
+        r.displayName ??
+        r.documentName ??
+        r.entrypoint ??
+        list(r.entrypoints)[0] ??
+        r.apiKeyName ??
+        notificationLabel(r.cause) ??
+        r.cause ??
+        r.preferred_username ??
+        r.provider ??
+        r.type,
+    ) || t.untitled;
+  const date = scalar(
     r.created_at ??
       r.createdAt ??
       r.startedAt ??
       r.openedAt ??
       r.requestedAt ??
       r.linked_at,
-    r.status,
-    r.role,
-    r.revision,
+  );
+  const status = scalar(r.status);
+  const key =
+    (
+      {
+        active: "enabled",
+        ready: "enabled",
+        timeout: "timedOut",
+        done: "succeeded",
+      } as Record<string, string>
+    )[status] ?? status;
+  const translated = [
+    "enabled",
+    "disabled",
+    "running",
+    "failed",
+    "succeeded",
+    "reserved",
+    "uploading",
+    "queued",
+    "validating",
+    "timedOut",
+    "canceled",
+    "rejected",
+    "deleted",
+    "deleting",
+    "expired",
+  ].includes(key)
+    ? adminLabels[key as keyof typeof adminLabels]
+    : undefined;
+  const before =
+    r.prefix !== undefined
+      ? [
+          account ?? scalar(r.serviceAccountName ?? r.service_account_id),
+          scalar(r.prefix),
+          scalar(r.kind),
+        ]
+      : [];
+  return {
     id,
-  ]
-    .map(scalar)
-    .filter(Boolean)
-    .join("  ");
+    name,
+    date,
+    before,
+    details: [
+      translated || status.replace(/^[a-z]/, (letter) => letter.toUpperCase()),
+      scalar(r.userLabel),
+      scalar(r.role),
+      scalar(r.revision),
+    ],
+  };
+}
+function actionName(path: string) {
+  const extra: Record<string, string> = {
+    "notifications get": humanText("notificationGet"),
+    "notifications seen": humanText("notificationSeen"),
+    "users get": humanText("userUsage"),
+    "users requests approve": humanText("approveRequest"),
+    "users requests decline": humanText("declineRequest"),
+    "api-keys rotate": "Replace an API key",
+    "api-keys revoke": "Revoke an API key",
+    "service-accounts delete": "Disable an account and revoke its keys",
+  };
+  return commandLabels()[path] || extra[path] || path;
 }
 function invalid(): never {
   throw new AppError(
@@ -166,7 +223,7 @@ async function choose(io: MenuTerminal, title: string, items: string[]) {
     writeMenuLine(io, t.empty);
     throw cancelled;
   }
-  const index = await chooseTerminal(io, title, items, t.back);
+  const index = await chooseTerminal(io, title, items, t.back, locale);
   if (index == null) throw cancelled;
   return index;
 }
@@ -186,6 +243,7 @@ export async function pickAdmin(
   action: string,
   selected: string[] = [],
   optional = false,
+  operation = actionName(group + " " + action),
 ): Promise<Choice> {
   const { io, request } = ctx;
   let url = paths[group];
@@ -225,7 +283,11 @@ export async function pickAdmin(
           await request("GET", url + "/" + encodeURIComponent(id)),
         );
         if (row.id !== id || !available(row, group, action)) throw cancelled;
-        return { id, label: describe(row, id), row };
+        return {
+          id,
+          label: targetRows([describe(row, id)], locale).labels[0] ?? id,
+          row,
+        };
       }
       return { id, label: id, row: {} };
     }
@@ -234,7 +296,7 @@ export async function pickAdmin(
     if (group === "ticket-keys")
       items = list(page.verificationKids)
         .filter((id) => id !== page.activeKid)
-        .map((id) => ({ id, name: "kid" }));
+        .map((id) => ({ id, name: id }));
     if (!Array.isArray(items)) invalid();
     const rows: Choice[] = [];
     for (const item of list(items)) {
@@ -273,15 +335,23 @@ export async function pickAdmin(
         }
       }
       if (action === "rotate" && disabled.has(account)) continue;
-      rows.push({ id, row, label: describe(row, id, accounts.get(account)) });
+      rows.push({ id, row, label: "" });
     }
     const next = scalar(page.nextCursor);
     if (next && seen.has(next)) invalid();
-    const labels = rows.map((r) => r.label);
+    const { labels } = targetRows(
+      rows.map(({ row, id }) =>
+        describe(row, id, accounts.get(scalar(row.service_account_id))),
+      ),
+      locale,
+    );
+    rows.forEach((row, i) => {
+      row.label = labels[i] ?? row.id;
+    });
     if (next) labels.push(t.next);
     if (selected.length || optional)
       labels.push(selected.length ? keyWords.save : t.optional);
-    const index = await choose(io, group + " " + action, labels);
+    const index = await choose(io, operation + "  " + t.pickTarget, labels);
     const row = rows[index];
     if (row) return row;
     if (!next || index !== rows.length) return { id: "", label: "", row: {} };
@@ -335,10 +405,14 @@ async function preview(ctx: PickerContext, command: Command, path: string) {
       : result.applied !== false || !Array.isArray(result.entries)
   )
     invalid();
+  const content = { ...result };
+  delete content.planHash;
+  delete content.previewToken;
+  writeMenuLine(ctx.io, command.description() || actionName(path));
   const view = backup
     ? { limits, proposedPlan: result.proposedPlan }
     : {
-        ...result,
+        ...content,
         kind: scalar((command.processedArgs as unknown[])[0]),
         userId: options.user ?? humanText("hostSetting"),
       };
@@ -375,11 +449,12 @@ export async function resolveAdmin(
     targets.push(scalar(opts.role ?? opts.user));
   const group = path.slice(0, path.lastIndexOf(" "));
   const action = path.slice(path.lastIndexOf(" ") + 1);
+  const heading = command.description() || actionName(path);
   let selection: Choice | undefined;
   if (needsId) {
     const ids: string[] = [];
     do {
-      const choice = await pickAdmin(ctx, group, action, ids);
+      const choice = await pickAdmin(ctx, group, action, ids, false, heading);
       if (!choice.id) break;
       selection = choice;
       targets.push(choice.label);
@@ -394,12 +469,20 @@ export async function resolveAdmin(
     const user =
       selection?.row ??
       record(await ctx.request("GET", "/users/" + encodeURIComponent(id)));
-    if (!selection) targets.push(describe(user, id));
+    if (!selection)
+      targets.push(targetRows([describe(user, id)], locale).labels[0] ?? id);
     const identities = list(user.identities)
       .map(record)
       .filter((r) => validId(scalar(r.id)));
-    const labels = identities.map((r) => describe(r, scalar(r.id)));
-    const index = await choose(io, path, labels);
+    const { labels } = targetRows(
+      identities.map((r) => describe(r, scalar(r.id))),
+      locale,
+    );
+    const index = await choose(
+      io,
+      actionName(path) + "  " + t.pickTarget,
+      labels,
+    );
     values[1] = identities[index]?.id;
     targets.push(labels[index] ?? "");
   }
@@ -436,7 +519,7 @@ export async function resolveAdmin(
     const issued = command.opts<Record<string, unknown>>();
     targets.push(
       ...[
-        issued.serviceAccount,
+        missing.includes("serviceAccount") ? undefined : issued.serviceAccount,
         issued.name,
         ...list(issued.scope),
         issued.expiresAt,
@@ -446,13 +529,41 @@ export async function resolveAdmin(
     );
   }
   if (yes || path.endsWith(" create")) {
-    writeMenuLine(io, path);
-    for (const target of targets) writeMenuLine(io, target);
+    const operation = heading;
+    const removing =
+      ["delete", "bulk-delete"].includes(action) &&
+      group !== "service-accounts";
+    const irreversible = [
+      "cancel",
+      "revoke",
+      "unlink-identity",
+      "decline",
+      "rotate",
+      "delete",
+    ].includes(action);
+    if (!missing.includes("planHash") && !missing.includes("previewToken"))
+      writeMenuLine(io, operation);
+    for (const target of targets)
+      writeMenuLine(
+        io,
+        removing || irreversible
+          ? formatTerminal(removing ? t.deleteTarget : t.irreversible, {
+              target,
+              action: operation,
+            })
+          : target,
+      );
     if (path === "notifications seen")
       writeMenuLine(io, humanText("notificationSeen"));
     if (path === "api-keys rotate")
       writeMenuLine(io, keyWords.theOldKeyWillBeRevoked);
-    if (!(await confirmTerminal(io, t.applyQuestion))) throw cancelled;
+    if (
+      !(await confirmTerminal(
+        io,
+        removing ? t.deleteQuestion : t.applyQuestion,
+      ))
+    )
+      throw cancelled;
     if (yes) command.setOptionValue("yes", true);
   }
 }

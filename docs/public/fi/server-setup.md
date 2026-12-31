@@ -4,10 +4,10 @@ category: Oma palvelin
 title: Palvelimen ohjattu määritys
 description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla palvelimella selaimessa tai päätteessä.
 navOrder: 64
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.4.0"
-revision: "94aca84540d4"
-translatedFrom: "ea1c78a5bb23"
+revision: "79027b1b1ad7"
+translatedFrom: "9c2d6ed8009c"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -77,6 +77,8 @@ sudo /usr/bin/n624-latex server setup --cui
 Avaa luokka ja valitse muutettavat asetukset. Säilytä nykyinen arvo painamalla Enter. Palaa valikkoon tarkistamaan muutokset. Automaattinen lähiverkon HTTPS valitaan verkko- ja HTTPS-asetuksissa.
 
 Alkuasetuksissa näkyvät vaatimukset ja vapaa tila. Voit rekisteröidä agentin tai ohittaa vaiheen. Asennetulla palvelimella voit tarkistaa valmiuden ja päivityksen jälkeisen palautuksen, hallita agenttia tai valita paikallisen palautuksen. Tarkista kohde ennen kuin kirjoitat `APPLY`. Kaikkien ulkoisten avainten kumoaminen poistaa käytöstä myös hahmonnusavaimet. Näet syyt ja tulokset valitsemalla `n624-latex admin` -valikosta `tex` → `history`.
+
+Päätteessä voit jättää valitsimen `--approval` pois komennosta `config apply`, HTTPS-välityksen muutoksista sekä lippuavainten vaihdosta ja poistosta. Tarkista suunnitelma ja hyväksy se kirjoittamalla `y`. Anna komennolle `restore apply` varmuuskopion tarkka nimi.
 
 ### Ei-vuorovaikutteinen määritys {#non-interactive-server-settings}
 

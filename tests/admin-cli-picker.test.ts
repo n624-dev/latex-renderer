@@ -10,7 +10,7 @@ const row = {
   service_account_id: "account_1",
   prefix: "demo",
   kind: "render",
-  created_at: "2026-01-05T10:00:00Z",
+  created_at: "2026-01-05T10:00:00",
   expires_at: null,
   revoked_at: null,
 };
@@ -120,6 +120,15 @@ it.each(["ja", "en"])(
         "utf8",
       ),
     );
+    f.output.mockRestore();
+    process.stdout.write(
+      [
+        "CLI_PICK_BEGIN admin-" + language,
+        ...f.lines,
+        "CLI_PICK_END admin-" + language,
+        "",
+      ].join("\n"),
+    );
   },
   30000,
 );
@@ -181,6 +190,7 @@ it.each(["", "yes", "Y", " y", undefined, "y"])(
       cursor: undefined,
     });
     expect(f.lines.join(" ")).toContain("job_1");
+    expect(f.lines.join(" ")).not.toContain(planHash);
     expect(f.send).toHaveBeenCalledTimes(answer === "y" ? 1 : 0);
     if (answer === "y")
       expect(JSON.parse(f.send.mock.calls[0]?.[1].body ?? "")).toEqual({
@@ -190,7 +200,7 @@ it.each(["", "yes", "Y", " y", undefined, "y"])(
       });
   },
 );
-it("passes the displayed backup token once and never retries a conflict", async () => {
+it("passes the hidden backup token once and never retries a conflict", async () => {
   const f = await fixture(["y"]);
   f.send.mockResolvedValueOnce(
     Response.json({ error: { code: "STALE_PREVIEW" } }, { status: 409 }),
@@ -215,6 +225,7 @@ it("passes the displayed backup token once and never retries a conflict", async 
     "/backups/retention?maxAgeDays=7&maxGenerations=2&maxTotalBytes=0",
   );
   expect(f.lines.join(" ")).toContain("old");
+  expect(f.lines.join(" ")).not.toContain(planHash);
   expect(f.send).toHaveBeenCalledOnce();
   expect(JSON.parse(f.send.mock.calls[0]?.[1].body ?? "")).toEqual({
     ...limits,
@@ -326,9 +337,17 @@ it.each([
     const f = await fixture(["", "n"]);
     f.request.mockResolvedValueOnce({ items: [item] });
     await expect(f.run(group, action, "--yes")).rejects.toBe(f.cancelled);
+    const name = {
+      users: "Mori",
+      "service-accounts": "Editorial",
+      jobs: "report.tex",
+      sources: "report.tex",
+      notifications: "Storage nearly full",
+    }[group];
     expect(
-      f.lines.filter((line) => line.includes(item.id)).length,
+      f.lines.filter((line) => line.includes(name)).length,
     ).toBeGreaterThanOrEqual(2);
+    expect(f.lines.join(" ")).not.toContain(item.id);
     expect(f.send).not.toHaveBeenCalled();
   },
 );

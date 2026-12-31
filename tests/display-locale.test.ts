@@ -302,9 +302,16 @@ describe("display locale", () => {
       })) {
         checkCatalog(name, read("en"), read(locale));
       }
-      expect(cliCatalog(locale).connectionMenu).not.toBe(
-        cliCatalog("en").connectionMenu,
-      );
+      const connectionActions = [
+        "connectionAdd",
+        "connectionDefault",
+        "connectionImport",
+        "connectionRemove",
+        "connectionExit",
+      ] as const;
+      expect(
+        connectionActions.map((key) => cliCatalog(locale)[key]),
+      ).not.toEqual(connectionActions.map((key) => cliCatalog("en")[key]));
       checkCatalog("editor controls", editorChrome.en, editorChrome[locale]);
       checkCatalog("connection", browserMessages.en, browserMessages[locale]);
       expect(adminCatalog(locale).dailyMath).toContain("_");

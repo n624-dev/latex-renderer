@@ -909,8 +909,11 @@ describe("server config help and output", () => {
       await vi.waitFor(() => expect(prompts).toContain("[y/N]"));
       expect(output.mock.calls[0]?.[0]).toMatchObject({
         status: "previewed",
-        approval: expect.stringMatching(/^v1\./) as unknown,
+        diff: expect.any(Array) as unknown,
       });
+      expect(JSON.stringify(output.mock.calls)).not.toMatch(
+        /"approval"|v1\.[0-9a-f]{64}/,
+      );
       expect(applied).not.toHaveBeenCalled();
       input.write(
         answer === "stale"
@@ -1319,6 +1322,7 @@ it.each(["y", "Y", "json", "stale"])(
     if (answer !== "json") {
       await vi.waitFor(() => expect(prompt).toContain("[y/N]"));
       expect(output.mock.calls[0]?.[1]).toContain("old.tar.age");
+      expect(JSON.stringify(output.mock.calls)).not.toContain(previewToken);
       expect(save).not.toHaveBeenCalled();
       input.write((answer === "stale" ? "y" : answer) + "\r");
     }

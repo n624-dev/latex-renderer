@@ -91,8 +91,7 @@ export function configureTargetSelection(
           );
           const targets: string[] = [];
           function add(label: string | undefined, id: string) {
-            if (label && label !== id) targets.push(label);
-            targets.push(id);
+            targets.push(label || id);
           }
           if (family === "jobs") {
             if (name === "compare") {
@@ -153,7 +152,8 @@ export function configureTargetSelection(
             [],
             [],
             undefined,
-            needsRevision ? "revision" : "",
+            name,
+            needsRevision,
           ));
           add(last.Project?.label, id);
           if (cleanup) {
@@ -180,7 +180,13 @@ export function configureTargetSelection(
           } else {
             const index = retention ? 2 : 1;
             if (required > index) {
-              const revision = (values[index] ??= await pick("revision", [id]));
+              const revision = (values[index] ??= await pick(
+                "revision",
+                [id],
+                [],
+                undefined,
+                name,
+              ));
               add(last.revision?.label, revision);
               if (required > index + 1) {
                 const jobId = (values[index + 1] ??= await pick(

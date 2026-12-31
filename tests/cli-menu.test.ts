@@ -878,7 +878,10 @@ it("fits a 40-column terminal and keeps the full confirmation target", async () 
   for (const line of lines)
     expect(line.replaceAll("文", "xx").length).toBeLessThanOrEqual(40);
   expect(lines.join("")).toContain("文".repeat(44) + "end");
-  expect(lines).toContain(id);
+  expect(lines).not.toContain(id);
+  expect(lines.join("")).toContain(
+    "This will delete " + "文".repeat(44) + "end",
+  );
 });
 
 it("shows readable storage, Draft and list results and stops paging on Back", async () => {
@@ -1262,7 +1265,7 @@ it("uses the real list action for an omitted ID and never deletes after a negati
     ),
   ).rejects.toMatchObject({
     code: 130,
-    stdout: expect.stringContaining("Delete [y/N]") as unknown,
+    stdout: expect.stringContaining("Delete? [y/N]") as unknown,
   });
 }, 35000);
 

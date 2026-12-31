@@ -27,7 +27,13 @@ for (const [command, args, format] of [
         );
         const print = vi.fn();
         const review = vi.fn(() => {
-          expect(print.mock.calls[0]?.[0]).toContain(approval);
+          const screen = String(print.mock.calls[0]?.[0]);
+          expect(screen).not.toContain(approval);
+          expect(screen).toContain(
+            args[0] === "enable" || args[0] === "disable"
+              ? "service"
+              : "routine",
+          );
           return Promise.resolve(answer);
         });
         const code = await command([...args], print, run, review);
@@ -127,7 +133,9 @@ it("only offers removable signing keys and still checks the reviewed approval", 
   expect(await ticketCommand(args, vi.fn(), run, review, io)).toBe(4);
   expect(lines.join("\n")).toContain("2030-01-01T00:35:00Z");
   expect(lines.join("\n")).toContain("current");
-  expect(lines.filter((line) => /^[1-9]\d*\./.test(line))).toEqual(["1. old"]);
+  expect(lines.filter((line) => /^[ >] [1-9]\d*\./.test(line))).toEqual([
+    "> 1. old",
+  ]);
   expect(run.mock.calls.map(([input]) => input)).toEqual([
     { action: "status" },
     { action: "remove", kid: "old", reason: "routine", approval: "" },

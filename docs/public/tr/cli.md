@@ -4,10 +4,10 @@ category: CLI
 title: CLI ile belge dönüştürme ve sonuçları indirme
 description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "5f57f467be94"
-translatedFrom: "7c18f08b9f64"
+revision: "4b06148e5124"
+translatedFrom: "ba51ac0c9b70"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
@@ -15,6 +15,8 @@ translatedFrom: "7c18f08b9f64"
 Terminal dilinde yardım için `n624-latex render --help` veya `n624-latex admin --help` çalıştırın. Sunucuda `sudo n624-latex server config --help --format text` kullanın. Sunucu yapılandırmasının varsayılan çıktısı JSON’dır. Betiklerde belge ve yönetim komutlarına `--json` ekleyin.
 
 Terminalde `n624-latex` komutunu bağımsız değişken olmadan çalıştırın veya `n624-latex menu` (`latex-render menu`) kullanın. Bir numara girin. Esc veya Ctrl+C ile geri dönün ya da çıkın. Bağlantı yalnız bu oturum için değişir. Silme veya değiştirmeyi reddetmek için Enter tuşuna basın. `--json` kullanıldığında ya da giriş veya çıkış yönlendirildiğinde menü açılmaz.
+
+Terminalde `n624-latex jobs download` veya `n624-latex admin api-keys rotate` için kimliği atlayabilirsiniz. Ok tuşlarıyla `>` işaretini taşıyıp Enter tuşuna basın veya numara girin. Silmeden veya değiştirmeden önce adı kontrol edin.
 
 Listeden Project, revizyon, Job veya Source seçin. **Daha fazla** ile sonraki sayfaya geçin. Tek seferlik işler dahil hesap işlerini duruma göre filtreleyin. Taslak önizlemeleri hariçtir. Dosyaları görmek için Source seçin. Bağlantıyı değiştirene kadar son seçtiğiniz veya oluşturduğunuz öğe ilk sırada yer alır.
 

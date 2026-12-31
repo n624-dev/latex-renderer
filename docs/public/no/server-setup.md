@@ -4,10 +4,10 @@ category: Egen server
 title: Veiviser for serveroppsett
 description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort server fra nettleseren eller terminalen.
 navOrder: 64
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.4.0"
-revision: "9251cc6358ef"
-translatedFrom: "ea1c78a5bb23"
+revision: "d0784cebad89"
+translatedFrom: "9c2d6ed8009c"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -77,6 +77,8 @@ sudo /usr/bin/n624-latex server setup --cui
 Åpne en kategori og velg innstillingene du vil endre. Trykk Enter for å beholde en verdi. Gå tilbake til menyen for å se gjennom endringene. Velg automatisk HTTPS på lokalnettet i kategorien for nettverk og HTTPS.
 
 Første oppsett viser krav og ledig plass. Du kan registrere agenten eller hoppe over dette. På en installert server kan du kontrollere status og gjenoppretting etter oppdateringer, administrere agenten eller velge lokal gjenoppretting. Kontroller målet før du skriver `APPLY`. Tilbakekalling av alle eksterne nøkler deaktiverer også gjengivelsesnøklene. Velg `tex` → `history` i `n624-latex admin` for årsaker og resultater.
+
+I terminalen kan du utelate `--approval` for `config apply`, endringer av HTTPS-reléet og bytte eller fjerning av billettnøkler. Se gjennom planen og skriv `y` for å bruke den. Oppgi nøyaktig navn på sikkerhetskopien for `restore apply`.
 
 ### Ikke-interaktivt oppsett {#non-interactive-server-settings}
 

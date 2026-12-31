@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Sunucu kurulum sihirbazı
 description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalıştırma sınırlarını tarayıcıdan veya terminalden ayarlayın.
 navOrder: 64
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.4.0"
-revision: "abe7e2a641af"
-translatedFrom: "ea1c78a5bb23"
+revision: "b06f4ea5e732"
+translatedFrom: "9c2d6ed8009c"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -77,6 +77,8 @@ sudo /usr/bin/n624-latex server setup --cui
 Bir kategori açın ve değiştirmek istediğiniz ayarları seçin. Değeri korumak için Enter’a basın. Değişiklikleri incelemek için menüye dönün. Otomatik LAN HTTPS’yi ağ ve HTTPS kategorisinden seçin.
 
 İlk kurulumda gereksinimler ve boş alan gösterilir. Aracıyı kaydedebilir veya bu adımı atlayabilirsiniz. Kurulu sunucuda durumu ve güncelleme sonrası kurtarmayı kontrol edin, aracıyı yönetin veya yerel kurtarmayı seçin. `APPLY` yazmadan önce hedefi kontrol edin. Tüm harici anahtarları iptal etmek işleme anahtarlarını da devre dışı bırakır. Nedenleri ve sonuçları görmek için `n624-latex admin` içinde `tex` → `history` seçin.
+
+Terminalde `config apply`, HTTPS aktarıcısı değişiklikleri ve bilet anahtarlarını yenileme veya kaldırma için `--approval` seçeneğini atlayabilirsiniz. Planı kontrol edip uygulamak için `y` yazın. `restore apply` için yedeğin tam adını girin.
 
 ### Etkileşimsiz kurulum {#non-interactive-server-settings}
 

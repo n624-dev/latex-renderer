@@ -4,10 +4,10 @@ category: Self-hosting
 title: Server setup wizard
 description: Configure authentication, HTTPS, and execution limits on a prepared server from a browser or terminal.
 navOrder: 64
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.4.0"
-revision: "d516f1fc1450"
-translatedFrom: "ea1c78a5bb23"
+revision: "aa506894edf2"
+translatedFrom: "9c2d6ed8009c"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -77,6 +77,8 @@ sudo /usr/bin/n624-latex server setup --cui
 Open a category and select the items you want to change. Press Enter to keep a value. Return to the menu to review your changes. To use automatic LAN HTTPS, select it in Network and HTTPS.
 
 First setup shows requirements and free space. You can register the agent or skip it. On an installed server, check readiness and update recovery, manage the agent or choose local recovery. Review the target before typing `APPLY`. Revoking all external keys also disables render keys. In `n624-latex admin`, choose `tex` → `history` for reasons and results.
+
+In a terminal, omit `--approval` for `config apply`, HTTPS relay changes and ticket key rotation or removal. Review the plan and type `y` to apply. For `restore apply`, type the exact backup name.
 
 ### Non-interactive setup {#non-interactive-server-settings}
 

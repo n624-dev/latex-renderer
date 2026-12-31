@@ -4,10 +4,10 @@ category: CLI
 title: Convertir documentos y descargar resultados con la CLI
 description: Compila TeX en una terminal y descarga PDF, registros y vistas previas.
 navOrder: 30
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "c20092d66a13"
-translatedFrom: "7c18f08b9f64"
+revision: "456f77fdf771"
+translatedFrom: "ba51ac0c9b70"
 ---
 
 En la carpeta que contiene `main.tex`, ejecuta `n624-latex main.tex` para guardar el PDF en esa misma carpeta. Si es tu primera vez, [instala la CLI](/es/docs/client/) y configura la conexión.
@@ -15,6 +15,8 @@ En la carpeta que contiene `main.tex`, ejecuta `n624-latex main.tex` para guarda
 Para ver la ayuda en el idioma del terminal, ejecuta `n624-latex render --help` o `n624-latex admin --help`. En el servidor usa `sudo n624-latex server config --help --format text`. La configuración del servidor devuelve JSON por defecto. En scripts añade `--json` a los comandos de documentos y administración.
 
 En una terminal, ejecuta `n624-latex` sin argumentos o usa `n624-latex menu` (`latex-render menu`). Elige un número. Esc o Ctrl+C permite volver o salir. El cambio de conexión solo dura esta sesión. Pulsa Intro para rechazar el borrado o la sustitución. El menú no se abre con `--json` ni al redirigir la entrada o la salida.
+
+En la terminal puedes omitir el ID en `n624-latex jobs download` o `n624-latex admin api-keys rotate`. Mueve `>` con las flechas y pulsa Enter o escribe un número. Comprueba el nombre antes de eliminar o rotar.
 
 Elige un Project, una revisión, un Job o un Source de la lista. Pulsa **Ver más** para pasar de página. Filtra por estado los trabajos de la cuenta, incluidos los puntuales. Se excluyen las vistas previas de borradores. Selecciona un Source para ver sus archivos. Lo último que elegiste o creaste aparece primero hasta que cambies de conexión.
 

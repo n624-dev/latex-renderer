@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 서버 설정 마법사
 description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS 및 실행 제한을 설정합니다.
 navOrder: 64
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.4.0"
-revision: "f8262b56c77b"
-translatedFrom: "ea1c78a5bb23"
+revision: "f26adcb0cca1"
+translatedFrom: "9c2d6ed8009c"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -77,6 +77,8 @@ sudo /usr/bin/n624-latex server setup --cui
 카테고리를 열고 변경할 항목을 선택합니다. Enter를 누르면 현재 값이 유지됩니다. 메뉴로 돌아가 변경 사항을 확인합니다. 자동 LAN HTTPS는 네트워크 및 HTTPS 카테고리에서 설정합니다.
 
 첫 설정 시 필수 조건과 여유 공간을 표시합니다. 에이전트를 등록하거나 건너뛸 수 있습니다. 설치된 서버에서는 준비 상태와 업데이트 후 복구 상태를 확인하고 에이전트를 관리하거나 로컬 복구를 선택하세요. `APPLY` 입력 전에 대상을 확인하세요. 모든 외부 키를 폐기하면 렌더링 키도 비활성화됩니다. `n624-latex admin`에서 `tex` → `history`를 선택해 사유와 결과를 확인하세요.
+
+터미널에서 `config apply`, HTTPS 릴레이 전환, 티켓 키 교체 및 제거 시 `--approval`을 생략할 수 있습니다. 내용을 확인하고 `y`를 입력하면 적용됩니다. `restore apply`에는 백업 이름을 정확히 입력하세요.
 
 ### 비대화형 설정 {#non-interactive-server-settings}
 

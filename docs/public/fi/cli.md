@@ -4,10 +4,10 @@ category: Komentorivityökalu
 title: Asiakirjojen muuntaminen ja tulosten lataaminen komentoriviltä
 description: Käännä TeX-tiedostoja päätteessä ja lataa PDF:t, lokit ja esikatselukuvat.
 navOrder: 30
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "143c18aa5994"
-translatedFrom: "7c18f08b9f64"
+revision: "959ead90a2a9"
+translatedFrom: "ba51ac0c9b70"
 ---
 
 Aja tiedoston `main.tex` sisältävässä kansiossa `n624-latex main.tex`, niin PDF tallentuu samaan kansioon. [Asenna komentorivityökalu](/fi/docs/client/) ja määritä yhteys ennen ensimmäistä käyttökertaa.
@@ -15,6 +15,8 @@ Aja tiedoston `main.tex` sisältävässä kansiossa `n624-latex main.tex`, niin 
 Saat ohjeet päätteen kielellä komennolla `n624-latex render --help` tai `n624-latex admin --help`. Käytä palvelimella komentoa `sudo n624-latex server config --help --format text`. Palvelinasetusten oletustuloste on JSON. Lisää skripteissä asiakirja- ja hallintakomentoihin `--json`.
 
 Suorita päätteessä `n624-latex` ilman argumentteja tai käytä komentoa `n624-latex menu` (`latex-render menu`). Valitse numero. Esc tai Ctrl+C palaa takaisin tai sulkee valikon. Yhteys vaihtuu vain tämän istunnon ajaksi. Hylkää poistaminen tai korvaaminen painamalla Enter. Valikko ei avaudu, jos käytät valintaa `--json` tai ohjaat syötteen tai tulosteen muualle.
+
+Päätteessä voit jättää tunnuksen pois komennoista `n624-latex jobs download` ja `n624-latex admin api-keys rotate`. Siirrä merkkiä `>` nuolinäppäimillä ja paina Enter tai anna numero. Tarkista nimi ennen poistamista tai vaihtamista.
 
 Valitse luettelosta Project, versio, Job tai Source. **Näytä lisää** avaa seuraavan sivun. Suodata tilin työt tilan mukaan. Mukana ovat myös kertaluonteiset työt. Luonnosten esikatselut jäävät pois. Näet tiedostot valitsemalla kohdan Source. Viimeksi valittu tai luotu kohde näkyy ensimmäisenä, kunnes vaihdat yhteyttä.
 

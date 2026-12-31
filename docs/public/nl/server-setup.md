@@ -4,10 +4,10 @@ category: Eigen server
 title: De installatiewizard voor de server
 description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbereide server via de browser of terminal.
 navOrder: 64
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.4.0"
-revision: "1f92ba2181c9"
-translatedFrom: "ea1c78a5bb23"
+revision: "b84d04369673"
+translatedFrom: "9c2d6ed8009c"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -77,6 +77,8 @@ sudo /usr/bin/n624-latex server setup --cui
 Open een categorie en selecteer de instellingen die je wilt wijzigen. Druk op Enter om een waarde te behouden. Ga terug naar het menu om de wijzigingen te controleren. Automatische HTTPS op het LAN stel je in bij netwerk en HTTPS.
 
 Bij de eerste installatie ziet u de vereisten en vrije ruimte. U kunt de agent registreren of overslaan. Controleer op een geïnstalleerde server de status en het herstel na updates, beheer de agent of kies lokaal herstel. Controleer het doel voordat u `APPLY` typt. Alle externe sleutels intrekken schakelt ook rendersleutels uit. Kies in `n624-latex admin` de optie `tex` → `history` voor redenen en resultaten.
+
+In de terminal kunt u `--approval` weglaten bij `config apply`, wijzigingen aan het HTTPS-relais en het vervangen of verwijderen van ticketsleutels. Controleer het plan en typ `y` om het toe te passen. Typ bij `restore apply` de exacte naam van de back-up.
 
 ### Niet-interactieve installatie {#non-interactive-server-settings}
 

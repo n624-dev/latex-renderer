@@ -17,6 +17,7 @@ import {
 import { humanDiagnostic, humanJobStatus, humanText } from "./messages.js";
 import { menuText as t } from "./menu-messages.js";
 import type { MenuTerminal } from "./menu-terminal.js";
+import { targetRows } from "../../../packages/server-setup-core/src/terminal-picker.mjs";
 import { navigation, back, exit, type Run } from "./picker.js";
 import {
   resultLine,
@@ -67,6 +68,7 @@ export async function clientMenu(
     lines,
     remember,
     choiceLabel,
+    titleFor,
     list,
     pick,
     pickRevisions,
@@ -74,6 +76,7 @@ export async function clientMenu(
   function report(error: unknown) {
     for (const line of explain(error)) write(line);
   }
+  let actionTitle = "";
   async function group(
     title: string,
     actions: readonly Action[],
@@ -92,6 +95,7 @@ export async function clientMenu(
         throw error;
       }
       try {
+        actionTitle = actions[index]?.[0] ?? title;
         await actions[index]?.[1]();
       } catch (error) {
         if (error === exit) {
@@ -102,10 +106,11 @@ export async function clientMenu(
       }
     }
   }
-  const project = () => pick("Project");
-  const revision = (id: string) => pick("revision", [id]);
+  const project = () => pick("Project", [], [], undefined, actionTitle);
+  const revision = (id: string) =>
+    pick("revision", [id], [], undefined, actionTitle);
   async function saved() {
-    const id = await pick("Project", [], [], undefined, "revision");
+    const id = await pick("Project", [], [], undefined, actionTitle, true);
     return [id, await revision(id)];
   }
   async function history(operation = "") {
@@ -119,7 +124,7 @@ export async function clientMenu(
   async function job(operation = "get") {
     const recent =
       last.Job && selectable(last.Job, operation) ? last.Job : undefined;
-    const index = await choose(t.job, [
+    const index = await choose(titleFor("Job", operation), [
       ...(recent ? [choiceLabel(recent, true)] : []),
       t.project + " → " + t.revision,
       t.manual,
@@ -226,8 +231,12 @@ export async function clientMenu(
     await confirm(
       clear ? t.unmark : t.mark,
       last.Project?.label ?? id,
-      id,
-      ...target,
+      ...(clear
+        ? []
+        : [
+            last.revision?.label ?? target[0] ?? "",
+            last.Job?.label ?? target[1] ?? "",
+          ]),
     );
     if (clear && selectionRevision)
       return lines(
@@ -269,11 +278,25 @@ export async function clientMenu(
       errors: { file: string; line: number | null; message: string }[];
     };
   };
+  function recentJob(job: Job) {
+    return (
+      targetRows(
+        [
+          {
+            id: job.id,
+            name: job.entrypoint ?? "",
+            date: job.createdAt,
+            details: [humanJobStatus(job.status)],
+          },
+        ],
+        terminalDisplayLocale(process.env),
+      ).labels[0] ?? job.id
+    );
+  }
   async function jobDetails(id: string) {
     const { job } = (await run("jobs get", [id])) as { job: Job };
     if (last.Job?.id === id) {
-      if (!last.Job.job)
-        last.Job.label = jobLabel(job) + " " + (job.entrypoint ?? "");
+      if (!last.Job.job) last.Job.label = recentJob(job);
       last.Job.job = {
         ...last.Job.job,
         status: job.status,
@@ -296,7 +319,7 @@ export async function clientMenu(
       job
         ? {
             id,
-            label: jobLabel(job) + " " + (job.entrypoint ?? ""),
+            label: recentJob(job),
             job: {
               status: job.status,
               stages: job.stages,
@@ -379,7 +402,7 @@ export async function clientMenu(
     await confirm(
       humanText("removePlannedRevisions"),
       last.Project?.label ?? id,
-      id,
+      ...selected.map((row) => row.label),
     );
     const result = (await run("projects cleanup", args, [
       "--plan-hash=" + plan.planHash,
@@ -655,7 +678,11 @@ export async function clientMenu(
           t.rename,
           async () => {
             const args = [await project(), await ask(t.name)];
-            await confirm(t.rename, ...args);
+            await confirm(
+              t.rename,
+              last.Project?.label ?? args[0] ?? "",
+              args[1] ?? "",
+            );
             const { id, displayName } = (await run(
               "projects rename",
               args,
@@ -670,7 +697,6 @@ export async function clientMenu(
             await confirm(
               t.remove,
               last.Project?.label ?? id,
-              id,
               operationMessages[terminalDisplayLocale(process.env)].revisionZip,
             );
             await run("projects delete", [id], ["--yes"]);
@@ -757,7 +783,11 @@ export async function clientMenu(
             do {
               args.push(await ask(t.path), await ask(t.localFile));
             } while (await yes(t.more));
-            await confirm(humanText("confirmReplace"), ...args);
+            await confirm(
+              humanText("confirmReplace"),
+              last.Project?.label ?? args[0] ?? "",
+              ...args.slice(1),
+            );
             const { version } = (await run("draft put", args, ["--yes"])) as {
               version: number;
             };
@@ -787,7 +817,7 @@ export async function clientMenu(
           t.cancel,
           async () => {
             const id = await job("cancel");
-            await confirm(t.cancel, last.Job?.label ?? id, id);
+            await confirm(t.cancel, last.Job?.label ?? id);
             return run("jobs cancel", [id]);
           },
         ],
@@ -795,7 +825,7 @@ export async function clientMenu(
           t.remove,
           async () => {
             const id = await job("delete");
-            await confirm(t.remove, last.Job?.label ?? id, id);
+            await confirm(t.remove, last.Job?.label ?? id);
             await run("jobs delete", [id], ["--yes"]);
             delete last.Job;
           },
@@ -854,7 +884,6 @@ export async function clientMenu(
               t.unprotect,
               last.Project?.label ?? "",
               last.revision?.label ?? "",
-              ...args,
             );
             await run("projects unprotect", args);
             lines([t.unprotect, ...args]);
@@ -888,7 +917,11 @@ export async function clientMenu(
               String(await requirements(id)),
               await ask("entries.json"),
             ];
-            await confirm(humanText("confirmReplace"), ...args);
+            await confirm(
+              humanText("confirmReplace"),
+              last.Project?.label ?? args[0] ?? "",
+              ...args.slice(1),
+            );
             lines(
               conditionLines(
                 (await run("requirements edit", args, ["--yes"])) as Conditions,

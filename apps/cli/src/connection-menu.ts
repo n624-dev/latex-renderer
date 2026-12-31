@@ -1,4 +1,10 @@
-import { createInterface } from "node:readline/promises";
+import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
+import {
+  chooseTerminal,
+  terminalIO,
+  readMenuAnswer,
+  writeMenuLine,
+} from "../../../packages/server-setup-core/src/terminal-picker.mjs";
 import { Writable } from "node:stream";
 import { AppError } from "@latex-renderer/shared";
 import { humanText } from "./messages.js";
@@ -20,26 +26,55 @@ export async function connectionMenu(): Promise<void> {
     },
   });
   const controller = new AbortController();
-  const terminal = createInterface({
-    input: process.stdin,
-    output,
-    terminal: true,
-    historySize: 0,
-  });
-  terminal.on("SIGINT", () => controller.abort());
-  terminal.on("close", () => controller.abort());
-  const ask = async (prompt: string) =>
-    (await terminal.question(prompt, { signal: controller.signal })).trim();
+  const io = terminalIO();
+  const locale = terminalDisplayLocale(process.env);
+  const actions = [
+    humanText("connectionAdd"),
+    humanText("connectionDefault"),
+    humanText("connectionImport"),
+    humanText("connectionRemove"),
+  ];
+  const ask = async (prompt: string) => {
+    const answer = await readMenuAnswer(
+      process.stdin,
+      output,
+      undefined,
+      prompt,
+    );
+    if (answer == null) controller.abort();
+    controller.signal.throwIfAborted();
+    return answer?.trim() ?? "";
+  };
   try {
     for (;;) {
       controller.signal.throwIfAborted();
       const connections = await store.list();
-      for (const { name, origin, default: selected } of connections)
-        process.stdout.write(`${selected ? "*" : " "} ${name}  ${origin}\n`);
-      const action = await ask(`\n${humanText("connectionMenu")}\n> `);
-      if (action === "0" || action === "") return;
-      if (!["1", "2", "3", "4"].includes(action)) continue;
-      const name = await ask(humanText("connectionName") + ": ");
+      const labels = connections.map(
+        ({ name, origin, default: selected }) =>
+          (selected ? "* " : "") + name + "  " + origin,
+      );
+      labels.forEach((label) => writeMenuLine(io, label));
+      const index = await chooseTerminal(
+        io,
+        humanText("manageConnections"),
+        actions,
+        humanText("connectionExit"),
+        locale,
+      );
+      if (index == null) return;
+      const action = String(index + 1);
+      let name: string | undefined;
+      if ((action === "2" || action === "4") && connections.length) {
+        const target = await chooseTerminal(
+          io,
+          actions[index] ?? "",
+          labels,
+          humanText("connectionExit"),
+          locale,
+        );
+        if (target == null) return;
+        name = connections[target]?.name;
+      } else name = await ask(humanText("connectionName") + ": ");
       if (!name) continue;
       try {
         if (action === "2") await store.select(name);
@@ -80,7 +115,5 @@ export async function connectionMenu(): Promise<void> {
     }
   } catch (error) {
     if (!controller.signal.aborted) throw error;
-  } finally {
-    terminal.close();
   }
 }

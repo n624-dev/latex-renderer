@@ -4,7 +4,10 @@ import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { createInterface } from "node:readline/promises";
+import {
+  readMenuAnswer,
+  terminalIO,
+} from "../../packages/server-setup-core/src/terminal-picker.mjs";
 import { Writable } from "node:stream";
 import { promisify } from "node:util";
 import {
@@ -285,21 +288,34 @@ async function main() {
     Object.defineProperty(output, "columns", {
       get: () => process.stdout.columns,
     });
-    const terminal = createInterface({
-      input: process.stdin,
-      output,
-      terminal: true,
-      historySize: 0,
-    });
     const controller = new globalThis.AbortController();
-    terminal.on("SIGINT", () => controller.abort());
-    terminal.on("close", () => controller.abort());
-    const question = (prompt) => {
+    const abort = () => controller.abort();
+    process.on("SIGINT", abort);
+    const question = async (prompt) => {
       controller.signal.throwIfAborted();
-      return terminal.question(prompt, { signal: controller.signal });
+      const answer = await readMenuAnswer(
+        process.stdin,
+        output,
+        undefined,
+        prompt,
+      );
+      if (answer == null) abort();
+      controller.signal.throwIfAborted();
+      return answer;
+    };
+    const picker = terminalIO();
+    const ask = picker.ask;
+    picker.ask = async (move) => {
+      controller.signal.throwIfAborted();
+      const answer = await ask(move);
+      if (answer == null) abort();
+      controller.signal.throwIfAborted();
+      return answer;
     };
     try {
       const io = {
+        picker,
+        recoveringRestore,
         get columns() {
           return process.stdout.columns;
         },
@@ -355,7 +371,7 @@ async function main() {
       if (!controller.signal.aborted || error.name !== "AbortError")
         throw error;
     } finally {
-      terminal.close();
+      process.off("SIGINT", abort);
     }
   } else {
     const { startServerSetupWeb } = await import("./server-setup-web.mjs");

@@ -1,4 +1,12 @@
 export function terminalMessages(locale: string): Readonly<{
+  pickKeys: string;
+  pickDownload: string;
+  pickTarget: string;
+  deleteTarget: string;
+  deleteQuestion: string;
+  irreversible: string;
+  publicAddress: string;
+  plannedAction: string;
   hostnameInput: string;
   hostnameUnproven: string;
   hostnamePlan: string;

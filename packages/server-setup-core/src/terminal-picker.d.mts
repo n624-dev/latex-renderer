@@ -1,5 +1,7 @@
 import type { Readable, Writable } from "node:stream";
 export interface MenuTerminal {
+  readonly rows?: number;
+  redraw?: (height: number) => void;
   readonly columns?: number;
   write: (line: string) => void;
   // undefined = back, null = end of input.
@@ -28,8 +30,25 @@ export function chooseTerminal(
   title: string,
   items: readonly string[],
   backLabel: string,
+  locale?: string,
+  aliases?: readonly string[],
+  backFirst?: boolean,
 ): Promise<number | null | undefined>;
 export function confirmTerminal(
   io: MenuTerminal,
   question: string,
 ): Promise<boolean>;
+
+export type TargetRow = {
+  id: string;
+  name: string;
+  date?: string;
+  before?: string[];
+  details?: string[];
+};
+export function targetRows(
+  entries: TargetRow[],
+  locale: string,
+): { labels: string[]; targets: string[] };
+export function localDate(value: string, locale: string): string;
+export function alignColumns(rows: string[][]): string[];

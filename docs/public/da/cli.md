@@ -4,10 +4,10 @@ category: CLI
 title: Konvertér dokumenter og hent resultater med CLI
 description: Kompilér TeX i terminalen, og hent PDF-filer, logfiler og forhåndsvisninger.
 navOrder: 30
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "df1c4b496add"
-translatedFrom: "7c18f08b9f64"
+revision: "24102d11958c"
+translatedFrom: "ba51ac0c9b70"
 ---
 
 I mappen med `main.tex` skal du køre `n624-latex main.tex` for at gemme PDF-filen i samme mappe. Er det første gang, så [installér CLI](/da/docs/client/), og konfigurer forbindelsen.
@@ -15,6 +15,8 @@ I mappen med `main.tex` skal du køre `n624-latex main.tex` for at gemme PDF-fil
 Kør `n624-latex render --help` eller `n624-latex admin --help` for at få hjælp på terminalens sprog. Brug `sudo n624-latex server config --help --format text` på serveren. Serverkonfigurationen giver som standard JSON. Tilføj `--json` til dokument- og administrationskommandoer i scripts.
 
 Kør `n624-latex` uden argumenter eller brug `n624-latex menu` (`latex-render menu`) i en terminal. Indtast et nummer. Esc eller Ctrl+C går tilbage eller afslutter. Forbindelsen ændres kun i denne session. Tryk på Enter for at afvise sletning eller erstatning. Menuen åbner ikke med `--json` eller ved omdirigering af input eller output.
+
+I terminalen kan du udelade ID for `n624-latex jobs download` og `n624-latex admin api-keys rotate`. Flyt `>` med piletasterne og tryk Enter eller indtast et nummer. Tjek navnet før sletning eller udskiftning.
 
 Vælg Project, version, Job eller Source på listen. **Vis flere** åbner næste side. Filtrer kontoens job efter status, også engangsjob. Forhåndsvisninger af kladder er udeladt. Vælg en Source for at se filerne. Det senest valgte eller oprettede element står øverst, indtil du skifter forbindelse.
 

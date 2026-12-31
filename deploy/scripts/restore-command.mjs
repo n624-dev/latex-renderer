@@ -1,9 +1,11 @@
 import {
   chooseTerminal,
+  alignColumns,
+  localDate,
   terminalIO,
   writeMenuLine,
 } from "../../packages/server-setup-core/src/terminal-picker.mjs";
-import { reviewTerminal } from "./terminal-approval.mjs";
+import { reviewTerminal, reviewContent } from "./terminal-approval.mjs";
 import { textView } from "../../packages/server-setup-core/src/text-view.mjs";
 import {
   formatTerminal,
@@ -82,6 +84,36 @@ function restoreHelp(interactive = false) {
         process.stdout.columns,
       );
 }
+function restorePlan(plan) {
+  const view = output(plan);
+  delete view.approval;
+  return reviewContent(t("restoreMenu"), textView(view));
+}
+async function pickArchive(host, io, action, menu = false) {
+  const files = await listRestoreArchives(host);
+  const locale = terminalSetupLocale();
+  const words = terminalMessages(locale);
+  if (!files.length && !menu) {
+    writeMenuLine(io, words.empty);
+    return;
+  }
+  const labels = alignColumns(
+    files.map(({ name, bytes, modifiedAt }) => [
+      name,
+      localDate(modifiedAt.toISOString(), locale),
+      bytes + " B",
+    ]),
+  );
+  if (menu) labels.push("RECOVER");
+  const index = await chooseTerminal(
+    io,
+    t("restoreMenu") + "  " + action,
+    labels,
+    words.back,
+    locale,
+  );
+  if (index != null) return files[index]?.name ?? "RECOVER";
+}
 export async function restoreCommand(
   args,
   print,
@@ -90,29 +122,17 @@ export async function restoreCommand(
   io = terminalIO(),
 ) {
   if (args.length === 1 && args[0] === "--help") {
-    print(restoreHelp(true));
+    print(restoreHelp(Boolean(review)));
     return 0;
   }
-  if (review && args.length === 1 && ["apply", "preview"].includes(args[0])) {
+  const picking =
+    review && args.length === 1 && ["apply", "preview"].includes(args[0]);
+  if (picking) {
     try {
       host ??= restoreHost();
-      const files = await listRestoreArchives(host);
-      const words = terminalMessages(terminalSetupLocale());
-      if (!files.length) {
-        writeMenuLine(io, words.empty);
-        return 1;
-      }
-      const index = await chooseTerminal(
-        io,
-        "server restore " + args[0],
-        files.map(
-          ({ name, bytes, modifiedAt }) =>
-            modifiedAt.toISOString() + "  " + bytes + " B  " + name,
-        ),
-        words.back,
-      );
-      if (index == null) return 1;
-      args = [args[0], files[index].name];
+      const selected = await pickArchive(host, io, args[0]);
+      if (!selected) return 1;
+      args = [args[0], selected];
     } catch (error) {
       print(JSON.stringify(failure(error)));
       return 1;
@@ -143,19 +163,18 @@ export async function restoreCommand(
       host ??= restoreHost();
       const plan = await runRestore(host, { action: "preview", name });
       const displayed = plan.approval;
-      print(
-        wrapTerminal(textView(output(plan)).trimEnd(), process.stdout.columns),
-      );
+      print(restorePlan(plan));
       if (!displayed || (await review(name)) !== name) return 1;
       approval = displayed;
     }
-    print(
-      JSON.stringify(
-        output(
-          await runRestore(host ?? restoreHost(), { action, name, approval }),
-        ),
-      ),
-    );
+    const result = await runRestore(host ?? restoreHost(), {
+      action,
+      name,
+      approval,
+    });
+    if (picking && action === "preview") print(restorePlan(result));
+    else if (interactive) print(output(result).message);
+    else print(JSON.stringify(output(result)));
     return 0;
   } catch (error) {
     print(JSON.stringify(failure(error)));
@@ -164,10 +183,13 @@ export async function restoreCommand(
 }
 
 export async function restoreMenu(io, host) {
-  const name = (await io.ask(t("restorePrompt") + " ")).trim();
-  if (!name) return { applied: false };
   try {
     host ??= restoreHost();
+    const name =
+      io.picker && !io.recoveringRestore
+        ? await pickArchive(host, io.picker, "apply", true)
+        : (await io.ask(t("restorePrompt") + " ")).trim();
+    if (!name) return { applied: false };
     if (name === "RECOVER") {
       if ((await io.ask(t("confirmRecovery") + " ")).trim() !== "RECOVER")
         return { applied: false };
@@ -176,11 +198,15 @@ export async function restoreMenu(io, host) {
       return { applied: result.phase === "committed" };
     }
     const preview = await runRestore(host, { action: "preview", name });
-    io.print(JSON.stringify(preview, null, 2));
-    io.print(output(preview).warning);
-    const approval = (await io.ask(t("restoreConfirm") + " ")).trim();
-    if (approval !== preview.approval) {
-      if (approval) io.print(t("restoreChanged"));
+    io.print(restorePlan(preview));
+    const approval = preview.approval;
+    const answer = await io.ask(
+      formatTerminal(terminalMessages(terminalSetupLocale()).confirmSetup, {
+        word: name,
+      }) + " ",
+    );
+    if (!approval || answer !== name) {
+      if (answer) io.print(t("restoreChanged"));
       return { applied: false };
     }
     const result = await runRestore(host, { action: "apply", name, approval });

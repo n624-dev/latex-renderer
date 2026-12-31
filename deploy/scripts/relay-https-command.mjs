@@ -1,6 +1,14 @@
-import { reviewTerminal } from "./terminal-approval.mjs";
+import {
+  reviewTerminal,
+  reviewText,
+  applyPrompt,
+} from "./terminal-approval.mjs";
 import { wrapTerminal } from "../../packages/server-setup-core/src/text-view.mjs";
-import { terminalSetupText as t } from "./setup-messages.mjs";
+import { terminalMessages } from "../../packages/server-setup-core/src/terminal-messages.mjs";
+import {
+  terminalSetupLocale,
+  terminalSetupText as t,
+} from "./setup-messages.mjs";
 import {
   keyCommandMessages,
   setupKeyOperation,
@@ -38,6 +46,29 @@ function describe(result, words) {
   return lines.join("\n");
 }
 
+function relayPlan(result) {
+  const words = terminalMessages(terminalSetupLocale());
+  return reviewText(
+    t(result.action === "enable" ? "relayEnable" : "relayDisable"),
+    [
+      ...(result.origin ? [[words.publicAddress, result.origin]] : []),
+      [
+        words.plannedAction,
+        t(
+          result.offline
+            ? "relayOffline"
+            : result.createIdentity
+              ? "relayCreate"
+              : "relayKeep",
+        ),
+      ],
+      ...(result.offline && result.issue ? [["", t(result.issue)]] : []),
+      ...(result.units?.length
+        ? [[t("ticketServices"), result.units.join(", ")]]
+        : []),
+    ],
+  );
+}
 export async function relayCommand(
   args,
   print,
@@ -85,12 +116,7 @@ export async function relayCommand(
     !result.error &&
     displayed
   ) {
-    print(
-      wrapTerminal(
-        describe(result, { ...keyCommandMessages(), approval: "" }).trimEnd(),
-        process.stdout.columns,
-      ),
-    );
+    print(relayPlan(result));
     if ((await review()) !== "y") return 2;
     result = await run({ ...input, approval: displayed });
   }
@@ -119,11 +145,8 @@ export async function relayMenu(io, choose, run = setupRelay) {
   )
     return;
   const preview = await run({ action });
-  io.print(describe(preview));
-  if (
-    !preview.approval ||
-    (await io.ask(t("ticketConfirm") + " ")).trim() !== preview.approval
-  )
-    return;
+  if (!preview.approval || preview.error) return io.print(describe(preview));
+  io.print(relayPlan(preview));
+  if ((await io.ask(applyPrompt())) !== "y") return;
   io.print(describe(await run({ action, approval: preview.approval })));
 }

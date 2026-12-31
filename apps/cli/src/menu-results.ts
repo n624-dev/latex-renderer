@@ -25,6 +25,9 @@ type Summary = Reply<"listJobs">["items"][number];
 export type Entry = {
   id: string;
   label: string;
+  name?: string;
+  when?: string;
+  details?: string[];
   job?: Pick<Summary, "status" | "detailAccess"> & {
     revisionId?: unknown;
     stages?: unknown;
@@ -125,6 +128,8 @@ export function pageOf(command: string, result: unknown): Page {
         rows: items.map((item) => ({
           id: item.id,
           label: projectLabel(item),
+          name: item.displayName,
+          when: item.updatedAt,
           hasRevisions: item.revisionCount !== 0,
         })),
         next: nextCursor,
@@ -140,6 +145,9 @@ export function pageOf(command: string, result: unknown): Page {
         ],
         rows: item.revisions.map((r) => ({
           id: r.id,
+          name: r.displayName,
+          when: r.createdAt,
+          details: [`#${r.revisionNumber}`],
           label: `#${r.revisionNumber} ${date(r.createdAt)} ${r.displayName}`,
         })),
         next: item.revisionsNextCursor,
@@ -152,6 +160,16 @@ export function pageOf(command: string, result: unknown): Page {
         rows: items.map((job) => ({
           id: job.id,
           job,
+          name: typeof job.documentName === "string" ? job.documentName : "",
+          when: job.createdAt,
+          details: [
+            humanJobStatus(job.status).replace(/^[a-z]/, (s) =>
+              s.toUpperCase(),
+            ),
+            ...(job.detailAccess === "different_connection"
+              ? [t.otherConnection]
+              : []),
+          ],
           label:
             jobLabel(job) +
             (typeof job.documentName === "string" && job.documentName.trim()
@@ -170,6 +188,12 @@ export function pageOf(command: string, result: unknown): Page {
         rows: items.map((item) => ({
           id: item.id,
           label: sourceLabel(item),
+          name: typeof item.matchedPath === "string" ? item.matchedPath : "",
+          when: item.createdAt,
+          details: [
+            String(item.size) + " B",
+            item.availability === "ready" ? "" : t.unavailable,
+          ],
           ready: item.availability === "ready",
         })),
         next: nextCursor,

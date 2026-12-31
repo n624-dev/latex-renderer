@@ -4,9 +4,9 @@ category: セルフホスト
 title: サーバー設定ウィザード
 description: 準備済みサーバーで端末またはブラウザーから認証、HTTPS、実行制限を設定します。
 navOrder: 64
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.4.0"
-revision: "ea1c78a5bb23"
+revision: "9c2d6ed8009c"
 ---
 
 ## どの手順を使うか
@@ -76,6 +76,8 @@ sudo /usr/bin/n624-latex server setup --cui
 カテゴリを開き、変更する項目を選んで値を入力します。Enter で現在の値を維持できます。変更後はメニューに戻って内容を確認してください。LAN の自動 HTTPS はネットワークと HTTPS のカテゴリで選択します。
 
 初回は前提条件と空き容量が表示されます。構築後のエージェント登録はスキップできます。構築済みのサーバーでは準備状態や更新後の復旧状態を確認し、エージェント管理や障害時のローカル管理を選べます。`APPLY` の入力前に対象を確認してください。外部キーの一括失効は変換用キーも対象です。TeXの操作理由と結果は `n624-latex admin` の `tex` → `history` で確認できます。
+
+端末では `config apply`、HTTPS リレーの切り替え、チケット鍵の交換と削除で `--approval` を省き、内容を確認して `y` で適用できます。`restore apply` ではバックアップ名を正確に入力します。
 
 ### 端末での非対話設定 {#non-interactive-server-settings}
 

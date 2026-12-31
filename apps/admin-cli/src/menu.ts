@@ -225,6 +225,7 @@ export async function chooseAdminInvocation(
             path.join(" ") || message.title,
             labels,
             path.length ? message.back : message.exit,
+            locale,
           )
         : undefined;
       if (index === null) throw cancelled;
@@ -285,6 +286,7 @@ export async function chooseAdminInvocation(
           ...(required ? [] : [message.optional]),
         ],
         message.back,
+        locale,
       );
       if (index == null) throw cancelled;
       return options[index]?.[0];

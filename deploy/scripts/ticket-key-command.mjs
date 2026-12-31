@@ -3,7 +3,11 @@ import {
   terminalIO,
   writeMenuLine,
 } from "../../packages/server-setup-core/src/terminal-picker.mjs";
-import { reviewTerminal } from "./terminal-approval.mjs";
+import {
+  reviewTerminal,
+  reviewContent,
+  applyPrompt,
+} from "./terminal-approval.mjs";
 import {
   formatTerminal,
   terminalMessages,
@@ -119,6 +123,25 @@ function describe(result, words) {
     words ? wrapTerminal(notes, process.stdout.columns) : notes,
   ].join("\n");
 }
+function ticketPlan(result) {
+  const view = { ...result };
+  delete view.approval;
+  const words = terminalMessages(terminalSetupLocale());
+  const title =
+    result.action === "remove"
+      ? formatTerminal(words.deleteTarget, {
+          target: t("ticketKeys") + " " + result.kid,
+        })
+      : t("rotate");
+  return reviewContent(
+    title,
+    [
+      textView(view).trimEnd(),
+      t("ticketHelp"),
+      ...(result.action === "remove" ? [] : [t("ticketWait"), words.leak]),
+    ].join("\n"),
+  );
+}
 export async function ticketCommand(
   args,
   print,
@@ -132,7 +155,7 @@ export async function ticketCommand(
     print(
       wrapTerminal(
         [
-          usage.replace("remove KID", "remove [KID]"),
+          review ? usage.replace("remove KID", "remove [KID]") : usage,
           t("ticketHelp"),
           t("ticketWait"),
           words.leak,
@@ -202,7 +225,13 @@ export async function ticketCommand(
       writeMenuLine(io, words.empty);
       return 2;
     }
-    const index = await chooseTerminal(io, t("ticketRemove"), ids, words.back);
+    const index = await chooseTerminal(
+      io,
+      t("ticketRemove"),
+      ids,
+      words.back,
+      terminalSetupLocale(),
+    );
     if (index == null) return 2;
     kid = ids[index];
   }
@@ -218,12 +247,7 @@ export async function ticketCommand(
     !result.error &&
     displayed
   ) {
-    print(
-      wrapTerminal(
-        describe(result, { ...keyCommandMessages(), approval: "" }).trimEnd(),
-        process.stdout.columns,
-      ),
-    );
+    print(ticketPlan(result));
     if ((await review()) !== "y") return 2;
     result = await run({ ...input, approval: displayed });
   }
@@ -240,8 +264,16 @@ export async function ticketMenu(io, choose, run = setupTickets) {
   io.print(describe(status));
   if (status.error) return;
   const ids = status.verification
-    .filter((key) => key.removable)
+    .filter((key) => key.removable === true && key.kid !== status.activeKid)
     .map((key) => key.kid);
+  io.print(
+    status.activeKid + "  " + terminalMessages(terminalSetupLocale()).keyInUse,
+  );
+  for (const key of status.verification)
+    if (!key.removable)
+      io.print(
+        key.kid + "  " + t("ticketWait") + "  " + (key.removeAfter ?? ""),
+      );
   const selection = await choose(
     io,
     [t("rotate"), ...ids.map((id) => t("ticketRemove") + " " + id)],
@@ -256,11 +288,8 @@ export async function ticketMenu(io, choose, run = setupTickets) {
     reason,
   };
   const preview = await run(input);
-  io.print(describe(preview));
-  if (
-    !preview.approval ||
-    (await io.ask(t("ticketConfirm") + " ")).trim() !== preview.approval
-  )
-    return;
+  if (!preview.approval || preview.error) return io.print(describe(preview));
+  io.print(ticketPlan(preview));
+  if ((await io.ask(applyPrompt())) !== "y") return;
   io.print(describe(await run({ ...input, approval: preview.approval })));
 }

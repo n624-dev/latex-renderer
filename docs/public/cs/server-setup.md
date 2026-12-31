@@ -4,10 +4,10 @@ category: Vlastní server
 title: Průvodce nastavením serveru
 description: Nastavte přihlášení, HTTPS a provozní limity připraveného serveru z prohlížeče nebo terminálu.
 navOrder: 64
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.4.0"
-revision: "5a750af47bcf"
-translatedFrom: "ea1c78a5bb23"
+revision: "adbac2712f59"
+translatedFrom: "9c2d6ed8009c"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -77,6 +77,8 @@ sudo /usr/bin/n624-latex server setup --cui
 Otevřete kategorii a vyberte položky, které chcete změnit. Enter zachová stávající hodnotu. Poté se vraťte do nabídky a zkontrolujte změny. Automatické HTTPS v LAN nastavíte v kategorii sítě a HTTPS.
 
 První nastavení zobrazí požadavky a volné místo. Agenta můžete zaregistrovat nebo krok přeskočit. Na nainstalovaném serveru ověřte stav a obnovu po aktualizaci, spravujte agenta nebo zvolte místní obnovu. Před zadáním `APPLY` zkontrolujte cíl. Zrušením všech externích klíčů vypnete i klíče vykreslování. Důvody a výsledky najdete v `n624-latex admin` pod `tex` → `history`.
+
+V terminálu můžete u `config apply`, při změně přenosu HTTPS a výměně nebo odstranění klíčů tiketů vynechat `--approval`. Zkontrolujte plán a potvrďte ho zadáním `y`. U `restore apply` zadejte přesný název zálohy.
 
 ### Neinteraktivní nastavení {#non-interactive-server-settings}
 

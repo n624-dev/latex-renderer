@@ -4,10 +4,10 @@ category: 自托管
 title: 服务器设置向导
 description: 从浏览器或终端为已准备好的服务器配置身份验证、HTTPS 和运行限制。
 navOrder: 64
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.4.0"
-revision: "7b45565870ae"
-translatedFrom: "ea1c78a5bb23"
+revision: "3d5a0b05d897"
+translatedFrom: "9c2d6ed8009c"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -77,6 +77,8 @@ sudo /usr/bin/n624-latex server setup --cui
 打开类别并选择要更改的设置。按 Enter 保留当前值。返回菜单查看更改。要使用自动 LAN HTTPS，请在网络与 HTTPS 类别中选择。
 
 首次设置会显示前提条件和可用空间。可以注册代理或跳过。已安装的服务器可查看就绪状态和更新后的恢复状态，管理代理或选择本地恢复。输入 `APPLY` 前请核对目标。撤销所有外部密钥也会禁用渲染密钥。在 `n624-latex admin` 中选择 `tex` → `history` 查看原因和结果。
+
+在终端执行 `config apply`、切换 HTTPS 中继、轮换或移除票据密钥时可省略 `--approval`。核对内容后输入 `y` 应用。执行 `restore apply` 时须准确输入备份名称。
 
 ### 非交互式设置 {#non-interactive-server-settings}
 

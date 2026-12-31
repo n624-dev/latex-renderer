@@ -1,4 +1,4 @@
-import { reviewTerminal } from "./terminal-approval.mjs";
+import { reviewTerminal, reviewContent } from "./terminal-approval.mjs";
 import { retentionCode } from "../../packages/server-setup-core/src/retention-options.mjs";
 import { setupEnvironmentInventory } from "./server-settings-inventory.mjs";
 import { freshImageUpdatePolicy } from "./image-update-policy.mjs";
@@ -1503,7 +1503,16 @@ export async function runServerConfigCommand(
       );
       if (!review || !approvals.test(preview.approval)) fail("INVALID_INPUT");
       const plan = { format: 1, ok: true, ...preview };
-      output(plan, serverConfigText(plan));
+      delete plan.approval;
+      delete plan.previewToken;
+      output(
+        plan,
+        reviewContent(
+          serverLanguage().setup.reviewMenu,
+          serverConfigText(plan),
+          stdout.columns,
+        ) + "\n",
+      );
       if ((await review()) !== "y") return 2;
       // Reopen the patch and private files. The ordinary apply path checks
       // the resulting binding again under the host mutation lock.
@@ -1526,7 +1535,16 @@ export async function runServerConfigCommand(
       /^[a-f0-9]{64}$/.test(result.previewToken)
     ) {
       const plan = { format: 1, ok: true, ...result, limits: parsed.values };
-      output(plan, serverConfigText(plan));
+      delete plan.approval;
+      delete plan.previewToken;
+      output(
+        plan,
+        reviewContent(
+          serverLanguage().setup.reviewMenu,
+          serverConfigText(plan),
+          stdout.columns,
+        ) + "\n",
+      );
       if ((await review()) !== "y") return 2;
       parsed = parseServerConfigArgs([
         ...args,

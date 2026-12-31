@@ -1,3 +1,8 @@
+import {
+  terminalIO,
+  targetRows,
+  chooseTerminal,
+} from "../../../packages/server-setup-core/src/terminal-picker.mjs";
 import { Command } from "commander";
 import { expect, it, vi } from "vitest";
 import { AppError } from "@latex-renderer/shared";
@@ -129,7 +134,8 @@ it("uses arrows on later pages and distinguishes untitled jobs on a narrow termi
       ["--cursor=opaque"],
     ]);
     expect(f.action.mock.calls[0]?.[0]).toBe("job_654321");
-    expect(f.lines.join("")).toContain("Untitled job_654321");
+    expect(f.lines.join("")).toContain("> 2. Untitled");
+    expect(f.lines.join("")).not.toContain("job_654321");
     expect(f.lines.join("")).not.toContain("\u001b");
     expect(f.lines.every((line) => terminalWidth(line) <= 18)).toBe(true);
   } finally {
@@ -168,7 +174,10 @@ it("confirms the project name after selection and before deletion", async () => 
   );
   await expect(f.parse("projects", "delete")).rejects.toBe(back);
   expect(f.action).not.toHaveBeenCalled();
-  expect(f.lines.join("")).toContain("Notesproject-idZIPDelete [y/N]");
+  expect(f.lines.join("")).toMatch(
+    /ZIPThis will delete Notes \(.+?\)\. This cannot be undone\.Delete\? \[y\/N\]/,
+  );
+  expect(f.lines.join("")).not.toContain("project-id");
 });
 it("never treats selection or --yes as confirmation of a picked target", async () => {
   for (const answer of ["", "n", null, undefined, "y"]) {
@@ -177,7 +186,10 @@ it("never treats selection or --yes as confirmation of a picked target", async (
     if (answer === "y") await result;
     else await expect(result).rejects.toBe(answer === null ? exit : back);
     expect(f.action).toHaveBeenCalledTimes(answer === "y" ? 1 : 0);
-    expect(f.lines.join("")).toContain("報告書job_123456Delete [y/N]");
+    expect(f.lines.join("")).toMatch(
+      /This will delete 報告書 \(.+?\)\. This cannot be undone\.Delete\? \[y\/N\]/,
+    );
+    expect(f.lines.join("")).not.toContain("job_123456");
   }
 });
 it("allows manual entry on denial, and never submits on an empty list or lost connection", async () => {
@@ -202,13 +214,13 @@ it("allows manual entry on denial, and never submits on an empty list or lost co
 it("wraps up and preserves numeric choices", async () => {
   const { io, read } = fixture(["up", "2"]);
   const { choose } = navigation(io, read);
-  expect(await choose("A", ["one", "two"])).toBe(1);
+  await expect(choose("A", ["one", "two"])).rejects.toBe(back);
   expect(await choose("A", ["one", "two"])).toBe(1);
 });
 
 it.each([
   ["\u001b[B\r", 1],
-  ["\u001b[A\r", 2],
+  ["\u001b[A\u001b[A\r", 2],
   ["2\r", 1],
   ["\u001b", -1],
   ["\u0003", -1],
@@ -227,5 +239,122 @@ it.each([
     else expect(await choice).toBe(expected);
     expect(input.listenerCount("keypress")).toBe(0);
     expect(input.isPaused()).toBe(true);
+  },
+);
+
+it("aligns visible cells and extends only colliding suffixes after sanitization", () => {
+  const { labels, targets } = targetRows(
+    [
+      {
+        id: "job_foo123456",
+        name: "報告書.tex",
+        date: createdAt,
+        details: ["変換成功"],
+      },
+      {
+        id: "job_bar123456",
+        name: "報告書\x1b[2J.tex",
+        date: createdAt.replace("00Z", "01Z"),
+        details: ["変換成功"],
+      },
+      {
+        id: "job_unique",
+        name: "報告書.tex",
+        date: createdAt.replace("03:", "04:"),
+        details: ["失敗"],
+      },
+      {
+        id: "job_other",
+        name: "a\u202e\nb",
+        date: createdAt,
+        details: ["失敗"],
+      },
+    ],
+    "ja",
+  );
+  expect(targets[0]).toMatch(/\[o123456\]$/);
+  expect(targets[1]).toMatch(/\[r123456\]$/);
+  expect(labels.slice(2).join("")).not.toMatch(/\[|unique|other/);
+  expect(labels.join("")).not.toMatch(/\p{Cc}|\p{Cf}/u);
+  expect(
+    new Set(
+      labels.map((line) => terminalWidth(line.split(/変換成功|失敗/)[0] ?? "")),
+    ).size,
+  ).toBe(1);
+});
+
+it("scrolls in both directions within a narrow viewport without changing numeric choices", async () => {
+  const items = Array.from({ length: 60 }, (_, i) => "文書 " + String(i + 1));
+  const frames: string[][] = [[]];
+  let frame = frames[0] ?? [];
+  const io: MenuTerminal = {
+    columns: 16,
+    rows: 8,
+    write: (line) => frame.push(line),
+    redraw: (height) => {
+      expect(height).toBe(frame.length);
+      frame = [];
+      frames.push(frame);
+    },
+    ask: (move) => {
+      if (!move) throw Error();
+      for (let i = 0; i < 55; i++) move(1);
+      move(-1);
+      return Promise.resolve("12");
+    },
+  };
+  expect(await chooseTerminal(io, "選択", items, "戻る", "ja")).toBe(11);
+  expect(frames).toHaveLength(57);
+  for (const lines of frames) {
+    expect(lines.length).toBeLessThan(8);
+    expect(lines.every((line) => terminalWidth(line) <= 16)).toBe(true);
+    expect(lines.filter((line) => line.startsWith("> "))).toHaveLength(1);
+  }
+  expect(frames.at(-2)).toContain("> 56. 文書 56");
+  expect(frame).toContain("> 55. 文書 55");
+});
+
+it.each(["enter", "escape", "interrupt", "eof", "error", "output", "redraw"])(
+  "restores raw mode and listeners on %s",
+  async (mode) => {
+    const input = Object.assign(new PassThrough(), {
+      isRaw: false,
+      setRawMode(value: boolean) {
+        this.isRaw = value;
+      },
+    });
+    const output = Object.assign(new PassThrough(), { columns: 28, rows: 8 });
+    const io = terminalIO(input, output);
+    let text = "";
+    output.on("data", (chunk: Buffer) => {
+      text += chunk.toString();
+    });
+    if (mode === "redraw")
+      io.redraw = () => {
+        throw Error("redraw failed");
+      };
+    const result = chooseTerminal(io, "Test", ["a", "b"], "Back");
+    expect(input.isRaw).toBe(true);
+    if (mode === "output") output.emit("error", Error("write failed"));
+    else if (mode === "error") input.destroy(Error("read failed"));
+    else if (mode === "eof") input.end();
+    else
+      input.write(
+        mode === "escape" ? "\x1b" : mode === "interrupt" ? "\x03" : "\x1b[B\r",
+      );
+    if (mode === "output" || mode === "error" || mode === "redraw")
+      await expect(result).rejects.toThrow("failed");
+    else
+      expect(await result).toBe(
+        mode === "enter" ? 1 : mode === "eof" ? null : undefined,
+      );
+    if (mode === "enter") {
+      expect(text).toContain("> 1. a\n  2. b");
+      expect(text).toContain("\x1b[7A\x1b[J");
+      expect(text).toContain("  1. a\n> 2. b");
+    }
+    expect(input.listenerCount("keypress")).toBe(0);
+    expect(output.listenerCount("error")).toBe(0);
+    expect(input.isRaw).toBe(false);
   },
 );

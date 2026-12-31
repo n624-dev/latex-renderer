@@ -4,10 +4,10 @@ category: Hosting in proprio
 title: Assistente di configurazione del server
 description: Configura autenticazione, HTTPS e limiti di esecuzione su un server preparato, dal browser o dal terminale.
 navOrder: 64
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.4.0"
-revision: "c4b09df3647b"
-translatedFrom: "ea1c78a5bb23"
+revision: "7e15a0daf51e"
+translatedFrom: "9c2d6ed8009c"
 ---
 
 ## Scegliere una procedura {#どの手順を使うか}
@@ -77,6 +77,8 @@ sudo /usr/bin/n624-latex server setup --cui
 Apri una categoria e seleziona le impostazioni da modificare. Premi Invio per conservare un valore. Torna al menu per rivedere le modifiche. Configura HTTPS automatico nella LAN nella categoria rete e HTTPS.
 
 La configurazione iniziale mostra requisiti e spazio libero. Puoi registrare l’agente o saltare il passaggio. Sul server installato verifica lo stato e il ripristino dopo un aggiornamento, gestisci l’agente o scegli il ripristino locale. Verifica la destinazione prima di digitare `APPLY`. La revoca di tutte le chiavi esterne disattiva anche quelle di rendering. In `n624-latex admin` scegli `tex` → `history` per vedere motivi ed esiti.
+
+Nel terminale puoi omettere `--approval` per `config apply`, modifiche al relay HTTPS e rotazione o rimozione delle chiavi dei ticket. Controlla il piano e digita `y` per applicarlo. Per `restore apply`, digita il nome esatto del backup.
 
 ### Configurazione non interattiva {#non-interactive-server-settings}
 

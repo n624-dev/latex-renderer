@@ -4,10 +4,10 @@ category: CLI
 title: CLI로 변환하고 결과 받기
 description: 터미널에서 TeX를 컴파일하고 PDF, 로그 및 미리 보기를 받습니다.
 navOrder: 30
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "35b3677229ae"
-translatedFrom: "7c18f08b9f64"
+revision: "0f55e0d77058"
+translatedFrom: "ba51ac0c9b70"
 ---
 
 `main.tex`가 있는 폴더에서 `n624-latex main.tex`을 실행하면 같은 폴더에 PDF가 저장됩니다. 처음이라면 [CLI 설치](/ko/docs/client/)에 따라 연결을 설정하세요.
@@ -15,6 +15,8 @@ translatedFrom: "7c18f08b9f64"
 터미널 언어로 도움말을 보려면 `n624-latex render --help` 또는 `n624-latex admin --help` 을 실행하세요. 서버에서는 `sudo n624-latex server config --help --format text` 을 사용하세요. 서버 설정은 기본적으로 JSON을 출력합니다. 스크립트에서는 문서 및 관리 명령에 `--json` 을 추가하세요.
 
 터미널에서 `n624-latex` 명령을 인수 없이 실행하거나 `n624-latex menu` (`latex-render menu`) 명령을 실행하세요. 번호를 입력해 선택하고 Esc 또는 Ctrl+C로 돌아가거나 종료합니다. 연결 변경은 이번 세션에만 적용됩니다. 삭제나 교체를 확인할 때 Enter를 누르면 취소됩니다. `--json` 옵션을 사용하거나 입력 또는 출력을 리디렉션하면 메뉴가 열리지 않습니다.
+
+터미널에서 `n624-latex jobs download` 또는 `n624-latex admin api-keys rotate`의 ID를 생략할 수 있습니다. 위아래 키로 `>`를 옮기고 Enter를 누르거나 번호를 입력하세요. 삭제나 교체 전에 이름을 확인하세요.
 
 목록에서 Project, 저장본, Job 또는 Source를 고르세요. **더 보기**로 다음 페이지를 엽니다. 일회성 렌더링을 포함한 계정 작업을 상태별로 볼 수 있습니다. 초안 미리보기는 제외됩니다. Source를 고르면 파일을 볼 수 있습니다. 최근 선택하거나 새로 만든 항목이 먼저 나오며 연결을 바꾸면 선택 기록이 지워집니다.
 

@@ -4,10 +4,10 @@ category: CLI
 title: Compile and download results with the CLI
 description: Compile TeX in a terminal and download PDFs, logs, and previews.
 navOrder: 30
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "0970554b2ef1"
-translatedFrom: "7c18f08b9f64"
+revision: "ede6fd1acfcb"
+translatedFrom: "ba51ac0c9b70"
 ---
 
 Run `n624-latex main.tex` in the folder containing `main.tex` to save the PDF in that folder. If this is your first run, [install the CLI and configure the connection](/en/docs/client/).
@@ -15,6 +15,8 @@ Run `n624-latex main.tex` in the folder containing `main.tex` to save the PDF in
 For help in your terminal language, run `n624-latex render --help` or `n624-latex admin --help`. On the server, run `sudo n624-latex server config --help --format text`. Server configuration defaults to JSON. For scripts, use `--json` on document and admin commands.
 
 Run `n624-latex` without arguments or use `n624-latex menu` (`latex-render menu`) in a terminal. Enter a number to choose an action. Esc or Ctrl+C goes back or exits. Switching connections lasts only for this session. Press Enter to decline deletion or replacement. The menu stays closed with `--json` or when either input or output is redirected.
+
+In a terminal, omit the ID with `n624-latex jobs download` or `n624-latex admin api-keys rotate`. Move `>` with the arrow keys and press Enter, or type a number. Check the name before deleting or rotating.
 
 Choose a Project, revision, Job or Source from the list. Select **More** for the next page. Filter account Jobs by status, including one-off renders. Draft previews are excluded. Select a Source to see its files. Your last choice or newly created item comes first until you switch connections.
 

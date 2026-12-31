@@ -4,10 +4,10 @@ category: CLI
 title: Dokumente mit der CLI umwandeln und Ergebnisse herunterladen
 description: Kompilieren Sie TeX im Terminal und laden Sie PDF, Protokolle und Vorschauen herunter.
 navOrder: 30
-updated: "2026-12-29"
+updated: "2026-12-31"
 since: "v1.0.0"
-revision: "653b58afe859"
-translatedFrom: "7c18f08b9f64"
+revision: "483e1b20f9b9"
+translatedFrom: "ba51ac0c9b70"
 ---
 
 Führen Sie im Ordner mit `main.tex` den Befehl `n624-latex main.tex` aus, um das PDF dort zu speichern. Bei der ersten Verwendung [installieren Sie die CLI](/de/docs/client/) und richten die Verbindung ein.
@@ -15,6 +15,8 @@ Führen Sie im Ordner mit `main.tex` den Befehl `n624-latex main.tex` aus, um da
 Hilfe in der Terminalsprache erhalten Sie mit `n624-latex render --help` oder `n624-latex admin --help`. Auf dem Server verwenden Sie `sudo n624-latex server config --help --format text`. Die Serverkonfiguration gibt standardmäßig JSON aus. In Skripten ergänzen Sie Dokument- und Verwaltungsbefehle um `--json`.
 
 Starten Sie `n624-latex` ohne Argumente oder `n624-latex menu` (`latex-render menu`) im Terminal. Wählen Sie eine Nummer. Esc oder Strg+C führt zurück oder beendet das Menü. Die Verbindung wechselt nur für diese Sitzung. Die Eingabetaste lehnt das Löschen oder Ersetzen ab. Mit `--json` oder bei umgeleiteter Ein- oder Ausgabe bleibt das Menü geschlossen.
+
+Im Terminal können Sie bei `n624-latex jobs download` und `n624-latex admin api-keys rotate` die ID weglassen. Verschieben Sie `>` mit den Pfeiltasten und drücken Sie Enter oder geben Sie eine Nummer ein. Prüfen Sie vor dem Löschen oder Austauschen den Namen.
 
 Wählen Sie Project, Version, Job oder Source aus der Liste. **Mehr** öffnet die nächste Seite. Filtern Sie die Aufträge des Kontos einschließlich einmaliger Aufträge nach Status. Entwurfsvorschauen sind ausgenommen. Wählen Sie eine Source, um ihre Dateien zu sehen. Der zuletzt gewählte oder erstellte Eintrag steht bis zum Verbindungswechsel an erster Stelle.
 

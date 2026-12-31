@@ -4,9 +4,30 @@ import {
   terminalText,
   textView,
 } from "../../packages/server-setup-core/src/text-view.mjs";
-import { terminalSetupText as t } from "./setup-messages.mjs";
+import { chooseTerminal } from "../../packages/server-setup-core/src/terminal-picker.mjs";
+import {
+  terminalSetupLocale,
+  terminalSetupText as t,
+} from "./setup-messages.mjs";
 
 export async function choose(io, options, label, words) {
+  if (io.picker) {
+    const backFirst =
+      label.includes("[") ||
+      ["selectSetting", "backupChoose", "chooseSecretOnly"].some(
+        (key) => label === t(key),
+      );
+    const index = await chooseTerminal(
+      io.picker,
+      label,
+      options,
+      t("back"),
+      terminalSetupLocale(),
+      words,
+      backFirst,
+    );
+    return index ?? -1;
+  }
   for (const [index, option] of options.entries())
     io.print(`${index + 1}. ${option}`);
   const value = (await io.ask(label + " ")).trim();

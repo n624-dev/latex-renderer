@@ -4304,13 +4304,15 @@ describe("host ticket keys", () => {
       f.run,
     );
     expect(print.mock.calls[1]?.[0]).toContain("approval:");
-    const answers = ["routine", String((await f.run(rotate)).approval)];
+    const approval = String((await f.run(rotate)).approval);
+    const answers = ["routine", "y"];
     await ticketMenu(
       { print, ask: () => Promise.resolve(answers.shift() ?? "") },
       () => Promise.resolve(0),
       f.run,
     );
     expect(f.host.ticketAudit).toHaveBeenCalledOnce();
+    expect(JSON.stringify(print.mock.calls.slice(2))).not.toContain(approval);
     expect(JSON.stringify(print.mock.calls)).not.toContain("SECRET_MARKER");
   });
 });
