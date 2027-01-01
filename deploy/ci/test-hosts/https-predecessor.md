@@ -70,8 +70,17 @@ requires empty ingress slots and an inactive dedicated service. It uses the
 existing guest PEM and the frozen custom template on loopback port 8443.
 It resolves the installed Web service from the service and socket state,
 including an idle legacy admin-web listener. After restarting the application
-units and starting the dedicated listener,
-it binds fresh TLS requests to one worker, checks the exact peer certificate,
+units, check the gateway before starting the dedicated ingress listener.
+Repeat the gateway check after probing the routes.
+
+Classic mode permits HTTP socket activation. Use the installed HTTP policy
+and require matching socket unit state. For activation, PID 1 must hold the
+unique root-owned listener on `127.0.0.1:3105`. For direct startup the
+application account must own it. In both cases the gateway must run under
+the application account and hold the same socket throughout both checks.
+Never retry with a different owner.
+
+The rehearsal binds fresh TLS requests to one worker, checks the exact peer certificate,
 health, direct Gateway route and local denials, and rechecks protected state.
 The old template has no challenge echo. Its evidence depends on the clean
 start with the reviewed files and stable serving identities.
@@ -202,7 +211,10 @@ the two public record formats above. A stage identifies work in progress.
 | `https-snapshot`, `https-decrypt`, `https-recovery` | Installed state, decrypted contents and live restore |
 | `https-tls` through `https-services` | Guest certificate, old files and service restart |
 | `https-gateway`, `https-gateway-pid`, `https-gateway-cwd`, `https-gateway-exe` | Gateway account, process ID, release directory and executable digest |
-| `https-gateway-tcp`, `https-gateway-fd` | Unique loopback listener owned by the application account and held by the gateway process |
+| `https-gateway-owner`, `https-gateway-unit` | Gateway process owner and socket activation state |
+| `https-gateway-proc` | Read the TCP table |
+| `https-gateway-activation-tcp`, `https-gateway-tcp` | Unique listener with the expected owner for socket activation or direct startup |
+| `https-gateway-systemd-fd`, `https-gateway-fd` | Match the socket inode to PID 1 for activation and to the gateway in both modes |
 | `https-ingress-files`, `https-ingress-confirm` | File identities, idle state and saved contents before listener startup |
 | `https-listener`, `https-routes`, `https-recheck`, `https-gateway-inode` | Listener startup, routes, final checks and unchanged gateway socket |
 

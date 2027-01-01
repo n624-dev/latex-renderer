@@ -190,51 +190,115 @@ it("writes the old pair before changing the environment and detects later opt-ou
   expect(f.values.get("ingressManagement")).toBe(disabled);
 });
 
-it("requires one gateway listener with the same owner, descriptor and inode", async () => {
-  const address = endianness() === "LE" ? "0100007F" : "7F000001";
-  const row = `0: ${address}:0C21 remote 0A queue timer retry 900 0 888\n`;
-  const stages: string[] = [];
-  const check = (first: string, second = first, descriptor = "888") => {
-    stages.length = 0;
-    const tables = [first, second];
-    const proc = {
-      openSync: (path: string) => {
-        expect(path).toBe("/proc/net/tcp");
-        return 1;
-      },
-      closeSync: vi.fn(),
-      readSync(_fd: number, buffer: Buffer, offset: number) {
-        if (offset) return 0;
-        const table = tables.shift();
-        if (table === undefined) throw new Error("Unexpected socket scan");
-        return buffer.write("header\n" + table);
-      },
-      readdirSync: (path: string) => {
-        expect(path).toBe("/proc/123/fd");
-        return ["5"];
-      },
-      readlinkSync: () => "socket:[" + descriptor + "]",
+it.each([true, false])(
+  "pins the gateway listener and process with socket activation %s",
+  async (activated) => {
+    const address = endianness() === "LE" ? "0100007F" : "7F000001";
+    const owner = activated ? 0 : account.uid;
+    const row = `0: ${address}:0C21 remote 0A queue timer retry ${owner} 0 888\n`;
+    const gateway = "latex-renderer-standalone-gateway.service";
+    const tcp = activated
+      ? "https-gateway-activation-tcp"
+      : "https-gateway-tcp";
+    const stages: string[] = [];
+    const check = (
+      first: string,
+      second = first,
+      descriptor = "888",
+      fault = "",
+    ) => {
+      stages.length = 0;
+      const tables = activated ? [first, first, second] : [first, second];
+      const proc = {
+        lstatSync(path: string) {
+          expect(path).toBe("/proc/123");
+          return { uid: fault === "user" ? 0 : account.uid };
+        },
+        openSync: (path: string) => {
+          expect(path).toBe("/proc/net/tcp");
+          if (fault === "proc") throw new Error("unavailable");
+          return 1;
+        },
+        closeSync: vi.fn(),
+        readSync(_fd: number, buffer: Buffer, offset: number) {
+          if (offset) return 0;
+          const table = tables.shift();
+          if (table === undefined) throw new Error("Unexpected socket scan");
+          return buffer.write("header\n" + table);
+        },
+        readdirSync: (path: string) => {
+          if (activated && path === "/proc/1/fd") return ["9"];
+          expect(path).toBe("/proc/123/fd");
+          return ["5"];
+        },
+        readlinkSync: (path: string) => {
+          if (activated && path === "/proc/1/fd/9")
+            return fault === "systemd" ? "socket:[777]" : "socket:[888]";
+          expect(path).toBe("/proc/123/fd/5");
+          return "socket:[" + descriptor + "]";
+        },
+      };
+      const socket: Record<string, string> = {
+        LoadState: "loaded",
+        ActiveState: activated !== (fault === "state") ? "active" : "inactive",
+        SubState: "running",
+        Triggers: fault === "trigger" ? "wrong.service" : gateway,
+      };
+      return gatewayListener(
+        proc,
+        account.uid,
+        "123",
+        (name: string) => stages.push(name),
+        activated,
+        (unit: string, key: string) => {
+          if (unit === gateway && key === "MainPID")
+            return fault === "pid" ? "456" : "123";
+          expect(unit).toBe("latex-renderer-standalone-gateway.socket");
+          return socket[key];
+        },
+      );
     };
-    return gatewayListener(proc, account.uid, "123", (name: string) =>
-      stages.push(name),
-    );
-  };
-  await expect(check(row)).resolves.toBe("888");
-  expect(stages).toEqual(["https-gateway-tcp", "https-gateway-fd"]);
-  for (const invalid of [
-    "",
-    row + row,
-    row.replace("900", "0"),
-    row.replace("0C21", "0C22"),
-  ]) {
-    await expect(check(invalid)).rejects.toThrow();
-    expect(stages).toEqual(["https-gateway-tcp"]);
-  }
-  await expect(check(row, row, "777")).rejects.toThrow();
-  expect(stages.at(-1)).toBe("https-gateway-fd");
-  await expect(check(row, row.replace("888", "777"), "777")).rejects.toThrow();
-  expect(stages.at(-1)).toBe("https-gateway-fd");
-});
+    await expect(check(row)).resolves.toBe("888");
+    expect(stages).toEqual([
+      "https-gateway-owner",
+      "https-gateway-unit",
+      "https-gateway-proc",
+      tcp,
+      ...(activated ? ["https-gateway-systemd-fd"] : []),
+      "https-gateway-fd",
+    ]);
+    for (const invalid of [
+      "",
+      row + row,
+      row.replace(
+        "retry " + String(owner),
+        activated ? "retry 900" : "retry 0",
+      ),
+      row.replace("0C21", "0C22"),
+    ]) {
+      await expect(check(invalid)).rejects.toThrow();
+      expect(stages.at(-1)).toBe(tcp);
+    }
+    for (const [fault, step] of [
+      ["user", "owner"],
+      ["state", "unit"],
+      ["proc", "proc"],
+      ["pid", "fd"],
+      ["trigger", "unit"],
+      ["systemd", "systemd-fd"],
+    ] as const) {
+      if (!activated && (fault === "trigger" || fault === "systemd")) continue;
+      await expect(check(row, row, "888", fault)).rejects.toThrow();
+      expect(stages.at(-1)).toBe("https-gateway-" + step);
+    }
+    await expect(check(row, row, "777")).rejects.toThrow();
+    expect(stages.at(-1)).toBe("https-gateway-fd");
+    await expect(
+      check(row, row.replace("888", "777"), "777"),
+    ).rejects.toThrow();
+    expect(stages.at(-1)).toBe("https-gateway-fd");
+  },
+);
 
 function routes(fault = "") {
   const setup = installationStore(account.gid);

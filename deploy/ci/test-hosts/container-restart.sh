@@ -94,6 +94,7 @@ transition_failure() {
                 https-trial-smoke|https-post-smoke|https-trial-lock|https-confirm|https-host-recheck|https-inventory|https-notify|https-recovery|\
                 https-point-create|https-point-check|https-serving|https-snapshot|https-decrypt|https-tls|\
                 https-seed|https-services|https-gateway|https-gateway-pid|https-gateway-cwd|https-gateway-exe|\
+                https-gateway-owner|https-gateway-unit|https-gateway-proc|https-gateway-activation-tcp|https-gateway-systemd-fd|\
                 https-gateway-tcp|https-gateway-fd|https-gateway-inode|https-ingress-files|https-ingress-confirm|\
                 https-listener|https-routes|https-recheck|https-cleanup)
                     if [[ ${HTTPS_PREDECESSOR_GUEST:-false} == true ]]; then stage=$stage/$detail; fi ;;

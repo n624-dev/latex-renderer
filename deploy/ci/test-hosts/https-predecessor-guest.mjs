@@ -11,6 +11,12 @@ import { connect as tlsConnect } from "node:tls";
 import { classifyIngressManagement } from "../../../packages/server-setup-core/src/ingress-management.mjs";
 import { validateServerIngressTls } from "../../../packages/server-setup-core/src/ingress-tls.mjs";
 import { ingressModules } from "../../apt/server-files.mjs";
+import { runtimeEnvironment } from "../../scripts/environment.mjs";
+import {
+  HTTP_SERVICE_PORTS,
+  httpActivationEnabled,
+  httpSocketUnit,
+} from "../../scripts/http-services.mjs";
 import {
   ingressIdentity,
   ownedSocket,
@@ -306,14 +312,55 @@ export function ingressFiles(proc, setup, pid) {
   );
 }
 
-export async function gatewayListener(proc, uid, pid, stage) {
-  const plan = { host: "127.0.0.1", port: 3105, uniqueListener: true };
-  await stage("https-gateway-tcp");
-  const inode = socketInode(proc, plan, uid);
+const gateway = "latex-renderer-standalone-gateway.service";
+const gatewayUnit = httpSocketUnit(gateway);
+
+export async function gatewayListener(
+  proc,
+  uid,
+  pid,
+  stage,
+  activated,
+  property,
+) {
+  await stage("https-gateway-owner");
+  assert(Number.isSafeInteger(uid) && uid > 0);
+  assert.match(pid, /^[1-9]\d*$/);
+  assert(Number(pid) > 1);
+  assert.equal(proc.lstatSync("/proc/" + pid).uid, uid);
+  await stage("https-gateway-unit");
+  assert.equal(typeof activated, "boolean");
+  assert.equal(property(gatewayUnit, "LoadState"), "loaded");
+  assert.equal(
+    property(gatewayUnit, "ActiveState"),
+    activated ? "active" : "inactive",
+  );
+  if (activated) {
+    assert(
+      ["listening", "running"].includes(property(gatewayUnit, "SubState")),
+    );
+    assert.equal(property(gatewayUnit, "Triggers"), gateway);
+  }
+  // A socket passed by systemd retains its creator's UID. Select it from
+  // the checked policy before reading TCP, never by retrying another UID.
+  const owner = activated ? 0 : uid;
+  const plan = {
+    host: "127.0.0.1",
+    port: HTTP_SERVICE_PORTS[gateway],
+    uniqueListener: true,
+  };
+  await stage("https-gateway-proc");
+  const inode = socketInode(proc, plan, owner);
+  await stage(activated ? "https-gateway-activation-tcp" : "https-gateway-tcp");
   assert(inode);
+  if (activated) {
+    await stage("https-gateway-systemd-fd");
+    assert.equal(ownedSocket(proc, plan, owner, "1"), inode);
+  }
   await stage("https-gateway-fd");
-  // The same unique listener must still belong to the pinned process.
-  assert.equal(ownedSocket(proc, plan, uid, pid), inode);
+  assert.equal(ownedSocket(proc, plan, owner, pid), inode);
+  assert.equal(property(gateway, "MainPID"), pid);
+  assert.equal(proc.lstatSync("/proc/" + pid).uid, uid);
   return inode;
 }
 
@@ -552,7 +599,10 @@ async function prepare(context, a, slot, arch, retained, lock) {
   await confirm();
   assert(ingressService(query, setup.slot("nginx").path, true));
   await context.stage("https-gateway");
-  const gateway = "latex-renderer-standalone-gateway.service";
+  const activated = httpActivationEnabled({
+    source: before.installed,
+    values: runtimeEnvironment(environment),
+  });
   const pid = show(gateway, "MainPID");
   assert.match(pid, /^[1-9]\d*$/);
   const account = ingressIdentity(query, gid);
@@ -567,7 +617,14 @@ async function prepare(context, a, slot, arch, retained, lock) {
       await buildFileDigest("/proc/" + pid + "/exe"),
       before.runtime.node,
     );
-    return gatewayListener(fs, account.uid, pid, context.stage);
+    return gatewayListener(
+      fs,
+      account.uid,
+      pid,
+      context.stage,
+      activated,
+      show,
+    );
   };
   const inode = await gatewaySocket();
   await context.stage("https-ingress-files");
