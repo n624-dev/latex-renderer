@@ -93,7 +93,9 @@ transition_failure() {
                 https-trial-check|https-controller|https-image-node|https-update-node|https-manager-pids|\
                 https-trial-smoke|https-post-smoke|https-trial-lock|https-confirm|https-host-recheck|https-inventory|https-notify|https-recovery|\
                 https-point-create|https-point-check|https-serving|https-snapshot|https-decrypt|https-tls|\
-                https-seed|https-services|https-gateway|https-listener|https-routes|https-recheck|https-cleanup)
+                https-seed|https-services|https-gateway|https-gateway-pid|https-gateway-cwd|https-gateway-exe|\
+                https-gateway-tcp|https-gateway-fd|https-gateway-inode|https-ingress-files|https-ingress-confirm|\
+                https-listener|https-routes|https-recheck|https-cleanup)
                     if [[ ${HTTPS_PREDECESSOR_GUEST:-false} == true ]]; then stage=$stage/$detail; fi ;;
                 bootstrap|controller-apply|runtime-rebuild|candidate-smoke|config-fixture|config-smoke|config-resume|config-applied|config-pause|config-context|\
                 https-pair|https-pair-runtime|https-pair-template|https-pair-controls|https-pair-readers|https-pair-guard|https-pair-recheck|\

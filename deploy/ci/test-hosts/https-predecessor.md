@@ -200,7 +200,11 @@ the two public record formats above. A stage identifies work in progress.
 | `https-trial-smoke`, `https-post-smoke`, `https-host-recheck` | Render after releasing both locks, recheck the runtime and verify the host |
 | `https-inventory` through `https-point-check` | Historical inventory, notify policy and new A point |
 | `https-snapshot`, `https-decrypt`, `https-recovery` | Installed state, decrypted contents and live restore |
-| `https-tls` through `https-recheck` | Guest certificate, old files, services, gateway, listener, routes and final checks |
+| `https-tls` through `https-services` | Guest certificate, old files and service restart |
+| `https-gateway`, `https-gateway-pid`, `https-gateway-cwd`, `https-gateway-exe` | Gateway account, process ID, release directory and executable digest |
+| `https-gateway-tcp`, `https-gateway-fd` | Unique loopback listener owned by the application account and held by the gateway process |
+| `https-ingress-files`, `https-ingress-confirm` | File identities, idle state and saved contents before listener startup |
+| `https-listener`, `https-routes`, `https-recheck`, `https-gateway-inode` | Listener startup, routes, final checks and unchanged gateway socket |
 
 Rehearsal 1251 stopped at `https-trial-smoke`. That record cannot identify
 which smoke check failed. On later runs, a suffix identifies the last

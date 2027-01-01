@@ -1,6 +1,6 @@
 {
   "name": "@latex-renderer/admin-local",
-  "version": "1.13.0-rc.912",
+  "version": "1.13.0-rc.913",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",

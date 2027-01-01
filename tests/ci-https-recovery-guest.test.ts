@@ -203,7 +203,7 @@ it("keeps the live negative control outside idle staging and before any historic
   let last = -1;
   for (const operation of [
     'stage("config-enable")',
-    '"--no-reload", "enable", unit',
+    'run("/usr/bin/systemctl", "enable", unit)',
     'stage("config-services")',
     '"restart", ...fixtureRuntimeUnits()',
     '"prepare-observer"',
@@ -431,8 +431,13 @@ linux.each([
   ["candidate-smoke", "apply/candidate-smoke"],
   ["config-smoke-revocation", "apply/config-smoke-revocation"],
   ["https-trial-smoke-render", "apply"],
+  ["https-gateway-fd", "apply"],
   ["https-pair-guard", "apply/https-pair-guard"],
   ["ingress-lock", "apply/ingress-lock"],
+  ["ingress-timer-prepare-stale", "apply/ingress-timer-prepare-stale"],
+  ["ingress-timer-live-query", "apply/ingress-timer-live-query"],
+  ["ingress-service-live-invalid", "apply/ingress-service-live-invalid"],
+  ["ingress-timer-live-private", "apply"],
   ["ingress-access-exec-start", "apply/ingress-access-exec-start"],
   ["ingress-observer-result", "apply/ingress-observer-result"],
   ["ingress-helper\nprivate", "apply"],

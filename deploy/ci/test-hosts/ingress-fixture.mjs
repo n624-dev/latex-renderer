@@ -312,10 +312,10 @@ export async function rehearseIngress(rollback, stage, ownerId, recovery) {
           { exclusive: true },
         );
       if (recovery) {
-        // Let prepare-observer load the boot dependency before the first
-        // live sample. Do not change unit files between the three probes.
+        // prepare-observer checks the installed timer before its own reload.
+        // Finish enabling the listener, including PID 1's reload, here.
         await stage("config-enable");
-        run("/usr/bin/systemctl", "--no-reload", "enable", unit);
+        run("/usr/bin/systemctl", "enable", unit);
       }
     });
     if (hostname) {

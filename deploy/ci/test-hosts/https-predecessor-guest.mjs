@@ -14,6 +14,7 @@ import { ingressModules } from "../../apt/server-files.mjs";
 import {
   ingressIdentity,
   ownedSocket,
+  socketInode,
 } from "../../scripts/ingress-candidate-host.mjs";
 import {
   ingressInstallationEvidence,
@@ -305,6 +306,17 @@ export function ingressFiles(proc, setup, pid) {
   );
 }
 
+export async function gatewayListener(proc, uid, pid, stage) {
+  const plan = { host: "127.0.0.1", port: 3105, uniqueListener: true };
+  await stage("https-gateway-tcp");
+  const inode = socketInode(proc, plan, uid);
+  assert(inode);
+  await stage("https-gateway-fd");
+  // The same unique listener must still belong to the pinned process.
+  assert.equal(ownedSocket(proc, plan, uid, pid), inode);
+  return inode;
+}
+
 // Use the same authorized socket and leaf check for both template generations.
 export function fixtureTransport(io, certificate, fingerprint) {
   return {
@@ -539,29 +551,28 @@ async function prepare(context, a, slot, arch, retained, lock) {
   ctl("restart", ...fixtureRuntimeUnits());
   await confirm();
   assert(ingressService(query, setup.slot("nginx").path, true));
+  await context.stage("https-gateway");
   const gateway = "latex-renderer-standalone-gateway.service";
   const pid = show(gateway, "MainPID");
   assert.match(pid, /^[1-9]\d*$/);
   const account = ingressIdentity(query, gid);
+  assert(Number.isSafeInteger(account.uid) && account.uid > 0);
   const gatewaySocket = async () => {
+    await context.stage("https-gateway-pid");
     assert.equal(show(gateway, "MainPID"), pid);
+    await context.stage("https-gateway-cwd");
     assert.equal(await realpath("/proc/" + pid + "/cwd"), before.installed);
+    await context.stage("https-gateway-exe");
     assert.equal(
       await buildFileDigest("/proc/" + pid + "/exe"),
       before.runtime.node,
     );
-    const inode = ownedSocket(
-      fs,
-      { host: "127.0.0.1", port: 3105, uniqueListener: true },
-      account.uid,
-      pid,
-    );
-    assert(inode);
-    return inode;
+    return gatewayListener(fs, account.uid, pid, context.stage);
   };
-  await context.stage("https-gateway");
   const inode = await gatewaySocket();
+  await context.stage("https-ingress-files");
   const beforeStart = ingressFiles(fs, setup, "self");
+  await context.stage("https-ingress-confirm");
   await confirm();
   await context.stage("https-listener");
   context.startingIngress();
@@ -587,7 +598,10 @@ async function prepare(context, a, slot, arch, retained, lock) {
   await context.stage("https-recheck");
   await checkData();
   assert.deepEqual(await capture(), before);
-  assert.equal(await gatewaySocket(), inode);
+  const current = await gatewaySocket();
+  await context.stage("https-gateway-inode");
+  assert.equal(current, inode);
+  await context.stage("https-recheck");
   assert.deepEqual((await inspect()).identity, identity);
   await confirm();
   worker.check();

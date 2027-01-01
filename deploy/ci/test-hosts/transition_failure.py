@@ -14,6 +14,7 @@ INGRESS_STAGE = re.compile(
     r"|ledger(?:-(?:read|format|deleting|previous|rank|link|current))?"
     r"|selection|profile|rollback-refusal|current-pair|candidate(?:-after)?|online-(?:pending|boot|result|after)"
     r"|(?:timer|service|observer)-(?:fragment|dropins|stale|loaded|bytes)"
+    r"|(?:timer|service)-(?:prepare|live)-(?:query|stale|invalid)"
     r"|(?:timer|service)-(?:manual|requires|wants|before)"
     r"|timer-(?:link|elapsed|trigger|read|order)"
     r"|service-(?:user|group|protectsystem|nonewprivileges|readwritepaths|refusal)"

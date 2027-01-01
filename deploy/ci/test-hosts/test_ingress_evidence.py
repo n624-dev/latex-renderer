@@ -83,6 +83,16 @@ class RestrictedIngressTest(unittest.TestCase):
                 ci.installed_profile(guard)
             self.assertEqual(self.last_stage(), "ingress-timer-link")
 
+    def test_reload_evidence_distinguishes_preparation_from_live_access(self):
+        for probe in ("prepare", "live"):
+            for unit, prefix in ((ci.TIMER, "timer-"), (ci.ONLINE, "service-")):
+                for result, detail in (("yes", "stale"), ("", "invalid"),
+                                       (subprocess.CalledProcessError(1, "private"), "query")):
+                    with (patch.object(ci, "show", side_effect=["/unit", "", result]),
+                          self.assertRaises((ValueError, subprocess.CalledProcessError))):
+                        ci.check_fragment(unit, "/unit", prefix, probe)
+                    self.assertEqual(self.last_stage(), "ingress-" + prefix + probe + "-" + detail)
+
     def observer(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         unit = Path(directory, ci.OBSERVER.name)
@@ -121,7 +131,7 @@ class RestrictedIngressTest(unittest.TestCase):
         guard.active_node.return_value = ("/node", None)
         with patch.object(ci, "installed_profile") as installed:
             ci.prepare_observer(guard)
-            installed.assert_called_once_with(guard)
+            installed.assert_called_once_with(guard, probe="prepare")
         return ci.observer_command("/node")
 
     def test_no_manager_reload_during_listener_observation_or_stale_success(self):

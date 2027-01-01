@@ -1,7 +1,9 @@
 import { X509Certificate } from "node:crypto";
+import { endianness } from "node:os";
 import { expect, it, vi } from "vitest";
 import {
   fixtureTransport,
+  gatewayListener,
   ingressFiles,
   prepareServingPredecessor,
   requirePredecessorGuest,
@@ -186,6 +188,52 @@ it("writes the old pair before changing the environment and detects later opt-ou
   f.values.set("ingressManagement", disabled);
   await expect(confirm()).rejects.toThrow();
   expect(f.values.get("ingressManagement")).toBe(disabled);
+});
+
+it("requires one gateway listener with the same owner, descriptor and inode", async () => {
+  const address = endianness() === "LE" ? "0100007F" : "7F000001";
+  const row = `0: ${address}:0C21 remote 0A queue timer retry 900 0 888\n`;
+  const stages: string[] = [];
+  const check = (first: string, second = first, descriptor = "888") => {
+    stages.length = 0;
+    const tables = [first, second];
+    const proc = {
+      openSync: (path: string) => {
+        expect(path).toBe("/proc/net/tcp");
+        return 1;
+      },
+      closeSync: vi.fn(),
+      readSync(_fd: number, buffer: Buffer, offset: number) {
+        if (offset) return 0;
+        const table = tables.shift();
+        if (table === undefined) throw new Error("Unexpected socket scan");
+        return buffer.write("header\n" + table);
+      },
+      readdirSync: (path: string) => {
+        expect(path).toBe("/proc/123/fd");
+        return ["5"];
+      },
+      readlinkSync: () => "socket:[" + descriptor + "]",
+    };
+    return gatewayListener(proc, account.uid, "123", (name: string) =>
+      stages.push(name),
+    );
+  };
+  await expect(check(row)).resolves.toBe("888");
+  expect(stages).toEqual(["https-gateway-tcp", "https-gateway-fd"]);
+  for (const invalid of [
+    "",
+    row + row,
+    row.replace("900", "0"),
+    row.replace("0C21", "0C22"),
+  ]) {
+    await expect(check(invalid)).rejects.toThrow();
+    expect(stages).toEqual(["https-gateway-tcp"]);
+  }
+  await expect(check(row, row, "777")).rejects.toThrow();
+  expect(stages.at(-1)).toBe("https-gateway-fd");
+  await expect(check(row, row.replace("888", "777"), "777")).rejects.toThrow();
+  expect(stages.at(-1)).toBe("https-gateway-fd");
 });
 
 function routes(fault = "") {

@@ -34,10 +34,11 @@ runtime, network, trust, time limits and cleanup. No live host or local run.
    `applied` record, maintenance pause and `rehearsePair`. In this separate
    case pass the verified in-process `target`, current `slot` and
    `historical` baseline root to [rehearseIngress](ingress-fixture.mjs).
-   After writing the pair and environment, enable only the listener with
-   `--no-reload` under the same mutation lock. Restart the application
+   After writing the pair and environment, enable only the listener under
+   the same mutation lock. Let systemd reload the unit definitions before
+   the first completion timer check. Restart the application
    units with the installed Web service to load the new port 8443 origin.
-   Observer preparation loads the boot dependency before listener startup.
+   Prepare the observer before starting the listener.
 2. Continue only after Python `access` succeeds. Classic returns no worker
    digest. Measure the live worker without changing unit files or reloading
    systemd between probes. With both journals idle, stage the confirmed
@@ -129,6 +130,12 @@ for the saved data and `config-smoke` for the installed render test.
 changes from writing the applied record. The pair and ingress checks
 report their own stages. Check `config-copy` if the runner could not
 copy and validate the guest records.
+
+Rehearsal 1320 stopped at `ingress-timer-stale`. For subsequent runs,
+`prepare` marks the check before observer installation and `live` marks
+the check with the listener running. A `query` failure means the property
+could not be read. A `stale` result means systemd requested a reload.
+An `invalid` result means the answer was missing or unexpected.
 
 On failure use only the fixed stage and status. During Apply, distinguish
 guest admission and selection (`config-guest` through `config-selection`),

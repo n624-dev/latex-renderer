@@ -253,7 +253,7 @@ def install_observer(contents):
 def prepare_observer(guard):
     # Both probes require the live listener's ExecStartEx PID. Never reload
     # the manager between starting that listener and sampling its commands.
-    installed_profile(guard)
+    installed_profile(guard, probe="prepare")
     stage("observer-runtime")
     with guard.GenerationPins() as pins:
         require(guard.independent_runtime())
@@ -269,13 +269,17 @@ def compare_profile(profile, when):
         require(value and value == show(profile, key))
 
 
-def check_fragment(unit, path, prefix):
+def check_fragment(unit, path, prefix, probe=None):
     stage(prefix + "fragment")
     require(show(unit, "FragmentPath") == path)
     stage(prefix + "dropins")
     require(not show(unit, "DropInPaths"))
-    stage(prefix + "stale")
-    require(show(unit, "NeedDaemonReload") == "no")
+    reload_prefix = prefix + probe + "-" if probe else prefix
+    stage(reload_prefix + ("query" if probe else "stale"))
+    reload_needed = show(unit, "NeedDaemonReload")
+    if probe and reload_needed != "no":
+        stage(reload_prefix + ("stale" if reload_needed == "yes" else "invalid"))
+    require(reload_needed == "no")
     stage(prefix + "loaded")
     require(show(unit, "LoadState") == "loaded")
 
@@ -312,12 +316,12 @@ def sandbox(command, profile, *, install=False):
     require(show(name, "SubState") == "exited" and show(name, "ExecMainStatus") == "0")
 
 
-def installed_profile(guard):
+def installed_profile(guard, *, probe=None):
     root = "/etc/systemd/system/"
     units = ((TIMER, "timer-"), (ONLINE, "service-"))
     for unit, prefix in units:
         path = root + unit
-        check_fragment(unit, path, prefix)
+        check_fragment(unit, path, prefix, probe)
         stage(prefix + "manual")
         require(show(unit, "RefuseManualStart") == "yes")
         stage(prefix + "bytes")
@@ -435,7 +439,7 @@ def access(guard, rollback):
     record("ingress-helper", image=freedesktop_os_release()["ID"], selected=True, rollback=rollback_ok,
            controller="strict", runtime="registered", updateRefusal="rollback-incompatible",
            candidate=True, proc=True, cgroup=True)
-    installed_profile(guard)
+    installed_profile(guard, probe="live")
     sandbox(observer_command(node), ONLINE)
     stage("observer-record")
     record("ingress-observer", profile="completion-copy", proc=True, cgroup=True)
