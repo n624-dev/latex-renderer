@@ -288,6 +288,22 @@ function exchange(
     });
     child.once("close", (code, killed) => {
       signal.removeEventListener("abort", stop);
+      if (challenge && !sent) {
+        // Verification branch only. Never relay child output or arbitrary statuses.
+        let stage = "warm-exit";
+        if (challenged) stage = "challenge";
+        else if (signal.aborted) stage = "warm-abort";
+        else if (failed) stage = "warm-io";
+        else if (killed) stage = "warm-signal";
+        else if (code === 125 || code === 126 || code === 127)
+          stage = "warm-launch";
+        else if (code === 137) stage = "warm-kill";
+        else if (code === 124) stage = "warm-timeout";
+        else if (code === 70) stage = "warm-reader";
+        else if (code === 65) stage = "warm-invalid";
+        else if (code === 0) stage = "warm-short";
+        console.warn("font-ci " + stage);
+      }
       if (
         failed ||
         killed ||
@@ -667,32 +683,48 @@ async function runInspection<T>(
     if (ms < 1) throw unavailable();
     return Math.min(ms, 5000);
   };
+  let phase = "input";
   busy = true;
   try {
     const bytes = Buffer.isBuffer(input)
       ? Buffer.from(input)
       : Buffer.concat(input);
     checkInput?.(bytes);
+    phase = "engine";
     await assertEngine(remaining());
+    phase = "record";
     await journal?.record(attempt);
     let id: string | undefined;
     let response: Buffer;
+    phase = "create";
     const createTimeout = remaining();
     try {
       const created = (await runDocker(args, createTimeout)).trim();
       if (!/^[a-f0-9]{64}$/.test(created)) throw unavailable();
       id = created;
+      phase = "exchange";
       remaining();
       response = await exchange(id, bytes, active, limit, prefix, challenge);
+    } catch (error) {
+      // Cleanup can replace the original error. Preserve both stages.
+      console.warn("font-ci " + phase);
+      throw error;
     } finally {
+      phase = "cleanup";
       await cleanup(id, label);
+      phase = "clear";
       await journal?.clear();
+      phase = "";
     }
+    phase = "deadline";
     remaining();
+    phase = "verify";
     const verified = verify(bytes, response);
+    phase = "deadline";
     remaining();
     return verified;
   } catch (error) {
+    if (phase) console.warn("font-ci " + phase);
     signal.throwIfAborted();
     if (error instanceof AppError && error.code === "INVALID_FONT") throw error;
     throw unavailable();

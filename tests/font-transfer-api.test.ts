@@ -224,7 +224,7 @@ it.each(["short", "replaced", "cancel"])(
   12000,
 );
 
-it.each(["session", "bytes", "load"])(
+it.each(["session", "bytes", "load", "runtime"])(
   "rechecks local staging after a change to %s",
   async (fault) => {
     const f = await transferFixture();
@@ -240,6 +240,12 @@ it.each(["session", "bytes", "load"])(
       new Blob(["first"]),
     );
     await f.processNext();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    if (fault === "runtime")
+      writeFileSync(
+        join(f.deps.storageRoot, "renderer.env"),
+        "RENDERER_IMAGE=private",
+      );
     f.hook.mockImplementation(() => {
       if (fault === "session")
         f.db.raw.exec(
@@ -261,7 +267,14 @@ it.each(["session", "bytes", "load"])(
         401,
       );
     } else await f.status(transferId, "failed");
-    expect(f.hook).toHaveBeenCalledOnce();
+    if (fault === "runtime") {
+      expect(f.load).not.toHaveBeenCalled();
+      expect(warn.mock.calls).toContainEqual(["font-ci runtime"]);
+    } else {
+      expect(f.hook).toHaveBeenCalledOnce();
+      if (fault === "load")
+        expect(warn.mock.calls).toContainEqual(["font-ci receipt"]);
+    }
     expect(f.db.fonts.pendingBytes()).toBe(0);
     expect(f.db.fonts.list("alice")).toEqual([]);
   },

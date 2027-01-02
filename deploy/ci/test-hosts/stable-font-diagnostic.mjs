@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { verifyPublishedRelease } from "../../scripts/release-publication.mjs";
 import { stage } from "./transition-stage.mjs";
@@ -121,4 +121,71 @@ export async function diagnose({
     assert.deepEqual(evidence.granted, pair);
     await stage("stable-font-worker");
   }
+}
+
+// Verification branch only. Follow this boot across the weekly Worker restart.
+// Never forward journal text, including diagnostics from journalctl itself.
+const stages = new Set(
+  `
+  input engine record create exchange cleanup
+  clear verify deadline challenge warm-abort warm-io
+  warm-signal warm-launch warm-kill warm-timeout warm-reader warm-invalid
+  warm-short warm-exit lease workspace pending claim
+  running request transfer dispatch probe-lease runtime
+  probe-check load ready-check warming ready wait
+  receipt recheck publish
+`
+    .trim()
+    .split(/\s+/),
+);
+
+function journal(args) {
+  return execFileSync(
+    "/usr/bin/journalctl",
+    ["-b", "--no-pager", "-o", "json", ...args],
+    {
+      encoding: "utf8",
+      stdio: "pipe",
+      timeout: 3000,
+      maxBuffer: 256 * 1024,
+    },
+  );
+}
+
+export function workerFailures(read = journal) {
+  let cursor;
+  try {
+    cursor = JSON.parse(read(["-n", "1", "--output-fields=PRIORITY"])).__CURSOR;
+  } catch {
+    // No trustworthy boundary. Never fall back to earlier entries.
+  }
+  return () => {
+    if (typeof cursor !== "string" || !cursor) return ["no-cursor"];
+    try {
+      const rows = read([
+        "--after-cursor=" + cursor,
+        "--output-fields=MESSAGE",
+        "_SYSTEMD_UNIT=latex-renderer-worker.service",
+        ...Array.from(stages, (code) => "MESSAGE=font-ci " + code),
+      ]);
+      const codes = [];
+      for (const row of rows.split("\n")) {
+        if (!row) continue;
+        const { MESSAGE, __CURSOR } = JSON.parse(row);
+        if (typeof __CURSOR !== "string" || !__CURSOR) return ["no-cursor"];
+        cursor = __CURSOR;
+        if (typeof MESSAGE !== "string" || !MESSAGE.startsWith("font-ci "))
+          continue;
+        const code = MESSAGE.slice(8);
+        if (stages.has(code)) codes.push(code);
+      }
+      return codes.length > 24
+        ? ["truncated", ...codes.slice(-24)]
+        : codes.length
+          ? codes
+          : ["empty"];
+    } catch {
+      return ["unavailable"];
+    }
+  };
 }

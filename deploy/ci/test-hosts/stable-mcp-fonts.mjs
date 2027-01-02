@@ -234,6 +234,8 @@ export async function prepareGoogle(
   await denied(rpc, { ...binding, action: "confirm", index });
   const confirm = { ...binding, action: "confirm" };
   const done = await prepare(confirm);
+  if (done.status === "unknown" || done.status === "stopped")
+    step("confirm-" + done.status);
   assert.equal(done.status, "committed");
   assert.equal(done.fontIds.length, 1);
   const [fontId] = done.fontIds;

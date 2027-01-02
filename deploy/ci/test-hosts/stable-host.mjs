@@ -45,6 +45,7 @@ import {
   verifySelectedUpdater,
 } from "../installed-update-apply.mjs";
 import { verifyPublishedRelease } from "../../scripts/release-publication.mjs";
+import { workerFailures } from "./stable-font-diagnostic.mjs";
 import { checkFontRetirement } from "./stable-retirement.mjs";
 import { checkWebFonts } from "./stable-web-fonts.mjs";
 
@@ -434,6 +435,7 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
       ctl("restart", worker, "latex-renderer-admin-api.service");
       const restarted = await installed(target, slot, mode);
       assert.notEqual(restarted.workerPid, previousPid);
+      const inspectionCodes = workerFailures();
       let inspectionFailure;
       try {
         await record(
@@ -448,6 +450,10 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
           ),
         );
       } catch (error) {
+        const codes = inspectionCodes();
+        await record("stable-font-worker-failed", { codes }).catch(() =>
+          console.log("stable-font-worker-failed", codes),
+        );
         // An early reader failure predates the backup and clock override.
         // Still exercise the independent, normally started Web services.
         if (

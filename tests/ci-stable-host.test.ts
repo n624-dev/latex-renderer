@@ -18,7 +18,10 @@ import {
   grant,
   revokeAgent,
 } from "../deploy/ci/test-hosts/stable-mcp-client.mjs";
-import { canDiagnose } from "../deploy/ci/test-hosts/stable-font-diagnostic.mjs";
+import {
+  canDiagnose,
+  workerFailures,
+} from "../deploy/ci/test-hosts/stable-font-diagnostic.mjs";
 import {
   FontCheckError,
   waitForWorker,
@@ -220,6 +223,7 @@ it.each([false, true])(
     const receipt = { worker: 105, request: sha, original: sha, output: sha };
     const actions: string[] = [];
     let changed = false;
+    let confirmStatus = "committed";
     const rpc = (
       method: string,
       params: { name: string; arguments: Record<string, unknown> },
@@ -276,6 +280,8 @@ it.each([false, true])(
       }
       if (input.index !== undefined) return decline;
       expect(input.digest).toBe("2".repeat(64));
+      if (confirmStatus !== "committed")
+        return success({ status: confirmStatus });
       return success({
         status: "committed",
         fontIds: [changed && input.action === "result" ? "other" : fontId],
@@ -304,6 +310,17 @@ it.each([false, true])(
     await expect(
       prepareGoogle(rpc, "Actor", () => {}, observe, !agent),
     ).rejects.toThrow();
+    for (confirmStatus of ["unknown", "stopped", "private-secret"]) {
+      const step = vi.fn();
+      await expect(
+        prepareGoogle(rpc, "Actor", step, observe, agent),
+      ).rejects.toThrow();
+      expect(step).toHaveBeenLastCalledWith(
+        confirmStatus === "private-secret"
+          ? "confirm"
+          : "confirm-" + confirmStatus,
+      );
+    }
   },
 );
 
@@ -564,6 +581,25 @@ it("limits the second provider to a pre-inspection rejection and confirms a dist
     202,
   );
   await expect(transfer({ api, scope: "shared" }, "local")).rejects.toThrow();
+});
+
+it("records observed registration without accepting a failed transfer", async () => {
+  const transferId = "b".repeat(36);
+  const api = vi
+    .fn()
+    .mockResolvedValueOnce({ transferId })
+    .mockResolvedValueOnce({ transferId, state: "registering" })
+    .mockResolvedValueOnce({
+      transferId,
+      state: "failed",
+      error: "FONT_FETCH_UNSAFE",
+    });
+  await expect(
+    transfer({ api, scope: "private" }, "google-fonts"),
+  ).resolves.toMatchObject({
+    registrationObserved: true,
+    result: "FONT_FETCH_UNSAFE",
+  });
 });
 
 it("keeps a failed user search separate from a private registration", async () => {
@@ -1283,3 +1319,48 @@ it.each(cells)(
       expect(accepts(replace(phase, change))).toBe(false);
   },
 );
+
+it("collects only fixed Worker codes after each guest journal boundary", () => {
+  const read = vi
+    .fn<(args: string[]) => string>(() => "")
+    .mockReturnValueOnce(JSON.stringify({ __CURSOR: "start" }))
+    .mockReturnValueOnce(
+      [
+        "font-ci engine",
+        "font-ci create\nprivate",
+        "font-ci /secret",
+        "font-ci exchange",
+        "font-ci cleanup",
+        "font-ci verify",
+        "font-ci runtime",
+        ["font-ci wait"],
+      ]
+        .map((MESSAGE, i) => JSON.stringify({ MESSAGE, __CURSOR: String(i) }))
+        .join("\n"),
+    )
+    .mockImplementationOnce(() => {
+      throw new Error("private");
+    });
+  const collect = workerFailures(read);
+  expect(collect()).toEqual([
+    "engine",
+    "exchange",
+    "cleanup",
+    "verify",
+    "runtime",
+  ]);
+  expect(read.mock.calls[1]?.[0]).toEqual(
+    expect.arrayContaining([
+      "--after-cursor=start",
+      "_SYSTEMD_UNIT=latex-renderer-worker.service",
+      "MESSAGE=font-ci warming",
+      "MESSAGE=font-ci ready",
+    ]),
+  );
+  expect(collect()).toEqual(["unavailable"]);
+  expect(read.mock.calls[2]?.[0]).toContain("--after-cursor=7");
+  expect(collect()).toEqual(["empty"]);
+  const bad = vi.fn(() => "private");
+  expect(workerFailures(bad)()).toEqual(["no-cursor"]);
+  expect(bad).toHaveBeenCalledOnce();
+});

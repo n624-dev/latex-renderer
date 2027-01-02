@@ -457,8 +457,10 @@ it.each([
   async (reply) => {
     vi.stubEnv("ALLOW_ROOTFUL_DOCKER", "true");
     const f = fixture();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     f.command.mockReset().mockResolvedValue(reply);
     await expect(f.run()).rejects.toMatchObject({ code: "FONT_UNAVAILABLE" });
+    expect(warn.mock.calls).toEqual([["font-ci engine"]]);
     expect(f.command).toHaveBeenCalledTimes(1);
     expect(start).not.toHaveBeenCalled();
   },
@@ -478,6 +480,7 @@ it.each([
   const f = fixture();
   const timer = new AbortController();
   const clock = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timer.signal);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const cleanup = new EventEmitter();
   const pending = once(cleanup, "pending");
   f.cleanup.mockImplementation(async () => {
@@ -511,6 +514,15 @@ it.each([
       ? { name: "AbortError" }
       : { code: fault === "parser" ? "INVALID_FONT" : "FONT_UNAVAILABLE" },
   );
+  expect(warn.mock.calls).toEqual([
+    [
+      fault === "cleanup"
+        ? "font-ci cleanup"
+        : fault === "malformed"
+          ? "font-ci verify"
+          : "font-ci exchange",
+    ],
+  ]);
   expect(clock).toHaveBeenCalledWith(60000);
   expect(f.cleanup).toHaveBeenCalledWith(id, true);
   if (["timeout", "abort", "stdout", "stderr"].includes(fault))
@@ -520,8 +532,10 @@ it.each([
 
 it("recovers only the matching attempt after an uncertain create", async () => {
   const f = fixture();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   f.command.mockRejectedValueOnce(new Error("private details"));
   await expect(f.run()).rejects.toThrow("Font inspection unavailable");
+  expect(warn.mock.calls).toEqual([["font-ci create"]]);
   const args = defined(f.command.mock.calls[1])[0];
   const label = defined(args[args.indexOf("--label") + 1]);
   expect(f.command).toHaveBeenLastCalledWith(
@@ -1479,3 +1493,30 @@ it.each([
     expect(f.cleanup).toHaveBeenCalledWith(id, true);
   },
 );
+
+it("reports a reader exit before warmup without exposing stderr or skipping cleanup", async () => {
+  const f = fixture();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const journal = { record: vi.fn(), clear: vi.fn() };
+  const challenge = vi.fn();
+  const pending = loadFontIsolated(
+    config,
+    "Features.otf",
+    readFileSync("tests/fixtures/managed-fonts/Features.otf"),
+    f.controller.signal,
+    journal,
+    challenge,
+    "lualatex",
+  );
+  await vi.waitFor(() => expect(f.received).toHaveLength(1));
+  f.stderr.emit("data", Buffer.from("private /secret --argument"));
+  f.close(70);
+  await expect(pending).rejects.toMatchObject({ code: "FONT_UNAVAILABLE" });
+  expect(challenge).not.toHaveBeenCalled();
+  expect(f.cleanup).toHaveBeenCalledWith(id, true);
+  expect(journal.clear).toHaveBeenCalledOnce();
+  expect(warn.mock.calls).toEqual([
+    ["font-ci warm-reader"],
+    ["font-ci exchange"],
+  ]);
+});

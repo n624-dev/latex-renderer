@@ -63,10 +63,15 @@ it.each(["inactive", "active"])(
 );
 
 it.each([false, true])(
-  "checks direct consent with font permission %s",
-  async (prepare) => {
-    const session = "session=private";
-    const csrf = "x".repeat(32);
+  "checks successive direct consents with session rotation %s",
+  async (rotate) => {
+    const session = "__Host-latex_renderer_session=" + "a".repeat(43);
+    const updated = "__Host-latex_renderer_session=" + "b".repeat(43);
+    const browserCsrf = "__Host-latex_renderer_csrf=" + "c".repeat(43);
+    const browser = rotate ? updated + "; " + browserCsrf : session;
+    let csrf = "";
+    let prepare = false;
+    let first = true;
     const token = "mcp_at_" + "t".repeat(43);
     const base = "mcp:read mcp:render";
     const scope = base + " mcp:fonts:prepare";
@@ -82,24 +87,31 @@ it.each([false, true])(
         );
       if (request.method === "GET") {
         expect(url.searchParams.get("scope")).toBe(scope);
-        expect(request.headers.get("cookie")).toBe(session);
+        expect(request.headers.get("cookie")).toBe(first ? session : browser);
+        const headers = new Headers();
+        if (rotate && first) {
+          headers.append("Set-Cookie", updated + "; HttpOnly; Secure");
+          headers.append("Set-Cookie", browserCsrf + "; Secure");
+        }
+        headers.append(
+          "Set-Cookie",
+          "oauth_csrf_" + csrf + "=" + csrf + "; Secure",
+        );
+        headers.append("Set-Cookie", "oauth_csrf=" + csrf + "; Secure");
         return new Response(
           '<input name="csrf" value="' +
             csrf +
             '"><input type="checkbox" name="allow_fonts_prepare">',
-          {
-            headers: {
-              "Set-Cookie": "oauth_csrf_" + csrf + "=" + csrf + "; Secure",
-            },
-          },
+          { headers },
         );
       }
       const form = new URLSearchParams(await request.text());
       if (url.pathname === "/oauth/authorize") {
         expect(request.headers.get("origin")).toBe(url.origin);
         expect(request.headers.get("cookie")).toBe(
-          session + "; oauth_csrf_" + csrf + "=" + csrf,
+          browser + "; oauth_csrf_" + csrf + "=" + csrf,
         );
+        expect(form.get("decision")).toBe("approve");
         expect(form.get("csrf")).toBe(csrf);
         expect(form.get("allow_fonts_prepare")).toBe(prepare ? "1" : null);
         return new Response(null, {
@@ -111,6 +123,7 @@ it.each([false, true])(
         });
       }
       expect(url.pathname).toBe("/oauth/token");
+      expect(request.headers.has("cookie")).toBe(false);
       expect(form.get("code")).toBe("private");
       return Response.json({
         token_type: "Bearer",
@@ -118,10 +131,20 @@ it.each([false, true])(
         scope: prepare ? scope : base,
       });
     });
-    await expect(
-      withMcpDiagnostics(progress, () => grant(session, prepare)),
-    ).resolves.toBe(token);
-    expect(progress).toEqual({ step: "mcp-direct" });
+    for (const [step, allow, marker] of [
+      ["disabled", true, "x"],
+      ["ungranted", false, "y"],
+      ["granted", true, "z"],
+    ] as const) {
+      progress.step = "mcp-direct-" + step;
+      prepare = allow;
+      csrf = marker.repeat(32);
+      await expect(
+        withMcpDiagnostics(progress, () => grant(session, prepare)),
+      ).resolves.toBe(token);
+      expect(progress).toEqual({ step: "mcp-direct-" + step });
+      first = false;
+    }
   },
 );
 

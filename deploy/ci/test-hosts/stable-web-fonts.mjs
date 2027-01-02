@@ -1,5 +1,6 @@
 // Exercise the two Web clients' HTTPS contracts on the disposable upgraded host.
 // No browser, injected catalogue or test transport.
+import { workerFailures } from "./stable-font-diagnostic.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -376,6 +377,7 @@ export async function transfer({ api, scope }, source) {
   assert.match(transferId, /^[0-9a-f-]{36}$/);
   const path = transfers + "/" + transferId;
   const progress = { selected: false, confirmed: false };
+  let registrationObserved = false;
   const deadline = Date.now() + 240000;
   for (;;) {
     assert(Date.now() < deadline, "Font transfer timed out");
@@ -413,9 +415,11 @@ export async function transfer({ api, scope }, source) {
       case "failed":
         return {
           ...progress,
+          ...(registrationObserved && { registrationObserved }),
           result: view.state === "empty" ? "empty" : view.error,
         };
       default:
+        if (view.state === "registering") registrationObserved = true;
         assert(
           ["waiting", "fetching", "inspecting", "registering"].includes(
             view.state,
@@ -452,6 +456,7 @@ async function add(actor, other, source, record, fontsourceFailure) {
     search: added.result,
     selected: added.selected,
     confirmed: added.confirmed,
+    ...(added.registrationObserved && { registrationObserved: true }),
     receipt,
     fontsourceFailure,
   };
@@ -508,11 +513,13 @@ async function add(actor, other, source, record, fontsourceFailure) {
 export async function checkWebFonts(options) {
   const progress = { step: "startup" };
   const failures = [];
+  const codes = workerFailures();
   async function capture(error) {
     failures.push(error);
     await options.record("stable-font-web-failed", {
       ...progress,
       ...webFailure(error),
+      workerCodes: codes(),
     });
   }
   await runWeb(options, progress, capture).catch(capture);

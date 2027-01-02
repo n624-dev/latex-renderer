@@ -53,6 +53,9 @@ export async function remoteMetadata() {
 }
 
 // Same PKCE and loopback callback as the hostname guest. Do not follow the redirect.
+// Separate route checks reuse the original login. Keep replacements out of diagnostics.
+const directSessions = new WeakMap();
+
 export async function grant(session, prepare, agent = false) {
   const redirect = callback;
   const issuer = agent ? gatewayOrigin : origin;
@@ -97,16 +100,47 @@ export async function grant(session, prepare, agent = false) {
     code_challenge_method: "S256",
     code_challenge: createHash("sha256").update(verifier).digest("base64url"),
   };
+  const progress = diagnostics.getStore();
+  const sessions =
+    !agent && progress
+      ? (directSessions.get(progress) ?? new Map())
+      : undefined;
+  let browser = sessions?.get(session) ?? session;
   const consent = await request(
     "authorize",
     "/oauth/authorize?" + new URLSearchParams(query),
     {
-      headers: agent ? {} : { Cookie: session },
+      headers: agent ? {} : { Cookie: browser },
     },
   );
+  if (!agent) {
+    // Without the browser CSRF cookie, authorize revokes the old session.
+    const replacements = consent.headers
+      .getSetCookie()
+      .map((cookie) => cookie.split(";", 1)[0])
+      .filter((cookie) =>
+        /^__Host-latex_renderer_(session|csrf)=/.test(cookie),
+      );
+    if (replacements.length) {
+      assert(
+        replacements.length === 2 &&
+          replacements.some((cookie) =>
+            /^__Host-latex_renderer_session=[A-Za-z0-9_-]{43}$/.test(cookie),
+          ) &&
+          replacements.some((cookie) =>
+            /^__Host-latex_renderer_csrf=[A-Za-z0-9_-]{43}$/.test(cookie),
+          ),
+      );
+      browser = replacements.join("; ");
+      if (sessions) {
+        sessions.set(session, browser);
+        directSessions.set(progress, sessions);
+      }
+    }
+  }
   const approved = agent
     ? await pair(consent, session, prepare)
-    : await approve(consent, session, prepare, query);
+    : await approve(consent, browser, prepare, query);
   const location = new URL(approved.headers.get("location"));
   if (agent) assert(location.searchParams.get("iss") === gatewayOrigin);
   const code = location.searchParams.get("code");

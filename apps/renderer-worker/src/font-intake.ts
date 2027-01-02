@@ -180,14 +180,17 @@ async function runFontRequest(
     ? undefined
     : await tryPreviewRuntimeLock(config.databasePath, "preview");
   if (!colocated && !runtime) return false;
+  let phase = "lease";
   try {
     await withFontLease(config, async (lease) => {
+      phase = "workspace";
       const directory = await openFontWorkspace(
         config.storageRoot,
         candidate.slot,
         apiUid,
       );
       try {
+        phase = "pending";
         const { request, digest } = await pending(directory, apiUid);
         if (
           digest !== candidate.digest ||
@@ -226,10 +229,12 @@ async function runFontRequest(
             throw unavailable();
           checkClaim();
         };
+        phase = "claim";
         await active();
         const path = directoryPath(directory);
         // A killed Worker leaves a partial file. Never resume or accept a
         // prefix, and never execute the same attempt twice.
+        phase = "running";
         const output = await open(path + "font-running", "wx", 0o640).catch(
           async (error: unknown) => {
             if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
@@ -256,6 +261,7 @@ async function runFontRequest(
           const frames: string[] = [];
           let reply: { prefix: Buffer; response: Buffer } | undefined;
           try {
+            phase = "request";
             const icon = "kind" in request && request.kind === "server-icon-v1";
             if (icon ? !!bound || !!update : !config.fontInspection)
               throw unavailable();
@@ -280,6 +286,7 @@ async function runFontRequest(
             )
               throw unavailable();
             bound?.checkRequest(request);
+            phase = "transfer";
             const files = await readFontTransfer(
               directory,
               apiUid,
@@ -290,6 +297,7 @@ async function runFontRequest(
                   ? Buffer.from("server-icon-v1\n")
                   : bound?.header,
             );
+            phase = "dispatch";
             if (intake === "font-fetched-v1") {
               const file = request.files[0],
                 bytes = files[0];
@@ -312,6 +320,7 @@ async function runFontRequest(
               );
               reply = { prefix: Buffer.from(digest + "\n"), response };
             } else if (intake === "font-probe-v1") {
+              phase = "probe-lease";
               const leaseId = fontLeaseId(config, lease);
               const { image: runtimeDigest, workerId, storageRoot } = config;
               const generation = runtimeGeneration(config);
@@ -328,7 +337,9 @@ async function runFontRequest(
                 )
                   throw unavailable();
               };
+              phase = "runtime";
               await requireCommittedFontRuntime(config, runtimeDigest);
+              phase = "probe-check";
               check();
               const inputs = request.files.map(({ filename }, i) => {
                 const bytes = files[i];
@@ -336,12 +347,14 @@ async function runFontRequest(
                 return { filename, bytes };
               });
               let challenge: string | undefined;
+              phase = "load";
               const results = await loadFontsIsolated(
                 config,
                 inputs,
                 signal,
                 lease,
                 async (cache) => {
+                  phase = "ready-check";
                   check();
                   const ready = fontProbeLeaseSchema.parse({
                     workerId,
@@ -351,12 +364,15 @@ async function runFontRequest(
                     engine: "lualatex",
                     cacheSha256: sha256Hex(cache),
                   });
+                  phase = "warming";
                   await writeFile(
                     path + "font-warming",
                     digest + "\n" + JSON.stringify(ready),
                     { flag: "wx", mode: 0o640, signal },
                   );
+                  phase = "ready";
                   await rename(path + "font-warming", path + "font-ready");
+                  phase = "wait";
                   for (;;) {
                     check();
                     const token = await readOwnedFile(
@@ -371,6 +387,7 @@ async function runFontRequest(
                     if (token) {
                       if (token.length !== 32) throw unavailable();
                       challenge = token.toString("hex");
+                      phase = "receipt";
                       return createHash("sha256")
                         .update(token)
                         .update(digest)
@@ -383,6 +400,7 @@ async function runFontRequest(
                 "lualatex",
                 inputs.length > 1,
               );
+              phase = "recheck";
               if (!challenge || results.length !== inputs.length)
                 throw unavailable();
               await readFontTransfer(
@@ -480,6 +498,7 @@ async function runFontRequest(
                 );
               }
           } catch (error) {
+            console.warn("font-ci " + phase);
             frames.length = 0;
             frames.push(
               error instanceof AppError && error.code === "INVALID_FONT"
@@ -487,6 +506,7 @@ async function runFontRequest(
                 : "FONT_UNAVAILABLE",
             );
           }
+          phase = "publish";
           await active();
           if (reply) {
             await output.writeFile(reply.prefix, { signal });
@@ -524,6 +544,7 @@ async function runFontRequest(
     });
     return true;
   } catch {
+    console.warn("font-ci " + phase);
     return false;
   } finally {
     await runtime?.release();
