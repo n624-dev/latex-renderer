@@ -179,7 +179,7 @@ dialog.wide.user-limits { inline-size:min(72rem,100% - 2rem); container:user-lim
   .list.stack.revs .when { order: 3; margin-inline-start: auto; }
   .usage { grid-template-columns: minmax(0, 1fr); }
   .list.sel tr { padding-inline-start: 2.75rem; }
-  .list.sel td.ck { position: absolute; inset-inline-start: 0; inset-block-start: 0.6875rem; inline-size: 2.75rem; }
+  .list.sel td.ck { position: absolute; inset-inline-start: 0; inset-block-start: 0; inline-size: 2.75rem; }
   .list.sel .why { flex: 1 1 100%; } }
 .fin > p { min-inline-size:0; overflow-wrap:anywhere; }
 .fin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; margin-block-start: 0.25rem; }
@@ -211,12 +211,12 @@ body:is([data-app-page="storage"],[data-app-page="projects"]) .list .menu > div 
 #app-storage .after-block {margin-block-start:0.75rem}
 #app-storage .filter-bar + .after-block {margin-block-start:1rem}
 #app-storage .list.sel .main label {display:block}
+#app-storage .list.sel .ck label {align-items:center}
 #app-storage .list.sel input {margin:0}
 main:has(.livebar.stale) .state[data-icon]::before {color:var(--text-muted)}
 @media(max-width:720px){
 body:is([data-app-page="storage"],[data-app-page="projects"]) .list.stack {display:block}
 #app-storage .reasons .kv {grid-template-columns:minmax(0,1fr)}
-#app-storage .list.sel .ck {padding:0;inset-inline-start:0;inset-block-start:0}
 
 }
 `;

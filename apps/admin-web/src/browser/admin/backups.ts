@@ -194,7 +194,7 @@ export function createBackups(view: AdminView) {
   const count = (n: number) => esc(t("itemCount", { count: n }));
   function warnings(codes: string[]) {
     return codes.length
-      ? `<div class="notice warning"><strong>${label("errorsAndWarnings")}</strong>
+      ? `<div class="notice warning" data-icon="warning"><div><strong>${label("errorsAndWarnings")}</strong>
           <ul>${codes
             .map((code) => {
               if (code === "BACKUP_CONTROL_UNAVAILABLE")
@@ -204,7 +204,7 @@ export function createBackups(view: AdminView) {
                 : undefined;
               return `<li>${key ? label(key) : esc(code)}</li>`;
             })
-            .join("")}</ul></div>`
+            .join("")}</ul></div></div>`
       : "";
   }
 
@@ -229,9 +229,25 @@ export function createBackups(view: AdminView) {
     return `<ul class="attributes num">${names.map((name) => `<li><div>${archiveDate(name, data)}</div><span class="r">${formatBytes(sizes.get(name))}</span></li>`).join("")}</ul>`;
   }
 
-  function deletionList(plan: RetentionPlan, data: RetentionStatus) {
+  function archiveTotal(names: string[], bytes?: number) {
+    return `${count(names.length)} (${formatBytes(bytes)})`;
+  }
+
+  function deletionList(
+    plan: RetentionPlan,
+    data: RetentionStatus,
+    hasDeletionHeading = false,
+  ) {
     if (!plan.delete.length) return `<p>${label("retentionNoDeletions")}</p>`;
-    return `<p class="num"><strong>${esc(t("retentionDeletionList", { count: plan.delete.length, size: formatBytes(plan.deletedBytes) }))}</strong></p>
+    const total = hasDeletionHeading
+      ? archiveTotal(plan.delete, plan.deletedBytes)
+      : esc(
+          t("retentionDeletionList", {
+            count: plan.delete.length,
+            size: formatBytes(plan.deletedBytes),
+          }),
+        );
+    return `<p class="num"><strong>${total}</strong></p>
       ${archiveList(plan.delete, data)}`;
   }
 
@@ -249,26 +265,35 @@ export function createBackups(view: AdminView) {
       : run.deleted.length
         ? esc(t("retentionDeletedArchives", { count: run.deleted.length }))
         : label("retentionNoDeletedArchives");
-    return `${result || deleted ? `<p class="${failed ? "notice warning" : "small"}"><span>${result}${result && deleted ? "<br>" : ""}${deleted}</span></p>` : ""}${run.deleted?.length ? `<details><summary>${label("deletedBackups")}</summary><ul>${run.deleted.map((name) => `<li>${archiveDate(name, data)}</li>`).join("")}</ul></details>` : ""}`;
+    return `${result || deleted ? `<p ${failed ? 'class="notice warning" data-icon="warning"' : 'class="small"'}><span>${result}${result && deleted ? "<br>" : ""}${deleted}</span></p>` : ""}${run.deleted?.length ? `<details><summary>${label("deletedBackups")}</summary><ul>${run.deleted.map((name) => `<li>${archiveDate(name, data)}</li>`).join("")}</ul></details>` : ""}`;
   }
 
   function limitsTable(
     policy: RetentionLimits | null,
-    candidates: RetentionLimits | null,
+    comparison: RetentionLimits | null,
     preview = false,
   ) {
-    const suggested =
-      candidates &&
-      limitFields.some(([name]) => candidates[name] !== policy?.[name]);
+    const showComparison =
+      comparison &&
+      (preview ||
+        limitFields.some(([name]) => comparison[name] !== policy?.[name]));
+    const exactBytes =
+      policy &&
+      comparison &&
+      policy.maxTotalBytes !== comparison.maxTotalBytes &&
+      formatBytes(policy.maxTotalBytes) ===
+        formatBytes(comparison.maxTotalBytes);
     const rows = limitFields.map(([name, key]) => {
-      const value = (limits: RetentionLimits) =>
-        name === "maxTotalBytes" ? formatBytes(limits[name]) : limits[name];
+      const value = (limits: RetentionLimits) => {
+        if (name !== "maxTotalBytes") return limits[name];
+        return exactBytes ? `${limits[name]} B` : formatBytes(limits[name]);
+      };
       return `<tr><th scope="row">${label(name === "maxTotalBytes" ? "backupTotalSize" : key)}</th>
         <td data-retention-policy>${policy ? value(policy) : label("notSet")}</td>
-        ${suggested ? `<td>${value(candidates)}</td>` : ""}</tr>`;
+        ${showComparison ? `<td>${value(comparison)}</td>` : ""}</tr>`;
     });
     return `<table class="backup-limits"><thead><tr><th scope="col">${label("backupLimit")}</th>
-      <th scope="col">${label(preview ? "newValue" : "retentionCurrentPolicy")}</th>${suggested ? `<th scope="col">${label("retentionSuggestedLimits")}</th>` : ""}</tr></thead>
+      <th scope="col">${label(preview ? "currentValue" : "retentionCurrentPolicy")}</th>${showComparison ? `<th scope="col">${label(preview ? "newValue" : "retentionSuggestedLimits")}</th>` : ""}</tr></thead>
       <tbody>${rows.join("")}</tbody></table>`;
   }
 
@@ -552,7 +577,7 @@ export function createBackups(view: AdminView) {
           )
         : esc(data.schedule);
       const latest = data.latestBackup;
-      return `<section><h2>${label("overview")}</h2><dl class="kv num">
+      return `<section><div class="sec-head"><h2>${label("overview")}</h2></div><dl class="kv num">
         <dt>${label("retentionLatestLocalBackup")}</dt><dd>${latest ? `${archiveDate(latest.archive, data)} <strong>${formatBytes(latestSize())}</strong>` : label("noRecord")}</dd>
         <dt>${label("backupLastCheck")}</dt><dd>${last ? dateTime(last.verifiedAt) : label("noRecord")}</dd>
         <dt>${label("retentionSchedule")}</dt><dd>${schedule}</dd>
@@ -778,20 +803,19 @@ export function createBackups(view: AdminView) {
               ?.map(({ name }) => name)
               .filter((name) => !removed.has(name)) ??
             plan.protected;
+          const action = deleting
+            ? t("backupDelete", { count: deleting })
+            : t("changeLimits");
           const confirm = confirmDialog({
-            title: deleting
-              ? t("backupDelete", { count: deleting })
-              : t("retentionConfirm"),
-            summary: `<div id="retention-preview">${limitsTable(limits, null, true)}
-              <h3>${label("backupToDelete")}</h3>${deletionList(plan, preview)}
+            title: action,
+            summary: `<div id="retention-preview">${limitsTable(preview.policy, limits, true)}
+              <h3>${label("backupToDelete")}</h3>${deletionList(plan, preview, true)}
               <h3>${label("backupToKeep")}</h3>
-              ${plan.keep ? `<p class="num">${count(plan.keep.length)} (${formatBytes(plan.keptBytes)})</p>` : ""}
+              ${plan.keep ? `<p class="num">${archiveTotal(plan.keep, plan.keptBytes)}</p>` : ""}
               ${plan.protected.length ? `<p>${label("retentionProtection")}</p>` : ""}
               ${archiveList(kept, preview)}
-              ${warnings(plan.warnings)}${deleting ? warn("retentionImmediateDeletion") : warn("backupAutoPrune")}</div>`,
-            submitLabel: deleting
-              ? t("backupDelete", { count: deleting })
-              : t("retentionConfirm"),
+              ${warnings(plan.warnings)}${deleting ? warn("retentionImmediateDeletion") : `<p>${label("backupAutoPrune")}</p>`}</div>`,
+            submitLabel: action,
             danger: Boolean(deleting),
             reason: true,
             reload: false,

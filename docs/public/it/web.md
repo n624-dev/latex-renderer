@@ -6,8 +6,8 @@ description: Crea un PDF da un file TeX o ZIP e consulta i risultati delle conve
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "b41807e9f5b8"
-translatedFrom: "a0f49b052cc2"
+revision: "4862649278b8"
+translatedFrom: "434e246d9fa8"
 ---
 
 ## Creare un PDF nel browser {#ブラウザでpdfへ変換}
@@ -36,7 +36,9 @@ Per usare un motore diverso da LuaLaTeX, selezionalo in **Destinazione e opzioni
 
 **[Caratteri](/app/fonts/)** Controlla lo spazio usato. Seleziona un nome per vedere gli stili, la data di aggiunta e la licenza. Prima di condividere, verifica le restrizioni di incorporamento di ogni stile.
 
-Scegli un’origine consentita. Cerca per nome in Google Fonts e Fontsource o inserisci parte del nome del pacchetto Debian. Per Fontsource scegli un sottoinsieme. Si usa la versione più recente in WOFF2. Per GitHub Releases inserisci `owner/repository` e scegli un file. È preselezionata la versione stabile più recente. Il caricamento di file ha un’autorizzazione separata.
+Nella [gestione dei caratteri](/admin/fonts/), espandi una riga degli aggiornamenti automatici per vedere la cronologia di un carattere condiviso che hai aggiunto. Le altre cronologie sono sotto l’elenco. I caratteri degli utenti ordinari sono esclusi dagli aggiornamenti settimanali.
+
+Scegli un’origine consentita. Cerca per nome in Google Fonts e Fontsource. Per Fontsource scegli un sottoinsieme. Si usa la versione più recente in WOFF2. Per GitHub Releases inserisci `owner/repository` e scegli un file. È preselezionata la versione stabile più recente. Il caricamento di file ha un’autorizzazione separata.
 
 Tutti gli stili e le famiglie collegate vengono aggiunti insieme. Scegli i font nelle opzioni di conversione o al salvataggio di una revisione nell’editor. Serve LuaLaTeX o XeLaTeX. I font variabili richiedono LuaLaTeX. Scegli fino a 16 gruppi. Il limite complessivo per tutti gli stili è di 64 file e 64 MiB. Salva la revisione per usare i font nella prossima anteprima. I lavori esistenti mantengono questa versione. Disattivarla blocca le nuove conversioni. Non si può eliminare se un lavoro o una revisione la usa. Dopo aver eliminato un progetto, le sue revisioni non impediscono più di eliminare il font.
 
@@ -84,7 +86,7 @@ Apri una conversione nella cronologia. I dettagli indicano i tempi delle fasi e 
 
 I nomi, l’incorporamento e i sottoinsiemi dei font del PDF vengono confrontati separatamente dalle versioni registrate fissate per ogni processo. Non si avvia una nuova verifica. I dati mancanti o parziali vengono ignorati.
 
-Il proprietario può vedere motivo e scadenza della conservazione nella conversione e nel progetto. Prima di salvare una modifica, verifica nell’anteprima quanti risultati scadranno subito.
+Il proprietario può vedere motivo e scadenza della conservazione nella conversione e nel progetto. Prima di salvare scegli **Verifica modifiche**. Confronta la scadenza attuale e quella nuova del risultato interessato. Se alcuni risultati scadono subito, ne viene indicato il numero.
 
 Apri il progetto per le nuove conversioni o i dettagli di un singolo risultato non protetto. In **Conservazione (ore)** inserisci un numero intero entro il limite oppure scegli **Eredita durata**. Il risultato eredita la durata del progetto. La pagina di archiviazione impedisce di eliminare versioni finali e risultati conservati separatamente.
 

@@ -152,9 +152,11 @@ function showPins(
     return;
   }
   if (!pins.items.length) {
-    box.append(saved ? appMessage("noExtraFontsSaved") : "(0)");
+    if (saved) box.append(appMessage("noExtraFontsSaved"));
+    else box.replaceChildren();
     return;
   }
+  if (!saved) title.append(` (${pins.items.length})`);
   box.append(appMessage("rerunFontPins"));
   const rows = pins.items.map((font) => {
     const row = document.createElement("div"),

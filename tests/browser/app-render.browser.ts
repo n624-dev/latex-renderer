@@ -903,7 +903,7 @@ it("distinguishes empty, unknown, legacy and mismatched pins before retry", asyn
         fontIds: [],
         fontEvidence: { pinned: { status: "recorded", items: [] } },
       },
-      "(0)",
+      "",
     ],
     [
       {
@@ -946,8 +946,14 @@ it("distinguishes empty, unknown, legacy and mismatched pins before retry", asyn
     );
     await page.goto(url);
     const pins = page.locator("#app-job-detail .pinned-fonts");
-    await pins.waitFor();
-    expect(await pins.innerText()).toContain(expected);
+    await pins.waitFor({ state: "attached" });
+    if (expected) {
+      await pins.waitFor();
+      expect(await pins.innerText()).toContain(expected);
+    } else {
+      expect(await pins.isHidden()).toBe(true);
+      expect(await pins.textContent()).toBe("");
+    }
     expect(await pins.innerText()).not.toContain("Wrong.ttf");
     if (fields.fontIds.length)
       expect(await pins.innerText()).not.toContain(font);
@@ -3965,7 +3971,10 @@ describe("App render in the selected browser", () => {
     },
   );
 
-  async function renderMixedBatch(locale: DisplayLocale, failureCount: 1 | 4) {
+  async function renderMixedBatch(
+    locale: DisplayLocale,
+    failureCount: 1 | 2 | 4,
+  ) {
     const { page, state, errors } = await fixture(undefined, locale);
     const labels = appCatalog(locale);
     await page.setViewportSize({ width: 390, height: 850 });
@@ -4007,7 +4016,7 @@ describe("App render in the selected browser", () => {
       });
     });
     const files = [tex("one.tex"), tex("two.tex")];
-    if (failureCount === 4)
+    if (failureCount > 1)
       files.push(tex("three.tex"), tex("four.tex"), tex("five.tex"));
     await page.locator("#app-files").setInputFiles(files);
     await ready(page);
@@ -4150,27 +4159,106 @@ describe("App render in the selected browser", () => {
     ).toBeLessThanOrEqual(width);
   }
 
+  async function checkUnconfirmed(
+    page: Page,
+    locale: "ja" | "en",
+    count: number,
+  ) {
+    const notice = page.locator("[data-retry-notice]");
+    await notice.waitFor();
+    const names = await page
+      .locator('[data-run="unconfirmed"] h2 a')
+      .allInnerTexts();
+    expect(names).toHaveLength(count);
+    expect(await notice.getAttribute("data-icon")).toBe("partial");
+    if (locale === "ja")
+      expect(await notice.innerText()).toBe(
+        names.join("、") + "の再実行を確認できませんでした。",
+      );
+    expect(await start(page).isDisabled()).toBe(true);
+    expect(
+      await page.locator("#app-file-mode input:checked").isDisabled(),
+    ).toBe(true);
+    const check = page.locator("#app-check-retry");
+    expect(await check.isEnabled()).toBe(true);
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 850 });
+      const message = await notice.boundingBox();
+      const button = await check.boundingBox();
+      if (!message || !button) throw new Error("Missing retry controls");
+      if (width === 1280) {
+        expect(button.x - message.x - message.width).toBeGreaterThanOrEqual(8);
+        expect(Math.abs(button.y - message.y)).toBeLessThanOrEqual(1);
+      } else {
+        expect(button.y - message.y - message.height).toBeGreaterThanOrEqual(8);
+        expect(Math.abs(button.x - message.x)).toBeLessThanOrEqual(1);
+      }
+      await checkTextReflow(notice);
+    }
+  }
+
+  it.each(["ja", "en"] as const)(
+    "blocks submitting the successful siblings of two unconfirmed retries in %s",
+    async (locale) => {
+      const { page, state, errors } = await renderMixedBatch(locale, 2);
+      const attempts: string[] = [];
+      await page.route("**/app/api/v1/jobs/*/retry", (route) => {
+        attempts.push(route.request().url());
+        return route.abort();
+      });
+      await page.locator("#app-retry-failed-render").click();
+      await checkUnconfirmed(page, locale, 2);
+      await page.locator("#app-render-form").dispatchEvent("submit");
+      expect(await page.locator("#app-check-retry").isEnabled()).toBe(true);
+      expect(await page.locator('[data-run="succeeded"]').count()).toBe(3);
+      expect(state.requests).toHaveLength(5);
+      expect(attempts).toHaveLength(2);
+      expect(errors).toEqual([]);
+    },
+  );
+
   it.each(["ja", "en"] as const)(
     "keeps failed and successful actions together beside unconfirmed retries in %s",
     async (locale) => {
       const { page, rows, failure, errors } = await renderMixedBatch(locale, 4);
       await page.route("**/app/api/v1/jobs/*/retry", (route) => route.abort());
       await page.locator("#app-retry-failed-render").click();
-      await page.locator("[data-retry-notice]").waitFor();
+      await checkUnconfirmed(page, locale, 3);
       expect(await rows.locator('[data-run="unconfirmed"]').count()).toBe(3);
       expect(await failure.count()).toBe(1);
       const more = failure.locator(".row-details > summary");
       for (const width of [320, 390, 1280]) {
         await page.setViewportSize({ width, height: 850 });
         await checkRowActions(rows, width);
+        const positions = () =>
+          failure
+            .locator(".primary-actions a:visible, .row-details > summary")
+            .evaluateAll((nodes) =>
+              nodes.map((node) => {
+                const row = node
+                  .closest(".document-row")
+                  ?.getBoundingClientRect();
+                if (!row) throw new Error("Missing document row");
+                const box = node.getBoundingClientRect();
+                return [
+                  box.left - row.left,
+                  box.top - row.top,
+                  box.width,
+                  box.height,
+                ];
+              }),
+            );
+        const before = await positions();
         await more.press("Enter");
         await failure.locator(".inputs h2").waitFor();
+        expect(await positions()).toEqual(before);
         await checkRowActions(rows, width);
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth),
         ).toBeLessThanOrEqual(width);
         await more.press("Space");
         expect(await failure.locator(".row-details[open]").count()).toBe(0);
+        expect(await positions()).toEqual(before);
       }
       expect(errors).toEqual([]);
     },
@@ -4186,9 +4274,11 @@ describe("App render in the selected browser", () => {
       const panel = failure.locator(".row-details[open]");
       if (width <= 390) await panel.locator("[data-choose-fixed]").waitFor();
       await checkRowActions(rows, width, true);
-      await checkTextReflow(panel);
+      await checkTextReflow(failure);
       expect(
-        await panel.evaluate((node) => node.getBoundingClientRect().width),
+        await panel
+          .locator(".result")
+          .evaluate((node) => node.getBoundingClientRect().width),
       ).toBeGreaterThanOrEqual(160);
       await more.press("Space");
       expect(await panel.count()).toBe(0);
@@ -4229,7 +4319,12 @@ describe("App render in the selected browser", () => {
       await page.setViewportSize({ width, height: 850 });
       await checkRowActions(rows, width);
       const reset = await page.locator("#app-reselect").evaluate((node) => {
-        const { right, height } = node.getBoundingClientRect();
+        const { right, height, top, bottom } = node.getBoundingClientRect();
+        const title = document
+          .querySelector("#app-selection-status")
+          ?.getBoundingClientRect();
+        if (!title || title.bottom <= top || title.top >= bottom)
+          throw new Error("Choose again wrapped below the file count");
         return { right, height };
       });
       if (width <= 390) expect(reset.height).toBeGreaterThanOrEqual(44);
@@ -4254,7 +4349,7 @@ describe("App render in the selected browser", () => {
       for (const gap of gaps) {
         expect(Math.abs(gap.right - reset.right)).toBeLessThanOrEqual(2);
         expect(gap.offset).toBeLessThanOrEqual(2);
-        expect(gap.below).toBeGreaterThan(2);
+        expect(gap.below).toBeGreaterThan(width <= 390 ? 8 : 2);
       }
       expect(
         await page
@@ -4299,21 +4394,29 @@ describe("App render in the selected browser", () => {
     for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 850 });
       await checkRowActions(rows, width);
+      // More stays beside Edit. Measure the disclosed body below both
+      // controls, not the native details element that also owns the toggle.
       const panel = await failure
-        .locator(".row-details[open]")
+        .locator(".row-details[open] > .result")
         .evaluate((node) => {
           const box = node.getBoundingClientRect();
-          const edit = node.parentElement
-            ?.querySelector("[data-edit]")
+          const row = node.closest(".conversion")?.getBoundingClientRect();
+          const toggle = node.parentElement
+            ?.querySelector("summary")
             ?.getBoundingClientRect();
-          if (!edit) throw new Error("Missing Edit TeX");
+          if (!row || !toggle) throw new Error("Missing conversion actions");
           return {
             width: box.width,
-            gap: box.left - edit.right,
+            gap: box.top - toggle.bottom,
+            edges: Math.max(
+              Math.abs(box.left - row.left),
+              Math.abs(box.right - row.right),
+            ),
             overflow: node.scrollWidth - node.clientWidth,
           };
         });
       expect(panel.gap).toBeGreaterThanOrEqual(6);
+      expect(panel.edges).toBeLessThanOrEqual(1);
       expect(panel.width).toBeGreaterThanOrEqual(160);
       expect(panel.overflow).toBeLessThanOrEqual(0);
       if (locale === "ja") {
@@ -4329,7 +4432,7 @@ describe("App render in the selected browser", () => {
         expect(intact).toBe(true);
       }
       const left = await failure
-        .locator(".row-details > summary, .inputs h2, .job-technical > summary")
+        .locator("[data-edit], .inputs h2, .job-technical > summary")
         .evaluateAll((nodes) =>
           nodes.map((n) => n.getBoundingClientRect().left),
         );
@@ -4417,7 +4520,7 @@ describe("App render in the selected browser", () => {
     const documentName = await unknown.locator("h2 a").innerText();
     expect(await page.locator("[data-retry-notice]").innerText()).toBe(
       locale === "ja"
-        ? documentName + " は、再試行できたか分かりません。"
+        ? documentName + "の再実行を確認できませんでした。"
         : "Could not confirm the retry for " + documentName + ".",
     );
     expect(await reason.isVisible()).toBe(false);
@@ -4627,6 +4730,9 @@ describe("App render in the selected browser", () => {
     expect(
       await page.locator("#app-render-batch-summary").innerText(),
     ).toContain("2 of 2 completed");
+    expect(
+      await page.locator("#app-download-successful-render").innerText(),
+    ).toBe("Save all PDFs");
     const downloading = page.waitForEvent("download");
     await page.locator("#app-download-successful-render").click();
     expect((await downloading).suggestedFilename()).toBe(
@@ -5159,8 +5265,15 @@ describe("App render in the selected browser", () => {
     expect(await pending.count()).toBe(2);
     expect(await retry.isHidden()).toBe(true);
     expect(await summary.innerText()).toContain("Not confirmed 2");
-    for (const box of await pending.getByRole("checkbox").all())
+    // A spare worker must not implicitly resubmit the three finished files.
+    for (const box of await pending.getByRole("checkbox").all()) {
+      expect(await start(page).isDisabled()).toBe(true);
+      await page.locator("#app-render-form").dispatchEvent("submit");
+      expect(await checkAgain.isEnabled()).toBe(true);
+      expect(state.requests).toHaveLength(5);
       await box.uncheck();
+    }
+    expect(await start(page).isEnabled()).toBe(true);
     await start(page).click();
     await finish(page);
     expect(state.requests).toHaveLength(8);

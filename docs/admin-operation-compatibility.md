@@ -123,7 +123,11 @@ Local MCP の任意権限 `render:fonts:prepare` は、ツール提供まで管�
 
 [フォントの追加](font-fetch.md#browser-handoff)ではブラウザーのログインが必要です。本人用は `private`、全員用は管理者とオーナーだけが `shared` を指定できます。全員用では検査後に `sharing.shareTerms` で各ファイルの利用条件と書体ごとの埋め込み制限を確認し、共有する場合にだけ `confirm: true` を送ります。利用条件だけで共有を止めることはありません。管理キーでは追加できません。
 
-[ブラウザー用の取得API](font-fetch.md#browser-handoff) は4配布元で `query` とページ内の `index` を受け付けます。Fontsource では候補の `subset` も指定します。従来の識別子指定も使えます。組の一覧では削除を妨げる参照がある場合に `deleteBlocked`、自動更新が稼働していない場合や不明な場合に `automaticReason` を返します。他の利用者の更新設定は開示しません。
+[ブラウザー用の取得API](font-fetch.md#browser-handoff) は Google Fonts、GitHub Releases、Fontsource で `query` とページ内の `index` を受け付けます。Fontsource では候補の `subset` も指定します。GitHub Releases と Fontsource は従来の識別子指定も使えます。
+
+Debian は信頼情報があっても検索、直接指定、取得設定への指定を 400 で拒否します。保存済みの選択は保持し、読み出しと取得の対象から外します。利用可能な選択が残らなければ取得はオフです。CLI は既存の更新対象を扱い、配布元を選べません。一般利用者が所有するフォントは週次更新の対象外です。
+
+組の一覧では削除を妨げる参照がある場合に `deleteBlocked`、自動更新が稼働していない場合や不明な場合に `automaticReason` を返します。他の利用者の更新設定は開示しません。
 
 ブラウザー用の `GET /app/api/v1/fonts/families` は各組の `automaticActive` を返します。自動更新の稼働対象は `true`、実行されない場合は `false`、他の人の外部フォントなど確認できない場合は `null` です。週次更新は[管理者が許可した配布元と対象ごとの通常更新設定](font-fetch.md#update-authorization)に従います。履歴の `last` は更新対象の所有者だけに返します。管理 CLI と管理 API の設定項目は変わりません。
 
@@ -137,7 +141,7 @@ Standalone の管理 Web の「システム」は `GET /admin/api/v1/system/stat
 | --------------------------------------------------- | :--: | :------: | :-----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 管理者のログイン・資格情報登録                      |  ○   |    ○     |    ○    | `auth login --api-key-stdin`。Webは設定済みのログイン方式。                                                                                                         |
 | 管理者のログアウト・保存した資格情報の削除          |  ○   |    ○     |    ○    | `auth logout`。端末に保存した管理APIキーを削除。Webは操作中のセッションを終了。                                                                                     |
-| 自分のフォント更新設定、容量、履歴を確認 | ○ | ○ | △ | [管理画面](/admin/fonts/)では全員用の一覧と更新状況、本人の詳細ログを表示します。使用量は[本人用フォント](/app/fonts/)で確認します。全項目は `system font-updates`（`GET /system/font-updates`）。予約分を含む使用量と保存済み設定を表示。CLI は対象と対象別の履歴が省略されたとき、それぞれの表示上限を示します。履歴に保存先変更の記録がある場合だけ、取消に中断理由を併記します。回収済みの版は成功履歴の retired が true になり、管理 Web と CLI ではその版に戻せない理由を表示します。旧応答では省略されます。対象ごとの任意項目 retirement の回収設定は互換用の固定値です。管理画面では省き、CLI では固定値と明記します。履歴の省略にかかわらず記録があれば[バックアップの確認](font-retirement-deferral.md)で前回回収を見送った理由と確認日時も表示します。管理画面はブラウザーの時間帯、CLI と API は UTC です。管理 Web は詳細ログの取得時に X-Expected-Admin-Actor で利用者と権限の一致を確認します。サーバー設定の概要画面ではこの API を呼び出しません。 |
+| 自分のフォント更新設定、容量、履歴を確認 | ○ | ○ | △ | [管理画面](/admin/fonts/)では本人が所有する共有フォントの自動更新行に履歴を表示します。対応する行がない本人の履歴は一覧の下に残します。管理者セッションで `X-Font-Family-Links: 1` を指定した場合だけ、使用中の共有フォントの代表 ID を `sharedFontId` で返します。使用量は[本人用フォント](/app/fonts/)で確認します。全項目は `system font-updates`（`GET /system/font-updates`）。予約分を含む使用量と保存済み設定を表示。CLI は対象と対象別の履歴が省略されたとき、それぞれの表示上限を示します。履歴に保存先変更の記録がある場合だけ、取消に中断理由を併記します。回収済みの版は成功履歴の retired が true になり、管理 Web と CLI ではその版に戻せない理由を表示します。旧応答では省略されます。対象ごとの任意項目 retirement の回収設定は互換用の固定値です。管理画面では省き、CLI では固定値と明記します。履歴の省略にかかわらず記録があれば[バックアップの確認](font-retirement-deferral.md)で前回回収を見送った理由と確認日時も表示します。管理画面はブラウザーの時間帯、CLI と API は UTC です。管理 Web は詳細ログの取得時に X-Expected-Admin-Actor で利用者と権限の一致を確認します。サーバー設定の概要画面ではこの API を呼び出しません。 |
 | 自分の既存の対象ごとにフォント更新の希望を保存 | ○ | ○ | × | CLI と API で理由を指定して保存。固定バージョンは変更不可。競合時は[再読込後に確認](font-supply-contract.md#b15b22-target-preferences)。 `system set-font-updates <id>`（`PATCH /system/font-updates`）。対象の有効化、通常の週次更新、セキュリティ更新を別々に保存。外部取得分は[ファミリー単位](font-fetch.md#family-selection-and-display)で管理します。保存だけでは更新は始まりません。取得を許可した配布元で対象と通常更新を有効にすると、固定版を除いて週次更新の対象になります。セキュリティ更新の設定だけでは動きません。 |
 | 復元後の Fontsource 停止を確認・解除 | ○ | ○ | ○ | 停止中はシステムに理由と[フォント](/admin/fonts/)へのリンクを表示。確認と解除はフォント画面で行います。`system preview-fontsource`（`POST /system/fontsource/preview`）で再検査し、同じ管理者が `system confirm-fontsource --preview-token TOKEN --yes`（`POST /system/fontsource/confirm`）で一度だけ承認。対話 CLI はトークン省略時に再検査し、警告を確認後に適用。 |
 | ダッシュボード・稼働状態                            |  ○   |    ○     |    ○    | `system status`。CLIは基礎データを表示。                                                                                                                            |
@@ -202,7 +206,7 @@ Standalone の管理 Web の「システム」は `GET /admin/api/v1/system/stat
 | バックアップの削除候補・容量予算・保持超過の確認    |  ○   |    ○     |    ○    | `backup retention`、Admin API `GET /backups/retention`、または管理Webの「バックアップを残す期間と量」。管理Webでは削除予定を日時で表示し、一覧には作成日時、サイズ、検証済みや次の整理で削除などの状態を表示。 |
 | バックアップから本番DBとストレージを復元 | × | × | × | サーバーの root 専用。[サーバーの設定](#サーバーの設定)を参照。 |
 | TeX環境の状態・イメージ・言語一覧                   |  ○   |    ○     |    ○    | `tex status`、`tex images`、`tex languages`。署名済み勧告の重要度と修正候補、Debian の固定値を確認できます。                                                                                                                       |
-| TeX環境の国設定・解除                               |  ○   |    ○     |    ○    | `tex country set`、`tex country clear`。                                                                                                                            |
+| TeX環境の国設定・解除                               |  ○   |    ○     |    ○    | `tex country set`、`tex country clear`。管理Webでは国名を一覧から選択します。言語の表示順だけが変わり、選択済みの言語は変わりません。 |
 | TeX環境のパッケージ、フォント検索                   |  ○   |    ○     |    ○    | `tex packages`、`tex fonts`。                                                                                                                                       |
 | TeX環境の適用・ロールバック                         |  ○   |    ○     |    ○    | `tex apply`、`tex rollback`。`tex apply` のイメージには 2026-12-03-r2 のようなリビジョンも指定できます。                                                            |
 | TeXイメージの通常・セキュリティ自動更新設定         |  ○   |    ○     |    ○    | `tex policy --normal weekly --security on --reason Maintenance --yes`、`POST /tex-environment/update-policy`。所有者のみ変更できます。                              |

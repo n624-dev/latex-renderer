@@ -11,6 +11,8 @@ import {
   CSRF_COOKIE,
 } from "@latex-renderer/auth";
 import { fontFetchPolicyKey, FontUpdates } from "@latex-renderer/database";
+// Use the route's live contract instance, not a second copy from contracts/src.
+import { selectableFontProviders } from "../../apps/admin-api/src/routes/font-transfers.js";
 import {
   workerFontInspection,
   verifyFontInspection,
@@ -31,6 +33,19 @@ import * as reader from "../../apps/renderer-worker/src/font-inspection.js";
 import { authority } from "./fontsource.js";
 import { registration } from "./font-evidence.js";
 import { defined } from "./assert-defined.js";
+
+// Exercise the dormant adapter with real session, signature, policy and
+// publication checks. Only the release's list of offered sources changes.
+export function includeDebianInAdapterTest() {
+  const offered = new Set(selectableFontProviders);
+  offered.add("debian-main");
+  const spy = vi
+    .spyOn(selectableFontProviders, "has")
+    .mockImplementation((id) => offered.has(id));
+  onTestFinished(() => {
+    spy.mockRestore();
+  });
+}
 
 export async function transferFixture(
   role: "user" | "admin" = "user",
@@ -300,6 +315,7 @@ export async function transferFixture(
     );
   }
   return {
+    app,
     runtime,
     request,
     headers,

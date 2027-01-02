@@ -29,7 +29,7 @@ import {
   resourceWaitLabel,
   TERMINAL_JOB_STATUSES,
 } from "../render/job-status.js";
-import { escape, messageHtml as m } from "./html.js";
+import { escape, messageHtml as m, pageCountHtml } from "./html.js";
 import { dateHtml, formatDate, formatEngine, formatBytes } from "../format.js";
 import {
   type Conversion,
@@ -505,8 +505,8 @@ export function followJob(
       pins.hidden = true;
       return;
     }
-    pins.hidden = false;
     showJobPins(pins, id, owner, detail ? fetcher : undefined, names);
+    pins.hidden = !pins.hasChildNodes();
   }
   if (detail) updatePins(detail);
   const primary = get(".primary-actions"),
@@ -1061,7 +1061,7 @@ export function followJob(
         const out = get(".outputs");
         out.hidden = false;
         required(out.querySelector("ul"), "ul").innerHTML =
-          `<li><a href="${path}/artifacts/result.pdf" download>${escape(title.replace(/\.tex$/i, ""))}.pdf</a><span>${job.previewPageCount ? m("pagesCount", { count: job.previewPageCount }) : ""}</span><span class="num r">${formatBytes(pdf.size)}</span></li>`;
+          `<li><a href="${path}/artifacts/result.pdf" download>${escape(title.replace(/\.tex$/i, ""))}.pdf</a><span class="nowrap">${job.previewPageCount ? pageCountHtml(job.previewPageCount) : ""}</span><span class="num r">${formatBytes(pdf.size)}</span></li>`;
         // PDF access can outlive page previews. Keep the requested page reachable.
         const page = requestedPage();
         if (detail && page) {

@@ -6,8 +6,8 @@ description: Apply a stable release, verify the update, and choose a recovery or
 navOrder: 68
 updated: "2027-01-02"
 since: "v1.3.6"
-revision: "d554d8907128"
-translatedFrom: "ca25b516d907"
+revision: "094e9ce6a545"
+translatedFrom: "5a02f5715f50"
 ---
 
 ## Permission changes since v1.12.2 Stable {#permission-changes}
@@ -41,11 +41,11 @@ History keeps the successful update and shows when you can no longer roll back b
 
 Old versions stay protected for 30 days after the last reference is removed. The server checks that backup creation, inspection and publication are complete and that the backup process has finished reading fonts. The same archive must pass verification in the current generation.
 
-Retirement does not wait for upload to finish. Upload failures still trigger notifications.
+The server does not wait for the upload to finish before removing old versions. Upload failures still trigger notifications.
 
-Even with shortened history, each target can show the last recorded reason for deferral and the check time. Current backup activity is unknown. A missing record establishes neither a deferral nor safe conditions for retirement.
+Even with shortened history, each target can show the last recorded reason for deferral and the check time. Current backup activity is unknown. A missing record establishes neither a deferral nor safe conditions for removal.
 
-The command shows up to 10 targets and the last 10 operations for each. The fixed retirement value in the reply does not show whether retirement is running.
+The command shows up to 10 targets and the last 10 operations for each. The fixed value for removing old versions does not show whether the server is currently removing them.
 
 `n624-latex admin system font-updates --format text`
 

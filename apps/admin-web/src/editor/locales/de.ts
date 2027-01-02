@@ -91,7 +91,7 @@ export default {
     back: "Zurück zum Projekt",
     title: "TeX-Editor",
     language: "Anzeigesprache",
-    file: "Datei",
+    file: "Dateien",
     engine: "Engine",
     template: "Vorlage",
     chooseTemplate: "Vorlage auswählen",

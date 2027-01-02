@@ -10,6 +10,17 @@ import {
 
 import { escape } from "../html.js";
 import type { AdminRenderText } from "../admin-render/workflow.js";
+
+// Never silently resubmit the finished siblings of a selected, unresolved
+// retry. Explicit deselection leaves the retry and its reserved slot intact.
+export function conversionSelection<T extends { selected: boolean }>(
+  tasks: readonly T[],
+  retained: (task: T) => boolean,
+) {
+  const selected = tasks.filter((task) => task.selected);
+  return selected.some(retained) ? [] : selected;
+}
+
 export function batchActions(message: AdminRenderText, prefix = "") {
   const label = (key: Parameters<AdminRenderText>[0]) => escape(message(key));
   return `<div class="sec-head"><div id="${prefix}render-batch-summary" class="counts" role="status"></div><div class="actions">

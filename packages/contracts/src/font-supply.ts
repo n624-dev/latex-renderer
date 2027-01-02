@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { selectableFontProviders } from "./font-upload.js";
 import {
   fontsourceMetadataSchema,
   releaseMetadataSchema,
@@ -102,6 +103,16 @@ export const fontFetchPolicySchema = z
   })
   .refine(hasProvider);
 export type FontFetchPolicy = z.infer<typeof fontFetchPolicySchema>;
+export function availableFontPolicy<T extends FontFetchPolicy>(policy: T) {
+  const providers = policy.providers.filter((id) =>
+    selectableFontProviders.has(id),
+  );
+  return {
+    ...policy,
+    providers,
+    enabled: policy.enabled && providers.length > 0,
+  };
+}
 export const fontFetchPolicyViewSchema = fontFetchPolicySchema.safeExtend({
   fontsourcePaused: z.boolean(),
 });
@@ -109,6 +120,9 @@ export type FontFetchPolicyView = z.infer<typeof fontFetchPolicyViewSchema>;
 export const saveFontFetchPolicySchema = z
   .strictObject({
     ...fetchSettings,
+    providers: fetchSettings.providers.refine((items) =>
+      items.every((id) => selectableFontProviders.has(id)),
+    ),
     expectedRevision: z
       .int()
       .min(0)
@@ -685,6 +699,7 @@ export const fontUpdateViewSchema = z.strictObject({
       z.strictObject({
         id: z.int().positive(),
         provider: fontSourceSchema.shape.source,
+        sharedFontId: fontIdSchema.optional(),
         revision: z.int().nonnegative(),
         configured: z.strictObject({
           enabled: z.boolean(),

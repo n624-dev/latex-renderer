@@ -89,7 +89,7 @@ export default {
     back: "Projeye dön",
     title: "TeX düzenleyicisi",
     language: "Arayüz dili",
-    file: "Dosya",
+    file: "Dosyalar",
     engine: "Motor",
     template: "Şablon",
     chooseTemplate: "Şablon seç",

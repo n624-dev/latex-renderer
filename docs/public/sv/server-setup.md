@@ -7,7 +7,7 @@ navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
 revision: "893d69f9c2f8"
-translatedFrom: "8f4209d9a7de"
+translatedFrom: "8d2377fb6e50"
 ---
 
 ## Välj metod {#どの手順を使うか}

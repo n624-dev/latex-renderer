@@ -38,6 +38,7 @@ export {
   fontFetchAccess,
   fontFetchPolicyKey,
   readFontFetchPolicy,
+  readStoredFontFetchPolicy,
   type FontFetchGrant,
 } from "./font-fetch-policy.js";
 export { FontUpdates } from "./font-updates.js";

@@ -6,8 +6,8 @@ description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcze�
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "14b03458a917"
-translatedFrom: "a0f49b052cc2"
+revision: "1bbd32532ab6"
+translatedFrom: "434e246d9fa8"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -36,7 +36,9 @@ Aby użyć innego silnika niż LuaLaTeX, wybierz go w **Miejsce zapisu i opcje w
 
 **[Czcionki](/app/fonts/)** Sprawdź zajęte miejsce. Wybierz nazwę, aby zobaczyć odmiany, datę dodania i licencję. Przed udostępnieniem sprawdź ograniczenia osadzania każdej odmiany.
 
-Wybierz dozwolone źródło. W Google Fonts i Fontsource wyszukaj nazwę, a w Debianie wpisz część nazwy pakietu. W Fontsource wybierz podzbiór. Użyta zostanie najnowsza wersja w formacie WOFF2. W GitHub Releases wpisz `owner/repository` i wybierz plik. Domyślnie wybrana jest najnowsza stabilna wersja. Przesyłanie plików wymaga osobnego uprawnienia.
+W [panelu zarządzania czcionkami](/admin/fonts/) rozwiń wiersz aktualizacji automatycznych, aby zobaczyć historię dodanej przez siebie czcionki udostępnionej. Pozostałe historie aktualizacji znajdziesz pod listą. Czcionki należące do zwykłych użytkowników nie są aktualizowane co tydzień.
+
+Wybierz dozwolone źródło. W Google Fonts i Fontsource wyszukaj nazwę. W Fontsource wybierz podzbiór. Użyta zostanie najnowsza wersja w formacie WOFF2. W GitHub Releases wpisz `owner/repository` i wybierz plik. Domyślnie wybrana jest najnowsza stabilna wersja. Przesyłanie plików wymaga osobnego uprawnienia.
 
 Wszystkie style i powiązane rodziny są dodawane razem. Wybierz czcionki w opcjach konwersji lub podczas zapisywania wersji w edytorze. Wymagany LuaLaTeX lub XeLaTeX. Czcionki zmienne wymagają LuaLaTeX. Wybierz do 16 grup. Łączny limit dla wszystkich stylów to 64 pliki i 64 MiB. Zapisz wersję, aby użyć czcionek w następnym podglądzie. Istniejące zadania zachowają tę wersję. Wyłączenie blokuje nowe konwersje. Nie można usunąć czcionki używanej przez zadanie lub zapisaną wersję. Po usunięciu projektu jego wersje nie blokują już usunięcia czcionki.
 
@@ -84,7 +86,7 @@ Otwórz konwersję w historii. Szczegóły pokazują czas etapów i oznaczają p
 
 Nazwy, osadzenie i podzbiory czcionek w PDF są porównywane oddzielnie od zarejestrowanych wersji przypiętych do każdego zadania. Nowa kontrola się nie rozpoczyna. Brakujące lub niepełne wpisy są pomijane.
 
-Właściciel widzi powód i termin przechowywania w szczegółach projektu oraz konwersji. Przed zapisem zmiany sprawdź w podglądzie, ile wyników wygaśnie od razu.
+Właściciel widzi powód i termin przechowywania w szczegółach projektu oraz konwersji. Przed zapisaniem wybierz **Sprawdź zmiany**. Porównaj obecny i nowy termin dla wybranego wyniku. Jeśli jakieś wyniki wygasną od razu, zobaczysz ich liczbę.
 
 Otwórz projekt dla nowych konwersji lub szczegóły jednego niechronionego wyniku. W polu **Czas przechowywania (godziny)** wpisz liczbę całkowitą z podanego zakresu lub wybierz **Dziedzicz czas przechowywania**. Wynik dziedziczy czas z projektu. Na stronie pamięci nie można usuwać wersji końcowych ani wyników zachowanych oddzielnie.
 

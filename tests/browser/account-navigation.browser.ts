@@ -73,20 +73,27 @@ async function positions(page: Page) {
 }
 
 async function checkAccountSpacing(page: Page) {
-  const gaps = await page.locator(".top [data-name]").evaluate((label) => {
-    const icon = label.previousElementSibling;
-    const arrow = label.nextElementSibling;
-    const group = label.parentElement;
-    if (!icon || !arrow || !group) throw new Error("Missing account controls");
-    const box = label.getBoundingClientRect();
-    const end = arrow.getBoundingClientRect();
-    return [
-      box.left - icon.getBoundingClientRect().right,
-      end.left - box.right,
-      group.getBoundingClientRect().right - end.right,
-    ].map(Math.round);
-  });
-  expect(gaps).toEqual([8, 8, 0]);
+  const { gaps, groupRight, arrowRight } = await page
+    .locator(".top [data-name]")
+    .evaluate((label) => {
+      const icon = label.previousElementSibling;
+      const arrow = label.nextElementSibling;
+      const group = label.parentElement;
+      if (!icon || !arrow || !group)
+        throw new Error("Missing account controls");
+      const box = label.getBoundingClientRect();
+      const end = arrow.getBoundingClientRect();
+      const groupRight = group.getBoundingClientRect().right;
+      const gaps = [
+        box.left - icon.getBoundingClientRect().right,
+        end.left - box.right,
+        groupRight - end.right,
+      ].map(Math.round);
+      return { gaps, groupRight, arrowRight: end.right };
+    });
+  // Verify the edges land on the same pixel before comparing signed zero.
+  expect(Math.round(groupRight)).toBe(Math.round(arrowRight));
+  expect(gaps.map((gap) => (Object.is(gap, -0) ? 0 : gap))).toEqual([8, 8, 0]);
 }
 
 async function checkCountSpacing(
@@ -326,6 +333,16 @@ it.each(displayLocales)(
         }),
       ).toBeLessThan(1);
       expect(await summary.boundingBox()).toEqual(slot);
+      const gap = await label.evaluate((node) => {
+        const link = document.querySelector('.top-end > a[href="/app/"]');
+        const icon = node.previousElementSibling;
+        if (!link || !icon) throw new Error("Missing PDF link or account icon");
+        return (
+          icon.getBoundingClientRect().left - link.getBoundingClientRect().right
+        );
+      });
+      expect(gap).toBeGreaterThanOrEqual(4);
+      expect(gap).toBeLessThanOrEqual(16);
       await label.evaluate((node, full) => {
         node.textContent = full;
       }, longName);

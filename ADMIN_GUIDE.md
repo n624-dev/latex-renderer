@@ -331,8 +331,8 @@ archives immediately. See the preview and confirmation commands in the
 ### External font permissions
 
 Open **Administration → Fonts → External font downloads** to save the
-download policy. Use the row menu to disable or delete a shared font. If the font is in use, the menu explains why deletion is unavailable. Expand a font name under **Automatic updates** to see why updates are off. For manual uploads, desktop rows show dashes for the result and check time. Phones omit both fields. Google Fonts uses
-a name search. Search Debian by part of a package name. Enter the GitHub repository and choose a release file. For Fontsource choose a family and subset. Selecting a family includes
+download policy. Use the row menu to disable or delete a shared font. If the font is in use, the menu explains why deletion is unavailable. Expand a font name to see why updates are off. For manual uploads, desktop rows show dashes for the result and check time. Phones omit both fields. Google Fonts uses
+a name search. Enter the GitHub repository and choose a release file. For Fontsource choose a family and subset. Selecting a family includes
 every style and all linked collection names. Check the list after a lost reply
 before trying again.
 
@@ -346,7 +346,9 @@ and the revision you read in one `PATCH` to the same path with
 {"expectedRevision":0,"enabled":true,"providers":["google-fonts"],"allowUsers":false}
 ```
 
-Other provider IDs are `debian-main`, `github-releases` and `fontsource`.
+Other provider IDs are `github-releases` and `fontsource`.
+The server keeps unavailable sources in saved settings and omits them from
+the response. If none remain available, downloads are off.
 Select at least one when enabling downloads. Each save records the previous
 and new settings in the audit log. Reload after a conflict or an uncertain
 response. The read-only `fontsourcePaused` flag takes precedence after restore.
@@ -355,7 +357,7 @@ The server checks these settings during downloads and before publishing a weekly
 The [browser transfer contract](docs/font-fetch.md#browser-handoff) covers
 personal and shared additions. Sharing requires an administrator to confirm
 the inspected names and embedding restrictions. Everyone can read shared
-files through TeX. See [host setup](docs/font-fetch.md#host-setup) for Debian trust, weekly settings, backup checks and rollback.
+files through TeX. See [host setup](docs/font-fetch.md#host-setup) for weekly settings, backup checks and rollback.
 
 ### Font update status
 
@@ -364,7 +366,7 @@ not read your account or the current download policy. Check **Administration
 → Fonts → External font downloads** for the saved server settings.
 
 Check account storage in **Fonts** in the app. Administration shows shared
-font names and the last available update result. Open the technical log for
+font names and the last available update result. Expand the corresponding row for
 your operation history. For your saved preferences and quota, use
 `n624-latex admin system font-updates --format text` or
 `GET /admin/api/v1/system/font-updates` with `admin:system:read`.
@@ -375,7 +377,7 @@ pending preparation reservations. Remaining quota does not guarantee disk space.
 Standard installations support file uploads without external downloads.
 For weekly updates, allow downloads from the source and have the owner
 enable the target and weekly normal updates. The server checks each family
-automatically.
+automatically. Fonts owned by regular users are excluded from weekly updates.
 
 Retirement requires 30 continuous days without references. The server confirms
 that the backup creator has checked and published the archive and finished

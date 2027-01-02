@@ -7,7 +7,7 @@ navOrder: 69
 updated: "2027-01-01"
 since: "v1.3.6"
 revision: "9f69e236a15e"
-translatedFrom: "264d62cac203"
+translatedFrom: "225ea26d73c0"
 ---
 
 ## Zawartość kopii {#何が保存されるか}

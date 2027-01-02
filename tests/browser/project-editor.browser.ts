@@ -1052,6 +1052,9 @@ describe("Project editor failure recovery", () => {
         expect(await discard.isDisabled()).toBe(true);
         hold.resolve();
         await checkDialog("restoreUnsavedFailed");
+        expect(await dialog.getByRole("status").getAttribute("data-icon")).toBe(
+          "failure",
+        );
         expect(await discard.isEnabled()).toBe(true);
         expect(f.state.writes).toEqual([]);
 
@@ -1492,6 +1495,11 @@ describe("Project editor failure recovery", () => {
           await expect
             .poll(() => dialog.locator("#editor-conflict-status").textContent())
             .toBe("Draft file read failed");
+          expect(
+            await dialog
+              .locator("#editor-conflict-status")
+              .getAttribute("data-icon"),
+          ).toBe("failure");
           expect(await f.source.textContent()).toBe(pending);
           expect(await files.inputValue()).toBe(path);
           expect(f.state.writes).toHaveLength(1);
@@ -1860,6 +1868,9 @@ describe("Project editor failure recovery", () => {
       await expect
         .poll(() => f.page.locator("#editor-message").textContent())
         .toContain("Draft file read failed");
+      await f.page
+        .locator('#editor-message.notice[data-icon="failure"]')
+        .waitFor();
       expect(f.state.files).toEqual(new Map([["renamed.tex", "Original"]]));
       expect(f.state.version).toBe(2);
       expect(await f.source.count()).toBe(0);
@@ -1964,7 +1975,7 @@ describe("Project editor failure recovery", () => {
         );
         expect(await error.textContent()).toBe(
           locale === "ja"
-            ? `ファイル名の末尾を ${list} にしてください。`
+            ? `ファイル名の末尾を ${list.replace(/または(?=\.)/, "または ")} にしてください。`
             : `The file name must end in ${list}.`,
         );
         expect(await error.getAttribute("role")).toBe("alert");
@@ -1972,11 +1983,19 @@ describe("Project editor failure recovery", () => {
           "editor-question-error",
         );
         expect(await input.getAttribute("aria-invalid")).toBe("true");
-        const items = error.locator("span");
+        expect(await error.getAttribute("data-icon")).toBe("failure");
+        const items = error.locator(".nowrap");
         expect(await items.allTextContents()).toEqual(extensions);
         for (const width of [320, 390, 1280]) {
           await page.setViewportSize({ width, height: 850 });
           await checkTextReflow(error);
+          const dialog = defined(
+            await page.locator("#editor-question").boundingBox(),
+          );
+          expect(
+            Math.abs(dialog.x + dialog.width / 2 - width / 2),
+          ).toBeLessThan(2);
+          expect(Math.abs(dialog.y + dialog.height / 2 - 425)).toBeLessThan(2);
           for (const item of await items.all()) await checkSingleLine(item);
         }
         await input.fill("corrected.tex");
@@ -2010,23 +2029,104 @@ describe("Project editor failure recovery", () => {
     },
   );
 
+  it.each(["ja", "en"] as const)(
+    "keeps a duplicate rename editable in %s",
+    async (locale) => {
+      const f = await editorRecoveryFixture({
+        locale,
+        extraFiles: { "chapter.tex": "Chapter" },
+        viewport: { width: 1280, height: 850 },
+      });
+      const { page } = f;
+      try {
+        expect(await page.locator("#editor-files-pane h2").innerText()).toBe(
+          locale === "en" ? "Files" : "ファイル",
+        );
+        await page.locator('#editor-tree button[value="chapter.tex"]').click();
+        await expect.poll(() => f.source.textContent()).toBe("Chapter");
+        const main = page.locator('#editor-tree button[value="main.tex"]');
+        expect(
+          await main.evaluate(
+            (node) => getComputedStyle(node).textDecorationLine,
+          ),
+        ).toBe("none");
+        expect(
+          await main
+            .locator("span")
+            .evaluate((node) => getComputedStyle(node).textDecorationLine),
+        ).toBe("underline");
+        expect(
+          await main
+            .locator("small")
+            .evaluate((node) => getComputedStyle(node).textDecorationLine),
+        ).toBe("none");
+        await f.fileAction("#editor-rename-file", "main.tex");
+        const error = page.locator(
+          '#editor-question[open] #editor-question-error.notice[data-icon="failure"]',
+        );
+        await error.waitFor();
+        expect(await error.innerText()).toBe(
+          locale === "en"
+            ? english.existingFile
+            : "同じ名前のファイルがすでにあります。",
+        );
+        const input = page.locator("#editor-input");
+        expect(await input.inputValue()).toBe("main.tex");
+        expect(await input.getAttribute("aria-invalid")).toBe("true");
+        expect(
+          await input.evaluate((node) => node === document.activeElement),
+        ).toBe(true);
+        expect(await page.locator("#editor-message").textContent()).toBe("");
+        expect(f.state.mutations).toBe(0);
+        await input.fill("renamed.tex");
+        expect(await error.isHidden()).toBe(true);
+        expect(await input.getAttribute("aria-invalid")).toBeNull();
+        await input.press("Enter");
+        await expect
+          .poll(() => page.locator("#editor-files").inputValue())
+          .toBe("renamed.tex");
+        expect(f.state.files).toEqual(
+          new Map([
+            ["main.tex", "Original"],
+            ["renamed.tex", "Chapter"],
+          ]),
+        );
+        expect(f.state.mutations).toBe(1);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
   it("removes an old file error but keeps an unrelated notice on the next file action", async () => {
     const f = await editorRecoveryFixture();
     const message = f.page.locator("#editor-message");
     const selected = () => f.page.locator("#editor-files").inputValue();
     try {
       await f.fileAction("#editor-new-file", "main.tex");
-      await expect
-        .poll(() => message.textContent())
-        .toBe("同じ名前のファイルがすでにあります。");
+      const duplicate = f.page.locator(
+        '#editor-question[open] #editor-question-error.notice[data-icon="failure"]',
+      );
+      await duplicate.waitFor();
+      expect(await duplicate.textContent()).toBe(
+        "同じ名前のファイルがすでにあります。",
+      );
+      expect(await message.textContent()).toBe("");
+      const input = f.page.locator("#editor-input");
+      expect(await input.inputValue()).toBe("main.tex");
+      expect(f.state.mutations).toBe(0);
       f.state.failSaves = 1;
-      await f.fileAction("#editor-new-file", "chapter.tex");
+      await input.fill("chapter.tex");
+      expect(await duplicate.isHidden()).toBe(true);
+      await f.page.locator("#editor-accept").click();
       await expect
         .poll(() => message.textContent())
         .toContain("Temporary save failure");
+      expect(await message.getAttribute("data-icon")).toBe("failure");
       await f.fileAction("#editor-new-file", "chapter.tex");
       await expect.poll(selected).toBe("chapter.tex");
       expect(await message.textContent()).toBe("");
+      expect(await message.getAttribute("data-icon")).toBeNull();
 
       await f.page.route("**/app/api/v1/me/locale", (route) =>
         route.fulfill({
@@ -2426,6 +2526,63 @@ describe("Project editor failure recovery", () => {
       await f.page.close();
     }
   });
+
+  it.each(["en", "ja"] as const)(
+    "spaces the PDF controls at narrow and wide widths in %s",
+    async (locale) => {
+      const f = await editorRecoveryFixture({
+        locale,
+        viewport: { width: 320, height: 850 },
+        loadPdf: () => fixturePdf(false),
+      });
+      const { page } = f;
+      try {
+        await page.locator('button[data-panel="preview"]').click();
+        const bar = page.locator("#editor-preview .editor-pane-bar");
+        const save = page.locator("#editor-pdf");
+        const menu = bar.locator("#editor-view-menu");
+        const panel = menu.locator(":scope > div");
+        const summary = menu.locator("summary");
+        await save.waitFor();
+        for (const width of [320, 390, 1280]) {
+          await page.setViewportSize({ width, height: 850 });
+          expect(await menu.getAttribute("open")).toBeNull();
+          expect(await panel.isHidden()).toBe(true);
+          await checkTextReflow(bar);
+          const bounds = defined(await bar.boundingBox());
+          const prev = defined(
+            await page.locator("#editor-prev").boundingBox(),
+          );
+          const fit = defined(await summary.boundingBox());
+          const pdf = defined(await save.boundingBox());
+          const inset = prev.x - bounds.x;
+          expect(inset).toBeGreaterThanOrEqual(8);
+          expect(
+            bounds.x + bounds.width - pdf.x - pdf.width,
+          ).toBeGreaterThanOrEqual(inset - 1);
+          expect(pdf.x - fit.x - fit.width).toBeGreaterThanOrEqual(8);
+
+          // A closed details element can still report rectangles for its contents.
+          // Check the positioned panel and both controls while they are in use.
+          await summary.click();
+          await checkTextReflow(panel);
+          await checkTextReflow(bar);
+          for (const id of ["editor-zoom", "editor-preview-mode"]) {
+            const control = panel.locator("#" + id);
+            await checkTextReflow(control);
+            await control.click({ trial: true });
+          }
+          expect(await save.boundingBox()).toEqual(pdf);
+          await page.keyboard.press("Escape");
+          await panel.waitFor({ state: "hidden" });
+          expect(await menu.getAttribute("open")).toBeNull();
+          await checkTextReflow(bar);
+        }
+      } finally {
+        await page.close();
+      }
+    },
+  );
 
   it.each(["new result", "format switch"] as const)(
     "clears the previous desktop preview on failure and retries the requested page: %s",
@@ -2999,6 +3156,11 @@ describe("Project editor failure recovery", () => {
         }
         await error.waitFor({ timeout: 16_000 });
         expect(await error.innerText()).toBe(english.pngUnavailable);
+        expect(await canvas.isHidden()).toBe(true);
+        expect(await f.page.locator("#editor-pdf").isHidden()).toBe(true);
+        expect(
+          await f.page.locator("#editor-pdf").getAttribute("href"),
+        ).toBeNull();
         await retry.click();
         await expect
           .poll(() => canvas.getAttribute("aria-label"), { timeout: 5000 })

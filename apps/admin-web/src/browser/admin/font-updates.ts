@@ -14,6 +14,7 @@ import {
   variants,
   licenseLabel,
   deletionReason,
+  disabledFontPrefix,
   fontQuestion,
   readFamilies,
   familyUrl,
@@ -52,27 +53,46 @@ export function readFontUpdates(value: unknown, previous?: FontUpdateView) {
 }
 
 type FontTarget = FontUpdateView["targets"][number];
-function targetDetails(
-  { adminMessage: t, esc }: AdminView,
-  target: FontTarget,
-) {
-  const revision = (value: number | null) =>
-    value === null ? esc(t("none")) : `r${value}`;
-  return `<details class="wide" id="font-target-${target.id}"><summary>${esc(t("versionDetails"))}</summary><dl class="kv">
- <dt>${esc(t("version"))}</dt><dd>${revision(target.revision)}</dd>
- <dt>${esc(t("fontActive"))}</dt><dd>${revision(target.activeRevision)}</dd>
- <dt>${esc(t("fontLastGood"))}</dt><dd>${revision(target.lastGoodRevision)}</dd></dl></details>`;
+
+// The family list deliberately has no target IDs. Never infer an association
+// from a provider, display name, date or the position in either page.
+export function partitionFontHistory(items: Family[], targets: FontTarget[]) {
+  const matched = new Map<string, FontTarget>();
+  const other = targets.filter((target) => {
+    const id = target.sharedFontId;
+    if (
+      !id ||
+      target.activeRevision === null ||
+      targets.filter((t) => t.sharedFontId === id).length !== 1
+    )
+      return true;
+    const candidates = items.filter((item) => item.id === id);
+    const family = candidates.length === 1 ? candidates[0] : undefined;
+    if (
+      !family ||
+      family.scope !== "shared" ||
+      family.source !== target.provider ||
+      manual(family) ||
+      family.last === undefined
+    )
+      return true;
+    matched.set(id, target);
+    return false;
+  });
+  return { matched, other };
 }
 
-function content(view: AdminView, data: FontUpdateView) {
+function targetContent(
+  view: AdminView,
+  target: FontTarget,
+  standalone: boolean,
+) {
   const { adminMessage: t, esc } = view;
   const label = (key: AdminMessage) => esc(t(key));
   const row = (key: AdminMessage, value: string) =>
     `<dt>${label(key)}</dt><dd>${value}</dd>`;
-
-  const limit = { count: fontUpdateViewLimit };
-  const date = (value: string | null) =>
-    `<span class="nowrap">${esc(formatDate(value, document.documentElement.lang, "log"))}</span>`;
+  const date = (value: string) =>
+    `<time class="nowrap" datetime="${esc(value)}">${esc(formatDate(value, appLanguage(), "log"))}</time>`;
   const roles = {
     active: "fontActive",
     last_good: "fontLastGood",
@@ -85,52 +105,65 @@ function content(view: AdminView, data: FontUpdateView) {
     interrupted: "fontInterrupted",
     cancelled: "fontCancelled",
   } as const;
-  function retirementDetails(status: FontTarget["retirement"]) {
-    // The legacy collection flag is constant. Only the recorded check describes this target.
-    const check = status?.lastDeferral;
-    if (!check) return "";
-    return `<h4 class="after-block">${label("fontCollection")}</h4><dl class="kv">
-      ${row("fontLastDeferral", label(fontDeferralLabels[check.reason]))}
-      ${row("checkedAt", `<time datetime="${esc(check.checkedAt)}">${esc(formatDate(check.checkedAt, document.documentElement.lang))}</time>`)}
-    </dl>`;
-  }
-  const failureReason = (
-    op: FontUpdateView["targets"][number]["history"][number],
-  ) => {
-    if (!op.failure) return "";
-    const failure = label(failures[op.failure]);
+  const { id, history, historyTruncated } = target;
+  const slot = (role: "active" | "last_good", revision: number | null) => {
+    const finished = history.find((op) => op.role === role)?.finishedAt;
     return row(
-      "reason",
-      op.cancellationReason
-        ? failure + "<br>" + label("fontStorageChanged")
-        : failure,
+      roles[role],
+      revision === null
+        ? label("none")
+        : finished
+          ? date(finished)
+          : label("fontPresent"),
     );
   };
-  return `${data.truncated ? `<p class="small muted">${esc(t("fontRecentTargets", limit))}</p>` : ""}
-  ${
-    data.targets
-      .map((target) => {
-        const { id, retirement, history, historyTruncated } = target;
-        return `<div class="font-settings"><div><h3>${esc(sourceName(target.provider))}</h3>
-    ${targetDetails(view, target)}
-    ${retirementDetails(retirement)}
-    </div><details class="after-block" id="font-history-${id}"><summary>${label("texHistory")} (${historyTruncated ? esc(t("fontHistoryLimit", limit)) : history.length})</summary>
-    <div class="font-history">${
-      history
-        .map(
-          (op) => `<dl class="kv" data-dated>
-      ${row("type", label(op.type === "apply" ? "texUpdateManual" : "applyAutomatically"))}
-      ${row("status", label(op.status))}
-      ${op.role ? row("fontVersionState", label(op.retired ? "fontRetired" : roles[op.role])) : ""}
-      ${failureReason(op)}
-      ${row("started", date(op.startedAt))}${row("finished", date(op.finishedAt))}
-    </dl>`,
-        )
-        .join("") || label("none")
-    }</div></details></div>`;
-      })
-      .join("") || `<dl class="kv">${row("target", label("none"))}</dl>`
-  }`;
+  // The fixed collection flag is not a check of the host's activity.
+  const check = target.retirement?.lastDeferral;
+  const columns = ["date", "type", "result", "fontContent"] as const;
+  const rows = history
+    .map((op) => {
+      const notes = [
+        op.role && label(op.retired ? "fontRetired" : roles[op.role]),
+        op.failure && label(failures[op.failure]),
+        op.cancellationReason && label("fontStorageChanged"),
+      ]
+        .filter(Boolean)
+        .join("<br>");
+      const stamp = (key: "started" | "finished", value: string) =>
+        `<div><span class="muted">${label(key)}</span> ${date(value)}</div>`;
+      return `<div role="row">
+      <div role="cell">${stamp("started", op.startedAt)}${op.finishedAt ? stamp("finished", op.finishedAt) : ""}</div>
+      <div role="cell" data-label="${label("type")}">${label(op.type === "apply" ? "texUpdateManual" : "applyAutomatically")}</div>
+      <div role="cell" data-label="${label("result")}">${label(op.status)}</div>
+      <div role="cell">${notes || label("none")}</div>
+    </div>`;
+    })
+    .join("");
+  const limit = historyTruncated
+    ? esc(t("fontHistoryLimit", { count: fontUpdateViewLimit }))
+    : history.length;
+  return `<div class="font-settings">
+    ${standalone ? `<h3>${esc(sourceName(target.provider))}</h3>` : ""}
+    <details id="font-target-${id}"><summary>${label("versionDetails")}</summary><dl class="kv">
+      ${slot("active", target.activeRevision)}${slot("last_good", target.lastGoodRevision)}
+    </dl></details>
+    ${
+      check
+        ? `<div class="font-removal"><h4>${label("fontCollection")}</h4><dl class="kv">
+      ${row("fontLastDeferral", label(fontDeferralLabels[check.reason]))}
+      ${row("checkedAt", `<time datetime="${esc(check.checkedAt)}">${esc(formatDate(check.checkedAt, appLanguage()))}</time>`)}
+    </dl></div>`
+        : ""
+    }
+    <details id="font-history-${id}"><summary><span>${label("texHistory")} (${limit})</span></summary>
+      ${
+        rows
+          ? `<div class="font-history" role="table" aria-label="${label("texHistory")}">
+        <div role="row">${columns.map((key) => `<div role="columnheader">${label(key)}</div>`).join("")}</div>${rows}
+      </div>`
+          : label("none")
+      }
+    </details></div>`;
 }
 
 function updateResult(view: AdminView, item: Family) {
@@ -164,13 +197,24 @@ function failureRow(item: Family) {
           : last.error === "cancelled"
             ? "fontCancelledUpdate"
             : "unknownValue";
-  return `<tr role="row" class="font-failure" id="failure-${item.id}"><td role="cell" colspan="4">${t(reason)}</td></tr>`;
+  // Balanced wrapping can put the Japanese long vowel mark at the start of a line.
+  const message =
+    reason === "fontCheckFailed" && appLanguage() === "ja"
+      ? t(reason)
+          .split(/(?<=。)/u)
+          .map(
+            (sentence) =>
+              `<span class="font-sentence">${sentence.replace(t("fontVersion"), '<span class="nowrap">$&</span>')}</span>`,
+          )
+          .join("")
+      : t(reason);
+  return `<tr role="row" class="font-failure" id="failure-${item.id}"><td role="cell" colspan="4">${message}</td></tr>`;
 }
 function manual(item: Family) {
   return item.source === "manual" || item.automaticReason === "manual";
 }
-function groupName(item: Family, note = "") {
-  if (item.names.length === 1) return variants(item, note);
+function groupName(item: Family, note = "", prefix = "") {
+  if (item.names.length === 1) return variants(item, note, prefix);
   const name = item.names[0] ?? "";
   const count = item.names.length - 1;
   const label = t("fontGroup", { name, count });
@@ -187,7 +231,7 @@ function groupName(item: Family, note = "") {
       return `<span class="font-group-more">${phrase}</span>`;
     })
     .join(`<span>${escape(name)}</span>`);
-  return `<details><summary aria-label="${label}">${title}</summary>${note}${variants(item)}</details>`;
+  return `<details><summary aria-label="${prefix ? t("disabled") + " " : ""}${label}">${prefix}${title}</summary>${note}${variants(item)}</details>`;
 }
 function automatic(item: Family) {
   if (manual(item)) return t("fontNotApplicable");
@@ -246,6 +290,7 @@ function fontTable(
   items: Family[],
   prefix: "group" | "update",
   columns: [string, string, (item: Family) => string | null][],
+  history?: (item: Family) => string,
 ) {
   if (!items.length) return `<p>${t("fontEmpty")}</p>`;
   const headings = columns
@@ -262,7 +307,7 @@ function fontTable(
           return `<td role="cell" class="${style}${value === null ? " absent" : ""}" data-label="${escape(name)}">${value ?? "—"}</td>`;
         })
         .join("");
-      return `<tr role="row" id="${prefix}-${item.id}">${cells}</tr>${prefix === "update" ? failureRow(item) : ""}`;
+      return `<tr role="row" id="${prefix}-${item.id}">${cells}</tr>${prefix === "update" ? failureRow(item) : ""}${history?.(item) ?? ""}`;
     })
     .join("");
   return `<table role="table" class="list stack font-table"><thead role="rowgroup"><tr role="row">${headings}</tr></thead><tbody role="rowgroup">${rows}</tbody></table>`;
@@ -285,7 +330,7 @@ export function watchFontUpdates(
   const updates = document.createElement("section");
   updates.id = "font-updates";
   updates.className = "sec";
-  updates.innerHTML = `<div class="sec-head"><h2>${t("fontAuto")}</h2></div><div data-results></div><details id="font-log"><summary>${escape(view.adminMessage("fontUpdates"))}</summary><div></div></details>`;
+  updates.innerHTML = `<div class="sec-head"><h2>${t("fontAuto")}</h2></div><div data-results></div><div data-history-status></div><details id="font-log" hidden><summary>${escape(view.adminMessage("fontOtherUpdates"))}</summary><div></div></details>`;
   out.append(section, updates);
   const list = requireElement<HTMLElement>(section, "[data-fonts]"),
     results = requireElement<HTMLElement>(updates, "[data-results]"),
@@ -360,34 +405,104 @@ export function watchFontUpdates(
     pauseNotice = notice;
     if (latest) displayResults(latest);
   }
+  const body = requireElement<HTMLElement>(log, "div");
+  const historyStatus = requireElement<HTMLElement>(
+    updates,
+    "[data-history-status]",
+  );
+  historyStatus.className = "small muted";
+  let linked = /^#font-(target|history)-\d+$/.test(location.hash)
+    ? location.hash
+    : "";
+  let previous: FontUpdateView | undefined,
+    displayed: FontUpdateView | undefined;
+  let otherIds = "";
+  let familyReadFailed = false;
+  function showOther(targets: FontTarget[]) {
+    const ids = targets.map((target) => target.id).join(",");
+    const html = targets
+      .map((target) => targetContent(view, target, true))
+      .join("");
+    if (otherIds !== ids) {
+      // A page change can move a target to or from a shared row. Preserve
+      // disclosures by target, never by their former position.
+      const expanded = [...body.querySelectorAll("details[open]")].map(
+        (node) => node.id,
+      );
+      otherIds = ids;
+      body.innerHTML = html;
+      for (const id of expanded)
+        body.querySelector("#" + id)?.setAttribute("open", "");
+    } else updatePanel(body, html);
+    log.hidden = !targets.length;
+  }
   function displayResults(data: Families) {
-    return updatePanel(
-      results,
-      fontTable(data.items, "update", [
-        [msg("name"), "main", (item) => updateName(item, pauseNotice)],
-        [msg("fontAuto"), "named font-auto", automatic],
-        [
-          msg("result"),
-          "named font-result-state",
-          (item) => updateResult(view, item),
-        ],
-        [
-          msg("fontCheckedAt"),
-          "named font-checked",
-          (item) =>
-            manual(item)
-              ? null
-              : item.last
-                ? `<time>${escape(formatDate(item.last.at, appLanguage()))}</time>`
-                : item.last === null
-                  ? escape(view.adminMessage("none"))
-                  : t("unknownValue"),
-        ],
-      ]),
+    const { matched, other } = partitionFontHistory(
+      data.items,
+      displayed?.targets ?? [],
     );
+    for (const record of results.querySelectorAll(".font-record")) {
+      if (!matched.has(record.id.slice("record-".length))) record.remove();
+    }
+    const applied = updatePanel(
+      results,
+      fontTable(
+        data.items,
+        "update",
+        [
+          [msg("name"), "main", (item) => updateName(item, pauseNotice)],
+          [msg("fontAuto"), "named font-auto", automatic],
+          [
+            msg("result"),
+            "named font-result-state",
+            (item) => updateResult(view, item),
+          ],
+          [
+            msg("fontCheckedAt"),
+            "named font-checked",
+            (item) =>
+              manual(item)
+                ? null
+                : item.last
+                  ? `<time>${escape(formatDate(item.last.at, appLanguage()))}</time>`
+                  : item.last === null
+                    ? escape(view.adminMessage("none"))
+                    : t("unknownValue"),
+          ],
+        ],
+        (item) => {
+          const target = matched.get(item.id);
+          return target
+            ? `<tr role="row" class="font-record" id="record-${item.id}"><td role="cell" colspan="4">${targetContent(view, target, false)}</td></tr>`
+            : "";
+        },
+      ),
+    );
+    showOther(other);
+    if (!applied) return false;
+    if (linked && displayed) {
+      const node = updates.querySelector<HTMLDetailsElement>(linked);
+      if (node) {
+        if (log.contains(node)) log.open = true;
+        else {
+          const row = node.closest(".font-record");
+          const name =
+            row &&
+            results.querySelector<HTMLDetailsElement>(
+              "#update-" + row.id.slice("record-".length) + " .main > details",
+            );
+          if (name) name.open = true;
+        }
+        node.open = true;
+        node.scrollIntoView();
+      }
+      linked = "";
+    }
+    return true;
   }
   function display(data: Families) {
     if (!current()) return stop();
+    familyReadFailed = false;
     latest = data;
     const pending = target;
     if (
@@ -411,10 +526,11 @@ export function watchFontUpdates(
           msg("name"),
           "main",
           (item) =>
-            groupName(item) +
-            (item.state === "disabled"
-              ? `<strong>${t("disabled")}</strong>`
-              : ""),
+            groupName(
+              item,
+              "",
+              item.state === "disabled" ? disabledFontPrefix() : "",
+            ),
         ],
         [
           msg("fontProvider"),
@@ -468,6 +584,10 @@ export function watchFontUpdates(
   function watch(page: string) {
     if (!current()) return;
     reader?.stop();
+    if (page !== cursor) {
+      list.replaceChildren();
+      results.replaceChildren();
+    }
     cursor = page;
     latest = undefined;
     controls();
@@ -507,8 +627,10 @@ export function watchFontUpdates(
           seeking = undefined;
           latest = undefined;
           controls();
+          familyReadFailed = true;
           list.textContent = msg("fontLoadError");
           results.replaceChildren();
+          showOther(displayed?.targets ?? []);
           if (activeDialog?.open) invalidateDialog(view);
         }
       },
@@ -615,92 +737,71 @@ export function watchFontUpdates(
       { once: true },
     );
   };
-  watch("");
-  // Read account history only inside the log, including links from older releases.
-  const body = requireElement<HTMLElement>(log, "div");
-  let linked = /^#font-(target|history)-\d+$/.test(location.hash);
-  let previous: FontUpdateView | undefined,
-    displayed: FontUpdateView | undefined;
-  let historyReader: ReturnType<typeof startRefresh> | undefined;
-  const unavailable = () => {
+  function unavailable() {
     displayed = undefined;
-    const note = document.createElement("p");
-    note.textContent = view.adminMessage("unavailable");
-    body.replaceChildren(note);
-  };
+    showOther([]);
+    results.querySelectorAll(".font-record").forEach((row) => row.remove());
+    historyStatus.textContent = view.adminMessage("unavailable");
+  }
   function showHistory() {
-    if (!current() || !log.open || !previous || previous === displayed) return;
+    if (!current() || !previous || previous === displayed) return;
     const selection = document.getSelection();
     if (
-      body.contains(document.activeElement) ||
+      updates.querySelector(".font-settings:focus-within") ||
       (selection &&
         !selection.isCollapsed &&
-        selection.containsNode(body, true))
+        selection.containsNode(updates, true))
     )
       return false;
-    const expanded = [...body.querySelectorAll("details[open]")].map(
-      (node) => node.id,
-    );
-    body.innerHTML = content(view, previous);
-    for (const id of expanded)
-      body.querySelector("#" + id)?.setAttribute("open", "");
-    if (linked) {
-      const node = body.querySelector<HTMLDetailsElement>(location.hash);
-      if (node) {
-        node.open = true;
-        node.scrollIntoView();
-      }
-      linked = false;
-    }
     displayed = previous;
+    historyStatus.textContent = displayed.truncated
+      ? view.adminMessage("fontRecentTargets", { count: fontUpdateViewLimit })
+      : "";
+    if (latest) return displayResults(latest);
+    if (familyReadFailed) showOther(displayed.targets);
+    return true;
   }
-  lifetime.signal.addEventListener("abort", () => historyReader?.stop(), {
+  watch("");
+  const historyReader = startRefresh({
+    mode: "overview",
+    onFocus: true,
+    headers: { Accept: "application/json", "Accept-Language": appLanguage() },
+    sources: [
+      {
+        url: "/admin/api/v1/system/font-updates",
+        read(url, init) {
+          const headers = new Headers(init.headers);
+          headers.set("X-Font-Family-Links", "1");
+          headers.set(
+            "X-Expected-Admin-Actor",
+            owner.role + ":" + encodeURIComponent(owner.userId),
+          );
+          return fetch(url, { ...init, headers });
+        },
+        change(value) {
+          previous = readFontUpdates(value, previous);
+        },
+      },
+      {
+        url: "/admin/api/v1/me",
+        change(value) {
+          if (!sameIdentity(owner, value)) {
+            onActorChange();
+            return stop();
+          }
+          return showHistory();
+        },
+        unchanged: showHistory,
+      },
+    ],
+    event({ state }) {
+      if (state === "forbidden" || state === "signed-out") connection(state);
+      else if (state !== "fresh" && state !== "recovered") unavailable();
+    },
+  });
+  lifetime.signal.addEventListener("abort", () => historyReader.stop(), {
     once: true,
   });
-  log.ontoggle = () => {
-    historyReader?.stop();
-    displayed = undefined;
-    body.replaceChildren();
-    if (!log.open || !current()) return;
-    body.textContent = msg("loading");
-    historyReader = startRefresh({
-      mode: "overview",
-      onFocus: true,
-      headers: { Accept: "application/json", "Accept-Language": appLanguage() },
-      sources: [
-        {
-          url: "/admin/api/v1/system/font-updates",
-          read(url, init) {
-            const headers = new Headers(init.headers);
-            headers.set(
-              "X-Expected-Admin-Actor",
-              owner.role + ":" + encodeURIComponent(owner.userId),
-            );
-            return fetch(url, { ...init, headers });
-          },
-          change(value) {
-            previous = readFontUpdates(value, previous);
-          },
-        },
-        {
-          url: "/admin/api/v1/me",
-          change(value) {
-            if (!sameIdentity(owner, value)) {
-              onActorChange();
-              return stop();
-            }
-            return showHistory();
-          },
-          unchanged: showHistory,
-        },
-      ],
-      event({ state }) {
-        if (state === "forbidden" || state === "signed-out") connection(state);
-        else if (state !== "fresh" && state !== "recovered") unavailable();
-      },
-    });
-  };
-  if (linked) log.open = true;
   return {
     connection,
     controls,

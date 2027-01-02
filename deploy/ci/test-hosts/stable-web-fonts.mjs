@@ -1,10 +1,15 @@
 // Exercise the two Web clients' HTTPS contracts on the disposable upgraded host.
-// No browser, injected catalogue, test transport or direct database writes.
+// No browser, injected catalogue or test transport.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { readFile, realpath, lstat } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { ciHostname } from "../standalone-fixture.mjs";
+import {
+  readSetupDatabase,
+  setupDatabasePath,
+} from "../../scripts/server-setup-state.mjs";
 import {
   verifiedOwnerSession,
   verifiedPasswordSession,
@@ -19,11 +24,54 @@ const fonts = "/app/api/v1/fonts/";
 const transfers = fonts + "transfers";
 const origin = "https://" + ciHostname;
 
-function client({ session, csrf, csrfToken }, role, id) {
+export function webFailure(error) {
+  // Never copy an exception message, URL, headers, assertion values or argv.
+  const frame =
+    typeof error?.stack === "string" &&
+    error.stack.match(
+      /\n {4}at [^\n]*\/(stable-(?:web-fonts|google|weekly)|predecessor-recovery)\.mjs:(\d+):\d+\)?(?:\n|$)/,
+    );
+  const code = [error?.code, error?.cause?.code].find((value) =>
+    [
+      "ERR_ASSERTION",
+      "ENOENT",
+      "EACCES",
+      "ECONNREFUSED",
+      "ECONNRESET",
+      "ENOTFOUND",
+      "ETIMEDOUT",
+      "ERR_TLS_CERT_ALTNAME_INVALID",
+      "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+      "ERR_SQLITE_ERROR",
+    ].includes(value),
+  );
+  return {
+    code: code ?? "check-failed",
+    ...(frame && { source: frame[1], line: Number(frame[2]) }),
+  };
+}
+
+function client({ session, csrf, csrfToken }, role, id, progress) {
   assert(csrfToken && csrf === "__Host-latex_renderer_csrf=" + csrfToken);
   return async (path, method = "GET", body, status = 200) => {
     const html = path.endsWith("/");
     const binary = Buffer.isBuffer(body);
+    const resource = html
+      ? "page"
+      : path === policy
+        ? "policy"
+        : path === transfers
+          ? "transfer"
+          : path.startsWith(transfers + "/")
+            ? "selection"
+            : path.startsWith(fonts + "families")
+              ? "families"
+              : path.endsWith("/users")
+                ? "create"
+                : path.endsWith("/font-updates")
+                  ? "updates"
+                  : "visibility";
+    progress.request = { role, method, resource };
     const response = await globalThis.fetch(origin + path, {
       method,
       redirect: "error",
@@ -46,6 +94,7 @@ function client({ session, csrf, csrfToken }, role, id) {
       },
       body: binary ? body : JSON.stringify(body),
     });
+    progress.request.status = response.status;
     assert(
       [status].flat().includes(response.status),
       role + " " + method + " " + path + " returned " + response.status,
@@ -89,7 +138,8 @@ function client({ session, csrf, csrfToken }, role, id) {
   };
 }
 
-async function account(owner, role) {
+async function account(owner, role, progress) {
+  progress.step = role + "-create";
   const loginName = "ci-font-" + role;
   const password = randomBytes(32).toString("base64url");
   const { id } = await owner(
@@ -103,10 +153,13 @@ async function account(owner, role) {
     201,
   );
   assert(id);
+  progress.step = role + "-login";
+  delete progress.request;
   const api = client(
     await verifiedPasswordSession({ id, role, loginName, password }),
     role,
     id,
+    progress,
   );
   const scope = role === "admin" ? "shared" : "private";
   await api(role === "admin" ? "/admin/fonts/" : "/app/fonts/");
@@ -206,6 +259,101 @@ async function permissions(admin, user, record, pid) {
     userUpdatesDenied: true,
     debian: "inputs-absent-and-denied",
     rejections,
+  });
+}
+
+// Only after the real transfers and scheduled refresh. Seed a disabled
+// legacy setting as the installed account, never a fetch or a trust input.
+async function legacyPolicy(admin, user, ctl, show, record) {
+  await stage("stable-debian-policy");
+  const unit = "latex-renderer-admin-api.service";
+  const prior = await admin.api(policy);
+  const legacy = {
+    enabled: false,
+    allowUsers: false,
+    providers: ["google-fonts", "debian-main"],
+    revision: prior.revision + 1,
+  };
+  const stored = () =>
+    readSetupDatabase(setupDatabasePath, (db) =>
+      db
+        .prepare(
+          "SELECT value_json,updated_at,updated_by FROM system_settings WHERE key='font_fetch_policy'",
+        )
+        .get(),
+    );
+  const script = `
+    import {RendererDatabase} from "./packages/database/dist/index.js";
+    import {readFileSync} from "node:fs";
+    import assert from "node:assert/strict";
+    const {legacy,id}=JSON.parse(readFileSync(0,"utf8"));
+    const db=new RendererDatabase("/var/lib/latex-renderer/renderer.sqlite3");
+    try{
+      db.transaction(()=>{
+        const key="font_fetch_policy";
+        assert.equal(db.settings.value(key,null).revision,legacy.revision-1);
+        db.settings.upsert(key,legacy,id,new Date().toISOString());
+      });
+    } finally { db.close(); }
+  `;
+  const pid = show(unit, "MainPID");
+  ctl("stop", unit);
+  let seeded;
+  try {
+    execFileSync(
+      "/usr/sbin/runuser",
+      [
+        "-u",
+        "latex-renderer",
+        "--",
+        "/usr/bin/env",
+        "-i",
+        "PATH=/usr/local/bin:/usr/bin:/bin",
+        "/usr/local/bin/node",
+        "--input-type=module",
+        "--eval",
+        script,
+      ],
+      {
+        cwd: "/opt/latex-renderer/current",
+        input: JSON.stringify({ legacy, id: admin.id }),
+        timeout: 15000,
+        stdio: "pipe",
+      },
+    );
+    seeded = stored();
+    assert.deepEqual(JSON.parse(seeded.value_json), legacy);
+  } finally {
+    ctl("start", unit);
+  }
+  assert.notEqual(show(unit, "MainPID"), pid);
+  const visible = await admin.api(policy);
+  assert.deepEqual(visible, {
+    ...legacy,
+    providers: ["google-fonts"],
+    fontsourcePaused: prior.fontsourcePaused,
+  });
+  await providers(admin, []);
+  await providers(user, []);
+  const rejection = await admin.api(
+    policy,
+    "PATCH",
+    {
+      enabled: false,
+      allowUsers: false,
+      providers: legacy.providers,
+      expectedRevision: legacy.revision,
+    },
+    400,
+  );
+  assert.equal(rejection.error.code, "INVALID_REQUEST");
+  assert.deepEqual(stored(), seeded);
+  await record("stable-debian-policy", {
+    fixture: true,
+    hidden: true,
+    rejected: rejection.error.code,
+    preserved: true,
+    revision: legacy.revision,
   });
 }
 
@@ -372,70 +520,101 @@ async function add(actor, other, source, record) {
   return row;
 }
 
-export async function checkWebFonts({
-  login,
-  slot,
-  target,
-  record,
-  ctl,
-  show,
-}) {
+export async function checkWebFonts(options) {
+  const progress = { step: "startup" };
+  const failures = [];
+  async function capture(error) {
+    failures.push(error);
+    await options.record("stable-font-web-failed", {
+      ...progress,
+      ...webFailure(error),
+    });
+  }
+  await runWeb(options, progress, capture).catch(capture);
+  if (failures.length)
+    throw new AggregateError(failures, "Web font validation failed");
+}
+
+async function runWeb(
+  { login, slot, target, record, ctl, show },
+  progress,
+  capture,
+) {
   await stage("stable-font-policy");
   console.log(
     "QUESTION HTTPS coverage only. Browser interaction and a full seven-day interval remain unverified.",
   );
   const unit = "latex-renderer-admin-api.service";
   const worker = "latex-renderer-worker.service";
-  ctl("start", worker);
+  progress.step = "service-start";
+  progress.adminBefore = show(unit, "ActiveState");
+  ctl("start", unit, worker);
+  progress.step = "admin-pid";
   const pid = show(unit, "MainPID");
   assert.match(pid, /^[1-9]\d*$/);
+  progress.step = "admin-release";
   assert.equal(
     await realpath("/proc/" + pid + "/cwd"),
     await realpath("/opt/latex-renderer/current"),
   );
+  progress.step = "admin-environment";
   assert(
     !(await readFile("/proc/" + pid + "/environ", "utf8"))
       .split("\0")
       .some((v) => v.startsWith("NODE_OPTIONS=")),
   );
   for (const service of [unit, worker]) {
+    progress.step = service === unit ? "admin-unit" : "worker-unit";
+    progress.property = "User";
     assert.equal(
       show(service, "User"),
       service === unit ? "latex-renderer" : "latex-render-worker",
     );
+    progress.property = "Group";
     assert.equal(show(service, "Group"), "latex-renderer");
+    progress.property = "ProtectSystem";
     assert.equal(show(service, "ProtectSystem"), "strict");
+    progress.property = "NoNewPrivileges";
     assert.equal(show(service, "NoNewPrivileges"), "yes");
+    progress.property = "DropInPaths";
     assert(!show(service, "DropInPaths").includes("ci-font-clock"));
   }
+  delete progress.property;
+  progress.step = "owner-login";
   const owner = client(
     await verifiedOwnerSession(login),
     "owner",
     login.fixture.owner.id,
+    progress,
   );
-  const admin = await account(owner, "admin");
-  const user = await account(owner, "user");
+  const admin = await account(owner, "admin", progress);
+  const user = await account(owner, "user", progress);
+  progress.step = "policy";
   await permissions(admin, user, record, pid);
   // The two real providers can fail at different boundaries. Finish both
   // attempts and retain every failure, including a failed local fallback.
-  const failures = [];
-  const capture = (error) => {
-    failures.push(error);
-  };
+  progress.step = "fontsource";
   const shared = await add(admin, user, "fontsource", record).catch(capture);
   assert.equal(show(unit, "MainPID"), pid);
   // Only the product's Google Fonts reader needs direct access to
   // google/fonts. Restore the relay view before any scheduled refresh.
   await stage("stable-font-google");
-  const google = await googleAttempt({ ctl, show, record }, () =>
-    add(user, admin, "google-fonts", record).catch(capture),
-  );
+  progress.step = "google";
+  delete progress.request;
+  let personal;
+  const google = await googleAttempt({ ctl, show, record }, async () => {
+    personal = await add(user, admin, "google-fonts", record).catch(capture);
+  });
   if (!google.freshIndex)
     console.log(
       "QUESTION Google Fonts returned no fresh index. Check the user transfer result.",
     );
+  progress.step = "weekly";
+  delete progress.request;
   await checkWeekly({
     admin,
+    user,
+    personal,
     shared,
     slot,
     target,
@@ -445,6 +624,7 @@ export async function checkWebFonts({
     worker,
   }).catch(capture);
   assert.equal(show(unit, "MainPID"), google.restoredPid);
-  if (failures.length)
-    throw new AggregateError(failures, "Web font validation failed");
+  progress.step = "debian-saved-policy";
+  delete progress.request;
+  await legacyPolicy(admin, user, ctl, show, record);
 }

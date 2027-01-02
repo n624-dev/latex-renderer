@@ -135,10 +135,20 @@ it.each([
   // Another tab signed in again after this page was opened.
   token = "renewed";
   const text = siteCatalog("en");
-  for (const [next, status, message] of [
-    ["refuse", 200, text.signOutError],
-    ["disconnect", 200, "Could not reach the server."],
-    ["accept", 503, text.sessionError],
+  for (const [next, status, message, guidance] of [
+    ["refuse", 200, text.signOutError, "Could not sign out. Please try again."],
+    [
+      "disconnect",
+      200,
+      "Could not reach the server.",
+      "Could not reach the server. Check your connection and try again.",
+    ],
+    [
+      "accept",
+      503,
+      text.sessionError,
+      "Could not verify your session. Try signing out again.",
+    ],
   ] as const) {
     answer = next;
     sessionStatus = status;
@@ -146,6 +156,10 @@ it.each([
     await expect
       .poll(() => page.locator(error).textContent())
       .toContain(message);
+    expect(await page.locator(error).innerText()).toContain(guidance);
+    expect(await menu.evaluate((node) => document.activeElement === node)).toBe(
+      true,
+    );
     expect(await page.locator(".top .menu[open]").count()).toBe(0);
     expect(
       await page.locator(error).evaluate((node) => {
@@ -155,6 +169,42 @@ it.each([
     ).toBe(true);
     expect(new URL(page.url()).pathname).toBe(path);
     expect(await page.locator(button).isEnabled()).toBe(true);
+    const notice = page.locator(
+      error + ' > .notice.bad[data-icon="failure"]:only-child',
+    );
+    const details = notice.locator("details");
+    expect(await details.locator("summary").innerText()).toBe(
+      "Show technical details",
+    );
+    expect(await details.locator("code").isVisible()).toBe(false);
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(
+        await notice.evaluate((el) => {
+          const main = el.closest("main");
+          if (!main) throw new Error("Missing main");
+          const style = getComputedStyle(main);
+          const available =
+            main.clientWidth -
+            parseFloat(style.paddingLeft) -
+            parseFloat(style.paddingRight);
+          return (
+            Math.abs(el.getBoundingClientRect().width - available) < 1 &&
+            el.scrollWidth <= el.clientWidth
+          );
+        }),
+      ).toBe(true);
+    }
+    expect(
+      await details.evaluate((node) => getComputedStyle(node).marginBlockStart),
+    ).toBe("8px");
+    await details.locator("summary").press("Enter");
+    const diagnostic = await details.locator("code").innerText();
+    if (next === "disconnect") {
+      expect(diagnostic).not.toBe("");
+      expect(diagnostic).not.toBe(guidance);
+    } else expect(diagnostic).toBe(guidance);
+    await details.locator("summary").press("Enter");
   }
   if (path === "/admin/users/") {
     const refreshed = page.waitForRequest("**/admin/api/v1/notifications");
@@ -164,6 +214,12 @@ it.each([
     await refreshed;
   }
   sessionStatus = 200;
+  token = "";
+  await signOut();
+  await expect
+    .poll(() => page.locator(error).innerText())
+    .toContain(text.sessionReload);
+  token = "renewed";
   await signOut();
   await page.waitForURL(origin + "/login/");
   expect(sent).toEqual(["renewed", "renewed", "renewed"]);

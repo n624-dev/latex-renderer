@@ -119,7 +119,7 @@ export function adminDocsPage(
   origin = "http://localhost",
 ): string {
   const t = adminLabels(locale);
-  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">${siteMessageMetadata(locale)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(t("adminApiDocumentationLatexRenderer")).replace("{serverName}", () => serverTitle())}</title><link rel="stylesheet" href="/admin/assets/styles.css?v=${assetHash(styles)}">${siteScript("admin", true)}</head><body><a class="skip-link" href="#main-content">${escapeHtml(t("skipToContent"))}</a>${header("docs", locale)}<main id="main-content" class="page api-docs"><p id="session-error" role="alert"></p>
+  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">${siteMessageMetadata(locale)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(t("adminApiDocumentationLatexRenderer")).replace("{serverName}", () => serverTitle())}</title><link rel="stylesheet" href="/admin/assets/styles.css?v=${assetHash(styles)}">${siteScript("admin", true)}</head><body><a class="skip-link" href="#main-content">${escapeHtml(t("skipToContent"))}</a>${header("docs", locale)}<main id="main-content" class="page api-docs"><div id="session-error" role="alert"></div>
 ${adminDocsContent(
   locale,
   origin,

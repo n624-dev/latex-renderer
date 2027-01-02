@@ -7,7 +7,7 @@ navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
 revision: "f2aff267c55a"
-translatedFrom: "8f4209d9a7de"
+translatedFrom: "8d2377fb6e50"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}

@@ -28,6 +28,7 @@ import {
 import {
   shareFile,
   deletionReason,
+  disabledFontPrefix,
   fontQuestion,
   displayName,
   variantLabel,
@@ -68,7 +69,10 @@ function rowHtml(item: Entry, admin: boolean) {
   const button = (action: keyof typeof actions) =>
     `<button class="item${action === "delete" ? " danger" : ""}" data-action="${action}" ${action === "delete" && blocked ? `disabled aria-describedby="in-use-${escape(item.id)}"` : ""}>${t(actions[action])}</button>`;
   const title = titles(item)
-    .map((name) => `<span>${name}</span>`)
+    .map(
+      (name, index) =>
+        `<span>${!ready && index === 0 ? disabledFontPrefix() : ""}${name}</span>`,
+    )
     .join("");
   const controls = own
     ? menu(
@@ -79,7 +83,7 @@ function rowHtml(item: Entry, admin: boolean) {
           (blocked ? deletionReason(item.id) : ""),
       )
     : "";
-  return `<td class="main"><button class="btn quiet" data-action="detail" aria-label="${escape(names(item))} (${known(item.version)})">${title}</button>${ready ? "" : "<strong>" + t("disabled") + "</strong>"}</td><td class="named" data-label="${t("families" in item ? "fontProvider" : "file")}">${"families" in item ? escape(sourceName(item.source)) : escape(item.filename)}</td><td class="named" data-label="${t("fontVersion")}">${known(item.version)}</td><td class="named" data-label="${t("fontLicense")}">${escape(licenseLabel(item.licenseName))}</td><td class="sub named" data-label="${t("engine")}">${escape(engineNames(item, msg))}</td><td class="act">${controls}</td>`;
+  return `<td class="main"><button class="btn quiet" data-action="detail" aria-label="${ready ? "" : t("disabled") + " "}${escape(names(item))} (${known(item.version)})">${title}</button></td><td class="named" data-label="${t("families" in item ? "fontProvider" : "file")}">${"families" in item ? escape(sourceName(item.source)) : escape(item.filename)}</td><td class="named" data-label="${t("fontVersion")}">${known(item.version)}</td><td class="named" data-label="${t("fontLicense")}">${escape(licenseLabel(item.licenseName))}</td><td class="sub named" data-label="${t("engine")}">${escape(engineNames(item, msg))}</td><td class="act">${controls}</td>`;
 }
 function details(font: FontDetail, item: Entry, heading: HTMLElement) {
   const reason =

@@ -34,6 +34,19 @@ const marker = ".host-prepare-source-complete";
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/;
 const hashPattern = /^[a-f0-9]{64}$/;
 const deploymentDriver = "deploy/scripts/deploy-production-release.sh";
+// Individual read-only binds in renderer-worker/src/font-inspection.ts.
+// The rootless reader cannot traverse the release directories on the host.
+const inspectionWorker = "apps/renderer-worker/dist/font-inspection.js";
+const inspectionBinds = new Set([
+  "packages/renderer-core/dist/font-inspector.js",
+  "packages/renderer-core/dist/font-structure.js",
+  "packages/renderer-core/dist/font-load-probe.js",
+  "packages/renderer-core/dist/font-archive.js",
+  "packages/renderer-core/dist/font-zip.js",
+  "packages/renderer-core/dist/font-debian.js",
+  "packages/shared/dist/source-path.js",
+  "deploy/scripts/server-icon.mjs",
+]);
 const derived = (relative) =>
   relative === buildReceiptName ||
   /^(?:node_modules|client-dist)(?:\/|$)/.test(relative) ||
@@ -99,6 +112,7 @@ async function tree(
     gid,
     sync = false,
     verifyOwnership = false,
+    inspectionFiles,
     sourceExclusions = false,
     controlOnly = false,
     canonicalDriver = null,
@@ -147,6 +161,11 @@ async function tree(
         await syncDirectory(path);
       }
     } else if (s.isFile()) {
+      if (
+        inspectionFiles &&
+        (relative === inspectionWorker || inspectionBinds.has(relative))
+      )
+        inspectionFiles.set(relative, s);
       if (normalize && s.nlink !== 1)
         throw new Error("Shared release copy inode");
       const handle = await open(
@@ -208,6 +227,41 @@ async function tree(
     return digest.digest("hex");
   } finally {
     await pending?.discard();
+  }
+}
+
+// Only after matching the full tree hash, including on reuse by rollback.
+// Read bits are outside both digests. Never change executable bits or follow
+// links. Older workers (including v1.12.2) have no inspection binds.
+async function prepareInspectionBinds(root, files) {
+  if (!files.has(inspectionWorker)) return;
+  for (const name of inspectionBinds) {
+    const entry = files.get(name);
+    if (!entry || entry.nlink !== 1 || entry.mode & 0o111)
+      throw new Error("Missing or unsafe inspection module: " + name);
+  }
+  for (const name of inspectionBinds) {
+    const entry = files.get(name);
+    const handle = await open(
+      join(root, name),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    try {
+      const file = await handle.stat();
+      if (
+        file.dev !== entry.dev ||
+        file.ino !== entry.ino ||
+        file.nlink !== 1 ||
+        ![0o640, 0o644].includes(file.mode & 0o7777)
+      )
+        throw new Error("Unsafe inspection module: " + name);
+      if (!(file.mode & 0o004)) {
+        await handle.chmod(0o644);
+        await handle.sync();
+      }
+    } finally {
+      await handle.close();
+    }
   }
 }
 
@@ -481,6 +535,7 @@ async function publishLocked({
       );
   };
   const target = join(releasesRoot, releaseId);
+  const inspectionFiles = new Map();
   const journalPath = join(journalRoot, `${releaseId}.json`);
   const next = `${journalPath}.next`;
   const expectedHash = await tree(source, { sourceExclusions: true });
@@ -567,11 +622,16 @@ async function publishLocked({
       installedHash = m.treeHash;
     }
     if (
-      (await tree(target, { verifyOwnership: true, uid, gid })) !==
-      installedHash
+      (await tree(target, {
+        verifyOwnership: true,
+        uid,
+        gid,
+        inspectionFiles,
+      })) !== installedHash
     )
       throw new Error("Existing immutable release contents differ");
     checkRecovery(releaseId);
+    await prepareInspectionBinds(target, inspectionFiles);
     if (journal) {
       await discardStage();
       await unlink(journalPath);
@@ -618,10 +678,16 @@ async function publishLocked({
   // A later attempt removes only this exact owned stage, never a final tree.
   await copy(source, stage);
   if (
-    (await tree(stage, { normalize: true, uid, gid, sync: true })) !==
-    expectedHash
+    (await tree(stage, {
+      normalize: true,
+      uid,
+      gid,
+      sync: true,
+      inspectionFiles,
+    })) !== expectedHash
   )
     throw new Error("Copied release differs from the verified source");
+  await prepareInspectionBinds(stage, inspectionFiles);
   const receipt = await open(join(stage, marker), "wx", 0o640);
   try {
     await receipt.chown(uid, gid);

@@ -35,6 +35,7 @@ const browserKeys = [
   "searchCount",
   "searchError",
   "invalidResponse",
+  "requestTitle",
   "requestAccess",
   "requestIntro",
   "requestWaiting",
@@ -71,7 +72,7 @@ export function siteLanguagePicker(
     )
     .join("")}</ul>`;
   if (standalone)
-    return `<details class="menu language-picker"><summary class="btn"><span class="sr">${escapeHtml(label)}</span>${escapeHtml(languageName(locale))}${icon("expand")}</summary><div>${list}</div></details>`;
+    return `<details class="menu language-picker"><summary class="btn quiet"><span><span class="sr">${escapeHtml(label)} </span>${escapeHtml(languageName(locale))}${icon("expand")}</span></summary><div>${list}</div></details>`;
   return `<details class="language-picker langs"><summary class="item">${icon("expand")}<span>${escapeHtml(label)}</span><span class="muted">${escapeHtml(languageName(locale))}</span></summary>${list}</details>`;
 }
 
@@ -113,7 +114,7 @@ export function preferences(
     ? `<div class="menu-head" data-account hidden><strong id="identity"></strong><span data-role data-admin="${escapeHtml(a("administrator"))}" data-owner="${escapeHtml(a("owner"))}" data-user="${escapeHtml(a("user"))}"></span></div>`
     : "";
   const signOut = logout
-    ? `<hr><button type="button" class="item" ${logout === "session" ? "data-session-logout" : `id="${logout}"`}>${icon("logout")}<span>${escapeHtml(a("signOut"))}</span></button>`
+    ? `<hr><button type="button" class="item" data-technical-label="${escapeHtml(appLabels(locale)("showTechnicalDetails"))}" ${logout === "session" ? "data-session-logout" : `id="${logout}"`}>${icon("logout")}<span>${escapeHtml(a("signOut"))}</span></button>`
     : "";
   return `<details class="menu"><summary class="btn quiet"><span class="only-phone">${icon("menu")}${escapeHtml(t("menu"))}</span><span class="not-phone">${title}${icon("expand")}</span></summary>
  <div>${phone ? `<div class="only-phone">${phone}<hr></div>` : ""}${identity}${accountLinks}${logout ? `<a class="item" data-ai-connection hidden>${icon("keys")}<span>${escapeHtml(t("aiIntegrations"))}</span></a>` : ""}

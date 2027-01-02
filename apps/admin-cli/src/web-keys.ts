@@ -22,6 +22,7 @@ export const adminKeys = [
   "fontHistoryLimit",
   "fontSaveOnly",
   "fontAuthorization",
+  "fontWeeklyOwners",
   "fontSafety",
   "fontRetirementCheck",
   "fontArchiveCheck",

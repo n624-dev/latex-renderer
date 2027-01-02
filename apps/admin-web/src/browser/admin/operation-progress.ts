@@ -463,18 +463,20 @@ export function createOperationProgress(
       stopped?.status === "failed";
     setOptional(
       card.current,
-      running
-        ? adminMessage("progressRunningStep", {
-            step: stepLabel(running.id, rollback),
-          })
-        : stopped
-          ? adminMessage(
-              stopped.status === "failed"
-                ? "progressFailedStep"
-                : "progressLastStep",
-              { step: stepLabel(stopped.id, rollback) },
-            )
-          : "",
+      running?.id === "health"
+        ? adminMessage("progressCheckingOperation")
+        : running
+          ? adminMessage("progressRunningStep", {
+              step: stepLabel(running.id, rollback),
+            })
+          : stopped
+            ? adminMessage(
+                stopped.status === "failed"
+                  ? "progressFailedStep"
+                  : "progressLastStep",
+                { step: stepLabel(stopped.id, rollback) },
+              )
+            : "",
     );
     const versions = [progress?.from, progress?.to]
       .filter(Boolean)

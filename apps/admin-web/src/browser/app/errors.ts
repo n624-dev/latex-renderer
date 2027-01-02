@@ -1,6 +1,6 @@
 import { fontTransferMessages } from "../../font-transfer-messages.js";
 import { connectionMessage } from "../request-error.js";
-import { displayError } from "../errors.js";
+import { displayError, technicalDetails } from "../errors.js";
 import { matchDisplayLocale } from "@latex-renderer/shared/locale";
 import type { AppMessage } from "../../app-messages.js";
 import { appLanguage, appMessage } from "./messages.js";
@@ -105,13 +105,9 @@ export function errorNodes(error: unknown): ChildNode[] {
   const shown = friendly(error);
   const nodes: ChildNode[] = [document.createTextNode(shown.message)];
   if (shown.detail) {
-    const details = document.createElement("details"),
-      summary = document.createElement("summary"),
-      code = document.createElement("code");
-    summary.textContent = appMessage("showTechnicalDetails");
-    code.textContent = shown.detail;
-    details.append(summary, code);
-    nodes.push(details);
+    nodes.push(
+      technicalDetails(appMessage("showTechnicalDetails"), shown.detail),
+    );
   }
   return nodes;
 }

@@ -232,6 +232,36 @@ async function verifiedFixture() {
 describe.skipIf(process.platform !== "linux")(
   "atomic release publication",
   () => {
+    it("keeps shared code private when reusing a release without the inspection worker", async () => {
+      const f = await verifiedFixture();
+      const shared = "packages/shared/dist/source-path.js";
+      await mkdir(dirname(join(f.source, shared)), { recursive: true });
+      await writeFile(join(f.source, shared), "shared");
+      await publishRelease(f);
+      const target = join(f.releasesRoot, f.releaseId);
+      expect((await publishRelease(f)).reused).toBe(true);
+      await verifyPublishedRelease(target, f.releaseId);
+      expect((await lstat(join(target, shared))).mode & 0o777).toBe(0o640);
+    });
+    it("rejects an inspection bind that links to another release file", async () => {
+      const f = await fixture();
+      const worker = join(
+        f.source,
+        "apps/renderer-worker/dist/font-inspection.js",
+      );
+      const inspector = join(
+        f.source,
+        "packages/renderer-core/dist/font-inspector.js",
+      );
+      await mkdir(dirname(worker), { recursive: true });
+      await mkdir(dirname(inspector), { recursive: true });
+      await writeFile(worker, "worker");
+      await symlink("../../../package.json", inspector);
+      await expect(publishRelease(f)).rejects.toThrow(
+        "unsafe inspection module: packages/renderer-core/dist/font-inspector.js",
+      );
+      expect(await readdir(f.releasesRoot)).not.toContain(f.releaseId);
+    });
     it("publishes compatible rollback copies while preserving the original release", async () => {
       const f = await verifiedFixture();
       const installer = "deploy/scripts/install-updater.mjs";

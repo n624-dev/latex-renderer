@@ -6,8 +6,8 @@ description: Vytvořte PDF ze souboru TeX nebo ZIP a prohlédněte si výsledky 
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "e5e4654fa899"
-translatedFrom: "a0f49b052cc2"
+revision: "d0e651c1983f"
+translatedFrom: "434e246d9fa8"
 ---
 
 ## Vytvoření PDF v prohlížeči {#ブラウザでpdfへ変換}
@@ -36,7 +36,9 @@ Chcete-li použít jiný engine než LuaLaTeX, vyberte jej v části **Cíl a mo
 
 **[Písma](/app/fonts/)** Zkontrolujte využití úložiště. Výběrem názvu zobrazíte řezy, datum přidání a licenci. Před sdílením zkontrolujte omezení vkládání u každého řezu.
 
-Vyberte povolený zdroj. V Google Fonts a Fontsource hledejte podle názvu, u Debianu zadejte část názvu balíčku. U Fontsource vyberte podmnožinu. Použije se nejnovější verze ve formátu WOFF2. V GitHub Releases zadejte `owner/repository` a vyberte soubor. Předem je vybrána nejnovější stabilní verze. Nahrávání souborů má samostatné oprávnění.
+Ve [správě písem](/admin/fonts/) rozbalte řádek automatických aktualizací. Uvidíte historii sdíleného písma, které jste přidali. Ostatní historie aktualizací najdete pod seznamem. Písma běžných uživatelů se každý týden neaktualizují.
+
+Vyberte povolený zdroj. V Google Fonts a Fontsource hledejte podle názvu. U Fontsource vyberte podmnožinu. Použije se nejnovější verze ve formátu WOFF2. V GitHub Releases zadejte `owner/repository` a vyberte soubor. Předem je vybrána nejnovější stabilní verze. Nahrávání souborů má samostatné oprávnění.
 
 Všechny styly a propojené rodiny se přidají společně. Písma vyberte v možnostech převodu nebo při ukládání revize v editoru. Vyžaduje LuaLaTeX nebo XeLaTeX. Variabilní písma jen s LuaLaTeXem. Vyberte až 16 skupin. Pro všechny řezy dohromady platí limit 64 souborů a 64 MiB. Uložte revizi pro použití písem v dalším náhledu. Stávající úlohy si verzi ponechají. Zákaz zabrání novým převodům. Verzi používanou úlohou nebo revizí nelze smazat. Po odstranění projektu už jeho revize nebrání odstranění písma.
 
@@ -84,7 +86,7 @@ Otevřete převod v historii. Podrobnosti ukazují dobu jednotlivých kroků a o
 
 Názvy, vložení a podmnožiny písem v PDF se porovnávají odděleně od registrovaných verzí připnutých ke každé úloze. Nová kontrola se nespustí. Chybějící nebo neúplné záznamy se přeskočí.
 
-Vlastník vidí důvod a lhůtu uchování v podrobnostech převodu a projektu. Před uložením změny v náhledu ověřte, kolik výsledků vyprší ihned.
+Vlastník vidí důvod a lhůtu uchování v podrobnostech převodu a projektu. Před uložením zvolte **Zkontrolovat změny**. Porovnejte současný a nový termín pro vybraný výsledek. Pokud některé výsledky vyprší ihned, zobrazí se jejich počet.
 
 Pro nové převody otevřete projekt, pro jeden nechráněný výsledek jeho podrobnosti. Do pole **Doba uchování (hodiny)** zadejte celé číslo v povoleném rozsahu nebo zvolte **Převzít dobu uchování**. Výsledek převezme dobu z projektu. Na stránce úložiště nelze odstranit konečné verze ani samostatně uchované výsledky.
 

@@ -243,7 +243,6 @@ export function installApp(
   installSignOut(
     document.querySelector<HTMLButtonElement>("#app-logout"),
     document.querySelector<HTMLElement>("#app-error"),
-    showError,
   );
   return startup;
 }

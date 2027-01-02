@@ -3,6 +3,7 @@ import {
   mayPrepareFonts,
 } from "@latex-renderer/contracts";
 import {
+  availableFontPolicy,
   fontFetchPolicySchema,
   type FontFetchPolicy,
   type FontProvider,
@@ -16,7 +17,9 @@ export const fontFetchPolicyKey = "font_fetch_policy";
 
 // An absent row is the initial installation state, including upgrades.
 // Never fill in missing fields of a damaged policy with permissive values.
-export function readFontFetchPolicy(db: RendererDatabase): FontFetchPolicy {
+export function readStoredFontFetchPolicy(
+  db: RendererDatabase,
+): FontFetchPolicy {
   return fontFetchPolicySchema.parse(
     db.settings.value<unknown>(fontFetchPolicyKey, {
       enabled: false,
@@ -25,6 +28,10 @@ export function readFontFetchPolicy(db: RendererDatabase): FontFetchPolicy {
       revision: 0,
     }),
   );
+}
+
+export function readFontFetchPolicy(db: RendererDatabase): FontFetchPolicy {
+  return availableFontPolicy(readStoredFontFetchPolicy(db));
 }
 
 // A live authorization for this exact operation, never request data. The

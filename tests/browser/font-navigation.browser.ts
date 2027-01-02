@@ -13,7 +13,7 @@ const open = useScreenFixture();
 
 for (const locale of displayLocales)
   for (const width of locale === "ja" || locale === "en"
-    ? [390, 1280, 1920]
+    ? [320, 390, 1280, 1920]
     : [390])
     it(`opens the font pages by keyboard in ${locale} at ${width}px`, async ({
       annotate,
@@ -100,18 +100,46 @@ for (const locale of displayLocales)
               .count(),
           ).toBe(0);
           if (admin) {
-            const policy = page.getByRole("form", {
-              name: adminCatalog(locale).fontFetchHeading,
-            });
+            const t = adminCatalog(locale);
+            const policy = page.getByRole("form", { name: t.fontFetchHeading });
             await checkTextReflow(policy);
-            expect(await policy.getByRole("checkbox").count()).toBe(6);
+            const checkbox = (name: string) =>
+              policy.getByRole("checkbox", { name, exact: true });
+            expect(await policy.getByRole("checkbox").count()).toBe(5);
+            const enabled = checkbox(t.fontFetchEnable);
+            const users = checkbox(t.fontFetchUsers);
+            expect(await enabled.getAttribute("name")).toBe("enabled");
+            expect(await enabled.isEnabled()).toBe(true);
+            expect(await enabled.isChecked()).toBe(false);
+            expect(await users.getAttribute("name")).toBe("allowUsers");
+            expect(await users.isChecked()).toBe(false);
+            expect(await users.isDisabled()).toBe(true);
+            for (const [label, value] of [
+              ["Google Fonts", "google-fonts"],
+              ["GitHub Releases", "github-releases"],
+              ["Fontsource", "fontsource"],
+            ] as const) {
+              const choice = checkbox(label);
+              expect(await choice.getAttribute("name")).toBe("providers");
+              expect(await choice.getAttribute("value")).toBe(value);
+              expect(await choice.isChecked()).toBe(value === "google-fonts");
+              expect(await choice.isDisabled()).toBe(true);
+            }
+            expect(await checkbox("Debian").count()).toBe(0);
+            expect(await policy.locator('[value="debian-main"]').count()).toBe(
+              0,
+            );
           }
           await capture(area + "-fonts");
           if (admin) {
             const log = page.locator("#font-log > summary");
+            await log.waitFor();
             await log.press("Enter");
             await page.locator("#font-history-42 summary").press("Enter");
-            await page.locator("#font-history-42 dl").first().waitFor();
+            await page
+              .locator("#font-history-42 [role=table]")
+              .first()
+              .waitFor();
             await capture("font-history");
             await log.press("Enter");
           }
@@ -237,7 +265,7 @@ it("opens a saved System history link without reading ticket keys", async () => 
     await page.goto(origin + "/admin/system/?from=bookmark#font-history-42", {
       waitUntil: "commit",
     });
-    await page.locator("#font-history-42[open] dl").first().waitFor();
+    await page.locator("#font-history-42[open] [role=table]").first().waitFor();
     expect(page.url()).toBe(
       origin + "/admin/fonts/?from=bookmark#font-history-42",
     );

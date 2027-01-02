@@ -32,6 +32,9 @@ describe("Markdown public documentation", () => {
         ?.split(/^## /m)[0];
       if (!section) throw new Error("Missing font update guidance");
       const admin = adminCatalog(locale);
+      const web = pages.find(({ slug }) => slug === "web")?.markdown;
+      expect(web).toContain(admin.fontWeeklyOwners);
+      expect(web).not.toMatch(/debian/i);
       const setup = setupTexts(locale);
       const updates = pages.find(({ slug }) => slug === "updates")?.markdown;
       for (const text of [updates, section]) {

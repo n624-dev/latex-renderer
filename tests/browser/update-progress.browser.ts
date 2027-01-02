@@ -240,8 +240,11 @@ it.each(displayLocales)(
         const labels = adminCatalog(locale);
         const status = card.getByRole("status");
         expect(await status.getByRole("heading").innerText()).toBe(
-          labels.progressRunningStep.replace("{step}", labels.stepHealth),
+          labels.progressCheckingOperation,
         );
+        expect(
+          await step(page, "health").locator(".step-label").innerText(),
+        ).toBe(labels.stepHealth);
         expect(await status.locator("strong").isHidden()).toBe(true);
         for (const width of [1920, 2560]) {
           await page.setViewportSize({ width, height: 1080 });

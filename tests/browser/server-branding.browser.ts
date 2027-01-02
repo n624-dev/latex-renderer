@@ -22,7 +22,7 @@ afterAll(async () => {
   await browser?.close();
 });
 for (const locale of ["ja", "en"] as const)
-  for (const width of [1280, 320]) {
+  for (const width of [1280, 390, 320]) {
     it(`previews, saves and resets the server identity in ${locale} at ${width}px`, async () => {
       const t = adminLabels(locale);
       const capture = process.env.BRANDING_SCREENS;
@@ -126,10 +126,32 @@ for (const locale of ["ja", "en"] as const)
           expect(await page.locator(".brand").innerText()).toContain(
             stored.name,
           );
+          const header = page.locator(".top");
+          expect(
+            await header.evaluate((top) => {
+              const name = top.querySelector(".brand");
+              const trigger = top.querySelector("summary");
+              if (!name || !trigger) throw new Error("Missing header controls");
+              return (
+                name.getBoundingClientRect().right <=
+                  trigger.getBoundingClientRect().left &&
+                name.getBoundingClientRect().height <= 44 &&
+                trigger.getBoundingClientRect().height <= 44
+              );
+            }),
+          ).toBe(true);
           await shot(mode + "-login");
           await page.goto(origin + "/login/recovery/?locale=" + locale);
           await page.locator("#pairing").waitFor();
           await shot(mode + "-recovery");
+          await page
+            .locator(".language-picker > summary.btn.quiet")
+            .press("Enter");
+          expect(
+            await page
+              .locator(".language-picker a[aria-current=true]")
+              .getAttribute("lang"),
+          ).toBe(locale);
           await page.goto(settings);
           await page.locator("[data-brand=edit]").waitFor();
           for (const theme of ["light", "dark"] as const) {

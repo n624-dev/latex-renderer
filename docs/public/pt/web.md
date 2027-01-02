@@ -6,8 +6,8 @@ description: Crie um PDF a partir de um arquivo TeX ou ZIP e consulte resultados
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "975166317546"
-translatedFrom: "a0f49b052cc2"
+revision: "06da6ff3c366"
+translatedFrom: "434e246d9fa8"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}
@@ -36,7 +36,9 @@ Para usar outro mecanismo além do LuaLaTeX, abra **Destino e opções de saída
 
 **[Tipos de letra](/app/fonts/)** Veja o espaço usado. Selecione um nome para ver os estilos, a data de adição e a licença. Antes de partilhar, verifique as restrições de incorporação de cada estilo.
 
-Escolha uma origem permitida. Pesquise pelo nome no Google Fonts e no Fontsource ou digite parte do nome do pacote Debian. No Fontsource, selecione um subconjunto. Será usada a versão mais recente em WOFF2. No GitHub Releases, digite `owner/repository` e escolha um arquivo. A versão estável mais recente vem selecionada. O envio de arquivos tem permissão separada.
+Na [gestão de tipos de letra](/admin/fonts/), expanda uma linha das atualizações automáticas para ver o histórico de um tipo de letra partilhado que adicionou. Os restantes históricos aparecem abaixo da lista. As fontes de usuários comuns não recebem atualizações semanais.
+
+Escolha uma origem permitida. Pesquise pelo nome no Google Fonts e no Fontsource. No Fontsource, selecione um subconjunto. Será usada a versão mais recente em WOFF2. No GitHub Releases, digite `owner/repository` e escolha um arquivo. A versão estável mais recente vem selecionada. O envio de arquivos tem permissão separada.
 
 Todos os estilos e famílias vinculadas são adicionados juntos. Escolha as fontes nas opções de conversão ou ao salvar uma revisão no editor. Requer LuaLaTeX ou XeLaTeX. Fontes variáveis exigem LuaLaTeX. Escolha até 16 grupos. O limite total para todos os estilos é de 64 arquivos e 64 MiB. Salve a revisão para usar as fontes na próxima prévia. Os trabalhos existentes mantêm esta versão. Desativá-la impede novas conversões. Não é possível excluir se um trabalho ou revisão a utiliza. Após a exclusão de um projeto, suas revisões não impedem mais a exclusão da fonte.
 
@@ -84,7 +86,7 @@ Abra uma conversão no histórico. Os detalhes mostram a duração das etapas e 
 
 Os nomes, a incorporação e os subconjuntos das fontes do PDF são comparados separadamente das versões registradas fixadas para cada tarefa. Nenhuma nova inspeção é iniciada. Registros ausentes ou incompletos são ignorados.
 
-O proprietário pode ver o motivo e o prazo de retenção na conversão e no projeto. Antes de salvar uma alteração, confira na prévia quantos resultados expiram imediatamente.
+O proprietário pode ver o motivo e o prazo de retenção na conversão e no projeto. Selecione **Revisar alterações** antes de salvar. Compare o vencimento atual e o novo do resultado afetado. Se algum resultado expirar imediatamente, a quantidade será exibida.
 
 Abra o projeto para novas conversões ou os detalhes de um único resultado sem proteção. Em **Retenção (horas)**, digite um número inteiro dentro do limite ou escolha **Herdar duração**. O resultado herda a duração do projeto. A página de armazenamento impede a exclusão das versões finais e dos resultados mantidos separadamente.
 

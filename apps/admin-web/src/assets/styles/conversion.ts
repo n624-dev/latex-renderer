@@ -39,7 +39,8 @@ main:has([data-conversion-connection]:not([hidden],[data-conversion-connection=r
 #app-entrypoints #app-render-items { gap:0; grid-template-columns:minmax(0,1fr); }
 #app-render-batch-summary + .actions:not(:has(> :not([hidden]))) { display:none; }
 #app-render-items .sec-head:has(> #app-render-batch-summary) + p, #app-render-items .actions:has(> [data-retry-notice]) { margin-block:var(--space-3); }
-#app-render-items .actions:has(> [data-retry-notice]) { gap:var(--space-3); flex-wrap:wrap; }
+#app-render-items .actions:has(> [data-retry-notice]) { display:grid; grid-template-columns:minmax(0,1fr) fit-content(40%); gap:var(--space-3); align-items:start; }
+#app-check-retry { justify-self:start; overflow-wrap:anywhere; }
 #app-render-items [data-retry-notice] { min-inline-size:0; }
 .document-row { display:flex; gap:.5rem; align-items:flex-start; padding-block:.25rem; min-inline-size:0; }
 .document-row > label { min-inline-size:0; }
@@ -58,26 +59,32 @@ main:has([data-conversion-connection]:not([hidden],[data-conversion-connection=r
 .document-row .issues h2 { font-size:var(--font-sm); margin:0; }
 .document-row .row-details[open] { order:3; flex-basis:100%; min-inline-size:0; }
 #app-render-items .document-row .failed > .head { display:contents; }
-/* Keep More beside Edit and give the expanded panel the rest of the row. */
-.document-row .failed:has(> .row-details[open]) > .head > div:first-child { flex-basis:100%; }
-.document-row .failed:has(> .row-details[open]) > .head > .actions {
-  order:3; align-self:flex-start; min-inline-size:0;
-  /* Leave 10rem for details plus the gap between the two flex items. */
-  max-inline-size:calc(100% - 10rem - .75rem);
-}
+/* Keep the native summary in the action line and wrap only the disclosed body. */
+.document-row .failed > .head > div:first-child { flex-basis:100%; }
+.document-row .failed > .head > .actions { flex:1 1 0; align-self:flex-start; min-inline-size:0; }
 .document-row .failed .primary-actions { min-inline-size:0; max-inline-size:100%; }
 .document-row .failed .primary-actions:has(> [data-edit] + [data-choose-fixed]) { flex-wrap:nowrap; align-items:stretch; }
 .document-row .failed .btn { text-wrap:balance; overflow-wrap:anywhere; max-inline-size:100%; }
-.document-row .failed > .row-details[open] { flex:1 1 0; align-self:flex-start; }
-.document-row .failed > .row-details[open] > summary.btn { display:flex; inline-size:fit-content; max-inline-size:100%; }
+@supports selector(details::details-content) {
+  .document-row .failed > .row-details { display:contents; }
+  .document-row .failed > .row-details > summary.btn { align-self:flex-start; max-inline-size:40%; }
+  .document-row .failed > .row-details:not([open])::details-content { display:none; }
+  .document-row .failed > .row-details[open]::details-content { order:3; flex:0 0 100%; min-inline-size:0; padding-block-start:.25rem; }
+}
 .document-row .row-details:not([open]) { margin-inline-start:auto; }
 .document-row .row-details > summary { margin:0; }
 .document-row .row-details > [data-choose-fixed] { display:none; }
 @media (max-width:720px) {
+  #app-render-items .actions:has(> [data-retry-notice]) { grid-template-columns:minmax(0,1fr); }
+  .chosen .sec-head:has(> #app-reselect) { flex-wrap:nowrap; column-gap:.5rem; }
+  .chosen .sec-head:has(> #app-reselect) h2 { min-inline-size:0; overflow-wrap:anywhere; }
+  #app-reselect { flex:none; max-inline-size:45%; padding-inline-start:0; overflow-wrap:anywhere; }
+  #app-selection-size { margin-inline-start:0; }
   .document-row .primary-actions > [data-choose-fixed],
   .document-row .head > .actions:has(.primary-actions > [data-choose-fixed]:only-child) { display:none; }
   .document-row .row-details > [data-choose-fixed] { display:flex; inline-size:fit-content; max-inline-size:100%; margin-block:.5rem; }
   .document-row .failed:has([data-choose-fixed]:only-child) .row-details { margin-inline-start:0; }
+  .document-row .failed .inputs .actions > .btn.quiet { padding-inline-start:0; }
 }
 #app-render-items .row-details > summary::before { display:none; }
 .row-details[open] > summary [data-icon="expand"]::before { transform:rotate(180deg); }
@@ -153,8 +160,16 @@ main:has([data-conversion-connection]:not([hidden],[data-conversion-connection=r
 #app-render-results .render-result-card + .render-result-card { border-block-start:var(--border); padding-block-start:1.25rem; }
 #app-render-items > .render-result-card .conversion > .head { margin-block-end:.75rem; align-items:center; justify-content:start; }
 #app-render-items .conversion > .sec { margin-block-start:1rem; }
-#app-render-items .pinned-fonts { margin-block-end:.75rem; }
-.conversion .pinned-fonts > strong { display:block; }
+.conversion .pinned-fonts { margin-block-end:var(--space-4); }
+.menu .pinned-fonts:empty { display:none; }
+.pdf-comparison .files .actions { gap:0 var(--space-4); }
+.pdf-comparison .files a { display:inline-flex; align-items:center; flex-wrap:wrap; column-gap:.375rem; min-block-size:var(--control); }
+.pdf-comparison .page-count { display:inline-block; }
+.conversion .inputs .actions:has(> a.quiet) { column-gap:var(--space-4); }
+.conversion .inputs .actions > a.quiet { border-inline:0; padding-inline:0; margin-inline-start:0; justify-content:flex-start; text-align:start; }
+#app-job-detail .sec > details:not(.menu) > summary { padding-inline-start:calc(1.125rem + var(--space-1)); }
+#app-job-detail .sec > details:not(.menu) > summary::before { margin-inline-start:calc(-1.125rem - var(--space-1)); }
+.conversion .pinned-fonts > strong { display:block; white-space:nowrap; }
 #app-render-items .result { gap:1rem 2rem; }
 #app-render-items .side .dl li { justify-content:start; flex-wrap:wrap; gap:.25rem .75rem; }
 #app-render-items .side .dl li > span:empty { display:none; }
@@ -190,7 +205,7 @@ main:has(.livebar.stale:not([hidden])) [data-icon="success"]::before {color:var(
 }
 @media (any-pointer:coarse), (max-width:720px) {
   #app-render-form .check {min-height:var(--control);}
-  #app-entrypoints .document-row:has(.render-result-card) {padding-block:.5rem;}
+  #app-entrypoints .document-row:has(.render-result-card) {padding-block:.75rem;}
   #app-render-items .document-row .head {display:contents;}
   .document-row .conversion, .document-row .head > div:first-child {gap:.25rem .5rem;}
   .document-row .head:has(.primary-actions:not(:empty)) > div:first-child {flex-basis:100%;}
@@ -198,7 +213,6 @@ main:has(.livebar.stale:not([hidden])) [data-icon="success"]::before {color:var(
   .document-row .primary-actions > .btn {padding-inline:.375rem;}
   .document-row .row-details > summary.btn {padding-inline:.375rem;gap:.25rem;}
   #app-render-items .document-row .conversion, .document-row .primary-actions {column-gap:.375rem;}
-  .document-row .failed:has(> .row-details[open]) > .head > .actions {max-inline-size:calc(100% - 10rem - .375rem);}
   .document-row .row-details[open] .result {row-gap:0;}
   #app-render-items .document-row .head:has(.primary-actions:empty) > div:first-child {flex:1 1 0;}
   #app-render-items .row-details[open] > summary {display:flex;inline-size:fit-content;}

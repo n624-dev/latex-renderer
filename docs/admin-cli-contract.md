@@ -36,6 +36,7 @@ To obtain an approval for a script, specify the archive in `server restore previ
 `system font-updates --json` makes one `GET /system/font-updates` with
 `admin:system:read`. There is no account selector. The result is the
 [Admin snapshot](font-supply-contract.md#b22-administration-snapshot).
+Provider IDs identify existing targets, including unavailable sources. The CLI cannot select a download source. Fonts owned by regular users are excluded from weekly updates.
 `truncated` and each `historyTruncated` flag mean older entries were omitted.
 Text shows the ten-target limit once if needed and the ten-operation limit
 only on each shortened history.

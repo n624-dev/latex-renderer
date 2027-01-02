@@ -6,8 +6,8 @@ description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra ti
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "0f12656d22d7"
-translatedFrom: "a0f49b052cc2"
+revision: "16c536cab658"
+translatedFrom: "434e246d9fa8"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
@@ -36,7 +36,9 @@ Hvis du vil bruke en annen motor enn LuaLaTeX, velger du den under **Mål og utd
 
 **[Skrifter](/app/fonts/)** Se hvor mye plass du bruker. Velg et navn for å se stiler, dato for tillegg og lisens. Sjekk begrensningene for innebygging av hver stil før du deler.
 
-Velg en tillatt kilde. Søk etter navn i Google Fonts og Fontsource eller skriv inn en del av pakkenavnet i Debian. Velg et delsett i Fontsource. Den nyeste versjonen i WOFF2 brukes. Skriv inn `owner/repository` i GitHub Releases og velg en fil. Den nyeste stabile versjonen er forhåndsvalgt. Filopplasting har egen tillatelse.
+Åpne en rad under automatiske oppdateringer i [skriftadministrasjonen](/admin/fonts/) for å se historikken til en delt skrift du har lagt til. De øvrige oppdateringene dine vises under listen. Skrifter som eies av vanlige brukere, oppdateres ikke ukentlig.
+
+Velg en tillatt kilde. Søk etter navn i Google Fonts og Fontsource. Velg et delsett i Fontsource. Den nyeste versjonen i WOFF2 brukes. Skriv inn `owner/repository` i GitHub Releases og velg en fil. Den nyeste stabile versjonen er forhåndsvalgt. Filopplasting har egen tillatelse.
 
 Alle stiler og tilknyttede familier legges til sammen. Velg skrifter i konverteringsvalgene eller når du lagrer en versjon i redigeringsverktøyet. Krever LuaLaTeX eller XeLaTeX. Variable skrifter krever LuaLaTeX. Velg opptil 16 grupper. Alle varianter kan til sammen ha opptil 64 filer og bruke 64 MiB. Lagre versjonen for å bruke skriftene i neste forhåndsvisning. Eksisterende jobber beholder versjonen. Deaktivering hindrer nye konverteringer. Versjoner som brukes av jobber eller versjoner kan ikke slettes. Når du sletter et prosjekt, hindrer ikke lenger versjonene at du sletter skrifttypen.
 
@@ -84,7 +86,7 @@ Historikken oppdateres automatisk. PDF, forhåndsvisning og logg kan utløpe hve
 
 Skriftnavn, innebygging og delsett i PDF-filen sammenlignes separat fra de registrerte versjonene som er låst for hver jobb. Ingen ny kontroll starter. Manglende eller ufullstendige oppføringer hoppes over.
 
-Eieren kan se årsak og utløpsdato i konverteringen og prosjektet. Sjekk i forhåndsvisningen hvor mange resultater som utløper med én gang, før du lagrer endringen.
+Eieren kan se årsak og utløpsdato i konverteringen og prosjektet. Velg **Se gjennom endringer** før du lagrer. Sammenlign gjeldende og ny frist for det berørte resultatet. Hvis resultater utløper straks, vises antallet.
 
 Åpne prosjektet for nye konverteringer eller detaljene for ett ubeskyttet resultat. Skriv inn et heltall innenfor grensen i **Lagringstid (timer)** eller velg **Arv lagringstid**. Resultatet arver lagringstiden fra prosjektet. På lagringssiden kan du ikke slette endelige versjoner eller resultater som er lagret separat.
 

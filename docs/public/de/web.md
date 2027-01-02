@@ -6,8 +6,8 @@ description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie f
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "e9cb7d99572f"
-translatedFrom: "a0f49b052cc2"
+revision: "ee41721a3c24"
+translatedFrom: "434e246d9fa8"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}
@@ -36,7 +36,9 @@ Um einen anderen Satzmotor als LuaLaTeX zu verwenden, wählen Sie ihn unter **Zi
 
 **[Schriftarten](/app/fonts/)** Prüfen Sie den Speicherverbrauch. Wählen Sie einen Namen, um Schnitte, Aufnahmedatum und Lizenz zu sehen. Prüfen Sie vor der Freigabe für jeden Schnitt die Einschränkungen für das Einbetten.
 
-Wählen Sie eine erlaubte Quelle. Suchen Sie bei Google Fonts und Fontsource nach Namen oder geben Sie einen Teil des Debian-Paketnamens ein. Wählen Sie bei Fontsource eine Teilmenge aus. Die neueste Version wird im Format WOFF2 verwendet. Geben Sie bei GitHub Releases `owner/repository` ein und wählen Sie eine Datei aus. Die neueste stabile Version ist vorausgewählt. Für das Hochladen von Dateien gilt eine eigene Berechtigung.
+Öffnen Sie in der [Schriftverwaltung](/admin/fonts/) eine Zeile der automatischen Updates. Sie sehen den Verlauf der von Ihnen hinzugefügten freigegebenen Schrift. Ihre übrigen Updateverläufe stehen unter der Liste. Schriften, die regulären Benutzern gehören, werden nicht wöchentlich aktualisiert.
+
+Wählen Sie eine erlaubte Quelle. Suchen Sie bei Google Fonts und Fontsource nach Namen. Wählen Sie bei Fontsource eine Teilmenge aus. Die neueste Version wird im Format WOFF2 verwendet. Geben Sie bei GitHub Releases `owner/repository` ein und wählen Sie eine Datei aus. Die neueste stabile Version ist vorausgewählt. Für das Hochladen von Dateien gilt eine eigene Berechtigung.
 
 Alle Stile und verbundenen Familien werden zusammen hinzugefügt. Schriften in den Konvertierungsoptionen oder beim Speichern einer Revision im Editor auswählen. Erfordert LuaLaTeX oder XeLaTeX. Variable Schriften nur mit LuaLaTeX. Wählen Sie bis zu 16 Gruppen. Alle Schriftschnitte zusammen dürfen höchstens 64 Dateien und 64 MiB umfassen. Revision speichern, um die Schriften in der nächsten Vorschau zu verwenden. Bestehende Jobs behalten diese Version. Deaktivieren sperrt neue Konvertierungen. Verwendete Versionen lassen sich erst löschen, wenn kein Job und keine Revision mehr darauf verweist. Nach dem Löschen eines Projekts verhindern seine Versionen das Löschen der Schriftart nicht mehr.
 
@@ -84,7 +86,7 @@ Der Verlauf aktualisiert sich automatisch. PDF, Vorschau und Protokoll können g
 
 Schriftnamen, Einbettung und Teilmengen im PDF werden getrennt von den pro Auftrag festgelegten registrierten Schriftversionen verglichen. Es startet keine neue Prüfung. Fehlende oder unvollständige Einträge werden übersprungen.
 
-Eigentümer sehen Grund und Frist der Aufbewahrung in den Konvertierungs- und Projektdetails. Prüfen Sie vor dem Speichern in der Vorschau, wie viele Ergebnisse sofort ablaufen.
+Eigentümer sehen Grund und Frist der Aufbewahrung in den Konvertierungs- und Projektdetails. Wählen Sie vor dem Speichern **Änderungen prüfen**. Vergleichen Sie die bisherige und die neue Frist des betroffenen Ergebnisses. Falls Ergebnisse sofort ablaufen, wird ihre Anzahl angezeigt.
 
 Öffnen Sie für neue Konvertierungen das Projekt oder für ein einzelnes ungeschütztes Ergebnis dessen Details. Geben Sie unter **Aufbewahrung (Stunden)** eine ganze Zahl im erlaubten Bereich ein oder wählen Sie **Dauer übernehmen**. Einzelne Ergebnisse übernehmen die Projektdauer. Endfassungen und separat aufbewahrte Ergebnisse lassen sich in der Speicherübersicht nicht löschen.
 

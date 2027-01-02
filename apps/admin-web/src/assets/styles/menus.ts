@@ -3,6 +3,8 @@ import { chevronBackground } from "./symbols.js";
 export const menus = `
 /* Menus: overlays, so they never push the page down. */
 .menu { position: relative; }
+/* Closed details can retain layout boxes before the menu is measured on open. */
+.top .menu:not([open]) > div, .top .langs:not([open]) > ul { display:none; }
 .menu > summary { list-style: none; }
 .menu > summary::-webkit-details-marker { display: none; }
 .menu[open] > summary { background: var(--bg-strong); }

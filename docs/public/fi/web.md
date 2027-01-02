@@ -6,8 +6,8 @@ description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele a
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "d9b57acd5c0a"
-translatedFrom: "a0f49b052cc2"
+revision: "78821c02fdd8"
+translatedFrom: "434e246d9fa8"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}
@@ -36,7 +36,9 @@ Jos haluat käyttää muuta käännösmoottoria kuin LuaLaTeXia, valitse se kohd
 
 **[Fontit](/app/fonts/)** Tarkista tallennustilan käyttö. Näet leikkaukset, lisäyspäivän ja lisenssin valitsemalla nimen. Tarkista kunkin leikkauksen upotusrajoitukset ennen jakamista.
 
-Valitse sallittu lähde. Hae nimellä Google Fontsista ja Fontsourcesta tai kirjoita osa Debian-paketin nimestä. Valitse Fontsourcessa osajoukko. Käytössä on uusin versio WOFF2-muodossa. Kirjoita GitHub Releases -hakuun `owner/repository` ja valitse tiedosto. Uusin vakaa julkaisu on valittu oletuksena. Tiedostojen lähettämiseen on erillinen lupa.
+Avaa [fonttien hallinnassa](/admin/fonts/) automaattisten päivitysten rivi, niin näet lisäämäsi jaetun fontin historian. Muut päivityshistoriasi näkyvät luettelon alla. Tavallisten käyttäjien omistamia fontteja ei päivitetä viikoittain.
+
+Valitse sallittu lähde. Hae nimellä Google Fontsista ja Fontsourcesta. Valitse Fontsourcessa osajoukko. Käytössä on uusin versio WOFF2-muodossa. Kirjoita GitHub Releases -hakuun `owner/repository` ja valitse tiedosto. Uusin vakaa julkaisu on valittu oletuksena. Tiedostojen lähettämiseen on erillinen lupa.
 
 Kaikki tyylit ja toisiinsa liittyvät perheet lisätään yhdessä. Valitse fontit muunnosasetuksissa tai tallentaessasi versiota editorissa. Vaatii LuaLaTeXin tai XeLaTeXin. Muuttuvat fontit vaativat LuaLaTeXin. Valitse enintään 16 ryhmää. Kaikki tyylit yhteensä saavat sisältää enintään 64 tiedostoa ja viedä 64 MiB. Tallenna versio, niin fontit näkyvät seuraavassa esikatselussa. Nykyiset työt säilyttävät version. Käytöstä poisto estää uudet muunnokset. Työn tai tallennetun version käyttämää fonttia ei voi poistaa. Kun poistat projektin, sen versiot eivät enää estä fontin poistamista.
 
@@ -84,7 +86,7 @@ Avaa muunnos historiasta. Tuotantotiedot näyttävät vaiheiden kestot ja merkit
 
 PDF:n fonttien nimiä, upotusta ja osajoukkoja verrataan erillään kuhunkin työhön kiinnitetyistä rekisteröidyistä versioista. Uutta tarkistusta ei aloiteta. Puuttuvat tai vajaat tiedot ohitetaan.
 
-Omistaja näkee säilytyksen syyn ja määräajan muunnoksen ja projektin tiedoissa. Tarkista esikatselusta ennen tallennusta, kuinka moni tulos vanhenee heti.
+Omistaja näkee säilytyksen syyn ja määräajan muunnoksen ja projektin tiedoissa. Valitse **Tarkista muutokset** ennen tallennusta. Vertaa tuloksen nykyistä ja uutta määräaikaa. Jos tuloksia vanhenee heti, niiden määrä näytetään.
 
 Avaa projekti uusia muunnoksia varten tai yksittäisen suojaamattoman tuloksen tiedot. Kirjoita kenttään **Säilytysaika (tuntia)** sallittu kokonaisluku tai valitse **Peri säilytysaika**. Tulos perii projektin säilytysajan. Tallennustilasivulla ei voi poistaa lopullisia versioita eikä erikseen säilytettyjä tuloksia.
 

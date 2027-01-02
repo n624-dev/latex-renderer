@@ -89,7 +89,7 @@ export default {
     back: "Zpět na projekt",
     title: "Editor TeXu",
     language: "Jazyk rozhraní",
-    file: "Soubor",
+    file: "Soubory",
     engine: "Sázecí nástroj",
     template: "Šablona",
     chooseTemplate: "Vyberte šablonu",

@@ -26,7 +26,7 @@ const english = {
   "fontSafety": "Safety checks run automatically. Pinned versions and pauses after restore stay in place.",
   "fontRetirementCheck": "Old versions stay protected for 30 days after the last reference is removed.",
   "fontArchiveCheck": "The server checks that backup creation, inspection and publication are complete and that the backup process has finished reading fonts. The same archive must pass verification in the current generation.",
-  "fontDelivery": "Retirement does not wait for upload to finish. Upload failures still trigger notifications.",
+  "fontDelivery": "The server does not wait for the upload to finish before removing old versions. Upload failures still trigger notifications.",
   "fontAccount": "The following command shows your saved settings, quota and history.",
   "fontAdmin": "Sign in as an administrator → Fonts → External font downloads",
   "fontCli": "Use the CLI with your own admin key (admin:system:read)",

@@ -84,7 +84,8 @@ function fontPolicy(db: AdminDependencies["database"]) {
 
 export function fontUpdateView(
   deps: AdminDependencies,
-  { userId }: AdminActor,
+  { userId, type }: AdminActor,
+  linkFamilies = false,
 ) {
   const db = deps.database;
   try {
@@ -107,13 +108,27 @@ export function fontUpdateView(
       const slot = db.raw.prepare(
         "SELECT revision FROM font_update_operations WHERE target_id=? AND role IN ('active','last_good','staged') AND role=?",
       );
+      // Match the representative returned by the shared family list in this
+      // same owner snapshot, even if activation predates the recent history.
+      const shared =
+        linkFamilies && type === "user"
+          ? db.raw.prepare(
+              `SELECT f.id FROM font_update_operations o
+         JOIN font_update_registrations r ON r.operation_id=o.id AND r.position=0
+         JOIN font_versions f ON f.id=r.font_id
+         WHERE o.target_id=? AND o.role='active' AND o.status='succeeded'
+           AND f.scope='shared' AND f.state IN ('ready','disabled')`,
+            )
+          : undefined;
       const targets = rows.slice(0, limit).map((row) => {
         const id = Number(row.id);
+        const sharedFontId = shared?.get(id)?.id;
         const history = updates.history(id);
         const retirement = fontRetirementStatus(db, userId, id);
         return {
           id,
           provider: row.provider,
+          ...(sharedFontId ? { sharedFontId } : {}),
           ...(retirement ? { retirement } : {}),
           revision: row.revision,
           configured: {

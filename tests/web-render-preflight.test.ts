@@ -1,5 +1,6 @@
 import {
   canSaveAllPdfs,
+  conversionSelection,
   downloadPdfs,
   maxBulkDownloadBytes,
 } from "../apps/admin-web/src/browser/app/batch-actions.js";
@@ -45,6 +46,7 @@ import {
   localizedAppScript,
 } from "../apps/admin-web/src/assets/localized-app-script.js";
 import { installApp } from "../apps/admin-web/src/browser/app.js";
+import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import {
   loweredSourceLimits,
   raisedSourceLimits,
@@ -528,6 +530,22 @@ describe("Web render ZIP preflight", () => {
       );
   });
 
+  it.each([1, 2, 3])(
+    "does not silently resubmit siblings of %i selected unconfirmed retries",
+    (count) => {
+      const finished = { selected: true };
+      const pending = Array.from({ length: count }, () => ({ selected: true }));
+      const tasks = [finished, ...pending];
+      const retained = (task: typeof finished) => pending.includes(task);
+      for (const task of pending) {
+        expect(conversionSelection(tasks, retained)).toEqual([]);
+        task.selected = false;
+      }
+      expect(conversionSelection(tasks, retained)).toEqual([finished]);
+      expect(conversionSelection(tasks, retained)[0]).toBe(finished);
+    },
+  );
+
   it("runs at most three browser batch items concurrently", async () => {
     let active = 0,
       maximum = 0,
@@ -724,7 +742,14 @@ describe("Web render ZIP preflight", () => {
   it.each(displayLocales)(
     "supplies distinct receipt and retry controls in %s",
     (locale) => {
-      const labels = appBrowserConfig(locale).batch;
+      const { batch: labels, messages } = appBrowserConfig(locale);
+      expect(adminCatalog(locale).moreActions).toBe(messages.more);
+      if (locale === "en") {
+        expect(messages.more).toBe("More");
+        expect(adminCatalog(locale).other).toBe("Other");
+        expect(labels.saveAllPdfs).toBe("Save all PDFs");
+        expect(labels.downloadAllSuccessfulPdfs).toBe(labels.saveAllPdfs);
+      }
       expect(labels.checkRetryAgain.trim()).not.toBe("");
       expect(labels.checkRetryAgain).not.toBe(labels.retryFailedJobsOnly);
       expect(labels.progressUnconfirmed.trim()).not.toBe("");

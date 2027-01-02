@@ -7,7 +7,7 @@ navOrder: 69
 updated: "2027-01-01"
 since: "v1.3.6"
 revision: "6222826b08db"
-translatedFrom: "264d62cac203"
+translatedFrom: "225ea26d73c0"
 ---
 
 ## Hvad gemmes? {#何が保存されるか}

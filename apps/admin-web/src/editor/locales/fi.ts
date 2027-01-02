@@ -91,7 +91,7 @@ export default {
     back: "Takaisin projektiin",
     title: "TeX-editori",
     language: "Näyttökieli",
-    file: "Tiedosto",
+    file: "Tiedostot",
     engine: "Ladontamoottori",
     template: "Malli",
     chooseTemplate: "Valitse malli",

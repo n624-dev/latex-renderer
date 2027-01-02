@@ -6,6 +6,7 @@ import { localizedAdminScript } from "../../apps/admin-web/src/assets/admin-scri
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import {
+  checkActionMenu,
   checkInlineNotice,
   checkSingleLine,
   checkValueColumn,
@@ -112,6 +113,7 @@ type JobArtifactFixture = {
 type JobFixture = Omit<typeof job, "artifacts" | "previews"> & {
   artifacts: JobArtifactFixture[];
   user_id?: string;
+  duration_ms?: number;
   contentAccess?: boolean;
   error_code?: string | null;
   error_message?: string;
@@ -3141,6 +3143,10 @@ it.each(["ja", "en"] as const)(
       locale,
       keyGrant: { kind: "admin", scopes_json: '["admin:users:read"]' },
     });
+    const expiry = page.locator(
+      `[data-row="key-fixture"] td[data-label="${adminLabels(locale)("expires")}"]`,
+    );
+    expect(await expiry.innerText()).toBe(locale === "en" ? "Never" : "なし");
     await page.locator(".row-options summary").first().click();
     await page.locator("[data-k-detail]").first().click();
     const details = page.locator("dialog dl.details");
@@ -4510,12 +4516,20 @@ it("edits Weekly and security TeX policy independently and confirms a fixed sele
   });
   expect(await refresh.isDisabled()).toBe(true);
   expect(await refresh.getAttribute("aria-describedby")).toBe(
-    "tex-refresh-disabled",
+    "tex-normal-label tex-normal-mode tex-security-label tex-security-mode",
   );
-  const explanation = page.locator("#tex-refresh-disabled");
-  expect(await explanation.isVisible()).toBe(true);
-  expect(await explanation.textContent()).toBe(
-    messages("normalTexRefreshDisabled"),
+  for (const [id, key] of [
+    ["tex-normal-label", "normalTexUpdates"],
+    ["tex-normal-mode", "texUpdateManual"],
+    ["tex-security-label", "securityTexUpdates"],
+    ["tex-security-mode", "disabled"],
+  ] as const) {
+    const setting = page.locator("#" + id);
+    expect(await setting.isVisible()).toBe(true);
+    expect(await setting.textContent()).toBe(messages(key));
+  }
+  expect(await page.locator("#tex-policy").innerText()).not.toContain(
+    "更新は自動で確認しません。",
   );
   expect(applyRequests).toEqual([
     {
@@ -4820,7 +4834,15 @@ it.each([true, false])(
     if (affected) {
       expect(await warning.textContent()).toContain(messages("texHigh"));
       expect(await warning.textContent()).toContain(messages("texNoFix"));
+      expect(
+        await page
+          .getByText(messages("texRunningAffectedImage"), { exact: true })
+          .count(),
+      ).toBe(1);
     }
+    expect(
+      await page.locator("#tex-policy time").getAttribute("datetime"),
+    ).toBe("2026-12-03T12:00:00.000Z");
     expect(await warning.locator("p").count()).toBe(affected ? 1 : 2);
     expect(errors).toEqual([]);
   },
@@ -4880,9 +4902,16 @@ it.each(["ja", "en"] as const)(
       route.fulfill({
         json: {
           desired: { autoUpdate: true },
+          updatePolicy: {
+            effectiveNormalAutoUpdateMode: "weekly",
+            securityAutoUpdateStatus: "awaiting-trusted-evidence",
+            lastSecurityCheckStatus: "affected",
+            securityCheckedAt: "2026-12-03T12:00:00.000Z",
+          },
           current: {
             debianImageDigest: sha,
             debianSnapshot: "20261201T235959Z",
+            languages: ["ja", "fr"],
           },
           previous: { baseDigest: sha, snapshotDate: "2026-12-01" },
           runningAffectedImage: {
@@ -4944,6 +4973,25 @@ it.each(["ja", "en"] as const)(
     expect(await page.locator("#tex-policy").innerText()).toContain(
       messages("couldNotVerifyStatus"),
     );
+    expect(await page.locator("#tex-policy").innerText()).toContain(
+      messages("texSecurityAwaitingEvidence"),
+    );
+    expect(
+      await page
+        .getByText(messages("texRunningAffectedImage"), { exact: true })
+        .count(),
+    ).toBe(1);
+    expect(
+      await page.locator("#tex-environments section").first().innerText(),
+    ).toContain(messages("texLanguages"));
+    if (locale === "en") {
+      expect(await page.locator("#tex-refresh").innerText()).toBe(
+        "Check for updates now",
+      );
+      expect(await page.locator(".langs-set legend").innerText()).toContain(
+        "Languages",
+      );
+    }
     const failed = history.locator("li").first();
     expect(await failed.locator(":scope > .state").innerText()).toBe(
       messages("failed"),
@@ -5016,6 +5064,20 @@ it.each(["ja", "en"] as const)(
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await checkSingleLine(fixes.first().locator("summary time"));
+      const indent = await fixes
+        .first()
+        .locator("summary")
+        .evaluate((summary) => {
+          const text = document.createRange();
+          text.selectNodeContents(summary);
+          const lines = [...text.getClientRects()];
+          const first = lines[0];
+          if (!first) throw new Error("Missing fix label");
+          return lines
+            .filter((rect) => rect.top >= first.bottom && rect.width > 0)
+            .every((rect) => rect.left >= first.left - 1);
+        });
+      expect(indent).toBe(true);
       await checkTextReflow(warning);
       expect(
         await kind.evaluate((node) => {
@@ -5392,6 +5454,16 @@ it.each([
   },
 );
 
+it("labels the source file list in English", async () => {
+  const { page } = await fixture("sources", {
+    locale: "en",
+    query: "?source=" + sourceId,
+  });
+  expect(await page.locator("h2:has(+ .source-tree)").innerText()).toMatch(
+    /^Files\s+1$/,
+  );
+});
+
 it("repeats an unanswered input conversion and uses a new request for other choices", async () => {
   const { page } = await fixture("sources");
   await page.route(`**/admin/api/v1/sources/${sourceId}`, (route) =>
@@ -5471,6 +5543,7 @@ it("keeps a job's chosen disclosures across a status refresh", async () => {
   jobState.current = {
     ...job,
     status: "failed",
+    duration_ms: 2500,
     error_message: "fixture error",
   };
   await page.evaluate(() =>
@@ -5480,6 +5553,9 @@ it("keeps a job's chosen disclosures across a status refresh", async () => {
     .poll(() => page.locator(".error-summary").textContent())
     .toBe(messages("conversionFailed"));
   expect(await page.locator("#job-code").textContent()).toBe("fixture error");
+  expect(
+    await page.locator('#job-info dt:text-is("処理時間") + dd').innerText(),
+  ).toBe("2.5秒");
   expect(await page.locator("#job-reason").isHidden()).toBe(true);
   expect(
     await page.locator("#job-technical").getAttribute("open"),
@@ -6512,8 +6588,79 @@ it("keeps the source filter when refining jobs and clears every filter explicitl
   expect(errors).toEqual([]);
 });
 
+it.each(["jobs", "sources"] as const)(
+  "only offers to clear applied filters on %s",
+  async (path) => {
+    const { page, errors } = await fixture(path, { locale: "en" });
+    const form = page.locator("form.filter");
+    await form.waitFor();
+    expect(await form.locator("a.secondary").count()).toBe(0);
+    await form.locator("input[name=query]").fill("main");
+    await form.locator("button[type=submit]").click();
+    await page.waitForURL(`${origin}/admin/${path}/?query=main`);
+    await form.locator("a.secondary").click();
+    await page.waitForURL(`${origin}/admin/${path}/`);
+    await form.waitFor();
+    expect(await form.locator("a.secondary").count()).toBe(0);
+    expect(errors).toEqual([]);
+  },
+);
+
 it.each(["ja", "en"] as const)(
-  "keeps complete names and numbered times together by job in %s",
+  "identifies each selected job by the user shown in the list in %s",
+  async (locale) => {
+    const { page, errors } = await fixture("jobs", { locale });
+    const users = ["Build <team>", "Owner"];
+    const items = users.map((job_user_name, i) => ({
+      ...job,
+      id: i ? retryId : jobId,
+      job_user_name,
+    }));
+    await page.route("**/admin/api/v1/jobs", (route) =>
+      route.fulfill({ json: { items, nextCursor: null } }),
+    );
+    await page.reload();
+    await page.locator(`[data-select="${retryId}"]`).check();
+    const remove = page.locator("#delete-selected");
+    expect(await remove.innerText()).toBe(
+      locale === "en" ? "Delete 1 job" : "選択した1件を削除",
+    );
+    await page.locator("#select-all").click();
+    expect(await remove.innerText()).toBe(
+      locale === "en" ? "Delete 2 jobs" : "選択した2件を削除",
+    );
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const table = await page.locator(".list.jobs").boundingBox();
+      const button = await remove.boundingBox();
+      if (!table || !button) throw new Error("Missing selection controls");
+      expect(
+        cssPixels(table.y - button.y - button.height),
+      ).toBeGreaterThanOrEqual(12);
+      if (width <= 390) {
+        const padding = await page
+          .locator(".list.jobs tbody tr")
+          .first()
+          .evaluate((row) =>
+            parseFloat(getComputedStyle(row).paddingBlockStart),
+          );
+        expect(padding).toBeGreaterThanOrEqual(4);
+        expect(padding).toBeLessThanOrEqual(8);
+      }
+    }
+    await remove.click();
+    const rows = page.locator("dialog[open] .job-selection");
+    await rows.waitFor();
+    expect(await rows.locator(".job-owner").allTextContents()).toEqual(users);
+    expect(await rows.locator("team").count()).toBe(0);
+    expect(await page.locator(".result-number").count()).toBe(0);
+    expect(await rows.innerText()).not.toContain("job_");
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["ja", "en"] as const)(
+  "matches duplicate markers and complete names to their list rows in %s",
   async (locale) => {
     const { page, errors } = await fixture("jobs", { locale });
     const longName = "Integration".repeat(12) + ".tex";
@@ -6537,18 +6684,32 @@ it.each(["ja", "en"] as const)(
       job.entrypoint,
       longName,
     ]);
-    expect(await rows.locator("span").allTextContents()).toEqual([
-      expect.stringMatching(/ #1$/),
-      expect.stringMatching(/ #2$/),
-      expect.not.stringContaining("#"),
-    ]);
+    const markers = await page
+      .locator(".list.jobs tbody tr")
+      .evaluateAll((items) =>
+        items.map(
+          (item) => item.querySelector(".result-number")?.textContent ?? "",
+        ),
+      );
+    expect(markers).toEqual(["#1", "#2", ""]);
+    expect(
+      await rows.evaluateAll((items) =>
+        items.map(
+          (item) => item.querySelector(".result-number")?.textContent ?? "",
+        ),
+      ),
+    ).toEqual(markers);
+    expect(await rows.locator("time").allTextContents()).toEqual(
+      await page.locator(".list.jobs tbody .when").allTextContents(),
+    );
     await checkAttributeSpacing(page, true);
+    const stamps = dialog.locator(".job-selection li > span");
+    expect(await stamps.count()).toBe(items.length);
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await checkTextReflow(dialog);
       await checkSingleLine(rows.first().locator("bdi"));
-      for (const stamp of await rows.locator("span").all())
-        await checkSingleLine(stamp);
+      for (const stamp of await stamps.all()) await checkSingleLine(stamp);
       expect(
         await rows
           .last()
@@ -6565,6 +6726,47 @@ it.each(["ja", "en"] as const)(
   },
 );
 
+async function checkCopyValues(page: Page, values: string[]) {
+  const pairs = page.locator("dd.copy-value");
+  await page.locator("details:has(dd.copy-value) > summary").click();
+  expect(await pairs.count()).toBe(values.length);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: (value: string) => {
+          document.body.dataset.copiedValue = value;
+          return Promise.resolve();
+        },
+      },
+    });
+  });
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const pair of await pairs.all()) {
+      await checkTextReflow(pair);
+      const code = await pair.locator("code").boundingBox();
+      const button = await pair.locator("button").boundingBox();
+      if (!code || !button) throw new Error("Missing copy control");
+      expect(
+        Math.abs(code.y + code.height / 2 - button.y - button.height / 2),
+      ).toBeLessThan(1);
+      expect(button.x - code.x - code.width).toBeGreaterThanOrEqual(0);
+      expect(button.x - code.x - code.width).toBeLessThanOrEqual(8);
+      if (width <= 390) {
+        expect(cssPixels(button.width)).toBeGreaterThanOrEqual(44);
+        expect(cssPixels(button.height)).toBeGreaterThanOrEqual(44);
+      }
+    }
+  }
+  for (const [index, value] of values.entries()) {
+    await pairs.nth(index).locator("button").click();
+    await expect
+      .poll(() => page.locator("body").getAttribute("data-copied-value"))
+      .toBe(value);
+  }
+}
+
 it.each(["ja", "en"] as const)(
   "keeps the source action beside the job menu in %s",
   async (locale) => {
@@ -6575,6 +6777,7 @@ it.each(["ja", "en"] as const)(
     jobState.current = {
       ...job,
       status: "failed",
+      duration_ms: 60000,
       artifacts: [
         {
           type: "svg",
@@ -6588,6 +6791,10 @@ it.each(["ja", "en"] as const)(
     await page.reload();
     const actions = page.locator("#job-actions");
     await actions.locator("#download-all").waitFor();
+    expect(await actions.locator("summary").innerText()).toBe(
+      locale === "ja" ? "その他" : "More",
+    );
+    await checkActionMenu(actions.locator("details.menu"));
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await checkTextReflow(actions);
@@ -6596,10 +6803,88 @@ it.each(["ja", "en"] as const)(
       expect(source).toBeTruthy();
       expect(menu).toBeTruthy();
       expect(source?.y).toBe(menu?.y);
+      if (!source || !menu) throw new Error("Missing job actions");
+      expect(menu.x - source.x - source.width).toBeGreaterThanOrEqual(6);
+      await actions.locator("summary").press("Enter");
+      await checkTextReflow(actions);
+      const panel = await actions.locator(".menu > div").boundingBox();
+      if (!panel) throw new Error("Missing job menu");
+      expect(panel.x).toBeGreaterThanOrEqual(8);
+      expect(panel.x + panel.width).toBeLessThanOrEqual(width - 8);
+      await page.keyboard.press("Escape");
     }
+    const duration = page.locator(
+      `#job-info dt:text-is("${adminLabels(locale)("duration")}") + dd`,
+    );
+    expect(await duration.isVisible()).toBe(true);
+    expect(await duration.textContent()).toBe(
+      locale === "ja" ? "1分" : "1 min",
+    );
+    await checkCopyValues(page, [jobId]);
     expect(errors).toEqual([]);
   },
 );
+
+it.each(["ja", "en"] as const)(
+  "keeps the input file menu inside the page beside Convert in %s",
+  async (locale) => {
+    const { page, errors } = await fixture("sources", {
+      locale,
+      query: "?source=" + sourceId,
+    });
+    const group = page.locator(".actions-group:has(> #source-render)");
+    const toggle = group.locator("summary");
+    await toggle.press("Enter");
+    const panel = group.locator(".menu > div");
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await checkTextReflow(group);
+      await checkTextReflow(panel);
+      const convert = await group.locator("#source-render").boundingBox();
+      const more = await toggle.boundingBox();
+      if (!convert || !more) throw new Error("Missing input file actions");
+      expect(more.y).toBe(convert.y);
+      expect(more.x - convert.x - convert.width).toBeGreaterThanOrEqual(6);
+    }
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+    expect(
+      await toggle.evaluate((node) => node === document.activeElement),
+    ).toBe(true);
+    expect(await page.locator("section:has(.source-tree) h2").innerText()).toBe(
+      locale === "ja" ? "ファイル 1" : "Files 1",
+    );
+    await checkCopyValues(page, [sourceId, "e".repeat(64)]);
+    expect(errors).toEqual([]);
+  },
+);
+
+it("matches the row menu deletion to the same user, time and duplicate number", async () => {
+  const { page, errors } = await fixture("jobs", { locale: "en" });
+  const items = [jobId, retryId].map((id) => ({
+    ...job,
+    id,
+    status: "failed",
+    job_user_name: "Owner",
+  }));
+  await page.route("**/admin/api/v1/jobs", (route) =>
+    route.fulfill({ json: { items, nextCursor: null } }),
+  );
+  await page.reload();
+  const row = page.locator(`tr[data-row="${retryId}"]`);
+  await row.locator("summary").click();
+  await row.locator("[data-j-delete]").click();
+  const dialog = page.locator("dialog[open]");
+  await dialog.waitFor();
+  expect(await dialog.getAttribute("data-row")).toBe(retryId);
+  expect(await dialog.locator(".result-number").innerText()).toBe("#2");
+  expect(await dialog.locator(".job-owner").innerText()).toBe("Owner");
+  expect(await dialog.locator("time").innerText()).toBe(
+    await row.locator(".when").innerText(),
+  );
+  expect(await dialog.innerText()).not.toContain("job_");
+  expect(errors).toEqual([]);
+});
 
 it("shows creation times for jobs with the same document name and submits their IDs", async () => {
   const { page, errors } = await fixture("jobs");
@@ -6725,6 +7010,10 @@ it("keeps the selected jobs and filter draft while new rows arrive", async () =>
     "入力ファイルと変換結果も削除します。",
   );
   expect(await dialog.locator("li").innerText()).toContain(job.entrypoint);
+  expect(
+    await page.locator(`[data-row="${jobId}"] .result-number`).innerText(),
+  ).toBe("#2");
+  expect(await dialog.locator(".result-number").innerText()).toBe("#2");
   expect(await dialog.locator("time").getAttribute("datetime")).toBe(
     job.created_at,
   );

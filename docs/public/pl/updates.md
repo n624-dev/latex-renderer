@@ -7,7 +7,7 @@ navOrder: 68
 updated: "2027-01-02"
 since: "v1.3.6"
 revision: "f07bf5dacb8c"
-translatedFrom: "ca25b516d907"
+translatedFrom: "5a02f5715f50"
 ---
 
 ## Zmiany uprawnień od v1.12.2 Stable {#permission-changes}

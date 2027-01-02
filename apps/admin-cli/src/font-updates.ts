@@ -21,6 +21,8 @@ export const fontLabels =
         fontUpdatesOff:
           "External font downloads are off by default. You can still add local files when downloads are off.",
         fontSaved: "Saved settings",
+        fontWeeklyOwners:
+          "Fonts owned by regular users are excluded from weekly updates.",
         fontAuthorization:
           "An administrator allows downloads from the source. The owner enables the target and weekly normal updates.",
         fontSafety:
@@ -30,7 +32,7 @@ export const fontLabels =
         fontArchiveCheck:
           "The server checks that backup creation, inspection and publication are complete and that the backup process has finished reading fonts. The same archive must pass verification in the current generation.",
         fontDelivery:
-          "Retirement does not wait for upload to finish. Upload failures still trigger notifications.",
+          "The server does not wait for the upload to finish before removing old versions. Upload failures still trigger notifications.",
         fontSaveOnly: "Saving these settings won’t start updates.",
         details: "Details",
         fontActive: "Active version",
@@ -41,7 +43,7 @@ export const fontLabels =
           "Up to {count} update targets are shown, newest first.",
         fontHistoryLimit: "up to {count} latest entries",
         reason: "Reason",
-        fontFixedCollection: "Version retirement (fixed value)",
+        fontFixedCollection: "Removing old versions (fixed value)",
         fontLastDeferral: "Reason for last deferral",
         fontCheckedAt: "Checked at (UTC)",
         fontLegacyWriters:
@@ -79,10 +81,12 @@ export const fontLabels =
 export const fontSaveHelp = [
   fontLabels.fontSaveOnly,
   fontLabels.fontAuthorization,
+  fontLabels.fontWeeklyOwners,
 ];
 export const fontUpdateHelp = [
   fontLabels.fontUpdatesOff,
   fontLabels.fontAuthorization,
+  fontLabels.fontWeeklyOwners,
   fontLabels.fontSafety,
   fontLabels.fontRetirementCheck,
   fontLabels.fontArchiveCheck,

@@ -213,7 +213,7 @@ export function createKeys({
         (x) =>
           x.expires_at
             ? dateHtml(listDate(x.expires_at))
-            : esc(adminMessage("none")),
+            : esc(adminMessage("neverExpires")),
       ],
       [
         adminMessage("lastUsed"),

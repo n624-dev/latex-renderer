@@ -6,8 +6,8 @@ description: Maak een PDF van een TeX-bestand of ZIP-archief en bekijk de result
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "c926e1dd04a6"
-translatedFrom: "a0f49b052cc2"
+revision: "8a94a32ebc92"
+translatedFrom: "434e246d9fa8"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}
@@ -36,7 +36,9 @@ Wil je een andere engine dan LuaLaTeX gebruiken, kies die dan onder **Bestemming
 
 **[Lettertypen](/app/fonts/)** Bekijk het opslaggebruik. Selecteer een naam om de stijlen, de datum van toevoeging en de licentie te bekijken. Controleer vóór het delen per stijl de beperkingen voor insluiten.
 
-Kies een toegestane bron. Zoek op naam in Google Fonts en Fontsource of voer een deel van de Debian-pakketnaam in. Kies bij Fontsource een subset. De nieuwste versie in WOFF2 wordt gebruikt. Voer bij GitHub Releases `owner/repository` in en kies een bestand. De nieuwste stabiele versie is voorgeselecteerd. Voor uploads geldt een aparte toestemming.
+Open in [Lettertypebeheer](/admin/fonts/) een rij bij automatische updates om de geschiedenis te zien van een gedeeld lettertype dat u hebt toegevoegd. Uw overige updategeschiedenis staat onder de lijst. Lettertypen van gewone gebruikers worden niet wekelijks bijgewerkt.
+
+Kies een toegestane bron. Zoek op naam in Google Fonts en Fontsource. Kies bij Fontsource een subset. De nieuwste versie in WOFF2 wordt gebruikt. Voer bij GitHub Releases `owner/repository` in en kies een bestand. De nieuwste stabiele versie is voorgeselecteerd. Voor uploads geldt een aparte toestemming.
 
 Alle stijlen en gekoppelde families worden samen toegevoegd. Kies lettertypen in de conversieopties of bij het opslaan van een revisie in de editor. Vereist LuaLaTeX of XeLaTeX. Variabele lettertypen vereisen LuaLaTeX. Kies maximaal 16 groepen. Alle stijlen samen mogen hoogstens 64 bestanden en 64 MiB omvatten. Sla de revisie op om de lettertypen in het volgende voorbeeld te gebruiken. Bestaande taken behouden deze versie. Uitschakelen blokkeert nieuwe conversies. Verwijderen kan alleen als geen taak of revisie deze versie gebruikt. Na verwijdering van een project blokkeren de revisies ervan het verwijderen van het lettertype niet meer.
 
@@ -84,7 +86,7 @@ Open een conversie in de geschiedenis. De productiedetails tonen de tijden per s
 
 Namen, insluiting en deelverzamelingen van PDF-lettertypen worden apart vergeleken van de geregistreerde versies die per taak zijn vastgezet. Er start geen nieuwe inspectie. Ontbrekende of onvolledige gegevens worden overgeslagen.
 
-De eigenaar ziet bij de conversie en het project de reden en de bewaartermijn. Controleer in het voorbeeld hoeveel resultaten direct vervallen voordat u een wijziging opslaat.
+De eigenaar ziet bij de conversie en het project de reden en de bewaartermijn. Kies **Wijzigingen controleren** voordat u opslaat. Vergelijk de huidige en de nieuwe einddatum van het betreffende resultaat. Als resultaten direct vervallen, ziet u hoeveel.
 
 Open het project voor nieuwe conversies of de details van één onbeschermd resultaat. Vul bij **Bewaartermijn (uren)** een geheel getal binnen de limiet in of kies **Bewaartermijn overnemen**. Een resultaat neemt de termijn van het project over. Op de opslagpagina kunt u definitieve versies en apart bewaarde resultaten niet verwijderen.
 

@@ -90,7 +90,7 @@ export default {
     back: "Retour au projet",
     title: "Éditeur TeX",
     language: "Langue d’affichage",
-    file: "Fichier",
+    file: "Fichiers",
     engine: "Moteur",
     template: "Modèle",
     chooseTemplate: "Choisir un modèle",

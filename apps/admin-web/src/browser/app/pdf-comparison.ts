@@ -4,7 +4,7 @@ import { JOB_ID_PATTERN } from "../render/job-status.js";
 import { json } from "./api.js";
 import { type DetailRefresh, observeDisclosure } from "./detail-refresh.js";
 import { showError } from "./errors.js";
-import { escape, messageHtml as m } from "./html.js";
+import { escape, messageHtml as m, pageCountHtml } from "./html.js";
 import { type Conversion, active, hasPdf } from "./job-actions.js";
 import { appLanguage, appMessage } from "./messages.js";
 import {
@@ -28,13 +28,13 @@ function report(value: Comparison) {
   const { comparedPages, changedPreviewPages, maxPageSidePixels } =
     value.visualCoverage;
   const link = (job: string, n: number, label: string) =>
-    `<a class="btn quiet" href="/app/jobs/${encodeURIComponent(job)}/?page=${n}#preview">${label} (${m("previewPage")} ${n})</a>`;
+    `<a class="link" href="/app/jobs/${encodeURIComponent(job)}/?page=${n}#preview">${label} <span class="nowrap">${m("pageNumber", { page: n })}</span></a>`;
   return `<dl class="details">
     <dt>${m("pdfMetadata")}</dt><dd>${observed(value.pdfMetadata)}</dd>
     <dt>${m("pdfText")}</dt><dd>${observed(value.extractedText)}</dd>
     <dt>${m("pdfFontInfo")}</dt><dd>${observed(value.fontInventory)}</dd>
     <dt>${m("pdfPageInfo")}</dt><dd>${observed(value.pageInfo)}</dd>
-    <dt>${m("pdfVisual")}</dt><dd>${observed(value.visual)}<br>${m("pagesCount", { count: comparedPages })} <span class="nowrap">(${escape(maxPageSidePixels)} px)</span></dd>
+    <dt>${m("pdfVisual")}</dt><dd>${observed(value.visual)}<br><span class="page-count">${pageCountHtml(comparedPages)}</span> <span class="nowrap">(${escape(maxPageSidePixels)} px)</span></dd>
     </dl>${fontComparison(value.fontDiff)}${
       changedPreviewPages.length
         ? `<h3>${m("changedPages")}</h3><ul class="files">${changedPreviewPages
@@ -63,7 +63,7 @@ export function installComparison(
     <label class="field"><span>${m("otherPdf")}</span><select disabled></select></label>
     <button class="btn" data-more hidden>${m("fontMore")}</button>
     <button class="btn" data-compare disabled>${m("comparePdf")}</button></div>
-    <p data-selected dir="auto" hidden></p>
+    <div class="actions" data-selected hidden><bdi></bdi><span class="engine"></span></div>
     <div class="stack" role="status">${m("loading")}</div></div>`;
   const select = required(details.querySelector("select"), "select"),
     selection = required(
@@ -90,9 +90,12 @@ export function installComparison(
   let lastNumber = 0;
   const options = new Map<string, HTMLOptionElement>();
   function describeSelection() {
-    selection.textContent =
-      select.selectedOptions.item(0)?.dataset.description ?? "";
-    selection.hidden = !selection.textContent;
+    const selected = select.selectedOptions.item(0)?.dataset;
+    required(selection.querySelector("bdi"), "document").textContent =
+      selected?.document ?? "";
+    required(selection.querySelector(".engine"), "engine").textContent =
+      selected?.engine ?? "";
+    selection.hidden = !selected;
   }
   function add(value: Page, first: boolean) {
     const selected = select.value;
@@ -111,14 +114,9 @@ export function installComparison(
       const option = options.get(item.id) ?? new Option("", item.id);
       option.dataset.dated = "";
       option.dataset.number ??= String(++lastNumber);
-      option.textContent = [
-        "#" + option.dataset.number,
-        formatDate(item.createdAt, appLanguage()),
-      ].join(", ");
-      option.dataset.description = [
-        item.documentName ?? item.entrypoint,
-        formatEngine(item.engine ?? ""),
-      ].join(", ");
+      option.textContent = `#${option.dataset.number} ${formatDate(item.createdAt, appLanguage())}`;
+      option.dataset.document = item.documentName ?? item.entrypoint;
+      option.dataset.engine = formatEngine(item.engine ?? "");
       if (!options.has(item.id)) {
         options.set(item.id, option);
         select.add(option);

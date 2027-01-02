@@ -22,8 +22,6 @@ export const login = `
   .consent-account bdi { min-inline-size:0; white-space:normal; overflow-wrap:anywhere; }
 }
 .auth #login-methods { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; margin-block-start: 0; }
-.top.full:has(+ .auth) .menu > summary > .only-phone { display: none; }
-.top.full:has(+ .auth) .menu > summary > .not-phone { display: inline-flex; white-space: normal; }
 @media (max-width:480px) {
   .top.full:has(+ .auth) { gap:var(--space-2); }
   .top.full:has(+ .auth) .top-end { max-inline-size:55%; }

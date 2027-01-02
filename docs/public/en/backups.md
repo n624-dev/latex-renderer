@@ -7,7 +7,7 @@ navOrder: 69
 updated: "2027-01-01"
 since: "v1.3.6"
 revision: "d2810c4eba7c"
-translatedFrom: "264d62cac203"
+translatedFrom: "225ea26d73c0"
 ---
 
 ## What each backup contains {#何が保存されるか}

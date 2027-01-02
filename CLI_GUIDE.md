@@ -143,7 +143,7 @@ For a removed version, text explains why you cannot roll back. JSON keeps
 Older servers omit the flag. Its absence gives no guarantee of availability.
 External downloads default to off. You can still add local files. Check
 **Administration → Fonts** for the current download policy and automatic
-update status. Saving preferences starts no work. For [weekly updates](docs/font-fetch.md#update-authorization),
+update status. The CLI changes preferences for existing targets only. It cannot select a download source. Fonts owned by regular users are excluded from weekly updates. Saving preferences starts no work. For [weekly updates](docs/font-fetch.md#update-authorization),
 an administrator allows downloads from the source and the owner enables the
 target and weekly normal updates. Automatic safety checks still apply.
 Pinned versions and restore pauses stay in place. See

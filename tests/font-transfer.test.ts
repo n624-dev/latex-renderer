@@ -2,7 +2,11 @@ import { expect, it, vi } from "vitest";
 import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import { displayLocales } from "@latex-renderer/shared/locale";
 import { appCatalog, appLabels } from "../apps/admin-web/src/app-messages.js";
-import { licenseLabel } from "../apps/admin-web/src/browser/font-families.js";
+import {
+  licenseLabel,
+  readFamilies,
+  sourceName,
+} from "../apps/admin-web/src/browser/font-families.js";
 import { fontTransferMessages } from "../apps/admin-web/src/font-transfer-messages.js";
 import {
   fontRequestBudget,
@@ -12,6 +16,20 @@ import {
   fetchFailure,
   queueFontTransfer,
 } from "../packages/renderer-core/src/font-https.js";
+
+it.each(["shared", "private"] as const)(
+  "hides a legacy-only source list for %s while keeping its display name",
+  (scope) => {
+    const data = {
+      local: true,
+      providers: ["debian-main"],
+      items: [],
+      nextCursor: null,
+    };
+    expect(readFamilies(data, scope)).toEqual({ ...data, providers: [] });
+    expect(sourceName("debian-main")).toBe("Debian");
+  },
+);
 
 it.each([
   ["OFL", "SIL Open Font License 1.1"],
@@ -74,6 +92,10 @@ it.each(displayLocales)(
       catalog.fontNoPermission,
       catalog.fontUpdatesDisabled,
       catalog.fontUpdatesUnavailable,
+      catalog.fontCheckFailed,
+      catalog.fontPrepareFailed,
+      catalog.fontStopped,
+      catalog.fontCancelledUpdate,
       catalog.fontFetchDenied,
       catalog.fontShareAccess,
       catalog.fontShareAllowed,
@@ -88,6 +110,10 @@ it.each(displayLocales)(
     ];
     expect(new Set(conditions).size).toBe(conditions.length);
     for (const condition of conditions) expect(condition.trim()).not.toBe("");
+    if (locale === "ja")
+      expect(catalog.fontCheckFailed).toBe(
+        `検査に失敗しました。${catalog.fontProvider}と${catalog.fontVersion}を確認してください。`,
+      );
     expect(new Set(Object.values(messages)).size).toBe(8);
     expect(messages.FONT_FILENAME_CONFLICT).not.toMatch(
       /\.(?:ttc|otc|ttf|otf)/i,

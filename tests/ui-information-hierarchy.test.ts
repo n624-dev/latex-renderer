@@ -95,8 +95,10 @@ describe("concise public UI", () => {
     ]) {
       expect(html).toContain(`id="${id}"`);
     }
-    expect(html).toContain("<summary>言語の表示設定 (JP)</summary>");
-    expect(html).toContain("<h3>言語の識別子</h3>");
+    expect(html).toContain("<summary>言語の表示設定 (日本)</summary>");
+    expect(html).toContain('<button id="tex-country">国を選ぶ</button>');
+    expect(html).not.toContain("言語の識別子");
+    expect(html).not.toContain("<code>collection-langjapanese</code>");
     expect(html).toContain(
       'name="tex-language" value="collection-langjapanese"',
     );

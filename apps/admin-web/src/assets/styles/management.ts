@@ -27,6 +27,12 @@ export const management = `
 .langs-set legend { margin-block-end: 0.5rem; padding: 0; font-weight: 500; }
 .langs-set legend .muted { font-weight: 400; }
 .langs-set .checks + p { margin-block-start: 0.75rem; }
+.meta.tex-detected-country { margin-block-start:0; column-gap:var(--space-1); }
+[data-page=tex] #success { max-inline-size:none; }
+[data-page=tex] #content details:not(.menu,.langs,.more) > summary { padding-inline-start:calc(1.125rem + var(--space-1)); }
+[data-page=tex] #content details:not(.menu,.langs,.more) > summary::before { margin-inline-start:calc(-1.125rem - var(--space-1)); }
+[data-page=tex] select[name=country] { min-inline-size:0; }
+[data-page=tex]:lang(ja) :is(#tex-rebuild-missing + span, .ops p, .operation-progress .continues) { text-wrap:balance; }
 .defs { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 0.5rem 1.5rem; margin-block-start: 0.5rem; font-size: var(--font-sm); }
 .defs dt { font-weight: 500; } .defs code { font-weight: 400; }
 ol.plain-ol, ul.plain-ul { padding-inline-start: 1.25rem; font-size: var(--font-sm); }
@@ -125,6 +131,7 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
 :is(#retention-summary,#retention-preview) .attributes li { grid-template-columns:subgrid; }
 #retention-preview .attributes { grid-template-columns:fit-content(75%) fit-content(100%); margin-block-end:.75rem; }
 @media(min-width:721px) {
+  #retention-summary .sec-head { --row:var(--control); }
   #backup-state .head { display:grid; grid-template-columns:minmax(0,1fr) fit-content(50%); }
   #backup-state .head .actions { justify-content:flex-end; }
   #stored-backups th:is(:first-child,.r) { width:1%; white-space:nowrap; }
@@ -168,8 +175,8 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
 .admin .operation-progress .step-icon::before {margin-block-start:calc((1lh - 1.125rem)/2)}
 #font-fetch-policy {container:font-policy / inline-size}
 #font-fetch-policy .checks {grid-template-columns:minmax(0,1fr)}
-@container font-policy (min-width:20rem) {#font-fetch-policy .checks {grid-template-columns:repeat(2,minmax(0,1fr))}}
-@container font-policy (min-width:41rem) {#font-fetch-policy .checks {grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container font-policy (min-width:32rem) {#font-fetch-policy .checks {grid-template-columns:repeat(3,minmax(0,1fr))}}
+#font-weekly-owners {text-wrap:balance;overflow-wrap:anywhere}
 #font-fetch-policy .check, dialog:has(.font-terms) .check {align-items:start}
 #font-fetch-policy .check input, dialog:has(.font-terms) .check input {margin-block-start:.25rem}
 #fontsource-review:not(:empty) {margin-block-start:var(--space-4)}
@@ -215,7 +222,7 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
 #font-usage span {text-wrap:pretty}
 #app-fonts .main button {display:block;padding-inline:0;border-inline:0;text-align:start;white-space:normal;overflow-wrap:anywhere;max-inline-size:100%}
 #app-fonts .main button > span {display:block;max-inline-size:100%;text-wrap:balance;text-decoration:underline}
-#app-fonts .main strong {display:block}
+.font-disabled {white-space:nowrap}
 @media(min-width:721px){
  #app-fonts table {table-layout:fixed;width:100%}
  #app-fonts th {white-space:normal;overflow-wrap:anywhere}
@@ -246,12 +253,12 @@ dialog.font-detail[open] {display:flex;flex-direction:column}
 #font-shared [data-fonts] {margin-block-start:var(--space-3)}
 .font-table td {overflow-wrap:anywhere}
 .font-table :is(th,time,.nowrap,.font-version) {white-space:nowrap}
-.font-version {display:inline-block;vertical-align:middle;max-inline-size:min(100%,12rem);overflow-x:auto}
+.font-version {display:inline-block;vertical-align:bottom;max-inline-size:min(100%,12rem);overflow-x:auto}
 .font-table summary:not(.btn), .font-result summary {min-block-size:var(--control);align-content:center;font-weight:500}
 .font-table, .font-result {--font-indent:calc(1.125rem + var(--space-1))}
 .font-table .main summary, .font-result summary {position:relative;padding-inline-start:var(--font-indent)}
 .font-table .main summary::before, .font-result summary::before {position:absolute;inset-inline-start:0;top:50%;translate:0 -50%}
-.font-table .main :is(strong,small) {display:block;margin-inline-start:var(--font-indent)}
+.font-table .main small {display:block;margin-inline-start:var(--font-indent)}
 .font-table .main details details {margin-inline-start:var(--font-indent)}
 .font-table .main ul.plain-ul, .font-result ul.plain-ul {list-style:none;padding-inline-start:var(--font-indent)}
 .font-condition + .font-condition {border-block-start:var(--border);padding-block-start:var(--space-2)}
@@ -298,26 +305,71 @@ dialog:has(.font-terms) .foot {flex-wrap:wrap}
  #font-updates .font-table tbody tr:has(+.font-failure) {padding-block-end:var(--space-1)}
  #font-updates .font-table tbody tr.font-failure {border:0;padding-block-start:0}
 }
-#font-log .font-settings {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,25rem),1fr));gap:1rem 2rem;border-block-start:var(--border);margin-block-start:1rem;padding-block-start:1rem}
-#font-log .font-settings > details {margin-block-start:0}
-#font-log h4 {margin-block-end:var(--space-1)}
-#font-log :is(p,summary,dd), #font-updates .font-failure td {text-wrap:balance}
-@media (min-width:481px) {
-  #font-log .font-history {display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);column-gap:1rem}
-  #font-log .font-history .kv {grid-column:1/-1;grid-template-columns:subgrid;column-gap:inherit}
+#font-updates .font-failure td, #font-updates .font-record td {inline-size:100%;min-inline-size:0}
+#font-updates .font-failure td {text-wrap:pretty}
+.font-sentence {display:inline-block;max-inline-size:100%;text-wrap:balance;line-break:strict}
+#font-updates .font-record {display:none}
+#font-updates .font-record td {border:0}
+#font-updates tr:has(.main > details[open]) + .font-record,
+#font-updates tr:has(.main > details[open]) + .font-failure + .font-record {display:table-row}
+@container font-list (max-width:54rem){
+ #font-updates .font-table tbody tr.font-record {border:0;padding-block-start:0}
+ #font-updates tr:has(.main > details[open]) + .font-record,
+ #font-updates tr:has(.main > details[open]) + .font-failure + .font-record {display:block}
 }
-#font-log .kv[data-dated] + .kv {border-block-start:var(--border);padding-block-start:1rem}
+.font-settings {container:font-history / inline-size;min-inline-size:0;font-size:var(--font-sm);overflow-wrap:anywhere}
+#font-log .font-settings {border-block-start:var(--border);padding-block:1rem}
+.font-settings h4 {margin-block-end:var(--space-1)}
+.font-removal {margin-block:.5rem}
+#font-updates [data-history-status], .font-settings :is(summary,dd,[role=cell]:last-child) {text-wrap:balance}
+#font-updates .font-settings summary, #font-log > summary {display:flex;align-items:center}
+#font-updates .font-settings summary::before, #font-log > summary::before {flex:none}
+.font-history {display:grid;grid-template-columns:max-content fit-content(20%) fit-content(18%) minmax(0,1fr);column-gap:1rem;margin-block-end:.75rem}
+.font-history [role=row] {display:grid;grid-template-columns:subgrid;grid-column:1/-1;padding-block:.625rem;row-gap:.25rem}
+.font-history [role=row] + [role=row] {border-block-start:var(--border)}
+.font-history [role=columnheader] {font-weight:600}
+.font-history [role=cell] > div {display:flex;flex-wrap:wrap;gap:0 .5rem;justify-content:space-between}
+@container font-history (max-width:46rem){
+ .font-history {display:block}
+ .font-history [role=row] {display:flex;flex-wrap:wrap;column-gap:1rem}
+ .font-history [role=row]:first-child {position:absolute;clip-path:inset(50%);inline-size:1px;block-size:1px;overflow:hidden}
+ .font-history [role=cell]:is(:first-child,:last-child) {flex-basis:100%}
+ .font-history [role=cell][data-label]::before {content:attr(data-label) " ";color:var(--text-muted)}
+ .font-history [role=cell] > div {justify-content:start}
+}
 #font-updates details {scroll-margin-block-start:calc(var(--header) + 1rem)}
 #font-updates summary {min-block-size:var(--control);align-content:center}
 #storage > p.small, #overview .lead-state p { text-wrap:balance; }
 #overview [data-service-list] summary span { display:inline-block; max-inline-size:100%; margin-inline-start:.75rem; }
 .dialog-summary .attributes.job-selection:has(time) {grid-template-columns:fit-content(50%) max-content}
 .job-selection li > span {white-space:nowrap}
+.job-selection .job-owner {overflow-wrap:anywhere}
+.job-selection .result-number, .list.jobs .result-number {white-space:nowrap}
+.list.jobs .main:has(.result-number) a {display:inline-block;max-inline-size:100%}
+.job-selection bdi {display:inline-block;max-inline-size:100%;vertical-align:top;overflow-wrap:anywhere}
+.job-selection-actions {margin-block-end:var(--space-3)}
+.kv .id.copy-value {display:flex;flex-wrap:nowrap;min-inline-size:0}
+.kv .copy-value code {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kv .copy-value .btn {margin-block:0;flex:none}
+.kv dt:has(+ .copy-value), .kv .copy-value {align-self:center}
+@media(max-width:720px) {
+  :is([data-page=jobs],[data-page=sources]) .list[data-daily] tbody tr {padding-block:var(--space-1);min-block-size:var(--control)}
+  [data-page=jobs] .list.jobs tr:has(.main a) .act {inset-block-start:var(--space-1)}
+  .job-selection-actions {row-gap:var(--space-1)}
+  .kv:has(> .copy-value) {row-gap:var(--space-1)}
+}
+@media(max-width:360px) {
+  :is(#job-technical,[data-page=sources]) .kv:has(> .copy-value) {grid-template-columns:fit-content(38%) minmax(0,1fr)}
+}
 [data-page=keys] .detail-list.attributes {display:flex;flex-direction:column}
 [data-page=keys] .detail-list.attributes > li {grid-template-columns:minmax(0,1fr)}
 .head .actions-group:has(> .menu) {max-inline-size:100%;flex-wrap:nowrap}
 .head .actions-group:has(> .menu) > :is(a,button,.menu) {min-inline-size:0;overflow-wrap:anywhere}
 @media(max-width:720px){
+  /* Anchor the popup to the whole action pair, even when More is short. */
+  .head .actions-group:has(> .menu) {position:relative;min-inline-size:min(13rem,100%)}
+  .head .actions-group > .menu {position:static}
+  .head .actions-group > .menu > div {min-inline-size:min(13rem,100%);max-inline-size:100%}
   [data-page=users] .detail-list.attributes, .dialog-summary .attributes.job-selection:has(time) {grid-template-columns:minmax(0,1fr);row-gap:1.25rem}
   [data-page=users] .detail-list.attributes > li, .attributes.job-selection > li {grid-template-columns:minmax(0,1fr);row-gap:.75rem}
   #tex-inventory-form {grid-template-columns:minmax(0,1fr) auto}
@@ -335,7 +387,7 @@ dialog:has(.font-terms) .foot {flex-wrap:wrap}
 @media(max-width:480px) {
   body :is(.details,.kv):has(> dd time), .admin-dialog .kv:has(> dd time),
   #job-info:has(time), #operate .ops .kv:has(time),
-  #font-log .kv[data-dated] { grid-template-columns:minmax(0,1fr); row-gap:0; }
+  #font-updates .font-settings .kv { grid-template-columns:minmax(0,1fr); row-gap:0; }
   .planlist li > :is(time,span:has(time)) { grid-column:1/-1; }
   #tex-info .notice .attributes > li {grid-template-columns:minmax(0,1fr)}
   .operation-progress ol {grid-template-columns:1.25rem minmax(0,1fr) max-content}
@@ -343,7 +395,7 @@ dialog:has(.font-terms) .foot {flex-wrap:wrap}
   .operation-progress .step-state {grid-area:2/2/auto/-1;max-inline-size:none;padding-inline-start:.5rem}
   .operation-progress .step-size {grid-row:3}
   .operation-progress .step-size:empty {display:none}
-  #font-log .kv[data-dated] dd + dt, body :is(.details,.kv):has(> dd time) dd + dt { margin-block-start:.5rem; }
+  #font-updates .font-settings .kv dd + dt, body :is(.details,.kv):has(> dd time) dd + dt { margin-block-start:.5rem; }
   .dialog-summary > .notice + .kv:has(> dd time) { margin-block-start:var(--space-3); }
   #retention-preview .attributes li { display:flex; flex-wrap:wrap; justify-content:space-between; }
   #retention-preview .attributes .r { white-space:nowrap; }

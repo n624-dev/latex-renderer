@@ -11,12 +11,7 @@ import {
 } from "@latex-renderer/database";
 import type { FontFetchPolicy } from "../packages/contracts/src/font-supply.js";
 
-const providers = [
-  "google-fonts",
-  "debian-main",
-  "github-releases",
-  "fontsource",
-] as const;
+const providers = ["google-fonts", "github-releases", "fontsource"] as const;
 const user = {
   kind: "web",
   scope: "private",
@@ -73,7 +68,12 @@ it("requires both server permission and the original operation grant for every p
   expect(fontFetchAccess(db, () => undefined).enabled).toEqual([]);
   save({ allowUsers: true, providers: ["debian-main", "github-releases"] });
   const live = access(user);
-  expect(live.enabled).toEqual(["debian-main", "github-releases"]);
+  expect(live.enabled).toEqual(["github-releases"]);
+  expect(live.current("debian-main")).toBe(false);
+  expect(
+    access({ ...admin, kind: "update", provider: "debian-main" }).enabled,
+  ).toEqual([]);
+  expect(access(admin).current("debian-main")).toBe(false);
   expect(live.current("google-fonts")).toBe(false);
   expect(live.current("github-releases")).toBe(true);
   expect(access({ ...user, scope: "shared" }).enabled).toEqual([]);
@@ -87,7 +87,7 @@ it("requires both server permission and the original operation grant for every p
 
 it("does not substitute server policy or legacy consent for the optional preparation scopes", () => {
   const { db, save } = fixture();
-  save({ allowUsers: true });
+  save({ allowUsers: true, providers: [...providers, "debian-main"] });
   for (const [kind, required] of [
     ["render", localFontPreparationScopes],
     ["mcp", fontToolScopes],
@@ -97,6 +97,7 @@ it("does not substitute server policy or legacy consent for the optional prepara
     const access = fontFetchAccess(db, authorize);
     expect(access.current("google-fonts")).toBe(true);
     expect(access.current("fontsource")).toBe(false);
+    expect(access.current("debian-main")).toBe(false);
     for (const missing of required) {
       scopes = required.filter((scope) => scope !== missing);
       expect(access.current("google-fonts")).toBe(false);
@@ -117,6 +118,7 @@ it("rechecks credentials and user state at publication, including when general a
   expect(check.current("google-fonts")).toBe(false);
   grant = admin;
   expect(check.current("google-fonts")).toBe(false);
+  expect(check.current("github-releases")).toBe(false);
   expect(check.current("debian-main")).toBe(false);
   const switched = fontFetchAccess(db, () => grant);
   grant = user;
@@ -147,7 +149,7 @@ it("keeps the restore stop independent and checks the update owner on each call"
   expect(initial.current("fontsource")).toBe(false);
   expect(initial.current("google-fonts")).toBe(true);
   const paused = access(admin);
-  expect(paused.enabled).toEqual(providers.slice(0, 3));
+  expect(paused.enabled).toEqual(providers.slice(0, 2));
   db.raw.exec("UPDATE fontsource_continuity SET paused=0");
   expect(initial.current("fontsource")).toBe(false);
   expect(paused.current("fontsource")).toBe(false);

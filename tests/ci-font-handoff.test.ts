@@ -477,6 +477,9 @@ it("keeps the legacy upload and all compiled dispatches inside the same bounded 
   expect(script).toContain(
     "processFontRequest(db, config, pending, shutdown, admission)",
   );
+  expect(script).toMatch(
+    /processFontRequest\(db,[\s\S]*while \(\(await directory\.stat\(\)\)\.nlink !== 0\)[\s\S]*finally \{\s*await directory\.close\(\);[\s\S]*await complete\(await next\(review, count\), admission\)/,
+  );
   expect(script).toContain('"font-archive-v1"');
   expect(script).toContain("images.archiveWorkerSha256");
   expect(script).toContain("images.archiveVerifierSha256");

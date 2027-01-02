@@ -5,7 +5,10 @@ import { UpdateManagerClient } from "../apps/admin-api/src/services/update-manag
 import { idle, tick, day } from "./fixtures/scheduled-font-update.js";
 import { fontObservations } from "../apps/admin-api/src/services/font-observations.js";
 import { responseContract } from "./helpers/openapi-response.js";
-import { transferFixture } from "./helpers/font-transfer.js";
+import {
+  includeDebianInAdapterTest,
+  transferFixture,
+} from "./helpers/font-transfer.js";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
@@ -159,6 +162,38 @@ afterEach(() => {
   expect(unexpectedRequests).toEqual([]);
 });
 
+it.each(["user", "admin"] as const)(
+  "rejects Debian queries and exact packages before any lookup for %s even with trust",
+  async (role) => {
+    const f = await transferFixture(role);
+    f.deps.fontFamilyIntake = { debian: debianFixture(Date.now()).policy };
+    f.policy();
+    for (const scope of role === "admin"
+      ? ["private", "shared"]
+      : ["private"]) {
+      const response = await f.request("GET", "families?scope=" + scope);
+      expect(response.status).toBe(200);
+      const page = (await response.json()) as { providers: string[] };
+      expect(page.providers).toContain("google-fonts");
+      expect(page.providers).not.toContain("debian-main");
+      for (const request of [
+        debian,
+        { source: "debian-main", query: "axis" },
+      ]) {
+        const rejected = await f.request("POST", "transfers", {
+          scope,
+          request,
+        });
+        expect(rejected.status).toBe(400);
+      }
+    }
+    expect(lookup).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
+    expect(f.fetched).not.toHaveBeenCalled();
+    expect(f.db.fonts.list("alice")).toEqual([]);
+  },
+);
+
 it.each(["github-releases", "debian-main"] as const)(
   "stores only the stable %s lookup after a browser search",
   async (source) => {
@@ -168,6 +203,7 @@ it.each(["github-releases", "debian-main"] as const)(
       githubList();
       release();
     } else {
+      includeDebianInAdapterTest();
       const now = Math.floor(Date.now() / 1000) * 1000;
       const member = "usr/share/fonts/Test.ttf";
       const fixture = debianFixture(now, "amd64", "all", member, data);
@@ -1172,6 +1208,7 @@ it.each(["complete", "cancel", "advance", "policy"])(
   "retains the Debian floor across shared intake and a policy reload (%s)",
   async (outcome) => {
     const f = await transferFixture("admin");
+    includeDebianInAdapterTest();
     const now = Math.floor(Date.now() / 1000) * 1000;
     const member = "usr/share/fonts/Test.ttf";
     const fixture = debianFixture(now, "amd64", "all", member, data);
@@ -2422,7 +2459,24 @@ it.each(["private", "shared"] as const)(
     expect((await read()).automaticActive).toBeNull();
     observe.mockClear();
     if (scope === "shared") {
-      const foreign = await read(await f.session("owner"));
+      const other = await f.session("owner");
+      const snapshot = async (headers: Record<string, string>) =>
+        responseContract("admin")(
+          "GET /system/font-updates",
+          await f.app.request("/admin/api/v1/system/font-updates", { headers }),
+          200,
+        );
+      const links = { "X-Font-Family-Links": "1" };
+      expect(await snapshot(f.headers)).not.toHaveProperty(
+        "targets.0.sharedFontId",
+      );
+      expect(await snapshot({ ...f.headers, ...links })).toMatchObject({
+        targets: [{ id: saved.id, sharedFontId: fontId }],
+      });
+      expect(await snapshot({ ...other, ...links })).toMatchObject({
+        targets: [],
+      });
+      const foreign = await read(other);
       expect(foreign.automaticActive).toBeNull();
       expect(foreign.automaticReason).toBe("unavailable");
       expect(foreign).not.toHaveProperty("last");
@@ -2585,7 +2639,7 @@ it("remembers inspected bytes after a policy change even when sharing was cancel
   expect(f.db.fonts.list("alice")).toEqual([]);
 }, 12000);
 
-async function weeklyFixture() {
+async function weeklyFixture(role: "admin" | "user" = "admin") {
   const manager = new UpdateManagerClient(
     "/run/latex-renderer/test.sock",
     "x".repeat(32),
@@ -2596,25 +2650,28 @@ async function weeklyFixture() {
     .mockImplementation(() =>
       Promise.resolve({ ...idle, refreshEvents: [event] }),
     );
-  const f = await transferFixture("admin", (deps) => {
+  const f = await transferFixture(role, (deps) => {
     deps.updateManager = manager;
   });
   const runtime = defined(f.runtime);
   await runtime.tick();
   expect(state).not.toHaveBeenCalled();
   expect(requests).toHaveLength(0);
-  f.policy(1, false);
+  const scope = role === "admin" ? "shared" : "private";
+  f.policy(1, role === "user");
   release();
   const response = await f.request("POST", "transfers", {
-    scope: "shared",
+    scope,
     request: github,
   });
   const { transferId } = (await response.json()) as { transferId: string };
   await f.processNext();
-  await f.status(transferId, "confirm");
-  await f.request("POST", "transfers/" + transferId + "/selection", {
-    confirm: true,
-  });
+  if (scope === "shared") {
+    await f.status(transferId, "confirm");
+    await f.request("POST", "transfers/" + transferId + "/selection", {
+      confirm: true,
+    });
+  }
   await f.processNext();
   const { fontId } = await f.status(transferId, "added");
   const disable = () =>
@@ -2631,12 +2688,24 @@ async function weeklyFixture() {
     );
   const active = async () => {
     const page = (await (
-      await f.request("GET", "families?scope=shared")
+      await f.request("GET", "families?scope=" + scope)
     ).json()) as { items: { automaticActive: boolean | null }[] };
     return defined(page.items[0]).automaticActive;
   };
   return { f, runtime, event, state, fontId, disable, active };
 }
+
+it("allows regular users to download personal fonts without scheduling weekly checks", async () => {
+  const { f, runtime, event, state, active } = await weeklyFixture("user");
+  const saved = f.saveWeekly("private");
+  const before = requests.length;
+  event.at = new Date().toISOString();
+  await runtime.tick();
+  expect(state).toHaveBeenCalled();
+  expect(requests).toHaveLength(before);
+  expect(await active()).toBe(false);
+  expect(new FontUpdates(f.db.raw).history(saved.id)).toHaveLength(1);
+}, 15000);
 
 function weeklyRelease(bytes = Buffer.from("replacement")) {
   clock += 120000;

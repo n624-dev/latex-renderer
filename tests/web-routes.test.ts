@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import { createWebApp } from "../apps/admin-web/src/app.js";
+import { escapeHtml } from "../apps/admin-web/src/templates-shared.js";
 import { appCatalog } from "../apps/admin-web/src/app-messages.js";
 import { adminRenderMessageKeys } from "../apps/admin-web/src/assets/admin-render-messages.js";
 import { adminPageRoutes } from "../apps/admin-web/src/browser-pages.js";
@@ -57,6 +58,24 @@ describe("unified web", () => {
     }
     expect(await (await app.request("/en/docs/")).text()).not.toContain(icon);
   });
+  it.each(displayLocales)(
+    "uses the same sign-out details label in %s across account menus",
+    async (locale) => {
+      const app = createWebApp(dist);
+      const label = escapeHtml(appCatalog(locale).showTechnicalDetails);
+      for (const [path, output] of [
+        ["/app/projects/", "app-error"],
+        ["/admin/users/", "error"],
+        ["/admin/docs/", "session-error"],
+      ] as const) {
+        const html = await (
+          await app.request(path + "?locale=" + locale)
+        ).text();
+        expect(html).toContain(`data-technical-label="${label}"`);
+        expect(html).toContain(`<div id="${output}" role="alert"></div>`);
+      }
+    },
+  );
   it("only marks matching asset bytes immutable during updates", async () => {
     const app = createWebApp(dist);
     for (const path of ["/docs/", "/en/docs/", "/login/", "/app/", "/admin/"]) {
@@ -581,6 +600,7 @@ describe("unified web", () => {
           expect(keys).toEqual(
             expect.arrayContaining([
               "fontFetchHeading",
+              "fontWeeklyOwners",
               "fontFetchConflict",
               "fontLease",
               "fontRetired",

@@ -90,7 +90,10 @@ it.each(["en", "ja"] as const)(
       });
       await page.goto(origin + "/admin/fonts/?locale=" + locale);
       await page.locator("#font-search").click();
-      await page.locator("[name=source]").selectOption("debian-main");
+      expect(
+        await page.locator('[name=source] option[value="debian-main"]').count(),
+      ).toBe(0);
+      await page.locator("[name=source]").selectOption("google-fonts");
       await page.locator("[name=query]").fill("fonts-example");
       await page.locator(".font-entry [type=submit]").click();
       await page.getByText(copy.fontSelectGroup, { exact: true }).waitFor();
@@ -169,7 +172,11 @@ it.each(["en", "ja"] as const)(
       expect(posts).toEqual([
         {
           scope: "shared",
-          request: { source: "debian-main", query: "fonts-example", offset: 0 },
+          request: {
+            source: "google-fonts",
+            query: "fonts-example",
+            offset: 0,
+          },
         },
         { index: 0 },
         { confirm: true },
@@ -420,6 +427,17 @@ it.each(displayLocales)(
           expect(headers).toHaveLength(7);
           for (const header of headers) await checkSingleLine(header);
           await checkSingleLine(table.getByText("GitHub Releases"));
+          const tops = await table
+            .locator("tbody td:nth-child(2),.font-version")
+            .evaluateAll((nodes) =>
+              nodes.map((node) => {
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                return range.getBoundingClientRect().top;
+              }),
+            );
+          expect(tops).toHaveLength(2);
+          expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
           await checkSingleLine(table.getByText("SIL Open Font License 1.1"));
           await checkSingleLine(table.locator("td.main summary .font-count"));
         }
@@ -634,17 +652,62 @@ for (const locale of ["ja", "en"] as const)
         expect(await panel.innerText()).toContain("Bold 700");
         const results = page.locator("#font-updates");
         expect(await results.innerText()).toContain(m.fontCheckFailed);
+        expect(await panel.locator(".main summary strong").innerText()).toBe(
+          m.disabled,
+        );
+        expect(
+          await panel.locator("time").locator("..").getAttribute("data-label"),
+        ).toBe(m.fontDate);
+        if (locale === "ja") expect(m.fontDate).toBe("追加日時");
         if (locale === "ja")
           expect(m.fontCheckFailed).toBe(
             "検査に失敗しました。配布元とバージョンを確認してください。",
           );
-        expect(await results.locator(".font-failure td").innerText()).toBe(
-          m.fontCheckFailed,
-        );
+        const failure = results.locator(".font-failure td");
+        expect(await failure.innerText()).toBe(m.fontCheckFailed);
         expect(await results.innerText()).toContain(m.fontAutoOff);
         await results.locator(".main summary").click();
         for (const width of [320, 390, 1280]) {
           await page.setViewportSize({ width, height: 900 });
+          await checkTextReflow(failure);
+          await checkSingleLine(panel.locator("time"));
+          expect(
+            await panel.locator(".main summary").evaluate((node) => {
+              const mark = node.querySelector("strong");
+              const name = mark?.nextSibling;
+              if (!mark || !name) return false;
+              const range = document.createRange();
+              range.selectNodeContents(name);
+              return (
+                range.getBoundingClientRect().top <
+                mark.getBoundingClientRect().bottom
+              );
+            }),
+          ).toBe(true);
+          if (width < 400)
+            expect(
+              await failure.evaluate(
+                (node) =>
+                  node.clientWidth >=
+                  (node.parentElement?.clientWidth ?? Infinity) - 1,
+              ),
+            ).toBe(true);
+          if (width === 1280) await checkSingleLine(failure);
+          if (locale === "ja") {
+            const version = failure.getByText(m.fontVersion, { exact: true });
+            await checkSingleLine(version);
+            // Keep the end of the instruction on the same line as the column name.
+            expect(
+              await version.evaluate((word) => {
+                const cell = word.closest("td");
+                if (!cell) return false;
+                const range = document.createRange();
+                range.selectNodeContents(cell);
+                const last = Array.from(range.getClientRects()).at(-1);
+                return last && last.top < word.getBoundingClientRect().bottom;
+              }),
+            ).toBe(true);
+          }
           for (const area of [panel, results]) {
             const cell = area.locator("td.main");
             const edges = await cell.evaluate((node) => {
@@ -1580,6 +1643,11 @@ for (const locale of ["ja", "en"] as const)
           return route.fulfill({ json: { transferId, ...state } });
         });
         await page.goto(origin + "/app/fonts/?locale=" + locale);
+        const notice = page.getByText(adminCatalog(locale).fontWeeklyOwners, {
+          exact: true,
+        });
+        await notice.waitFor();
+        await checkTextReflow(notice);
         const trigger = page.locator("#font-search");
         await trigger.waitFor();
         await page.evaluate(async () => {
@@ -1591,7 +1659,6 @@ for (const locale of ["ja", "en"] as const)
         for (const source of [
           "github-releases",
           "fontsource",
-          "debian-main",
           "google-fonts",
         ]) {
           const query = source === "github-releases" ? "org/fonts" : "Har";
@@ -1601,6 +1668,11 @@ for (const locale of ["ja", "en"] as const)
           await box
             .getByRole("button", { name: m.dialogCancel, exact: true })
             .waitFor();
+          expect(
+            await box
+              .locator('[name=source] option[value="debian-main"]')
+              .count(),
+          ).toBe(0);
           await box.locator("[name=source]").selectOption(source);
           expect(await box.locator("input").count()).toBe(1);
           await box.locator("[name=query]").fill(query);

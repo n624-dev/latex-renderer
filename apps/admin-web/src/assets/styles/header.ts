@@ -28,9 +28,18 @@ export const header = `
 .top-end, .top-end > .menu, .top-end > .menu > summary { min-inline-size: 0; max-inline-size: 100%; }
 .name { max-inline-size: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Reserve the name, both icons and their gaps as a single unit. */
+.top-end { --account-width:calc(10rem + 2 * (1.125rem + var(--space-2))); }
 .top-end .not-phone:has(> [data-name]) {
-  inline-size: calc(10rem + 2 * (1.125rem + var(--space-2)));
+  inline-size: var(--account-width);
   justify-content: flex-end;
+}
+/* Keep the trigger stable while placing the account icon next to the PDF link. */
+@media (min-width:1101px) {
+  .top.full .top-end > .btn + .menu > summary {
+    inline-size:calc(var(--account-width) + 2 * (var(--space-2) + 1px));
+    justify-content:flex-start;
+  }
+  .top.full .top-end > .btn + .menu .not-phone:has(> [data-name]) { inline-size:auto; }
 }
 html:has(#session-content > .top, [data-admin-session]) { scrollbar-gutter: stable; }
 .only-phone { display: none; }

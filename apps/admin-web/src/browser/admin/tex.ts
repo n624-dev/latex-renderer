@@ -1,3 +1,4 @@
+import { showSelectedName } from "../selected-name.js";
 import { dateHtml, formatDate } from "../format.js";
 import {
   record,
@@ -24,6 +25,21 @@ import {
   createOperationProgress,
   type ProgressOperation,
 } from "./operation-progress.js";
+
+// ISO 3166-1 alpha-2. DisplayNames also recognises non-country regions.
+const countryCodes = new Set(
+  `AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ
+BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ
+CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ
+EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY
+HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ
+LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ
+NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW
+SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ
+TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW`.split(
+    /\s+/,
+  ),
+);
 
 interface TexSelector {
   mode: string;
@@ -310,8 +326,31 @@ export function createTex(view: AdminView) {
   } = view;
   const t = adminMessage;
   const label = (key: Parameters<typeof t>[0]) => esc(t(key));
+  const locale = document.documentElement.lang || "en";
+  const regions = new Intl.DisplayNames(locale, { type: "region" });
+  const countryName = (code: string) =>
+    countryCodes.has(code) ? (regions.of(code) ?? code) : code;
   const languageSettings = (country?: string | null) =>
-    t("languageDisplaySettings") + (country ? " (" + country + ")" : "");
+    t("languageDisplaySettings") +
+    (country ? " (" + countryName(country) + ")" : "");
+  function countryOptions(saved?: string | null) {
+    const codes = new Set(countryCodes);
+    // Keep previously accepted two-letter overrides even outside the ISO list.
+    const selected = saved && /^[A-Z]{2}$/.test(saved) ? saved : "";
+    if (selected) codes.add(selected);
+    const collator = new Intl.Collator(locale);
+    const options = Array.from(codes, (code) => ({
+      code,
+      name: countryName(code),
+    }))
+      .sort((a, b) => collator.compare(a.name, b.name))
+      .map(
+        ({ code, name }) =>
+          `<option value="${esc(code)}"${code === selected ? " selected" : ""}>${esc(name)}</option>`,
+      )
+      .join("");
+    return `<option value="" disabled${selected ? "" : " selected"}>${label("selectAnOption")}</option>${options}`;
+  }
   const errorText = (error: string) =>
     error === "Verification failed" ? t("texVerificationFailed") : error;
   const operationNames = new Map(
@@ -358,10 +397,7 @@ export function createTex(view: AdminView) {
     const code =
       languageCodes.get(name) ?? (/^[a-z]{2}$/i.test(name) ? name : undefined);
     if (code) {
-      languageLabels ??= new Intl.DisplayNames(
-        document.documentElement.lang || "en",
-        { type: "language" },
-      );
+      languageLabels ??= new Intl.DisplayNames(locale, { type: "language" });
       return languageLabels.of(code) ?? item.id;
     }
     return item.description || item.name || item.id;
@@ -391,12 +427,13 @@ export function createTex(view: AdminView) {
   }
   let names = new Map<string, string>();
   const languageNames = (ids: string[]) =>
-    ids.map((id) => names.get(id) ?? texLanguageLabel({ id })).join(", ") ||
-    t("none");
+    new Intl.ListFormat(locale, { type: "unit" }).format(
+      ids.map((id) => names.get(id) ?? texLanguageLabel({ id })),
+    ) || t("none");
   function runtime(value: TexRuntime | null | undefined) {
     if (!value) return label("none");
     return `<dl class="kv"><dt>${label("version")}</dt><dd><strong>${esc(texRuntimeVersion(value))}</strong></dd>
- <dt>${label("language")}</dt><dd>${esc(languageNames(value.languages ?? []))}</dd>
+ <dt>${label("texLanguages")}</dt><dd>${esc(languageNames(value.languages ?? []))}</dd>
  ${value.appliedAt ? `<dt>${label("appliedAt")}</dt><dd><time>${esc(fmt(value.appliedAt))}</time></dd>` : ""}</dl>`;
   }
   function fingerprint(value: TexRuntime | null | undefined, title: string) {
@@ -405,7 +442,7 @@ export function createTex(view: AdminView) {
     <dt>Debian SHA-256</dt><dd><code>${esc(value.debianImageDigest || "—")}</code></dd>
     <dt>APT</dt><dd><code>${esc(value.debianSnapshot || "—")}</code></dd>
     ${value.updateReason ? `<dt>${label("reason")}</dt><dd>${label(reasonLabels[value.updateReason])}</dd>` : ""}
-    <dt>SHA-256</dt><dd><code>${esc(value.baseDigest || "—")}</code></dd><dt>${label("language")}</dt><dd><code>${esc(value.languages?.join(", ") || "—")}</code></dd><dt>${label("requiredLanguageCollections")}</dt><dd><code>${esc(value.effectiveLanguageCollections?.join(", ") || "—")}</code></dd></dl><p>${label("builtAndVerifiedOnThisServer")}</p>`;
+    <dt>SHA-256</dt><dd><code>${esc(value.baseDigest || "—")}</code></dd><dt>${label("requiredLanguageCollections")}</dt><dd><code>${esc(value.effectiveLanguageCollections?.join(", ") || "—")}</code></dd></dl><p>${label("builtAndVerifiedOnThisServer")}</p>`;
   }
   const operationProgress = createOperationProgress("tex", {
     adminMessage,
@@ -462,7 +499,7 @@ export function createTex(view: AdminView) {
     const invalid = t("theServerReturnedAnInvalidResponse");
     let state = readResponseField(responses[0], isTexState, invalid);
     const images = readResponseField(responses[1], isTexImages, invalid);
-    const languages = readResponseField(responses[2], isTexLanguages, invalid);
+    let languages = readResponseField(responses[2], isTexLanguages, invalid);
     names = new Map(
       languages.items.map((item) => [item.id, texLanguageLabel(item)]),
     );
@@ -680,6 +717,10 @@ export function createTex(view: AdminView) {
       const lastStatusLabel = lastStatus
         ? securityStatusLabels[lastStatus]
         : undefined;
+      const inWarning = (key: typeof statusLabel) =>
+        (key === "texRunningAffectedImage" && state.runningAffectedImage) ||
+        (key === "texSecurityBaseUnidentified" &&
+          state.unresolvedAdvisoryApplicability);
       const checkTime = checkedAt
         ? `<time datetime="${esc(checkedAt)}">${esc(fmt(checkedAt))}</time>`
         : "";
@@ -756,16 +797,15 @@ export function createTex(view: AdminView) {
     <details class="after-block" id="tex-fingerprints"><summary>${label("environmentDetails")}</summary>${fingerprint(state.current, t("currentEnvironment"))}${fingerprint(state.previous, t("previousWorkingEnvironment"))}<p>${label("distributionSourceDetails")} <code>${esc(images.repository || "—")}</code></p></details>
     <section class="sec" id="tex-policy"><h2>${label("updatePolicy")}</h2>
     <dl class="kv"><dt>${label("selectionMethod")}</dt><dd>${esc(texSelectorDisplay(desired.periodSelector ?? desired.selector))}</dd>
-    <dt>${label("normalTexUpdates")}</dt><dd>${label(cadenceLabels[normalMode])}</dd>
-    <dt>${label("securityTexUpdates")}</dt><dd>${label(securitySetting)}</dd>
-    ${statusLabel ? `<dt>${label("status")}</dt><dd class="${status?.endsWith("-failed") ? "warnline" : "muted"}">${label(statusLabel)}</dd>` : ""}
-    ${lastStatusLabel && lastStatus !== status && checkTime ? `<dt>${label("lastVerification")}</dt><dd>${label(lastStatusLabel)}</dd>` : ""}
+    <dt id="tex-normal-label">${label("normalTexUpdates")}</dt><dd id="tex-normal-mode">${label(cadenceLabels[normalMode])}</dd>
+    <dt id="tex-security-label">${label("securityTexUpdates")}</dt><dd id="tex-security-mode">${label(securitySetting)}</dd>
+    ${statusLabel && !inWarning(statusLabel) ? `<dt>${label("status")}</dt><dd class="${status?.endsWith("-failed") ? "warnline" : "muted"}">${label(statusLabel)}</dd>` : ""}
+    ${lastStatusLabel && !inWarning(lastStatusLabel) && lastStatus !== status && checkTime ? `<dt>${label("lastVerification")}</dt><dd>${label(lastStatusLabel)}</dd>` : ""}
     ${checkTime && (lastStatusLabel || (statusLabel && !lastStatus)) ? `<dt>${label("checkedAt")}</dt><dd>${checkTime}</dd>` : ""}
     ${advisories ? `<dt>${label("securityAdvisories")}</dt><dd><code>${esc(advisories)}</code></dd>` : ""}</dl>
     ${
       owner
-        ? `${refreshDisabled ? `<p id="tex-refresh-disabled">${label("normalTexRefreshDisabled")}</p>` : ""}
-    <div class="actions"><button id="tex-policy-edit" data-tex-action>${label("changeUpdatePolicy")}</button><button id="tex-refresh" data-tex-action ${refreshDisabled ? 'disabled aria-describedby="tex-refresh-disabled"' : ""}>${esc(refreshTitle)}</button></div>`
+        ? `<div class="actions"><button id="tex-policy-edit" data-tex-action>${label("changeUpdatePolicy")}</button><button id="tex-refresh" data-tex-action ${refreshDisabled ? 'disabled aria-describedby="tex-normal-label tex-normal-mode tex-security-label tex-security-mode"' : ""}>${esc(refreshTitle)}</button></div>`
         : ""
     }</section>`;
       let applied = true;
@@ -829,14 +869,13 @@ export function createTex(view: AdminView) {
           <span>${esc(adminMessage("overrideTexSecurityUpdate"))}</span>
         </label>
 
-    <fieldset class="langs-set"><legend>${label("language")} <span id="language-count" class="muted"></span></legend>
+    <fieldset class="langs-set"><legend>${label("texLanguages")} <span id="language-count" class="muted"></span></legend>
     <div class="filter"><label class="field q">${label("search")}<input id="tex-language-search" type="search"></label>
     <div class="actions"><button id="tex-select-all" ${languages.catalogUnavailable ? "disabled" : ""}>${label("selectAll")}</button><button id="tex-clear-all">${label("deselectAll")}</button></div></div>
     <p class="small muted" id="tex-recommended-title" ${recommended.length ? "" : "hidden"}>${label("recommended")}</p><div class="checks" id="tex-recommended-languages">${languageRows(recommended)}</div>
     <p class="small muted">${label("other")}</p><div class="checks" id="tex-other-languages">${languageRows(others)}</div></fieldset>
     <details><summary>${esc(languageSettings(languages.effectiveCountry))}</summary>
-    <h3>${label("languageIdentifier")}</h3><dl class="kv">${languages.items.map((item) => `<dt>${esc(texLanguageLabel(item))}</dt><dd><code>${esc(item.id)}</code></dd>`).join("")}</dl>
-    <button id="tex-country" class="after-block">${label("countryForSortingTwoLetterIso")}</button></details>
+    <button id="tex-country">${label("texChooseCountry")}</button></details>
     ${heavy}<div class="actions"><button id="tex-apply" data-tex-action class="primary">${label("applyChanges")}</button></div>
     </div></section>`
         : ""
@@ -1059,9 +1098,7 @@ export function createTex(view: AdminView) {
                 ([mode, key]) =>
                   `<option value="${mode}" ${mode === normalMode ? "selected" : ""}>${label(key)}</option>`,
               )
-              .join(
-                "",
-              )}</select><small id="manual-info">${label("normalTexRefreshDisabled")}</small></label>
+              .join("")}</select></label>
           <label class="wide">${label("securityTexUpdates")}<select name="security">${securityValue ? "" : `<option value="" selected disabled>${label(securitySetting)}</option>`}<option value="true" ${securityEnabled === true ? "selected" : ""}>${label("enabled")}</option><option value="false" ${securityEnabled === false ? "selected" : ""}>${label("disabled")}</option></select></label>
           <p id="tex-risk" class="wide warnline" data-icon="warning">${label("texSecurityOff")}</p>
           <label class="wide">${label("reasonForThisActionSavedIn")}<textarea name="reason" required maxlength="500"></textarea><small>${label("doNotEnterSecretsOrApi")}</small></label>`,
@@ -1098,8 +1135,6 @@ export function createTex(view: AdminView) {
           form.id = "tex-update-policy-form";
           const sync = () => {
             const data = new FormData(form);
-            requireElement<HTMLElement>(form, "#manual-info").hidden =
-              data.get("normal") !== "manual";
             requireElement<HTMLElement>(form, "#tex-risk").hidden =
               data.get("security") !== "false";
             requireElement<HTMLButtonElement>(form, "[type=submit]").disabled =
@@ -1121,7 +1156,8 @@ export function createTex(view: AdminView) {
               });
               if (signal.aborted) return;
               const updated = readResponseField(raw, isTexLanguages, invalid);
-              Object.assign(languages, updated);
+              // Cleared overrides and unavailable detection are omitted by the API.
+              languages = updated;
               requireElement<HTMLElement>(
                 out,
                 "#tex-recommended-title",
@@ -1150,18 +1186,32 @@ export function createTex(view: AdminView) {
             };
             const dialog = formDialog({
               title: t("languageDisplaySettings"),
-              description:
-                t("thisChangesTheDisplayOrderOnly") +
-                " " +
-                t("automaticallyDetected") +
-                " " +
-                (languages.detectedCountry || t("unknown")),
-              fields: `<label class="wide">${label("countryForSortingTwoLetterIso")}<input required autofocus maxlength="2" name="country" pattern="[A-Za-z]{2}" value="${esc(languages.countryOverride || "")}"></label><button type="button" class="quiet" id="tex-country-clear">${label("clearOverride")}</button>`,
+              description: t("thisChangesTheDisplayOrderOnly"),
+              fields: `<dl class="meta tex-detected-country">
+                <dt>${label("automaticallyDetected")}</dt>
+                <dd>${esc(languages.detectedCountry ? countryName(languages.detectedCountry) : t("unknown"))}</dd>
+              </dl>
+              <label class="wide">${label("texCountry")}
+                <select required autofocus name="country">${countryOptions(languages.countryOverride)}</select>
+                <small data-selected aria-hidden="true" hidden></small>
+              </label>
+              <button type="button" class="quiet" id="tex-country-clear">${label("clearOverride")}</button>`,
               submitLabel: t("saveCountry"),
               successMessage: t("countryPreferenceSaved"),
               reload: false,
-              onSubmit: (form) =>
-                save(formText(form, "country").trim().toUpperCase()),
+              onSubmit: (form) => save(formText(form, "country")),
+            });
+            const select = requireElement<HTMLSelectElement>(
+              dialog,
+              "select[name=country]",
+            );
+            const fullName = requireElement<HTMLElement>(
+              dialog,
+              "[data-selected]",
+            );
+            const observer = showSelectedName(select, fullName);
+            dialog.addEventListener("close", () => observer.disconnect(), {
+              once: true,
             });
             requireElement<HTMLButtonElement>(
               dialog,
@@ -1188,7 +1238,7 @@ export function createTex(view: AdminView) {
                   adminMessage("version"),
                   texSelectorDisplay(input.selector, true),
                 ],
-                [adminMessage("language"), languageNames(input.languages)],
+                [adminMessage("texLanguages"), languageNames(input.languages)],
               ];
 
               details.push([

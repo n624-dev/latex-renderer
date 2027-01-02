@@ -89,7 +89,7 @@ export default {
     back: "Tilbage til projektet",
     title: "TeX-editor",
     language: "Visningssprog",
-    file: "Fil",
+    file: "Filer",
     engine: "Motor",
     template: "Skabelon",
     chooseTemplate: "Vælg en skabelon",

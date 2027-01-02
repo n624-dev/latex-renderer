@@ -218,9 +218,84 @@ function policyFixture() {
 const policyInput = {
   expectedRevision: 0,
   enabled: true,
-  providers: ["google-fonts", "debian-main", "github-releases", "fontsource"],
+  providers: ["google-fonts", "github-releases", "fontsource"],
   allowUsers: true,
 };
+
+it.each([true, false])(
+  "keeps legacy selections inert on policy reads and writes (Debian only: %s)",
+  async (only) => {
+    const f = policyFixture();
+    const visible = only ? [] : ["google-fonts", "github-releases"];
+    const providers = only
+      ? ["debian-main"]
+      : ["google-fonts", "debian-main", "github-releases"];
+    const stored = { enabled: true, providers, allowUsers: false, revision: 7 };
+    f.db.settings.upsert(
+      fontFetchPolicyKey,
+      stored,
+      "user_owner",
+      new Date().toISOString(),
+    );
+    const view = {
+      enabled: !only,
+      providers: visible,
+      allowUsers: false,
+      revision: 7,
+      fontsourcePaused: true,
+    };
+    expect(await (await f.read()).json()).toEqual(view);
+    expect(f.db.settings.value(fontFetchPolicyKey, null)).toEqual(stored);
+    for (const enabled of [true, false])
+      expect(
+        (
+          await f.save({
+            ...policyInput,
+            enabled,
+            providers,
+            expectedRevision: 7,
+          })
+        ).status,
+      ).toBe(400);
+    expect(f.changes()).toEqual([]);
+    const saved = await f.save({
+      enabled: !only,
+      providers: visible,
+      allowUsers: true,
+      expectedRevision: 7,
+    });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({
+      ...view,
+      allowUsers: true,
+      revision: 8,
+    });
+    expect(f.db.settings.value(fontFetchPolicyKey, null)).toEqual({
+      ...stored,
+      enabled: !only,
+      allowUsers: true,
+      revision: 8,
+    });
+    const edit = {
+      ...policyInput,
+      providers: ["google-fonts"],
+      expectedRevision: 8,
+    };
+    expect((await f.save(edit)).status).toBe(200);
+    expect((await f.save(edit)).status).toBe(409);
+    expect(await (await f.read()).json()).toMatchObject({
+      enabled: true,
+      providers: ["google-fonts"],
+      revision: 9,
+    });
+    expect(f.db.settings.value(fontFetchPolicyKey, null)).toMatchObject({
+      providers: only
+        ? ["debian-main", "google-fonts"]
+        : ["google-fonts", "debian-main"],
+    });
+    expect(f.changes()).toHaveLength(2);
+  },
+);
 
 it("reads without initializing existing servers and saves the entire policy with a single audit", async () => {
   const f = policyFixture();
@@ -281,7 +356,7 @@ it("reads without initializing existing servers and saves the entire policy with
     connectionId: "session",
   } as const;
   const access = fontFetchAccess(f.db, () => web);
-  expect(access.enabled).toEqual(policyInput.providers.slice(0, 3));
+  expect(access.enabled).toEqual(["google-fonts", "github-releases"]);
   expect(access.current("fontsource")).toBe(false);
   expect(access.current("google-fonts")).toBe(true);
   expect(
@@ -320,6 +395,8 @@ it("requires separate read and write permissions and rechecks the page actor bef
     { providers: ["google-fonts", "google-fonts"] },
     { providers: [] },
     { providers: ["https://example.test"] },
+    { providers: ["debian-main"] },
+    { providers: ["google-fonts", "debian-main"], enabled: false },
     { allowUsers: 1 },
     { enabled: "false" },
     { allowUsers: undefined },

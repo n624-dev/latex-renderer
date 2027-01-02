@@ -5,6 +5,7 @@ import {
   missingMcpPermission,
 } from "../packages/shared/src/ai-messages.js";
 import { cliCatalog } from "../apps/cli/src/messages.js";
+import { projectCountKey } from "../apps/admin-web/src/browser/app/project-count.js";
 import { readdir, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { AppError } from "@latex-renderer/shared";
@@ -413,7 +414,62 @@ describe("display locale", () => {
   );
 
   it.each(displayLocales)(
-    "keeps count labels independent of the number in %s",
+    "inflects project counts and deletion messages in %s",
+    (locale) => {
+      const app = appCatalog(locale);
+      const rules = new Intl.PluralRules(locale);
+      for (const key of [
+        "projectRevisionCount",
+        "storageResultsQuestion",
+        "storageRevisionsQuestion",
+        "storageDeleteResults",
+        "storageDeleteRevisions",
+        "storageWorking",
+        "storageDone",
+        "storageLoseTex",
+      ] as const) {
+        for (const count of [0, 1, 2, 5, 11, 21, 22, 25, 50]) {
+          const category = rules.select(count);
+          const selected = projectCountKey(key, count, rules);
+          expect(selected).toBe(
+            key +
+              (category === "one" ? "One" : category === "few" ? "Few" : ""),
+          );
+          expect(parameters(app[selected])).toEqual(["{count}"]);
+          expect(app[selected]).not.toMatch(/[（(]\{count\}[）)]/);
+        }
+      }
+      expect(app.sourceFileNameColumn).not.toBe(app.sourceFileName);
+    },
+  );
+
+  it.each([
+    ["en", 1, "Delete 1 revision?"],
+    ["en", 2, "Delete 2 revisions?"],
+    ["cs", 2, "Smazat 2 revize?"],
+    ["cs", 5, "Smazat 5 revizí?"],
+    ["ru", 21, "Удалить 21 версию?"],
+    ["ru", 22, "Удалить 22 версии?"],
+    ["ru", 25, "Удалить 25 версий?"],
+    ["pl", 1, "Usunąć 1 wersję?"],
+    ["pl", 21, "Usunąć 21 wersji?"],
+    ["pl", 22, "Usunąć 22 wersje?"],
+  ] as const)(
+    "asks for confirmation in %s for %i revisions",
+    (locale, count, question) => {
+      const key = projectCountKey(
+        "storageRevisionsQuestion",
+        count,
+        new Intl.PluralRules(locale),
+      );
+      expect(appCatalog(locale)[key].replace("{count}", String(count))).toBe(
+        question,
+      );
+    },
+  );
+
+  it.each(displayLocales)(
+    "keeps uninflected count labels independent of the number in %s",
     (locale) => {
       // These templates only interpolate. They cannot inflect a noun after the number.
       const categories = new Intl.PluralRules(locale).resolvedOptions()
@@ -425,8 +481,6 @@ describe("display locale", () => {
       for (const message of [
         app.historyDays,
         app.countRevisionsDate,
-        app.projectRevisionCount,
-        app.storageLoseTex,
         app.cleanupDeletePage,
         app.cleanupPageMore,
         app.cleanupPageLast,
@@ -578,6 +632,11 @@ describe("display locale", () => {
   });
 
   it("provides all 18 editor catalogs with matching message parameters and CodeMirror phrases", async () => {
+    expect(english.file).toBe("Files");
+    expect(adminCatalog("en").files).toBe(english.file);
+    expect(appCatalog("en").files).toBe(english.file);
+    expect(adminCatalog("en").file).toBe("File");
+    expect(adminCatalog("en").language).toBe("Languages");
     const root = new URL(
       "../apps/admin-web/src/editor/locales/",
       import.meta.url,
@@ -606,6 +665,8 @@ describe("display locale", () => {
         default: EditorCatalog;
       };
       checkCatalog(name, english, catalog.messages);
+      expect(catalog.messages.file, name).toBe(adminCatalog(name).files);
+      expect(catalog.messages.file, name).toBe(appCatalog(name).files);
       checkCatalog(name, keyedBySource(japanese.phrases), catalog.phrases);
       expect(catalog.messages.saveRevision).toBe(
         appCatalog(name).saveARevision,
@@ -711,6 +772,7 @@ describe("display locale", () => {
       const setup = setupTexts(locale);
       const admin = adminCatalog(locale);
       expect(admin.fontCollection, locale).not.toBe(admin.fontFixedCollection);
+      expect(admin.fontFixedCollection, locale).toContain(admin.fontCollection);
       expect(setup.fontPolicy, locale).toBe(admin.fontUpdatesOff);
       expect(setup.fontAuthorization, locale).toBe(admin.fontAuthorization);
       expect(setup.fontSafety, locale).toBe(admin.fontSafety);

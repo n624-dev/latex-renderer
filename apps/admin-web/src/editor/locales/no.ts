@@ -88,7 +88,7 @@ export default {
     back: "Tilbake til prosjektet",
     title: "TeX-redigering",
     language: "Visningsspråk",
-    file: "Fil",
+    file: "Filer",
     engine: "Motor",
     template: "Mal",
     chooseTemplate: "Velg en mal",

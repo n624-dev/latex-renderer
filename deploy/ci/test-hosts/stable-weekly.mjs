@@ -226,6 +226,8 @@ async function outcome(admin, shared, event, probe) {
 export async function checkWeekly({
   admin,
   shared,
+  user,
+  personal,
   slot,
   target,
   show,
@@ -363,6 +365,61 @@ export async function checkWeekly({
     const current = await (await installedController())("/v1/state");
     verifyControllerIdentity(current, target, slot);
     assert.deepEqual(current.refreshEvents.at(-1), context.event);
+    if (personal) {
+      const source = personal.targetId ? "google-fonts" : "manual";
+      assert.deepEqual(await registration(user, personal.id, source), personal);
+      const family = (await user.families()).items.find(
+        (item) => item.id === personal.id,
+      );
+      assert.equal(family?.automaticActive, false);
+      assert.equal(
+        family.automaticReason,
+        personal.targetId ? "disabled" : "manual",
+      );
+      assert.equal(
+        rows(
+          "SELECT o.id FROM font_update_operations o JOIN font_update_targets t ON t.id=o.target_id WHERE t.owner_user_id=? AND o.type='automatic-apply'",
+          user.id,
+        ).length,
+        0,
+      );
+      if (personal.targetId) {
+        const [targetRow] = rows(
+          "SELECT revision,normal_updates FROM font_update_targets WHERE id=? AND owner_user_id=?",
+          personal.targetId,
+          user.id,
+        );
+        assert.equal(targetRow.normal_updates, 0);
+        await user.api(
+          updates,
+          "PATCH",
+          {
+            id: personal.targetId,
+            enabled: true,
+            normalUpdates: true,
+            securityUpdates: false,
+            expectedRevision: targetRow.revision,
+            reason: "Verify user cannot enable weekly updates",
+          },
+          403,
+        );
+        assert.deepEqual(
+          rows(
+            "SELECT revision,normal_updates FROM font_update_targets WHERE id=? AND owner_user_id=?",
+            personal.targetId,
+            user.id,
+          ),
+          [targetRow],
+        );
+      }
+      context.personal = {
+        fontId: personal.id,
+        preserved: personal.sha256,
+        automaticOperations: 0,
+        reason: family.automaticReason,
+        writeDenied: !!personal.targetId,
+      };
+    }
     await record("stable-font-weekly", { ...context, ...checked });
   } catch (error) {
     await record("stable-font-weekly", { ...context, execution: "unverified" });

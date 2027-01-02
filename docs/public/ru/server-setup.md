@@ -7,7 +7,7 @@ navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
 revision: "f179438c2cc8"
-translatedFrom: "8f4209d9a7de"
+translatedFrom: "8d2377fb6e50"
 ---
 
 ## Выбор способа настройки {#どの手順を使うか}

@@ -109,11 +109,14 @@ main:has(.livebar.stale) .state.ok, main:has(.livebar.stale) .state.ok svg, main
 .notice:is(.ok,.success,[data-icon=success]) { background:var(--success-soft); }
 .notice:is(.bad,.error,[data-icon=failure]) { background:var(--danger-soft); }
 :is(#error,#app-error,#login-message,#session-error,#password-error,.dialog-error):not(:empty):where(:not(:has(> .notice:only-child))), #success:not(:empty) { color:var(--text); background:var(--danger-soft); border:var(--border); border-radius:var(--radius); padding:var(--space-3); white-space:pre-wrap; margin-block:var(--space-3); }
-#login-message:not([data-request-state])[role=status], #login-message:is([data-request-state=waiting],[data-request-state=available]) { background:var(--bg-subtle); }
+#login-message:not([data-request-state])[role=status] { background:var(--bg-subtle); }
 #success:not(:empty) { background:var(--success-soft); }
 .dialog-json { max-height: min(65vh, 720px); }
 .update-log { max-height: 24rem; }
 :is(#error,#app-error,#login-message,#session-error,#password-error,.dialog-error) > .notice:only-child {margin-block:var(--space-3)}
+.notice > div:has(> .technical-details) { min-inline-size:0; overflow-wrap:anywhere; }
+.notice .technical-details { margin-block-start:var(--space-2); }
+.notice .technical-details > code { display:block; white-space:pre-wrap; }
 .operation-progress :is(h3, p, ol) { margin-block: 0.5rem 0; }
 /* Bound the cells against the list width before sizing the shared columns.
    Only the transfer column takes spare space, keeping the meter full width. */

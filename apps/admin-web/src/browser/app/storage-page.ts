@@ -11,6 +11,7 @@ import { dateHtml, formatBytes as bytes } from "../format.js";
 import { json, type Fetcher } from "./api.js";
 import { showError } from "./errors.js";
 import { escape, messageHtml as t } from "./html.js";
+import { projectCount } from "./project-count.js";
 import { appLanguage, appMessage as msg } from "./messages.js";
 import {
   busy,
@@ -128,8 +129,9 @@ const explanations: Record<string, AppMessage> = {
 const api = "/app/api/v1";
 const sum = (items: Choice[]) =>
   items.reduce((total, item) => total + item.size, 0);
-const estimate = (size: number) =>
-  `<dt>${t("storageEstimate")}</dt><dd>${bytes(size)}</dd>`;
+const estimate = (size: number, shared = 0) =>
+  `<dt>${t("storageEstimate")}</dt><dd>${bytes(size)}</dd>` +
+  (shared > 0 ? `<dt>${t("storageShared")}</dt><dd>${bytes(shared)}</dd>` : "");
 const crumb = (url: string, title: string) =>
   `<a class="crumb" data-icon="back" href="${escape(url)}">${escape(title)}</a>`;
 const summary = (project = false) =>
@@ -197,7 +199,7 @@ function showUsage(
     ".inputs":
       msg("storageInputs") +
       (project
-        ? ` (${msg("projectRevisionCount", { count: project.revisionCount })})`
+        ? ` (${projectCount("projectRevisionCount", project.revisionCount)})`
         : ""),
     ".source-size": bytes(data.sourceBytes),
     ".reserved": msg("storageReserved", {
@@ -466,7 +468,7 @@ function installInputs(
   }
   const showPath = params.has("fileName");
   const headers = [t("createdTime"), t("storageStatus"), t("storageSize")];
-  if (showPath) headers.unshift(t("sourceFileName"));
+  if (showPath) headers.unshift(t("sourceFileNameColumn"));
   root.innerHTML = `<div class="head"><div>${crumb("/app/storage/", msg("storageTitle"))}<h1>${t("storageInputs")}</h1></div></div>
   <form method="get" class="filter-bar">
     <input type="hidden" name="inputs" value="true">
@@ -577,7 +579,7 @@ function resultReview(items: Choice[], numbers: ReadonlyMap<string, string>) {
     if (!jobs.length) return "";
     const label = oneOff ? "storage-lose-tex" : "storage-keep-tex";
     const warning = oneOff
-      ? `<strong>${t("storageLoseTex", { count: jobs.length })}</strong>`
+      ? `<strong>${escape(projectCount("storageLoseTex", jobs.length))}</strong>`
       : t("storageKeepTex");
     return `<div><p id="${label}">${warning}</p><ul class="planlist" aria-labelledby="${label}">${jobs.map(row).join("")}</ul></div>`;
   }
@@ -599,13 +601,13 @@ function installAccount(
   const projects = rows<Account["items"][number]>(
     required(root.querySelector("#storage-projects"), "#storage-projects"),
     (item) =>
-      `<td class="main"><a href="/app/projects/${encodeURIComponent(item.id)}/storage/">${escape(item.displayName)}</a></td><td class="sub num"><span class="phone-only">${escape(msg("projectRevisionCount", { count: item.revisionCount }))}</span><span class="wide-count">${item.revisionCount}</span></td><td class="r1 r num nowrap">${bytes(item.sourceBytes)}</td>`,
+      `<td class="main"><a href="/app/projects/${encodeURIComponent(item.id)}/storage/">${escape(item.displayName)}</a></td><td class="sub num"><span class="phone-only">${escape(projectCount("projectRevisionCount", item.revisionCount))}</span><span class="wide-count">${item.revisionCount}</span></td><td class="r1 r num nowrap">${bytes(item.sourceBytes)}</td>`,
     (row, item) =>
       readout(row, "a", item.displayName) &&
       readout(
         row,
         ".phone-only",
-        msg("projectRevisionCount", { count: item.revisionCount }),
+        projectCount("projectRevisionCount", item.revisionCount),
       ) &&
       readout(row, ".wide-count", String(item.revisionCount)) &&
       readout(row, ".r1", bytes(item.sourceBytes)),
@@ -715,10 +717,10 @@ function installAccount(
   window.addEventListener("popstate", changeOrder);
   selection.review.onclick = () => {
     const items = selection.selected();
-    const title = msg("storageDeleteResults", { count: items.length });
+    const title = projectCount("storageDeleteResults", items.length);
     selection.setDialog(
       projectDialog(
-        msg("storageResultsQuestion", { count: items.length }),
+        projectCount("storageResultsQuestion", items.length),
         `${resultReview(items, selection.resultNumbers)}<dl class="kv end">${estimate(sum(items))}</dl><p>${t("storageEffect")}</p>`,
         title,
         async () => {
@@ -895,7 +897,7 @@ function installCleanup(
           .join("")}</tbody></table></section>`
       : "";
     outcome(
-      msg("storageDone", { count: result.removed.length }),
+      projectCount("storageDone", result.removed.length),
       "success",
       report +
         `<dl class="kv after-block">${estimate(result.estimatedSourceBytes)}</dl>`,
@@ -921,7 +923,7 @@ function installCleanup(
   async function apply(items: Choice[], plan: Plan) {
     selection.sending(true);
     selection.body.inert = true;
-    report(msg("storageWorking", { count: items.length }), "processing");
+    report(projectCount("storageWorking", items.length), "processing");
     try {
       const result = (await post(cleanup + "/apply", {
         revisionIds: items.map((item) => item.id),
@@ -992,11 +994,11 @@ function installCleanup(
         }
         if (JSON.stringify(selection.selected()) !== JSON.stringify(items))
           return;
-        const title = msg("storageDeleteRevisions", { count: items.length });
+        const title = projectCount("storageDeleteRevisions", items.length);
         selection.setDialog(
           projectDialog(
-            msg("storageRevisionsQuestion", { count: items.length }),
-            `${names(items)}<dl class="kv end">${estimate(plan.estimatedSourceBytes)}<dt>${t("storageShared")}</dt><dd>${bytes(plan.sharedSourceBytes)}</dd></dl><p>${t("storageDelay")}</p>`,
+            projectCount("storageRevisionsQuestion", items.length),
+            `${names(items)}<dl class="kv end">${estimate(plan.estimatedSourceBytes, plan.sharedSourceBytes)}</dl><p>${t("storageDelay")}</p>`,
             title,
             () => {
               void apply(items, plan);

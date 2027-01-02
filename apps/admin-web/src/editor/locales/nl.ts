@@ -90,7 +90,7 @@ export default {
     back: "Terug naar project",
     title: "TeX-editor",
     language: "Weergavetaal",
-    file: "Bestand",
+    file: "Bestanden",
     engine: "Engine",
     template: "Sjabloon",
     chooseTemplate: "Kies een sjabloon",

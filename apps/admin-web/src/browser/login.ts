@@ -3,7 +3,7 @@ import { browserFetch, requestError } from "./request-error.js";
 import { formatStatusTime } from "../status-time.js";
 import { installPasswordField } from "./secret-field.js";
 import { recordSignIn } from "./login-link.js";
-import { displayError } from "./errors.js";
+import { displayError, displayNotice } from "./errors.js";
 import { safeLoginReturnTo } from "@latex-renderer/shared/login-redirect";
 import { normalizeBrowserLoginConfiguration } from "./auth-configuration.js";
 import { siteCopy } from "./site-copy.js";
@@ -132,12 +132,25 @@ async function installLogin(): Promise<void> {
             undefined,
             "minute",
           );
+        if (state === "linked") {
+          location.replace("/login/?return_to=" + encodeURIComponent(target));
+          return;
+        }
+        const heading = document.querySelector(".login-panel h1");
+        const title = text("requestTitle", "利用申請");
+        if (heading && heading.textContent !== title) {
+          document.title = document.title.replace(
+            text("signIn", "ログイン"),
+            () => title,
+          );
+          heading.textContent = title;
+        }
         message.setAttribute("role", "status");
         message.dataset.requestState = state;
         message.toggleAttribute("data-dated", state === "cooldown" && !!retry);
         methods.replaceChildren();
         if (state === "available") {
-          message.textContent = requestIntro;
+          displayNotice(message, "info", requestIntro);
           const button = externalButton(text("requestAccess", "利用を申請"));
           button.onclick = () => {
             button.disabled = true;
@@ -154,13 +167,19 @@ async function installLogin(): Promise<void> {
               });
           };
           methods.append(button);
-        } else if (state === "linked") {
-          location.replace("/login/?return_to=" + encodeURIComponent(target));
-          return;
         } else if (state === "cooldown" && retry) {
-          message.innerHTML = `<span>${dateHtml(retry, (date) => text("requestRetryAt", "申請は承認されませんでした。{date}から再申請できます。").replace("{date}", date))}</span>`;
+          const description = document.createElement("span");
+          description.innerHTML = dateHtml(retry, (date) =>
+            text(
+              "requestRetryAt",
+              "申請は承認されませんでした。{date}から再申請できます。",
+            ).replace("{date}", date),
+          );
+          displayError(message, description);
         } else {
-          message.textContent =
+          displayNotice(
+            message,
+            state === "waiting" ? "waiting" : "failure",
             state === "waiting"
               ? text(
                   "requestWaiting",
@@ -174,7 +193,8 @@ async function installLogin(): Promise<void> {
                 : text(
                     "requestFull",
                     "いまは申請を受け付けられません。しばらくしてからもう一度お試しください。",
-                  );
+                  ),
+          );
         }
         if (oidc) {
           const other = document.createElement("button");

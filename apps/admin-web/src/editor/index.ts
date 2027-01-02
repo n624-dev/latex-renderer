@@ -201,13 +201,17 @@ export async function installEditor(
   function showExtensions(node: HTMLElement, extensions: readonly string[]) {
     const [before, after] = text("fileExtension").split("{extensions}");
     const list = new Intl.ListFormat(locale, { type: "disjunction" });
-    const message = document.createDocumentFragment();
+    const message = document.createElement("span");
     message.append(before ?? "");
     for (const part of list.formatToParts(extensions)) {
       if (part.type === "literal") {
-        message.append(part.value);
+        const separator =
+          locale === "ja" && /\p{L}$/u.test(part.value)
+            ? part.value + " "
+            : part.value;
+        message.append(separator);
         // Some languages separate extensions with punctuation alone.
-        if (!/\s$/.test(part.value))
+        if (!/\s$/.test(separator))
           message.append(document.createElement("wbr"));
       } else {
         const item = document.createElement("span");
@@ -437,9 +441,14 @@ export async function installEditor(
     clearError();
     field.oninput = clearError;
     form.onsubmit = (event) => {
+      if (!extensions) return;
       const name = field.value.split("/").at(-1)?.toLowerCase() ?? "";
+      const duplicate =
+        (label === "fileName" ||
+          (label === "newName" && field.value !== value)) &&
+        hasFile(current(), field.value);
       if (
-        !extensions ||
+        !duplicate &&
         extensions.some(
           (extension) =>
             name.length > extension.length && name.endsWith(extension),
@@ -447,8 +456,10 @@ export async function installEditor(
       )
         return;
       event.preventDefault();
+      if (duplicate) setText(error, "existingFile");
+      else showExtensions(error, extensions);
+      error.dataset.icon = "failure";
       error.hidden = false;
-      showExtensions(error, extensions);
       field.setAttribute("aria-invalid", "true");
       field.focus();
     };
@@ -554,7 +565,9 @@ export async function installEditor(
       const button = document.createElement("button");
       button.className = dir ? "item nested" : "item";
       button.value = button.title = path;
-      button.textContent = path.slice(dir.length);
+      const name = document.createElement("span");
+      name.textContent = path.slice(dir.length);
+      button.append(name);
       if (main) {
         const tag = document.createElement("small");
         tag.textContent = text("main");
@@ -693,12 +706,12 @@ export async function installEditor(
   // so that the next one removes only that.
   let fileNotice: unknown;
   const noticeContent = () => translated.get(notice) ?? notice.textContent;
+  function showNotice(key: "revisionSaved" | "engineSaved" | "shifted") {
+    delete notice.dataset.icon;
+    setText(notice, key);
+  }
   function clearFileNotice() {
     if (noticeContent() === fileNotice) clear(notice);
-  }
-  function reportExistingFile() {
-    setText(notice, "existingFile");
-    fileNotice = noticeContent();
   }
   function reportFileError(error: unknown) {
     const previous = noticeContent();
@@ -868,8 +881,10 @@ export async function installEditor(
     ) {
       conflicted = true;
       saveFailure();
-    } else if (failure?.code === "FONT_ENGINE")
-      setText(target, "fontRequirement");
+      return;
+    }
+    if (target === notice) notice.dataset.icon = "failure";
+    if (failure?.code === "FONT_ENGINE") setText(target, "fontRequirement");
     else if (failure?.code === "FONT_LIMIT") setText(target, "fontLimit");
     else if (failure?.code === "FONT_CONFLICT") setText(target, "fontConflict");
     else if (
@@ -1947,6 +1962,16 @@ export async function installEditor(
     refreshFileList(current());
     return openFile(path, undefined, prefetchedText);
   };
+  function describeRecovery(status: HTMLElement, key: EditorMessage) {
+    const failed =
+      key === "restoreUnsavedFailed" ||
+      key === "conflictFileMissing" ||
+      key === "conflictChangedAgain";
+    status.classList.toggle("notice", failed);
+    if (failed) status.dataset.icon = "failure";
+    else delete status.dataset.icon;
+    setText(status, key);
+  }
   installDraftRecovery({
     review: reviewConflict,
     saveCopy,
@@ -1995,8 +2020,14 @@ export async function installEditor(
       refresh?.refresh();
       schedule();
     },
-    describe: setText,
-    showError,
+    describe: describeRecovery,
+    showError(error, status) {
+      showError(error, status);
+      if (!isVersionConflict(error)) {
+        status.classList.add("notice");
+        status.dataset.icon = "failure";
+      }
+    },
   });
   // Draft files can be read as UTF-8 only. Compare without replacing invalid
   // bytes, stripping a BOM or normalizing line endings.
@@ -2041,10 +2072,6 @@ export async function installEditor(
     );
     if (!path) return;
     fileMenu.open = false;
-    if (hasFile(current(), path)) {
-      reportExistingFile();
-      return;
-    }
     void mutate(async () => {
       if (hasFile(current(), path)) {
         if (await matchesFile(current(), path, "")) return;
@@ -2113,10 +2140,6 @@ export async function installEditor(
     );
     if (!path || path === selected) return;
     fileMenu.open = false;
-    if (hasFile(current(), path)) {
-      reportExistingFile();
-      return;
-    }
     void mutate(async (before) => {
       const latest = draftFile(current(), from.path);
       if (!latest) return;
@@ -2209,7 +2232,7 @@ export async function installEditor(
       });
       revisionRequest = undefined;
       if (selection && "fontIds" in selection) fontGeneration++;
-      setText(notice, "revisionSaved");
+      showNotice("revisionSaved");
     });
   }
   engines.addEventListener("change", () => {
@@ -2227,8 +2250,7 @@ export async function installEditor(
             }),
         );
     }).finally(() => {
-      if (current().engine === engine && !conflicted)
-        setText(notice, "engineSaved");
+      if (current().engine === engine && !conflicted) showNotice("engineSaved");
       engines.value = current().engine;
       engines.disabled = accessBlocked();
       updateTemplate();
@@ -2336,7 +2358,7 @@ export async function installEditor(
     restore.hidden =
       !editable.test(recovery.path) ||
       !current().files.some(({ path }) => path === recovery.path);
-    if (restore.hidden) setText(status, "conflictFileMissing");
+    if (restore.hidden) describeRecovery(status, "conflictFileMissing");
     dialog.addEventListener("cancel", (event) => event.preventDefault());
     element("editor-recovery-copy").addEventListener("click", () =>
       downloadDraftCopy(recovery.path, recovery.text),
@@ -2365,14 +2387,14 @@ export async function installEditor(
         return openFile(recovery.path, recovery);
 
       restore.hidden = true;
-      setText(status, "conflictFileMissing");
+      describeRecovery(status, "conflictFileMissing");
       return false;
     }
 
     const decision = new Promise<boolean>((resolve) => {
       restore.addEventListener("click", () => {
         restore.disabled = discard.disabled = true;
-        setText(status, "loading");
+        describeRecovery(status, "loading");
         void restoreEdits()
           .catch(() => false)
           .then((opened) => {
@@ -2380,7 +2402,8 @@ export async function installEditor(
             if (opened) {
               dialog.close();
               resolve(true);
-            } else if (!restore.hidden) setText(status, "restoreUnsavedFailed");
+            } else if (!restore.hidden)
+              describeRecovery(status, "restoreUnsavedFailed");
           });
       });
       discard.addEventListener("click", () => {
@@ -2433,7 +2456,7 @@ export async function installEditor(
           !revision ||
           Date.parse(updated) > Date.parse(revision.createdAt)
         )
-          setText(notice, "shifted");
+          showNotice("shifted");
       }
     }
   }

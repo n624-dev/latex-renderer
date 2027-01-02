@@ -86,7 +86,7 @@ export const english = {
   back: "Back to project",
   title: "TeX editor",
   language: "Display language",
-  file: "File",
+  file: "Files",
   engine: "Engine",
   template: "Template",
   chooseTemplate: "Choose a template",

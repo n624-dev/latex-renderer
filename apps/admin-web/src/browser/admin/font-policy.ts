@@ -1,8 +1,10 @@
 import {
+  availableFontPolicy,
   fontFetchPolicyViewSchema,
   saveFontFetchPolicySchema,
   type FontFetchPolicyView,
 } from "@latex-renderer/contracts/font-supply";
+import { selectableFontProviders } from "@latex-renderer/contracts/font-upload";
 import { sameIdentity } from "../session-recovery.js";
 import { discardLabels } from "../dialogs.js";
 import { record } from "./response-fields.js";
@@ -32,13 +34,15 @@ export function mountFontPolicy(
     <label class="check"><input type="checkbox" name="enabled"><span>${esc(t("fontFetchEnable"))}</span></label>
     <fieldset class="langs-set"><legend>${esc(t("fontFetchSources"))}</legend>
       <div class="checks">${Object.entries(providers)
+        .filter(([id]) => selectableFontProviders.has(id))
         .map(
           ([id, name]) =>
             `<label class="check"><input type="checkbox" name="providers" value="${id}"><span>${name}</span></label>`,
         )
         .join("")}</div>
     </fieldset>
-    <label class="check"><input type="checkbox" name="allowUsers"><span>${esc(t("fontFetchUsers"))}</span></label>
+    <label class="check"><input type="checkbox" name="allowUsers" aria-describedby="font-weekly-owners"><span>${esc(t("fontFetchUsers"))}</span></label>
+    <p id="font-weekly-owners" class="small muted">${esc(t("fontWeeklyOwners"))}</p>
     <div class="actions"><button class="primary" type="submit" disabled>${esc(t("save"))}</button><span role="status"></span></div>
   </form>
   <div class="actions" data-read><span role="status"></span><button type="button" hidden>${esc(t("fontFetchRetry"))}</button></div>`;
@@ -88,8 +92,8 @@ export function mountFontPolicy(
     if (message.textContent !== text) message.textContent = text;
   }
   function display(value: FontFetchPolicyView, text: string) {
-    current = value;
-    enabled.checked = value.enabled;
+    current = availableFontPolicy(value);
+    enabled.checked = current.enabled;
     users.checked = value.allowUsers;
     for (const choice of choices)
       choice.checked = value.providers.some((id) => id === choice.value);

@@ -1,6 +1,7 @@
 import type { Locator } from "playwright";
 import { it, expect } from "vitest";
 import { displayLocales } from "../../packages/shared/src/locale.js";
+import { siteCatalog } from "../../apps/admin-web/src/site-messages.js";
 import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
 import { checkTextReflow } from "../helpers/browser-layout.js";
 import {
@@ -363,7 +364,7 @@ it.each(Object.values(widths))(
       await page
         .getByText(/You’re signed in, but you don’t have access yet/)
         .waitFor();
-      const notice = page.locator("#login-message");
+      const notice = page.locator("#login-message > .notice:only-child");
       const neutral = () =>
         notice.evaluate(
           (el) =>
@@ -709,6 +710,66 @@ it("only offers account linking to owners", async () => {
   }
 });
 
+it.each(displayLocales)(
+  "labels the access request and preserves its language in %s",
+  async (locale) => {
+    const { page, origin } = await open({
+      "/auth/request": { state: "available" },
+    });
+    try {
+      await page.goto(origin + "/login/?request=1&locale=" + locale);
+      await page.locator('[data-request-state="available"]').waitFor();
+      const copy = siteCatalog(locale);
+      expect(await page.locator("h1").innerText()).toBe(copy.requestTitle);
+      expect(await page.title()).toContain(copy.requestTitle + " | ");
+      expect(copy.requestTitle).not.toBe(copy.signIn);
+      if (locale !== "en")
+        expect(copy.requestTitle).not.toBe(siteCatalog("en").requestTitle);
+      expect(await page.locator("#external-login").innerText()).toBe(
+        copy.requestAccess,
+      );
+      for (const width of [1280, 390, 320]) {
+        await page.setViewportSize({ width, height });
+        const trigger = page.locator(".top .menu > summary");
+        expect(await trigger.locator(":scope > span:visible").innerText()).toBe(
+          width === 1280 ? copy.appearanceLanguage : copy.menu,
+        );
+        await checkTextReflow(page.locator("header.top"));
+        await checkTextReflow(page.locator("main"));
+        expect(
+          await page.locator("#external-login").evaluate((button) => {
+            const methods = button.parentElement;
+            return (
+              methods !== null &&
+              button.getBoundingClientRect().width ===
+                methods.getBoundingClientRect().width &&
+              button.scrollWidth <= button.clientWidth
+            );
+          }),
+        ).toBe(true);
+        await trigger.press("Enter");
+        const menu = page.locator(".top .menu[open] > div");
+        await menu.waitFor();
+        expect(await menu.locator("[data-theme-set]:visible").count()).toBe(3);
+        const languages = menu.locator(".language-picker > summary");
+        await languages.press("Enter");
+        expect(await menu.locator(".langlist a:visible").count()).toBe(
+          displayLocales.length,
+        );
+        await checkTextReflow(page.locator("header.top"));
+        await checkTextReflow(menu);
+        await languages.press("Enter");
+        await page.keyboard.press("Escape");
+        expect(
+          await trigger.evaluate((el) => document.activeElement === el),
+        ).toBe(true);
+      }
+    } finally {
+      await page.close();
+    }
+  },
+);
+
 const unavailable =
   "いまは申請を受け付けられません。しばらくしてからもう一度お試しください。";
 it.each([
@@ -745,6 +806,20 @@ it.each([
       );
       await page.locator(`[data-request-state="${state}"]`).waitFor();
       expect(await page.locator("#login-message").textContent()).toBe(message);
+      expect(await page.locator("h1").innerText()).toBe("利用申請");
+      const notice = page.locator(
+        "#login-message[role=status] > .notice:only-child",
+      );
+      expect(await notice.getAttribute("data-icon")).toBe(
+        state === "available"
+          ? "info"
+          : state === "waiting"
+            ? "waiting"
+            : "failure",
+      );
+      expect(
+        await notice.evaluate((node) => getComputedStyle(node).fontSize),
+      ).toBe("14px");
       expect(
         await page
           .getByRole("button", { name: "利用を申請", exact: true })
@@ -768,6 +843,27 @@ it.each([
     }
   },
 );
+
+it("keeps the sign-in heading when access request lookup fails", async () => {
+  const { page, origin } = await open();
+  try {
+    await page.route(origin + "/auth/request", (route) =>
+      route.fulfill({
+        status: 403,
+        json: { error: { message: "Sign in again." } },
+      }),
+    );
+    await page.goto(origin + "/login/?locale=en&request=1");
+    await page.locator("#password-login").waitFor();
+    expect(await page.locator("h1").innerText()).toBe("Sign in");
+    expect(await page.locator("#login-message[role=alert]").innerText()).toBe(
+      "Sign in again.",
+    );
+    expect(new URL(page.url()).searchParams.has("request")).toBe(false);
+  } finally {
+    await page.close();
+  }
+});
 
 it("shows the server retry time in the reader's zone", async () => {
   const { page, origin } = await open(

@@ -19,6 +19,8 @@ the generation through rollback, retirement and restore.
 
 The [Admin API](../ADMIN_GUIDE.md#external-font-permissions) stores server permissions independently of personal update preferences. Use `FontFetchPolicyView` and `fontFetchPolicyViewSchema` from `@latex-renderer/contracts/font-supply` for both replies. Bind the three controls to `enabled`, `providers` and `allowUsers`. Send only these and `expectedRevision` in `SaveFontFetchPolicy` (`saveFontFetchPolicySchema`). Use the same `X-Expected-Admin-Actor` header as the update page and a CSRF token for browser writes. Reload on `409 FONT_FETCH_POLICY_CONFLICT`. Keep `fontsourcePaused` separate from the saved selection.
 
+Only Google Fonts, GitHub Releases and Fontsource can be selected. A policy read omits legacy Debian selections and reports downloads off if no source remains. A write retains any hidden selection from the current stored revision. Explicit Debian requests are rejected even with trusted host inputs.
+
 The server policy replaces any catalogue review prerequisite for the new external path. It does not start that path. For each operation use `fontFetchAccess(db, authorize)` from `@latex-renderer/database`. The synchronous callback must reauthenticate the same credential and return a live `FontFetchGrant` or `undefined`. Bind `connectionId` to the session, key and account version, remote grant or scheduled check and active generation. Check ownership, cancellation, operation permissions and any sharing grant each time. Never take this grant from a request body.
 
 - Pass the returned `enabled` as the provider list to the fetcher. Recreate it when the policy changes. Pass `current` with the caller's abort signal to each search, cached read and acquisition. The provider type is `FontSource["source"]`.
@@ -75,7 +77,7 @@ public addresses at connection time, bounded sizes and deadlines, and
 independent verification of the artifact digest and available signatures.
 Reject arbitrary URLs and incomplete responses. The external fetch client
 allows one redirect per file for [GitHub assets](font-fetch.md#github-releases)
-and [Debian downloads](font-fetch.md#debian) to their respective fixed hosts.
+and [internal Debian verification downloads](font-fetch.md#debian) to their respective fixed hosts.
 Preserve Debian Release signature, validity, index and package checks. A Google Fonts
 observation pins the repository revision. See [Debian](font-debian-source.md).
 
@@ -188,6 +190,7 @@ Use `PATCH /admin/api/v1/system/font-updates` with the administrator
 session and CSRF token or a key with `admin:system:write`. Save choices
 against the current target revision with audit. With downloads and the source allowed,
 `enabled` and `normalUpdates` authorize weekly checks for eligible families.
+Fonts owned by regular users are excluded from weekly updates.
 Fixed versions and paused sources remain protected. The security preference
 alone starts no work. See [scheduled checks](font-fetch.md#scheduled-work-and-release-requirements).
 

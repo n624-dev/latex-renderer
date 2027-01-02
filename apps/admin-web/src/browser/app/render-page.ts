@@ -10,6 +10,7 @@ import {
   batchActions,
   canSaveAllPdfs,
   confirmStop,
+  conversionSelection,
   downloadPdfs,
 } from "./batch-actions.js";
 import { finishedPdf } from "../render/job-status.js";
@@ -35,7 +36,7 @@ import { retryRefused, mutateConversion } from "./job-actions.js";
 import { loadJobs } from "./job-list.js";
 import { followJob } from "./job-result.js";
 import { escape, messageHtml as m } from "./html.js";
-import { statusBadge } from "../status.js";
+import { statusBadge, statusIcon } from "../status.js";
 import { appLanguage, appMessage, type AppBrowserConfig } from "./messages.js";
 import { missingFileNotice } from "./missing-file-notice.js";
 import { loadSourceDownloads } from "./source-downloads.js";
@@ -265,7 +266,6 @@ export function installRender(
       (task) =>
         !task.selected && !retainedTask(task) && holdsSlot(task.submission),
     ).length;
-  const newSelection = (task: Task) => task.selected && !retainedTask(task);
   const singleArchive = () =>
     tasks.every((task) => task.bytes === tasks[0]?.bytes)
       ? tasks[0]?.bytes
@@ -308,7 +308,7 @@ export function installRender(
       !!admin?.running ||
       adding !== undefined ||
       (delegated && (!admin?.valid || retained.size > 0));
-    const selected = tasks.some(newSelection);
+    const selected = conversionSelection(tasks, retainedTask).length > 0;
     start.disabled = blocked || !selected || availableSlots() <= 0;
     hint.hidden = blocked || selected || tasks.length < 2 || retained.size > 0;
     hint.textContent = hint.hidden ? "" : appMessage("selectDocument");
@@ -324,13 +324,13 @@ export function installRender(
       uploadOnly.disabled =
         blocked || uploadOnly.hidden || (!count && !singleArchive());
     }
+    // Regrouping rebuilds the tasks and loses their receipt associations.
+    for (const mode of modes)
+      mode.disabled = busy || adding !== undefined || tasks.some(retainedTask);
     // Another choice would discard the file being added.
-    for (const control of [
-      ...modes,
-      ...choices.querySelectorAll<HTMLInputElement>(
-        ".document-row > label.check > input",
-      ),
-    ])
+    for (const control of choices.querySelectorAll<HTMLInputElement>(
+      ".document-row > label.check > input",
+    ))
       control.disabled = busy || adding !== undefined;
   };
   document.addEventListener("conversion-resume", updateStart);
@@ -979,7 +979,7 @@ export function installRender(
       }
       return;
     }
-    const selected = tasks.filter(newSelection);
+    const selected = conversionSelection(tasks, retainedTask);
     const slots = availableSlots();
     if (selected.length === 0 || slots <= 0) return;
     // A completed batch can be converted again. An interrupted batch keeps
@@ -1103,6 +1103,7 @@ export function installRender(
     closeHint.className = "muted small";
     const retryNotice = document.createElement("p");
     retryNotice.className = "notice";
+    retryNotice.dataset.icon = statusIcon("unconfirmed");
     retryNotice.setAttribute("role", "status");
     retryNotice.dataset.retryNotice = "";
     retryNotice.id = "app-retry-notice";
@@ -1206,7 +1207,7 @@ export function installRender(
         const language = appLanguage();
         const documents =
           language === "ja"
-            ? names.join(" と ")
+            ? names.join("、")
             : new Intl.ListFormat(language).format(names);
         const notice = message("retryUnconfirmed", { documents });
         if (retryNotice.textContent !== notice)

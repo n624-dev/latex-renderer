@@ -6,6 +6,7 @@ import { localizedAppScript } from "./assets/localized-app-script.js";
 import type { AppBrowserPage } from "./browser-pages.js";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { SOURCE_FILE_EXTENSIONS } from "@latex-renderer/shared/resource-limits";
+import { adminLabels } from "./admin-messages.js";
 import { appLabels } from "./app-messages.js";
 import { editorContent } from "./editor/template.js";
 import {
@@ -138,7 +139,7 @@ export function appFontsPage(locale: DisplayLocale = "ja") {
   return shell(
     "fonts",
     t("fonts"),
-    `<div class="head"><h1>${escapeHtml(t("fonts"))}</h1><div id="font-intake"></div></div><p id="font-usage"></p><div id="app-fonts">${loadingStatus(t("loading"))}</div>`,
+    `<div class="head"><h1>${escapeHtml(t("fonts"))}</h1><div id="font-intake"></div></div><p id="font-usage"></p><p id="font-weekly-owners" class="small muted">${escapeHtml(adminLabels(locale)("fontWeeklyOwners"))}</p><div id="app-fonts">${loadingStatus(t("loading"))}</div>`,
     locale,
   );
 }

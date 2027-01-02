@@ -12,12 +12,7 @@ import { checkTextReflow } from "../helpers/browser-layout.js";
 const open = useScreenFixture();
 const endpoint = "/admin/api/v1/system/font-fetch-policy";
 const labels = adminCatalog("en");
-const sources = [
-  "google-fonts",
-  "debian-main",
-  "github-releases",
-  "fontsource",
-];
+const sources = ["google-fonts", "github-releases", "fontsource"];
 const protectedPage = (page: Page) =>
   page.evaluate(
     () =>
@@ -25,8 +20,8 @@ const protectedPage = (page: Page) =>
   );
 
 for (const locale of ["ja", "en"] as const)
-  for (const width of [390, 1280, 1920])
-    it(`saves the four sources together in ${locale} at ${width}px`, async ({
+  for (const width of [320, 390, 1280, 1920])
+    it(`saves the three available sources together in ${locale} at ${width}px`, async ({
       annotate,
     }) => {
       const { page, origin, errors } = await open(
@@ -51,7 +46,10 @@ for (const locale of ["ja", "en"] as const)
         await page.route("**" + endpoint, async (route) => {
           const req = route.request();
           actors.push(req.headers()["x-expected-admin-actor"] ?? "");
-          if (req.method() === "GET") return route.fulfill({ json: initial });
+          if (req.method() === "GET")
+            return route.fulfill({
+              json: { ...initial, providers: ["google-fonts", "debian-main"] },
+            });
           csrf = req.headers()["x-csrf-token"];
           body = req.postDataJSON();
           await barrier.wait;
@@ -73,7 +71,9 @@ for (const locale of ["ja", "en"] as const)
         await enabled.waitFor();
         // Firefox crashed evaluating the collection of checked inputs. Read
         // each control through Playwright, including disabled selections.
-        expect(await form.locator("input").count()).toBe(6);
+        expect(await form.locator("input").count()).toBe(5);
+        expect(await form.getByLabel("Debian").count()).toBe(0);
+        expect(await form.innerText()).toContain(t.fontWeeklyOwners);
         expect(await enabled.isChecked()).toBe(false);
         expect(await users.isChecked()).toBe(false);
         for (const source of sources) {
@@ -95,12 +95,23 @@ for (const locale of ["ja", "en"] as const)
         expect(await save.isDisabled()).toBe(true);
         expect(await form.innerText()).toContain(t.fontFetchChoose);
         await google.check();
-        for (const name of ["Debian", "GitHub Releases", "Fontsource"])
+        for (const name of ["GitHub Releases", "Fontsource"])
           await form.getByLabel(name, { exact: true }).check();
         await users.check();
         expect(await form.innerText()).toContain(t.fontFetchDirty);
         expect(await protectedPage(page)).toBe(true);
         await checkTextReflow(form);
+        // Firefox also crashes on evaluateAll for this form's provider inputs.
+        // Keep the layout check, measuring one visible checkbox at a time.
+        const tops = new Set<number>();
+        for (const source of sources) {
+          const box = await form
+            .locator(`input[name="providers"][value="${source}"]`)
+            .boundingBox();
+          if (!box) throw new Error("Missing provider checkbox: " + source);
+          tops.add(box.y);
+        }
+        expect(tops.size).toBe(width <= 390 ? 3 : 1);
         if (process.env.CI)
           await annotate(`font-policy-${locale}-${width}.png`, {
             body: await page.screenshot({ fullPage: true }),
@@ -135,6 +146,37 @@ for (const locale of ["ja", "en"] as const)
       }
     });
 
+it("requires an explicit new source when only a hidden legacy selection remains", async () => {
+  const { page, origin, errors } = await open({}, "en");
+  try {
+    await page.route("**" + endpoint, (route) =>
+      route.fulfill({
+        json: {
+          ...initial,
+          revision: 4,
+          enabled: true,
+          providers: ["debian-main"],
+        },
+      }),
+    );
+    await page.goto(origin + "/admin/fonts/?locale=en");
+    const form = page.locator("#font-fetch-policy form");
+    const enabled = form.locator("[name=enabled]");
+    await enabled.waitFor();
+    expect(await enabled.isChecked()).toBe(false);
+    expect(await form.locator("input:checked").count()).toBe(0);
+    expect(await protectedPage(page)).toBe(false);
+    await enabled.check();
+    expect(await form.innerText()).toContain(labels.fontFetchChoose);
+    expect(await form.locator("button").isDisabled()).toBe(true);
+    await form.getByLabel("Google Fonts").check();
+    expect(await form.locator("button").isEnabled()).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
 for (const result of ["conflict", "invalid", "denied"])
   it(`reloads without repeating the write after a ${result} reply`, async () => {
     const { page, origin, errors } = await open({}, "en");
@@ -152,7 +194,7 @@ for (const result of ["conflict", "invalid", "denied"])
                     ...initial,
                     revision: 5,
                     enabled: true,
-                    providers: ["debian-main"],
+                    providers: ["github-releases", "debian-main"],
                     fontsourcePaused: true,
                   },
           });
@@ -182,7 +224,7 @@ for (const result of ["conflict", "invalid", "denied"])
               : labels.fontUnconfirmed,
         )
         .waitFor();
-      expect(await form.getByLabel("Debian").isChecked()).toBe(true);
+      expect(await form.getByLabel("GitHub Releases").isChecked()).toBe(true);
       expect(await form.getByLabel("Google Fonts").isChecked()).toBe(false);
       expect(await form.locator("button").isDisabled()).toBe(true);
       expect(await form.locator("[name=enabled]").isDisabled()).toBe(
@@ -263,7 +305,7 @@ it("preserves an edit while writes are paused and blocks a different administrat
     const enabled = form.locator("[name=enabled]");
     const save = form.locator("button");
     await enabled.check();
-    await form.getByLabel("Debian").check();
+    await form.getByLabel("GitHub Releases").check();
     status.writeEnabled = false;
     await triggerRefreshAndWaitForBody(
       page,
@@ -279,7 +321,7 @@ it("preserves an edit while writes are paused and blocks a different administrat
       "visibilitychange",
     );
     await expect.poll(() => save.isEnabled()).toBe(true);
-    expect(await form.getByLabel("Debian").isChecked()).toBe(true);
+    expect(await form.getByLabel("GitHub Releases").isChecked()).toBe(true);
     identity.userId = "user_two";
     await triggerRefreshAndWaitForBody(
       page,

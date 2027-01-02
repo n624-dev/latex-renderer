@@ -6,6 +6,8 @@ import { jobStatusLabel } from "../apps/admin-web/src/browser/app/job-labels.js"
 vi.mock("../apps/admin-web/src/browser/app/job-list.js", () => ({
   loadJobs: async () => {},
 }));
+import { pageCountHtml } from "../apps/admin-web/src/browser/app/html.js";
+import { setAppMessages } from "../apps/admin-web/src/browser/app/messages.js";
 import { previewForPage } from "../apps/admin-web/src/browser/app/job-result.js";
 import { appBrowserConfig } from "../apps/admin-web/src/assets/localized-app-script.js";
 
@@ -178,6 +180,20 @@ describe("audit Web pagination and retained previews", () => {
       ).toEqual(["first", "second"]),
     );
     expect(requests).toBe(2);
+  });
+
+  it("formats result and comparison page counts with their units", () => {
+    try {
+      setAppMessages(appBrowserConfig("en").messages);
+      expect([0, 1, 3].map(pageCountHtml)).toEqual([
+        "0 pages",
+        "1 page",
+        "3 pages",
+      ]);
+    } finally {
+      setAppMessages(config.messages);
+    }
+    expect([1, 3].map(pageCountHtml)).toEqual(["1ページ", "3ページ"]);
   });
 
   it("uses the actual padded preview path in the result button", () => {

@@ -7,7 +7,10 @@ import {
   debianInputs,
 } from "../apps/admin-api/src/services/font-inputs.js";
 import { offlineSigningKeys } from "./helpers/offline-signing.js";
-import { transferFixture } from "./helpers/font-transfer.js";
+import {
+  includeDebianInAdapterTest,
+  transferFixture,
+} from "./helpers/font-transfer.js";
 import { debianFixture } from "./helpers/debian-font.js";
 import { defined } from "./helpers/assert-defined.js";
 
@@ -55,6 +58,22 @@ it.runIf(process.env.CI === "true" && process.platform === "linux")(
     f.policy();
     const root = f.deps.storageRoot;
     const inputs = fontInputs(root, defined(process.geteuid?.()));
+    expect(f.deps.fontFamilyIntake?.debian).toBeDefined();
+    const page = await f.request("GET", "families");
+    expect(page.status).toBe(200);
+    const { providers } = (await page.json()) as { providers: string[] };
+    expect(Array.isArray(providers)).toBe(true);
+    expect(providers).toContain("google-fonts");
+    expect(providers).not.toContain("debian-main");
+    for (const request of [
+      { source: "debian-main", query: "axis" },
+      { source: "debian-main", packageName: "fonts-axis" },
+    ])
+      expect(
+        (await f.request("POST", "transfers", { scope: "private", request }))
+          .status,
+      ).toBe(400);
+    includeDebianInAdapterTest();
     const search = async () => {
       const response = await f.request("POST", "transfers", {
         scope: "private",

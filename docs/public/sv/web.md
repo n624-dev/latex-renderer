@@ -6,8 +6,8 @@ description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från ti
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "97ad89c156ce"
-translatedFrom: "a0f49b052cc2"
+revision: "7272d2a6c1f8"
+translatedFrom: "434e246d9fa8"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -36,7 +36,9 @@ Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**.
 
 **[Typsnitt](/app/fonts/)** Kontrollera lagringsutrymmet. Välj ett namn för att se stilar, tilläggsdatum och licens. Kontrollera begränsningarna för inbäddning av varje stil innan du delar.
 
-Välj en tillåten källa. Sök på namn i Google Fonts och Fontsource eller ange en del av paketnamnet i Debian. Välj en delmängd i Fontsource. Den senaste versionen i WOFF2 används. Ange `owner/repository` i GitHub Releases och välj en fil. Den senaste stabila versionen är förvald. Filuppladdning kräver separat behörighet.
+Öppna en rad under automatiska uppdateringar i [typsnittshanteringen](/admin/fonts/) för att se historiken för ett delat typsnitt som du har lagt till. Dina övriga uppdateringar visas under listan. Typsnitt som ägs av vanliga användare uppdateras inte varje vecka.
+
+Välj en tillåten källa. Sök på namn i Google Fonts och Fontsource. Välj en delmängd i Fontsource. Den senaste versionen i WOFF2 används. Ange `owner/repository` i GitHub Releases och välj en fil. Den senaste stabila versionen är förvald. Filuppladdning kräver separat behörighet.
 
 Alla stilar och länkade familjer läggs till tillsammans. Välj teckensnitt i konverteringsalternativen eller när du sparar en version i redigeraren. Kräver LuaLaTeX eller XeLaTeX. Variabla teckensnitt kräver LuaLaTeX. Välj upp till 16 grupper. Gränsen för alla stilar tillsammans är 64 filer och 64 MiB. Spara versionen för att använda teckensnitten i nästa förhandsvisning. Befintliga jobb behåller versionen. Inaktivering blockerar nya konverteringar. Det går inte att ta bort en version som används av jobb eller sparade versioner. När du tar bort ett projekt hindrar dess versioner inte längre att du tar bort teckensnittet.
 
@@ -84,7 +86,7 @@ Historiken uppdateras automatiskt. PDF, förhandsvisning och logg kan löpa ut s
 
 Teckensnittens namn, inbäddning och delmängder i PDF-filen jämförs separat från de registrerade versioner som låsts för varje jobb. Ingen ny granskning startar. Saknade eller ofullständiga uppgifter hoppas över.
 
-Ägaren ser orsak och tidsgräns i konverteringen och projektet. Kontrollera i förhandsvisningen hur många resultat som upphör direkt innan du sparar ändringen.
+Ägaren ser orsak och tidsgräns i konverteringen och projektet. Välj **Granska ändringar** innan du sparar. Jämför nuvarande och ny tidsgräns för det berörda resultatet. Om resultat upphör direkt visas antalet.
 
 Öppna projektet för nya konverteringar eller detaljerna för ett enskilt oskyddat resultat. Ange ett heltal inom gränsen i **Lagringstid (timmar)** eller välj **Ärv lagringstid**. Resultatet ärver projektets lagringstid. På lagringssidan kan du inte ta bort slutversioner eller resultat som sparats separat.
 

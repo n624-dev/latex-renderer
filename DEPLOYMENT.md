@@ -64,7 +64,7 @@ Migration 074 stores [font family lookup records](MIGRATIONS.md#migration-074-fo
 
 Migration 073 keeps [font source observations](MIGRATIONS.md#migration-073-font-source-observations) in the database. Restore it with the matching font files and check for later observations before resuming intake.
 
-Migration 072 retains [verified Debian font release dates and digests](MIGRATIONS.md#migration-072-debian-font-releases). After restore check the independent `minimumReleaseDate` before allowing downloads. The later of that date and the restored date applies.
+Migration 072 retains [verified Debian font release dates and digests](MIGRATIONS.md#migration-072-debian-font-releases). Debian is unavailable for new font downloads. For internal verification after restore, check the independent `minimumReleaseDate`. The later of that date and the restored date applies.
 
 Migration 071 stores [original collection names and the cached index](MIGRATIONS.md#migration-071-font-intake) in the database. Back up and restore the database together with the font files.
 
@@ -75,7 +75,7 @@ External font downloads and access for regular users default to off. Review the
 The writable API and Worker accept local files even when downloads are off
 or the update manager is unavailable. For [weekly normal updates](docs/font-fetch.md#update-authorization), an
 administrator allows downloads from the source and the owner enables the
-target and normal updates. The API automatically checks the family and the
+target and normal updates. Fonts owned by regular users are excluded from weekly updates. The API automatically checks the family and the
 Worker inspects it before switching. Pinned versions and restore pauses stay
 in force. Each attempt needs an idle updater with no nominated candidate
 and a successful scheduled check less than 24 hours old. See

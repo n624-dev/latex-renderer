@@ -1,4 +1,4 @@
-import type { Browser, Request } from "playwright";
+import type { Browser, Page, Request } from "playwright";
 import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
@@ -158,6 +158,26 @@ async function fixture(
   return page;
 }
 
+async function checkAlignment(page: Page) {
+  for (const width of [1280, 320, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const offset = await page
+      .locator("#storage-rows tr")
+      .first()
+      .evaluate((row) => {
+        const box = row.querySelector("input")?.getBoundingClientRect();
+        const label = row.querySelector(".main label");
+        if (!box || !label)
+          throw new Error("Missing storage checkbox or label");
+        const center =
+          label.getBoundingClientRect().top +
+          parseFloat(getComputedStyle(label).lineHeight) / 2;
+        return Math.abs(box.top + box.height / 2 - center);
+      });
+    expect(offset, String(width)).toBeLessThanOrEqual(2);
+  }
+}
+
 function result(name: string) {
   return {
     id: "job_" + name,
@@ -191,9 +211,30 @@ it.each(["ja", "en"] as const)(
     await expiry.waitFor();
     expect(await expiry.textContent()).toBeTruthy();
     expect(await rows.last().locator(".source-expiry").textContent()).toBe("");
-    for (const box of await rows.locator("input").all()) await box.check();
+    await checkAlignment(page);
+    await rows.first().locator("input").check();
     await page.locator(".sum button").click();
     const dialog = page.locator("dialog[open]");
+    expect(await dialog.locator("h2").textContent()).toBe(
+      locale === "en"
+        ? "Delete 1 conversion result?"
+        : "1件の変換結果を削除しますか？",
+    );
+    expect(await dialog.locator("[type=submit]").textContent()).toBe(
+      locale === "en" ? "Delete 1 result" : "1件の変換結果を削除",
+    );
+    await page.keyboard.press("Escape");
+    await page.locator("dialog").waitFor({ state: "detached" });
+    for (const box of await rows.locator("input").all()) await box.check();
+    await page.locator(".sum button").click();
+    expect(await dialog.locator("h2").textContent()).toBe(
+      locale === "en"
+        ? "Delete 2 conversion results?"
+        : "2件の変換結果を削除しますか？",
+    );
+    expect(await dialog.locator("[type=submit]").textContent()).toBe(
+      locale === "en" ? "Delete 2 results" : "2件の変換結果を削除",
+    );
     const item = dialog.locator("li").filter({ hasText: "two.tex" });
     await item.waitFor();
     expect(await item.locator(":scope > bdi").allTextContents()).toEqual([
@@ -385,7 +426,7 @@ it("reviews exact results and one-off inputs, excludes final and separately kept
   expect(await dialog.innerText()).not.toContain("(ID ");
   expect(await page.locator(".usage .stamp").count()).toBe(0);
   expect(await dialog.innerText()).toContain(
-    text.storageLoseTex.replace("{count}", "1"),
+    text.storageLoseTexOne.replace("{count}", "1"),
   );
   expect(await dialog.locator("button:focus").innerText()).toBe(
     text.projectCancel,
@@ -511,6 +552,67 @@ it("uses matching row numbers when selected results share a name and ID suffix",
     expect(await boxes.nth(index).getAttribute("id")).toBe("pick-" + item.id);
   }
 });
+it.each(["ja", "en"] as const)(
+  "shows shared bytes even when deleting two revisions frees nothing in %s",
+  async (locale) => {
+    const second = {
+      ...revision,
+      id: "revision_" + "e".repeat(32),
+      revisionNumber: 2,
+    };
+    const entries = [entry, { ...entry, revisionId: second.id }];
+    const page = await fixture(
+      "/app/projects/" + projectId + "/storage/",
+      (request, url) => {
+        if (url.pathname.endsWith("/plan")) {
+          expect(request.postDataJSON()).toEqual({
+            revisionIds: [revisionId, second.id],
+          });
+          return {
+            entries,
+            estimatedSourceBytes: 0,
+            sharedSourceBytes: 2048,
+            planHash,
+          };
+        }
+        return {
+          ...project,
+          revisionCount: 2,
+          revisions: [revision, second],
+          cleanupEntries: entries,
+        };
+      },
+      locale,
+    );
+    await checkAlignment(page);
+    await page
+      .getByText(
+        locale === "en"
+          ? "Input files (2 revisions)"
+          : "入力ファイル (改訂2件)",
+        { exact: true },
+      )
+      .waitFor();
+    for (const box of await page.locator("#storage-rows input").all())
+      await box.check();
+    await page.locator(".sum button").click();
+    const dialog = page.locator("dialog[open]");
+    expect(await dialog.locator("h2").textContent()).toBe(
+      locale === "en" ? "Delete 2 revisions?" : "2件の改訂を削除しますか？",
+    );
+    expect(await dialog.locator("[type=submit]").textContent()).toBe(
+      locale === "en" ? "Delete 2 revisions" : "2件の改訂を削除",
+    );
+    expect(await dialog.locator("dt").allTextContents()).toEqual([
+      appCatalog(locale).storageEstimate,
+      appCatalog(locale).storageShared,
+    ]);
+    expect(await dialog.locator("dd").allTextContents()).toEqual([
+      "0 B",
+      "2 KiB",
+    ]);
+  },
+);
 it.each(["success", "changed", "lost"])(
   "reviews revisions before apply and reports %s",
   async (mode) => {
@@ -565,6 +667,21 @@ it.each(["success", "changed", "lost"])(
     expect(await page.locator(".reasons").getAttribute("open")).not.toBeNull();
     await page.locator(".sum button").click();
     await page.locator("dialog[open]").waitFor();
+    expect(await page.locator(".usage .inputs").textContent()).toBe(
+      "Input files (1 revision)",
+    );
+    expect(await page.locator("dialog[open] h2").textContent()).toBe(
+      "Delete 1 revision?",
+    );
+    expect(await page.locator("dialog[open] [type=submit]").textContent()).toBe(
+      "Delete 1 revision",
+    );
+    expect(await page.locator("dialog[open] dt").allTextContents()).toEqual([
+      text.storageEstimate,
+    ]);
+    expect(await page.locator("dialog[open] dd").allTextContents()).toEqual([
+      "2 KiB",
+    ]);
     expect(
       await page.locator("dialog[open] .planlist li > time").isVisible(),
     ).toBe(true);
@@ -575,9 +692,7 @@ it.each(["success", "changed", "lost"])(
     await page.locator("dialog[open] [type=submit]").click();
     await page
       .getByText(
-        mode === "changed"
-          ? text.cleanupChanged
-          : text.storageDone.replace("{count}", "1"),
+        mode === "changed" ? text.cleanupChanged : "Deleted 1 revision",
       )
       .waitFor();
     expect(await page.locator("#app-storage").innerText()).toContain(

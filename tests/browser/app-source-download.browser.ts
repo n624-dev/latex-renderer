@@ -437,8 +437,28 @@ it("downloads the original ZIP and nested files from a failed one-off result and
   expect(contentDispositions.get(texUrl)).toBe(
     `attachment; filename="main.tex"; filename*=UTF-8''main.tex`,
   );
-  await page.getByRole("link", { name: "Source details" }).click();
+  const previousSize = page.viewportSize();
+  const sourceDetails = page.getByRole("link", { name: "Source details" });
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 850 });
+    const firstText = await sourceDetails.evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return range.getBoundingClientRect().left;
+    });
+    const zipBox = await zip.boundingBox();
+    const detailBox = await sourceDetails.boundingBox();
+    if (!zipBox || !detailBox) throw new Error("Missing source links");
+    expect(Math.abs(firstText - detailBox.x)).toBeLessThanOrEqual(1);
+    if (detailBox.y >= zipBox.y + zipBox.height)
+      expect(Math.abs(firstText - zipBox.x)).toBeLessThanOrEqual(1);
+  }
+  if (previousSize) await page.setViewportSize(previousSize);
+  await sourceDetails.click();
   await page.waitForURL(origin + input.path);
+  expect(
+    await page.locator("#app-source-detail thead th").first().textContent(),
+  ).toBe("Files");
   const head = await page.request.head(
     origin + input.apiPath + "/file?path=" + encodeURIComponent(chapter.path),
   );
@@ -1585,7 +1605,7 @@ it.each(["ja", "en"] as const)(
     expect(
       await page.locator("table:has(#inputs) th").allTextContents(),
     ).toEqual([
-      labels.sourceFileName,
+      locale === "ja" ? "ファイル名" : "File name",
       labels.createdTime,
       labels.storageStatus,
       labels.storageSize,
@@ -1661,7 +1681,12 @@ it("finds an owned input linked to a project by path, name and UTC day", async (
   const headings = await page
     .locator("table:has(#inputs) thead th")
     .allTextContents();
-  expect(headings[0]).toContain("File name or path");
+  expect(headings[0]).toBe("File name");
+  expect(
+    await page
+      .getByRole("searchbox", { name: "File name or path" })
+      .inputValue(),
+  ).toBe("図+1");
   expect(headings[1]).toContain("Created");
   expect(headings[2]).toBe("Storage status");
   expect((await page.locator("main").innerText()).match(/UTC/g)).toHaveLength(

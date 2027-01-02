@@ -126,6 +126,10 @@ it.each(displayLocales)(
         "</button>",
     );
     expect(html).not.toContain("ignored");
+    expect(html).toContain(
+      '<details class="menu language-picker"><summary class="btn quiet">',
+    );
+    expect(html).not.toMatch(/data-theme-set|<script/);
     expect(
       [...html.matchAll(/href="\?locale=([^"]+)"/g)].map((match) => match[1]),
     ).toEqual(displayLocales);

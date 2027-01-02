@@ -164,8 +164,10 @@ export function searchForm(
   query: string,
   placeholder: string,
   filter = "",
+  filtered = path === "users" || !!query,
 ) {
-  return `<form class="filter" role="search" id="${path}-filter" action="/admin/${path === "job" ? "jobs" : path === "source" ? "sources" : "users"}/">${filter}<label class="field q"><span>${escape(t("search"))}</span><input class="input" name="query" type="search" value="${escape(query)}" placeholder="${escape(placeholder)}"></label><div class="actions"><button class="btn" type="submit">${escape(t(filter ? "filter" : "search"))}</button><a class="btn quiet secondary" href="/admin/${path === "job" ? "jobs" : path === "source" ? "sources" : "users"}/">${escape(t("clear2"))}</a></div></form>`;
+  const url = `/admin/${path === "job" ? "jobs" : path === "source" ? "sources" : "users"}/`;
+  return `<form class="filter" role="search" id="${path}-filter" action="${url}">${filter}<label class="field q"><span>${escape(t("search"))}</span><input class="input" name="query" type="search" value="${escape(query)}" placeholder="${escape(placeholder)}"></label><div class="actions"><button class="btn" type="submit">${escape(t(filter ? "filter" : "search"))}</button>${filtered ? `<a class="btn quiet secondary" href="${url}">${escape(t("clear2"))}</a>` : ""}</div></form>`;
 }
 
 export function blockDialog(dialog: HTMLDialogElement, message: string) {
@@ -393,6 +395,7 @@ export function dailyList<T extends { id: string }>(
     dates?: boolean;
     complete?: boolean;
     newLabel?: AdminMessage;
+    afterUpdate?: () => void;
   } = {},
 ) {
   // Keep up to two default pages. Once the buffer overflows, offer a
@@ -538,6 +541,7 @@ export function dailyList<T extends { id: string }>(
         table.closest("main")?.append(bar);
       }
     } else bar.remove();
+    options.afterUpdate?.();
     return !deferred;
   }
   return { html, update };

@@ -24,7 +24,20 @@ import {
   parseEnvironmentFile,
   validateProfileValues,
 } from "../../scripts/validate-production-profile.mjs";
-import { preparePackage, stage } from "./transition.mjs";
+import { preparePackage, stage, rollbackRequest } from "./transition.mjs";
+import {
+  capturePredecessorHost,
+  restorePredecessor,
+  verifyUpdateRecoveryPoint,
+  verifyPredecessorFixture,
+} from "../predecessor-recovery.mjs";
+import {
+  installedController,
+  verifyControllerIdentity,
+  waitForInstalledController,
+  verifySelectedUpdater,
+} from "../installed-update-apply.mjs";
+import { verifyPublishedRelease } from "../../scripts/release-publication.mjs";
 import { checkFontRetirement } from "./stable-retirement.mjs";
 import { checkWebFonts } from "./stable-web-fonts.mjs";
 
@@ -306,6 +319,7 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
     console.log(line);
   }
   let updateCloudflare;
+  let host, baselineRoot, webFailure;
   return {
     async configureBaseline() {
       await stage("stable-timeout");
@@ -316,20 +330,40 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
       await writeFile(envFile, settings);
       ctl("restart", worker);
     },
-    async beforeApply(slot) {
+    async beforeApply(slot, root) {
       await stage("stable-source");
       // Compact reconciliation changes the mode after the first smoke run.
       if (mode === "compact") ctl("restart", worker);
       await record("stable-source", await installed(baseline, slot, mode));
+      await stage("stable-recovery-snapshot");
+      baselineRoot = await realpath(app + "/current");
+      host = await capturePredecessorHost({
+        root,
+        run,
+        baselineSource: baselineRoot,
+      });
+      // Include triggers that CI paused, without firing them during Apply.
+      for (const unit of ctl(
+        "list-unit-files",
+        "--no-legend",
+        "--plain",
+        "latex-renderer-*",
+      )
+        .split("\n")
+        .map((line) => line.trim().split(/\s+/)[0])) {
+        if (maintenance.paused(unit) && !host.activeUnits.includes(unit))
+          host.activeUnits.push(unit);
+      }
       if (image === "ubuntu")
         updateCloudflare = await prepareCloudflareProfile(run, await profile());
       await stage("stable-owner-apply");
     },
-    async afterApply(slot, login, recoveryPoint) {
+    async afterApply(slot, login, retained) {
       await stage("stable-target");
       await record("stable-target", {
         ...(await installed(target, slot, mode)),
-        recoveryPoint,
+        recoveryPoint: retained.id,
+        ciphertext: retained.sha256,
       });
       if (image === "ubuntu") {
         await stage("stable-cloudflare-offline");
@@ -337,6 +371,14 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
       }
       await stage("stable-dpkg");
       await record("stable-dpkg", await watchDpkg(run, maintenance, target));
+      await stage("stable-restart");
+      const releaseId = target.tag + "-" + target.commit.slice(0, 12);
+      const published = join(app, "releases", releaseId);
+      await verifyPublishedRelease(published, releaseId);
+      const previousPid = show(worker, "MainPID");
+      ctl("restart", worker, "latex-renderer-admin-api.service");
+      const restarted = await installed(target, slot, mode);
+      assert.notEqual(restarted.workerPid, previousPid);
       let inspectionFailure;
       try {
         await record(
@@ -360,7 +402,6 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
           throw error;
         inspectionFailure = new FontCheckError("Font inspection failed", error);
       }
-      let webFailure;
       try {
         await checkWebFonts({ login, slot, target, record, ctl, show });
       } catch (error) {
@@ -370,7 +411,104 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
       if (inspectionFailure && webFailure)
         throw FontCheckError.combined(inspectionFailure, webFailure);
       if (inspectionFailure) throw inspectionFailure;
-      if (webFailure) throw webFailure;
+      // Preserve the independent recovery proof even on Web failure. Never
+      // restore while a temporary service override could affect the old app.
+      if (
+        webFailure &&
+        /ci-google-fonts|ci-font-clock/.test(
+          show("latex-renderer-admin-api.service", "DropInPaths"),
+        )
+      )
+        throw webFailure;
+      await stage("stable-publication");
+      await verifyPublishedRelease(published, releaseId);
+      await record("stable-restart", {
+        ...restarted,
+        previousPid,
+        publicationVerified: true,
+      });
+    },
+    async restore({
+      root,
+      slots,
+      slot,
+      fixture,
+      passwordFile,
+      sentinel,
+      data,
+      recovery,
+      databaseBefore,
+      retained,
+    }) {
+      await stage("stable-rollback-refusal");
+      await maintenance.pause();
+      const current = await realpath(app + "/current");
+      const manifest = JSON.parse(
+        await readFile(join(current, ".latex-renderer-release.json"), "utf8"),
+      );
+      assert.equal(manifest.commit, target.commit);
+      assert.equal(manifest.rollbackCompatible, false);
+      const call = await installedController();
+      const state = await slots.state();
+      assert.equal(state.current, slot);
+      await rollbackRequest(call, /schema rollback-compatible/);
+      assert.equal(await realpath(app + "/current"), current);
+      assert.deepEqual(await slots.state(), state);
+      await call("/v1/policy", { channel: "stable", mode: "notify" });
+      await stage("stable-full-recovery");
+      const { recovered } = await verifyUpdateRecoveryPoint({
+        root,
+        recovery,
+        release: baseline,
+        databaseBefore,
+        data,
+        run,
+        retained,
+      });
+      await restorePredecessor({
+        run,
+        root,
+        recovered,
+        baseline,
+        baselineRoot,
+        maintenance,
+        retainedUpdater: target,
+        slots,
+        host,
+        fixture,
+        passwordFile,
+        sentinel,
+        data,
+      });
+      await stage("stable-restored");
+      await verifyPredecessorFixture(fixture, fixture.schema);
+      const { state: restored } = await verifySelectedUpdater(slots, target);
+      assert.equal(restored.current, slot);
+      const live = await waitForInstalledController(
+        await installedController(),
+      );
+      verifyControllerIdentity(live, baseline, slot, {
+        expectedUpdater: target,
+      });
+      assert.equal(live.activeOperationId, null);
+      assert.equal(live.persistenceError, null);
+      assert.equal(live.policy.mode, "notify");
+      const application = await installed(baseline, slot, mode);
+      maintenance.resume();
+      await record("stable-restored", {
+        ...application,
+        updaterCommit: target.commit,
+        recoveryPoint: retained.id,
+        ciphertext: retained.sha256,
+        route: "full-recovery",
+        schemaRefused: true,
+        ownerLogin: true,
+        render: true,
+      });
+      if (webFailure) {
+        await stage("stable-font-web-failed");
+        throw webFailure;
+      }
     },
   };
 }

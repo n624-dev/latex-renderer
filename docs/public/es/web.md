@@ -6,8 +6,8 @@ description: Crea un PDF a partir de un archivo TeX o ZIP y consulta los resulta
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "0cfbb3e6cc2c"
-translatedFrom: "a0f49b052cc2"
+revision: "7eb5a063e2c3"
+translatedFrom: "434e246d9fa8"
 ---
 
 ## Crear un PDF en el navegador {#ブラウザでpdfへ変換}
@@ -36,7 +36,9 @@ Para usar otro motor en lugar de LuaLaTeX, selecciónalo en **Destino y opciones
 
 **[Fuentes](/app/fonts/)** Consulta el espacio usado. Selecciona un nombre para ver los estilos, la fecha de incorporación y la licencia. Antes de compartir, revisa las restricciones de incrustación de cada estilo.
 
-Elige una fuente permitida. Busca por nombre en Google Fonts y Fontsource o escribe parte del nombre del paquete de Debian. En Fontsource elige un subconjunto. Se usa la última versión en WOFF2. En GitHub Releases escribe `owner/repository` y elige un archivo. La última versión estable está preseleccionada. La carga de archivos tiene un permiso independiente.
+En [Administración de fuentes](/admin/fonts/), despliega una fila de actualizaciones automáticas para ver el historial de una fuente compartida que añadiste. Tus demás historiales aparecen debajo de la lista. Las fuentes de los usuarios sin privilegios de administración no se actualizan semanalmente.
+
+Elige una fuente permitida. Busca por nombre en Google Fonts y Fontsource. En Fontsource elige un subconjunto. Se usa la última versión en WOFF2. En GitHub Releases escribe `owner/repository` y elige un archivo. La última versión estable está preseleccionada. La carga de archivos tiene un permiso independiente.
 
 Se añaden juntos todos los estilos y las familias vinculadas. Elígela en las opciones de conversión o al guardar una revisión en el editor. Se requiere LuaLaTeX o XeLaTeX. Las fuentes variables requieren LuaLaTeX. Elige hasta 16 grupos. El límite total para todos los estilos es de 64 archivos y 64 MiB. Guarda la revisión para usar estas fuentes en la próxima vista previa. Los trabajos existentes conservan esta versión. Desactivarla impide nuevas conversiones. No se puede borrar si la usa un trabajo o revisión. Al eliminar un proyecto, sus revisiones dejan de impedir que elimines la fuente.
 
@@ -84,7 +86,7 @@ Abre una conversión del historial. Los detalles indican la duración de cada et
 
 Los nombres, la incrustación y los subconjuntos de fuentes del PDF se comparan por separado de las versiones registradas fijadas para cada tarea. No se inicia otra inspección. Se omiten los registros ausentes o incompletos.
 
-El propietario puede ver el motivo y el plazo de conservación en la conversión y el proyecto. Antes de guardar un cambio, comprueba en la vista previa cuántos resultados caducarán de inmediato.
+El propietario puede ver el motivo y el plazo de conservación en la conversión y el proyecto. Elige **Revisar cambios** antes de guardar. Compara el vencimiento actual y el nuevo del resultado afectado. Si algún resultado caduca de inmediato, se muestra la cantidad.
 
 Abre el proyecto para las conversiones nuevas o los detalles de un resultado sin protección para cambiar solo ese resultado. En **Conservación (horas)**, introduce un entero dentro del límite o elige **Heredar duración**. Cada resultado hereda la duración del proyecto. En Almacenamiento no se pueden eliminar las versiones finales ni los resultados conservados por separado.
 

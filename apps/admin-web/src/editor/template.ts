@@ -42,7 +42,7 @@ export function editorContent(projectId: string, locale: DisplayLocale) {
  <div class="actions"><button id="editor-retry-save" data-editor-message="retrySave" hidden></button>
  <button id="editor-review-conflict" data-editor-message="reviewConflict" hidden></button>
  <button id="editor-save-copy" class="quiet" data-editor-message="saveUnsavedCopy" hidden></button></div></div>
- <div id="editor-message" role="status"></div>
+ <div class="notice" id="editor-message" role="status"></div>
  <div id="editor-layout" data-panel="source">
  <div id="editor-files-pane">
  <div class="editor-pane-bar"><h2 data-editor-message="file"></h2>
@@ -110,7 +110,7 @@ export function editorContent(projectId: string, locale: DisplayLocale) {
  <dialog id="editor-question" aria-labelledby="editor-question-title"><form id="editor-question-form" method="dialog">
  <h2 id="editor-question-title"></h2>
  <label class="field" id="editor-question-field"><span id="editor-question-label"></span><input class="mono" id="editor-input" required placeholder="chapter1.tex" aria-describedby="editor-question-error"></label>
- <p class="dialog-error" id="editor-question-error" role="alert" hidden></p>
+ <p class="notice bad" id="editor-question-error" role="alert" hidden></p>
  <div class="foot"><button type="button" data-editor-message="dismiss" id="editor-dismiss"></button><button class="primary" id="editor-accept" value="ok"></button></div></form></dialog>
 
       <dialog id="editor-recovery-dialog" aria-labelledby="editor-recovery-title" aria-describedby="editor-recovery-path editor-recovery-status">

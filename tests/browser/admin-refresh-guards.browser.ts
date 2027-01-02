@@ -724,6 +724,88 @@ for (const locale of ["ja", "en"] as const) {
     }
   });
 
+  it(`compares backup limits without a deletion warning in ${locale}`, async ({
+    annotate,
+  }) => {
+    const inventory = backupInventory(2);
+    inventory.policy.maxTotalBytes = 60000;
+    const proposedPlan = {
+      ...inventory.plan,
+      keep: inventory.archives.map(({ name }) => name),
+      keptBytes: 4096,
+    };
+    await open(
+      "backups/",
+      (route, path) =>
+        route.fulfill({
+          json:
+            path === "/backups/status"
+              ? management[path]
+              : { ...inventory, proposedPlan },
+        }),
+      locale,
+    );
+    const t = adminCatalog(locale);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const headings = page.locator("#retention-summary h2");
+    await headings.first().waitFor();
+    expect(await headings.allTextContents()).toEqual([
+      t.overview,
+      t.retentionTitle,
+    ]);
+    const tops = await headings.evaluateAll(async (nodes) => {
+      await document.fonts.ready;
+      return nodes.map((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getBoundingClientRect().top;
+      });
+    });
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+    await page.locator("#retention-edit").click();
+    await page.locator('#retention-form [name="maxGenerations"]').fill("29");
+    await page.locator('#retention-form [name="maxTotalBytes"]').fill("60001");
+    await page.locator('#retention-form button[type="submit"]').click();
+    const dialog = page.locator("dialog[open]");
+    const preview = dialog.locator("#retention-preview");
+    await preview.waitFor();
+    expect(await dialog.locator("h2").textContent()).toBe(t.changeLimits);
+    expect(
+      await dialog.locator("#retention-confirm.primary").textContent(),
+    ).toBe(t.changeLimits);
+    expect(
+      await dialog.locator("textarea[name=reason][required]").count(),
+    ).toBe(1);
+    expect(await preview.locator("tbody td").allTextContents()).toEqual([
+      "30",
+      "30",
+      "30",
+      "29",
+      "60000 B",
+      "60001 B",
+    ]);
+    expect(await preview.locator(".warning").count()).toBe(0);
+    expect(await preview.locator("h3 + p").first().textContent()).toBe(
+      t.retentionNoDeletions,
+    );
+    expect(await preview.locator(":scope > p").last().textContent()).toBe(
+      t.backupAutoPrune,
+    );
+    expect(await preview.locator("ul.attributes time").count()).toBe(2);
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await checkTextReflow(dialog);
+      expect(
+        await preview.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      if (process.env.CI)
+        await annotate(`backup-change-${locale}-${width}`, {
+          body: await page.screenshot({ fullPage: true }),
+          contentType: "image/png",
+        });
+    }
+  });
+
   it(`identifies backups by date in the cleanup preview in ${locale}`, async ({
     annotate,
   }) => {
@@ -768,7 +850,25 @@ for (const locale of ["ja", "en"] as const) {
     const t = adminCatalog(locale);
     expect(
       await preview.locator(".backup-limits thead th").allTextContents(),
-    ).toEqual([t.backupLimit, t.newValue]);
+    ).toEqual([t.backupLimit, t.currentValue, t.newValue]);
+    expect(await preview.locator("tbody td").allTextContents()).toEqual([
+      "30",
+      "30",
+      "30",
+      "3",
+      "1 MiB",
+      "1 MiB",
+    ]);
+    expect(await preview.locator("h3 + p").allTextContents()).toEqual([
+      locale === "ja" ? "1件 (2 KiB)" : "1 (2 KiB)",
+      locale === "ja" ? "3件 (6 KiB)" : "3 (6 KiB)",
+    ]);
+    expect(await preview.locator(".warning").allTextContents()).toEqual([
+      t.retentionImmediateDeletion,
+    ]);
+    expect(await page.locator("#retention-confirm.danger").textContent()).toBe(
+      t.backupDelete.replace("{count}", "1"),
+    );
     expect(
       await preview.locator("ul.attributes").first().locator("time").count(),
     ).toBe(1);
@@ -779,6 +879,11 @@ for (const locale of ["ja", "en"] as const) {
       t.backupToDelete,
       t.backupToKeep,
     ]);
+    expect([t.backupToDelete, t.backupToKeep]).toEqual(
+      locale === "ja"
+        ? ["削除されるバックアップ", "残るバックアップ"]
+        : ["Backups to delete", "Backups to keep"],
+    );
     expect(await preview.textContent()).not.toContain(".tar.age");
     expect(await preview.innerText()).not.toMatch(/UTC|GMT|\d{2}:\d{2}:\d{2}/);
     expect(await page.locator("dialog[open] .tz").count()).toBe(1);

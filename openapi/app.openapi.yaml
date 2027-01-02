@@ -1254,7 +1254,7 @@ components:
               additionalProperties: false
               required: [source, query]
               properties:
-                source: { enum: [google-fonts, debian-main, fontsource] }
+                source: { enum: [google-fonts, fontsource] }
                 query: { type: string, maxLength: 200 }
                 offset: { type: integer, minimum: 0, maximum: 10000 }
             - type: object
@@ -1264,12 +1264,6 @@ components:
                 source: { const: github-releases }
                 query: { type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$' }
                 offset: { type: integer, minimum: 0, maximum: 10000 }
-            - type: object
-              additionalProperties: false
-              required: [source, packageName]
-              properties:
-                source: { const: debian-main }
-                packageName: { type: string, pattern: '^[a-z0-9][a-z0-9+.-]{1,126}$' }
             - type: object
               additionalProperties: false
               required: [source, repository, repositoryId, releaseId, assetId]
@@ -1379,11 +1373,12 @@ components:
                     style: { type: string }
                     range: { type: object, properties: { min: { type: number }, max: { type: number } } }
     FontFamilyPage:
+      description: Providers are available for new downloads. Existing families retain their original source. Fonts owned by regular users are excluded from weekly updates.
       type: object
       required: [items, hasMore, nextCursor, local, providers]
       properties:
         local: { type: boolean }
-        providers: { type: array, items: { type: string, enum: [google-fonts, debian-main, github-releases, fontsource] } }
+        providers: { type: array, items: { type: string, enum: [google-fonts, github-releases, fontsource] } }
         hasMore: { type: boolean }
         nextCursor: { type: [string, "null"] }
         items:

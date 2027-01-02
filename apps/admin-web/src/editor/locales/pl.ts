@@ -89,7 +89,7 @@ export default {
     back: "Wróć do projektu",
     title: "Edytor TeX",
     language: "Język interfejsu",
-    file: "Plik",
+    file: "Pliki",
     engine: "Silnik",
     template: "Szablon",
     chooseTemplate: "Wybierz szablon",

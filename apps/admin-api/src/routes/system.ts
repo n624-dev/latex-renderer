@@ -137,7 +137,9 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
     // A later /me can see a different session. Only the authenticated actor
     // selects the account, even when the request carries a cached ETag.
     checkFontActor(c.req.header("X-Expected-Admin-Actor"), actor);
-    return c.json(fontUpdateView(deps, actor));
+    return c.json(
+      fontUpdateView(deps, actor, c.req.header("X-Font-Family-Links") === "1"),
+    );
   });
   r.patch("/font-updates", async (c) => {
     const operation = await fontWriteOperation(deps, c);

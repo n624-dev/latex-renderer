@@ -90,6 +90,18 @@ describe("Localized error and recovery states", () => {
           page,
           "#password-login button[type=submit]",
         );
+        expect(
+          await page.locator(".top .menu > summary").evaluate((trigger) => {
+            const brand = document.querySelector(".top .brand");
+            if (!brand) throw new Error("Missing server name");
+            const box = trigger.getBoundingClientRect();
+            return (
+              brand.getBoundingClientRect().right <= box.left &&
+              box.right <= innerWidth &&
+              trigger.scrollWidth <= trigger.clientWidth
+            );
+          }),
+        ).toBe(true);
 
         await page.setViewportSize({ width: 375, height: 800 });
         await page.goto(fixture.origin + fixture.editorPath);

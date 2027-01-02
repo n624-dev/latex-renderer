@@ -90,7 +90,7 @@ export default {
     back: "Tillbaka till projektet",
     title: "TeX-redigerare",
     language: "Visningsspråk",
-    file: "Fil",
+    file: "Filer",
     engine: "Motor",
     template: "Mall",
     chooseTemplate: "Välj en mall",

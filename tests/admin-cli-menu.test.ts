@@ -1218,6 +1218,7 @@ it("explains saving and weekly requirements before confirming all three font pre
       [
         adminCatalog(locale).fontSaveOnly,
         adminCatalog(locale).fontAuthorization,
+        adminCatalog(locale).fontWeeklyOwners,
         "",
       ].join("\n"),
     );

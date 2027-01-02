@@ -81,13 +81,28 @@ def weekly($admin; $slot):
         (.execution == "failed-preserved" and .active == .previous and (.error | type == "string" and length > 0)))
      end);
 
-.[-2] as $google | del(.[-2]) |
+def restored:
+  .[0] as $old | .[1] as $new |
+  all(.[-3:][]; .cell == $cell) and
+  (.[-3] | .phase == "stable-debian-policy" and .fixture == true and .hidden == true and
+    .rejected == "INVALID_REQUEST" and .preserved == true and .revision == 3) and
+  (.[-2] | .phase == "stable-restart" and .tag == $new.tag and .commit == $new.commit and
+    .digest == $new.digest and .slot == $new.slot and .timeoutSeconds == 180 and .publicationVerified == true and
+    (.previousPid | test("^[1-9][0-9]*$")) and .workerPid != .previousPid) and
+  .[-2].workerPid == (map(select(.phase=="stable-font-access"))[0].pid | tostring) and
+  (.[-1] | .phase == "stable-restored" and .route == "full-recovery" and .schemaRefused == true and
+    .tag == $old.tag and .commit == $old.commit and .digest == $old.digest and .timeoutSeconds == 180 and
+    .slot == $new.slot and .updaterCommit == $new.commit and (.workerPid | test("^[1-9][0-9]*$")) and
+    .recoveryPoint == $new.recoveryPoint and (.ciphertext | hash) and .ciphertext == $new.ciphertext and .ownerLogin == true and .render == true);
+
+restored and (.[:-3] |
+.[-2] as $google | del(.[-2]) | .[-2] as $user |
 .[-3] as $admin | .[1].slot as $slot | .[-8].worker as $worker | .[-6].refresh.id as $prior |
 ($google | .phase == "stable-font-google" and .cell == $cell and .relayUnchanged == true and .restored == true and
   (.adminPid | test("^[1-9][0-9]*$")) and (.restoredPid | test("^[1-9][0-9]*$")) and .adminPid != .restoredPid and
   ((.freshIndex == true and (.indexDigest | hash)) or (.freshIndex == false and .indexDigest == null))) and
 ($google.adminPid != .[-4].adminPid) and
-((.[-2].selected == false and .[-2].search != "added") or $google.freshIndex == true) and
+($google.freshIndex == true and .[-2].search == "added") and
 (.[:-4] | upgrade) and
 all(.[-4:][]; .cell == $cell) and
 (.[-4:] | map(.phase)) == ["stable-font-policy","stable-font-admin","stable-font-user","stable-font-weekly"] and
@@ -101,5 +116,7 @@ all(.[-4:][]; .cell == $cell) and
   (if .search == "added" then .receipt.worker == $worker and .targetId != $admin.targetId and
     (.googleCommit | test("^[a-f0-9]{40}$")) else .googleCommit == null end)) and
 (.[-1] | weekly($admin; $slot) and .probe.worker == $worker and
+  .personal.fontId == $user.fontId and .personal.preserved == $user.sha256 and .personal.writeDenied == true and
+  .personal.automaticOperations == 0 and .personal.reason == "disabled" and
   .event.id != $prior and .offline.event.id != $prior and
-  .probe.request != $admin.receipt.request and .offline.request != $admin.receipt.request)
+  .probe.request != $admin.receipt.request and .offline.request != $admin.receipt.request))

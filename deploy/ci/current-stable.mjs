@@ -134,7 +134,7 @@ export async function updateFromCurrentStable({
   await admin.setPolicy(policy);
   const before = await verifyManagedHost(slots, baseline);
   assert.deepEqual(before.policy, policy);
-  await hostChecks?.beforeApply(before.current);
+  await hostChecks?.beforeApply(before.current, root);
   const databaseBefore = readRecoveryDatabase(undefined, fixture.job.id);
   await applyWithInstalledController({
     run,
@@ -174,7 +174,7 @@ export async function updateFromCurrentStable({
   await hostChecks?.afterApply(
     after.current,
     { fixture, passwordFile },
-    retained.id,
+    retained,
   );
   maintenance.resume();
   const failed = run(
@@ -188,6 +188,18 @@ export async function updateFromCurrentStable({
     .split("\n")
     .filter((line) => line.trim() && !line.startsWith("mnt.mount "));
   assert.deepEqual(units, [], "Failed systemd units");
+  await hostChecks?.restore({
+    root,
+    slots,
+    slot: after.current,
+    fixture,
+    passwordFile,
+    sentinel,
+    data,
+    recovery,
+    databaseBefore,
+    retained,
+  });
   console.log(
     JSON.stringify({
       event: "release.update_e2e.passed",

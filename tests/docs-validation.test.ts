@@ -112,6 +112,7 @@ describe("public documentation CI validation", () => {
         expect(page("projects")).toContain(`**${label}**`);
       expect(page("web")).toContain(`**${labels.more}**`);
       expect(page("web")).toContain(`**${labels.chooseFixed}**`);
+      expect(page("web")).toContain(`**${labels.reviewChanges}**`);
       expect(page("web")).toContain(labels.retentionHours);
       expect(page("web")).toContain(labels.inheritRetention);
       expect(page("self-hosting")).toContain("`operator.managerBuilder=true`");

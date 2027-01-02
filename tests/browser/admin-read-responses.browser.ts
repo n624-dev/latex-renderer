@@ -2,7 +2,7 @@ import {
   fontUpdateFixture,
   initialFontPolicy,
 } from "../helpers/font-update-view.js";
-import { checkTextReflow } from "../helpers/browser-layout.js";
+import { checkSingleLine, checkTextReflow } from "../helpers/browser-layout.js";
 import {
   displayLocales,
   type DisplayLocale,
@@ -591,6 +591,173 @@ it("retains a valid TeX view across a bad refresh and recovers on the next read"
   expect(errors).toEqual([]);
 });
 
+it.each(displayLocales)(
+  "keeps the detected TeX country below the explanation in %s",
+  async (locale) => {
+    const t = adminCatalog(locale);
+    const errors = await open("tex-environment/", {}, locale);
+    await page.locator("#tex-image-form details summary").click();
+    expect(await page.locator("#tex-country").innerText()).toBe(
+      t.texChooseCountry,
+    );
+    expect(await page.locator("#tex-image-form details code").count()).toBe(0);
+    await page.locator("#tex-country").click();
+    const dialog = page.locator("dialog[open]");
+    const select = dialog.getByRole("combobox", { name: t.texCountry });
+    expect(await select.inputValue()).toBe("");
+    expect(
+      await select.evaluate(
+        (node) => (node as HTMLSelectElement).validity.valueMissing,
+      ),
+    ).toBe(true);
+    expect(
+      await select.evaluate((node) => {
+        const locale = document.documentElement.lang;
+        const names = new Intl.DisplayNames(locale, { type: "region" });
+        const collator = new Intl.Collator(locale);
+        const options = Array.from((node as HTMLSelectElement).options).filter(
+          (option) => option.value,
+        );
+        return {
+          countries: new Set(options.map((option) => option.value)).size,
+          localized: options.every(
+            (option) =>
+              /^[A-Z]{2}$/.test(option.value) &&
+              names.of(option.value) === option.text,
+          ),
+          ordered: options.every(
+            (option, i) =>
+              collator.compare(options[i - 1]?.text ?? "", option.text) <= 0,
+          ),
+        };
+      }),
+    ).toEqual({ countries: 249, localized: true, ordered: true });
+    const description = dialog.locator(".dialog-description");
+    const row = dialog.locator("dl");
+    expect(await description.textContent()).toBe(
+      t.thisChangesTheDisplayOrderOnly,
+    );
+    expect(await row.locator("dt").textContent()).toBe(t.automaticallyDetected);
+    expect(await row.locator("dd").textContent()).toBe(t.unknown);
+    await select.selectOption("GS");
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await checkTextReflow(dialog);
+      if (locale === "en" && width === 320) {
+        const longName = dialog.locator("[data-selected]");
+        await longName.waitFor();
+        expect(await longName.innerText()).toBe(
+          await select.locator("option:checked").innerText(),
+        );
+        await checkTextReflow(longName);
+      }
+      const above = await description.boundingBox();
+      const below = await row.boundingBox();
+      if (!above || !below) throw new Error("Missing country details");
+      expect(below.y).toBeGreaterThanOrEqual(above.y + above.height);
+      if (locale === "ja" || (locale === "en" && width >= 390)) {
+        await checkSingleLine(row);
+      } else if (locale === "en") {
+        await checkSingleLine(row.locator("dt"));
+        await checkSingleLine(row.locator("dd"));
+      }
+    }
+    expect(errors).toEqual([]);
+  },
+);
+
+it("saves the ISO country after retry without changing selected TeX languages", async () => {
+  const languages = {
+    items: [
+      { id: "ja", recommended: true },
+      { id: "fr", recommended: false },
+    ],
+    countryOverride: "JP",
+    effectiveCountry: "JP",
+    detectedCountry: "US",
+  };
+  const errors = await open(
+    "tex-environment/",
+    {
+      "/tex-environment/state": { desired: { languages: ["ja"] } },
+      "/tex-environment/languages": languages,
+    },
+    "en",
+  );
+  const requests: unknown[] = [];
+  await page.route("**/admin/api/v1/tex-environment/country", (route) => {
+    requests.push(route.request().postDataJSON());
+    if (requests.length === 1)
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "FIXTURE", message: "Save failed" } },
+      });
+    languages.countryOverride = "FR";
+    languages.effectiveCountry = "FR";
+    languages.items = [
+      { id: "fr", recommended: true },
+      { id: "ja", recommended: false },
+    ];
+    return route.fulfill({ json: {} });
+  });
+  const summary = page.locator("#tex-image-form details summary");
+  await summary.click();
+  const choose = page.locator("#tex-country");
+  await choose.click();
+  const dialog = page.locator("dialog[open]");
+  const select = dialog.locator("select[name=country]");
+  expect(await select.inputValue()).toBe("JP");
+  expect(await dialog.locator("dd").innerText()).toBe("United States");
+  await select.selectOption({ label: "France" });
+  const save = dialog.locator("[type=submit]");
+  await save.click();
+  await expect
+    .poll(() => dialog.locator(".dialog-error").textContent())
+    .toContain("Save failed");
+  expect(await select.inputValue()).toBe("FR");
+  expect(await summary.textContent()).toContain("Japan");
+  expect(await page.locator("#error").textContent()).toBe("");
+  await save.click();
+  await dialog.waitFor({ state: "hidden" });
+  expect(requests).toEqual([{ country: "FR" }, { country: "FR" }]);
+  expect(await summary.textContent()).toContain("France");
+  expect(
+    await page.locator("#tex-recommended-languages input").inputValue(),
+  ).toBe("fr");
+  expect(await page.locator("[name=tex-language]:checked").inputValue()).toBe(
+    "ja",
+  );
+  await choose.click();
+  expect(await select.inputValue()).toBe("FR");
+  expect(errors).toEqual([]);
+});
+
+it("wraps a long detected TeX country as text without clipping", async () => {
+  const detectedCountry = "<country>" + "W".repeat(80);
+  await open("tex-environment/", {
+    "/tex-environment/languages": {
+      items: [{ id: "ja" }],
+      detectedCountry,
+      countryOverride: "XZ",
+    },
+  });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.locator("#tex-image-form details summary").click();
+  await page.locator("#tex-country").click();
+  const dialog = page.locator("dialog[open]");
+  await checkTextReflow(dialog);
+  const value = dialog.locator("dd");
+  expect(await dialog.locator("select[name=country]").inputValue()).toBe("XZ");
+  expect(await value.textContent()).toBe(detectedCountry);
+  expect(
+    await value.evaluate(
+      (node) =>
+        node.clientHeight > parseFloat(getComputedStyle(node).lineHeight) &&
+        node.scrollHeight <= node.clientHeight + 1,
+    ),
+  ).toBe(true);
+});
+
 it("reports a failed TeX country reset inside its dialog", async () => {
   await open("tex-environment/", {});
   await page.route("**/admin/api/v1/tex-environment/country", (route) =>
@@ -607,6 +774,67 @@ it("reports a failed TeX country reset inside its dialog", async () => {
     .poll(() => dialog.locator(".dialog-error").textContent())
     .toContain("Reset failed");
   expect(await page.locator("#error").textContent()).toBe("");
+});
+
+it("keeps JP after a failed TeX country reset and retries in place", async () => {
+  const changes: Record<string, unknown> = {
+    "/tex-environment/languages": {
+      items: [{ id: "ja" }],
+      countryOverride: "JP",
+      effectiveCountry: "JP",
+    },
+  };
+  await open("tex-environment/", changes);
+  await page.setViewportSize({ width: 320, height: 844 });
+  const requests: unknown[] = [];
+  await page.route("**/admin/api/v1/tex-environment/country", (route) => {
+    requests.push(route.request().postDataJSON());
+    if (requests.length === 2) {
+      changes["/tex-environment/languages"] = {
+        items: [{ id: "ja" }],
+        effectiveCountry: null,
+      };
+      return route.fulfill({ json: {} });
+    }
+    return route.fulfill({
+      status: 503,
+      json: { error: { code: "FIXTURE", message: "Reset failed" } },
+    });
+  });
+  await page.locator("#tex-image-form details summary").click();
+  await page.locator("#tex-country").click();
+  const dialog = page.locator("dialog[open]");
+  await dialog.locator("#tex-country-clear").click();
+  await expect
+    .poll(() => dialog.locator(".dialog-error").textContent())
+    .toContain("Reset failed");
+  expect(await page.locator("#error").textContent()).toBe("");
+  expect(await dialog.locator("select[name=country]").inputValue()).toBe("JP");
+  await checkTextReflow(dialog);
+  await checkSingleLine(dialog.locator("dl"));
+  await dialog.locator("#tex-country-clear").click();
+  await dialog.waitFor({ state: "hidden" });
+  expect(requests).toEqual([{ country: null }, { country: null }]);
+  expect(await page.locator("#success").textContent()).toBe(
+    messages.countryOverrideRemoved,
+  );
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(
+      await page
+        .locator("#success")
+        .evaluate(
+          (node) =>
+            node.getBoundingClientRect().width ===
+            document.getElementById("content")?.getBoundingClientRect().width,
+        ),
+    ).toBe(true);
+  }
+  expect(await page.locator("#tex-image-form summary").textContent()).toBe(
+    messages.languageDisplaySettings,
+  );
+  await page.locator("#tex-country").click();
+  expect(await dialog.locator("select[name=country]").inputValue()).toBe("");
 });
 
 const fontsourceStatus = {

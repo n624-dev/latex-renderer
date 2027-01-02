@@ -89,7 +89,7 @@ export default {
     back: "Вернуться к проекту",
     title: "Редактор TeX",
     language: "Язык интерфейса",
-    file: "Файл",
+    file: "Файлы",
     engine: "Движок",
     template: "Шаблон",
     chooseTemplate: "Выберите шаблон",

@@ -501,7 +501,7 @@ export async function ready(slots, installed, target) {
   return state.current;
 }
 
-async function rollbackRequest(call, refusal) {
+export async function rollbackRequest(call, refusal) {
   // A maintenance timer may hold the mutation lock. A refusal starts nothing.
   const { id } = await retryCiMutation(
     () => {

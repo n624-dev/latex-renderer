@@ -37,6 +37,7 @@ import {
   fontFetchPolicyKey,
   fontsourceContinuity,
   readFontFetchPolicy,
+  readStoredFontFetchPolicy,
   draftRetentionPolicyRevisionKey,
   pinningKey,
   userLimitKeys,
@@ -682,16 +683,20 @@ export class AdminSystemService {
           "Admin access is not permitted",
           403,
         );
-      const previous = readFontFetchPolicy(database);
+      const previous = readStoredFontFetchPolicy(database);
       if (expectedRevision !== previous.revision)
         throw new AppError(
           "FONT_FETCH_POLICY_CONFLICT",
           "Check the status before retrying.",
           409,
         );
+      // A hidden selection can only come from the locked previous revision.
+      const stored = [...providers];
+      const index = previous.providers.indexOf("debian-main");
+      if (index >= 0) stored.splice(index, 0, "debian-main");
       const next = {
         enabled,
-        providers,
+        providers: stored,
         allowUsers,
         revision: expectedRevision + 1,
       };

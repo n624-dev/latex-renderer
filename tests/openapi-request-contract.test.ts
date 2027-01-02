@@ -870,7 +870,7 @@ const reason = { reason: " Review completed " };
 const fetchPolicy = {
   expectedRevision: 0,
   enabled: true,
-  providers: ["google-fonts", "debian-main", "github-releases", "fontsource"],
+  providers: ["google-fonts", "github-releases", "fontsource"],
   allowUsers: false,
 };
 const preferences = {
@@ -1159,6 +1159,12 @@ const adminBodies: readonly ContractCase[] = [
       { ...fetchPolicy, enabled: 1 },
       { ...fetchPolicy, allowUsers: "true" },
       { ...fetchPolicy, providers: [] },
+      { ...fetchPolicy, providers: ["debian-main"] },
+      {
+        ...fetchPolicy,
+        enabled: false,
+        providers: ["google-fonts", "debian-main"],
+      },
       { ...fetchPolicy, providers: ["fontsource", "fontsource"] },
       { ...fetchPolicy, providers: ["https://example.test"] },
       { ...fetchPolicy, fontsourcePaused: false },
@@ -1408,7 +1414,7 @@ describe("Browser App OpenAPI request contracts", () => {
         },
         {
           scope: "private",
-          request: { source: "debian-main", query: "modern", offset: 10000 },
+          request: { source: "google-fonts", query: "modern", offset: 10000 },
         },
         {
           scope: "private",
@@ -1423,10 +1429,6 @@ describe("Browser App OpenAPI request contracts", () => {
             releaseId: 2,
             assetId: 3,
           },
-        },
-        {
-          scope: "private",
-          request: { source: "debian-main", packageName: "fonts-lmodern" },
         },
         {
           scope: "shared",
@@ -1460,6 +1462,14 @@ describe("Browser App OpenAPI request contracts", () => {
           request: { source: "debian-main", packageName: "../pool" },
         },
         {
+          scope: "private",
+          request: { source: "debian-main", packageName: "fonts-lmodern" },
+        },
+        {
+          scope: "shared",
+          request: { source: "debian-main", query: "modern", offset: 10000 },
+        },
+        {
           scope: "shared",
           request: {
             source: "github-releases",
@@ -1468,7 +1478,7 @@ describe("Browser App OpenAPI request contracts", () => {
         },
         {
           scope: "private",
-          request: { source: "debian-main", query: "modern", offset: 10001 },
+          request: { source: "google-fonts", query: "modern", offset: 10001 },
         },
         {
           scope: "shared",

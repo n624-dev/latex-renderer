@@ -6,8 +6,8 @@ description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönü�
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "12cb41c9efd2"
-translatedFrom: "a0f49b052cc2"
+revision: "0857f52761d3"
+translatedFrom: "434e246d9fa8"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -36,7 +36,9 @@ LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri 
 
 **[Yazı tipleri](/app/fonts/)** Depolama kullanımını kontrol edin. Stilleri, eklenme tarihini ve lisansı görmek için adı seçin. Paylaşmadan önce her stilin gömme kısıtlamalarını kontrol edin.
 
-İzin verilen bir kaynak seçin. Google Fonts ve Fontsource’ta ada göre arayın veya Debian paket adının bir kısmını girin. Fontsource için bir alt küme seçin. En son sürüm WOFF2 biçiminde kullanılır. GitHub Releases için `owner/repository` girip bir dosya seçin. En son kararlı sürüm önceden seçilidir. Dosya yükleme izni ayrıdır.
+[Yazı tipi yönetiminde](/admin/fonts/) otomatik güncelleme satırını genişleterek eklediğiniz paylaşılan yazı tipinin geçmişini görebilirsiniz. Diğer güncelleme geçmişleriniz listenin altındadır. Normal kullanıcıların sahip olduğu yazı tipleri haftalık olarak güncellenmez.
+
+İzin verilen bir kaynak seçin. Google Fonts ve Fontsource’ta ada göre arayın. Fontsource için bir alt küme seçin. En son sürüm WOFF2 biçiminde kullanılır. GitHub Releases için `owner/repository` girip bir dosya seçin. En son kararlı sürüm önceden seçilidir. Dosya yükleme izni ayrıdır.
 
 Tüm stiller ve bağlantılı aileler birlikte eklenir. Yazı tiplerini dönüştürme seçeneklerinde veya düzenleyicide sürüm kaydederken seçin. LuaLaTeX veya XeLaTeX gerekir. Değişken yazı tipleri için LuaLaTeX gerekir. En fazla 16 grup seçin. Tüm stiller için toplam sınır 64 dosya ve 64 MiB’tır. Sonraki önizlemede kullanmak için sürümü kaydedin. Mevcut işler bu sürümü korur. Devre dışı bırakmak yeni dönüştürmeleri engeller. Bir iş veya kayıtlı sürüm kullanıyorsa silinemez. Projeyi sildiğinizde kayıtlı sürümleri artık yazı tipini silmenizi engellemez.
 
@@ -84,7 +86,7 @@ Geçmişten bir dönüştürme açın. Üretim ayrıntıları aşama sürelerini
 
 PDF yazı tipi adları, gömülme durumu ve alt kümeler, her iş için sabitlenen kayıtlı sürümlerden ayrı karşılaştırılır. Yeni inceleme başlatılmaz. Eksik kayıtlar atlanır.
 
-Proje sahibi dönüştürme ve proje ayrıntılarında saklama nedenini ve süresini görür. Değişikliği kaydetmeden önce önizlemede kaç sonucun süresinin hemen dolacağını kontrol edin.
+Proje sahibi dönüştürme ve proje ayrıntılarında saklama nedenini ve süresini görür. Kaydetmeden önce **Değişiklikleri incele** seçeneğini belirleyin. İlgili sonucun geçerli ve yeni bitiş tarihlerini karşılaştırın. Süresi hemen dolacak sonuç varsa sayısı gösterilir.
 
 Yeni dönüştürmeler için projeyi, korumasız tek bir sonuç için o sonucun ayrıntılarını açın. **Saklama süresi (saat)** alanına sınırlar içinde bir tam sayı girin veya **Süreyi devral** seçeneğini seçin. Sonuç, projenin süresini devralır. Depolama sayfasında son sürümler ve ayrıca saklanan sonuçlar silinemez.
 

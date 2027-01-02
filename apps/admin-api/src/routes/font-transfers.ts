@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
+import { selectableFontProviders } from "@latex-renderer/contracts/font-upload";
 import {
   debianFontPackage,
   fontsourceMetadataSchema,
@@ -38,6 +39,8 @@ import type { AdminDependencies, AppActor } from "../types.js";
 import { readBoundedChunks } from "../middleware/body-limit.js";
 import { parse, readJson } from "./helpers.js";
 
+export { selectableFontProviders };
+
 const scope = z.enum(["private", "shared"]);
 const release = releaseMetadataSchema.shape,
   metadata = fontsourceMetadataSchema.shape;
@@ -61,36 +64,41 @@ export const fontIdentifierSchemas = [
     format: z.enum(["woff", "woff2"]),
   }),
 ] as const;
-export const fontTransferSchema = z.strictObject({
-  scope,
-  request: z.union([
-    z.strictObject({
-      source: z.enum(["google-fonts", "debian-main", "fontsource"]),
-      query: z.string().max(200),
-      offset: z.int().min(0).max(10000).optional(),
-    }),
-    z.strictObject({
-      source: z.literal("github-releases"),
-      query: release.repository,
-      offset: z.int().min(0).max(10000).optional(),
-    }),
-    ...fontIdentifierSchemas,
-    z.strictObject({
-      source: z.literal("local"),
-      files: z
-        .array(
-          fontBlobSchema.extend({
-            filename: z
-              .string()
-              .max(128)
-              .refine((name) => isFontFilename(texFontFilename(name))),
-          }),
-        )
-        .min(1)
-        .max(64),
-    }),
-  ]),
-});
+export const fontTransferSchema = z
+  .strictObject({
+    scope,
+    request: z.union([
+      z.strictObject({
+        source: z.enum(["google-fonts", "debian-main", "fontsource"]),
+        query: z.string().max(200),
+        offset: z.int().min(0).max(10000).optional(),
+      }),
+      z.strictObject({
+        source: z.literal("github-releases"),
+        query: release.repository,
+        offset: z.int().min(0).max(10000).optional(),
+      }),
+      ...fontIdentifierSchemas,
+      z.strictObject({
+        source: z.literal("local"),
+        files: z
+          .array(
+            fontBlobSchema.extend({
+              filename: z
+                .string()
+                .max(128)
+                .refine((name) => isFontFilename(texFontFilename(name))),
+            }),
+          )
+          .min(1)
+          .max(64),
+      }),
+    ]),
+  })
+  .refine(
+    ({ request }) =>
+      request.source === "local" || selectableFontProviders.has(request.source),
+  );
 export const fontChoiceSchema = z.union([
   z.strictObject({
     index: z.int().min(0).max(63),
@@ -257,7 +265,9 @@ export function installFontTransfers(router: Hono, deps: AdminDependencies) {
       !!deps.browserAuth.authenticateSession(c.req.raw)?.session;
     const providers = local
       ? binding(deps, c, actor, target).access.enabled.filter(
-          (p) => p !== "debian-main" || deps.fontFamilyIntake?.debian,
+          (p) =>
+            selectableFontProviders.has(p) &&
+            (p !== "debian-main" || deps.fontFamilyIntake?.debian),
         )
       : [];
     const items = page.items.map((family) => {

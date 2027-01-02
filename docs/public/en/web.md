@@ -6,8 +6,8 @@ description: Compile a TeX file or ZIP, edit project drafts, and download PDF an
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "351c6ed6f54b"
-translatedFrom: "a0f49b052cc2"
+revision: "498e83c9a92a"
+translatedFrom: "434e246d9fa8"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -36,7 +36,9 @@ To use an engine other than LuaLaTeX, open **Destination and output options** an
 
 **[Fonts](/app/fonts/)** Check your storage here. Select a name to see the styles, date added and licence. Check the embedding restrictions for each style before sharing.
 
-Choose an allowed source. Search Google Fonts and Fontsource by name, or enter part of a Debian package name. For Fontsource, choose a subset. The latest WOFF2 version is used. For GitHub Releases, enter `owner/repository` and choose a file. The latest stable release is selected by default. File uploads have separate permission.
+In [Admin Fonts](/admin/fonts/), expand an automatic update row to see the history of a shared font you added. Your other update histories appear below the list. Fonts owned by regular users are excluded from weekly updates.
+
+Choose an allowed source. Search Google Fonts and Fontsource by name. For Fontsource, choose a subset. The latest WOFF2 version is used. For GitHub Releases, enter `owner/repository` and choose a file. The latest stable release is selected by default. File uploads have separate permission.
 
 All styles and linked families are added together. Select fonts in conversion options or when saving a revision in the editor. Use LuaLaTeX or XeLaTeX. Variable fonts require LuaLaTeX. Select up to 16 groups. All styles together must fit within 64 files and 64 MiB. Save the revision to use these fonts in the next preview. Existing Jobs keep this version. Disabling blocks new conversions. Jobs and revisions that use it prevent deletion. After you delete a Project, its revisions no longer prevent font deletion.
 
@@ -84,9 +86,9 @@ Open a conversion in History. **Production details** shows stage times and flags
 
 Compare PDF font names, embedding and subsets separately from the registered versions pinned to each Job. No new inspection starts. Missing or partial records are skipped.
 
-Owners can see why results are kept and when they expire in conversion and project details. Preview a retention change and check how many results will expire immediately before saving.
+Owners can see why results are kept and when they expire in conversion and project details. Choose **Review changes** before saving. Check the affected result and compare its current and new deadlines. A count appears if any results expire immediately.
 
-For new conversions, open the project. For one unprotected result, open its details. Choose **Retention (hours)** and enter a whole number within the limit, or choose **Inherit duration**. A result inherits the project duration. Storage blocks deletion of final and separately kept results.
+For new conversions, open the project. For one unprotected result, open its details. Choose **Change duration**. In **Retention (hours)**, enter a whole number within the limit, or choose **Inherit duration**. A result inherits the project duration. Storage blocks deletion of final and separately kept results.
 
 After a result expires, you can retry from History if the original input and job are still available and you still have permission to convert.
 

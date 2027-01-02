@@ -1672,14 +1672,16 @@ it("localizes font status and rejects unexpected fields before printing JSON", a
         "管理者が配布元からの取得を許可し、所有者が対象と週次の通常更新を有効にします。",
       );
       expect(result.stdout).toContain(
-        "参照中の旧版は保護します。最後の参照がなくなってから30日以上たつと回収の対象になります。",
+        "参照中の古い版は保護します。最後の参照がなくなってから30日以上たつと削除の対象になります。",
       );
       expect(result.stdout).toContain("書庫の作成、検査、公開");
       expect(result.stdout).toContain("作成処理がフォントを読み終えた");
       expect(result.stdout).toContain(
         "現在の世代で同じ書庫の検証に成功した記録",
       );
-      expect(result.stdout).toContain("回収は外部送信の完了を待ちません。");
+      expect(result.stdout).toContain(
+        "古い版の削除は外部送信の完了を待ちません。",
+      );
       expect(result.stdout).toContain(
         "送信に失敗した場合は引き続き通知します。",
       );
@@ -1772,7 +1774,7 @@ it("shows each font list limit only where that list was truncated", async () => 
         "The same archive must pass verification in the current generation.",
       );
       expect(en.stdout).toContain(
-        "Retirement does not wait for upload to finish.",
+        "The server does not wait for the upload to finish before removing old versions.",
       );
       expect(en.stdout).toContain(
         "Upload failures still trigger notifications.",
@@ -1840,22 +1842,38 @@ it("prints a past font check once per target and keeps the optional fields in JS
         LC_ALL: "ja_JP.UTF-8",
       });
       expect(text.code).toBe(0);
-      expect(text.stdout.match(/旧版の回収（固定値）: 無効/g)).toHaveLength(2);
-      expect(text.stdout).not.toContain("旧版の回収: 無効");
-      expect(text.stdout.match(/前回の回収見送りの理由/g)).toHaveLength(1);
-      expect(text.stdout).toContain("確認時にバックアップが実行中でした");
+      expect(text.stdout.match(/debian-main/g)).toHaveLength(3);
+      expect(
+        text.stdout.match(
+          /一般利用者が所有するフォントは週次更新の対象外です。/g,
+        ),
+      ).toHaveLength(1);
+      expect(text.stdout.match(/古い版の削除（固定値）: 無効/g)).toHaveLength(
+        2,
+      );
+      expect(text.stdout).not.toContain("古い版の削除: 無効");
+      expect(text.stdout).not.toContain("回収");
+      expect(text.stdout.match(/前回削除を見送った理由/g)).toHaveLength(1);
+      expect(
+        text.stdout.match(/確認時にバックアップが実行中でした/g),
+      ).toHaveLength(1);
       expect(text.stdout.split(checkedAt)).toHaveLength(2);
       expect(text.stdout).not.toContain("backup_running");
       const json = await run([...args, "--json"], env);
+      expect(json.code).toBe(0);
       expect(JSON.parse(json.stdout)).toEqual(view);
       lastDeferral.reason = "upload_protection_unknown";
-      for (const [language, reason] of [
+      for (const [language, fixed, label, reason] of [
         [
           "ja_JP.UTF-8",
+          "古い版の削除（固定値）: 無効",
+          "前回削除を見送った理由",
           "バックアップでフォントの読み取りが終わったか確認できませんでした",
         ],
         [
           "en_US.UTF-8",
+          "Removing old versions (fixed value): Disabled",
+          "Reason for last deferral",
           "Could not confirm that the backup had finished reading the fonts",
         ],
       ] as const) {
@@ -1864,6 +1882,9 @@ it("prints a past font check once per target and keeps the optional fields in JS
           LC_ALL: language,
         });
         expect(status.code).toBe(0);
+        expect(status.stdout.split(fixed)).toHaveLength(3);
+        expect(status.stdout.split(label)).toHaveLength(2);
+        expect(status.stdout.split(checkedAt)).toHaveLength(2);
         expect(status.stdout.split(reason)).toHaveLength(2);
         expect(status.stdout).not.toMatch(
           /upload_protection_unknown|送信が終わるまで|through the end of the upload/,
@@ -1927,9 +1948,10 @@ it("preserves font history in JSON and explains only recorded storage changes an
       expect(text.stdout.match(/保存先が変わったため中断/g)).toHaveLength(1);
       expect(text.stdout.match(/cancelled/g)).toHaveLength(2);
       expect(
-        text.stdout.match(/回収済みのため、この版には戻せません/g),
+        text.stdout.match(/削除済みのため、この版には戻せません/g),
       ).toHaveLength(1);
       expect(text.stdout.match(/retained/g)).toHaveLength(1);
+      expect(text.stdout).not.toContain("回収");
       expect(text.stdout).not.toContain("storage_changed");
       const json = await run([...args, "--json"], env);
       expect(json.code).toBe(0);
@@ -1958,6 +1980,8 @@ it("validates preferences before sending and binds the receipt before printing",
   await fixture(
     async (env, _path, requests) => {
       for (const invalid of [
+        [...args, "--provider", "debian-main"],
+        [...args, "--source", "debian-main"],
         args.slice(0, -1),
         args.map((x) => (x === "1" ? "1e0" : x)),
         args.map((x) => (x === "0" ? "-1" : x)),

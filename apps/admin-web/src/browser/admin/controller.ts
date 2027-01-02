@@ -491,7 +491,6 @@ export function installAdmin(
   installSignOut(
     document.querySelector<HTMLButtonElement>("#logout"),
     err,
-    showError,
     stop,
   );
   document.querySelector("#refresh")?.addEventListener("click", () => {

@@ -6,8 +6,8 @@ description: Configure authentication, HTTPS, and execution limits on a prepared
 navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
-revision: "211c125174b8"
-translatedFrom: "8f4209d9a7de"
+revision: "11f9e29a72cc"
+translatedFrom: "8d2377fb6e50"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -282,9 +282,9 @@ An administrator allows downloads from the source. The owner enables the target 
 
 Old versions stay protected for 30 days after the last reference is removed. The server checks that backup creation, inspection and publication are complete and that the backup process has finished reading fonts. The same archive must pass verification in the current generation.
 
-Retirement does not wait for upload to finish. Upload failures still trigger notifications.
+The server does not wait for the upload to finish before removing old versions. Upload failures still trigger notifications.
 
-To check your own update targets and history, run this command with your own admin key. The key needs `admin:system:read` permission to read system information. The fixed retirement value in the reply does not show whether retirement is running.
+To check your own update targets and history, run this command with your own admin key. The key needs `admin:system:read` permission to read system information. The fixed value for removing old versions does not show whether the server is currently removing them.
 
 `n624-latex admin system font-updates --format text`
 

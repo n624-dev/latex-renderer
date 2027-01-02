@@ -88,7 +88,7 @@ export default {
     back: "Volver al proyecto",
     title: "Editor de TeX",
     language: "Idioma de la interfaz",
-    file: "Archivo",
+    file: "Archivos",
     engine: "Motor",
     template: "Plantilla",
     chooseTemplate: "Elegir una plantilla",

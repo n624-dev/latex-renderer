@@ -22,6 +22,7 @@ import { displayError } from "../errors.js";
 import { escape, messageHtml as t } from "./html.js";
 import { jobStatusLabel } from "./job-labels.js";
 import type { Job } from "./job-access.js";
+import { projectCount } from "./project-count.js";
 import { appLanguage, appMessage as msg } from "./messages.js";
 import {
   busy,
@@ -77,7 +78,7 @@ const badge = (job: Result) =>
   );
 const projectRow = (project: Project) => {
   const url = "/app/projects/" + encodeURIComponent(project.id) + "/";
-  return `<td class="main"><a href="${url}">${escape(project.displayName)}</a></td><td class="sub when" data-dated>${escape(date(project.updatedAt))}</td><td class="sub num"><span class="phone-only">${escape(msg("projectRevisionCount", { count: project.revisionCount }))}</span><span class="wide-count">${project.revisionCount}</span></td><td class="act"><a class="btn quiet wide" href="${url}edit/" aria-label="${t("editTex")}: ${escape(project.displayName)}">${t("editTex")}</a></td>`;
+  return `<td class="main"><a href="${url}">${escape(project.displayName)}</a></td><td class="sub when" data-dated>${escape(date(project.updatedAt))}</td><td class="sub num"><span class="phone-only">${escape(projectCount("projectRevisionCount", project.revisionCount))}</span><span class="wide-count">${project.revisionCount}</span></td><td class="act"><a class="btn quiet wide" href="${url}edit/" aria-label="${t("editTex")}: ${escape(project.displayName)}">${t("editTex")}</a></td>`;
 };
 
 function pager(
@@ -141,7 +142,7 @@ function installList(fetcher: Fetcher, list: HTMLElement) {
       readout(
         row,
         ".phone-only",
-        msg("projectRevisionCount", { count: item.revisionCount }),
+        projectCount("projectRevisionCount", item.revisionCount),
       ) &&
       readout(row, ".wide-count", String(item.revisionCount))
     );
@@ -638,11 +639,12 @@ function installDetail(
           readout(
             detail,
             ".meta span",
-            msg("projectRevisionCount", {
-              count: Number.isSafeInteger(value.revisionCount)
+            projectCount(
+              "projectRevisionCount",
+              Number.isSafeInteger(value.revisionCount)
                 ? value.revisionCount
                 : value.revisions.length,
-            }),
+            ),
           ) &&
           readout(
             detail,

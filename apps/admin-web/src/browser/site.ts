@@ -131,18 +131,12 @@ function revealFragment(): void {
   target.scrollIntoView({ block: "start" });
 }
 
-function installLogout(text: SiteCopy): void {
+function installLogout(): void {
   const output = document.querySelector<HTMLElement>("#session-error");
   for (const button of document.querySelectorAll<HTMLButtonElement>(
     "[data-session-logout]",
   ))
-    installSignOut(button, output, (error) => {
-      if (output)
-        output.textContent =
-          error instanceof Error
-            ? error.message
-            : text("signOutError", "ログアウトできませんでした。");
-    });
+    installSignOut(button, output);
 }
 
 function installCodeCopy(text: SiteCopy): void {
@@ -503,7 +497,7 @@ if (!navigateToPreferredLocale()) {
     installMenus();
     installPublicStatus();
     installTheme(theme, text);
-    installLogout(text);
+    installLogout();
     installCodeCopy(text);
     installDocsSearch(text);
     installOperationSearch();

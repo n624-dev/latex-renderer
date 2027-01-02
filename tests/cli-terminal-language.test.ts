@@ -227,6 +227,7 @@ it.each(["en", "ja"] as const)(
           adminCatalog(locale).fontWeekly,
           adminCatalog(locale).fontSaveOnly,
           adminCatalog(locale).fontAuthorization,
+          adminCatalog(locale).fontWeeklyOwners,
         ],
       ],
       [
@@ -236,6 +237,7 @@ it.each(["en", "ja"] as const)(
           adminCatalog(locale).fontUpdates,
           adminCatalog(locale).fontUpdatesOff,
           adminCatalog(locale).fontAuthorization,
+          adminCatalog(locale).fontWeeklyOwners,
           adminCatalog(locale).fontSafety,
           adminCatalog(locale).fontRetirementCheck,
           adminCatalog(locale).fontArchiveCheck,

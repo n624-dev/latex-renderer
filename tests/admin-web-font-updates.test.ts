@@ -3,12 +3,60 @@ import {
   fontPreferencesSchema,
 } from "../packages/contracts/src/font-supply.js";
 import { expect, it } from "vitest";
-import { readFontUpdates } from "../apps/admin-web/src/browser/admin/font-updates.js";
+import {
+  partitionFontHistory,
+  readFontUpdates,
+} from "../apps/admin-web/src/browser/admin/font-updates.js";
+import type { Family } from "../apps/admin-web/src/browser/font-families.js";
+import { familyFixture } from "./fixtures/fonts.js";
 import { fontUpdateFixture } from "./helpers/font-update-view.js";
 
 const snapshot = fontUpdateFixture();
 const target = snapshot.targets[0];
 if (!target) throw new Error("Missing target fixture");
+it("matches only an unambiguous owned active shared family, retaining every other history", () => {
+  const first = familyFixture("shared").items[0];
+  if (!first) throw new Error("Missing family");
+  const item = {
+    ...first,
+    scope: "shared" as const,
+    state: "ready" as const,
+    source: target.provider,
+  };
+  const linked = { ...target, sharedFontId: item.id };
+  const privateTarget = { ...target, id: 41 };
+  const otherPage = {
+    ...target,
+    id: 40,
+    sharedFontId: "font_" + "e".repeat(32),
+  };
+  const all = [linked, privateTarget, otherPage];
+  expect(readFontUpdates({ ...snapshot, targets: all }).targets).toEqual(all);
+  const { matched, other } = partitionFontHistory([item], all);
+  expect([...matched]).toEqual([[item.id, linked]]);
+  expect(other).toEqual([privateTarget, otherPage]);
+  const foreign: Family = { ...item };
+  delete foreign.last;
+  for (const page of [
+    [],
+    [foreign],
+    [{ ...item, source: "fontsource" }],
+    [{ ...item, scope: "private" as const }],
+  ])
+    expect(partitionFontHistory(page, all).other).toEqual(all);
+  const duplicate = [linked, { ...linked, id: 41 }];
+  expect(partitionFontHistory([item], duplicate).other).toEqual(duplicate);
+  expect(
+    partitionFontHistory([item], [{ ...linked, activeRevision: null }]).matched
+      .size,
+  ).toBe(0);
+  expect(() =>
+    readFontUpdates({
+      ...snapshot,
+      targets: [{ ...linked, sharedFontId: "private/path" }],
+    }),
+  ).toThrow();
+});
 it("keeps selections outside recent history and accepts usage over the limit", () => {
   expect(readFontUpdates(snapshot)).toEqual(snapshot);
   const capacity = { usedBytes: 100, limitBytes: 90, remainingBytes: 0 };

@@ -279,7 +279,9 @@ if (role === "api") {
   }
 
   const seen = new Set();
-  async function next(review) {
+  async function next(review, count = 1) {
+    const format = review?.supply.entry.filename ?? "Axis.ttf";
+    console.error("font-handoff waiting", format, count);
     const deadline = Date.now() + 30000;
     let candidate;
     while (!(candidate = await nextFontRequest(storageRoot, apiUid))) {
@@ -339,10 +341,38 @@ if (role === "api") {
         assert(!("kind" in request));
         assert.equal(request.files[0].filename, "Axis.ttf");
       }
+    } catch (error) {
+      await directory.close();
+      throw error;
+    }
+    // Keep the original workspace pinned. Recursive cleanup can remove
+    // font-result while the previous request is still visible to a scan.
+    return { candidate, directory, format, count };
+  }
+
+  async function complete(
+    { candidate: pending, directory, format, count },
+    admission,
+  ) {
+    try {
+      console.error("font-handoff dispatch", format, count);
+      assert.equal(
+        await processFontRequest(db, config, pending, shutdown, admission),
+        true,
+      );
+      const deadline = Date.now() + 30000;
+      while ((await directory.stat()).nlink !== 0) {
+        shutdown.throwIfAborted();
+        assert(
+          Date.now() < deadline,
+          "API did not remove the completed workspace",
+        );
+        await delay(20);
+      }
+      console.error("font-handoff removed", format, count);
     } finally {
       await directory.close();
     }
-    return candidate;
   }
 
   await checkReader();
@@ -350,20 +380,13 @@ if (role === "api") {
   const db = new RendererDatabase(databasePath);
   const shutdown = globalThis.AbortSignal.timeout(80000);
   try {
-    assert.equal(
-      await processFontRequest(db, config, candidate, shutdown),
-      true,
-    );
+    await complete(candidate);
     await checkReader();
     for (const review of reviews) {
       const { admission: fixture, claims } = fixtureAdmission(review);
       const admission = { ...fixture, db, signal: shutdown };
       for (const count of [1, 2]) {
-        const pending = await next(review);
-        assert.equal(
-          await processFontRequest(db, config, pending, shutdown, admission),
-          true,
-        );
+        await complete(await next(review, count), admission);
         assert.equal(claims.length, count);
         await checkReader();
       }

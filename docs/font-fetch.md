@@ -22,10 +22,10 @@ ID, a selection name, inspection results or permissions.
    for every family displayed in that group.
 2. Send `POST /fonts/transfers` with the scope and a strict request. For example
    `{"scope":"private","request":{"source":"google-fonts","query":"Noto Sans","offset":0}}`.
-   Use the same query shape for all four sources. Search Google Fonts and
-   Fontsource by family name, Debian by part of the binary package name and
+   Use the same query shape for all three sources. Search Google Fonts and
+   Fontsource by family name and
    GitHub Releases by `owner/repository`. The optional offset is 0–10,000.
-   The older exact requests in `FontTransferRequest` still work.
+   Exact GitHub and Fontsource requests in `FontTransferRequest` still work.
 3. Read the initial state from the 202 response. Poll
    `GET /fonts/transfers/{transferId}` about once a second with
    `X-Background-Refresh: 1`. Respect Retry-After. Keep the cancel button during
@@ -80,8 +80,7 @@ the [API startup](../apps/admin-api/src/server.ts) and
 peer UIDs. A missing peer disables dispatch. The API holds off
 idle shutdown while a transfer or maintenance pass is running.
 The external policy and general-user permission also default to off.
-Fontsource requires an administrator and an unpaused database. Debian requires
-trusted keys and target configuration on the server. Neither API keys nor MCP
+Fontsource requires an administrator and an unpaused database. Debian is unavailable even with trusted host inputs. Neither API keys nor MCP
 grants authorize these browser operations.
 
 The API rechecks the same session, role, security version, maintenance
@@ -101,7 +100,11 @@ usage. Regular users can inspect shared files through the existing file list.
 Only administrators can request the shared family page, so the regular
 shared list cannot identify linked collections. Administration shows
 shared groups, the effective update state and the latest available result.
-The technical log uses a separate actor-bound read.
+The browser requests `X-Font-Family-Links: 1` on its separate actor-bound
+update read. Only a signed-in administrator receives `sharedFontId` for an
+active shared family on their own target. Expand its row for the history.
+Private targets, off-page groups and older replies without a link retain
+their histories below the list. API keys receive the original fields.
 
 ## Calling the service
 
@@ -199,6 +202,8 @@ name. The commit-to-tree mapping relies on the official HTTPS response.
 
 ### Debian
 
+This verifier is internal only. Browser requests and policy changes cannot select it.
+
 Search requires a trusted local `debian.localRelease(signal)` reader for
 InRelease or Release with Release.gpg, plus `debian.packages(index, signal)`.
 The database floor alone carries no names. No HTTP fallback runs during
@@ -207,7 +212,7 @@ through its final byte before returning up to 10,000 unique eligible names.
 Selection checks the floor again and requires the same signed release date
 and digest during the existing online acquisition.
 
-Use `source` set to `debian-main` and a binary `packageName` in section
+Internal fixtures use `source` set to `debian-main` and a binary `packageName` in section
 `fonts`. Derive the directory from signed `Source` (default `Package`).
 The prefix is the first letter or the first four characters for lib packages.
 Match the binary name, epoch-free version and architecture exactly. For
@@ -413,7 +418,7 @@ transfer or cancellation creates no lookup.
 | --- | --- | --- |
 | Google Fonts | Exact catalogue family name | Resolve the name in the current index. |
 | GitHub Releases | Numeric repository ID | Resolve the public repository by ID. Require one eligible asset on the latest immutable release and verify both again. |
-| Debian | Package name | Verify the signed index with the trusted policy and persistent release floor. |
+| Debian | Package name | Historical records only. No weekly downloads. |
 | Fontsource | Package ID, subset and format | Resolve the current package version. Check the subset, format, manifest and restore pause. |
 
 Keep queries, URLs, repository paths and archive paths out of the lookup.
@@ -429,7 +434,8 @@ join one pass. Compact installations do not wake for these ticks. The
 only the latest successful application check, less than 24 hours old, in
 an idle selected slot. Each admitted attempt spends that check across all
 targets. Wait at least seven days between automatic starts for one target.
-Only normal updates for eligible administrators or owners are supported.
+Only normal updates for eligible administrators or server owners are supported.
+Fonts owned by regular users are excluded from weekly updates.
 
 The administrator's download policy and that owner's enabled weekly
 setting together authorize the check. The API binds it to the account,
@@ -490,7 +496,7 @@ A standard installation supports personal and shared file uploads. External
 downloads and access for regular users default to off. An administrator can
 enable interactive searches of Google Fonts, GitHub Releases and Fontsource
 subject to provider checks. Fontsource requires an administrator and remains
-paused after restore until verified. Debian also needs local trusted inputs. Weekly updates use the same enabled sources and require a separate setting
+paused after restore until verified. Weekly updates use the same enabled sources and require a separate setting
 on each eligible family. Retirement has its own requirements below.
 
 1. Back up the database and storage together before upgrading. Drain work and
@@ -504,7 +510,7 @@ on each eligible family. Retirement has its own requirements below.
    the second file is visible to another account. Check usage and the
    version fixed to a saved document. An empty provider list is normal.
 3. To use external search, follow [external font permissions](../ADMIN_GUIDE.md#external-font-permissions).
-   Existing saved policies remain in force. Inspect them before upgrading.
+   Unavailable source selections are retained but ignored. If none are available, downloads stay off. Inspect them before upgrading.
    On startup, eligible families can be checked without an open browser.
 4. For optional host inputs, the [installed tmpfiles rule](../deploy/tmpfiles.d/latex-renderer-image-manager.conf) prepares
    `/run/latex-renderer-fonts` as root with group `latex-renderer` and mode
@@ -526,7 +532,7 @@ cannot change the server's download policy.
 
 | Input | Who supplies it and when | If missing or invalid |
 | --- | --- | --- |
-| Debian trust and index | The host operator provisions a verified key and policy before API startup and maintains the matching signed index. | Missing trust hides Debian. Failed signature or index checks stop that operation. |
+| Debian trust and index | The host operator provisions a verified key and policy before API startup and maintains the matching signed index. | This source stays hidden even with valid trust. Failed signature or index checks stop that operation. |
 | Backup work record, creation and verification | The control socket reads the creation start, its live invocation or result, the verification pair and the receipt. The API matches the published archive and reader check. | Missing or ambiguous evidence and failed verification defer retirement. |
 
 The [daily timer](../deploy/systemd/latex-renderer-update-refresh.timer)
@@ -544,6 +550,8 @@ independently checks backup protection before collecting files. Ordinary
 cleanup of deleted files still runs independently.
 
 ### Debian inputs
+
+These inputs support internal verification only. They cannot enable downloads.
 
 Provide `archive-key` with one independently authenticated public key and
 `debian.json` with `suite`, `codename`, `architecture` (amd64 or arm64),

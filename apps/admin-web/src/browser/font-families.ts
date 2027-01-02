@@ -1,3 +1,4 @@
+import { selectableFontProviders } from "@latex-renderer/contracts/font-upload";
 import type {
   FontShareTerms,
   FontProvider,
@@ -150,7 +151,10 @@ export function readFamilies(raw: unknown, scope: Family["scope"]) {
     !(data.nextCursor === null || typeof data.nextCursor === "string")
   )
     throw new Error(msg("fontLoadError"));
-  return data;
+  return {
+    ...data,
+    providers: data.providers.filter((id) => selectableFontProviders.has(id)),
+  };
 }
 export const familyUrl = (scope: Family["scope"], cursor = "") =>
   "/app/api/v1/fonts/families?scope=" +
@@ -183,11 +187,14 @@ export function familyNamesHtml(group: Pick<Group, "families">) {
 export function variantLabel(v: Group["families"][number]["variants"][number]) {
   return `${escape(v.style)} ${escape(v.weight)}${v.range ? " (" + escape(v.range.min) + "–" + escape(v.range.max) + ")" : ""}${v.slant === "italic" ? " " + t("fontItalic") : v.slant === "oblique" ? " " + t("fontOblique") : ""}`;
 }
-export function variants(group: Group, note = "") {
+export function disabledFontPrefix() {
+  return `<strong class="font-disabled">${t("disabled")}</strong>&nbsp;`;
+}
+export function variants(group: Group, note = "", prefix = "") {
   return group.families
     .map(
       (f) =>
-        `<details><summary>${displayName(f, true)}</summary>${note}<ul class="plain-ul">${f.variants.map((v) => `<li>${variantLabel(v)}</li>`).join("")}</ul></details>`,
+        `<details><summary>${prefix}${displayName(f, true)}</summary>${note}<ul class="plain-ul">${f.variants.map((v) => `<li>${variantLabel(v)}</li>`).join("")}</ul></details>`,
     )
     .join("");
 }

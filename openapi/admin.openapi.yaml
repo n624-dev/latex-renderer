@@ -1505,6 +1505,8 @@ paths:
         Requires an administrator session or an admin API key with admin:system:read.
         Without a saved policy, revision is zero, both switches are off and only
         Google Fonts is selected. A Fontsource pause overrides its selection.
+        Legacy Debian selections are preserved in storage but excluded here.
+        If no selectable provider remains, enabled is false.
         Local uploads are independent. Check the browser family list for available sources.
       parameters:
         - { $ref: "#/components/parameters/IfNoneMatch" }
@@ -1528,6 +1530,8 @@ paths:
         Requires an administrator session with CSRF protection or an admin API key with admin:system:write.
         Send the last read revision as expectedRevision. Select at least one provider when enabled.
         Turning off external access overrides all selections and allowUsers.
+        Saving retains hidden legacy selections without enabling them.
+        Fonts owned by regular users are excluded from weekly updates.
         Each save advances the revision and records one audit entry atomically.
         Reload after a conflict or an uncertain response. The scheduler rechecks this policy
         through publication. Saving does not download files or lift a restore pause.
@@ -1579,6 +1583,11 @@ paths:
         Selection and past success do not establish Worker readiness or update availability.
         See GET /notifications for notices visible to the caller.
       parameters:
+        - name: X-Font-Family-Links
+          in: header
+          required: false
+          schema: { type: string, enum: ["1"] }
+          description: Include the active shared family representative for the signed-in administrator's own targets. Ignored for API keys.
         - { $ref: "#/components/parameters/IfNoneMatch" }
         - { $ref: "#/components/parameters/BackgroundRefresh" }
         - name: X-Expected-Admin-Actor
@@ -1605,7 +1614,7 @@ paths:
       description: >-
         Requires an administrator session with CSRF protection or an admin API key with admin:system:write.
         Use the target ID and revision from the latest snapshot. All three preferences
-        default to false and are stored independently. Normal updates are weekly.
+        default to false and are stored independently. Normal updates are weekly and exclude fonts owned by regular users.
         A successful save advances the revision once, even for unchanged preferences.
         Enabling the target and normal updates authorizes weekly checks for an eligible
         family while the server allows downloads from its provider. No separate authorization
@@ -2397,9 +2406,9 @@ components:
   schemas:
     FontFetchProviders:
       type: array
-      maxItems: 4
+      maxItems: 3
       uniqueItems: true
-      items: { type: string, enum: [google-fonts, debian-main, github-releases, fontsource] }
+      items: { type: string, enum: [google-fonts, github-releases, fontsource] }
     FontFetchPolicyView:
       type: object
       additionalProperties: false
@@ -2464,6 +2473,10 @@ components:
               provider: { type: string, enum: [google-fonts, debian-main, github-releases, fontsource] }
               revision: { type: integer, minimum: 0 }
               activeRevision: { type: [integer, "null"], minimum: 1 }
+              sharedFontId:
+                type: string
+                pattern: '^font_[a-f0-9]{32}$'
+                description: Present only for active shared families when requested with X-Font-Family-Links.
               lastGoodRevision: { type: [integer, "null"], minimum: 1 }
               configured: { $ref: "#/components/schemas/FontConfigured" }
               retirement:

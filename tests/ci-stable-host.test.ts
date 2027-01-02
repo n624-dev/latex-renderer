@@ -2,7 +2,10 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { inspect } from "node:util";
 import { afterEach, expect, it, vi } from "vitest";
-import { transfer } from "../deploy/ci/test-hosts/stable-web-fonts.mjs";
+import {
+  transfer,
+  webFailure,
+} from "../deploy/ci/test-hosts/stable-web-fonts.mjs";
 import { publicFontHosts } from "../deploy/ci/test-hosts/stable-google.mjs";
 import { canDiagnose } from "../deploy/ci/test-hosts/stable-font-diagnostic.mjs";
 import { FontCheckError } from "../deploy/ci/test-hosts/stable-host.mjs";
@@ -40,6 +43,23 @@ it("keeps the original failures private when Node prints both checks and their c
   expect(log).toContain(worker.message);
   expect(log).toContain(web.message);
   expect(log).not.toContain("private-");
+});
+
+it("reports only recognized failure codes and locations", () => {
+  const failure = {
+    code: "EACCES",
+    stack:
+      "Error: private-value\n    at read (file:///home/private-user/stable-web-fonts.mjs:57:3)",
+    spawnargs: ["private-argument"],
+  };
+  expect(webFailure(failure)).toEqual({
+    code: "EACCES",
+    source: "stable-web-fonts",
+    line: 57,
+  });
+  expect(
+    webFailure({ ...failure, code: "private-secret", stack: "private" }),
+  ).toEqual({ code: "check-failed" });
 });
 
 it("removes only a single dedicated GitHub relay alias for the Google Fonts read", () => {
@@ -255,6 +275,9 @@ it("adds the guest only to the two individual validation cells and keeps the his
   );
   const transition = workflow("installed-transition");
   expect(workflow("server-release")).not.toContain("diagnose_font_503");
+  expect(workflow("server-update-validation")).toMatch(
+    /diagnose_font_503:\s+description: [^\n]+\s+type: boolean\s+default: false\b/,
+  );
   expect(workflow("server-update-validation")).toContain(
     "inputs.diagnose_font_503 && inputs.baseline == 'transition' && !inputs.ingress_rehearsal && inputs.transition_cell == 'debian-amd64-classic'",
   );
@@ -306,6 +329,7 @@ function evidence(cell: string) {
       slot,
       timeoutSeconds: 180,
       recoveryPoint: "rp-1700000000000-0123456789ab",
+      ciphertext: "d".repeat(64),
     },
     ...(cell.startsWith("ubuntu")
       ? [
@@ -432,14 +456,22 @@ function evidence(cell: string) {
       scope: "private",
       visibleToOther: false,
       source: "google-fonts",
-      search: "FONT_FETCH_CONNECTION",
-      selected: false,
-      registered: "manual",
-      receipt: null,
+      search: "added",
+      selected: true,
+      registered: "google-fonts",
+      original: "6".repeat(64),
+      targetId: 4,
+      googleCommit: "b".repeat(40),
+      receipt: {
+        original: "6".repeat(64),
+        request: "7".repeat(64),
+        output: proof.digest,
+        worker: 105,
+      },
       confirmed: false,
       fontId: "font_" + "b".repeat(32),
       sha256: proof.digest,
-      automaticReason: "manual",
+      automaticReason: "disabled",
       duplicate: "FONT_CONFLICT",
       preserved: proof.digest,
     },
@@ -449,10 +481,18 @@ function evidence(cell: string) {
       restored: true,
       adminPid: "456",
       restoredPid: "789",
-      freshIndex: false,
+      freshIndex: true,
+      indexDigest: "8".repeat(64),
     },
     {
       phase: "stable-font-weekly",
+      personal: {
+        fontId: "font_" + "b".repeat(32),
+        preserved: proof.digest,
+        automaticOperations: 0,
+        writeDenied: true,
+        reason: "disabled",
+      },
       slot,
       event: { id: "a".repeat(32), at: proof.verifiedAt, result: "success" },
       weekElapsed: false,
@@ -485,6 +525,41 @@ function evidence(cell: string) {
         output: hash,
         worker: 105,
       },
+    },
+    {
+      phase: "stable-debian-policy",
+      fixture: true,
+      hidden: true,
+      rejected: "INVALID_REQUEST",
+      preserved: true,
+      revision: 3,
+    },
+    {
+      phase: "stable-restart",
+      tag: candidate,
+      commit: sha,
+      digest,
+      slot,
+      timeoutSeconds: 180,
+      workerPid: "120",
+      previousPid: "110",
+      publicationVerified: true,
+    },
+    {
+      phase: "stable-restored",
+      tag: stable,
+      commit: "84f1bcb17285e93b6c914054f87de7f823bcaeb5",
+      digest: "sha256:" + "0".repeat(64),
+      slot,
+      timeoutSeconds: 180,
+      workerPid: "999",
+      updaterCommit: sha,
+      recoveryPoint: "rp-1700000000000-0123456789ab",
+      ciphertext: "d".repeat(64),
+      route: "full-recovery",
+      schemaRefused: true,
+      ownerLogin: true,
+      render: true,
     },
   ].map((row) => ({ ...row, cell }));
 }
@@ -563,31 +638,14 @@ it.each(cells)(
           }),
         ),
       ).toBe(false);
-    const google = replace("stable-font-user", {
-      search: "added",
-      registered: "google-fonts",
-      selected: true,
-      original: "6".repeat(64),
-      targetId: 4,
-      automaticReason: "disabled",
-      googleCommit: "b".repeat(40),
-      receipt: {
-        original: "6".repeat(64),
-        request: "7".repeat(64),
-        output: "f".repeat(64),
-        worker: 105,
-      },
-    });
-    expect(accepts(google)).toBe(false);
     expect(
       accepts(
-        google.map((r) =>
-          r.phase === "stable-font-google"
-            ? { ...r, freshIndex: true, indexDigest: "8".repeat(64) }
-            : r,
-        ),
+        replace("stable-font-google", {
+          freshIndex: false,
+          indexDigest: undefined,
+        }),
       ),
-    ).toBe(true);
+    ).toBe(false);
     const failed = {
       execution: "failed-preserved",
       operation: "updop_font_" + "a".repeat(32) + "_" + "x".repeat(42),
@@ -684,7 +742,31 @@ it.each(cells)(
       ["stable-font-user", { visibleToOther: true }],
       ["stable-font-admin", { preserved: "0".repeat(64) }],
       ["stable-font-user", { scope: "shared" }],
-      ["stable-font-user", { search: "added" }],
+      [
+        "stable-font-user",
+        {
+          search: "FONT_FETCH_CONNECTION",
+          registered: "manual",
+          automaticReason: "manual",
+          receipt: null,
+          selected: false,
+          googleCommit: undefined,
+          targetId: undefined,
+          original: undefined,
+        },
+      ],
+      ["stable-font-user", { receipt: null }],
+      ["stable-font-weekly", { personal: undefined }],
+      ["stable-debian-policy", { preserved: false }],
+      ["stable-debian-policy", { hidden: false }],
+      ["stable-restart", { workerPid: "110" }],
+      ["stable-restart", { publicationVerified: false }],
+      ["stable-restored", { commit: sha }],
+      ["stable-restored", { schemaRefused: false }],
+      ["stable-restored", { ciphertext: "a".repeat(64) }],
+      ["stable-restored", { updaterCommit: "0".repeat(40) }],
+      ["stable-restored", { recoveryPoint: "rp-1700000000001-0123456789ab" }],
+      ["stable-restored", { render: false }],
       ["stable-font-user", { search: "FONT_FETCH_DENIED" }],
       ["stable-font-weekly", { probe: undefined }],
       ["stable-font-weekly", { offline: undefined }],

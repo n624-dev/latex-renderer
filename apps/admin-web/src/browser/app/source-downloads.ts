@@ -157,7 +157,7 @@ export function loadSourceDownloads(
     if (actions) actions.innerHTML = zip;
     body.innerHTML = resultPage
       ? `<ul class="dl">${files}</ul><div class="actions">${zip}${detail}</div>`
-      : `${failure === "failed" ? `<p class="notice" data-icon="failure" role="alert">${m("sourceDownloadUnavailable")}</p>` : ""}<table class="list set" role="table"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">${m("file")}</th><th role="columnheader"><span class="sr">${m("actions")}</span></th></tr></thead><tbody role="rowgroup">${files}</tbody></table>`;
+      : `${failure === "failed" ? `<p class="notice" data-icon="failure" role="alert">${m("sourceDownloadUnavailable")}</p>` : ""}<table class="list set" role="table"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">${m("files")}</th><th role="columnheader"><span class="sr">${m("actions")}</span></th></tr></thead><tbody role="rowgroup">${files}</tbody></table>`;
   }
   if (!resultPage) {
     const from = document.referrer ? new URL(document.referrer) : null;

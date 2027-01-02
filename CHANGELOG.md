@@ -2,10 +2,20 @@
 
 ## Unreleased
 
+- Fixed a 503 error when isolated workers could not read the code needed to inspect and load fonts, extract font archives or check server icons.
+- Admin job deletion now shows the same user, time and duplicate markers as the list. Job and input file searches hide Clear until a filter is active. Compact durations and aligned copy buttons improve readability on phones.
+- Compare current and proposed backup limits side by side. The confirmation lists which backups will be deleted and which will remain, and shows a deletion warning only when backups will be deleted immediately.
+- Storage cleanup aligns checkboxes with row labels, shows how many revisions or results you are deleting, and hides zero shared space. Input search results use a shorter file name heading.
+- Sign-out failures now show the same retry guidance and technical details in the app, administration and API guide. Access requests have their own heading and status icons. The sign-in menu leaves room for the server name on small screens and at 200% zoom. The admin PDF link sits closer to the account name.
+- Conversion results hide empty pinned font lists and leave more space below listed fonts. The Source details link aligns with the ZIP button when it wraps. Review the current and new deadlines before saving a change. PDF comparisons show shorter page links and clearer page counts. API keys with no expiry now say “Never” in English.
+- Administrators can choose a country by name to sort TeX languages. The dialog shows the detected country separately. The TeX page also clarifies security warnings and removes repeated update information.
+- Keep failed conversion controls in place while More opens below the row. Prevent a new batch submission while selected retries still need confirmation.
+- Keep the More menu within the page margins on small screens for admin jobs and input files.
 - Local MCP now names a missing allowed folder, keeps other folders available, and uses the missing folder once it appears. `jobs retry-svg --json` now reports `success: false` when the retry fails.
 - On Windows, setup now registers MCP with Codex and Claude Code installed through npm, and installing or removing the client keeps %variables% in your user PATH.
 - Fixed saving and reading the admin CLI key on Windows, and made an unreadable saved key distinct from a missing one.
 - Keep failed conversion actions together when opening More on desktop. Keep pixel values with their units in PDF comparisons and improve line breaks in storage dates on small screens.
+- Editor file dialogs open in the center and keep duplicate names ready to correct. File errors include an icon. The PDF save button has more space, and the preview menu stays on screen when the toolbar wraps. File and language lists use plural headings.
 - The project editor now explains which file name extensions are allowed when adding, attaching or renaming a file, and removes old file errors when the next file action starts.
 - Fixed Project editor line numbers and error positions in files with mixed line endings, and kept the line endings of unchanged lines when saving.
 - The editor no longer reports a conflict with your own changes when a save reply is lost, and it shows PNG or a retry button when a PDF preview takes too long.
@@ -13,7 +23,7 @@
 - An open conversion page now shows the new SVG files, notice and actions when its SVG output is retried from another tab, the admin page or MCP.
 - Retrying a Job or converting saved input again after a lost response no longer creates a duplicate Job, and errors from buttons inside administration dialogs now appear in the dialog.
 - Apply the confirmed local backup retention limits even when the off-host upload fails, while still reporting the failed upload.
-- Sign-out now leaves the page only after it succeeds, and a canceled, expired or failed external sign-in returns to the login page with an explanation.
+- Sign-out now leaves the page only after it succeeds and prompts you to try again if it fails. A canceled, expired or failed external sign-in returns to the login page with an explanation.
 - Cancelling, abandoning or failing to complete a new HTTPS connection or sign-in renewal through the public gateway now also revokes the unused approval in Renderer, with retries if Renderer is unreachable.
 - Ticket key revocation, API key expiry and audit log filters now accept UTC offsets and compare entered times correctly. Ticket key revocation on the server explains invalid or ambiguous dates.
 
@@ -27,7 +37,7 @@
 - Find PDF positions for chapters late in long documents, and mark incomplete SyncTeX results.
 - Updates no longer change a job time limit of 180 or 300 seconds to 420, no longer add the Admin API URL on Cloudflare deployments that leave it out, and no longer risk stopping the Node.js update watch when many packages change at once.
 - Fixed SVG output for documents that use ./ or ../ paths or contain no formulas or diagrams, and kept the output limit error code for PDF-only jobs.
-- Weekly font updates now run on standard installations when an administrator allows downloads from the source and enables weekly updates for a family they own. Downloads remain off by default. Local files can still be added with downloads off.
+- Weekly font updates now run on standard installations when an administrator allows downloads from the source and enables weekly updates for a family they own. Fonts owned by regular users are excluded from weekly updates. Downloads remain off by default. Local files can still be added with downloads off.
 - Running setup again or updating the client now keeps the saved Skill and MCP choices instead of turning both integrations back on. Options given on the command line still take precedence.
 - Fixed LAN HTTPS certificate renewal getting stuck when a saved certificate order had expired or no longer existed at the certificate authority.
 - On narrow phones, sign-in and access requests group the four navigation links in pairs. Direct MCP approval gives the server name the space left by the account. The setup guide explains where to configure font downloads and what automatic updates and removal of old versions require.
@@ -37,15 +47,15 @@
 
 - Failed conversions keep More beside Edit TeX when expanded, with details aligned below More. On narrow phones, both buttons keep their padding and successful rows still fit all three actions in Japanese and English. Dialog buttons move to the next line when space is tight. PDF comparison labels have more room.
 - Administration now numbers results, input files and distinct owners within each retention preview. Expand a row to check the full target and owner IDs. Sizes and deadlines stay together on narrow screens.
-- The admin CLI and setup terminal distinguish default font download settings from current access. The CLI labels saved preferences and the fixed retirement value, and shows separate limits for targets and their histories.
-- Admin font updates show separate limits for update targets and each target’s operation history. History now explains failed checks and shows the version’s status independently of the operation result. History values line up across entries, and narrow screens keep short endings with the surrounding text. The Web log shows the last recorded retirement deferral and check time without presenting a fixed API value as the host’s status.
+- The admin CLI and setup terminal distinguish default font download settings from current access. The CLI labels saved preferences and the fixed value for removing old versions, and shows separate limits for targets and their histories. Swedish and Norwegian font update messages distinguish interruptions from cancellations.
+- Administrators can expand a shared font’s automatic update row to see their own history. Other histories remain below the list. The table shows the times, operation, result and details, including why old versions were kept or removed. Target and history limits remain separate. Japanese check messages keep “バージョン” together on narrow screens.
 - Server setup keeps recovery point timestamps together. Confirmation dialogs show the time zone once when they contain a date and omit it otherwise. Long owner labels wrap more evenly, and delivery checkboxes align with the first line. System actions look disabled while the connection is down.
 - Connection notices in server setup, Administration and the app leave the page content visible. System shows when resources will be measured again.
 - Server setup keeps settings locked while disconnected or awaiting recovery. The overview omits unrelated font guidance and ambiguous setting summaries. Recovery points show their creation time instead of an internal ID. The recovery button comes before instructions for checking logs.
 - Public guides keep commands, options and API paths together. Long examples scroll horizontally. Download headings and sign-in controls fit narrow screens, and connection notices sit below the public status details.
 - MCP connection lists explain each granted permission. Expand a private server or unnamed account to check its identifier before approving or disconnecting.
 
-- Debian font downloads now follow one HTTPS redirect per file to `cdn-fastly.deb.debian.org` with the same path. Signature, size and SHA-256 checks still apply.
+- The internal Debian font adapter follows one HTTPS redirect per file to `cdn-fastly.deb.debian.org` with the same path. Signature, size and SHA-256 checks still apply.
 - GitHub Releases font downloads now accept a direct response or one redirect to GitHub’s release asset host. Both paths verify the file size and SHA-256.
 
 - The admin key form hides the reserved Local MCP font permission. Existing keys, API and CLI grants are unchanged. Permission groups resize with the dialog on narrow screens in WebKit. Checkboxes and status icons align with the first line of text. Notifications use consistent columns, backup cleanup results appear below the time, and the system page explains when measurements refresh. The TeX page explains pending security checks and shows the build warning once near Apply.
@@ -77,9 +87,9 @@
 
 - Web pages and dialogs show the time zone once. Dates follow the display language. Times include minutes, with seconds in audit and operation logs. Numbered offsets distinguish repeated times when clocks change.
 
-- The browser API can list eligible GitHub release files, search Fontsource by name and search a local signed Debian index. Fontsource selections use the current WOFF2 package. Font groups now report deletion restrictions and reasons for inactive updates.
+- The browser API can list eligible GitHub release files and search Fontsource by name. Fontsource selections use the current WOFF2 package. Font groups now report deletion restrictions and reasons for inactive updates.
 
-- Search Google Fonts and Fontsource by name, Debian by partial package name and GitHub Releases by repository. Choose a subset or release file and follow progress in one dialog. Admin groups linked fonts and shows why updates or deletion are unavailable.
+- Search Google Fonts and Fontsource by name and GitHub Releases by repository. Choose a subset or release file and follow progress in one dialog. Admin groups linked fonts and shows why updates or deletion are unavailable.
 
 - Admin tables separate status, times and reasons. Audit logs show setting changes below each event. The API reference separates HTTP headers from requests.
 
@@ -107,9 +117,9 @@
 
 - The Worker checks uploaded fonts in isolation. Each face keeps its embedded version, licence information when readable and original embedding flags. Missing metadata and nonzero flags no longer block inspection. Diagnostics identify explicit embedding restrictions reported during conversion.
 
-- Administrators can save external font permissions for Google Fonts, Debian, GitHub Releases and Fontsource in one audited Admin API request. Downloads and access for regular users default to off, with Google Fonts preselected. Saving does not start downloads, registration or automatic updates, lift a restore pause or grant API or MCP permissions.
+- Administrators can save external font permissions for Google Fonts, GitHub Releases and Fontsource in one audited Admin API request. Debian cannot be selected. Existing settings and font records are preserved. Downloads and access for regular users default to off, with Google Fonts preselected. Saving does not start downloads, registration or automatic updates, lift a restore pause or grant API or MCP permissions.
 
-- **Fonts** in the app shows account usage and private families. **Fonts** in Administration manages shared families, download permissions and Fontsource restore checks. It shows update status by name and keeps revisions in the technical log. Both pages offer search and file selection only when the server permits them. System flags a Fontsource pause after restore and links to Fonts. Shared font alerts and automatic update failures with unknown scope open Administration.
+- **Fonts** in the app shows account usage and private families. **Fonts** in Administration manages shared families, download permissions and Fontsource restore checks. Expand a font to see its update status and operation history. Both pages offer search and file selection only when the server permits them. System flags a Fontsource pause after restore and links to Fonts. Shared font alerts and automatic update failures with unknown scope open Administration.
 
 - Batch conversions show unconfirmed retries separately from failed documents. **Check again** reuses the original requests. Recent conversions refresh on acceptance, and conversion details align results without a preview and use matching pinned font names.
 

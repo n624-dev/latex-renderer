@@ -6,8 +6,8 @@ description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP e
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "4e4deae2b3c5"
-translatedFrom: "a0f49b052cc2"
+revision: "b0647f74c549"
+translatedFrom: "434e246d9fa8"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}
@@ -36,7 +36,9 @@ Pour utiliser un moteur autre que LuaLaTeX, sélectionnez-le dans **Destination 
 
 **[Polices](/app/fonts/)** Consultez l’espace utilisé. Sélectionnez un nom pour voir les styles, la date d’ajout et la licence. Avant le partage, vérifiez les restrictions d’incorporation de chaque style.
 
-Choisissez une source autorisée. Recherchez un nom dans Google Fonts et Fontsource ou saisissez une partie du nom du paquet Debian. Dans Fontsource, choisissez un sous-ensemble. La dernière version au format WOFF2 est utilisée. Dans GitHub Releases, saisissez `owner/repository` et choisissez un fichier. La dernière version stable est présélectionnée. L’envoi de fichiers dépend d’une autorisation distincte.
+Dans la [gestion des polices](/admin/fonts/), dépliez une ligne des mises à jour automatiques pour voir l’historique d’une police partagée que vous avez ajoutée. Vos autres historiques figurent sous la liste. Les polices appartenant aux utilisateurs ordinaires sont exclues des mises à jour hebdomadaires.
+
+Choisissez une source autorisée. Recherchez un nom dans Google Fonts et Fontsource. Dans Fontsource, choisissez un sous-ensemble. La dernière version au format WOFF2 est utilisée. Dans GitHub Releases, saisissez `owner/repository` et choisissez un fichier. La dernière version stable est présélectionnée. L’envoi de fichiers dépend d’une autorisation distincte.
 
 Tous les styles et familles liés sont ajoutés ensemble. Sélectionnez les polices dans les options de conversion ou en enregistrant une révision dans l’éditeur. LuaLaTeX ou XeLaTeX requis. Polices variables avec LuaLaTeX uniquement. Choisissez jusqu’à 16 groupes. La limite pour tous les styles réunis est de 64 fichiers et 64 Mio. Enregistrez la révision pour utiliser ces polices au prochain aperçu. Les tâches existantes gardent cette version. La désactivation bloque les nouvelles conversions. Toute tâche ou révision qui l’utilise empêche sa suppression. Une fois le projet supprimé, ses révisions ne bloquent plus la suppression de la police.
 
@@ -84,7 +86,7 @@ Ouvrez une conversion dans l’historique. Les détails indiquent la durée des 
 
 Les noms, l’incorporation et les sous-ensembles des polices du PDF sont comparés séparément des versions enregistrées fixées pour chaque tâche. Aucune nouvelle inspection ne démarre. Les données absentes ou partielles sont ignorées.
 
-Le propriétaire peut consulter les motifs et les échéances de conservation dans la conversion et le projet. Avant de valider une modification, vérifiez le nombre d’expirations immédiates dans l’aperçu.
+Le propriétaire peut consulter les motifs et les échéances de conservation dans la conversion et le projet. Avant d’enregistrer, choisissez **Vérifier les modifications**. Comparez les échéances actuelle et proposée du résultat concerné. Si des résultats expirent immédiatement, leur nombre s’affiche.
 
 Ouvrez le projet pour les nouvelles conversions ou le détail d’un résultat non protégé pour lui seul. Dans **Durée de conservation (heures)**, saisissez un entier dans la limite indiquée ou choisissez **Hériter de la durée**. Un résultat hérite de la durée du projet. La page de stockage empêche de supprimer les versions finales et les résultats conservés séparément.
 
