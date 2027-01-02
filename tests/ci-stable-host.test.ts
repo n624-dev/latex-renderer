@@ -1,3 +1,4 @@
+import { unchangedGetty } from "../deploy/ci/current-stable.mjs";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { inspect } from "node:util";
@@ -576,17 +577,50 @@ it("selects the exact family and subset and requires consent before accepting a 
   ).rejects.toThrow();
 });
 
+it("only recognizes the same pre-deploy tty1 failure in the same boot", () => {
+  const failed = {
+    ActiveState: "failed",
+    SubState: "failed",
+    Result: "exit-code",
+    boot: "12345678-1234-1234-1234-123456789abc",
+    StateChangeTimestampMonotonic: "1234",
+    InvocationID: "a".repeat(32),
+  };
+  expect(unchangedGetty(failed, { ...failed })).toBe(true);
+  expect(unchangedGetty(null, failed)).toBe(false);
+  for (const change of [
+    { ActiveState: "active" },
+    { boot: "b".repeat(36) },
+    { StateChangeTimestampMonotonic: "5678" },
+    { InvocationID: "c".repeat(32) },
+  ])
+    expect(unchangedGetty({ ...failed, ...change }, failed)).toBe(false);
+  const unknown = { ...failed, StateChangeTimestampMonotonic: "0" };
+  expect(unchangedGetty(unknown, unknown)).toBe(false);
+});
+
+const imageId = "sha256:" + "1".repeat(64);
 const fontsourceFailure = {
+  reader: "reader-missing",
+  imageId,
+  registered: false,
+  workerCodes: ["inspect-exit70", "exchange", "dispatch"],
   scope: "shared",
   source: "fontsource",
   family: "Abel",
   selected: true,
   confirmed: false,
   search: "FONT_FETCH_UNSAFE",
-  receipt: null,
+  receipt: {
+    request: "2".repeat(64),
+    worker: 105,
+    error: "FONT_UNAVAILABLE",
+    original:
+      "2ce3140cfa5583a6a0dcef55439fd0a621026762cecdd440b9777cbd8f0fdf1d",
+  },
 };
 
-it("limits the second provider to a pre-inspection rejection and confirms a distinct shared family", async () => {
+it("requires the inspected Abel rejection before confirming a distinct shared family", async () => {
   expect(rejectedFontsource(fontsourceFailure)).toBe(true);
   for (const change of [
     { scope: "private" },
@@ -595,7 +629,12 @@ it("limits the second provider to a pre-inspection rejection and confirms a dist
     { search: "FONT_FETCH_DENIED" },
     { selected: false },
     { confirmed: true },
-    { receipt: { error: "INVALID_FONT" } },
+    { receipt: null },
+    { reader: "ok" },
+    { workerCodes: ["empty"] },
+    { registered: true },
+    { registrationObserved: true },
+    { receipt: { ...fontsourceFailure.receipt, error: "INVALID_FONT" } },
   ])
     expect(rejectedFontsource({ ...fontsourceFailure, ...change })).toBe(false);
   const transferId = "c".repeat(36);
@@ -771,6 +810,7 @@ function evidence(cell: string) {
     },
     {
       phase: "stable-target",
+      imageId,
       workerPid: "110",
       workerUid: 105,
       heartbeatPolls: 1,
@@ -881,6 +921,8 @@ function evidence(cell: string) {
     },
     {
       phase: "stable-font-admin",
+      reader: "ok",
+      imageId,
       family: "Abel",
       scope: "shared",
       visibleToOther: true,
@@ -1181,13 +1223,18 @@ it.each(cells)(
       ),
     ).toBe(false);
     const googleCommit = "b".repeat(40);
-    const secondProvider = (admin: object = {}, weekly: object = {}) => {
+    const secondProvider = (
+      admin: object = {},
+      weekly: object = {},
+      rejection: object | null = {},
+    ) => {
       const alternate = replace("stable-font-admin", {
         source: "google-fonts",
         registered: "google-fonts",
         family: "Allerta",
         googleCommit,
-        fontsourceFailure,
+        reader: undefined,
+        imageId: undefined,
         ...admin,
       }).map((row) =>
         row.phase === "stable-font-weekly"
@@ -1205,23 +1252,41 @@ it.each(cells)(
       );
       // The admin reader must keep the isolated resolver until the scheduled fetch ends.
       return [
-        ...alternate.slice(0, i),
+        ...alternate.slice(0, i - 2),
+        ...(rejection
+          ? [
+              {
+                phase: "stable-fontsource-rejected",
+                cell,
+                ...fontsourceFailure,
+                ...rejection,
+              },
+            ]
+          : []),
+        ...alternate.slice(i - 2, i),
         alternate[i + 1],
         alternate[i],
         ...alternate.slice(i + 2),
       ];
     };
-    expect(accepts(secondProvider())).toBe(false);
+    expect(accepts(secondProvider())).toBe(true);
     for (const change of [
-      { fontsourceFailure: undefined },
-      {
-        fontsourceFailure: {
-          ...fontsourceFailure,
-          search: "FONT_FETCH_DENIED",
-        },
-      },
-      { fontsourceFailure: { ...fontsourceFailure, confirmed: true } },
-      { fontsourceFailure: { ...fontsourceFailure, receipt: {} } },
+      null,
+      { reader: "ok" },
+      { reader: "worker-unverified" },
+      { imageId: "sha256:" + "2".repeat(64) },
+      { registered: true },
+      { search: "FONT_FETCH_DENIED" },
+      { confirmed: true },
+      { receipt: null },
+      { workerCodes: ["exchange"] },
+      { receipt: { ...fontsourceFailure.receipt, worker: 106 } },
+      { receipt: { ...fontsourceFailure.receipt, original: "0".repeat(64) } },
+    ])
+      expect(accepts(secondProvider({}, {}, change))).toBe(false);
+    for (const change of [
+      { fontsourceFailure },
+      { registered: "manual" },
       { googleCommit: "c".repeat(40) },
       { family: "Abel" },
       { receipt: null },
@@ -1299,6 +1364,8 @@ it.each(cells)(
       ["stable-font-google", { restored: false }],
       ["stable-font-google", { restoredPid: "456" }],
       ["stable-font-policy", { adminOnlyDeniedUser: false }],
+      ["stable-font-admin", { reader: "reader-missing" }],
+      ["stable-font-admin", { reader: undefined }],
       ["stable-font-admin", { confirmed: false }],
       ["stable-font-admin", { receipt: null }],
       ["stable-font-admin", { receipt: { error: "FONT_UNAVAILABLE" } }],

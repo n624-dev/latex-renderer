@@ -438,13 +438,26 @@ export function rejectedFontsource(attempt) {
     attempt.search === "FONT_FETCH_UNSAFE" &&
     attempt.selected === true &&
     attempt.confirmed === false &&
-    attempt.receipt === null
+    attempt.registrationObserved === undefined &&
+    attempt.reader === "reader-missing" &&
+    attempt.registered === false &&
+    Array.isArray(attempt.workerCodes) &&
+    attempt.workerCodes.length === 3 &&
+    attempt.workerCodes[0] === "inspect-exit70" &&
+    attempt.workerCodes[1] === "exchange" &&
+    attempt.workerCodes[2] === "dispatch" &&
+    /^[a-f0-9]{64}$/.test(attempt.receipt?.request) &&
+    attempt.receipt.original ===
+      "2ce3140cfa5583a6a0dcef55439fd0a621026762cecdd440b9777cbd8f0fdf1d" &&
+    attempt.receipt.error === "FONT_UNAVAILABLE" &&
+    attempt.receipt.output === undefined
   );
 }
 
-async function add(actor, other, source, record, fontsourceFailure) {
+async function add(actor, other, source, record, probe) {
   const { scope, role, families } = actor;
   await stage("stable-font-" + role);
+  const failures = probe && workerFailures();
   let added;
   const receipt = await monitor("search", async () => {
     added = await transfer(actor, source);
@@ -458,16 +471,33 @@ async function add(actor, other, source, record, fontsourceFailure) {
     confirmed: added.confirmed,
     ...(added.registrationObserved && { registrationObserved: true }),
     receipt,
-    fontsourceFailure,
+    ...(probe && { reader: probe.reader, imageId: probe.imageId }),
   };
   console.log("stable-font search", role, evidence);
   if (added.result !== "added") {
-    // Abel metadata can advertise a CDN alias outside the pinned npm path.
-    // Never rewrite that URL or retry a denial, inspection or sharing failure.
-    if (rejectedFontsource(evidence)) return { rejected: evidence };
+    if (probe) {
+      evidence.workerCodes = failures();
+      evidence.registered = readSetupDatabase(
+        setupDatabasePath,
+        (db) =>
+          !!db
+            .prepare(
+              `SELECT 1 FROM font_versions WHERE owner_user_id=? AND scope='shared' AND origin='fontsource'
+          UNION ALL SELECT 1 FROM font_update_targets WHERE owner_user_id=? AND provider='fontsource' LIMIT 1`,
+            )
+            .get(actor.id, actor.id),
+      );
+      if ((await probe.verifyReader()) !== probe.reader)
+        evidence.reader = "worker-unverified";
+      await record("stable-fontsource-rejected", evidence);
+      if (rejectedFontsource(evidence) && receipt.worker === probe.workerUid)
+        return { rejected: true };
+      throw new Error("Unexpected Fontsource rejection");
+    }
     await record("stable-font-" + role, { ...evidence, registered: null });
     throw new Error("Remote font processing failed for " + role);
   }
+  if (probe) assert.equal(probe.reader, "ok");
   assert(receipt && !receipt.error, "Missing successful Worker receipt");
   const item = (await families()).items.find((i) => i.id === added.fontId);
   assert.equal(item?.scope, scope);
@@ -529,7 +559,18 @@ export async function checkWebFonts(options) {
 }
 
 async function runWeb(
-  { login, slot, target, record, ctl, show },
+  {
+    login,
+    slot,
+    target,
+    record,
+    ctl,
+    show,
+    reader,
+    imageId,
+    workerUid,
+    verifyReader,
+  },
   progress,
   capture,
 ) {
@@ -610,7 +651,12 @@ async function runWeb(
     progress.step = "policy";
   });
   progress.step = "fontsource";
-  const first = await add(admin, user, "fontsource", record).catch(capture);
+  const first = await add(admin, user, "fontsource", record, {
+    reader,
+    imageId,
+    workerUid,
+    verifyReader,
+  }).catch(capture);
   assert.equal(show(unit, "MainPID"), pid);
   let shared = first?.rejected ? undefined : first;
   let personal;
@@ -636,13 +682,7 @@ async function runWeb(
   const google = await googleAttempt({ ctl, show, record }, async () => {
     if (first?.rejected) {
       progress.step = "admin-google";
-      shared = await add(
-        admin,
-        user,
-        "google-fonts",
-        record,
-        first.rejected,
-      ).catch(capture);
+      shared = await add(admin, user, "google-fonts", record).catch(capture);
     }
     progress.step = "google";
     personal = await add(user, admin, "google-fonts", record).catch(capture);

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import assert from "node:assert/strict";
 import { lstat, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -112,6 +113,51 @@ export async function ownerUpdates(options, request = globalThis.fetch) {
   };
 }
 
+const getty = "getty@tty1.service";
+
+export async function gettyState(run, phase) {
+  try {
+    const boot = (
+      await readFile("/proc/sys/kernel/random/boot_id", "utf8")
+    ).trim();
+    const fields = run(
+      "/usr/bin/systemctl",
+      [
+        "show",
+        getty,
+        "--property=ActiveState,SubState,Result,InvocationID,StateChangeTimestampMonotonic,ExecMainStatus,NRestarts",
+      ],
+      { encoding: "utf8", stdio: "pipe" },
+    );
+    const state = {
+      boot,
+      ...Object.fromEntries(
+        fields
+          .trim()
+          .split("\n")
+          .map((line) => line.split("=")),
+      ),
+    };
+    console.log("stable-host", phase, getty, state);
+    return state;
+  } catch {
+    console.log("stable-host", phase, getty, "unverified");
+    return null;
+  }
+}
+
+export function unchangedGetty(before, after) {
+  return (
+    before?.ActiveState === "failed" &&
+    before.SubState === "failed" &&
+    /^[a-f0-9-]{36}$/.test(before.boot) &&
+    /^[1-9][0-9]*$/.test(before.StateChangeTimestampMonotonic) &&
+    !!before.Result &&
+    before.Result !== "success" &&
+    isDeepStrictEqual(before, after)
+  );
+}
+
 export async function updateFromCurrentStable({
   root,
   run,
@@ -177,29 +223,55 @@ export async function updateFromCurrentStable({
     retained,
   );
   maintenance.resume();
-  const failed = run(
-    "/usr/bin/systemctl",
-    ["list-units", "--failed", "--no-legend", "--no-pager", "--plain"],
-    { encoding: "utf8", stdio: "pipe" },
-  );
-  // The hosted runner's temporary disk is outside the product. Its mount can
-  // fail at boot; every other failed unit counts.
-  const units = failed
-    .split("\n")
-    .filter((line) => line.trim() && !line.startsWith("mnt.mount "));
-  assert.deepEqual(units, [], "Failed systemd units");
-  await hostChecks?.restore({
-    root,
-    slots,
-    slot: after.current,
-    fixture,
-    passwordFile,
-    sentinel,
-    data,
-    recovery,
-    databaseBefore,
-    retained,
-  });
+  let unitFailure;
+  try {
+    const failed = run(
+      "/usr/bin/systemctl",
+      ["list-units", "--failed", "--no-legend", "--no-pager", "--plain"],
+      { encoding: "utf8", stdio: "pipe" },
+    );
+    // The hosted runner's temporary disk is outside the product. Its mount can
+    // fail at boot. Only stable guests also have pre-deploy tty1 evidence.
+    const units = failed
+      .split("\n")
+      .filter((line) => line.trim() && !line.startsWith("mnt.mount "));
+    const tty = units.findIndex((line) => line.startsWith(getty + " "));
+    if (hostChecks && tty >= 0) {
+      const afterGetty = await gettyState(run, "after-update");
+      if (unchangedGetty(hostChecks.initialGetty, afterGetty)) {
+        console.log("stable-host unchanged pre-deploy failure", getty);
+        units.splice(tty, 1);
+      }
+    }
+    assert.deepEqual(units, [], "Failed systemd units");
+  } catch (error) {
+    if (!hostChecks) throw error;
+    unitFailure = error;
+    console.error(error);
+  }
+  try {
+    await hostChecks?.restore({
+      root,
+      slots,
+      slot: after.current,
+      fixture,
+      passwordFile,
+      sentinel,
+      data,
+      recovery,
+      databaseBefore,
+      retained,
+    });
+  } catch (error) {
+    if (unitFailure)
+      throw new AggregateError(
+        [unitFailure, error],
+        "Systemd and recovery checks failed",
+        { cause: error },
+      );
+    throw error;
+  }
+  if (unitFailure) throw unitFailure;
   console.log(
     JSON.stringify({
       event: "release.update_e2e.passed",

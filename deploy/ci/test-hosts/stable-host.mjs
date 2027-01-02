@@ -1,3 +1,4 @@
+import { gettyState } from "../current-stable.mjs";
 // Disposable systemd guests only. Called after update-e2e verifies the host,
 // candidate provenance and immutable published Stable (including its seed).
 import assert from "node:assert/strict";
@@ -68,7 +69,9 @@ export LC_ALL=C PATH=/usr/bin:/bin
 finish() { printf '%s\\n' "$1"; exit 0; }
 reader=/opt/renderer/woff2-reader
 pin=$reader.pin
-test -f "$reader" && test ! -L "$reader" || finish reader-missing
+test -x /opt/renderer && test ! -L "$reader" || finish reader-unverified
+test -e "$reader" || finish reader-missing
+test -f "$reader" || finish reader-unverified
 test -x "$reader" || finish reader-noexec
 test -r "$reader" || finish reader-unreadable
 test -f "$pin" && test ! -L "$pin" || finish pin-missing
@@ -167,7 +170,7 @@ export function probeWorkerReader(uid, env, run) {
   }
 }
 
-async function workerReader({ workerPid, workerUid }) {
+async function workerReader({ workerPid, workerUid }, image) {
   try {
     const settings = (
       await readFile("/proc/" + workerPid + "/environ", "utf8")
@@ -185,7 +188,8 @@ async function workerReader({ workerPid, workerUid }) {
     parseEnvironmentFile(contents);
     if (
       show(worker, "MainPID") !== workerPid ||
-      parseEnv(contents).RENDERER_IMAGE !== env.RENDERER_IMAGE
+      parseEnv(contents).RENDERER_IMAGE !== image ||
+      env.RENDERER_IMAGE !== image
     )
       return "worker-unverified";
     return probeWorkerReader(workerUid, env, execFileSync);
@@ -496,6 +500,7 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
     (await buildFileDigest(
       join(dirname(baseline.source), serverArchive(baseline.version)),
     ));
+  const initialGetty = await gettyState(run, "before-deploy");
   await stage("stable-managed-tools");
   await managedTools(run);
   await stage("stable-seed-deploy");
@@ -506,8 +511,9 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
     console.log(line);
   }
   let updateCloudflare;
-  let host, baselineRoot, webFailure;
+  let host, baselineRoot, webFailure, imageId;
   return {
+    initialGetty,
     async configureBaseline() {
       await stage("stable-timeout");
       const settings = (await profile()).replace(
@@ -548,7 +554,10 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
     },
     async afterApply(slot, login, retained) {
       await stage("stable-target");
+      imageId = parseEnv(await profile()).RENDERER_IMAGE;
+      assert.match(imageId, /^sha256:[a-f0-9]{64}$/);
       await record("stable-target", {
+        imageId,
         ...(await installed(target, slot, mode)),
         recoveryPoint: retained.id,
         ciphertext: retained.sha256,
@@ -595,10 +604,21 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
           throw error;
         inspectionFailure = new FontCheckError("Font inspection failed", error);
       }
-      const reader = await workerReader(restarted);
+      const reader = await workerReader(restarted, imageId);
       console.log("stable-font-woff2", reader);
       try {
-        await checkWebFonts({ login, slot, target, record, ctl, show, reader });
+        await checkWebFonts({
+          login,
+          slot,
+          target,
+          record,
+          ctl,
+          show,
+          reader,
+          imageId,
+          workerUid: restarted.workerUid,
+          verifyReader: () => workerReader(restarted, imageId),
+        });
       } catch (error) {
         webFailure = new FontCheckError("Web font validation failed", error);
       }

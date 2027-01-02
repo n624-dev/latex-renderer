@@ -47,15 +47,16 @@ def added($provider; $scope):
   .receipt.original == .original and .receipt.output == .sha256 and
   (.receipt.request | hash) and .receipt.error == null;
 
-def sharedFont:
-  if .source == "fontsource" then
-    added("fontsource";"shared") and .family == "Abel" and .fontsourceFailure == null
-  else
-    added("google-fonts";"shared") and .family == "Allerta" and
-    (.googleCommit | test("^[a-f0-9]{40}$")) and
-    .fontsourceFailure == {scope:"shared",source:"fontsource",family:"Abel",search:"FONT_FETCH_UNSAFE",
-      selected:true,confirmed:false,receipt:null}
-  end;
+def inspectedAbel($image; $worker):
+  .phase == "stable-fontsource-rejected" and .cell == $cell and
+  .imageId == $image and .reader == "reader-missing" and
+  .scope == "shared" and .source == "fontsource" and .family == "Abel" and
+  .search == "FONT_FETCH_UNSAFE" and .selected == true and .confirmed == false and
+  .registered == false and (has("registrationObserved") | not) and
+  .workerCodes == ["inspect-exit70","exchange","dispatch"] and
+  .receipt.worker == $worker and (.receipt.request | hash) and
+  .receipt.original == "2ce3140cfa5583a6a0dcef55439fd0a621026762cecdd440b9777cbd8f0fdf1d" and
+  .receipt.error == "FONT_UNAVAILABLE" and (.receipt | has("output") | not);
 
 def weekly($admin; $slot):
   .slot == $slot and .weekElapsed == false and .event.result == "success" and
@@ -121,7 +122,10 @@ def mcp:
 restored and mcp and (.[:-7] |
 (if .[-4].source == "google-fonts" then -1 else -2 end) as $restore |
 .[$restore] as $google | del(.[$restore]) | .[-2] as $user |
-.[-3] as $admin | .[1].slot as $slot | .[-8].worker as $worker | .[-6].refresh.id as $prior |
+.[-3] as $admin | .[1].imageId as $image |
+(if $admin.source == "google-fonts" then .[-4] else null end) as $rejection |
+(if $admin.source == "google-fonts" then del(.[-4]) else . end) |
+.[1].slot as $slot | .[-8].worker as $worker | .[-6].refresh.id as $prior |
 ($google | .phase == "stable-font-google" and .cell == $cell and .relayUnchanged == true and .restored == true and
   (.adminPid | test("^[1-9][0-9]*$")) and (.restoredPid | test("^[1-9][0-9]*$")) and .adminPid != .restoredPid and
   ((.freshIndex == true and (.indexDigest | hash)) or (.freshIndex == false and .indexDigest == null))) and
@@ -135,8 +139,14 @@ all(.[-4:][]; .cell == $cell) and
   .adminOnlyDeniedUser == true and .admin == ["fontsource","google-fonts"] and .user == ["google-fonts"] and
   .userSharedDenied == true and .userUpdatesDenied == true and .debian == "inputs-absent-and-denied" and
   (.rejections | length == 2 and all(.[]; IN("FONT_FETCH_DENIED","INVALID_REQUEST")))) and
-($admin | .source == "fontsource" and sharedFont and .receipt.worker == $worker and
-  (.source != "google-fonts" or .googleCommit == $user.googleCommit)) and
+($image | test("^sha256:[a-f0-9]{64}$")) and
+($admin | .receipt.worker == $worker and .fontsourceFailure == null and
+  (if .source == "fontsource" then
+    added("fontsource";"shared") and .family == "Abel" and .reader == "ok" and .imageId == $image
+  else
+    added("google-fonts";"shared") and .family == "Allerta" and .googleCommit == $user.googleCommit and
+    ($rejection | inspectedAbel($image; $worker) and .receipt.request != $admin.receipt.request and .receipt.request != $user.receipt.request)
+  end)) and
 ($user | added("google-fonts";"private") and .family == "Abel" and .fontId != $admin.fontId and
   .receipt.worker == $worker and .targetId != $admin.targetId and
   .original != $admin.original and .receipt.request != $admin.receipt.request and
@@ -145,4 +155,5 @@ all(.[-4:][]; .cell == $cell) and
   .personal.fontId == $user.fontId and .personal.preserved == $user.sha256 and .personal.writeDenied == true and
   .personal.automaticOperations == 0 and .personal.reason == "disabled" and
   .event.id != $prior and .offline.event.id != $prior and
+  ($rejection == null or (.probe.request != $rejection.receipt.request and .offline.request != $rejection.receipt.request)) and
   .probe.request != $admin.receipt.request and .offline.request != $admin.receipt.request))
