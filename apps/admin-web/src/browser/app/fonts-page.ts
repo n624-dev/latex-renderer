@@ -1,3 +1,4 @@
+import { fontPhraseHtml } from "../../font-transfer-messages.js";
 import type { FontShareTerms } from "@latex-renderer/contracts/font-supply";
 import { required } from "../admin/view.js";
 import { positionMenu } from "../menus.js";
@@ -28,7 +29,7 @@ import {
 import {
   shareFile,
   deletionReason,
-  disabledFontPrefix,
+  disabledFontStatus,
   fontQuestion,
   displayName,
   variantLabel,
@@ -69,11 +70,9 @@ function rowHtml(item: Entry, admin: boolean) {
   const button = (action: keyof typeof actions) =>
     `<button class="item${action === "delete" ? " danger" : ""}" data-action="${action}" ${action === "delete" && blocked ? `disabled aria-describedby="in-use-${escape(item.id)}"` : ""}>${t(actions[action])}</button>`;
   const title = titles(item)
-    .map(
-      (name, index) =>
-        `<span>${!ready && index === 0 ? disabledFontPrefix() : ""}${name}</span>`,
-    )
+    .map((name) => `<span>${name}</span>`)
     .join("");
+  const link = `<button class="btn quiet" data-action="detail" aria-label="${escape(names(item))} (${known(item.version)})">${title}</button>`;
   const controls = own
     ? menu(
         msg("actions") + ": " + names(item),
@@ -83,7 +82,7 @@ function rowHtml(item: Entry, admin: boolean) {
           (blocked ? deletionReason(item.id) : ""),
       )
     : "";
-  return `<td class="main"><button class="btn quiet" data-action="detail" aria-label="${ready ? "" : t("disabled") + " "}${escape(names(item))} (${known(item.version)})">${title}</button></td><td class="named" data-label="${t("families" in item ? "fontProvider" : "file")}">${"families" in item ? escape(sourceName(item.source)) : escape(item.filename)}</td><td class="named" data-label="${t("fontVersion")}">${known(item.version)}</td><td class="named" data-label="${t("fontLicense")}">${escape(licenseLabel(item.licenseName))}</td><td class="sub named" data-label="${t("engine")}">${escape(engineNames(item, msg))}</td><td class="act">${controls}</td>`;
+  return `<td class="main">${ready ? link : `<span class="font-disabled">${link}${disabledFontStatus()}</span>`}</td><td class="named" data-label="${t("fontProvider")}">${escape(sourceName(item.source ?? ""))}</td><td class="named" data-label="${t("fontVersion")}">${known(item.version)}</td><td class="named" data-label="${t("fontLicense")}">${escape(licenseLabel(item.licenseName))}</td><td class="sub named" data-label="${t("engine")}">${escape(engineNames(item, msg))}</td><td class="act">${controls}</td>`;
 }
 function details(font: FontDetail, item: Entry, heading: HTMLElement) {
   const reason =
@@ -313,11 +312,14 @@ export function installFonts(fetcher: Fetcher, admin: boolean) {
       const view = document.createElement("div");
       view.innerHTML =
         `<h2>${t(isShared ? "fontEveryone" : "fontMine")}</h2>` +
+        (!admin && !isShared
+          ? `<p id="font-weekly-owners" class="small muted">${fontPhraseHtml(msg("fontPersonalUpdates"))}</p>`
+          : "") +
         table(
           "stack",
           [
             t("name"),
-            t(isShared ? "file" : "fontProvider"),
+            t("fontProvider"),
             t("fontVersion"),
             t("fontLicense"),
             t("engine"),
@@ -327,7 +329,10 @@ export function installFonts(fetcher: Fetcher, admin: boolean) {
         ) +
         `<p hidden>${t("fontEmpty")}</p><div class="pager"><button class="btn">${t("previousPage")}</button><button class="btn">${t("nextPage")}</button></div>`;
       const body = required(view.querySelector("tbody"), "tbody"),
-        empty = required(view.querySelector("p"), "p"),
+        empty = required(
+          view.querySelector<HTMLParagraphElement>("p[hidden]"),
+          "p",
+        ),
         back = required(
           view.querySelector<HTMLButtonElement>(".pager button"),
           "back",
@@ -581,10 +586,12 @@ export function installFonts(fetcher: Fetcher, admin: boolean) {
             throw new Error();
           usage.innerHTML =
             "<span>" +
-            t("storageUsed", {
-              used: formatBytes(used),
-              limit: formatBytes(limit),
-            }) +
+            fontPhraseHtml(
+              msg("storageUsed", {
+                used: formatBytes(used),
+                limit: formatBytes(limit),
+              }),
+            ) +
             "</span><span>" +
             t("storageLeft", {
               size: formatBytes(Math.max(0, limit - used)),

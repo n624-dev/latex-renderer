@@ -16,6 +16,11 @@ import {
 } from "../predecessor-recovery.mjs";
 import { stage } from "./transition-stage.mjs";
 import { googleAttempt } from "./stable-google.mjs";
+import {
+  checkMcp,
+  disabledMcp,
+  publicPrerequisites,
+} from "./stable-mcp-fonts.mjs";
 import { checkWeekly, monitor, registration } from "./stable-weekly.mjs";
 
 const system = "/admin/api/v1/system/";
@@ -29,7 +34,7 @@ export function webFailure(error) {
   const frame =
     typeof error?.stack === "string" &&
     error.stack.match(
-      /\n {4}at [^\n]*\/(stable-(?:web-fonts|google|weekly)|predecessor-recovery)\.mjs:(\d+):\d+\)?(?:\n|$)/,
+      /\n {4}at [^\n]*\/(stable-(?:web-fonts|google|weekly|mcp-client|mcp-fonts|agent)|predecessor-recovery)\.mjs:(\d+):\d+\)?(?:\n|$)/,
     );
   const code = [error?.code, error?.cause?.code].find((value) =>
     [
@@ -138,9 +143,9 @@ function client({ session, csrf, csrfToken }, role, id, progress) {
   };
 }
 
-async function account(owner, role, progress) {
+async function account(owner, role, progress, suffix = "") {
   progress.step = role + "-create";
-  const loginName = "ci-font-" + role;
+  const loginName = "ci-font-" + role + suffix;
   const password = randomBytes(32).toString("base64url");
   const { id } = await owner(
     "/admin/api/v1/users",
@@ -155,16 +160,17 @@ async function account(owner, role, progress) {
   assert(id);
   progress.step = role + "-login";
   delete progress.request;
-  const api = client(
-    await verifiedPasswordSession({ id, role, loginName, password }),
-    role,
+  const credentials = await verifiedPasswordSession({
     id,
-    progress,
-  );
+    role,
+    loginName,
+    password,
+  });
+  const api = client(credentials, role, id, progress);
   const scope = role === "admin" ? "shared" : "private";
   await api(role === "admin" ? "/admin/fonts/" : "/app/fonts/");
   const families = () => api(fonts + "families?scope=" + scope);
-  return { id, role, scope, api, families };
+  return { id, role, scope, api, families, session: credentials.session };
 }
 
 async function providers({ families }, expected) {
@@ -196,7 +202,7 @@ async function denied(actor, source, scope = actor.scope) {
   assert.equal(result.error.code, "FONT_FETCH_DENIED");
 }
 
-async function permissions(admin, user, record, pid) {
+async function permissions(admin, user, record, pid, checkOff) {
   const initial = await admin.api(policy);
   assert.deepEqual(initial, {
     enabled: false,
@@ -213,6 +219,7 @@ async function permissions(admin, user, record, pid) {
     await assert.rejects(lstat("/run/latex-renderer-fonts/" + name), {
       code: "ENOENT",
     });
+  await checkOff();
   for (const allowUsers of [false, true]) {
     const expectedRevision = Number(allowUsers);
     const settings = {
@@ -590,7 +597,32 @@ async function runWeb(
   const admin = await account(owner, "admin", progress);
   const user = await account(owner, "user", progress);
   progress.step = "policy";
-  await permissions(admin, user, record, pid);
+  const mcp = [];
+  await permissions(admin, user, record, pid, async () => {
+    for (const route of ["local", "direct", "agent"]) {
+      try {
+        const actor = await account(owner, "user", progress, "-" + route);
+        const options = {
+          route,
+          user: actor,
+          owner,
+          target,
+          record,
+          progress,
+          ctl,
+          show,
+          disabled: false,
+        };
+        mcp.push(options);
+        progress.step = "mcp-" + route + "-disabled";
+        await disabledMcp(options);
+        options.disabled = true;
+      } catch (error) {
+        await capture(error);
+      }
+    }
+    progress.step = "policy";
+  });
   // The two real providers can fail at different boundaries. Finish both
   // attempts and retain every failure, including a failed local fallback.
   progress.step = "fontsource";
@@ -624,6 +656,9 @@ async function runWeb(
     worker,
   }).catch(capture);
   assert.equal(show(unit, "MainPID"), google.restoredPid);
+  for (const options of mcp) await checkMcp(options).catch(capture);
+  progress.step = "mcp-public";
+  await publicPrerequisites(record).catch(capture);
   progress.step = "debian-saved-policy";
   delete progress.request;
   await legacyPolicy(admin, user, ctl, show, record);

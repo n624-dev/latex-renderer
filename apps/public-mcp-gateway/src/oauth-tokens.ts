@@ -87,6 +87,7 @@ export interface TokenExchangeStore {
     hash: string,
     resource: string,
     now: number,
+    limitToAccessToken?: boolean,
   ): ConnectionAuthorization | undefined;
 }
 
@@ -385,12 +386,16 @@ export class GatewayOAuthTokens {
     return tokenResponse(access, refresh, granted, now);
   }
 
-  authenticate(token: string): ConnectionAuthorization | undefined {
+  authenticate(
+    token: string,
+    limitToAccessToken = false,
+  ): ConnectionAuthorization | undefined {
     return validToken(token, "access")
       ? this.storage.accessAuthorization(
           hash(token),
           this.resource,
           this.clock(),
+          limitToAccessToken,
         )
       : undefined;
   }

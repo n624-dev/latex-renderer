@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
   isRendererMcpScope,
+  prepareFontsScope,
   type RendererMcpScope,
 } from "@latex-renderer/contracts";
 
@@ -16,6 +17,7 @@ interface GrantRow {
 
 export class LocalRelayGrants {
   readonly #db: DatabaseSync;
+  #publishing = false;
 
   constructor(path: string) {
     this.#db = new DatabaseSync(path);
@@ -40,6 +42,19 @@ export class LocalRelayGrants {
     this.#db.close();
   }
 
+  // The final authorization runs inside a synchronous Renderer write
+  // transaction. Reserve this separate store through COMMIT or ROLLBACK.
+  // No provider or Worker await occurs while either database is locked.
+  protectPublication(): void {
+    if (this.#publishing) return;
+    this.#db.exec("BEGIN IMMEDIATE");
+    this.#publishing = true;
+    queueMicrotask(() => {
+      this.#publishing = false;
+      this.#db.exec("ROLLBACK");
+    });
+  }
+
   // Offline only. Keep other writers out through the Renderer COMMIT.
   // This connection never publishes a change as part of that transaction.
   withGrantLock(operation: () => boolean): void {
@@ -50,6 +65,43 @@ export class LocalRelayGrants {
     } finally {
       this.#db.exec("ROLLBACK");
     }
+  }
+
+  // An interrupted approval can outlive the process-local pending set.
+  // Only the acknowledgement for this newly issued grant can enable fonts.
+  beginApproval(
+    userId: string,
+    securityVersion: number,
+    scopes: readonly RendererMcpScope[],
+    now: number,
+    clientLabel?: string,
+  ) {
+    const chosen = [...new Set(scopes)];
+    const initial = chosen.filter((scope) => scope !== prepareFontsScope);
+    const id = this.create(userId, securityVersion, initial, now, clientLabel);
+    return {
+      id,
+      acknowledge: () => {
+        if (!chosen.includes(prepareFontsScope)) return;
+        if (
+          this.#db.isTransaction ||
+          this.#db
+            .prepare(
+              `UPDATE local_relay_grants SET scopes_json=?
+           WHERE id=? AND user_id=? AND security_version=? AND expires_at>? AND scopes_json=?`,
+            )
+            .run(
+              JSON.stringify(chosen),
+              id,
+              userId,
+              securityVersion,
+              Date.now(),
+              JSON.stringify(initial),
+            ).changes !== 1
+        )
+          throw new Error("Local approval expired");
+      },
+    };
   }
 
   create(

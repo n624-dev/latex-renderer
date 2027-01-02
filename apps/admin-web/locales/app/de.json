@@ -163,6 +163,7 @@
   "fontPins": "Verwendete, festgelegte oder gerade aktualisierte Schriften lassen sich nicht löschen.",
   "fontDisableNote": "Bestehende Jobs behalten diese Version. Deaktivieren sperrt neue Konvertierungen.",
   "fontMine": "Meine Schriftarten",
+  "fontPersonalUpdates": "Selbst hinzugefügte Schriften werden nicht automatisch aktualisiert.",
   "fontDisableQuestion": "Diese Schriftart deaktivieren?",
   "fontDeleteQuestion": "Diese Schriftart löschen?",
   "fontShareQuestion": "Diese Schriftart für alle freigeben?",

@@ -1,10 +1,19 @@
 import {
   confirmedFontPreferences,
+  fontDeferralLabels,
   fontPreferencesSchema,
 } from "../packages/contracts/src/font-supply.js";
 import { expect, it } from "vitest";
+import { displayLocales } from "@latex-renderer/shared/locale";
+import {
+  adminCatalog,
+  createAdminMessage,
+} from "../apps/admin-web/src/admin-messages.js";
+import { escape } from "../apps/admin-web/src/browser/html.js";
+import { fontPhraseHtml } from "../apps/admin-web/src/font-transfer-messages.js";
 import {
   partitionFontHistory,
+  targetContent,
   readFontUpdates,
 } from "../apps/admin-web/src/browser/admin/font-updates.js";
 import type { Family } from "../apps/admin-web/src/browser/font-families.js";
@@ -145,6 +154,55 @@ it("accepts only disabled collection and complete historical checks in UTC", () 
   ])
     expect(() => read(value)).toThrow();
 });
+
+it.each(displayLocales)(
+  "explains every recorded deferral and the next check once in %s",
+  (locale) => {
+    const catalog = adminCatalog(locale);
+    const view = { adminMessage: createAdminMessage(catalog), esc: escape };
+    const base = { ...target, history: [], historyTruncated: false };
+    const next = escape(catalog.fontRemovalRetry);
+    const checkedAt = "2026-12-28T01:02:03.004Z";
+    const reasons = Object.keys(
+      fontDeferralLabels,
+    ) as (keyof typeof fontDeferralLabels)[];
+    expect(
+      new Set(reasons.map((code) => catalog[fontDeferralLabels[code]])).size,
+    ).toBe(8);
+    for (const reason of reasons) {
+      const html = targetContent(
+        view,
+        {
+          ...base,
+          retirement: {
+            collection: "disabled",
+            lastDeferral: { reason, checkedAt },
+          },
+        },
+        false,
+      );
+      expect(html).toContain(
+        `<dd>${fontPhraseHtml(catalog[fontDeferralLabels[reason]])}</dd>`,
+      );
+      expect(html).toContain(checkedAt);
+      expect(html.split(next)).toHaveLength(2);
+      expect(html).not.toContain("font-target-");
+      expect(html).not.toContain(escape(catalog.versionDetails));
+      expect(html).not.toContain(`>${reason}<`);
+    }
+    for (const item of [
+      base,
+      {
+        ...base,
+        retirement: { collection: "disabled" as const, lastDeferral: null },
+      },
+    ]) {
+      const html = targetContent(view, item, true);
+      expect(html).not.toContain(next);
+      expect(html).not.toContain("font-removal");
+    }
+  },
+);
 
 it("accepts older successes and only marks finished retained successes as retired", () => {
   const success = target.history[1];

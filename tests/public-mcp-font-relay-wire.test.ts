@@ -1,3 +1,6 @@
+import { lookup, replies, requests, sent } from "./fixtures/font-provider.js";
+// Install the offline reader before transferFixture imports Worker inspection.
+import { start as startReader } from "./helpers/font-load-reader.js";
 import {
   displayLocales,
   type DisplayLocale,
@@ -19,10 +22,13 @@ import {
   checkFontCatalogue,
   toolName,
 } from "./helpers/font-mcp.js";
+import { createPersonalFontRelay } from "../apps/public-mcp-gateway/src/personal-font-relay.js";
+import { createRemoteMcpRuntime } from "../apps/remote-mcp/src/runtime.js";
+import { transferFixture } from "./helpers/font-transfer.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
+import { DEFAULT_RESOURCE_LIMITS, sha256Hex } from "@latex-renderer/shared";
 import { createFontPreparationViews } from "../packages/renderer-core/src/font-preparation-view.js";
 import { previewRemoteRegistration } from "../apps/remote-mcp/src/font-registration.js";
 import { releaseTime } from "./fixtures/font-release.js";
@@ -95,9 +101,11 @@ function fixture(
   renderer = true,
   updated = true,
   scenario?: "register" | "cancel" | "lost" | "tool" | "catalogue",
+  live?: Awaited<ReturnType<typeof transferFixture>>,
 ) {
   // Discovery needs the live grant and transport, but no registration supply.
   const fullCatalogue = scenario === "catalogue";
+  const relayLimits = live ? { ...limits, timeoutMs: 15000 } : limits;
   const mode = fullCatalogue ? undefined : scenario;
   if (mode) {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -115,27 +123,28 @@ function fixture(
   const storageRoot = mode
     ? mkdtempSync(join(tmpdir(), "relay-registration-"))
     : "";
-  const database = new RendererDatabase(
-    mode ? join(storageRoot, "renderer.db") : ":memory:",
-  );
+  const database =
+    live?.db ??
+    new RendererDatabase(mode ? join(storageRoot, "renderer.db") : ":memory:");
   const sourceId = "source_" + "a".repeat(32);
   const grants = new LocalRelayGrants(":memory:");
   const store = new SqliteConnectionStore(":memory:");
   onTestFinished(() => {
     vi.restoreAllMocks();
-    database.close();
+    if (!live) database.close();
     grants.close();
     store.close();
     if (storageRoot) rmSync(storageRoot, { recursive: true, force: true });
   });
-  database.migrate();
-  database.users.insertInvitation({
-    id: userId,
-    displayName: userId,
-    role: "user",
-    createdBy: "test",
-    timestamp,
-  });
+  if (!live) database.migrate();
+  if (!live)
+    database.users.insertInvitation({
+      id: userId,
+      displayName: userId,
+      role: "user",
+      createdBy: "test",
+      timestamp,
+    });
   database.sources.insertReserved({
     id: sourceId,
     ownerUserId: userId,
@@ -151,7 +160,14 @@ function fixture(
   const granted = fullCatalogue ? rendererMcpScopes : scopes;
   const access = issueToken(database, granted);
   const grant =
-    kind === "agent" ? grants.create(userId, 1, granted, now) : access.grantId;
+    kind === "agent"
+      ? grants.create(
+          userId,
+          defined(database.users.get(userId)).security_version,
+          granted,
+          now,
+        )
+      : access.grantId;
   const instance = createAgentEnrollmentKeys();
   const { instanceId } = instance;
   store.putVerifiedInstance({ id: instanceId, publicKey: "instance" });
@@ -282,29 +298,44 @@ function fixture(
       history.matchesRetry(rpcId, originalRpcId, reference),
     mode === "tool" || fullCatalogue ? { review, preview } : undefined,
   );
-  const mcp = createRemoteMcpHandler(
-    new RemoteRenderService(database, ".", "renderer:test", publicOrigin),
-    "test",
-  );
-  vi.spyOn(mcp, "fetch").mockImplementation(() =>
-    Promise.resolve(
-      Response.json({
-        result:
-          mode === "tool"
-            ? {
-                structuredContent: {
-                  success: true,
-                  result: {
-                    capabilities: {
-                      connection: { operations: ["get_profile"] },
+  const runtime =
+    live &&
+    createRemoteMcpRuntime({
+      ...live.deps,
+      publicOrigin,
+      rendererVersion: live.config.image,
+      maxQueueLength: 100,
+      maxOutputBytes: 1024 * 1024,
+      artifactRetentionHours: 24,
+      storageRoot: live.config.storageRoot,
+    });
+  if (runtime) onTestFinished(() => runtime.personalFonts.dispose());
+  const mcp =
+    runtime?.mcp ??
+    createRemoteMcpHandler(
+      new RemoteRenderService(database, ".", "renderer:test", publicOrigin),
+      "test",
+    );
+  if (!live)
+    vi.spyOn(mcp, "fetch").mockImplementation(() =>
+      Promise.resolve(
+        Response.json({
+          result:
+            mode === "tool"
+              ? {
+                  structuredContent: {
+                    success: true,
+                    result: {
+                      capabilities: {
+                        connection: { operations: ["get_profile"] },
+                      },
                     },
                   },
-                },
-              }
-            : {},
-      }),
-    ),
-  );
+                }
+              : {},
+        }),
+      ),
+    );
   const deps = {
     database,
     publicOrigin,
@@ -312,7 +343,9 @@ function fixture(
     browserAuth: legacyTestBrowserAuth(database, {
       verify: () => Promise.reject(new Error("Unexpected session")),
     }),
-    ...(renderer && { offlineFonts: fonts }),
+    ...(runtime
+      ? { personalFonts: runtime.personalFonts }
+      : renderer && { offlineFonts: fonts }),
   };
   const local = createLocalRelay(deps, {
     grants,
@@ -332,13 +365,18 @@ function fixture(
     localRelay: local.handle,
   });
   const bodies: string[] = [];
-  const hooks: { response?: (response: Response) => Promise<Response> } = {};
+  const hooks: {
+    response?: (response: Response) => Promise<Response>;
+    request?: (input: Request) => void;
+  } = {};
   async function post(url: URL, init: RequestInit) {
     if (typeof init.body !== "string") throw new Error("Missing POST");
     bodies.push(init.body);
     const headers = new Headers(init.headers);
     headers.set("Host", url.host);
-    const received = await app.fetch(new Request(url, { ...init, headers }));
+    const forwarded = new Request(url, { ...init, headers });
+    hooks.request?.(forwarded);
+    const received = await app.fetch(forwarded);
     const response = new Response(await received.arrayBuffer(), received);
     return hooks.response ? hooks.response(response) : response;
   }
@@ -346,7 +384,7 @@ function fixture(
     store,
     keys,
     maxResponseBytes: maximumBytes,
-    timeoutMs: limits.timeoutMs,
+    timeoutMs: relayLimits.timeoutMs,
     request: async ({ url, body, bearer, signal }): Promise<unknown> => {
       const response = await post(url, {
         method: "POST",
@@ -362,8 +400,8 @@ function fixture(
     },
   });
   const { connection } = createAgent({
-    ...limits,
-    offlineFonts: updated,
+    ...relayLimits,
+    ...(!live && { offlineFonts: updated }),
     origin,
     instanceId,
     transportId: transport.id,
@@ -437,7 +475,7 @@ function fixture(
   }
   const files = attach();
   const sockets = createGatewayAgentSockets({
-    ...limits,
+    ...relayLimits,
     origin,
     store,
     offlineChannels: channels,
@@ -469,8 +507,8 @@ function fixture(
   const signal = cancel.signal;
   const route = () =>
     kind === "https"
-      ? https.offlineFontRoute(token.id, grant, mcpUrl)
-      : sockets.offlineFontRoute(transport.id, grant);
+      ? https.fontRoute(token.id, grant, mcpUrl)
+      : sockets.fontRoute(transport.id, grant);
   const open = (id = binding.operationId) =>
     history.open(route(), id, {}, signal, expiresAt, receiptExpiresAt);
   function replace() {
@@ -549,10 +587,24 @@ function fixture(
           concurrency: 2,
         }),
       }),
-      offlineFonts: () => ({ history: transportHistory, route: route() }),
+      ...(live
+        ? {
+            personalFonts: createPersonalFontRelay(
+              store,
+              dispatch,
+              references,
+              tokens,
+              route,
+            ),
+          }
+        : {
+            offlineFonts: () => ({ history: transportHistory, route: route() }),
+          }),
     });
     return {
       review,
+      references,
+      auth: session.auth,
       call: (args?: object, name?: string) =>
         fontRpc(handle, origin, session.token, args, name),
       catalogue: (locale: DisplayLocale) =>
@@ -565,6 +617,11 @@ function fixture(
   }
   return {
     gateway,
+    removeAuthorization: () => store.disconnect(token.id, time, false),
+    revokeGrant: () =>
+      kind === "agent"
+        ? grants.revoke(grant)
+        : database.remoteMcp.revokeFamily(grant, new Date(time).toISOString()),
     tokens,
     preview,
     bodies,
@@ -695,6 +752,7 @@ describe.each(["agent", "https"] as const)(
         } else await session.send();
         await session.send();
         expect(f.inner).toHaveLength(1);
+        expect(startReader).toHaveBeenCalledOnce();
         expect(f.readRecord).not.toHaveBeenCalled();
         const outcome =
           mode === "cancel" ? "cancelled-before-commit" : "committed";
@@ -1086,9 +1144,11 @@ describe.each(["agent", "https"] as const)("%s public font tool", (kind) => {
     const confirm = { action: "confirm", reference, digest };
     await g.call(confirm);
     expect(f.database.fonts.list(userId)).toHaveLength(0);
+    expect(startReader).not.toHaveBeenCalled();
     g.review.approve(view);
     await g.call(confirm);
     await g.call(confirm);
+    expect(startReader).toHaveBeenCalledOnce();
     expect(f.database.fonts.list(userId)).toHaveLength(1);
     f.advance(31000);
     expect(
@@ -1114,5 +1174,296 @@ describe.each(["agent", "https"] as const)("%s public font tool", (kind) => {
         "mcp/www_authenticate": [expect.stringContaining("mcp:fonts:prepare")],
       },
     });
+  });
+});
+
+const liveSearch = {
+  action: "search",
+  source: "github-releases",
+  query: "Example/Demo",
+};
+
+let providerTime = 0;
+function githubProvider() {
+  // Give each case its own provider rate window while keeping deadlines live.
+  const now = performance.now.bind(performance);
+  providerTime += 120_000;
+  vi.spyOn(performance, "now").mockImplementation(() => now() + providerTime);
+  const bytes = Buffer.from("opaque");
+  const base = "https://api.github.com/repos/" + liveSearch.query;
+  const asset = {
+    id: 91,
+    state: "uploaded",
+    url: base + "/releases/assets/91",
+    name: "Example.ttf",
+    size: bytes.length,
+    digest: "sha256:" + sha256Hex(bytes),
+  };
+  const row = {
+    id: 23,
+    url: base + "/releases/23",
+    immutable: true,
+    draft: false,
+    prerelease: false,
+    tag_name: "v1.0",
+    assets: [asset],
+  };
+  const repo = { id: 45, full_name: liveSearch.query, private: false };
+  for (const value of [repo, row, [row], repo, row])
+    replies.push({ body: Buffer.from(JSON.stringify(value)) });
+  replies.push({ body: bytes });
+}
+
+async function liveFixture(kind: Kind) {
+  const worker = await transferFixture();
+  githubProvider();
+  const f = fixture(kind, true, true, undefined, worker);
+  const g = f.gateway();
+  async function prepare() {
+    worker.policy(2);
+    const page = (await g.call(liveSearch)).structuredContent?.result as {
+      reference: string;
+      digest: string;
+    };
+    const repo = "/repos/" + liveSearch.query;
+    expect(sent).toEqual([repo, repo + "/releases/latest", repo + "/releases"]);
+    expect(page).toMatchObject({ status: "candidates", total: 1 });
+    expect(page.reference).toMatch(/^lrref_/);
+    const selecting = g.call({
+      action: "select",
+      reference: page.reference,
+      digest: page.digest,
+      index: 0,
+    });
+    await worker.processNext();
+    const selected = (await selecting).structuredContent?.result as typeof page;
+    expect(sent.slice(3)).toEqual([
+      repo,
+      repo + "/releases/23",
+      repo + "/releases/assets/91",
+    ]);
+    for (const request of requests)
+      expect(request.servername).toBe("api.github.com");
+    expect(selected).toMatchObject({
+      status: "confirmation_required",
+      names: ["Test"],
+    });
+    expect(selected.digest).not.toBe(page.digest);
+    expect(
+      await g.call({
+        action: "confirm",
+        reference: page.reference,
+        digest: selected.digest,
+      }),
+    ).toMatchObject({ isError: true });
+    expect(worker.db.fonts.list(userId)).toEqual([]);
+    return {
+      action: "confirm",
+      reference: selected.reference,
+      digest: selected.digest,
+    };
+  }
+  return { worker, f, g, prepare };
+}
+
+describe.each(["agent", "https"] as const)("%s personal font relay", (kind) => {
+  it("requires both settings and lists the additive schema in every locale", async () => {
+    const { g, worker } = await liveFixture(kind);
+    for (const locale of displayLocales) {
+      const catalog = await g.catalogue(locale);
+      checkFontCatalogue(catalog);
+      const { tools } = catalog as unknown as { tools: { name: string }[] };
+      expect(tools.find((tool) => tool.name === toolName)).toHaveProperty(
+        "inputSchema.properties.action.enum",
+        ["preview", "confirm", "cancel", "result", "search", "select"],
+      );
+    }
+    for (const input of [
+      { ...liveSearch, source: "debian-main" },
+      { ...liveSearch, query: "https://example.org" },
+    ])
+      expect(await g.call(input)).toMatchObject({ isError: true });
+    expect((await g.call(liveSearch)).structuredContent?.result).toEqual({
+      status: "stopped",
+    });
+    worker.policy(1, false);
+    expect((await g.call(liveSearch)).structuredContent?.result).toEqual({
+      status: "stopped",
+    });
+    expect(lookup).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
+  });
+  it("recovers a lost confirmation once and creates a render with the sealed private ID", async () => {
+    const { g, worker, f, prepare } = await liveFixture(kind);
+    const confirm = await prepare();
+    for (const change of [
+      { digest: "0".repeat(64) },
+      { reference: "A".repeat(43) },
+      { userId: "owner" },
+      { scope: "shared" },
+      { index: 1 },
+    ])
+      expect(await g.call({ ...confirm, ...change })).toMatchObject({
+        isError: true,
+      });
+    expect(worker.load).not.toHaveBeenCalled();
+    let lost: unknown;
+    f.hooks.response = async (response) => {
+      const body = (await response.clone().json()) as {
+        result?: { value?: { status?: string } };
+      };
+      if (body.result?.value?.status !== "committed") return response;
+      lost = body.result.value;
+      throw new Error("Lost reply");
+    };
+    const missing = g.call(confirm);
+    await worker.processNext();
+    expect((await missing).structuredContent?.result).toEqual({
+      status: "unknown",
+    });
+    delete f.hooks.response;
+    const result = (await g.call({ ...confirm, action: "result" }))
+      .structuredContent?.result as { fontIds: string[] };
+    expect(result).toMatchObject({ status: "committed" });
+    expect(result.fontIds).toHaveLength(1);
+    expect(result.fontIds[0]).toMatch(/^lrref_/);
+    expect((await g.call(confirm)).structuredContent?.result).toEqual(result);
+    expect(worker.load).toHaveBeenCalledOnce();
+    expect(worker.fetched).toHaveBeenCalledOnce();
+    expect(worker.db.fonts.list(userId)).toMatchObject([{ scope: "private" }]);
+    expect(worker.db.fonts.list("owner")).toEqual([]);
+    const id = defined(worker.db.fonts.list(userId)[0]).id;
+    expect(lost).toEqual({ status: "committed", fontIds: [id] });
+    expect(sent).toHaveLength(6);
+    const render = await g.call(
+      {
+        inlineSource: String.raw`\documentclass{article}
+\usepackage{fontspec}
+\setmainfont{Test}
+\begin{document}Test\end{document}`,
+        engine: "lualatex",
+        fontIds: result.fontIds,
+      },
+      "create_render",
+    );
+    expect(JSON.stringify(render)).not.toContain(id);
+    const job = (
+      render.structuredContent?.result as { job: { fontIds: string[] } }
+    ).job;
+    expect(
+      worker.db.raw.prepare("SELECT font_id FROM job_fonts").all(),
+    ).toEqual([{ font_id: id }]);
+    expect(job.fontIds).toHaveLength(1);
+    expect(
+      g.references.open(g.auth, "object", defined(job.fontIds[0])),
+    ).toEqual(id);
+    for (const changed of [
+      { id: "other" },
+      { localGrantId: "other" },
+      { profileId: "other" },
+      { clientId: "other" },
+      { transportId: "other" },
+    ])
+      expect(() =>
+        g.references.arguments(
+          { ...g.auth, ...changed },
+          { fontIds: result.fontIds },
+        ),
+      ).toThrow();
+    const calls = f.bodies
+      .map((body) => extendedFontRelay.safeParse(JSON.parse(body)).data)
+      .filter((v) => v !== undefined);
+    expect(calls).toHaveLength(5);
+    expect(new Set(calls.map((call) => call.fontRpcId)).size).toBe(
+      calls.length,
+    );
+    for (const call of calls) {
+      expect(call.fontDeadline).toBeGreaterThan(Date.now());
+      expect(call.fontDeadline).toBeLessThanOrEqual(Date.now() + 15000);
+    }
+  });
+  it("caps the forwarded deadline at the public authorization expiry", async () => {
+    const { f, g } = await liveFixture(kind);
+    f.advance(119000);
+    await g.call(liveSearch);
+    const call = extendedFontRelay.parse(JSON.parse(defined(f.bodies.at(-1))));
+    expect(call.fontDeadline).toBe(g.auth.expiresAt);
+  });
+  it("rejects expired or missing deadlines before any provider request", async () => {
+    const { worker, f } = await liveFixture(kind);
+    worker.policy();
+    const input = {
+      ...f.envelope({ ...prepare, arguments: liveSearch }),
+      fontRpcId: randomUUID(),
+    };
+    expect((await f.raw(input)).status).toBe(400);
+    expect((await f.raw({ ...input, fontDeadline: Date.now() })).status).toBe(
+      412,
+    );
+    expect(lookup).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
+  });
+  it.each([
+    "replace",
+    "cancel",
+    "expire",
+    "revoke",
+    "owner",
+    "policy",
+    "disconnect",
+  ] as const)("blocks publication on %s", async (failure) => {
+    const { g, worker, f, prepare } = await liveFixture(kind);
+    const confirm = await prepare();
+    if (failure === "replace") {
+      f.replace();
+      expect(await g.call(confirm)).toMatchObject({ isError: true });
+      expect(worker.load).not.toHaveBeenCalled();
+    } else if (failure === "cancel") {
+      expect(
+        (await g.call({ ...confirm, action: "cancel" })).structuredContent
+          ?.result,
+      ).toEqual({ status: "cancellation_requested" });
+      expect((await g.call(confirm)).structuredContent?.result).toEqual({
+        status: "unknown",
+      });
+      expect(worker.load).not.toHaveBeenCalled();
+    } else {
+      let signal: AbortSignal | undefined;
+      f.hooks.request = (request) => {
+        signal = request.signal;
+      };
+      const pending = g.call(confirm);
+      if (failure === "disconnect") {
+        const original = defined(worker.load.getMockImplementation());
+        worker.load.mockImplementationOnce(async (...args) => {
+          expect(f.removeAuthorization()).toBe(true);
+          await vi.waitFor(() => expect(signal?.aborted).toBe(true));
+          return original(...args);
+        });
+      } else
+        worker.hook.mockImplementationOnce(() => {
+          if (failure === "expire") f.advance(31000);
+          else if (failure === "owner")
+            worker.db.raw.exec(
+              "UPDATE users SET security_version=security_version+1 WHERE id='alice'",
+            );
+          else if (failure === "policy") worker.policy(3, false);
+          else f.revokeGrant();
+        });
+      await worker.processNext();
+      await pending;
+      if (failure === "disconnect") {
+        expect(signal?.aborted).toBe(true);
+        if (kind === "agent")
+          expect(f.frames).toContainEqual(
+            expect.objectContaining({ cancel: true }),
+          );
+      } else expect(worker.hook).toHaveBeenCalledOnce();
+    }
+    expect(worker.db.fonts.list(userId)).toEqual([]);
+    expect(worker.db.fonts.list("owner")).toEqual([]);
+    expect(
+      worker.db.raw.prepare("SELECT 1 FROM font_family_lookups").get(),
+    ).toBeUndefined();
   });
 });

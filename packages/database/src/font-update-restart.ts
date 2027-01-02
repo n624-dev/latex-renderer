@@ -4,10 +4,12 @@ import { join } from "node:path";
 import { fontSourceSchema } from "@latex-renderer/contracts/font-supply";
 import { AppError, nowIso, randomSecret } from "@latex-renderer/shared";
 import { acquireMutationLockOnHandle } from "../../../deploy/scripts/mutation-lock.mjs";
+import { readFontLookup } from "./font-lookup.js";
 import { isFamilyItem } from "./font-family.js";
 import { fontsourceContinuity } from "./font-evidence.js";
 import { brokenFontReferences } from "./font-selection.js";
 import {
+  familyGeneration,
   FontUpdates,
   validateFontUpdates,
   runningFontUpdate,
@@ -153,6 +155,44 @@ function reviewKey(
   ]);
 }
 
+// Use the existing 128-bit attempt slot. Only a server-derived digest
+// goes into the operation ID, never a credential or a raw MCP reference.
+function personalKey(attempt: string) {
+  check(/^[a-f0-9]{64}$/.test(attempt));
+  return (
+    "updop_f1_" + Buffer.from(attempt.slice(0, 32), "hex").toString("base64url")
+  );
+}
+
+export function personalFamilyResult(
+  db: RendererDatabase,
+  owner: string,
+  attempt: string,
+) {
+  const row = db.raw
+    .prepare(
+      `
+ SELECT o.id,r.font_id FROM font_update_operations o
+ JOIN font_update_targets t ON t.id=o.target_id
+ JOIN font_update_registrations r ON r.operation_id=o.id AND r.position=0
+ JOIN font_versions f ON f.id=r.font_id
+ WHERE o.id GLOB ? AND o.type='apply' AND o.role='active' AND o.status='succeeded'
+ AND t.owner_user_id=? AND f.owner_user_id=? AND f.scope='private' AND f.state='ready'`,
+    )
+    .get(personalKey(attempt) + "_*", owner, owner);
+  if (!row || typeof row.font_id !== "string") return;
+  const generation = familyGeneration(db.raw, row.font_id);
+  if (
+    !generation?.target ||
+    generation.op.id !== row.id ||
+    !isFamilyItem(generation.target.item_id) ||
+    readFontLookup(db.raw, generation.op.id)?.source !==
+      generation.target.provider
+  )
+    return;
+  return { id: row.font_id, provider: generation.target.provider };
+}
+
 function attemptKey(db: RendererDatabase, candidate: FontUpdateAttempt) {
   if (candidate.type === "apply") {
     check(!("operationId" in candidate));
@@ -188,8 +228,9 @@ export async function withFontUpdateOwner<T>(
     directoryId: string,
   ) => string,
   work: (id: string, checkOwner: () => void) => Promise<T>,
-  // Live browser grant, never serialized into an attempt or reused at restart.
+  // Live private grant, never serialized into an attempt or reused at restart.
   privateAddition?: () => boolean,
+  personalAttempt?: string,
 ) {
   requireIdleWriter(db);
   const prepare = typeof input === "function" ? input : structuredClone(input);
@@ -223,20 +264,26 @@ export async function withFontUpdateOwner<T>(
           target.revision === revision,
       );
       const startedAt = nowIso();
-      const storageId = fontOperationId(
-        db.raw,
-        target,
-        directory,
-        attemptKey(db, candidate),
-        {
-          review,
-          targetId,
-          revision: revision + 1,
-          type,
-          startedAt,
-          pin: encode(pin),
-        },
-      );
+      let key: string;
+      if (personalAttempt !== undefined) {
+        check(privateAddition?.() === true && type === "apply");
+        key = personalKey(personalAttempt);
+        check(
+          !db.raw
+            .prepare(
+              "SELECT 1 FROM font_update_operations WHERE id GLOB ? LIMIT 1",
+            )
+            .get(key + "_*"),
+        );
+      } else key = attemptKey(db, candidate);
+      const storageId = fontOperationId(db.raw, target, directory, key, {
+        review,
+        targetId,
+        revision: revision + 1,
+        type,
+        startedAt,
+        pin: encode(pin),
+      });
       check(
         admit(
           storageId,

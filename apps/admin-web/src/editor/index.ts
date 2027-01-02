@@ -176,6 +176,7 @@ export async function installEditor(
   accountLocale?: string,
   userId?: string,
   resumeSession?: SessionRecovery,
+  genericFailure?: string,
 ): Promise<void> {
   const section = element("app-editor");
   installDialogTriggers();
@@ -713,9 +714,9 @@ export async function installEditor(
   function clearFileNotice() {
     if (noticeContent() === fileNotice) clear(notice);
   }
-  function reportFileError(error: unknown) {
+  function reportFileError(error: unknown, readPath?: string) {
     const previous = noticeContent();
-    showError(error, notice);
+    showError(error, notice, readPath);
     // A draft conflict is shown in the banner instead.
     if (noticeContent() !== previous) fileNotice = noticeContent();
   }
@@ -866,7 +867,7 @@ export async function installEditor(
       );
   }
 
-  function showError(error: unknown, target: HTMLElement) {
+  function showError(error: unknown, target: HTMLElement, readPath?: string) {
     const failure = error as { code?: string; status?: number } | null;
     const status = failure?.status;
     const renewed = failure?.code === "CSRF_TOKEN_REQUIRED";
@@ -892,7 +893,17 @@ export async function installEditor(
       failure?.code === "FONT_NOT_FOUND"
     )
       setText(target, "fontUnavailable");
-    else if (error instanceof Error && !(error instanceof TypeError)) {
+    else if (readPath && status !== 401 && status !== 403) {
+      // Keep specific server and connection errors, but avoid a second generic retry prompt.
+      const reason =
+        error instanceof Error && !(error instanceof TypeError)
+          ? error.message
+          : connectionMessage();
+      setText(target, "fileReadFailed", {
+        path: readPath,
+        reason: reason && reason !== genericFailure ? " " + reason : "",
+      });
+    } else if (error instanceof Error && !(error instanceof TypeError)) {
       translated.delete(target);
       delete target.dataset.state;
       target.textContent = error.message;
@@ -1097,8 +1108,16 @@ export async function installEditor(
         setText(source, "attachment");
         return true;
       }
-      const value =
-        prefetchedText ?? (await readDraftFile(path, current().version));
+      let value = prefetchedText;
+      if (value === undefined) {
+        try {
+          value = await readDraftFile(path, current().version);
+        } catch (error) {
+          if (recovery) throw error;
+          reportFileError(error, path);
+          return false;
+        }
+      }
       if (changed() || !isAlive() || accessBlocked()) return false;
       previousEditor?.destroy();
       selected = path;

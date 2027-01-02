@@ -1,6 +1,7 @@
-import type {
-  OfflineFontRoute,
-  OfflineFontRevoke,
+import {
+  fontRelayFields,
+  type FontRoute,
+  type FontRevoke,
 } from "./font-relay-transport.js";
 import { randomBytes } from "node:crypto";
 import type { Server } from "node:http";
@@ -160,7 +161,7 @@ export function createGatewayAgentSockets(options: {
 
   async function deliverRevocations(
     transportId: string,
-    observe?: OfflineFontRevoke,
+    observe?: FontRevoke,
   ): Promise<void> {
     const channel = agents.control(transportId);
     if (!channel || delivering.has(transportId)) return;
@@ -484,7 +485,8 @@ export function createGatewayAgentSockets(options: {
   }
 
   const dispatch: DispatchTransport = async ({
-    offlineFont,
+    fontRelay,
+    remainingMs = options.timeoutMs,
     authorization,
     transport,
     operation,
@@ -515,16 +517,15 @@ export function createGatewayAgentSockets(options: {
           reply,
         )
       : undefined;
-    if (offlineFont) {
+    if (fontRelay) {
       const control = agents.control(transport.id);
       if (
-        !options.offlineChannels ||
         !control ||
         control.generation !== channel.generation ||
         agents.files(transport.id, control.generation) !== channel
       )
         throw new DispatchFailure("connection_offline");
-      offlineFont.check(
+      fontRelay.check(
         {
           kind: "agent",
           control,
@@ -546,10 +547,13 @@ export function createGatewayAgentSockets(options: {
           grant: authorization.localGrantId,
           scopes: authorization.scopes,
           operation: transfer?.operation ?? operation,
-          ...(offlineFont?.fontRpcId && { fontRpcId: offlineFont.fontRpcId }),
+          ...fontRelayFields(
+            fontRelay,
+            Date.now() + Math.min(remainingMs, options.timeoutMs),
+          ),
         },
         deadline,
-        Boolean(transfer),
+        Boolean(transfer || fontRelay?.fontRpcId),
         reply?.complete,
       )
       .finally(() => {
@@ -606,11 +610,7 @@ export function createGatewayAgentSockets(options: {
 
   return {
     listen,
-    offlineFontRoute(
-      transportId: string,
-      grant: string,
-    ): OfflineFontRoute | undefined {
-      if (!options.offlineChannels) return;
+    fontRoute(transportId: string, grant: string): FontRoute | undefined {
       const control = agents.control(transportId);
       if (!control) return;
       const generation = control.generation;

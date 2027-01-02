@@ -8,6 +8,7 @@ import { type Identity } from "../session-recovery.js";
 import { fillMessage } from "../message-template.js";
 import {
   batchActions,
+  updatePdfSaveScope,
   canSaveAllPdfs,
   confirmStop,
   conversionSelection,
@@ -1221,15 +1222,9 @@ export function installRender(
         busy ||
         !members.some(retryable) ||
         (uncertain.length > 0 && slots <= retained.size);
+      const pdfs = pdfTasks();
       const all =
-        !busy &&
-        !uncertain.length &&
-        retry.hidden &&
-        canSaveAllPdfs(pdfTasks());
-      const saveLabel = message(
-        all ? "saveAllPdfs" : "downloadAllSuccessfulPdfs",
-      );
-      if (download.textContent !== saveLabel) download.textContent = saveLabel;
+        !busy && !uncertain.length && retry.hidden && canSaveAllPdfs(pdfs);
       const attached = results.parentElement === choices;
       checkRetry.classList.toggle("primary", !confirmation.hidden);
       retry.classList.toggle(
@@ -1246,10 +1241,9 @@ export function installRender(
         retry.hidden ||
         !!form.closest("[data-readonly]") ||
         slots <= retained.size;
-      download.hidden = !members.some(({ submission: s }) =>
-        finishedPdf(s.job),
-      );
+      download.hidden = !pdfs.some(({ job }) => finishedPdf(job));
       download.disabled = downloading || download.hidden;
+      updatePdfSaveScope(download, pdfs);
     };
     const cancel = async (s: Submission) => {
       if (s.state.kind !== "accepted") return;

@@ -42,6 +42,7 @@ export const adminLabels = selected ?? ({} as Labels);
 export const keyWords = selected ?? {
   name: "Name",
   scopes: "Scopes",
+  findMyFonts: "Find and add my fonts",
   save: "Save",
   renderingKey: "Rendering key",
   adminKeyOwnersOnly: "Admin key (owners only)",

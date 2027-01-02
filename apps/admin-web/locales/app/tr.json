@@ -163,6 +163,7 @@
   "fontPins": "Kullanılan, sabitlenmiş veya güncellenmekte olan yazı tipleri silinemez.",
   "fontDisableNote": "Mevcut işler bu sürümü korur. Devre dışı bırakmak yeni dönüştürmeleri engeller.",
   "fontMine": "Yazı tiplerim",
+  "fontPersonalUpdates": "Kendiniz eklediğiniz yazı tipleri otomatik olarak güncellenmez.",
   "fontDisableQuestion": "Bu yazı tipi devre dışı bırakılsın mı?",
   "fontDeleteQuestion": "Bu yazı tipi silinsin mi?",
   "fontShareQuestion": "Bu yazı tipi herkesle paylaşılsın mı?",

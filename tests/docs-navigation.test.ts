@@ -1,9 +1,11 @@
+import { displayLocales } from "@latex-renderer/shared/locale";
 import { describe, expect, it } from "vitest";
 import { readBrowserAsset } from "../apps/admin-web/src/browser-assets.js";
 import { styles } from "../apps/admin-web/src/assets/styles.js";
 import { createWebApp } from "../apps/admin-web/src/app.js";
 import {
   docsPage,
+  getPublicDocs,
   publicDocs,
   publicDocsSearchJson,
   renderPublicDoc,
@@ -79,6 +81,32 @@ describe("documentation navigation", () => {
     expect(index).not.toContain(heading);
     expect(index).toContain("サーバー設定ウィザード");
   });
+
+  it.each(displayLocales)(
+    "keeps migration headings and commands out of search in %s",
+    (locale) => {
+      const reference = getPublicDocs(locale).find(
+        ({ slug }) => slug === "reference",
+      );
+      const id = "v1-2-xのroot-updaterから権限分離updaterへ移行する場合";
+      const heading = reference?.headings.find((item) => item.id === id);
+      if (!reference || !heading) throw new Error("Missing migration heading");
+      expect(heading.historical).toBe(true);
+      expect(reference.html).toContain(`id="${id}"`);
+      expect(reference.html).toContain(
+        "bootstrap-update-manager-transition.sh",
+      );
+      expect(reference.searchableMarkdown).not.toContain(heading.text);
+      expect(reference.searchableMarkdown).not.toContain(
+        "bootstrap-update-manager-transition.sh",
+      );
+      const index = publicDocsSearchJson(locale);
+      expect(index).not.toContain(heading.text);
+      // Search normalizes punctuation, including the hyphens in the script name.
+      expect(index).not.toContain("bootstrap update manager transition.sh");
+      expect(index).not.toContain(JSON.stringify(id));
+    },
+  );
 
   it("serves every public guide from the compatibility Web", async () => {
     const app = createWebApp(distribution);

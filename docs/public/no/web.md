@@ -6,8 +6,8 @@ description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra ti
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "16c536cab658"
-translatedFrom: "434e246d9fa8"
+revision: "ef11e2d506eb"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
@@ -37,6 +37,8 @@ Hvis du vil bruke en annen motor enn LuaLaTeX, velger du den under **Mål og utd
 **[Skrifter](/app/fonts/)** Se hvor mye plass du bruker. Velg et navn for å se stiler, dato for tillegg og lisens. Sjekk begrensningene for innebygging av hver stil før du deler.
 
 Åpne en rad under automatiske oppdateringer i [skriftadministrasjonen](/admin/fonts/) for å se historikken til en delt skrift du har lagt til. De øvrige oppdateringene dine vises under listen. Skrifter som eies av vanlige brukere, oppdateres ikke ukentlig.
+
+**Hvis slettingen ble utsatt** Serveren beholdt den gamle versjonen og sjekker om den kan slettes trygt før neste forsøk.
 
 Velg en tillatt kilde. Søk etter navn i Google Fonts og Fontsource. Velg et delsett i Fontsource. Den nyeste versjonen i WOFF2 brukes. Skriv inn `owner/repository` i GitHub Releases og velg en fil. Den nyeste stabile versjonen er forhåndsvalgt. Filopplasting har egen tillatelse.
 

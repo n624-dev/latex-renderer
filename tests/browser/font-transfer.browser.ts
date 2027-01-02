@@ -652,9 +652,11 @@ for (const locale of ["ja", "en"] as const)
         expect(await panel.innerText()).toContain("Bold 700");
         const results = page.locator("#font-updates");
         expect(await results.innerText()).toContain(m.fontCheckFailed);
-        expect(await panel.locator(".main summary strong").innerText()).toBe(
-          m.disabled,
-        );
+        expect(
+          await panel
+            .locator('.main summary [data-icon="stopped"]')
+            .innerText(),
+        ).toBe(m.disabled);
         expect(
           await panel.locator("time").locator("..").getAttribute("data-label"),
         ).toBe(m.fontDate);
@@ -671,19 +673,40 @@ for (const locale of ["ja", "en"] as const)
           await page.setViewportSize({ width, height: 900 });
           await checkTextReflow(failure);
           await checkSingleLine(panel.locator("time"));
-          expect(
-            await panel.locator(".main summary").evaluate((node) => {
-              const mark = node.querySelector("strong");
-              const name = mark?.nextSibling;
-              if (!mark || !name) return false;
-              const range = document.createRange();
-              range.selectNodeContents(name);
-              return (
-                range.getBoundingClientRect().top <
-                mark.getBoundingClientRect().bottom
-              );
-            }),
-          ).toBe(true);
+          for (const area of [panel, results]) {
+            const status = area.locator(
+              '.main summary .status[data-icon="stopped"]',
+            );
+            expect(await status.innerText()).toBe(m.disabled);
+            expect(
+              await status.evaluate((node) => {
+                const name = node.previousElementSibling;
+                if (!name?.querySelector(".font-count")) return false;
+                const box = name.getBoundingClientRect();
+                const badge = node.getBoundingClientRect();
+                return (
+                  box.right <= badge.left &&
+                  box.top < badge.bottom &&
+                  badge.top < box.bottom
+                );
+              }),
+            ).toBe(true);
+            await checkSingleLine(status);
+          }
+          if (width < 400)
+            expect(
+              await panel.locator("tbody tr").evaluate((row) => {
+                const faces = row.querySelector("ul");
+                return (
+                  faces &&
+                  Array.from(row.querySelectorAll("td.named")).every(
+                    (cell) =>
+                      cell.getBoundingClientRect().bottom <=
+                      faces.getBoundingClientRect().top + 1,
+                  )
+                );
+              }),
+            ).toBe(true);
           if (width < 400)
             expect(
               await failure.evaluate(
@@ -711,7 +734,7 @@ for (const locale of ["ja", "en"] as const)
           for (const area of [panel, results]) {
             const cell = area.locator("td.main");
             const edges = await cell.evaluate((node) => {
-              return [...node.querySelectorAll("summary,strong,small,li")].map(
+              return [...node.querySelectorAll("summary,small,li")].map(
                 (el) => {
                   const range = document.createRange();
                   range.selectNodeContents(el);
@@ -719,11 +742,14 @@ for (const locale of ["ja", "en"] as const)
                 },
               );
             });
-            expect(edges).toHaveLength(4);
+            expect(edges).toHaveLength(area === panel ? 3 : 2);
             expect(new Set(edges).size).toBe(1);
           }
         }
-        expect(await results.locator("button,input").count()).toBe(0);
+        expect(await results.locator("button,input,ul,li").count()).toBe(0);
+        expect(await results.locator(".main small").innerText()).toBe(
+          m.fontUpdatesDisabled,
+        );
         expect(await page.locator("main").innerText()).not.toContain(
           adminCatalog(locale).fontAccount,
         );
@@ -772,6 +798,7 @@ it.each(displayLocales)(
     const item = {
       ...data.items[0],
       ...group,
+      automaticReason: "disabled",
       names,
       families: names.map((name) => ({ ...group.families[0], name })),
     };
@@ -1022,7 +1049,13 @@ it("distinguishes active, inactive, unknown and missing updates independently of
       labels.fontCheckFailed,
     );
     expect(await rows.nth(1).innerText()).toContain(labels.fontAutoOff);
-    expect(await rows.nth(1).innerText()).toContain(adminCatalog("en").none);
+    expect(
+      await rows
+        .nth(1)
+        .locator(".font-result-state,.font-checked")
+        .allTextContents(),
+    ).toEqual(["—", "—"]);
+    expect(await rows.nth(1).locator(".main summary").count()).toBe(0);
     for (const [index, label] of [
       labels.fontNoPermission,
       labels.fontUpdatesDisabled,
@@ -1417,7 +1450,7 @@ it("keeps file intake and remaining quota visible when only downloads are off", 
     await page.locator("#font-upload").waitFor();
     expect(await page.locator("#font-search").isHidden()).toBe(true);
     expect(await page.locator("[data-unavailable]").count()).toBe(0);
-    const remaining = page.locator("#font-usage span").nth(1);
+    const remaining = page.locator("#font-usage > span").nth(1);
     await remaining.waitFor();
     expect(await remaining.innerText()).toContain("残り");
     expect(await remaining.evaluate(fitsLine)).toBe(true);
@@ -1503,6 +1536,15 @@ it.each(["ja", "en"] as const)(
         await checkTextReflow(dialog);
         await checkTextReflow(row);
         await checkSingleLine(dialog.locator("time"));
+        if (locale === "ja") {
+          const whole = dialog.getByText(m.fontEmbedWhole, { exact: true });
+          await checkSingleLine(
+            whole.getByText("フォントファイル", { exact: true }),
+          );
+          await checkSingleLine(
+            whole.getByText("全体が必要です。", { exact: true }),
+          );
+        }
       }
       expect(errors).toEqual([]);
     } finally {
@@ -1523,8 +1565,9 @@ it("wraps linked family names with their counts and identifies shared faces", as
       },
       [fonts + "/" + own.id]: {
         ...own,
-        faces: names.map((family) => ({
+        faces: names.map((family, index) => ({
           family,
+          fsType: index === 0 ? 258 : 4,
           style: "Regular",
           weight: 400,
         })),
@@ -1581,6 +1624,21 @@ it("wraps linked family names with their counts and identifies shared faces", as
         .count(),
     ).toBe(0);
     expect(await dialog.locator("pre").count()).toBe(0);
+    const whole = dialog.getByText(appCatalog("ja").fontEmbedWhole, {
+      exact: true,
+    });
+    await whole.waitFor();
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await checkTextReflow(dialog);
+      await checkSingleLine(
+        whole.getByText("フォントファイル", { exact: true }),
+      );
+      await checkSingleLine(
+        whole.getByText("全体が必要です。", { exact: true }),
+      );
+      if (width === 1280) await checkSingleLine(whole);
+    }
     await dialog
       .getByRole("button", { name: appCatalog("ja").fontClose })
       .click();
@@ -1643,13 +1701,11 @@ for (const locale of ["ja", "en"] as const)
           return route.fulfill({ json: { transferId, ...state } });
         });
         await page.goto(origin + "/app/fonts/?locale=" + locale);
-        const notice = page.getByText(adminCatalog(locale).fontWeeklyOwners, {
-          exact: true,
-        });
-        await notice.waitFor();
-        await checkTextReflow(notice);
         const trigger = page.locator("#font-search");
         await trigger.waitFor();
+        await page.locator("#font-list").waitFor();
+        expect(await page.locator("#font-weekly-owners").count()).toBe(0);
+        expect(await page.getByText(m.fontPersonalUpdates).count()).toBe(0);
         await page.evaluate(async () => {
           await document.fonts.ready;
         });
@@ -1873,7 +1929,26 @@ for (const locale of ["ja", "en"] as const)
           };
           const before = await value.evaluate(firstLineOffset);
           await summary.click();
-          await table.getByText(/East/).first().waitFor();
+          if (selector === "[data-fonts]") {
+            await table.getByText(/East/).first().waitFor();
+            if (width <= 390)
+              expect(
+                await table.locator("tbody tr").evaluate((row) => {
+                  const list = row.querySelector(".main details details");
+                  return (
+                    list &&
+                    Array.from(row.querySelectorAll("td.named")).every(
+                      (cell) =>
+                        cell.getBoundingClientRect().bottom <=
+                        list.getBoundingClientRect().top + 1,
+                    )
+                  );
+                }),
+              ).toBe(true);
+          } else {
+            expect(await table.getByText(/East/).count()).toBe(0);
+            await table.getByText(m.fontManual, { exact: true }).waitFor();
+          }
           if (width === 1280) {
             const after = await value.evaluate(firstLineOffset);
             expect(after).toBe(before);

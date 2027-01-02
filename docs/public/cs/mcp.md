@@ -4,10 +4,10 @@ category: AI a MCP
 title: Připojení k AI (Tento web)
 description: Připojte Remote MCP přes OAuth nebo pomocí Local MCP pracujte přímo s místními soubory.
 navOrder: 45
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "37e248d0d1fa"
-translatedFrom: "6881d0cf72fe"
+revision: "708ee93d3515"
+translatedFrom: "6b46c434dea7"
 ---
 
 Pokud máte účet na tomto webu, postupujte podle následujících kroků. [Připojení k AI (Vlastní server)](/cs/docs/ai-connections/)
@@ -33,7 +33,7 @@ Výchozí oprávnění jsou `mcp:read` a `mcp:render`.
 - **Vytváření, úpravy a převod dokumentů** (`mcp:render`) — Aplikace může v dokumentu také přidávat a odebírat soubory.
 - **Povolit zastavení převodů** (`mcp:cancel`) — Může zastavit čekající i probíhající převody.
 - **Povolit mazání projektů a výsledků převodu** (`mcp:delete`) — Může také mazat revize, měnit dobu uchování výsledků a vybírat konečnou verzi.
-- **Povolit stahování a registraci osobních písem** (`mcp:fonts:prepare`) — Aplikace může pouze stahovat a registrovat vaše vlastní osobní písma. Pokud volbu nezaškrtnete, příslušné nástroje se v seznamu nezobrazí. Ve výchozím nastavení je volba vypnutá. Tato verze pouze uloží vaši volbu. Písma nestahuje ani neregistruje.
+- **Povolit stahování a registraci osobních písem** (`mcp:fonts:prepare`) — Aplikace může pouze stahovat a registrovat vaše vlastní osobní písma. Pokud volbu nezaškrtnete, příslušné nástroje se v seznamu nezobrazí. Ve výchozím nastavení je volba vypnutá.
 
 V Rendereru můžete zvlášť povolit rušení úloh a mazání uložených projektů a výsledků. Obě volby jsou ve výchozím stavu vypnuté. Mazání vyžaduje oprávnění ke čtení nebo vykreslování, které můžete udělit současně. Další oprávnění přidáte novým připojením. Zobrazí se jen povolené nástroje. Pokud je seznam zastaralý, obnovte ho v aplikaci. Pokud se zobrazí výzva k výběru oprávnění, vraťte se a jedno vyberte.
 
@@ -187,7 +187,7 @@ Předejte `idempotencyKey` volání `create_project`. Pokud odpověď nedorazí,
 
 Ověřte nástroje a `get_renderer_capabilities`. Místně lze s každým aktivním klíčem pro vykreslování zobrazit dostupnost a alternativy. Bez zprávy není podpora ověřena. Prostředí a limity ZIP vyžadují `render:create`. Viz oprávnění níže.
 
-`render:fonts:prepare` — Local MCP bude stahovat a registrovat pouze soukromá písma vlastníka klíče. Bez této volby se nástroj v seznamu nezobrazí. Dokud nebude nástroj dostupný, toto oprávnění se ve webovém formuláři pro vydání klíče nezobrazí. Nástroj vyžaduje také `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Výměna klíče, aktualizace ani opětovné připojení toto oprávnění ke stávajícím klíčům nepřidá. [Změny oprávnění od v1.12.2 Stable](/cs/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP bude stahovat a registrovat pouze soukromá písma vlastníka klíče. Bez této volby se nástroj v seznamu nezobrazí. Nástroj vyžaduje také `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Výměna klíče, aktualizace ani opětovné připojení toto oprávnění ke stávajícím klíčům nepřidá. [Změny oprávnění od v1.12.2 Stable](/cs/docs/updates/#permission-changes)
 
 ## Práce s místními soubory {#ローカルファイルを直接扱う}
 
@@ -281,6 +281,14 @@ Při přejmenování projektu nebo zrušení ochrany revize má `destructiveHint
 - Při žádosti o pomoc sdělte pouze ID úlohy a kód chyby. Nesdílejte zdroje, PDF, tokeny ani neočištěné protokoly.
 
 ## Další písma {#追加フォント}
+
+**`prepare_personal_fonts`** — `search` hledá podle názvu nebo dvojice vlastník/repozitář GitHubu. `select` ověří písmo podle indexu od 0 a `subset` pro Fontsource. `confirm` registruje pro osobní použití s posledními `reference` a `digest`. `result` vrátí `fontIds` pro převod.
+
+Remote MCP a veřejné MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Stahování vyžaduje souhlas správce a vaši výslovnou volbu. Písma můžete přidávat jen pro sebe. Po připojení není třeba další schvalovací obrazovka.
+
+Google Fonts, GitHub Releases, Fontsource — [Nastavení písem a požadavky](/cs/docs/server-setup/#font-status)
 
 V Local MCP uvádí `operationAvailability` dostupnost hledání v běhovém prostředí (`search_fonts`), seznamu a podrobností registrovaných písem (`search_fonts.registered`) a kontroly závislostí (`search_fonts.check`). Vždy volejte `search_fonts`.
 

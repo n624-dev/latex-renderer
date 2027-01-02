@@ -163,6 +163,7 @@
   "fontPins": "Impossible de supprimer une police utilisée, épinglée ou en cours de mise à jour.",
   "fontDisableNote": "Les tâches existantes gardent cette version. La désactivation bloque les nouvelles conversions.",
   "fontMine": "Mes polices",
+  "fontPersonalUpdates": "Les polices que vous ajoutez ne sont pas mises à jour automatiquement.",
   "fontDisableQuestion": "Désactiver cette police ?",
   "fontDeleteQuestion": "Supprimer cette police ?",
   "fontShareQuestion": "Partager cette police avec tout le monde ?",

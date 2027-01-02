@@ -163,6 +163,7 @@
   "fontPins": "ジョブや保存版で使用中のフォントは削除できません。版を固定している場合や更新中も削除できません。",
   "fontDisableNote": "新しい変換には使えなくなります。既存のジョブでは同じバージョンを使えます。",
   "fontMine": "自分のフォント",
+  "fontPersonalUpdates": "自分で追加したフォントは自動更新されません。",
   "fontDisableQuestion": "無効にしますか？",
   "fontDeleteQuestion": "削除しますか？",
   "fontShareQuestion": "全員と共有しますか？",

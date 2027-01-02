@@ -163,6 +163,7 @@
   "fontPins": "Skrifttyper i brug, låst til en version eller under opdatering kan ikke slettes.",
   "fontDisableNote": "Eksisterende job beholder versionen. Deaktivering blokerer nye konverteringer.",
   "fontMine": "Mine skrifttyper",
+  "fontPersonalUpdates": "Skrifttyper, du selv tilføjer, opdateres ikke automatisk.",
   "fontDisableQuestion": "Deaktiver denne skrifttype?",
   "fontDeleteQuestion": "Slet denne skrifttype?",
   "fontShareQuestion": "Del skrifttypen med alle?",

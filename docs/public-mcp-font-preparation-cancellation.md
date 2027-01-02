@@ -2,8 +2,9 @@
 
 [判定モジュール](../apps/public-mcp-gateway/src/font-preparation-cancellation.ts)は
 [専用試験](../tests/public-mcp-font-preparation-cancellation.test.ts)と下記のオフライン結合で使う。
-決定 695、686、673 と 826 の接続先照合を前提とする。現在の公開経路では、
-登録の開始と確定順を Gateway が証明できない。本番の取得・登録は無効のままにする。
+通常の[公開経路](public-mcp-font-relay-correlation.md)は切断時に送信中の要求を中断し、
+Remote が登録直前にも期限と付与を確認する。Gateway だけでは登録と切断の確定順を証明できない。
+既に確定した登録は取り消さない。以下は旧方式のオフライン試験での判定条件。
 
 ## 切断と開始の観測
 

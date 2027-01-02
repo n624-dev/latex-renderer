@@ -1,3 +1,5 @@
+import { personalFontToolRequest } from "@latex-renderer/contracts/personal-font-tool";
+import type { RemotePersonalFonts } from "./personal-fonts.js";
 import {
   fontToolRequest,
   mayPrepareFonts,
@@ -24,7 +26,11 @@ import {
 import type { previewRemoteRegistration } from "./font-registration.js";
 import type { LocalRelayGrants } from "./relay-grants.js";
 
-type Principal = { instanceId: string; grantId: string; userId: string } & (
+export type RelayPrincipal = {
+  instanceId: string;
+  grantId: string;
+  userId: string;
+} & (
   | {
       kind: "https";
       publicOrigin: string;
@@ -50,7 +56,7 @@ export function offlineRemoteFonts(
   apiEpoch: string,
   resolve: (
     phase: "call" | "revoke",
-    principal?: Principal,
+    principal?: RelayPrincipal,
     lookup?: FontToolRequest,
   ) => Observation | undefined,
   execute: (
@@ -65,7 +71,7 @@ export function offlineRemoteFonts(
   tool?: {
     review: OfflineFontReview;
     preview(
-      principal: Principal,
+      principal: RelayPrincipal,
       input: Extract<FontToolRequest, { action: "preview" }>["input"],
     ): Promise<Registration>;
   },
@@ -83,7 +89,7 @@ export function offlineRemoteFonts(
   const denied = () =>
     new AppError("FORBIDDEN", "Personal font access denied", 403);
   function observe(
-    principal: Principal,
+    principal: RelayPrincipal,
     phase: "call" | "revoke",
     lookup?: FontToolRequest,
   ) {
@@ -124,7 +130,7 @@ export function offlineRemoteFonts(
   return {
     tool: !!tool,
     async call(
-      principal: Principal,
+      principal: RelayPrincipal,
       scopes: readonly RendererMcpScope[],
       rpcId: string,
       request: Request,
@@ -304,7 +310,7 @@ export function offlineRemoteFonts(
         execution.reference = receipt.fontRegistration.reference;
       return Response.json({ ...body, ...receipt });
     },
-    beforeRevoke(identify: () => Principal | undefined) {
+    beforeRevoke(identify: () => RelayPrincipal | undefined) {
       try {
         const principal = identify();
         if (!principal) return;
@@ -340,8 +346,72 @@ export function offlineRemoteFonts(
   };
 }
 export type OfflineRemoteFonts = ReturnType<typeof offlineRemoteFonts>;
-export interface OfflineFontContext {
-  relay: OfflineRemoteFonts;
-  principal: Principal;
+export interface FontRelayContext {
+  relay: Pick<OfflineRemoteFonts, "tool" | "call">;
+  principal: RelayPrincipal;
   fontRpcId?: string;
+}
+
+// Both transports supply a verified local principal and the intersection of
+// the two grants. Only the gateway supplies the RPC ID and per-call deadline.
+export function fontRelayContext(
+  deps: {
+    personalFonts?: RemotePersonalFonts;
+    offlineFonts?: OfflineRemoteFonts;
+  },
+  input: {
+    grant: string;
+    fontRpcId?: string;
+    fontDeadline?: number | undefined;
+  },
+  principal: RelayPrincipal,
+): { font?: FontRelayContext } {
+  const { personalFonts, offlineFonts } = deps;
+  const { fontRpcId, fontDeadline } = input;
+  if (!personalFonts) {
+    if (!offlineFonts) return {};
+    return {
+      font: { relay: offlineFonts, principal, ...(fontRpcId && { fontRpcId }) },
+    };
+  }
+  const relay: FontRelayContext["relay"] = {
+    tool: true,
+    async call(caller, scopes, id, request, args) {
+      if (
+        !mayPrepareFonts(scopes) ||
+        (caller.kind === "agent" && !caller.approved)
+      )
+        throw new AppError("FORBIDDEN", "Personal font access denied", 403);
+      const parsed = personalFontToolRequest.safeParse(args);
+      if (!parsed.success || fontDeadline === undefined)
+        throw new AppError(
+          "INVALID_RELAY_REQUEST",
+          "Invalid Renderer relay request",
+          400,
+        );
+      const now = Date.now();
+      const deadline = Math.min(fontDeadline, now + 30_000);
+      const remaining = deadline - now;
+      if (remaining <= 0)
+        throw new AppError(
+          "RELAY_ACCEPTANCE_EXPIRED",
+          "Renderer relay request expired",
+          412,
+        );
+      if (!personalFonts.claimRpc(id))
+        throw new AppError("FORBIDDEN", "Personal font access denied", 403);
+      const signal = AbortSignal.any([
+        request.signal,
+        AbortSignal.timeout(remaining),
+      ]);
+      const value = await personalFonts.handle(
+        { ...caller, scopes },
+        parsed.data,
+        signal,
+        deadline,
+      );
+      return Response.json({ jsonrpc: "2.0", id, result: { value } });
+    },
+  };
+  return { font: { relay, principal, ...(fontRpcId && { fontRpcId }) } };
 }

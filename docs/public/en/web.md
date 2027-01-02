@@ -6,8 +6,8 @@ description: Compile a TeX file or ZIP, edit project drafts, and download PDF an
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "498e83c9a92a"
-translatedFrom: "434e246d9fa8"
+revision: "f1450c2c61aa"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -37,6 +37,8 @@ To use an engine other than LuaLaTeX, open **Destination and output options** an
 **[Fonts](/app/fonts/)** Check your storage here. Select a name to see the styles, date added and licence. Check the embedding restrictions for each style before sharing.
 
 In [Admin Fonts](/admin/fonts/), expand an automatic update row to see the history of a shared font you added. Your other update histories appear below the list. Fonts owned by regular users are excluded from weekly updates.
+
+**If deletion was deferred** The server kept the old version and will check again before trying to delete it.
 
 Choose an allowed source. Search Google Fonts and Fontsource by name. For Fontsource, choose a subset. The latest WOFF2 version is used. For GitHub Releases, enter `owner/repository` and choose a file. The latest stable release is selected by default. File uploads have separate permission.
 

@@ -6,52 +6,24 @@ description: Appliquez une version stable, vérifiez le résultat et choisissez 
 navOrder: 68
 updated: "2027-01-02"
 since: "v1.3.6"
-revision: "6918bb6068f1"
-translatedFrom: "5a02f5715f50"
+revision: "fbed04870b32"
+translatedFrom: "c2a9b7521c4b"
 ---
 
 ## Changements d’autorisations depuis v1.12.2 Stable {#permission-changes}
 
-Deux autorisations facultatives concernent uniquement le téléchargement et l’enregistrement de vos polices privées. Les polices partagées et celles d’autrui sont exclues. Désactivées par défaut, elles ne s’ajoutent pas automatiquement aux consentements existants, aux anciens droits `mcp` ni aux clés lors d’une mise à jour, reconnexion ou rotation de clé.
+Les mises à jour, la reconnexion et la rotation des clés n’ajoutent aucun droit aux connexions existantes, aux clés API ni aux anciennes autorisations `mcp`.
+
+Vous pouvez ajouter des polices uniquement pour vous. Les téléchargements exigent l’accord de l’administrateur et votre choix explicite. Les deux autorisations sont désactivées par défaut.
 
 - Pour Remote MCP et le MCP public, reconnectez-vous, cochez **Autoriser le téléchargement et l’enregistrement de polices personnelles** (`mcp:fonts:prepare`) sur la page de consentement de Renderer, confirmez et actualisez la liste des outils.
-- `render:fonts:prepare` — Local MCP pourra récupérer et enregistrer uniquement les polices privées du titulaire de la clé. Si la case reste décochée, l’outil sera masqué dans la liste. Tant que l’outil est indisponible, cette autorisation reste masquée dans le formulaire web de création de clés. L’outil exige aussi `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotation, les mises à jour et la reconnexion ne l’ajoutent pas aux clés existantes.
+- Nouvelle clé de rendu pour Local MCP — **Rechercher et ajouter mes polices** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
 
-Sans ce choix, l’outil restera masqué même après sa publication. Seul le choix est enregistré.
+Les administrateurs peuvent consulter la date de la prochaine sauvegarde automatique. Les anciens réglages peuvent la masquer.
 
-Les administrateurs peuvent enregistrer tous les réglages des polices externes en une seule requête à l’API d’administration. Les téléchargements et l’accès des utilisateurs ordinaires sont désactivés par défaut, même sur les serveurs existants. Seul Google Fonts est présélectionné. L’enregistrement ne lance aucun téléchargement ni aucune mise à jour automatique.
-
-Pour l’administration du serveur, seul `backup request` peut désormais lire quatre propriétés de `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) pour afficher la prochaine sauvegarde automatique. Il ne peut ni modifier les minuteries, ni en consulter d’autres, ni lister les tâches. Les anciennes règles peuvent masquer l’horaire.
-
-Après le démarrage, `latex-renderer-ingress-completion.service` vérifie la récupération HTTPS. La seule exception en écriture est `/etc/latex-renderer/installation-transaction`. Les utilisateurs ne gagnent aucun droit.
+[Polices et conditions requises](/fr/docs/server-setup/#font-status)
 
 ## Avant la mise à jour {#更新する前に}
-
-Dans [Administration](/admin/fonts/), choisissez les sources et consultez les polices partagées et le résultat de la dernière mise à jour. Consultez votre espace utilisé dans [Polices](/app/fonts/).
-
-Ouvrez le menu en fin de ligne pour désactiver ou supprimer une police partagée. Dépliez son nom pour voir pourquoi les mises à jour automatiques sont désactivées. Les polices ajoutées manuellement ne sont pas mises à jour automatiquement.
-
-Vous pouvez ajouter des fichiers même si les téléchargements sont désactivés. L’espace utilisé par le compte inclut les réservations en cours. Le quota restant ne garantit pas d’espace libre sur le disque.
-
-Un administrateur autorise les téléchargements depuis la source. Le propriétaire active la cible et les mises à jour normales hebdomadaires. Les contrôles de sécurité sont automatiques. Les versions épinglées et les pauses après restauration sont conservées.
-
-Si une mise à jour a été annulée en raison d’un changement d’emplacement de stockage, ce motif figure dans l’historique.
-
-La mise à jour réussie reste dans l’historique. Si la version a été supprimée, l’historique indique que vous ne pouvez plus y revenir.
-
-Les anciennes versions restent protégées tant que 30 jours consécutifs ne se sont pas écoulés sans référence. Le serveur vérifie que la création, le contrôle et la publication de l’archive sont terminés et que la sauvegarde a fini de lire les polices. La même archive doit avoir été vérifiée avec succès dans la génération actuelle.
-
-La suppression n’attend pas la fin du transfert. Les échecs de transfert sont toujours signalés.
-
-Même si l’historique est abrégé, chaque cible peut afficher le dernier motif de report enregistré et l’heure du contrôle. L’état actuel des sauvegardes reste inconnu. Sans enregistrement, on ne peut conclure ni à un report ni à la sécurité du retrait.
-
-La commande affiche jusqu’à 10 cibles et les 10 dernières opérations de chacune. La valeur fixe du retrait des anciennes versions ne renseigne pas sur son fonctionnement réel.
-
-`n624-latex admin system font-updates --format text`
-
-Choisissez une cible existante qui vous appartient. Cet exemple active la cible et les mises à jour normales hebdomadaires et désactive les mises à jour de sécurité. Les trois options sont désactivées par défaut. Remplacez l’identifiant, la révision et le motif. En cas de conflit, relisez les paramètres. L’enregistrement ne lance aucune mise à jour. Seules les mises à jour ordinaires hebdomadaires peuvent se lancer automatiquement. Pour enregistrer, vous devez disposer de `admin:system:write`.
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Élément à modifier | Où intervenir |
 | --- | --- |
@@ -59,7 +31,8 @@ Choisissez une cible existante qui vous appartient. Cet exemple active la cible 
 | Version ou langues de TeX Live | **Administration → Environnement TeX**. Consultez [Modifier l’environnement TeX](/fr/docs/self-hosting/#tex環境の初期設定). |
 | Paquet APT local `n624-latex` | [Mettre à jour le paquet APT](/fr/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/fr/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[Mise à jour depuis la version v1.6.9 ou une version antérieure](/fr/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [Créez et vérifiez une sauvegarde chiffrée](/fr/docs/backups/#手動で作成する).
 2. Choisissez un moment où peu de conversions sont en cours.
 3. Laissez le mode de maintenance sur `normal`. Le programme de mise à jour arrête et démarre les services nécessaires et effectue une conversion de test.
@@ -86,7 +59,7 @@ La page affiche **Étape en échec** ou **Dernière étape confirmée**, la caus
 
 - Sur l’ancienne page, `Release vX has no latex-renderer-server-X.tar.gz asset` indique qu’un contrôle préalable est nécessaire. Après une tentative d’installation, vérifiez que la recherche de mises à jour aboutit.
 - `Update preflight paused.` Si le contrôle s’interrompt, terminez les opérations ou la restauration demandée et relancez-le. Si un outil est signalé, réparez-le ou réinstallez-le depuis un paquet de confiance avant de réessayer.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- Si le changement de programme de mise à jour a été interrompu, exécutez cette commande de récupération avant de réessayer. `sudo /usr/bin/n624-latex server updater-bootstrap recover`
 - **`UPDATE_MAINTENANCE_ACTIVE`.** Vérifiez si une maintenance est en cours et repassez au mode `normal` avant de lancer la mise à jour.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** Suivez la procédure pour [examiner le point de récupération après un échec](/fr/docs/backups/#更新失敗後の復旧点を確認する).
 
@@ -121,6 +94,28 @@ La politique de mise à jour permet de choisir entre la vérification avec notif
 - Seules les versions stables sont appliquées automatiquement.
 - Lorsqu’une mise à jour automatique démarre, son service systemd attend qu’elle se termine. Il réussit une fois l’application et l’Updater basculés, et consigne un échec si la mise à jour s’arrête ou échoue.
 - Pour tester une version candidate dans un environnement de test dédié, indiquez son étiquette publiée au format `vX.Y.Z-rc.N`.
+
+## Polices et conditions requises {#font-updates}
+
+Dans [Administration](/admin/fonts/), choisissez les sources et consultez les polices partagées et le résultat de la dernière mise à jour. Consultez votre espace utilisé dans [Polices](/app/fonts/).
+
+Les mises à jour hebdomadaires ne concernent que les polices des administrateurs et des propriétaires du serveur. Un administrateur autorise les téléchargements depuis la source. Le propriétaire active la cible et les mises à jour normales hebdomadaires. Les contrôles de sécurité sont automatiques. Les versions épinglées et les pauses après restauration sont conservées.
+
+Une ancienne version ne peut être supprimée qu’après 30 jours consécutifs sans référence et une fois que le serveur a confirmé la création et la vérification de la sauvegarde de l’installation actuelle.
+
+La suppression n’attend pas la fin du transfert. Les échecs de transfert sont toujours signalés.
+
+Consultez vos cibles de mise à jour et leur historique (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+Activez uniquement les mises à jour hebdomadaires. Remplacez l’identifiant, la révision et le motif. L’enregistrement ne lance aucune mise à jour (`admin:system:write`).
+
+```sh
+n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## Revenir à la version précédente {#前の版へ戻す}
 

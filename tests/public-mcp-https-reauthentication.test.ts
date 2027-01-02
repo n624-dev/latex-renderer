@@ -37,7 +37,9 @@ const key = Buffer.alloc(32, 3);
 const scopes = ["mcp:read", "mcp:render"] as const;
 const startTime = 1_000_000;
 
-function fixture(renew = true, lifetimeMs = 120_000) {
+function fixture(renew = true, lifetimeMs = 120_000, mode?: "existing") {
+  const original: readonly RendererMcpScope[] =
+    mode === "existing" ? [...scopes, "mcp:fonts:prepare"] : scopes;
   let now = startTime;
   const clock = () => now;
   const store = new SqliteConnectionStore(":memory:");
@@ -54,7 +56,7 @@ function fixture(renew = true, lifetimeMs = 120_000) {
   const localKeys = {
     key: initialKeys,
     account: "local-user",
-    scope: scopes.join(" "),
+    scope: original.join(" "),
     permissionChoices: false,
     prepareFonts: false,
     legacy: false,
@@ -77,7 +79,7 @@ function fixture(renew = true, lifetimeMs = 120_000) {
       profileId: profile.id,
       transportId: transport.id,
       localGrantId: "original-grant",
-      scopes,
+      scopes: original,
       expiresAt: now + 600_000,
     },
     now,
@@ -86,7 +88,7 @@ function fixture(renew = true, lifetimeMs = 120_000) {
         clientId: "original-client",
         accessToken: "original-access",
         refreshToken: "original-refresh",
-        scopes: [...scopes],
+        scopes: [...original],
         expiresAt: renew ? now : now + 600_000,
       }),
   );
@@ -94,7 +96,12 @@ function fixture(renew = true, lifetimeMs = 120_000) {
     pair,
     token,
     auth: authorization,
-  } = publicGatewaySession(tokens, pending);
+  } = publicGatewaySession(
+    tokens,
+    pending,
+    "test-client",
+    mode === "existing" ? original : undefined,
+  );
   if (renew) store.requireReauthentication(authorization.id, 1);
   const registration = "renderer-new-client";
   let codeChallenge: string | null = null;
@@ -289,7 +296,7 @@ function fixture(renew = true, lifetimeMs = 120_000) {
     const response = await post("reauthenticate");
     expect(response?.status).toBe(303);
     expect(response?.headers.get("Set-Cookie")).toContain("Max-Age=120");
-    return callbackFor(response);
+    return callbackFor(response, response, original.join(" "));
   }
   function callbackFor(
     response: Response | undefined,
@@ -690,6 +697,9 @@ describe("starting a connection in the browser", () => {
       const reviewHtml = await review?.text();
       expect(reviewHtml).not.toContain("allow_cancel");
       expect(reviewHtml).not.toContain("allow_fonts_prepare");
+      expect(reviewHtml?.includes(browserMessages.en.prepareFontsScope)).toBe(
+        selected,
+      );
       expect(reviewHtml?.includes(browserMessages.en.prepareFontsHint)).toBe(
         selected,
       );
@@ -736,9 +746,13 @@ describe("starting a connection in the browser", () => {
     },
   );
 
-  it.each(["mcp:cancel", "mcp:fonts:prepare"] as const)(
-    "checks the local grant again before issuing %s through a code",
-    async (scope) => {
+  it.each([
+    ["mcp:cancel", false],
+    ["mcp:cancel", true],
+    ["mcp:fonts:prepare", true],
+  ] as const)(
+    "checks the local grant again before issuing %s through a code (font support %s)",
+    async (scope, supported) => {
       using f = fixture(false);
       const { submit } = await openConsent(f);
       const code = connectionCode(await (await submit("pair")).text());
@@ -755,9 +769,10 @@ describe("starting a connection in the browser", () => {
         "local-user",
         code,
         true,
-        scope === "mcp:fonts:prepare",
+        supported,
       );
       if (!claim) throw new Error("Missing claim");
+      expect(claim.scopes.includes("mcp:fonts:prepare")).toBe(supported);
       expect(
         f.pairing.approve(channel, {
           id: claim.id,
@@ -767,9 +782,27 @@ describe("starting a connection in the browser", () => {
           scopes: [...scopes, scope],
         }),
       ).toBe(true);
+      const status = await submit("status");
+      expect(status.status).toBe(200);
+      const review = await status.text();
+      expect(review).not.toContain("allow_fonts_prepare");
+      expect(review.includes(browserMessages.en.prepareFontsScope)).toBe(
+        scope === "mcp:fonts:prepare",
+      );
+      expect(review.includes(browserMessages.en.prepareFontsHint)).toBe(
+        scope === "mcp:fonts:prepare",
+      );
+      expect(review).toContain(browserMessages.en.renderHint);
+      expect(review.includes(browserMessages.en.cancelHint)).toBe(
+        scope === "mcp:cancel",
+      );
+
       f.verifyAgentGrant.mockResolvedValueOnce(false);
       expect((await submit("approve")).status).toBe(503);
-      const approval = await submit("approve", "", { allow_delete: "1" });
+      const approval = await submit("approve", "", {
+        allow_delete: "1",
+        allow_fonts_prepare: "1",
+      });
       expect(approval.status).toBe(303);
       const cookie = approval.headers.get("Set-Cookie")?.split(";")[0] ?? "";
       const managed = await f.browser.handle(
@@ -1088,6 +1121,48 @@ describe("renewing an HTTPS connection", () => {
       expect(revocations(f)).toEqual(["new-access"]);
     },
   );
+
+  it("excludes preparation from unsupported HTTPS offers and rejects unsolicited credentials", async () => {
+    using f = fixture(false);
+    f.localKeys.permissionChoices = true;
+    f.localKeys.prepareFonts = false;
+    const { consent, submit } = await openConsent(f, "en", [
+      ...scopes,
+      "mcp:fonts:prepare",
+    ]);
+    const { url, cookie } = f.callbackFor(
+      await submit("https", renderer),
+      consent,
+      [...scopes, "mcp:cancel", "mcp:delete"].join(" "),
+    );
+    f.localKeys.scope += " mcp:fonts:prepare";
+    const review = await (await f.readCallback(url, cookie))?.text();
+    expect(review).not.toContain(browserMessages.en.prepareFontsScope);
+    expect(review).not.toContain('value="approve"');
+    expect(
+      (await submit("approve", "", { allow_fonts_prepare: "1" })).status,
+    ).toBe(400);
+    expect(f.tokens.authenticate(f.token)?.scopes).toEqual(scopes);
+  });
+
+  it("reauthenticates the exact existing font grant without offering a new choice", async () => {
+    using f = fixture(true, 120_000, "existing");
+    f.localKeys.permissionChoices = true;
+    f.localKeys.prepareFonts = true;
+    const { url, cookie, flow } = await f.start();
+    const review = await f.readCallback(url, cookie);
+    expect(review?.status).toBe(200);
+    expect(await review?.text()).not.toContain("allow_fonts_prepare");
+    expect(
+      (await f.post("confirm-reauthentication", cookie, flow))?.headers.get(
+        "Location",
+      ),
+    ).toBe(manage);
+    expect(f.store.authorization(f.authorization.id)?.scopes).toEqual([
+      ...scopes,
+      "mcp:fonts:prepare",
+    ]);
+  });
 
   it("does not expand an existing grant when the Renderer adds font support", async () => {
     using f = fixture();

@@ -148,6 +148,7 @@ export default {
     waitForResult: "컴파일 결과를 기다리는 중입니다.",
     fileName: "새 텍스트 파일의 이름",
     existingFile: "같은 이름의 파일이 이미 있습니다.",
+    fileReadFailed: "‘{path}’ 파일을 읽을 수 없습니다. 다시 열어 보세요.{reason}",
     fileExtension: "사용할 수 있는 파일 확장자: {extensions}",
     attachmentPath: "프로젝트 내 파일 경로",
     replaceFile: "{path} 파일을 바꾸시겠습니까?",

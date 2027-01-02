@@ -1,3 +1,5 @@
+import { statusBadge } from "./status.js";
+import { fontPhraseHtml } from "../font-transfer-messages.js";
 import { selectableFontProviders } from "@latex-renderer/contracts/font-upload";
 import type {
   FontShareTerms,
@@ -32,13 +34,15 @@ export function licenseLabel(value: string | null) {
 
 export function embeddingTerms(flags: number) {
   const messages = [];
-  if (flags & 2) messages.push(t("fontEmbedRestricted"));
-  if (flags & 4) messages.push(t("fontEmbedPreview"));
-  if (flags & 8) messages.push(t("fontEmbedEdit"));
-  if (flags & 256) messages.push(t("fontEmbedWhole"));
-  if (flags & 512) messages.push(t("fontEmbedBitmap"));
-  if (flags & ~0x030e) messages.push(t("unknownValue"));
-  return messages.map((message) => `<p>${message}</p>`).join("");
+  if (flags & 2) messages.push(msg("fontEmbedRestricted"));
+  if (flags & 4) messages.push(msg("fontEmbedPreview"));
+  if (flags & 8) messages.push(msg("fontEmbedEdit"));
+  if (flags & 256) messages.push(msg("fontEmbedWhole"));
+  if (flags & 512) messages.push(msg("fontEmbedBitmap"));
+  if (flags & ~0x030e) messages.push(msg("unknownValue"));
+  return messages
+    .map((message) => `<p>${fontPhraseHtml(message)}</p>`)
+    .join("");
 }
 export function shareFile(file: FontShareTerms) {
   const status =
@@ -187,14 +191,17 @@ export function familyNamesHtml(group: Pick<Group, "families">) {
 export function variantLabel(v: Group["families"][number]["variants"][number]) {
   return `${escape(v.style)} ${escape(v.weight)}${v.range ? " (" + escape(v.range.min) + "–" + escape(v.range.max) + ")" : ""}${v.slant === "italic" ? " " + t("fontItalic") : v.slant === "oblique" ? " " + t("fontOblique") : ""}`;
 }
-export function disabledFontPrefix() {
-  return `<strong class="font-disabled">${t("disabled")}</strong>&nbsp;`;
+export function disabledFontStatus() {
+  return statusBadge("disabled", msg("disabled"));
 }
-export function variants(group: Group, note = "", prefix = "") {
+export function variantList(f: Group["families"][number]) {
+  return `<ul class="plain-ul">${f.variants.map((v) => `<li>${variantLabel(v)}</li>`).join("")}</ul>`;
+}
+export function variants(group: Group) {
   return group.families
     .map(
       (f) =>
-        `<details><summary>${prefix}${displayName(f, true)}</summary>${note}<ul class="plain-ul">${f.variants.map((v) => `<li>${variantLabel(v)}</li>`).join("")}</ul></details>`,
+        `<details><summary>${displayName(f, true)}</summary>${variantList(f)}</details>`,
     )
     .join("");
 }

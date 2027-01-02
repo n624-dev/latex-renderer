@@ -1,5 +1,6 @@
 import {
   canSaveAllPdfs,
+  updatePdfSaveScope,
   keyOptions,
   keyResults,
   confirmStop,
@@ -694,11 +695,7 @@ export function installRenderWorkflow(
       tasks.every((task) => task.state === "succeeded" && task.jobTicket) &&
       canSaveAllPdfs(tasks);
     downloadSuccessful.classList.toggle("primary", all);
-    const saveLabel = message(
-      all ? "saveAllPdfs" : "downloadAllSuccessfulPdfs",
-    );
-    if (downloadSuccessful.textContent !== saveLabel)
-      downloadSuccessful.textContent = saveLabel;
+    updatePdfSaveScope(downloadSuccessful, tasks);
     if (tasks.length === 1 && !retryFailed.disabled) {
       retryFailed.textContent = message("runAgain");
       batchSection.insertBefore(retryFailed, resetButton);

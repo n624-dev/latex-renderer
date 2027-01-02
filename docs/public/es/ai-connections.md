@@ -4,10 +4,10 @@ category: IA y MCP
 title: Conexiones con IA (Tu propio servidor)
 description: Conecta ChatGPT o Claude a tu propio Renderer y gestiona el acceso.
 navOrder: 46
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "7f57ba9cc7db"
-translatedFrom: "dfd0754ec736"
+revision: "774c9f732e6d"
+translatedFrom: "7f8d55c7d23f"
 ---
 
 Usa esta guía para conectarte a tu propio servidor a través de la pasarela pública. [Conexiones con IA (Este sitio)](/es/docs/mcp/)
@@ -53,7 +53,7 @@ Comprueba que puedes abrir Renderer, por ejemplo desde tu red local o una VPN.
 
 1. Para un servidor privado, el administrador debe registrar e iniciar un agente que se conecta a la pasarela. Elige **Obtener un código de conexión**.
 2. Inicia sesión en Renderer y abre **Conexiones con IA** en el menú de tu cuenta. Si no aparece, añade `/oauth/relay` al final de la dirección del servidor y ábrela. Introduce las ocho cifras en **Código de conexión** y elige **Continuar**. Por defecto, tienes cinco minutos para autorizar el acceso desde que abres la página de consentimiento. Al terminar ese plazo, el código caduca.
-3. Revisa la aplicación y los permisos. Elige **Permitir el acceso** y vuelve al navegador original para seleccionar **Comprobar la aprobación**.
+3. Revisa la aplicación y los permisos. Elige **Permitir la conexión** y vuelve al navegador original para seleccionar **Comprobar la aprobación**.
 
 ### Permisos {#権限}
 
@@ -63,7 +63,7 @@ Los permisos predeterminados son `mcp:read` y `mcp:render`.
 - **Crear, editar y convertir documentos** (`mcp:render`) — También puede añadir y quitar archivos del documento.
 - **Permitir detener conversiones** (`mcp:cancel`) — Puede detener las conversiones en cola y en curso.
 - **Permitir eliminar proyectos y resultados de conversiones** (`mcp:delete`) — También puede eliminar revisiones, cambiar el plazo de conservación de los resultados y elegir la versión final.
-- **Permitir descargar y registrar fuentes personales** (`mcp:fonts:prepare`) — Solo se pueden descargar y registrar tus propias fuentes personales. Si no marcas esta casilla, las herramientas correspondientes no aparecerán en la lista. Desactivado de forma predeterminada. Esta versión solo guarda tu elección. No descarga ni registra fuentes. [Cambios de permisos desde v1.12.2 Stable](/es/docs/updates/#permission-changes)
+- **Permitir descargar y registrar fuentes personales** (`mcp:fonts:prepare`) — Solo se pueden descargar y registrar tus propias fuentes personales. Si no marcas esta casilla, las herramientas correspondientes no aparecerán en la lista. Desactivado de forma predeterminada. [Cambios de permisos desde v1.12.2 Stable](/es/docs/updates/#permission-changes)
 
 En Renderer, elige por separado si la aplicación puede cancelar trabajos o eliminar proyectos guardados y resultados. Ambas opciones están desactivadas de inicio. Para eliminar se necesita permiso de lectura o renderizado, que puedes conceder a la vez. Vuelve a conectarte para añadir permisos. Solo se muestran las herramientas permitidas. Si la lista está desactualizada, actualízala en la aplicación.
 

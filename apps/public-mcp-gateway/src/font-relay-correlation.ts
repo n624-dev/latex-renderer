@@ -1,4 +1,4 @@
-// Offline only. No tool registration, authority or transport of its own.
+// Correlation only. Authentication and transport belong to the caller.
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";

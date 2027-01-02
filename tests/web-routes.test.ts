@@ -601,6 +601,7 @@ describe("unified web", () => {
             expect.arrayContaining([
               "fontFetchHeading",
               "fontWeeklyOwners",
+              "fontRemovalRetry",
               "fontFetchConflict",
               "fontLease",
               "fontRetired",

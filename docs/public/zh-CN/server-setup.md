@@ -6,8 +6,8 @@ description: 从浏览器或终端为已准备好的服务器配置身份验证�
 navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
-revision: "f26aa19339ac"
-translatedFrom: "8d2377fb6e50"
+revision: "1e52a694b7b6"
+translatedFrom: "3991bc9caa93"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -278,15 +278,9 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 选择来源，允许下载并保存。普通用户的下载权限需单独开启。
 
-管理员允许从指定来源下载，所有者启用目标和每周常规更新。系统自动进行安全检查。固定版本和恢复后的暂停状态保持不变。
+在浏览器中，只有管理员能使用 Fontsource。在 MCP 中，获准下载的普通用户也可以在搜索时选择 Fontsource。恢复后，两种方式都会暂停，直到验证完成。
 
-仍被引用的旧版本会受到保护。连续 30 天没有引用后才可移除。服务器会确认备份归档已创建、检查并发布，且创建备份的进程已读完字体数据。同一归档还必须在当前代中通过验证。
-
-移除旧版本无需等待外部传输完成。传输失败时仍会发送通知。
-
-要查看自己的更新目标和历史记录，请使用自己的管理员密钥执行以下命令。密钥需要读取系统信息的权限 `admin:system:read`。返回的回收设置是固定值，不能说明回收功能是否正在运行。
-
-`n624-latex admin system font-updates --format text`
+[查看自己的更新目标和历史记录](/zh-CN/docs/updates/#font-updates)
 
 ## 通知发送 {#notification-delivery}
 

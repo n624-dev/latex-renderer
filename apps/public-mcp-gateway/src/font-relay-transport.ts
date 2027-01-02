@@ -38,21 +38,32 @@ type Source =
       grant: string;
     };
 
-export interface OfflineFontRoute {
+export interface FontRoute {
   connectionId: string;
   source: Source;
   files?: object;
+  expiresAt?: number;
   current: () => boolean;
 }
-export interface OfflineFontSend {
+export interface FontSend {
   fontRpcId?: string;
+  fontDeadline?: number;
   check(
     source: Source,
     scopes: readonly RendererMcpScope[],
     files?: object,
   ): void;
 }
-export type OfflineFontRevoke = (source: Source, reply: unknown) => void;
+export function fontRelayFields(relay: FontSend | undefined, before: number) {
+  if (!relay?.fontRpcId) return {};
+  return {
+    fontRpcId: relay.fontRpcId,
+    ...(relay.fontDeadline !== undefined && {
+      fontDeadline: Math.min(before, relay.fontDeadline),
+    }),
+  };
+}
+export type FontRevoke = (source: Source, reply: unknown) => void;
 
 const required = fontToolScopes;
 function authorized(scopes: readonly RendererMcpScope[]) {
@@ -67,13 +78,14 @@ function same(a: Source, b: Source) {
     : isDeepStrictEqual(a, b);
 }
 
-// One offline history per consent. Only the transport can attest to the
-// credential or channel it actually used. Never serialize this context.
-export function offlineFontTransport(
+// One history per consent in offline tests, one operation per live request.
+// Only the transport can attest to the credential or channel it used.
+export function fontTransport(
   store: ConnectionStore,
   dispatch: RendererDispatch,
   authorization: ConnectionAuthorization,
   clock: () => number,
+  authenticated?: () => boolean,
 ) {
   const token = structuredClone(authorization);
   const history = new Map<
@@ -83,12 +95,12 @@ export function offlineFontTransport(
   const reserved = new Set<string>();
   const references = new Map<string, string>();
   const stopped = new AbortController();
-  const revocations = new Set<OfflineFontRevoke>();
+  const revocations = new Set<FontRevoke>();
   const previews = new Map<
     string,
     {
       digest: string;
-      route: OfflineFontRoute;
+      route: FontRoute;
       expiresAt: number;
       confirming: boolean;
     }
@@ -105,13 +117,13 @@ export function offlineFontTransport(
       );
     },
     async open(
-      route: OfflineFontRoute | undefined,
+      route: FontRoute | undefined,
       operationId: string,
       args: Record<string, unknown>,
       signal: AbortSignal,
       expiresAt: number,
       receiptExpiresAt: number,
-      mode?: "probe" | FontToolRequest["action"],
+      mode?: "probe" | "personal" | FontToolRequest["action"],
     ) {
       if (!route || reserved.has(operationId)) return;
       const { id, profileId, instanceId, transportId, localGrantId } = token;
@@ -141,7 +153,11 @@ export function offlineFontTransport(
       const abort = AbortSignal.any([signal, stopped.signal]);
       const window = {
         issuedAt: clock(),
-        expiresAt: Math.min(expiresAt, token.expiresAt),
+        expiresAt: Math.min(
+          expiresAt,
+          token.expiresAt,
+          route.expiresAt ?? Infinity,
+        ),
       };
       if (
         window.issuedAt >= window.expiresAt ||
@@ -151,6 +167,7 @@ export function offlineFontTransport(
         return;
       const { deadline } = fontRegistrationDeadline(window);
       let invalid = false;
+      let last = window.issuedAt;
       function current() {
         if (invalid) return;
         invalid = true;
@@ -159,6 +176,8 @@ export function offlineFontTransport(
         const dest = store.transport(transportId);
         if (
           !abort.aborted &&
+          (!authenticated || authenticated()) &&
+          now >= last &&
           now < deadline &&
           now < receiptExpiresAt &&
           live &&
@@ -177,6 +196,7 @@ export function offlineFontTransport(
           store.profile(profileId)?.localProfileId === localProfileId &&
           connected()
         ) {
+          last = now;
           invalid = false;
           return origin;
         }
@@ -200,20 +220,52 @@ export function offlineFontTransport(
         fontRpcId?: string,
       ) {
         let verified = false;
-        const reply = await dispatch.call(token, operation, abort, undefined, {
-          ...(fontRpcId && { fontRpcId }),
-          check(source, scopes, files) {
-            if (
-              verified ||
-              files !== expectedFiles ||
-              !same(pinned, source) ||
-              !authorized(scopes) ||
-              !current()
-            )
-              throw new DispatchFailure("connection_revoked");
-            verified = true;
-          },
-        });
+        const monitor = new AbortController();
+        const live = mode === "personal";
+        const signal = live
+          ? AbortSignal.any([
+              abort,
+              monitor.signal,
+              AbortSignal.timeout(
+                Math.max(
+                  0,
+                  Math.min(deadline - window.issuedAt, deadline - clock()),
+                ),
+              ),
+            ])
+          : abort;
+        const unwatch = live && store.watchFontRequest?.(id, monitor);
+        // Also detect changes made by another store or a transport refresh.
+        const timer = live
+          ? setInterval(() => {
+              try {
+                if (!current()) monitor.abort();
+              } catch {
+                monitor.abort();
+              }
+            }, 100)
+          : undefined;
+        const reply = await dispatch
+          .call(token, operation, signal, undefined, {
+            ...(live && fontRpcId && { fontDeadline: deadline }),
+            ...(fontRpcId && { fontRpcId }),
+            check(source, scopes, files) {
+              if (
+                verified ||
+                files !== expectedFiles ||
+                !same(pinned, source) ||
+                !authorized(scopes) ||
+                !current()
+              )
+                throw new DispatchFailure("connection_revoked");
+              verified = true;
+            },
+          })
+          .finally(() => {
+            clearInterval(timer);
+            if (unwatch) unwatch();
+          });
+        signal.throwIfAborted();
         if (!Object.is(verified, true) || !current())
           throw new DispatchFailure("connection_revoked");
         return { source: origin, reply };
@@ -299,7 +351,7 @@ export function offlineFontTransport(
     },
     async tool(
       live: ConnectionAuthorization,
-      route: OfflineFontRoute | undefined,
+      route: FontRoute | undefined,
       signal: AbortSignal,
       request?: FontToolRequest,
     ): Promise<unknown> {
@@ -396,3 +448,5 @@ export function offlineFontTransport(
   };
   return transportApi;
 }
+
+export { fontTransport as offlineFontTransport };

@@ -750,6 +750,11 @@ describe("Web render ZIP preflight", () => {
         expect(labels.saveAllPdfs).toBe("Save all PDFs");
         expect(labels.downloadAllSuccessfulPdfs).toBe(labels.saveAllPdfs);
       }
+      expect(appRenderPage(locale)).toContain(
+        `<span class="short-history">${messages.history}</span>`,
+      );
+      expect(labels.pdfSaveScope.trim()).not.toBe("");
+      expect(labels.pdfSaveScope).not.toBe(labels.saveAllPdfs);
       expect(labels.checkRetryAgain.trim()).not.toBe("");
       expect(labels.checkRetryAgain).not.toBe(labels.retryFailedJobsOnly);
       expect(labels.progressUnconfirmed.trim()).not.toBe("");
@@ -779,6 +784,7 @@ describe("Web render ZIP preflight", () => {
       "render-items",
       "render-batch-summary",
       "download-successful-render",
+      "pdf-save-scope",
       "retry-failed-render",
       "create-source-ref",
     ])
@@ -791,6 +797,7 @@ describe("Web render ZIP preflight", () => {
       "render-items",
       "render-batch-summary",
       "download-successful-render",
+      "pdf-save-scope",
       "retry-failed-render",
       "create-source-ref",
     ])

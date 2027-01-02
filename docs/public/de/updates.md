@@ -6,52 +6,24 @@ description: Installieren Sie eine stabile Version, prüfen Sie das Ergebnis und
 navOrder: 68
 updated: "2027-01-02"
 since: "v1.3.6"
-revision: "e33390d57588"
-translatedFrom: "5a02f5715f50"
+revision: "20772020c549"
+translatedFrom: "c2a9b7521c4b"
 ---
 
 ## Geänderte Berechtigungen seit v1.12.2 Stable {#permission-changes}
 
-Zwei optionale Berechtigungen gelten nur für den Download und die Registrierung eigener privater Schriften. Freigegebene und fremde Schriften sind ausgeschlossen. Beide sind standardmäßig aus. Updates, erneute Verbindungen und Schlüsselwechsel erweitern bestehende Zustimmungen, alte `mcp`-Freigaben und Schlüssel nicht automatisch.
+Updates, erneutes Verbinden und Schlüsselwechsel erweitern die Rechte bestehender Verbindungen, API-Schlüssel und früherer `mcp`-Freigaben nicht.
+
+Sie können Schriften nur für sich selbst hinzufügen. Downloads erfordern die Freigabe durch die Administration und Ihre ausdrückliche Auswahl. Beide Rechte sind standardmäßig deaktiviert.
 
 - Für Remote MCP und öffentliches MCP erneut verbinden, auf der Zustimmungsseite von Renderer **Persönliche Schriftarten herunterladen und registrieren** (`mcp:fonts:prepare`) auswählen, bestätigen und die Werkzeugliste aktualisieren.
-- `render:fonts:prepare` — Local MCP darf nur private Schriften des Schlüsselinhabers abrufen und registrieren. Ohne Auswahl bleibt das Werkzeug in der Liste ausgeblendet. Bis das Werkzeug verfügbar ist, wird diese Berechtigung im Webformular zur Schlüsselausgabe nicht angezeigt. Zusätzlich sind `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` erforderlich. Durch Schlüsselwechsel, Updates oder erneutes Verbinden erhalten bestehende Schlüssel diese Berechtigung nicht.
+- Neuer Render-Schlüssel für Local MCP — **Meine Schriften suchen und hinzufügen** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
 
-Ohne Auswahl bleibt das Werkzeug auch nach der Freigabe verborgen. Nur die Auswahl wird gespeichert.
+Administratoren können den nächsten automatischen Sicherungstermin sehen. Bei älteren Einstellungen kann er fehlen.
 
-Über die Verwaltungs-API können Sie alle Einstellungen für externe Schriften auf einmal speichern. Downloads und der Zugriff für normale Benutzer sind auch auf bestehenden Servern standardmäßig deaktiviert. Nur Google Fonts ist vorausgewählt. Das Speichern startet weder Downloads noch automatische Updates.
-
-Für die Serververwaltung darf nur `backup request` vier Eigenschaften von `latex-renderer-backup.timer` lesen (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`), um den nächsten automatischen Sicherungstermin anzuzeigen. Timer ändern, andere Timer abfragen und Jobs auflisten ist ausgeschlossen. Bei älteren Richtlinien kann der Termin fehlen.
-
-Für `latex-renderer-ingress-completion.service` zur Prüfung der HTTPS-Wiederherstellung nach dem Start ist `/etc/latex-renderer/installation-transaction` die einzige Schreibausnahme. Benutzer erhalten keine zusätzlichen Rechte.
+[Schriftarten und Voraussetzungen](/de/docs/server-setup/#font-status)
 
 ## Vor der Aktualisierung {#更新する前に}
-
-Wählen Sie in der [Verwaltung](/admin/fonts/) die Quellen und prüfen Sie die gemeinsamen Schriften und das letzte Update. Ihren Speicherverbrauch finden Sie unter [Schriften](/app/fonts/).
-
-Öffnen Sie das Menü am Zeilenende, um eine freigegebene Schrift zu deaktivieren oder zu löschen. Klappen Sie den Schriftnamen auf, um zu sehen, warum automatische Updates deaktiviert sind. Manuell hinzugefügte Schriften sind davon ausgenommen.
-
-Auch bei deaktivierten Downloads können Sie Dateien hinzufügen. Der Speicherverbrauch des Kontos umfasst Reservierungen. Das Restkontingent garantiert keinen freien Speicherplatz.
-
-Ein Administrator erlaubt Downloads von der Quelle. Der Eigentümer aktiviert das Ziel und die wöchentlichen normalen Updates. Die Sicherheitsprüfung läuft automatisch. Festgelegte Versionen und Pausen nach der Wiederherstellung bleiben erhalten.
-
-Wurde eine Aktualisierung wegen eines geänderten Speicherorts abgebrochen, erscheint dieser Grund im Verlauf.
-
-Das erfolgreiche Update bleibt im Verlauf. Wurde die Version entfernt, zeigt der Verlauf an, dass Sie nicht zu ihr zurückkehren können.
-
-Alte Versionen bleiben geschützt, bis 30 Tage ohne Verweise vergangen sind. Der Server prüft, ob das Archiv erstellt, geprüft und bereitgestellt wurde und der Sicherungsprozess die Schriftarten vollständig gelesen hat. Dasselbe Archiv muss in der aktuellen Generation erfolgreich verifiziert worden sein.
-
-Die Entfernung wartet nicht auf das Ende des Uploads. Bei Uploadfehlern erhalten Sie weiterhin eine Benachrichtigung.
-
-Auch bei gekürztem Verlauf sehen Sie pro Ziel den letzten erfassten Grund für einen Aufschub und die Prüfzeit. Der aktuelle Sicherungsstatus bleibt offen. Fehlt der Eintrag, ist weder ein Aufschub noch die Sicherheit des Entfernens belegt.
-
-Der Befehl zeigt bis zu 10 Ziele und je Ziel die letzten 10 Vorgänge. Der feste Wert für das Entfernen alter Versionen gibt keine Auskunft über den laufenden Betrieb.
-
-`n624-latex admin system font-updates --format text`
-
-Nur eigene vorhandene Ziele sind zulässig. Das Beispiel aktiviert das Ziel und die wöchentlichen normalen Updates und deaktiviert Sicherheitsupdates. Alle drei Optionen sind anfangs aus. ID, Revision und Grund ersetzen. Bei Konflikten erneut prüfen. Speichern startet keine Updates. Nur reguläre wöchentliche Updates können automatisch laufen. Zum Speichern benötigen Sie `admin:system:write`.
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Änderung | Zuständiger Bereich |
 | --- | --- |
@@ -59,7 +31,8 @@ Nur eigene vorhandene Ziele sind zulässig. Das Beispiel aktiviert das Ziel und 
 | TeX-Live-Version oder Sprachen | **Verwaltung → TeX-Umgebung**. Siehe [TeX-Umgebung ändern](/de/docs/self-hosting/#tex環境の初期設定). |
 | Lokales APT-Paket `n624-latex` | [APT-Paket aktualisieren](/de/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/de/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[Update von v1.6.9 oder älter](/de/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [Erstellen und prüfen Sie ein verschlüsseltes Backup](/de/docs/backups/#手動で作成する).
 2. Wählen Sie einen Zeitpunkt mit wenigen aktiven Umwandlungsaufträgen.
 3. Belassen Sie den Wartungsmodus auf `normal`. Der Updater stoppt und startet die erforderlichen Dienste und führt eine Testumwandlung durch.
@@ -86,7 +59,7 @@ Die Seite zeigt **Fehlgeschlagener Schritt** oder **Letzter bestätigter Schritt
 
 - Die Meldung `Release vX has no latex-renderer-server-X.tar.gz asset` auf der alten Update-Seite weist auf die nötige Vorabprüfung hin. Nach einem Installationsversuch muss die Update-Suche einmal erfolgreich sein.
 - `Update preflight paused.` Bei einer Unterbrechung schließen Sie laufende Arbeiten oder die erforderliche Wiederherstellung ab und wiederholen die Prüfung. Reparieren oder installieren Sie beanstandete Werkzeuge aus vertrauenswürdigen Paketen neu.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- Bei einem unterbrochenen Wechsel des Updateprogramms zuerst diesen Befehl zur Wiederherstellung ausführen und dann erneut versuchen. `sudo /usr/bin/n624-latex server updater-bootstrap recover`
 - **`UPDATE_MAINTENANCE_ACTIVE`.** Prüfen Sie, ob eine Wartung läuft, und wechseln Sie vor dem Start der Aktualisierung zurück zu `normal`.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** Folgen Sie der Anleitung zum [Prüfen des Wiederherstellungspunkts nach einem Fehler](/de/docs/backups/#更新失敗後の復旧点を確認する).
 
@@ -121,6 +94,28 @@ In der Update-Richtlinie wählen Sie zwischen Prüfen und Benachrichtigen (Stand
 - Die automatische Installation gilt nur für stabile Versionen.
 - Beim Start eines automatischen Updates wartet der zugehörige systemd-Dienst auf dessen Ende. Er meldet Erfolg, wenn Anwendung und Updater umgestellt sind, und einen Fehler, wenn das Update anhält oder fehlschlägt.
 - Zum Testen eines Release Candidates in einer eigenen Testumgebung geben Sie dessen veröffentlichtes Tag im Format `vX.Y.Z-rc.N` an.
+
+## Schriftarten und Voraussetzungen {#font-updates}
+
+Wählen Sie in der [Verwaltung](/admin/fonts/) die Quellen und prüfen Sie die gemeinsamen Schriften und das letzte Update. Ihren Speicherverbrauch finden Sie unter [Schriften](/app/fonts/).
+
+Wöchentliche Updates gelten nur für Schriften von Administratoren und Serverinhabern. Ein Administrator erlaubt Downloads von der Quelle. Der Eigentümer aktiviert das Ziel und die wöchentlichen normalen Updates. Die Sicherheitsprüfung läuft automatisch. Festgelegte Versionen und Pausen nach der Wiederherstellung bleiben erhalten.
+
+Eine alte Version darf erst nach 30 Tagen durchgehend ohne Verweise entfernt werden. Der Server muss zudem eine abgeschlossene und geprüfte Sicherung der aktuellen Installation bestätigen.
+
+Die Entfernung wartet nicht auf das Ende des Uploads. Bei Uploadfehlern erhalten Sie weiterhin eine Benachrichtigung.
+
+Eigene Updateziele und Verlauf prüfen (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+Nur wöchentliche Updates aktivieren. ID, Revision und Grund ersetzen. Das Speichern startet kein Update (`admin:system:write`).
+
+```sh
+n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## Zur vorherigen Version zurückkehren {#前の版へ戻す}
 

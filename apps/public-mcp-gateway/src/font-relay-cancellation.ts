@@ -1,4 +1,4 @@
-// Offline only. One handle per outstanding operation, including its retries.
+// One handle per operation. Only offline fixtures supply registration receipts.
 import { isDeepStrictEqual } from "node:util";
 import {
   matchFontRegistration,

@@ -6,8 +6,8 @@ description: Configure autenticação, HTTPS e limites de execução em um servi
 navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
-revision: "bb034b8a2439"
-translatedFrom: "8d2377fb6e50"
+revision: "f9c4f8f4abce"
+translatedFrom: "3991bc9caa93"
 ---
 
 ## Escolher o procedimento {#どの手順を使うか}
@@ -278,15 +278,9 @@ As transferências e o acesso dos utilizadores comuns estão desativados por pre
 
 Escolha as origens, permita as transferências e guarde as definições. Autorize separadamente o acesso dos utilizadores comuns.
 
-Um administrador permite transferências da origem. O proprietário ativa o destino e as atualizações normais semanais. As verificações de segurança são automáticas. Mantêm-se as versões fixas e as pausas após o restauro.
+Somente administradores podem usar o Fontsource no navegador. No MCP, usuários comuns com permissão de download também podem selecionar o Fontsource na busca. Após uma restauração, as duas opções ficam suspensas até a verificação.
 
-As versões antigas ficam protegidas até decorrerem 30 dias sem referências. O servidor confirma que a criação, a inspeção e a publicação do arquivo terminaram e que o processo de cópia de segurança acabou de ler os tipos de letra. O mesmo arquivo tem de passar na verificação da geração atual.
-
-A remoção não aguarda o fim do envio. As falhas de envio continuam a ser notificadas.
-
-Para consultar os seus alvos de atualização e o respetivo histórico, execute este comando com a sua chave de administrador. A chave precisa de permissão para ler informações do sistema `admin:system:read`. O valor fixo da remoção de versões antigas não indica se está em curso.
-
-`n624-latex admin system font-updates --format text`
+[Confira seus itens para atualização e o histórico](/pt/docs/updates/#font-updates)
 
 ## Envio de notificações {#notification-delivery}
 

@@ -821,6 +821,47 @@ with socket.socket(socket.AF_UNIX) as client:
 
 // Use the installed client and the actual socket policy. Never grant the
 // application account access to the host lock just to test contention.
+// Node prints AggregateError.errors and cause on uncaught failures. Keep
+// command arguments, stderr and session data out of both printed paths.
+export class FontCheckError extends Error {
+  #original;
+
+  constructor(message, original) {
+    super(message);
+    this.#original = original;
+  }
+
+  original() {
+    return this.#original;
+  }
+
+  static combined(inspection, web) {
+    return new AggregateError(
+      [inspection, web],
+      "Font inspection and Web validation failed",
+      { cause: web },
+    );
+  }
+}
+
+// This function is embedded in the unprivileged client. The lease callback
+// must stay synchronous until the parent proves all four conflicts.
+export function waitForBackupAck(read, now, pause) {
+  const ack = Buffer.alloc(1);
+  const deadline = now() + 15000;
+  for (;;) {
+    assert(now() < deadline, "Backup exclusion acknowledgement timeout");
+    try {
+      assert.equal(read(ack), 1, "Missing backup exclusion acknowledgement");
+      assert.equal(ack[0], 0x31);
+      return;
+    } catch (error) {
+      if (!["EAGAIN", "EWOULDBLOCK", "EINTR"].includes(error.code)) throw error;
+      pause();
+    }
+  }
+}
+
 export function verifyRetirementBackup(run, slot, archive = "") {
   const client = String.raw`
 import assert from "node:assert/strict";
@@ -832,6 +873,7 @@ import { RendererDatabase, lockdownGeneration } from "./packages/database/dist/i
 import { backupCoordinationDirectory as directory, backupRecords, readWorkRecords } from "./deploy/scripts/management-work.mjs";
 import { withExclusiveBackupRun } from "./deploy/scripts/backup-run-lock.mjs";
 import { withBackupLeaseState } from "./deploy/scripts/backup-source-protection.mjs";
+${waitForBackupAck}
 
 assert(process.getuid() > 0);
 const db = new RendererDatabase("/var/lib/latex-renderer/renderer.sqlite3", { readonly: true });
@@ -853,8 +895,9 @@ try {
       assert(check?.(), "Automatic verification must match this deployment and work record");
       return await withBackupLeaseState(directory, (state, held) => {
         assert.equal(state.hasActiveLease, false);
-        writeSync(1, "held\n");
-        assert.equal(readSync(0, Buffer.alloc(1)), 1);
+        const wait = new Int32Array(new SharedArrayBuffer(4));
+        assert.equal(writeSync(1, "held\n"), 5);
+        waitForBackupAck(buf => readSync(0, buf), () => performance.now(), () => Atomics.wait(wait, 0, 0, 10));
         return current() && held() && guard.current() && host.current() && host.verificationDrained() && !!check();
       });
     } finally {
@@ -866,48 +909,64 @@ try {
   db.close();
 }
 `;
-  run(
-    "/usr/bin/python3",
-    [
-      "-I",
-      "-B",
-      "-S",
-      "-c",
-      String.raw`
-import fcntl, os, pwd, subprocess, sys
+  try {
+    run(
+      "/usr/bin/python3",
+      [
+        "-I",
+        "-B",
+        "-S",
+        "-c",
+        String.raw`
+import fcntl, os, pwd, select, subprocess, sys
 account = pwd.getpwnam("latex-renderer")
-with subprocess.Popen(
+reader, writer = os.pipe()
+os.set_blocking(reader, False)
+with os.fdopen(reader, "rb") as ack, os.fdopen(writer, "wb", buffering=0) as signal, subprocess.Popen(
     ["/usr/local/bin/node", "--input-type=module", "--eval", *sys.argv[1:]],
     cwd="/opt/latex-renderer/current", user=account.pw_uid, group=account.pw_gid,
     extra_groups=[], env={"PATH": "/usr/local/bin:/usr/bin:/bin"},
-    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    stdin=ack, stdout=subprocess.PIPE,
 ) as child:
     try:
-        assert child.stdout.readline() == b"held\n"
-        for path in ("/run/latex-renderer-backup-coordination",
+        assert select.select([child.stdout], [], [], 45)[0], "Backup exclusion readiness timeout"
+        assert os.read(child.stdout.fileno(), 5) == b"held\n"
+        for index, path in enumerate(("/run/latex-renderer-backup-coordination",
                      "/run/latex-renderer-backup-coordination/snapshot.lock",
                      "/run/latex-renderer-mutation/mutation.lock",
-                     "/var/lib/latex-renderer-backup-verification"):
+                     "/var/lib/latex-renderer-backup-verification"), 1):
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
             try:
                 fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                raise AssertionError(path)
+                raise AssertionError("Uncontested backup lock " + str(index))
             except BlockingIOError:
                 pass
             finally:
                 os.close(fd)
-        child.communicate(b"1", timeout=15)
+        assert signal.write(b"1") == 1
+        child.communicate(timeout=15)
         assert child.returncode == 0
     finally:
         if child.poll() is None:
             child.kill()
 `,
-      client,
-      slot,
-      archive,
-    ],
-    { timeout: 90000 },
-  );
+        client,
+        slot,
+        archive,
+      ],
+      { timeout: 90000, stdio: "pipe" },
+    );
+  } catch (error) {
+    const detail = String(error.stderr ?? "");
+    const reason = detail.match(
+      /Uncontested backup lock [1-4]|Backup exclusion (?:readiness|acknowledgement) timeout|Missing backup exclusion acknowledgement|EAGAIN/,
+    )?.[0];
+    throw new FontCheckError(
+      reason ?? "Backup exclusion or guard verification failed",
+      error,
+    );
+  }
+  console.log("Backup exclusion verified at all four locks");
 }
 
 export function verifyNewBackup(before, after, started, receipt) {

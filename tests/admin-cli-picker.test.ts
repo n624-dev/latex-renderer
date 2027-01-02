@@ -1,3 +1,4 @@
+import { renderApiScopes } from "../packages/contracts/src/index.js";
 import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
@@ -150,19 +151,29 @@ it("sends one rotation and prints the issued value only in the receipt", async (
   ).toHaveLength(2);
 });
 it.each([
-  ["1", ["render:create", "render:read:own"]],
-  ["2", ["render:create"]],
+  ["1", [], ["render:create", "render:read:own"]],
+  ["2", ["1", "13"], ["render:create"]],
+  [
+    "2",
+    ["1", "2", "8", "8", "9", "9"],
+    [
+      "render:create",
+      "render:project:read",
+      "render:fonts:read",
+      "render:fonts:write",
+      "render:fonts:prepare",
+    ],
+  ],
 ] as const)(
   "creates with account and purpose %s after review",
-  async (mode, scopes) => {
-    const f = await fixture([
-      "",
-      "Report",
-      mode,
-      ...(mode === "2" ? ["1", "13"] : []),
-      "y",
-    ]);
+  async (mode, answers, scopes) => {
+    const f = await fixture(["", "Report", mode, ...answers, "y"]);
     await f.run("api-keys", "create");
+    if (mode === "2") {
+      const choices = f.lines.join("\n");
+      expect(choices).toMatch(/render:fonts:prepare\s+Find and add my fonts/);
+      for (const scope of renderApiScopes) expect(choices).toContain(scope);
+    }
     expect(f.send).toHaveBeenCalledOnce();
     expect(f.send.mock.calls[0]?.[0].href).toMatch(
       /\/service-accounts\/account_1\/api-keys$/,

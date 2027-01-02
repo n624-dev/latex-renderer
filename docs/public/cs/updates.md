@@ -6,52 +6,24 @@ description: Použijte stabilní vydání, ověřte výsledek a zvolte postup ob
 navOrder: 68
 updated: "2027-01-02"
 since: "v1.3.6"
-revision: "5454ca984849"
-translatedFrom: "5a02f5715f50"
+revision: "63c51df81438"
+translatedFrom: "c2a9b7521c4b"
 ---
 
 ## Změny oprávnění od v1.12.2 Stable {#permission-changes}
 
-Dvě volitelná oprávnění platí pouze pro stažení a registraci vlastních soukromých písem. Nevztahují se na sdílená ani cizí písma. Obě jsou ve výchozím stavu vypnutá. Aktualizace, opětovné připojení ani výměna klíče je automaticky nepřidají ke stávajícím souhlasům, starším oprávněním `mcp` ani klíčům.
+Aktualizace, opětovné připojení ani výměna klíčů nerozšiřují oprávnění stávajících připojení, klíčů API ani starších souhlasů `mcp`.
+
+Písma můžete přidávat jen pro sebe. Stahování vyžaduje souhlas správce a vaši výslovnou volbu. Obě oprávnění jsou ve výchozím stavu vypnutá.
 
 - Pro Remote MCP a veřejné MCP se znovu připojte, na stránce souhlasu v Rendereru zaškrtněte **Povolit stahování a registraci osobních písem** (`mcp:fonts:prepare`), potvrďte a obnovte seznam nástrojů.
-- `render:fonts:prepare` — Local MCP bude stahovat a registrovat pouze soukromá písma vlastníka klíče. Bez této volby se nástroj v seznamu nezobrazí. Dokud nebude nástroj dostupný, toto oprávnění se ve webovém formuláři pro vydání klíče nezobrazí. Nástroj vyžaduje také `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Výměna klíče, aktualizace ani opětovné připojení toto oprávnění ke stávajícím klíčům nepřidá.
+- Nový klíč pro vykreslování v Local MCP — **Vyhledat a přidat moje písma** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
 
-Bez oprávnění zůstane nástroj skrytý i po vydání. Ukládá se jen vaše volba.
+Správci mohou zjistit čas další automatické zálohy. Při starším nastavení se nemusí zobrazit.
 
-Správci mohou uložit všechna nastavení externích písem jediným požadavkem na rozhraní API pro správu. Stahování a přístup běžných uživatelů jsou ve výchozím stavu vypnuté i na stávajících serverech. Předem je vybrána pouze služba Google Fonts. Uložením se nespustí stahování ani automatické aktualizace.
-
-Aby správci serveru viděli čas příští automatické zálohy, pouze `backup request` nově smí číst čtyři vlastnosti časovače `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`). Nemůže měnit časovače, číst jiné časovače ani vypisovat úlohy. Se staršími pravidly může čas chybět.
-
-Po spuštění ověří `latex-renderer-ingress-completion.service` obnovu HTTPS. Jedinou výjimkou pro zápis je `/etc/latex-renderer/installation-transaction`. Uživatelé nezískají další práva.
+[Nastavení písem a požadavky](/cs/docs/server-setup/#font-status)
 
 ## Před aktualizací {#更新する前に}
-
-Ve [správě](/admin/fonts/) vyberte zdroje a zkontrolujte sdílená písma a výsledek poslední aktualizace. Využití úložiště najdete v části [Písma](/app/fonts/).
-
-Chcete-li sdílené písmo zakázat nebo odstranit, otevřete nabídku na konci řádku. Rozbalením názvu písma zjistíte, proč jsou automatické aktualizace vypnuté. Ručně přidaná písma se automaticky neaktualizují.
-
-Soubory můžete přidat i při vypnutém stahování. Využití účtu zahrnuje rezervace. Zbývající kvóta nezaručuje volné místo na disku.
-
-Správce povolí stahování ze zdroje. Vlastník zapne cíl a běžné týdenní aktualizace. Bezpečnost se kontroluje automaticky. Pevné verze a pozastavení po obnově zůstávají v platnosti.
-
-Pokud byla aktualizace zrušena kvůli změně umístění úložiště, uvidíte tento důvod v historii operací.
-
-Úspěšná aktualizace zůstane v historii. Pokud byla verze odstraněna, historie uvádí, že se k ní nelze vrátit.
-
-Staré verze jsou chráněny, dokud neuplyne 30 dní bez odkazů. Server ověří dokončení vytvoření, kontroly a zveřejnění archivu i to, že proces zálohování dočetl písma. Stejný archiv musí projít ověřením v aktuální generaci.
-
-Odebrání nečeká na dokončení přenosu. Na chyby přenosu budete nadále upozorněni.
-
-I při zkrácené historii se u každého cíle může zobrazit poslední zaznamenaný důvod odkladu a čas kontroly. Aktuální stav zálohování není znám. Chybějící záznam nedokládá odklad ani bezpečnost vyřazení.
-
-Příkaz zobrazí až 10 cílů a posledních 10 operací pro každý cíl. Pevná hodnota pro odstraňování starých verzí neuvádí, zda je odstraňování aktivní.
-
-`n624-latex admin system font-updates --format text`
-
-Vyberte vlastní existující cíl. Příklad zapne cíl a běžné týdenní aktualizace a vypne bezpečnostní aktualizace. Všechny tři možnosti jsou ve výchozím stavu vypnuté. Nahraďte ID, revizi a důvod. Při konfliktu údaje znovu načtěte. Uložení nespustí aktualizace. Automaticky mohou probíhat jen běžné týdenní aktualizace. K uložení potřebujete `admin:system:write`.
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Co chcete změnit | Kde |
 | --- | --- |
@@ -59,7 +31,8 @@ Vyberte vlastní existující cíl. Příklad zapne cíl a běžné týdenní ak
 | Verze nebo jazyky TeX Live | **Správa → Prostředí TeX**. Viz [Změna prostředí TeX](/cs/docs/self-hosting/#tex環境の初期設定). |
 | Místní balíček APT `n624-latex` | [Aktualizace balíčku APT](/cs/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/cs/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[Aktualizace z verze v1.6.9 nebo starší](/cs/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [Vytvořte a ověřte šifrovanou zálohu](/cs/docs/backups/#手動で作成する).
 2. Zvolte dobu, kdy běží málo převodních úloh.
 3. Režim údržby ponechte na `normal`. Aktualizační nástroj zastaví a spustí příslušné služby a provede zkušební převod.
@@ -86,7 +59,7 @@ Stránka zobrazí **Neúspěšný krok** nebo **Poslední potvrzený krok**, př
 
 - Hlášení `Release vX has no latex-renderer-server-X.tar.gz asset` na původní stránce znamená, že je nutná vstupní kontrola. Pokud jste už zkusili verzi nainstalovat, ověřte nejprve, že vyhledání aktualizací proběhne úspěšně.
 - `Update preflight paused.` Pokud se kontrola pozastaví, dokončete probíhající úlohy nebo požadovanou obnovu a kontrolu zopakujte. Uvedený nástroj opravte nebo přeinstalujte z důvěryhodného balíčku a zkuste to znovu.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- Pokud se přechod na nový aktualizační program přerušil, před dalším pokusem spusťte tento příkaz pro obnovení. `sudo /usr/bin/n624-latex server updater-bootstrap recover`
 - **`UPDATE_MAINTENANCE_ACTIVE`.** Zkontrolujte, zda probíhá údržba, a před zahájením aktualizace obnovte režim `normal`.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** Postupujte podle [kontroly bodu obnovení po selhání](/cs/docs/backups/#更新失敗後の復旧点を確認する).
 
@@ -121,6 +94,28 @@ V zásadách aktualizací lze zvolit kontrolu s oznámením (výchozí nastaven�
 - Automaticky se používají pouze stabilní vydání.
 - Po spuštění automatické aktualizace čeká její služba systemd na dokončení. Úspěch hlásí po přepnutí aplikace i Updateru, chybu tehdy, když se aktualizace zastaví nebo selže.
 - Chcete-li vyzkoušet kandidáta na vydání v odděleném testovacím prostředí, zadejte jeho zveřejněnou značku ve tvaru `vX.Y.Z-rc.N`.
+
+## Nastavení písem a požadavky {#font-updates}
+
+Ve [správě](/admin/fonts/) vyberte zdroje a zkontrolujte sdílená písma a výsledek poslední aktualizace. Využití úložiště najdete v části [Písma](/app/fonts/).
+
+Týdenní aktualizace se týkají pouze písem správců a vlastníků serveru. Správce povolí stahování ze zdroje. Vlastník zapne cíl a běžné týdenní aktualizace. Bezpečnost se kontroluje automaticky. Pevné verze a pozastavení po obnově zůstávají v platnosti.
+
+Starou verzi lze odstranit až po 30 dnech bez jediného odkazu, jakmile server potvrdí také dokončení a ověření zálohy aktuální instalace.
+
+Odebrání nečeká na dokončení přenosu. Na chyby přenosu budete nadále upozorněni.
+
+Zkontrolujte své cíle aktualizací a historii (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+Zapněte jen týdenní aktualizace. Nahraďte ID, revizi a důvod. Uložení nespustí aktualizaci (`admin:system:write`).
+
+```sh
+n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## Návrat k předchozí verzi {#前の版へ戻す}
 

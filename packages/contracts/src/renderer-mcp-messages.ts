@@ -337,3 +337,24 @@ export const personalFontToolText = {
   da: ["Personlige skrifttyper", "Viser privat registrering, udfører den én gang med særskilt godkendelse, annullerer eller tjekker resultatet.", "Registrering ukendt.", "Registreret.", "Annullering anmodet.", "Forberedelsen stoppet."],
   fi: ["Omat fontit", "Näyttää yksityisen rekisteröinnin, suorittaa sen kerran erillisellä luvalla, peruu sen tai tarkistaa tuloksen.", "Rekisteröintiä ei voi vahvistaa.", "Rekisteröity.", "Peruutusta pyydetty.", "Valmistelu pysäytetty."],
 } as const;
+
+export const personalFontToolDescriptions = {
+  en: "search finds fonts by name or GitHub owner/repo. select checks a zero-based index and Fontsource subset. confirm registers privately with the latest reference and digest. result returns fontIds for rendering.",
+  ja: "search で書体名か GitHub の所有者/リポジトリを検索。select で 0 から始まる番号と Fontsource の subset を指定して検査します。最新の reference と digest で confirm を実行すると自分用に登録し、result で変換用の fontIds を確認できます。",
+  "zh-CN": "search 按字体名称或 GitHub 所有者/仓库搜索。select 按从 0 开始的序号及 Fontsource 的 subset 检查。confirm 用最新的 reference 和 digest 私人注册，result 返回转换用的 fontIds。",
+  ko: "search로 글꼴 이름이나 GitHub 소유자/저장소를 검색합니다. select는 0부터 시작하는 번호와 Fontsource의 subset으로 검사합니다. confirm은 최신 reference와 digest로 개인용으로 등록하고 result는 변환용 fontIds를 반환합니다.",
+  es: "search busca por nombre o propietario/repositorio de GitHub. select comprueba el índice desde 0 y el subset de Fontsource. confirm registra para uso personal con los últimos reference y digest. result devuelve fontIds para convertir.",
+  pt: "search pesquisa por nome ou proprietário/repositório do GitHub. select verifica o índice a partir de 0 e o subset do Fontsource. confirm regista para uso pessoal com os últimos reference e digest. result devolve fontIds para a conversão.",
+  fr: "search cherche par nom ou propriétaire/dépôt GitHub. select vérifie l’indice à partir de 0 et le subset de Fontsource. confirm enregistre pour un usage privé avec les derniers reference et digest. result renvoie les fontIds pour la conversion.",
+  de: "search sucht nach Namen oder GitHub-Inhaber/Repository. select prüft den Index ab 0 und bei Fontsource das subset. confirm registriert mit den neuesten Werten für reference und digest zum privaten Gebrauch. result liefert fontIds für die Konvertierung.",
+  it: "search cerca per nome o proprietario/repository GitHub. select verifica l’indice da 0 e il subset di Fontsource. confirm registra per uso personale con gli ultimi reference e digest. result restituisce fontIds per la conversione.",
+  ru: "search ищет по имени или паре владелец/репозиторий GitHub. select проверяет шрифт по индексу от 0 и subset для Fontsource. confirm регистрирует для личного пользования по последним reference и digest. result возвращает fontIds для преобразования.",
+  tr: "search ada veya GitHub sahibi/deposuna göre arar. select 0’dan başlayan dizin ve Fontsource için subset ile yazı tipini denetler. confirm son reference ve digest ile kişisel kullanım için kaydeder. result dönüştürme için fontIds döndürür.",
+  pl: "search wyszukuje po nazwie lub parze właściciel/repozytorium GitHub. select sprawdza indeks od 0 i subset dla Fontsource. confirm rejestruje do użytku prywatnego z ostatnimi reference i digest. result zwraca fontIds do konwersji.",
+  cs: "search hledá podle názvu nebo dvojice vlastník/repozitář GitHubu. select ověří písmo podle indexu od 0 a subset pro Fontsource. confirm registruje pro osobní použití s posledními reference a digest. result vrátí fontIds pro převod.",
+  nl: "search zoekt op naam of GitHub-eigenaar/repository. select controleert de index vanaf 0 en de subset voor Fontsource. confirm registreert voor privégebruik met de laatste reference en digest. result geeft fontIds voor de conversie.",
+  sv: "search söker efter namn eller ägare/arkiv på GitHub. select kontrollerar index från 0 och subset för Fontsource. confirm registrerar för eget bruk med senaste reference och digest. result ger fontIds för konvertering.",
+  no: "search søker etter navn eller eier/kodelager på GitHub. select sjekker indeks fra 0 og subset for Fontsource. confirm registrerer for privat bruk med siste reference og digest. result gir fontIds for konvertering.",
+  da: "search søger efter navn eller ejer/lager på GitHub. select kontrollerer indeks fra 0 og subset for Fontsource. confirm registrerer til eget brug med seneste reference og digest. result giver fontIds til konvertering.",
+  fi: "search hakee nimellä tai GitHubin omistaja/tietovarasto-parilla. select tarkistaa fontin indeksin (alkaen 0) ja Fontsource-palvelun subset-arvon mukaan. confirm rekisteröi omaan käyttöön uusimmilla reference- ja digest-arvoilla. result palauttaa fontIds-tunnisteet muunnosta varten.",
+} as const satisfies Record<keyof typeof personalFontToolText, string>;

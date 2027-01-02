@@ -28,6 +28,31 @@ import { AppError } from "@latex-renderer/shared";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { startLocalFontRenewal } from "./local-font-renewal.js";
 
+export function watchLocalFontClose(
+  server: McpServer,
+  stdin: Readable,
+  stdout: Writable,
+  shutdown: () => void,
+) {
+  const previous = server.server.onclose;
+  server.server.onclose = () => {
+    shutdown();
+    previous?.();
+  };
+  stdin.once("end", shutdown);
+  stdin.once("close", shutdown);
+  stdin.once("error", shutdown);
+  stdout.once("error", shutdown);
+  stdout.once("close", shutdown);
+  return () => {
+    stdin.off("end", shutdown);
+    stdin.off("close", shutdown);
+    stdin.off("error", shutdown);
+    stdout.off("error", shutdown);
+    stdout.off("close", shutdown);
+  };
+}
+
 type Post = ReturnType<typeof RendererClient.offlineFontPreparation>;
 type Lookup = Pick<FontPreparationView, "reference" | "digest">;
 const unknown = { status: "unknown", reason: "failed" } as const;
@@ -52,25 +77,13 @@ export function attachOfflineLocalFonts(
   >();
   let connection: Promise<string> | undefined;
   let closing: Promise<void> | undefined;
-  const previous = server.server.onclose;
-  function shutdown() {
+  const detach = watchLocalFontClose(server, stdin, stdout, () => {
     void close();
-  }
-  server.server.onclose = () => {
-    shutdown();
-    previous?.();
-  };
-  stdin.once("end", shutdown);
-  stdin.once("close", shutdown);
-  stdout.once("error", shutdown);
-  stdout.once("close", shutdown);
+  });
 
   function close() {
     return (closing ??= (async () => {
-      stdin.off("end", shutdown);
-      stdin.off("close", shutdown);
-      stdout.off("error", shutdown);
-      stdout.off("close", shutdown);
+      detach();
       closed.abort();
       pending.clear();
       try {

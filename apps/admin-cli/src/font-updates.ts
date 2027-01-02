@@ -48,13 +48,14 @@ export const fontLabels =
         fontCheckedAt: "Checked at (UTC)",
         fontLegacyWriters:
           "Could not confirm that earlier backups had finished",
-        fontWriters: "Could not confirm that all backups protect the files",
+        fontWriters:
+          "Could not confirm that every backup protects files it uses from deletion",
         fontUploadProtection:
           "Could not confirm that the backup had finished reading the fonts",
         fontExclusion:
-          "Could not prevent other tasks from running at the same time",
+          "The server could not ensure that no other task would use the files during deletion",
         fontRunRecord:
-          "Could not confirm that backup creation and verification succeeded",
+          "Could not confirm that the backup was created and that the same archive passed verification",
         fontLease: "Could not check which files backups were using",
         fontBackupRunning: "A backup was running at the time of the check",
         fontUnknownReason: "Reason unknown",

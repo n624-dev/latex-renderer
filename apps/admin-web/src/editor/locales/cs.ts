@@ -149,6 +149,7 @@ export default {
     waitForResult: "Čeká na výsledek kompilace.",
     fileName: "Název nového textového souboru",
     existingFile: "Soubor s tímto názvem už existuje.",
+    fileReadFailed: "Soubor „{path}“ se nepodařilo načíst. Zkuste ho otevřít znovu.{reason}",
     fileExtension: "Název souboru musí končit na {extensions}.",
     attachmentPath: "Cesta k souboru v projektu",
     replaceFile: "Nahradit soubor {path}?",

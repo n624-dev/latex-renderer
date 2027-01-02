@@ -6,8 +6,8 @@ description: Send et ZIP-arkiv via HTTP, kontroller konverteringens status, og h
 navOrder: 70
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "c699b8446645"
-translatedFrom: "109ae973fc29"
+revision: "455585a09d5a"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Arbejdsgang {#利用の流れ}
@@ -35,7 +35,7 @@ Send alle loginoplysninger i HTTP-headeren `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Læs den delte kladdes metadata og filer.
   - `render:draft:write` — Åbn, rediger og gem delte kladder.
   - `render:pdf:inspect` — Anmod om og læs PDF-kontroller for job, der ejes af nøglen.
-  - `render:fonts:prepare` — Local MCP må kun hente og registrere nøgleejerens private skrifttyper. Uden dette valg vises værktøjet ikke på listen. Indtil værktøjet er tilgængeligt, vises denne tilladelse ikke i webformularen til udstedelse af nøgler. Værktøjet kræver også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøgler får ikke tilladelsen ved nøgleskift, opdatering eller genoprettelse af forbindelsen. [Ændrede tilladelser siden v1.12.2 Stable](/da/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP må kun hente og registrere nøgleejerens private skrifttyper. Uden dette valg vises værktøjet ikke på listen. Værktøjet kræver også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøgler får ikke tilladelsen ved nøgleskift, opdatering eller genoprettelse af forbindelsen. [Ændrede tilladelser siden v1.12.2 Stable](/da/docs/updates/#permission-changes)
 - **Kortlivede tokens (`uploadTicket` og `jobTicket`).** Bruges til at uploade ZIP, kontrollere status, annullere, hente filer eller slette et job. For at annullere eller slette med en fornyet billet skal nøglen også have `render:create`.
 
 Vælg udtrykkeligt rettighederne til at læse eller ændre dokumenttilstand og udføre oprydning af versioner, når nøglen udstedes.
@@ -90,6 +90,7 @@ Resultater mærket `not_checked` er ikke bekræftet. Pakkesøgning kan også fin
 | `GET` | `/api/v1/environment/packages/search` | Søg efter pakkenavne |
 | `GET` | `/api/v1/fonts` | Vis skrifttyper (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Kontrollér nødvendige skrifttyper (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Importér skrifttypepakke (Kun administratorer, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Eksportér skrifttypepakke (Kun administratorer, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Kontrollér skrifttypelager (Kun administratorer, `render:fonts:share` + `render:fonts:write`) |

@@ -2,6 +2,7 @@ import type { Browser, Page } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { displayLocales } from "../../packages/shared/src/locale.js";
 import { openAdminPage, origin } from "../helpers/admin-page.js";
+import { checkTextReflow } from "../helpers/browser-layout.js";
 import { holdResponse, launchTestBrowser } from "../helpers/browser-engine.js";
 
 let browser: Browser;
@@ -73,9 +74,8 @@ async function positions(page: Page) {
 }
 
 async function checkAccountSpacing(page: Page) {
-  const { gaps, groupRight, arrowRight } = await page
-    .locator(".top [data-name]")
-    .evaluate((label) => {
+  const { gaps, groupRight, arrowRight, nameRight, contentRight, linkGap } =
+    await page.locator(".top [data-name]").evaluate((label) => {
       const icon = label.previousElementSibling;
       const arrow = label.nextElementSibling;
       const group = label.parentElement;
@@ -84,16 +84,41 @@ async function checkAccountSpacing(page: Page) {
       const box = label.getBoundingClientRect();
       const end = arrow.getBoundingClientRect();
       const groupRight = group.getBoundingClientRect().right;
+      const main = document.querySelector(".admin > main");
+      const link = document.querySelector(
+        main ? '.top-end > a[href="/app/"]' : "#admin-link:not([hidden])",
+      );
       const gaps = [
         box.left - icon.getBoundingClientRect().right,
         end.left - box.right,
         groupRight - end.right,
       ].map(Math.round);
-      return { gaps, groupRight, arrowRight: end.right };
+      return {
+        gaps,
+        groupRight,
+        arrowRight: end.right,
+        nameRight: box.right,
+        contentRight: main
+          ? main.getBoundingClientRect().right -
+            parseFloat(getComputedStyle(main).paddingRight)
+          : null,
+        linkGap: link
+          ? icon.getBoundingClientRect().left -
+            link.getBoundingClientRect().right
+          : null,
+      };
     });
   // Verify the edges land on the same pixel before comparing signed zero.
   expect(Math.round(groupRight)).toBe(Math.round(arrowRight));
   expect(gaps.map((gap) => (Object.is(gap, -0) ? 0 : gap))).toEqual([8, 8, 0]);
+  if (contentRight !== null) {
+    expect(Math.abs(nameRight - contentRight)).toBeLessThan(1);
+    expect(linkGap).not.toBeNull();
+  }
+  if (linkGap !== null) {
+    expect(linkGap).toBeGreaterThanOrEqual(4);
+    expect(linkGap).toBeLessThanOrEqual(16);
+  }
 }
 
 async function checkCountSpacing(
@@ -315,9 +340,24 @@ it.each(displayLocales)(
         await page.locator(".side-nav [data-notification-count]").isHidden(),
       ).toBe(true);
       expect(await positions(page)).toEqual(before);
-      // Compare the same controls with a short name in the same font.
+      // Only the text width may change. A fixed button width would leave
+      // that difference as empty space between the link and a short name.
       const summary = page.locator(".top .menu > summary");
       const slot = await summary.boundingBox();
+      const frame = () =>
+        summary.evaluate((button) => {
+          const name = button.querySelector<HTMLElement>("[data-name]");
+          if (!(button instanceof HTMLElement) || !name)
+            throw new Error("Missing account controls");
+          const { right, top, height } = button.getBoundingClientRect();
+          return {
+            right: Math.round(right),
+            top,
+            height,
+            controls: button.offsetWidth - name.offsetWidth,
+          };
+        });
+      const longFrame = await frame();
       await label.evaluate((node) => {
         node.textContent = "Li";
       });
@@ -332,20 +372,27 @@ it.each(displayLocales)(
           );
         }),
       ).toBeLessThan(1);
-      expect(await summary.boundingBox()).toEqual(slot);
-      const gap = await label.evaluate((node) => {
-        const link = document.querySelector('.top-end > a[href="/app/"]');
-        const icon = node.previousElementSibling;
-        if (!link || !icon) throw new Error("Missing PDF link or account icon");
-        return (
-          icon.getBoundingClientRect().left - link.getBoundingClientRect().right
-        );
-      });
-      expect(gap).toBeGreaterThanOrEqual(4);
-      expect(gap).toBeLessThanOrEqual(16);
+      expect(await frame()).toEqual(longFrame);
       await label.evaluate((node, full) => {
         node.textContent = full;
       }, longName);
+      expect(await summary.boundingBox()).toEqual(slot);
+      expect(await positions(page)).toEqual(before);
+      await page.setViewportSize({ width: 2560, height: 900 });
+      await checkAccountSpacing(page);
+      await page.setViewportSize({ width: 1280, height: 850 });
+      expect(
+        await label.evaluate((el) => {
+          const root = document.documentElement;
+          const content = document.querySelector("#content");
+          if (!content) throw new Error("Missing admin content");
+          root.style.zoom = "2";
+          const box = el.getBoundingClientRect();
+          const edge = content.getBoundingClientRect().right;
+          root.style.removeProperty("zoom");
+          return box.width > 0 && Math.abs(box.right - edge) < 1;
+        }),
+      ).toBe(true);
       await page.setViewportSize({ width: 320, height: 800 });
       await summary.click();
       expect(
@@ -368,6 +415,115 @@ it.each(displayLocales)(
       ).toBe(true);
     } finally {
       notifications.release();
+      await page.close();
+    }
+  },
+);
+
+it.each(displayLocales)(
+  "keeps the app administration link beside the account in %s",
+  async (locale) => {
+    const page = await openAdminPage(browser, locale, () => undefined, {
+      viewport: { width: 1280, height: 850 },
+    });
+    try {
+      await page.route("**/app/api/v1/**", (route) =>
+        route.fulfill({
+          json: route.request().url().endsWith("/me")
+            ? {
+                userId: "first",
+                role: "owner",
+                isAdmin: true,
+                displayName: "Li",
+              }
+            : { items: [], nextCursor: null },
+        }),
+      );
+      await page.goto(origin + "/app/projects/?locale=" + locale);
+      await page.locator("#admin-link").waitFor();
+      const header = page.locator(".top");
+      for (const value of ["Li", "Alexandra".repeat(12)]) {
+        await header.locator("[data-name]").evaluate((el, text) => {
+          el.textContent = text;
+        }, value);
+        await checkTextReflow(header);
+        await checkAccountSpacing(page);
+        expect(
+          await header.evaluate((top) => {
+            const tabs = top.querySelector(".tabs");
+            const link = top.querySelector("#admin-link");
+            return (
+              tabs &&
+              link &&
+              tabs.getBoundingClientRect().right <=
+                link.getBoundingClientRect().left
+            );
+          }),
+        ).toBe(true);
+      }
+      const toggle = header.locator(".menu > summary");
+      for (const width of [390, 320, 1280]) {
+        await page.setViewportSize({ width, height: 850 });
+        if (width === 1280)
+          await page.evaluate(() => {
+            document.documentElement.style.zoom = "2";
+          });
+        await toggle.press("Enter");
+        await page.locator("#admin-phone").waitFor();
+        expect(await page.locator("#admin-link").isVisible()).toBe(false);
+        if (width < 1280) await checkTextReflow(header);
+        const choices = header.locator(".seg > button[data-theme-set]");
+        for (const choice of [null, "light", "dark", "system"]) {
+          const theme = choice ?? "system";
+          if (choice)
+            await header.locator(`[data-theme-set="${theme}"]`).press("Enter");
+          const sizes = await choices.evaluateAll(async (buttons) => {
+            await document.fonts.ready;
+            return buttons.map((button) => {
+              const bounds = button.parentElement?.getBoundingClientRect();
+              const box = button.getBoundingClientRect();
+              return {
+                label: button.textContent,
+                selected:
+                  button.getAttribute("aria-pressed") === "true"
+                    ? button.getAttribute("data-theme-set")
+                    : null,
+                inside:
+                  bounds &&
+                  box.left >= bounds.left &&
+                  box.right <= bounds.right,
+                scroll: button.scrollWidth,
+                client: button.clientWidth,
+              };
+            });
+          });
+          expect(sizes).toHaveLength(3);
+          expect(sizes.map((item) => item.selected).filter(Boolean)).toEqual([
+            theme,
+          ]);
+          for (const size of sizes) {
+            const detail = `${locale} ${width}px ${theme} ${size.label}`;
+            expect(size.inside, detail).toBe(true);
+            expect(size.client, detail).toBeGreaterThan(0);
+            expect(size.scroll, detail).toBeLessThanOrEqual(size.client);
+          }
+          expect(
+            await header.locator(".menu > div").evaluate((panel) => {
+              const box = panel.getBoundingClientRect();
+              return (
+                box.left >= 0 &&
+                box.right <= innerWidth &&
+                panel.scrollWidth <= panel.clientWidth
+              );
+            }),
+          ).toBe(true);
+        }
+        await page.keyboard.press("Escape");
+        expect(
+          await toggle.evaluate((el) => document.activeElement === el),
+        ).toBe(true);
+      }
+    } finally {
       await page.close();
     }
   },

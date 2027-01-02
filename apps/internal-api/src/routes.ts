@@ -52,6 +52,7 @@ import { RenderTicketsService } from "./services/render-tickets.js";
 import { SourceTicketsService } from "./services/source-tickets.js";
 import type { InternalApiDependencies } from "./types.js";
 import { mountAuthoringRoutes } from "./authoring.js";
+import { mountLocalFontTool } from "./local-font-transport.js";
 
 const displayName = projectDisplayNameSchema;
 const originalFilename = z
@@ -146,6 +147,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       deps.maxUserStorageBytes,
     );
   }
+  mountLocalFontTool(r, deps);
   r.post("/fonts/check", async (c) => {
     const owner = actor(c.req.header("Authorization"), "render:fonts:read");
     actor(c.req.header("Authorization"), "render:project:read");

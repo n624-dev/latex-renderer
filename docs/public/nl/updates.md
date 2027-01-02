@@ -6,52 +6,24 @@ description: Installeer een stabiele versie, controleer het resultaat en kies ee
 navOrder: 68
 updated: "2027-01-02"
 since: "v1.3.6"
-revision: "b63d6b9a6c8a"
-translatedFrom: "5a02f5715f50"
+revision: "07b63f8e4241"
+translatedFrom: "c2a9b7521c4b"
 ---
 
 ## Gewijzigde rechten sinds v1.12.2 Stable {#permission-changes}
 
-Twee optionele rechten gelden alleen voor het downloaden en registreren van je eigen privélettertypen. Gedeelde lettertypen en die van anderen vallen erbuiten. Beide staan standaard uit. Updates, opnieuw verbinden en sleutelrotatie voegen ze niet automatisch toe aan bestaande toestemmingen, oude `mcp`-rechten of sleutels.
+Updates, opnieuw verbinden en sleutelrotatie geven bestaande verbindingen, API-sleutels en eerdere `mcp`-machtigingen geen extra rechten.
+
+Je kunt alleen lettertypen voor jezelf toevoegen. Downloaden vereist toestemming van de beheerder en je uitdrukkelijke keuze. Beide rechten staan standaard uit.
 
 - Maak voor Remote MCP en openbare MCP opnieuw verbinding, vink **Persoonlijke lettertypen downloaden en registreren toestaan** (`mcp:fonts:prepare`) aan op de toestemmingspagina van Renderer, geef toestemming en vernieuw de lijst met hulpmiddelen.
-- `render:fonts:prepare` — Local MCP mag alleen privélettertypen van de sleuteleigenaar ophalen en registreren. Zonder deze optie verschijnt het hulpmiddel niet in de lijst. Totdat het hulpmiddel beschikbaar is, verschijnt dit recht niet in het webformulier voor het uitgeven van sleutels. Ook `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` zijn vereist. Bestaande sleutels krijgen dit recht niet bij vervanging, updates of opnieuw verbinden.
+- Nieuwe rendersleutel voor Local MCP — **Mijn lettertypen zoeken en toevoegen** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
 
-Zonder dit recht blijft het hulpmiddel ook na publicatie verborgen. Alleen je keuze wordt opgeslagen.
+Beheerders kunnen het tijdstip van de volgende automatische back-up bekijken. Bij oudere instellingen kan dit ontbreken.
 
-Beheerders kunnen alle instellingen voor externe lettertypen met één verzoek aan de beheer-API opslaan. Downloads en toegang voor gewone gebruikers staan standaard uit, ook op bestaande servers. Alleen Google Fonts is vooraf geselecteerd. Opslaan start geen downloads of automatische updates.
-
-Voor serverbeheerders mag alleen `backup request` nu vier eigenschappen van `latex-renderer-backup.timer` lezen (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) om het tijdstip van de volgende automatische back-up te tonen. Timers wijzigen, andere timers opvragen en taken opsommen kan niet. Bij ouder beleid kan het tijdstip ontbreken.
-
-Na het opstarten controleert `latex-renderer-ingress-completion.service` het HTTPS-herstel. De enige uitzondering voor schrijftoegang is `/etc/latex-renderer/installation-transaction`. Gebruikers krijgen geen extra rechten.
+[Instellingen en vereisten voor lettertypen](/nl/docs/server-setup/#font-status)
 
 ## Voor het bijwerken {#更新する前に}
-
-Kies in [Beheer](/admin/fonts/) de bronnen en bekijk de gedeelde lettertypen en het resultaat van de laatste update. Bekijk je opslaggebruik bij [Lettertypen](/app/fonts/).
-
-Open het menu aan het einde van de rij om een gedeeld lettertype uit te schakelen of te verwijderen. Vouw de naam uit om te zien waarom automatische updates uitstaan. Handmatig toegevoegde lettertypen worden niet automatisch bijgewerkt.
-
-U kunt bestanden toevoegen als downloads zijn uitgeschakeld. Het accountgebruik omvat actieve reserveringen. Het resterende quotum garandeert geen vrije schijfruimte.
-
-Een beheerder staat downloads uit de bron toe. De eigenaar schakelt het doel en de normale wekelijkse updates in. Veiligheidscontroles verlopen automatisch. Vastgezette versies en pauzes na herstel blijven gelden.
-
-Als een update is geannuleerd omdat de opslaglocatie is gewijzigd, staat die reden in de geschiedenis.
-
-De geslaagde update blijft in de geschiedenis staan. Als de versie is verwijderd, zie je daar dat je er niet naar terug kunt.
-
-Oude versies blijven beschermd totdat er 30 dagen zonder verwijzingen zijn verstreken. De server controleert of het archief is gemaakt, gecontroleerd en beschikbaar gesteld en of het back-upproces klaar is met het lezen van de lettertypen. Hetzelfde archief moet in de huidige generatie met succes zijn geverifieerd.
-
-Verwijdering wacht niet tot de upload klaar is. U krijgt nog steeds bericht als de upload mislukt.
-
-Ook bij een ingekorte geschiedenis kan elk doel de laatst vastgelegde reden voor uitstel en de controletijd tonen. De huidige back-upstatus blijft onbekend. Een ontbrekende registratie betekent niet dat de verwijdering is uitgesteld of veilig is.
-
-De opdracht toont maximaal 10 doelen en de laatste 10 bewerkingen per doel. De vaste waarde voor het verwijderen van oude versies geeft niet aan of dit actief is.
-
-`n624-latex admin system font-updates --format text`
-
-Kies een bestaand eigen doel. Het voorbeeld schakelt het doel en de normale wekelijkse updates in en beveiligingsupdates uit. Alle drie staan standaard uit. Vervang de ID, revisie en reden. Controleer opnieuw bij een conflict. Opslaan start geen updates. Alleen gewone wekelijkse updates kunnen automatisch worden uitgevoerd. Voor het opslaan hebt u `admin:system:write` nodig.
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Wat wil je wijzigen? | Waar? |
 | --- | --- |
@@ -59,7 +31,8 @@ Kies een bestaand eigen doel. Het voorbeeld schakelt het doel en de normale weke
 | Versie of talen van TeX Live | **Beheer → TeX-omgeving**. Zie [De TeX-omgeving wijzigen](/nl/docs/self-hosting/#tex環境の初期設定). |
 | Lokaal APT-pakket `n624-latex` | [Het APT-pakket bijwerken](/nl/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/nl/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[Bijwerken vanaf v1.6.9 of ouder](/nl/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [Maak een versleutelde back-up en verifieer deze](/nl/docs/backups/#手動で作成する).
 2. Kies een moment met weinig actieve conversietaken.
 3. Laat de onderhoudsmodus op `normal` staan. De updater stopt en start de benodigde diensten en voert een testconversie uit.
@@ -86,7 +59,7 @@ De pagina toont **Mislukte stap** of **Laatst bevestigde stap**, de oorzaak, de 
 
 - De melding `Release vX has no latex-renderer-server-X.tar.gz asset` op de oude pagina betekent dat de voorcontrole nodig is. Heb je al geprobeerd de versie toe te passen, controleer dan eerst of het zoeken naar updates lukt.
 - `Update preflight paused.` Stopt de voorcontrole, rond dan lopende taken of het gevraagde herstel af en herhaal de controle. Herstel of herinstalleer het genoemde hulpmiddel vanuit een vertrouwd pakket en probeer het opnieuw.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- Als de wisseling van het updateprogramma is onderbroken, voer dan deze herstelopdracht uit en probeer het opnieuw. `sudo /usr/bin/n624-latex server updater-bootstrap recover`
 - **`UPDATE_MAINTENANCE_ACTIVE`.** Controleer of er onderhoud gaande is en herstel de modus `normal` voordat je gaat bijwerken.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** Volg [Een herstelpunt na een fout beoordelen](/nl/docs/backups/#更新失敗後の復旧点を確認する).
 
@@ -121,6 +94,28 @@ In het updatebeleid kun je kiezen tussen controleren en melden (standaard) of au
 - Alleen stabiele versies worden automatisch geïnstalleerd.
 - Wanneer een automatische update start, wacht de bijbehorende systemd-service tot die klaar is. De service slaagt zodra de applicatie en de Updater zijn overgeschakeld en registreert een fout als de update stopt of mislukt.
 - Om een release candidate in een aparte testomgeving te proberen, geef je de gepubliceerde tag op in de vorm `vX.Y.Z-rc.N`.
+
+## Instellingen en vereisten voor lettertypen {#font-updates}
+
+Kies in [Beheer](/admin/fonts/) de bronnen en bekijk de gedeelde lettertypen en het resultaat van de laatste update. Bekijk je opslaggebruik bij [Lettertypen](/app/fonts/).
+
+Wekelijkse updates gelden alleen voor lettertypen van beheerders en servereigenaren. Een beheerder staat downloads uit de bron toe. De eigenaar schakelt het doel en de normale wekelijkse updates in. Veiligheidscontroles verlopen automatisch. Vastgezette versies en pauzes na herstel blijven gelden.
+
+Een oude versie mag pas weg na 30 opeenvolgende dagen zonder verwijzingen en nadat de server heeft bevestigd dat de back-up van de huidige installatie is voltooid en gecontroleerd.
+
+Verwijdering wacht niet tot de upload klaar is. U krijgt nog steeds bericht als de upload mislukt.
+
+Bekijk uw updatedoelen en geschiedenis (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+Schakel alleen wekelijkse updates in. Vervang de ID, revisie en reden. Opslaan start geen update (`admin:system:write`).
+
+```sh
+n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## De vorige versie terugzetten {#前の版へ戻す}
 

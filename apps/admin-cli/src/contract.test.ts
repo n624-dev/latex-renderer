@@ -1844,9 +1844,7 @@ it("prints a past font check once per target and keeps the optional fields in JS
       expect(text.code).toBe(0);
       expect(text.stdout.match(/debian-main/g)).toHaveLength(3);
       expect(
-        text.stdout.match(
-          /一般利用者が所有するフォントは週次更新の対象外です。/g,
-        ),
+        text.stdout.match(/一般利用者が所有するフォントは週次更新しません。/g),
       ).toHaveLength(1);
       expect(text.stdout.match(/古い版の削除（固定値）: 無効/g)).toHaveLength(
         2,

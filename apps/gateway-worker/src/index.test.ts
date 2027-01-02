@@ -25,6 +25,60 @@ describe("gateway boundary", () => {
     await expect(response.json()).resolves.toEqual({ status: "ok" });
   });
 
+  it("allows bounded preparation JSON and a Worker deadline only on its POST route", async () => {
+    const path = "/api/v1/fonts/preparation";
+    const authorization = `Bearer lrk_${"a".repeat(32)}_${"b".repeat(43)}`;
+    const send = (target: string, size: number) =>
+      gatewayApp.request(
+        target,
+        {
+          method: "POST",
+          headers: {
+            Authorization: authorization,
+            "Content-Type": "application/json",
+            "Content-Length": String(size),
+          },
+          body: JSON.stringify({ action: "available" }).padEnd(size),
+        },
+        {
+          INTERNAL_API: {
+            fetch: (url, init) => {
+              if (init?.method === "HEAD") return health();
+              expect(url).toEqual(
+                new URL(
+                  "http://internal-api.local/internal/v1/fonts/preparation",
+                ),
+              );
+              expect(new Headers(init?.headers).get("Authorization")).toBe(
+                authorization,
+              );
+              expect(init?.redirect).toBe("manual");
+              return Promise.resolve(Response.json(true));
+            },
+          },
+        },
+      );
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    try {
+      const response = await send(path, 65536);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toBe(true);
+      expect(timeout).toHaveBeenCalledWith(120_000);
+      expect(timeout).not.toHaveBeenCalledWith(10_000);
+      expect((await send(path, 65537)).status).toBe(413);
+      expect((await send("/api/v1/fonts/check", 1025)).status).toBe(413);
+      expect((await gatewayApp.request(path)).status).toBe(405);
+      expect((await gatewayApp.request(path, { method: "POST" })).status).toBe(
+        401,
+      );
+      expect(
+        gatewayRoute("/internal/v1/fonts/preparation", "POST"),
+      ).toBeUndefined();
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it("uses the private VPC binding and rejects an upstream redirect", async () => {
     const internalFetch = vi.fn(
       (_input: string | URL | Request, init?: RequestInit) => {

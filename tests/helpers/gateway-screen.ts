@@ -74,7 +74,7 @@ export async function startGatewayFixture(host: string) {
       }),
     );
     response.writeHead(reply.status, [...reply.headers].flat());
-    response.end(await reply.text());
+    response.end(Buffer.from(await reply.arrayBuffer()));
   }
 
   return {
@@ -95,7 +95,7 @@ export async function startGatewayFixture(host: string) {
         }).toString()
       );
     },
-    approve(code: string) {
+    approve(code: string, selectFonts = false) {
       store.putVerifiedInstance({
         id: "instance",
         publicKey: "instance-key",
@@ -109,15 +109,24 @@ export async function startGatewayFixture(host: string) {
         transportId: transport.id,
         publicKey: "agent-key",
       };
-      const claim = gateway.pairing.claim(agent, "local-user", code);
+      const claim = gateway.pairing.claim(
+        agent,
+        "local-user",
+        code,
+        selectFonts,
+        selectFonts,
+      );
       if (!claim) throw new Error("Missing pairing claim");
-      gateway.pairing.approve(agent, {
+      const approved = gateway.pairing.approve(agent, {
         id: claim.id,
         nonce: claim.nonce,
         localProfileId: "local-user",
         localGrantId: "local-grant",
-        scopes: claim.scopes,
+        scopes: selectFonts
+          ? ["mcp:read", "mcp:render", "mcp:fonts:prepare"]
+          : claim.scopes,
       });
+      if (!approved) throw new Error("Pairing approval failed");
     },
     close() {
       ingress.closeAllConnections();
@@ -133,6 +142,7 @@ export async function startGatewayFixture(host: string) {
 export async function openGatewayScreen(
   page: Page,
   screen: "address" | "code" | "approval",
+  selectFonts = false,
 ) {
   const fixture = await startGatewayFixture("127.0.0.1");
   page.once("close", () => fixture.close());
@@ -142,7 +152,7 @@ export async function openGatewayScreen(
   await page.locator('button[value="pair"]').click();
   const code = await page.locator(".code").innerText();
   if (screen === "code") return;
-  fixture.approve(code);
+  fixture.approve(code, selectFonts);
   await page.locator('button[value="status"]').click();
   await page.locator("button[value=approve]").waitFor();
 }

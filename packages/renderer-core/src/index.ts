@@ -117,3 +117,7 @@ export {
   fontPreparationDigest,
   type FontPreparationSnapshot,
 } from "./font-preparation.js";
+export * from "./personal-font-tool.js";
+export { fontObservations, fontProviderLookup } from "./font-observations.js";
+export { fontFetchService } from "./font-fetch-service.js";
+export { createFontTransfer } from "./font-transfer.js";

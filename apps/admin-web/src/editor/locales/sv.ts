@@ -151,6 +151,7 @@ export default {
     waitForResult: "Väntar på kompileringsresultatet.",
     fileName: "Namn på den nya textfilen",
     existingFile: "Det finns redan en fil med det namnet.",
+    fileReadFailed: "Det gick inte att läsa ”{path}”. Försök öppna filen igen.{reason}",
     fileExtension: "Filnamnet måste sluta på {extensions}.",
     attachmentPath: "Filsökväg inom projektet",
     replaceFile: "Ersätta {path}?",

@@ -43,6 +43,10 @@
       "types": "./dist/lru-cache.d.ts",
       "import": "./dist/lru-cache.js"
     },
+    "./web-fonts": {
+      "types": "./dist/web-fonts.d.ts",
+      "import": "./dist/web-fonts.js"
+    },
     "./ai-messages": {
       "types": "./dist/ai-messages.d.ts",
       "import": "./dist/ai-messages.js"

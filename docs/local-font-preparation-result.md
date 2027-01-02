@@ -1,7 +1,13 @@
-# B21 Local MCP の個人用フォント登録結果
+# Local MCP の個人用フォント登録結果
+
+通常起動では、[共通処理](../packages/renderer-core/src/personal-font-operations.ts)が検査済みの対象を元の接続と本人に結び付けます。`confirm` の応答が失われた場合は、同じ接続から同じ `reference` と最後の `digest` で `result` を照会します。`confirm` の再送でも、登録済みの操作を再実行しません。`committed` と一緒に返る `fontIds` を描画に使います。`unknown` は未登録を意味しません。
+
+接続が終了した場合は、新しい接続で古い操作を継続できません。既存の `search_fonts` で本人の登録状況を確認できますが、同名のフォントから古い操作の成否を推測しません。
+
+## オフライン試験の照会契約
 
 決定 659、673、686、723 と調査 862 に基づく[内部契約](../apps/internal-api/src/local-font-preparation-result.ts)。
-[専用試験](../tests/local-font-preparation-result.test.ts)と[内部 HTTP のオフライン試験](../tests/local-font-transport.test.ts)で使う。製品の保存形式、通信、ツール、認証、権限に変更はない。取得・登録は本番無効のままとする。
+[専用試験](../tests/local-font-preparation-result.test.ts)と[内部 HTTP のオフライン試験](../tests/local-font-transport.test.ts)で使う。以下の再接続後の照会はこの試験専用。
 
 ## 停止と応答喪失
 

@@ -6,8 +6,8 @@ description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "043f44f0835f"
-translatedFrom: "109ae973fc29"
+revision: "0c845e6a525e"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -35,7 +35,7 @@ Geef alle toegangsgegevens mee in de HTTP-header `Authorization: Bearer <TOKEN>`
   - `render:draft:read` — De metagegevens en bestanden van het gedeelde concept lezen.
   - `render:draft:write` — Gedeelde concepten openen, bewerken en opslaan.
   - `render:pdf:inspect` — PDF-inspecties aanvragen en lezen voor taken van die sleutel.
-  - `render:fonts:prepare` — Local MCP mag alleen privélettertypen van de sleuteleigenaar ophalen en registreren. Zonder deze optie verschijnt het hulpmiddel niet in de lijst. Totdat het hulpmiddel beschikbaar is, verschijnt dit recht niet in het webformulier voor het uitgeven van sleutels. Ook `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` zijn vereist. Bestaande sleutels krijgen dit recht niet bij vervanging, updates of opnieuw verbinden. [Gewijzigde rechten sinds v1.12.2 Stable](/nl/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP mag alleen privélettertypen van de sleuteleigenaar ophalen en registreren. Zonder deze optie verschijnt het hulpmiddel niet in de lijst. Ook `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` zijn vereist. Bestaande sleutels krijgen dit recht niet bij vervanging, updates of opnieuw verbinden. [Gewijzigde rechten sinds v1.12.2 Stable](/nl/docs/updates/#permission-changes)
 - **Kortlevende tokens (`uploadTicket` en `jobTicket`).** Voor het uploaden van een ZIP, status opvragen, annuleren, bestanden downloaden of een taak verwijderen. Voor annuleren of verwijderen met een vernieuwd ticket heeft de sleutel ook `render:create` nodig.
 
 Selecteer bij het uitgeven van de sleutel uitdrukkelijk de rechten om de documentstatus te lezen of te wijzigen en revisies op te schonen.
@@ -90,6 +90,7 @@ Resultaten met `not_checked` zijn niet geverifieerd. Bij het zoeken naar pakkett
 | `GET` | `/api/v1/environment/packages/search` | Pakketnamen zoeken |
 | `GET` | `/api/v1/fonts` | Lettertypen tonen (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Vereiste lettertypen controleren (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Lettertypepakket importeren (Alleen beheerders, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Lettertypepakket exporteren (Alleen beheerders, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Lettertypeopslag controleren (Alleen beheerders, `render:fonts:share` + `render:fonts:write`) |

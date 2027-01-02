@@ -199,3 +199,29 @@ it("fails closed on a damaged setting, failed authentication or maintenance", ()
     expect(access(admin).enabled).toEqual([]);
   }
 });
+
+it.each(["render", "mcp"] as const)(
+  "keeps explicit %s Fontsource searches subject to general access and the restore pause",
+  (kind) => {
+    const { db, save } = fixture();
+    const authorize = () => ({
+      ...user,
+      kind,
+      requestedProvider: "fontsource" as const,
+      scopes: kind === "render" ? localFontPreparationScopes : fontToolScopes,
+    });
+    save();
+    expect(fontFetchAccess(db, authorize).enabled).toEqual([]);
+    save({ allowUsers: true });
+    const active = fontFetchAccess(db, authorize);
+    expect(active.enabled).toEqual(["fontsource"]);
+    expect(active.current("google-fonts")).toBe(false);
+    db.raw.exec(
+      "UPDATE fontsource_continuity SET paused=1,generation=lower(hex(randomblob(32)))",
+    );
+    expect(active.current("fontsource")).toBe(false);
+    db.raw.exec("UPDATE fontsource_continuity SET paused=0");
+    expect(active.current("fontsource")).toBe(false);
+    expect(fontFetchAccess(db, authorize).current("fontsource")).toBe(true);
+  },
+);

@@ -311,6 +311,9 @@ importers:
       '@latex-renderer/mcp-core':
         specifier: workspace:*
         version: link:../../packages/mcp-core
+      '@latex-renderer/setup-core':
+        specifier: workspace:*
+        version: link:../../packages/setup-core
       '@latex-renderer/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -398,6 +401,9 @@ importers:
       '@latex-renderer/remote-mcp-core':
         specifier: workspace:*
         version: link:../../packages/remote-mcp-core
+      '@latex-renderer/renderer-core':
+        specifier: workspace:*
+        version: link:../../packages/renderer-core
       '@latex-renderer/shared':
         specifier: workspace:*
         version: link:../../packages/shared

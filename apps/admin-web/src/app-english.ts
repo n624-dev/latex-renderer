@@ -85,6 +85,7 @@ export const english = {
   fontPins: "You cannot delete a font used by a job or saved revision. Pinned versions and updates in progress also prevent deletion.",
   fontDisableNote: "Existing jobs keep this version. New conversions cannot use this font.",
   fontMine: "My fonts",
+  fontPersonalUpdates: "Fonts you add yourself are not updated automatically.",
   fontDisableQuestion: "Disable this font?",
   fontDeleteQuestion: "Delete this font?",
   fontShareQuestion: "Share this font with everyone?",

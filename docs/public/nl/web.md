@@ -6,8 +6,8 @@ description: Maak een PDF van een TeX-bestand of ZIP-archief en bekijk de result
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "8a94a32ebc92"
-translatedFrom: "434e246d9fa8"
+revision: "67d04cd15a12"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}
@@ -37,6 +37,8 @@ Wil je een andere engine dan LuaLaTeX gebruiken, kies die dan onder **Bestemming
 **[Lettertypen](/app/fonts/)** Bekijk het opslaggebruik. Selecteer een naam om de stijlen, de datum van toevoeging en de licentie te bekijken. Controleer vóór het delen per stijl de beperkingen voor insluiten.
 
 Open in [Lettertypebeheer](/admin/fonts/) een rij bij automatische updates om de geschiedenis te zien van een gedeeld lettertype dat u hebt toegevoegd. Uw overige updategeschiedenis staat onder de lijst. Lettertypen van gewone gebruikers worden niet wekelijks bijgewerkt.
+
+**Als het verwijderen is uitgesteld** De server heeft de oude versie bewaard en controleert voor de volgende poging of deze veilig kan worden verwijderd.
 
 Kies een toegestane bron. Zoek op naam in Google Fonts en Fontsource. Kies bij Fontsource een subset. De nieuwste versie in WOFF2 wordt gebruikt. Voer bij GitHub Releases `owner/repository` in en kies een bestand. De nieuwste stabiele versie is voorgeselecteerd. Voor uploads geldt een aparte toestemming.
 

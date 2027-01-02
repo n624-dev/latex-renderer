@@ -144,6 +144,7 @@ export default {
     waitForResult: "正在等待编译结果。",
     fileName: "新文本文件的名称",
     existingFile: "已存在同名文件。",
+    fileReadFailed: "无法读取“{path}”。请尝试重新打开文件。{reason}",
     fileExtension: "文件名必须以 {extensions} 结尾。",
     attachmentPath: "文件在项目中的路径",
     replaceFile: "要替换 {path} 吗？",

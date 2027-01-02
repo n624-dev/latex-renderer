@@ -6,8 +6,8 @@ description: Crie um PDF a partir de um arquivo TeX ou ZIP e consulte resultados
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "06da6ff3c366"
-translatedFrom: "434e246d9fa8"
+revision: "fa5a7470d981"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}
@@ -37,6 +37,8 @@ Para usar outro mecanismo além do LuaLaTeX, abra **Destino e opções de saída
 **[Tipos de letra](/app/fonts/)** Veja o espaço usado. Selecione um nome para ver os estilos, a data de adição e a licença. Antes de partilhar, verifique as restrições de incorporação de cada estilo.
 
 Na [gestão de tipos de letra](/admin/fonts/), expanda uma linha das atualizações automáticas para ver o histórico de um tipo de letra partilhado que adicionou. Os restantes históricos aparecem abaixo da lista. As fontes de usuários comuns não recebem atualizações semanais.
+
+**Se a exclusão foi adiada** O servidor manteve a versão antiga. Antes de tentar novamente, verificará se é seguro excluí-la.
 
 Escolha uma origem permitida. Pesquise pelo nome no Google Fonts e no Fontsource. No Fontsource, selecione um subconjunto. Será usada a versão mais recente em WOFF2. No GitHub Releases, digite `owner/repository` e escolha um arquivo. A versão estável mais recente vem selecionada. O envio de arquivos tem permissão separada.
 

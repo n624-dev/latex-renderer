@@ -15,7 +15,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
   ja: () => ({
     title: "Remote MCPを承認",
     authorize: "接続を承認",
-    request: "{clientName} が{serverName}への接続を要求しています。",
+    request: "{clientName}が{serverName}への接続を要求しています。",
     actions: "許可する操作",
     ownership: "この接続で扱えるのは自分のデータだけです。",
     approve: "接続を許可",
@@ -24,7 +24,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
   "zh-CN": () => ({
     title: "授权 Remote MCP",
     authorize: "授权连接",
-    request: "{clientName} 请求连接到 {serverName}。",
+    request: "{clientName}请求连接到{serverName}。",
     actions: "允许的操作",
     ownership: "此连接只能访问你自己的数据。",
     approve: "允许连接",
@@ -45,7 +45,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     request: "{clientName} solicita conectarse a {serverName}.",
     actions: "Acciones permitidas",
     ownership: "Esta conexión solo puede acceder a sus propios datos.",
-    approve: "Permitir conexión",
+    approve: "Permitir la conexión",
     deny: "Denegar",
   }),
   pt: () => ({
@@ -54,7 +54,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     request: "{clientName} está a pedir uma ligação ao {serverName}.",
     actions: "Operações permitidas",
     ownership: "Esta conexão acessa apenas seus próprios dados.",
-    approve: "Permitir ligação",
+    approve: "Permitir a ligação",
     deny: "Recusar",
   }),
   fr: () => ({
@@ -82,7 +82,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     request: "{clientName} chiede di connettersi a {serverName}.",
     actions: "Azioni consentite",
     ownership: "Questa connessione può accedere solo ai tuoi dati.",
-    approve: "Consenti connessione",
+    approve: "Consenti la connessione",
     deny: "Rifiuta",
   }),
   ru: () => ({

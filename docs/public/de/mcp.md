@@ -4,10 +4,10 @@ category: KI und MCP
 title: KI-Verbindungen (Diese Website)
 description: Verbinden Sie Remote MCP über OAuth oder arbeiten Sie mit Local MCP direkt mit lokalen Dateien.
 navOrder: 45
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "c84f157e4a92"
-translatedFrom: "6881d0cf72fe"
+revision: "9ed67db0e449"
+translatedFrom: "6b46c434dea7"
 ---
 
 Folgen Sie dieser Anleitung, wenn Sie ein Konto auf dieser Website haben. [KI-Verbindungen (Eigener Server)](/de/docs/ai-connections/)
@@ -33,7 +33,7 @@ Voreingestellt sind `mcp:read` und `mcp:render`.
 - **Dokumente erstellen, bearbeiten und konvertieren** (`mcp:render`) — Die App kann auch Dateien im Dokument hinzufügen und entfernen.
 - **Abbrechen von Konvertierungen erlauben** (`mcp:cancel`) — Die App kann wartende und laufende Konvertierungen abbrechen.
 - **Löschen von Projekten und Konvertierungsergebnissen erlauben** (`mcp:delete`) — Die App kann auch Revisionen löschen, die Aufbewahrungsdauer der Ergebnisse ändern und die endgültige Version festlegen.
-- **Persönliche Schriftarten herunterladen und registrieren** (`mcp:fonts:prepare`) — Die App darf nur Ihre eigenen Schriftarten herunterladen und registrieren. Ohne diese Auswahl erscheinen die zugehörigen Werkzeuge nicht in der Liste. Standardmäßig deaktiviert. Diese Version speichert nur Ihre Auswahl. Sie lädt keine Schriftarten herunter und registriert keine.
+- **Persönliche Schriftarten herunterladen und registrieren** (`mcp:fonts:prepare`) — Die App darf nur Ihre eigenen Schriftarten herunterladen und registrieren. Ohne diese Auswahl erscheinen die zugehörigen Werkzeuge nicht in der Liste. Standardmäßig deaktiviert.
 
 In Renderer können Sie das Abbrechen von Aufträgen und das Löschen gespeicherter Projekte und Ergebnisse einzeln erlauben. Beide Optionen sind anfangs aus. Zum Löschen ist Lese- oder Renderzugriff nötig. Sie können ihn gleichzeitig gewähren. Verbinden Sie sich erneut, um Rechte hinzuzufügen. Nur erlaubte Werkzeuge werden angezeigt. Aktualisieren Sie bei Bedarf die Liste in der App. Wenn Sie eine Berechtigung auswählen sollen, gehen Sie zurück und wählen Sie eine aus.
 
@@ -187,7 +187,7 @@ Nach der automatischen Bereinigung bleiben Aufträge bis zum Ablauf der Aufbewah
 
 Prüfen Sie die Werkzeugliste und `get_renderer_capabilities`. Lokal zeigt der Bericht Verfügbarkeit und Alternativen. Ohne Bericht ist die Unterstützung unklar. Jeder aktive Rendering-Schlüssel kann ihn lesen. Laufzeit und ZIP-Grenzen erfordern `render:create`, weitere Funktionen die unten genannten Rechte.
 
-`render:fonts:prepare` — Local MCP darf nur private Schriften des Schlüsselinhabers abrufen und registrieren. Ohne Auswahl bleibt das Werkzeug in der Liste ausgeblendet. Bis das Werkzeug verfügbar ist, wird diese Berechtigung im Webformular zur Schlüsselausgabe nicht angezeigt. Zusätzlich sind `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` erforderlich. Durch Schlüsselwechsel, Updates oder erneutes Verbinden erhalten bestehende Schlüssel diese Berechtigung nicht. [Geänderte Berechtigungen seit v1.12.2 Stable](/de/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP darf nur private Schriften des Schlüsselinhabers abrufen und registrieren. Ohne Auswahl bleibt das Werkzeug in der Liste ausgeblendet. Zusätzlich sind `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` erforderlich. Durch Schlüsselwechsel, Updates oder erneutes Verbinden erhalten bestehende Schlüssel diese Berechtigung nicht. [Geänderte Berechtigungen seit v1.12.2 Stable](/de/docs/updates/#permission-changes)
 
 ## Mit lokalen Dateien arbeiten {#ローカルファイルを直接扱う}
 
@@ -281,6 +281,14 @@ Beim Umbenennen eines Projekts oder Aufheben des Schutzes einer Revision ist `de
 - Geben Sie bei Hilfeanfragen nur Auftrags-ID und Fehlercode an. Teilen Sie keine Quellen, PDFs, Token oder unbereinigten Protokolle.
 
 ## Zusätzliche Schriften {#追加フォント}
+
+**`prepare_personal_fonts`** — `search` sucht nach Namen oder GitHub-Inhaber/Repository. `select` prüft den Index ab 0 und bei Fontsource das `subset`. `confirm` registriert mit den neuesten Werten für `reference` und `digest` zum privaten Gebrauch. `result` liefert `fontIds` für die Konvertierung.
+
+Remote MCP und öffentliches MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Downloads erfordern die Freigabe durch die Administration und Ihre ausdrückliche Auswahl. Sie können Schriften nur für sich selbst hinzufügen. Nach dem Verbinden ist keine weitere Freigabe auf einer separaten Seite nötig.
+
+Google Fonts, GitHub Releases, Fontsource — [Schriftarten und Voraussetzungen](/de/docs/server-setup/#font-status)
 
 In Local MCP zeigt `operationAvailability` die Verfügbarkeit der Suche in der Laufzeitumgebung (`search_fonts`), der Liste und Details registrierter Schriften (`search_fonts.registered`) und der Abhängigkeitsprüfung (`search_fonts.check`). Rufen Sie jeweils `search_fonts` auf.
 

@@ -22,12 +22,14 @@ export function createAgent(
     adminSecret: string;
     localPort: number;
     localFetch?: typeof fetch;
+    /** Test-only simulation of an older Agent. */
+    offlineFonts?: boolean;
   },
 ) {
   const localFetch = options.localFetch ?? fetch;
   const connection = new AgentGatewayConnection({
     ...options,
-    offlineFonts: !!options.localFetch && options.offlineFonts === true,
+    legacyFontRelay: !!options.localFetch && options.offlineFonts === false,
     execute: executeLocally,
   });
 

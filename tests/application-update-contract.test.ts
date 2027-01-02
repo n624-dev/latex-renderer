@@ -20,6 +20,7 @@ import {
 import { adminSource as adminScript } from "./helpers/admin-ui-source.js";
 import {
   assembleBuildArtifacts,
+  validateBuildArtifacts,
   assertSealedControlTree,
   requiredProductionBuildOutputs,
 } from "../deploy/scripts/release-assembly.mjs";
@@ -395,6 +396,40 @@ describe("release-based application updates", () => {
               : "deploy/scripts/server-setup-initial-host.mjs",
             "verified-owner-contract\n",
           );
+        if (contract === "owner-source") {
+          writeFixture(
+            verifiedSource,
+            "packages/shared/src/web-fonts.ts",
+            "reader",
+          );
+          writeFixture(
+            buildSource,
+            "packages/shared/dist/web-fonts.js",
+            "compiled reader",
+          );
+          const directory = "apps/admin-web/font-assets";
+          const manifest = read(directory + "/manifest.json");
+          writeFixture(verifiedSource, directory + "/manifest.json", manifest);
+          const { stylesheet, regional, fonts } = JSON.parse(manifest) as {
+            stylesheet: string;
+            regional: Record<string, string>;
+            fonts: string[];
+          };
+          for (const name of [
+            stylesheet,
+            ...Object.values(regional),
+            ...fonts,
+            "Inter-OFL.txt",
+            "Noto-OFL.txt",
+          ]) {
+            writeFixture(verifiedSource, directory + "/" + name, "signed");
+            writeFixture(
+              buildSource,
+              "apps/public-web/dist/assets/fonts/" + name,
+              "static",
+            );
+          }
+        }
         const firstOutput = requiredProductionBuildOutputs[0];
         if (!firstOutput)
           throw new Error("production output allowlist is empty");
@@ -422,6 +457,25 @@ describe("release-based application updates", () => {
           },
         });
 
+        if (contract === "owner-source") {
+          const asset = "apps/public-web/dist/assets/fonts/Inter-OFL.txt";
+          expect(
+            read(join(assembly, "apps/admin-web/font-assets/Inter-OFL.txt")),
+          ).toBe("signed");
+          expect(read(join(assembly, asset))).toBe("static");
+          const reader = "packages/shared/dist/web-fonts.js";
+          expect(read(join(assembly, reader))).toBe("compiled reader");
+          const check = () =>
+            validateBuildArtifacts({ verifiedSource, buildSource: assembly });
+          rmSync(join(assembly, reader));
+          await expect(check()).rejects.toThrow("web-fonts.js");
+          writeFixture(assembly, reader, "compiled reader");
+          rmSync(join(assembly, asset));
+          await expect(check()).rejects.toThrow("Inter-OFL.txt");
+          writeFixture(assembly, asset, "static");
+          rmSync(join(assembly, "apps/admin-web/font-assets/manifest.json"));
+          await expect(check()).rejects.toThrow("manifest.json");
+        }
         expect(read(join(assembly, controlPath))).toBe("trusted-control\n");
         expect(read(join(assembly, firstOutput))).toBe(
           `built:${firstOutput}\n`,

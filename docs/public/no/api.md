@@ -6,8 +6,8 @@ description: Send et ZIP-arkiv via HTTP, kontroller konverteringsstatusen og las
 navOrder: 70
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "0e4db6fdb64c"
-translatedFrom: "109ae973fc29"
+revision: "3112e6055236"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Arbeidsflyt {#利用の流れ}
@@ -35,7 +35,7 @@ Send alle påloggingsopplysninger i HTTP-hodet `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Lese metadata og filer i det delte utkastet.
   - `render:draft:write` — Åpne, redigere og lagre delte utkast.
   - `render:pdf:inspect` — Be om og lese PDF-kontroller for jobber som eies av nøkkelen.
-  - `render:fonts:prepare` — Local MCP kan bare hente og registrere nøkkeleierens private skrifter. Uten dette valget vises ikke verktøyet i listen. Denne tillatelsen vises ikke i nettskjemaet for utstedelse av nøkler før verktøyet er tilgjengelig. Verktøyet krever også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøkler får ikke tillatelsen ved nøkkelbytte, oppdatering eller ny tilkobling. [Endrede tillatelser siden v1.12.2 Stable](/no/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP kan bare hente og registrere nøkkeleierens private skrifter. Uten dette valget vises ikke verktøyet i listen. Verktøyet krever også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøkler får ikke tillatelsen ved nøkkelbytte, oppdatering eller ny tilkobling. [Endrede tillatelser siden v1.12.2 Stable](/no/docs/updates/#permission-changes)
 - **Kortlivede token (`uploadTicket` og `jobTicket`).** Brukes til å laste opp ZIP, sjekke status, avbryte, laste ned filer eller slette en jobb. For å avbryte eller slette med en fornyet billett trenger nøkkelen også `render:create`.
 
 Velg uttrykkelig tilgangene for å lese eller endre dokumenttilstand og utføre opprydding av versjoner når nøkkelen utstedes.
@@ -90,6 +90,7 @@ Resultater merket med `not_checked` er ikke bekreftet. Pakkesøk kan også finne
 | `GET` | `/api/v1/environment/packages/search` | Søke etter pakkenavn |
 | `GET` | `/api/v1/fonts` | Vis skrifter (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Kontroller nødvendige skrifter (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Importer skriftpakke (Kun administratorer, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Eksporter skriftpakke (Kun administratorer, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Kontroller skriftlageret (Kun administratorer, `render:fonts:share` + `render:fonts:write`) |

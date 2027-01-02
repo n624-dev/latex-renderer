@@ -6,8 +6,8 @@ description: Configura la autenticación, HTTPS y los límites de ejecución en 
 navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
-revision: "d8c91a4eca3c"
-translatedFrom: "8d2377fb6e50"
+revision: "9fa200f539f9"
+translatedFrom: "3991bc9caa93"
 ---
 
 ## Elegir un procedimiento {#どの手順を使うか}
@@ -278,15 +278,9 @@ Las descargas y el acceso de usuarios normales están desactivados por defecto, 
 
 Seleccione las fuentes de descarga, permita las descargas y guarde los cambios. El acceso de los usuarios normales se autoriza por separado.
 
-Un administrador permite descargar desde la fuente. El propietario activa el destino y las actualizaciones normales semanales. La seguridad se comprueba automáticamente. Se mantienen las versiones fijas y las pausas tras la restauración.
+Solo los administradores pueden usar Fontsource en el navegador. En MCP, los usuarios con permiso de descarga también pueden elegir Fontsource al buscar. Tras una restauración, ambas vías quedan en pausa hasta la verificación.
 
-Las versiones antiguas quedan protegidas hasta que pasen 30 días sin referencias. El servidor comprueba que se haya terminado de crear, inspeccionar y publicar el archivo y que el proceso de copia haya terminado de leer las fuentes. El mismo archivo debe superar la verificación en la generación actual.
-
-La eliminación no espera a que termine el envío. Los fallos de envío se siguen notificando.
-
-Para consultar sus propios destinos de actualización y su historial, ejecute este comando con su propia clave de administrador. Necesita permiso para leer información del sistema `admin:system:read`. El valor fijo de la retirada de versiones no indica si está en marcha.
-
-`n624-latex admin system font-updates --format text`
+[Consulta tus fuentes programadas para actualizarse y su historial](/es/docs/updates/#font-updates)
 
 ## Envío de notificaciones {#notification-delivery}
 

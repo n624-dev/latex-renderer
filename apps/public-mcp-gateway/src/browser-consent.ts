@@ -1,3 +1,4 @@
+import { webFontLinks } from "@latex-renderer/shared/web-fonts";
 import {
   permissionChoice,
   permissionList,
@@ -251,7 +252,8 @@ export function createBrowserConsent(options: BrowserOptions) {
         redirectUri,
       );
     const cancel = button("deny", "cancel");
-    const confirm = button("approve", "allowConnection") + cancel;
+    const confirm =
+      button("approve", "allowConnection") + button("deny", "denyConnection");
     if (entry.view.kind === "choose")
       return form(
         "connect",
@@ -1243,7 +1245,7 @@ function browserView(request: Request) {
       ),
     paragraph: (key: BrowserMessage) => `<p>${text(key)}</p>`,
     button: (action: string, key: BrowserMessage) =>
-      `<button name="action" value="${action}"${action === "deny" || action === "switch-cancel" ? ' class="quiet"' : ""}${action === "deny" || action === "pair" ? " formnovalidate" : ""}>${text(key)}</button>`,
+      `<button name="action" value="${action}"${(action === "deny" && key !== "denyConnection") || action === "switch-cancel" ? ' class="quiet"' : ""}${action === "deny" || action === "pair" ? " formnovalidate" : ""}>${text(key)}</button>`,
     connectionsLink: `<a href="/oauth/connection">${text("viewConnections")}</a>`,
   };
 }
@@ -1270,7 +1272,7 @@ function page(
   showProductIcon = false,
 ): Response {
   return new Response(
-    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title><style>${consentStyle}</style><header>${showProductIcon ? `<span class="gateway-brand">${productIcon}LaTeX Renderer</span>` : "LaTeX Renderer"}</header><main><h1>${escape(title)}</h1>${content}</main></html>`,
+    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title>${webFontLinks(locale, escape)}<style>${consentStyle}</style><header>${showProductIcon ? `<span class="gateway-brand">${productIcon}LaTeX Renderer</span>` : "LaTeX Renderer"}</header><main><h1>${escape(title)}</h1>${content}</main></html>`,
     {
       status,
       headers: {
@@ -1281,7 +1283,7 @@ function page(
         // Keep Origin on same-origin form POSTs without sending query parameters.
         // The callback response itself sets no-referrer.
         "Referrer-Policy": "strict-origin",
-        "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action ${formActionSources(clientRedirectUri)}; frame-ancestors 'none'`,
+        "Content-Security-Policy": `default-src 'none'; font-src 'self'; style-src 'self' 'sha256-${createHash("sha256").update(consentStyle).digest("base64")}'; base-uri 'none'; form-action ${formActionSources(clientRedirectUri)}; frame-ancestors 'none'`,
       },
     },
   );

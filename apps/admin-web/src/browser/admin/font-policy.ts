@@ -1,3 +1,4 @@
+import { fontPhraseHtml } from "../../font-transfer-messages.js";
 import {
   availableFontPolicy,
   fontFetchPolicyViewSchema,
@@ -41,8 +42,8 @@ export function mountFontPolicy(
         )
         .join("")}</div>
     </fieldset>
-    <label class="check"><input type="checkbox" name="allowUsers" aria-describedby="font-weekly-owners"><span>${esc(t("fontFetchUsers"))}</span></label>
-    <p id="font-weekly-owners" class="small muted">${esc(t("fontWeeklyOwners"))}</p>
+    <div><label class="check"><input type="checkbox" name="allowUsers" aria-describedby="font-weekly-owners"><span>${esc(t("fontFetchUsers"))}</span></label>
+    <p id="font-weekly-owners" class="small muted">${fontPhraseHtml(t("fontWeeklyOwners"))}</p></div>
     <div class="actions"><button class="primary" type="submit" disabled>${esc(t("save"))}</button><span role="status"></span></div>
   </form>
   <div class="actions" data-read><span role="status"></span><button type="button" hidden>${esc(t("fontFetchRetry"))}</button></div>`;

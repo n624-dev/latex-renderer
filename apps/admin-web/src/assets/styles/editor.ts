@@ -13,6 +13,8 @@ body[data-app-page="editor"] #main-content { margin:0; width:100%; max-width:non
 #editor-preview-version:empty,#editor-preview-version[data-state=currentPdf],#editor-connection:not(:has(span:not(:empty),a:not([hidden]))) { display:none; }
 #editor-build[aria-disabled=true] { color:var(--text); background:var(--bg-strong); border-color:var(--line-control); cursor:progress; }
 #app-editor > dialog { margin:auto; }
+#editor-question-error, #editor-message, #editor-preview-notice, #editor-pdf-error { text-wrap:balance; overflow-wrap:anywhere; }
+#editor-message { margin-inline:var(--space-3); }
 #editor-message:empty { display:none; }
 #editor-banner,#editor-connection { flex-wrap:wrap; border-radius:0; padding:.5rem .75rem; font-size:var(--font-sm); background:var(--bg-subtle); }
 #editor-connection { flex:none; overflow-wrap:anywhere; }

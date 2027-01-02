@@ -1,6 +1,7 @@
-import type {
-  OfflineFontRoute,
-  OfflineFontRevoke,
+import {
+  fontRelayFields,
+  type FontRoute,
+  type FontRevoke,
 } from "./font-relay-transport.js";
 import { currentGatewayRequestId } from "./request-context.js";
 import { randomBytes } from "node:crypto";
@@ -225,12 +226,11 @@ export function createHttpsDispatch(options: {
   }
 
   return {
-    offlineFontRoute(
+    fontRoute(
       authorizationId: string,
       grant: string,
       mcpUrl: string,
-    ): OfflineFontRoute | undefined {
-      if (request === requestHttpsJson) return;
+    ): FontRoute | undefined {
       const stored = options.store.httpsCredentials(
         authorizationId,
         clock(),
@@ -245,6 +245,7 @@ export function createHttpsDispatch(options: {
       const { expiresAt } = options.keys.open(authorizationId, stored.envelope);
       return {
         connectionId: String(stored.generation),
+        expiresAt,
         source: { kind: "https", authorizationId, mcpUrl, ...stored },
         current() {
           const live = options.store.httpsCredentials(
@@ -262,7 +263,7 @@ export function createHttpsDispatch(options: {
       };
     },
     async dispatch({
-      offlineFont,
+      fontRelay,
       authorization,
       transport,
       operation,
@@ -297,21 +298,20 @@ export function createHttpsDispatch(options: {
       let credentials: HttpsCredentials;
       try {
         requestSignal.throwIfAborted();
-        if (offlineFont) {
+        if (fontRelay) {
           const stored = options.store.httpsCredentials(
             authorization.id,
             clock(),
             authorization.localGrantId,
           );
-          if (request === requestHttpsJson || !stored)
-            throw new DispatchFailure("connection_revoked");
+          if (!stored) throw new DispatchFailure("connection_revoked");
           credentials = options.keys.open(authorization.id, stored.envelope);
           if (
             credentials.expiresAt <= clock() ||
             refreshes.has(stored.envelope)
           )
             throw new DispatchFailure("connection_revoked");
-          offlineFont.check(
+          fontRelay.check(
             {
               kind: "https",
               mcpUrl: transport.endpoint.mcpUrl,
@@ -366,9 +366,7 @@ export function createHttpsDispatch(options: {
               grant: authorization.localGrantId,
               scopes,
               operation,
-              ...(offlineFont?.fontRpcId && {
-                fontRpcId: offlineFont.fontRpcId,
-              }),
+              ...fontRelayFields(fontRelay, acceptance.before),
             }),
           },
         }).catch((error: unknown) => {
@@ -385,9 +383,9 @@ export function createHttpsDispatch(options: {
             throw new DispatchFailure("insufficient_scope");
           throw error;
         });
-        if (offlineFont) requestSignal.throwIfAborted();
+        if (fontRelay) requestSignal.throwIfAborted();
         recordHttpsContact(options.store, transport.id, clock(), maintenance);
-        if (offlineFont) return result;
+        if (fontRelay) return result;
         // A refresh may have narrowed the downstream token even on a peer
         // that predates scope reporting in availability replies.
         if (
@@ -414,7 +412,7 @@ export function createHttpsDispatch(options: {
         return await call(credentials);
       } catch (error) {
         if (
-          !offlineFont &&
+          !fontRelay &&
           error instanceof HttpsResponseError &&
           error.status === 401
         ) {
@@ -500,7 +498,7 @@ export function createHttpsDispatch(options: {
       authorizationId: string,
       mcpUrl: string,
       detached?: HttpsRevocation | HttpsCredentials,
-      observe?: OfflineFontRevoke,
+      observe?: FontRevoke,
     ) => {
       const connection = connectionFor(mcpUrl);
       const snapshot =

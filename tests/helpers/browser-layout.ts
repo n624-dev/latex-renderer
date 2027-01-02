@@ -75,11 +75,20 @@ export async function checkInlineNotice(notice: Locator, content: Locator) {
   expect(box.y + box.height).toBeLessThanOrEqual(body.y + 0.5);
 }
 
-export async function checkSingleLine(label: Locator) {
-  const fits = await label.evaluate(async (node) => {
+export async function checkSingleLine(label: Locator, ending = "") {
+  const fits = await label.evaluate(async (node, suffix) => {
     await document.fonts.ready;
     const range = document.createRange();
-    range.selectNodeContents(node);
+    if (suffix) {
+      // An extension list ends with a text node after the inline file types.
+      let last: Node = node;
+      while (last.lastChild) last = last.lastChild;
+      const text = last.textContent;
+      if (last.nodeType !== Node.TEXT_NODE || !text?.endsWith(suffix))
+        return false;
+      range.setStart(last, text.length - suffix.length);
+      range.setEnd(last, text.length);
+    } else range.selectNodeContents(node);
     const fragments = Array.from(range.getClientRects());
     // Fallback fonts can produce several overlapping fragments on one line.
     return (
@@ -87,7 +96,7 @@ export async function checkSingleLine(label: Locator) {
       Math.max(...fragments.map((rect) => rect.top)) <
         Math.min(...fragments.map((rect) => rect.bottom))
     );
-  });
+  }, ending);
   expect(fits, label.toString()).toBe(true);
 }
 
@@ -281,6 +290,15 @@ export async function checkLayout(page: Page) {
         parseFloat(style.borderRightWidth)
       );
     };
+    const admin = document.querySelector(".admin > main.page");
+    if (admin && innerWidth > 1100) {
+      const name = document.querySelector(".top [data-name]");
+      if (
+        !name ||
+        Math.abs(name.getBoundingClientRect().right - right(admin)) >= 1
+      )
+        report(admin, "account name misses the content edge");
+    }
     for (const row of visible(
       "main .head, main .sec-head, main table.list, main .pager, .editor-header, .login-panel h1, .docs-main h1",
     )) {
@@ -391,6 +409,58 @@ export async function checkConsentLayout(page: Page) {
   for (const width of [320, 390, 1280, 1200]) {
     await page.setViewportSize({ width, height: 800 });
     await checkLayout(page);
+    const allow = page.locator("button[value=approve]");
+    if (await allow.count()) {
+      expect(
+        await page
+          .locator("h1")
+          .evaluate((node) => getComputedStyle(node).fontSize),
+      ).toBe(width <= 720 ? "22px" : "24px");
+      const deny = page.locator(
+        "button[value=deny], form:has(button[value=approve]) > a.btn",
+      );
+      const first = await allow.boundingBox();
+      const second = await deny.boundingBox();
+      if (!first || !second) throw new Error("Missing consent actions");
+      expect(second.y).toBeGreaterThan(first.y + first.height);
+      expect(second.x).toBeCloseTo(first.x, 0);
+      expect(second.width).toBeCloseTo(first.width, 0);
+      expect(Math.min(first.height, second.height)).toBeGreaterThanOrEqual(44);
+      expect(
+        await page
+          .locator(
+            "main dt, .permissions li span, .permissions small, button[value=approve]",
+          )
+          .evaluateAll((nodes) =>
+            nodes
+              .map((node) => getComputedStyle(node).fontSize)
+              .every((size) => size === "14px"),
+          ),
+      ).toBe(true);
+      // A page with scripting disabled in Firefox can leave the FontFaceSet
+      // promise pending even after delivery. Start the same explicit load (a
+      // local Inter can take precedence), then poll synchronous browser state.
+      expect(
+        await allow.evaluate((node) => getComputedStyle(node).fontFamily),
+      ).toContain("Inter Web");
+      await page.evaluate(() => {
+        void document.fonts.load('400 14px "Inter Web"', "Renderer");
+      });
+      await expect
+        .poll(() =>
+          page.evaluate(() => ({
+            ready: document.fonts.check('400 14px "Inter Web"', "Renderer"),
+            // check() alone also succeeds for an undeclared family.
+            loaded: [...document.fonts].some(
+              (face) =>
+                face.family.replaceAll('"', "") === "Inter Web" &&
+                face.style === "normal" &&
+                face.status === "loaded",
+            ),
+          })),
+        )
+        .toEqual({ ready: true, loaded: true });
+    }
   }
 }
 

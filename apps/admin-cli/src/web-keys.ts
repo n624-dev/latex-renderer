@@ -150,6 +150,7 @@ export const adminKeys = [
   "overrideTexSecurityUpdate",
   "password",
   "pause",
+  "findMyFonts",
   "preparePrivateFonts",
   "psiLimitRisk",
   "renderNow",

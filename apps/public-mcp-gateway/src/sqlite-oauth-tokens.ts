@@ -309,19 +309,24 @@ export class SqliteOAuthTokens implements TokenExchangeStore {
     hash: string,
     resource: string,
     now: number,
+    limitToAccessToken = false,
   ): ConnectionAuthorization | undefined {
     const token = this.db
       .prepare(
         `
-      SELECT t.authorization_id, t.scopes FROM oauth_tokens t JOIN oauth_families f USING (authorization_id)
+      SELECT t.authorization_id, t.scopes, t.access_expires_at FROM oauth_tokens t JOIN oauth_families f USING (authorization_id)
       WHERE t.access_hash = ? AND t.access_expires_at > ? AND f.resource = ?
     `,
       )
-      .get(hash, now, resource) as unknown as AccessRow | undefined;
+      .get(hash, now, resource) as unknown as
+      (AccessRow & { access_expires_at: number }) | undefined;
     const grant = token && this.#active(token.authorization_id, now);
     if (!token || !grant) return undefined;
     return {
       ...grant,
+      ...(limitToAccessToken && {
+        expiresAt: Math.min(grant.expiresAt, token.access_expires_at),
+      }),
       scopes: decodeStoredScopes(token.scopes).filter((scope) =>
         grant.scopes.includes(scope),
       ),

@@ -4,10 +4,10 @@ category: IA e MCP
 title: Connessioni ai servizi di IA (Il tuo server)
 description: Collega ChatGPT o Claude al tuo Renderer e gestisci gli accessi.
 navOrder: 46
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "3a53bc093576"
-translatedFrom: "dfd0754ec736"
+revision: "bd38724fb456"
+translatedFrom: "7f8d55c7d23f"
 ---
 
 Usa questa guida per connetterti al tuo server tramite il gateway pubblico. [Connessioni ai servizi di IA (Questo sito)](/it/docs/mcp/)
@@ -53,7 +53,7 @@ Verifica di poter accedere a Renderer, ad esempio dalla rete locale o tramite VP
 
 1. Per un server privato, l’amministratore deve registrare e avviare un agente che si collega al gateway. Scegli **Ottieni un codice di connessione**.
 2. Accedi a Renderer e apri **Connessioni ai servizi di IA** nel menu del tuo account. Se la voce manca, aggiungi `/oauth/relay` alla fine dell’indirizzo del server e apri la pagina. Inserisci le otto cifre in **Codice di connessione** e scegli **Continua**. Per impostazione predefinita hai cinque minuti per autorizzare l’accesso dall’apertura della pagina di consenso. Poi il codice scade.
-3. Verifica app e permessi. Scegli **Consenti accesso** e torna al browser iniziale per selezionare **Controlla l’approvazione**.
+3. Verifica app e permessi. Scegli **Consenti la connessione** e torna al browser iniziale per selezionare **Controlla l’approvazione**.
 
 ### Autorizzazioni {#権限}
 
@@ -63,7 +63,7 @@ I permessi predefiniti sono `mcp:read` e `mcp:render`.
 - **Creare, modificare e convertire documenti** (`mcp:render`) — L’app può anche aggiungere e rimuovere file dal documento.
 - **Consenti di interrompere le conversioni** (`mcp:cancel`) — Può interrompere le conversioni in coda e in corso.
 - **Consenti di eliminare progetti e risultati delle conversioni** (`mcp:delete`) — Può anche eliminare revisioni, cambiare il periodo di conservazione dei risultati e scegliere la versione finale.
-- **Consenti di scaricare e registrare font personali** (`mcp:fonts:prepare`) — L’app può solo scaricare e registrare i tuoi font personali. Se non selezioni questa opzione, i relativi strumenti non appariranno nell’elenco. Disattivata per impostazione predefinita. Questa versione salva solo la tua scelta. Non scarica né registra font. [Modifiche ai permessi da v1.12.2 Stable](/it/docs/updates/#permission-changes)
+- **Consenti di scaricare e registrare font personali** (`mcp:fonts:prepare`) — L’app può solo scaricare e registrare i tuoi font personali. Se non selezioni questa opzione, i relativi strumenti non appariranno nell’elenco. Disattivata per impostazione predefinita. [Modifiche ai permessi da v1.12.2 Stable](/it/docs/updates/#permission-changes)
 
 In Renderer puoi autorizzare separatamente l’annullamento dei processi e l’eliminazione di progetti salvati e risultati. Entrambe le opzioni sono disattivate inizialmente. Per eliminare serve il permesso di lettura o rendering, che puoi concedere nello stesso momento. Riconnettiti per aggiungere permessi. Sono elencati solo gli strumenti consentiti. Se l’elenco è vecchio, aggiornalo nell’app.
 

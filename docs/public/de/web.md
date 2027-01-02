@@ -6,8 +6,8 @@ description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie f
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "ee41721a3c24"
-translatedFrom: "434e246d9fa8"
+revision: "d51ac5094b6e"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}
@@ -37,6 +37,8 @@ Um einen anderen Satzmotor als LuaLaTeX zu verwenden, wählen Sie ihn unter **Zi
 **[Schriftarten](/app/fonts/)** Prüfen Sie den Speicherverbrauch. Wählen Sie einen Namen, um Schnitte, Aufnahmedatum und Lizenz zu sehen. Prüfen Sie vor der Freigabe für jeden Schnitt die Einschränkungen für das Einbetten.
 
 Öffnen Sie in der [Schriftverwaltung](/admin/fonts/) eine Zeile der automatischen Updates. Sie sehen den Verlauf der von Ihnen hinzugefügten freigegebenen Schrift. Ihre übrigen Updateverläufe stehen unter der Liste. Schriften, die regulären Benutzern gehören, werden nicht wöchentlich aktualisiert.
+
+**Wenn das Löschen verschoben wurde** Der Server hat die alte Version behalten. Vor dem nächsten Löschversuch prüft er erneut, ob das Löschen sicher ist.
 
 Wählen Sie eine erlaubte Quelle. Suchen Sie bei Google Fonts und Fontsource nach Namen. Wählen Sie bei Fontsource eine Teilmenge aus. Die neueste Version wird im Format WOFF2 verwendet. Geben Sie bei GitHub Releases `owner/repository` ein und wählen Sie eine Datei aus. Die neueste stabile Version ist vorausgewählt. Für das Hochladen von Dateien gilt eine eigene Berechtigung.
 

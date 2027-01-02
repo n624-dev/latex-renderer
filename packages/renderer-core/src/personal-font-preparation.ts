@@ -27,7 +27,7 @@ function denied() {
   return new AppError("FORBIDDEN", "Personal font access denied", 403);
 }
 
-// Offline only. Reauthenticate on every read. Any additional document
+// Reauthenticate on every read. Any additional document
 // checks must use the same snapshot as ownership and the full selection.
 export function bindPersonalFontPreparation(
   db: RendererDatabase,

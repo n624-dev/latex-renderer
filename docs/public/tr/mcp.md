@@ -4,10 +4,10 @@ category: Yapay zekâ ve MCP
 title: Yapay zekâ bağlantıları (Bu site)
 description: Remote MCP’yi OAuth ile bağlayın veya yerel dosyalarda doğrudan çalışmak için Local MCP kullanın.
 navOrder: 45
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "1fa354427e83"
-translatedFrom: "6881d0cf72fe"
+revision: "b53a73246097"
+translatedFrom: "6b46c434dea7"
 ---
 
 Bu sitede hesabınız varsa aşağıdaki adımları izleyin. [Yapay zekâ bağlantıları (Kendi sunucunuz)](/tr/docs/ai-connections/)
@@ -33,7 +33,7 @@ Varsayılan izinler `mcp:read` ve `mcp:render` seçenekleridir.
 - **Belge oluşturma, düzenleme ve dönüştürme** (`mcp:render`) — Belgeye dosya da ekleyebilir ve belgeden dosya silebilir.
 - **Dönüştürmeleri durdurmaya izin ver** (`mcp:cancel`) — Sırada bekleyen ve devam eden dönüştürmeleri durdurabilir.
 - **Projelerin ve dönüştürme sonuçlarının silinmesine izin ver** (`mcp:delete`) — Revizyonları da silebilir, sonuçların saklama süresini ve son sürümü değiştirebilir.
-- **Kişisel yazı tiplerini indirmeye ve kaydetmeye izin ver** (`mcp:fonts:prepare`) — Uygulama yalnızca size ait kişisel yazı tiplerini indirip kaydedebilir. Bu seçeneği işaretlemezseniz ilgili araçlar listede görünmez. Varsayılan olarak kapalıdır. Bu sürüm yalnızca seçiminizi saklar. Yazı tipi indirmez veya kaydetmez.
+- **Kişisel yazı tiplerini indirmeye ve kaydetmeye izin ver** (`mcp:fonts:prepare`) — Uygulama yalnızca size ait kişisel yazı tiplerini indirip kaydedebilir. Bu seçeneği işaretlemezseniz ilgili araçlar listede görünmez. Varsayılan olarak kapalıdır.
 
 Renderer’da görevleri iptal etme ve kayıtlı projelerle sonuçları silme izinlerini ayrı ayrı seçin. İkisi de başlangıçta kapalıdır. Silme için okuma veya işleme izni gerekir. Bu izni aynı anda verebilirsiniz. İzin eklemek için yeniden bağlanın. Yalnızca izin verilen araçlar listelenir. Liste eskiyse uygulamada yenileyin. Bir izin seçmeniz istenirse geri dönüp birini seçin.
 
@@ -187,7 +187,7 @@ Otomatik temizlikten sonra işler kayıt süresi dolana kadar geçmişte kalır.
 
 Araçları ve `get_renderer_capabilities` sonucunu kontrol edin. Yerel raporda her etkin oluşturma anahtarıyla kullanılabilir araçlar ve alternatifleri görülebilir. Rapor yoksa destek belirsizdir. Ortam ve ZIP sınırları `render:create` gerektirir. Aşağıdaki izinlere bakın.
 
-`render:fonts:prepare` — Local MCP yalnızca anahtar sahibinin özel yazı tiplerini alıp kaydedebilir. Seçilmezse araç listede görünmez. Araç kullanıma sunulana kadar bu izin web yönetim panelindeki anahtar verme formunda görünmez. Araç için `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` izinleri de gerekir. Anahtar değişimi, güncelleme veya yeniden bağlanma mevcut anahtarlara bu izni eklemez. [v1.12.2 Stable sonrasındaki izin değişiklikleri](/tr/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP yalnızca anahtar sahibinin özel yazı tiplerini alıp kaydedebilir. Seçilmezse araç listede görünmez. Araç için `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` izinleri de gerekir. Anahtar değişimi, güncelleme veya yeniden bağlanma mevcut anahtarlara bu izni eklemez. [v1.12.2 Stable sonrasındaki izin değişiklikleri](/tr/docs/updates/#permission-changes)
 
 ## Yerel dosyalarla çalışma {#ローカルファイルを直接扱う}
 
@@ -281,6 +281,14 @@ Projenin adını değiştirdiğinizde veya bir sürümün korumasını kaldırd�
 - Yardım isterken yalnızca iş kimliği ve hata kodunu paylaşın. Kaynak, PDF, belirteç veya ayıklanmamış günlük paylaşmayın.
 
 ## Ek yazı tipleri {#追加フォント}
+
+**`prepare_personal_fonts`** — `search` ada veya GitHub sahibi/deposuna göre arar. `select` 0’dan başlayan dizin ve Fontsource için `subset` ile yazı tipini denetler. `confirm` son `reference` ve `digest` ile kişisel kullanım için kaydeder. `result` dönüştürme için `fontIds` döndürür.
+
+Remote MCP ve herkese açık MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+İndirme için yönetici izni ve sizin açık seçiminiz gerekir. Yalnızca kendi kullanımınız için yazı tipi ekleyebilirsiniz. Bağlandıktan sonra ayrı bir ekranda onay vermeniz gerekmez.
+
+Google Fonts, GitHub Releases, Fontsource — [Yazı tipi ayarları ve gereksinimleri](/tr/docs/server-setup/#font-status)
 
 Local MCP’de `operationAvailability`, çalışma ortamında arama (`search_fonts`), kayıtlı yazı tiplerinin listesi ve ayrıntıları (`search_fonts.registered`) ve bağımlılık denetimi (`search_fonts.check`) için kullanılabilirliği gösterir. Üçü için de `search_fonts` çağrısı yapın.
 

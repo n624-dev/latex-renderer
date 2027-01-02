@@ -128,6 +128,7 @@ describe("Gateway OpenAPI authorization", () => {
   const internal = createInternalApp({
     database: {
       settings,
+      readSnapshot: (read: () => unknown) => read(),
       apiKeys: { jobOwnerId: () => undefined },
       drafts: { isOwnedProjectPreview: () => false },
     },
@@ -157,6 +158,10 @@ describe("Gateway OpenAPI authorization", () => {
           (_, kind: string) => `${kind}_${id}`,
         ) + (path.endsWith("/{sourceId}/file") ? "?path=main.tex" : "");
       const { requestBody } = operation(gatewayFile, method, path);
+      const body =
+        path === "/api/v1/fonts/preparation"
+          ? JSON.stringify({ action: "available" })
+          : "{}";
       const response = await gateway.request(
         url,
         {
@@ -171,10 +176,10 @@ describe("Gateway OpenAPI authorization", () => {
               ].includes(path)
                 ? "application/octet-stream"
                 : "application/json",
-              "Content-Length": "2",
+              "Content-Length": String(Buffer.byteLength(body)),
             }),
           },
-          ...(requestBody && { body: "{}" }),
+          ...(requestBody && { body }),
         },
         env,
       );

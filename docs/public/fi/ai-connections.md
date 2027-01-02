@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Oma palvelin)
 description: Yhdistä ChatGPT tai Claude omaan Rendereriin ja hallitse käyttöoikeuksia.
 navOrder: 46
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "a8ab12e8f9b1"
-translatedFrom: "dfd0754ec736"
+revision: "50b3e111c010"
+translatedFrom: "7f8d55c7d23f"
 ---
 
 Tämä ohje on sinulle, jos muodostat yhteyden omaan palvelimeesi julkisen yhdyskäytävän kautta. [Tekoäly-yhteydet (Tämä sivusto)](/fi/docs/mcp/)
@@ -53,7 +53,7 @@ Varmista, että pääset Rendereriin esimerkiksi lähiverkon tai VPN:n kautta.
 
 1. Yksityisellä palvelimella ylläpitäjän on rekisteröitävä ja käynnistettävä agentti, joka ottaa yhteyden yhdyskäytävään. Valitse **Hae yhteyskoodi**.
 2. Kirjaudu Rendereriin ja avaa tilivalikosta **Tekoäly-yhteydet**. Jos valinta puuttuu, lisää palvelimen osoitteen loppuun `/oauth/relay` ja avaa osoite. Syötä kahdeksan numeroa kohtaan **Yhteyskoodi** ja valitse **Jatka**. Hyväksymisaika on oletuksena viisi minuuttia hyväksymissivun avaamisesta. Sen jälkeen koodi vanhenee.
-3. Tarkista sovellus ja oikeudet. Valitse **Salli käyttö** ja alkuperäisessä selaimessa **Tarkista hyväksyntä**.
+3. Tarkista sovellus ja oikeudet. Valitse **Salli yhteys** ja alkuperäisessä selaimessa **Tarkista hyväksyntä**.
 
 ### Käyttöoikeudet {#権限}
 
@@ -63,7 +63,7 @@ Oletukset ovat `mcp:read` ja `mcp:render`.
 - **Asiakirjojen luonti, muokkaus ja muunto** (`mcp:render`) — Sovellus voi myös lisätä tiedostoja asiakirjaan ja poistaa niitä siitä.
 - **Salli muunnosten keskeyttäminen** (`mcp:cancel`) — Sovellus voi pysäyttää jonossa olevat ja käynnissä olevat muunnokset.
 - **Salli projektien ja muunnostulosten poistaminen** (`mcp:delete`) — Sovellus voi myös poistaa muokkausversioita, muuttaa tulosten säilytysaikaa ja valita lopullisen version.
-- **Salli henkilökohtaisten fonttien lataus ja rekisteröinti** (`mcp:fonts:prepare`) — Sovellus voi vain ladata ja rekisteröidä omia fonttejasi. Jos et valitse tätä, siihen liittyvät työkalut eivät näy luettelossa. Oletuksena pois käytöstä. Tämä versio vain tallentaa valintasi. Se ei lataa eikä rekisteröi fontteja. [Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen](/fi/docs/updates/#permission-changes)
+- **Salli henkilökohtaisten fonttien lataus ja rekisteröinti** (`mcp:fonts:prepare`) — Sovellus voi vain ladata ja rekisteröidä omia fonttejasi. Jos et valitse tätä, siihen liittyvät työkalut eivät näy luettelossa. Oletuksena pois käytöstä. [Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen](/fi/docs/updates/#permission-changes)
 
 Valitse Rendererissä erikseen, saako sovellus peruuttaa töitä tai poistaa tallennettuja projekteja ja tuloksia. Molemmat valinnat ovat oletuksena pois käytöstä. Poistaminen vaatii luku- tai renderöintioikeuden, jonka voit myöntää samalla. Lisää oikeuksia muodostamalla yhteys uudelleen. Vain sallitut työkalut näkyvät. Jos luettelo on vanha, päivitä se sovelluksessa.
 

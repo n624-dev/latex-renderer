@@ -6,8 +6,8 @@ description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbere
 navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
-revision: "aff16f7b84f5"
-translatedFrom: "8d2377fb6e50"
+revision: "adf8bbf11edb"
+translatedFrom: "3991bc9caa93"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -278,15 +278,9 @@ Downloads en toegang voor gewone gebruikers staan standaard uit, ook op bestaand
 
 Kies de bronnen, sta downloads toe en sla de instellingen op. Geef gewone gebruikers apart toestemming.
 
-Een beheerder staat downloads uit de bron toe. De eigenaar schakelt het doel en de normale wekelijkse updates in. Veiligheidscontroles verlopen automatisch. Vastgezette versies en pauzes na herstel blijven gelden.
+In de browser is Fontsource alleen beschikbaar voor beheerders. In MCP kunnen gewone gebruikers met downloadrechten ook Fontsource kiezen bij het zoeken. Na herstel blijven beide opties uit tot de controle is afgerond.
 
-Oude versies blijven beschermd totdat er 30 dagen zonder verwijzingen zijn verstreken. De server controleert of het archief is gemaakt, gecontroleerd en beschikbaar gesteld en of het back-upproces klaar is met het lezen van de lettertypen. Hetzelfde archief moet in de huidige generatie met succes zijn geverifieerd.
-
-Verwijdering wacht niet tot de upload klaar is. U krijgt nog steeds bericht als de upload mislukt.
-
-Bekijk uw eigen updatedoelen en geschiedenis met deze opdracht. Gebruik uw eigen beheerderssleutel met toestemming om systeeminformatie te lezen `admin:system:read`. De vaste waarde voor het verwijderen van oude versies geeft niet aan of dit actief is.
-
-`n624-latex admin system font-updates --format text`
+[Bekijk uw updatedoelen en geschiedenis](/nl/docs/updates/#font-updates)
 
 ## Meldingen versturen {#notification-delivery}
 

@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Tämä sivusto)
 description: Yhdistä etä-MCP:hen OAuthilla tai käsittele paikallisia tiedostoja paikallisen MCP:n avulla.
 navOrder: 45
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "2e34492aff3f"
-translatedFrom: "6881d0cf72fe"
+revision: "3188207251f0"
+translatedFrom: "6b46c434dea7"
 ---
 
 Noudata näitä ohjeita, jos sinulla on tili tällä sivustolla. [Tekoäly-yhteydet (Oma palvelin)](/fi/docs/ai-connections/)
@@ -33,7 +33,7 @@ Oletukset ovat `mcp:read` ja `mcp:render`.
 - **Asiakirjojen luonti, muokkaus ja muunto** (`mcp:render`) — Sovellus voi myös lisätä tiedostoja asiakirjaan ja poistaa niitä siitä.
 - **Salli muunnosten keskeyttäminen** (`mcp:cancel`) — Sovellus voi pysäyttää jonossa olevat ja käynnissä olevat muunnokset.
 - **Salli projektien ja muunnostulosten poistaminen** (`mcp:delete`) — Sovellus voi myös poistaa muokkausversioita, muuttaa tulosten säilytysaikaa ja valita lopullisen version.
-- **Salli henkilökohtaisten fonttien lataus ja rekisteröinti** (`mcp:fonts:prepare`) — Sovellus voi vain ladata ja rekisteröidä omia fonttejasi. Jos et valitse tätä, siihen liittyvät työkalut eivät näy luettelossa. Oletuksena pois käytöstä. Tämä versio vain tallentaa valintasi. Se ei lataa eikä rekisteröi fontteja.
+- **Salli henkilökohtaisten fonttien lataus ja rekisteröinti** (`mcp:fonts:prepare`) — Sovellus voi vain ladata ja rekisteröidä omia fonttejasi. Jos et valitse tätä, siihen liittyvät työkalut eivät näy luettelossa. Oletuksena pois käytöstä.
 
 Valitse Rendererissä erikseen, saako sovellus peruuttaa töitä tai poistaa tallennettuja projekteja ja tuloksia. Molemmat valinnat ovat oletuksena pois käytöstä. Poistaminen vaatii luku- tai renderöintioikeuden, jonka voit myöntää samalla. Lisää oikeuksia muodostamalla yhteys uudelleen. Vain sallitut työkalut näkyvät. Jos luettelo on vanha, päivitä se sovelluksessa. Jos sinua pyydetään valitsemaan käyttöoikeus, palaa takaisin ja valitse yksi.
 
@@ -187,7 +187,7 @@ Anna `idempotencyKey` työkalulle `create_project`. Jos vastaus katoaa, yritä u
 
 Tarkista työkalut ja `get_renderer_capabilities`. Paikallisesti jokainen aktiivinen renderöintiavain näyttää saatavuuden ja vaihtoehdot. Ilman raporttia tukea ei voi varmistaa. Ympäristö ja ZIP-rajat vaativat oikeuden `render:create`. Katso oikeudet alta.
 
-`render:fonts:prepare` — Local MCP voi noutaa ja rekisteröidä vain avaimen omistajan yksityisiä fontteja. Ilman tätä valintaa työkalu ei näy luettelossa. Tämä oikeus ei näy avaimen myöntämiseen käytettävässä verkkolomakkeessa ennen kuin työkalu on saatavilla. Työkalu vaatii myös oikeudet `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Avaimen vaihto, päivitys tai yhteyden muodostaminen uudelleen ei lisää oikeutta nykyisiin avaimiin. [Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen](/fi/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP voi noutaa ja rekisteröidä vain avaimen omistajan yksityisiä fontteja. Ilman tätä valintaa työkalu ei näy luettelossa. Työkalu vaatii myös oikeudet `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Avaimen vaihto, päivitys tai yhteyden muodostaminen uudelleen ei lisää oikeutta nykyisiin avaimiin. [Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen](/fi/docs/updates/#permission-changes)
 
 ## Paikallisten tiedostojen käsitteleminen {#ローカルファイルを直接扱う}
 
@@ -281,6 +281,14 @@ Lue `get_authoring_guide`, `local`. Tarkista diagnostiikka ja kaikki sivut (`get
 - Ilmoita tukipyynnössä vain työn tunnus ja virhekoodi. Älä jaa lähteitä, PDF:iä, tunnisteita tai siistimättömiä lokeja.
 
 ## Lisäfontit {#追加フォント}
+
+**`prepare_personal_fonts`** — `search` hakee nimellä tai GitHubin omistaja/tietovarasto-parilla. `select` tarkistaa fontin indeksin (alkaen 0) ja Fontsource-palvelun `subset`-arvon mukaan. `confirm` rekisteröi omaan käyttöön uusimmilla `reference`- ja `digest`-arvoilla. `result` palauttaa `fontIds`-tunnisteet muunnosta varten.
+
+Remote MCP ja julkinen MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Lataaminen vaatii ylläpitäjän luvan ja oman valintasi. Voit lisätä fontteja vain omaan käyttöön. Yhdistämisen jälkeen erillistä hyväksyntäsivua ei tarvita.
+
+Google Fonts, GitHub Releases, Fontsource — [Fonttien asetukset ja vaatimukset](/fi/docs/server-setup/#font-status)
 
 Local MCP:n `operationAvailability` kertoo, voitko hakea fontteja suoritusympäristöstä (`search_fonts`), katsoa rekisteröityjen fonttien luetteloa ja tietoja (`search_fonts.registered`) tai tarkistaa riippuvuuksia (`search_fonts.check`). Kutsu kaikissa tapauksissa työkalua `search_fonts`.
 

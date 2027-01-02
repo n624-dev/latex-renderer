@@ -1,7 +1,6 @@
 import { localFontPreparationTiming } from "@latex-renderer/contracts/font-preparation";
 
-// Offline adapter for one delivered preview. The owner stops it on settlement,
-// cancellation or stdio close. Never infer remaining time from the Local clock.
+// The API owns expiry. Never infer remaining time from the Local clock.
 export function startLocalFontRenewal(
   operation: AbortSignal,
   renew: (sequence: number, signal: AbortSignal) => Promise<void>,

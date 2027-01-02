@@ -145,6 +145,7 @@ export const english = {
   waitForResult: "Waiting for the compile result.",
   fileName: "Name for the new text file",
   existingFile: "A file with that name already exists.",
+  fileReadFailed: "Could not read “{path}”. Try opening it again.{reason}",
   fileExtension: "The file name must end in {extensions}.",
   attachmentPath: "File path in the project",
   replaceFile: "Replace {path}?",

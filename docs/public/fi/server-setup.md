@@ -6,8 +6,8 @@ description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla 
 navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
-revision: "0f36f984d45e"
-translatedFrom: "8d2377fb6e50"
+revision: "bef9a2bf0e0b"
+translatedFrom: "3991bc9caa93"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -278,15 +278,9 @@ Lataukset ja tavallisten käyttäjien käyttöoikeus ovat oletusarvoisesti pois 
 
 Valitse lähteet, salli lataukset ja tallenna. Salli tavallisten käyttäjien lataukset erikseen.
 
-Ylläpitäjä sallii lataukset lähteestä. Omistaja ottaa kohteen ja tavalliset viikoittaiset päivitykset käyttöön. Turvallisuus tarkistetaan automaattisesti. Lukitut versiot ja palautuksen jälkeiset tauot säilyvät.
+Selaimessa vain ylläpitäjät voivat käyttää Fontsourcea. MCP-haussa myös tavalliset käyttäjät, joilla on latauslupa, voivat valita Fontsourcen. Palautuksen jälkeen molemmat ovat tauolla tarkistukseen asti.
 
-Vanhat versiot suojataan, kunnes viimeisestä viittauksesta on kulunut 30 päivää. Palvelin varmistaa, että arkisto on luotu, tarkastettu ja julkaistu ja että varmuuskopiointi on lopettanut fonttien lukemisen. Saman arkiston varmennuksen on onnistuttava nykyisessä sukupolvessa.
-
-Poisto ei odota lähetyksen päättymistä. Lähetysvirheistä ilmoitetaan edelleen.
-
-Näet omat päivityskohteesi ja niiden historian tällä komennolla. Käytä omaa ylläpitoavaintasi, jolla on oikeus lukea järjestelmätietoja `admin:system:read`. Vanhojen versioiden poiston kiinteä arvo ei kerro, onko poisto käytössä.
-
-`n624-latex admin system font-updates --format text`
+[Tarkista omat päivityskohteesi ja historia](/fi/docs/updates/#font-updates)
 
 ## Ilmoitusten lähetys {#notification-delivery}
 

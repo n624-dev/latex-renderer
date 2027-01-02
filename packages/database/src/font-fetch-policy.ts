@@ -44,7 +44,12 @@ export type FontFetchGrant = {
 } & (
   | { kind: "web"; scope: "private" | "shared" }
   | { kind: "update"; scope: "private" | "shared"; provider: FontProvider }
-  | { kind: "render" | "mcp"; scope: "private"; scopes: readonly string[] }
+  | {
+      kind: "render" | "mcp";
+      scope: "private";
+      scopes: readonly string[];
+      requestedProvider?: FontProvider;
+    }
 );
 
 function permitted(grant: FontFetchGrant, admin: boolean) {
@@ -101,12 +106,21 @@ export function fontFetchAccess(
         const enabled = policy.providers.filter((source) => {
           if (grant.kind === "update" && grant.provider !== source)
             return false;
-          // Only an explicit administrator choice or a live update for this
-          // provider can use Fontsource. A document cannot make that choice.
+          // MCP must explicitly search this provider. Document previews and
+          // legacy grants cannot implicitly opt into Fontsource.
+          if (
+            (grant.kind === "render" || grant.kind === "mcp") &&
+            grant.requestedProvider &&
+            grant.requestedProvider !== source
+          )
+            return false;
           return (
             source !== "fontsource" ||
             (!continuity.paused &&
-              (kind === "update" || (kind === "web" && admin)))
+              (kind === "update" ||
+                (kind === "web" && admin) ||
+                ((grant.kind === "render" || grant.kind === "mcp") &&
+                  grant.requestedProvider === "fontsource")))
           );
         });
         return {

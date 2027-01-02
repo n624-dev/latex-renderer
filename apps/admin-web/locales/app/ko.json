@@ -163,6 +163,7 @@
   "fontPins": "사용 중이거나 버전이 고정된 글꼴 또는 업데이트 중인 글꼴은 삭제할 수 없습니다.",
   "fontDisableNote": "기존 작업은 같은 버전을 유지합니다. 비활성화하면 새 변환에 쓸 수 없습니다.",
   "fontMine": "내 글꼴",
+  "fontPersonalUpdates": "직접 추가한 글꼴은 자동으로 업데이트되지 않습니다.",
   "fontDisableQuestion": "이 글꼴을 비활성화할까요?",
   "fontDeleteQuestion": "이 글꼴을 삭제할까요?",
   "fontShareQuestion": "이 글꼴을 모두와 공유할까요?",

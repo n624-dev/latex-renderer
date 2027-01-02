@@ -6,8 +6,8 @@ description: Отправьте ZIP по HTTP, проверьте состоян
 navOrder: 70
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "969e5e7ecacb"
-translatedFrom: "109ae973fc29"
+revision: "5819066f700a"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Порядок работы {#利用の流れ}
@@ -35,7 +35,7 @@ translatedFrom: "109ae973fc29"
   - `render:draft:read` — чтение метаданных и файлов общего черновика.
   - `render:draft:write` — открытие, изменение и сохранение общих черновиков.
   - `render:pdf:inspect` — запрос и чтение результатов инспекции PDF для заданий этого ключа.
-  - `render:fonts:prepare` — Local MCP сможет получать и регистрировать только личные шрифты владельца ключа. Без этого разрешения инструмент не появится в списке. Пока инструмент недоступен, это разрешение не отображается в веб-форме выдачи ключей. Также нужны `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. При замене ключа, обновлении или повторном подключении разрешение к существующим ключам не добавляется. [Изменения прав с версии v1.12.2 Stable](/ru/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP сможет получать и регистрировать только личные шрифты владельца ключа. Без этого разрешения инструмент не появится в списке. Также нужны `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. При замене ключа, обновлении или повторном подключении разрешение к существующим ключам не добавляется. [Изменения прав с версии v1.12.2 Stable](/ru/docs/updates/#permission-changes)
 - **Краткоживущие токены (`uploadTicket` и `jobTicket`).** Используются для загрузки ZIP, проверки состояния, отмены, скачивания файлов и удаления задания. Для отмены или удаления по обновлённому билету ключу также нужно право `render:create`.
 
 Права на чтение или изменение состояния документа и на очистку версий выберите явно при выпуске ключа.
@@ -90,6 +90,7 @@ translatedFrom: "109ae973fc29"
 | `GET` | `/api/v1/environment/packages/search` | Найти названия пакетов |
 | `GET` | `/api/v1/fonts` | Список шрифтов (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Проверить необходимые шрифты (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Импортировать пакет шрифтов (Только для администраторов, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Экспортировать пакет шрифтов (Только для администраторов, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Проверить хранилище шрифтов (Только для администраторов, `render:fonts:share` + `render:fonts:write`) |

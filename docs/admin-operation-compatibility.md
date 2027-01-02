@@ -41,7 +41,7 @@ OTC は元の名前を記録し、TeX で使える `.ttc` の名前で保存し�
 
 | 追加フォント | CLI | App API | 公開 API | Web 画面 | レンダリングキーの権限 |
 | --- | --- | --- | --- | --- | --- |
-| 一覧・詳細 | ○ | ○ | ○ | ○ | `render:fonts:read`。一覧の件数は `pageSize`（CLI は `--page-size`）。詳細の `engines` と face 情報で形式を確認 |
+| 一覧・詳細 | ○ | ○ | ○ | ○ | `render:fonts:read`。一覧の件数は `pageSize`（CLI は `--page-size`）。詳細の `engines` と face 情報で形式を確認。Web アプリの一覧は `includeFaces=true` のとき、既知の配布元を `source` に含める |
 | 登録・無効化・削除 | ○ | ○ | ○ | ○ | `render:fonts:write`。共有済みの変更は管理者のみ |
 | 自分の登録を全員と共有 | ○ | ○ | ○ | ○ | 管理者の `render:fonts:share`。自分の有効な登録を共有すると全員が利用でき、TeX から原本を読める。利用者用 Web の確認画面で全ファイルの利用条件を表示。禁止の記録だけで操作を止めず、管理者が判断 |
 | 変換・保存版の書体選択 | ○ | ○ | ○ | ○ | 変換・保存の権限。Web は変換オプションとエディターで指定。Job 詳細と保存版の履歴で確認 |
@@ -50,7 +50,7 @@ OTC は元の名前を記録し、TeX で使える `.ttc` の名前で保存し�
 
 登録詳細の `faces[]` に、ファイル内の版 `version`（不明なら空文字）、読めた `licenseName` と `licenseText`、埋め込み設定の原値 `fsType` を返します。申告内容と区別します。既存の権限と固定済みの選択は変わりません。
 
-Local MCP の任意権限 `render:fonts:prepare` は、ツール提供まで管理 Web の発行画面には表示しません。新しい描画用キーの発行時に管理 CLI の `api-keys create --scope`、管理 API の `scopes` で明示的に指定できます。既定ではオフです。キー交換は元の権限を維持します。本人の個人用フォントを取得・登録するツールは未提供です。[必要な権限と変更点](local-font-permissions.md)を参照してください。
+Local MCP の任意権限 `render:fonts:prepare` は、新しい描画用キーの発行時に管理 Web、管理 CLI の `api-keys create --scope`、管理 API の `scopes` で明示的に指定できます。既定ではオフです。キー交換は元の権限を維持します。本人用の取得・登録には、配布元の許可と一般利用者の場合は追加の許可も必要です。[必要な権限と変更点](local-font-permissions.md)を参照してください。
 
 管理APIの `GET /jobs/{id}` と利用者Webのジョブ詳細には `engine` と実行時の `runtimeDigest` が含まれます。ジョブ全体の再試行では元のジョブ、保存版の再実行では同じ版の直前の記録と異なる場合に `previousRuntimeDigest` も返します。以前の記録がなければ比較できません。
 
@@ -123,7 +123,7 @@ Local MCP の任意権限 `render:fonts:prepare` は、ツール提供まで管�
 
 [フォントの追加](font-fetch.md#browser-handoff)ではブラウザーのログインが必要です。本人用は `private`、全員用は管理者とオーナーだけが `shared` を指定できます。全員用では検査後に `sharing.shareTerms` で各ファイルの利用条件と書体ごとの埋め込み制限を確認し、共有する場合にだけ `confirm: true` を送ります。利用条件だけで共有を止めることはありません。管理キーでは追加できません。
 
-[ブラウザー用の取得API](font-fetch.md#browser-handoff) は Google Fonts、GitHub Releases、Fontsource で `query` とページ内の `index` を受け付けます。Fontsource では候補の `subset` も指定します。GitHub Releases と Fontsource は従来の識別子指定も使えます。
+[ブラウザー用の取得API](font-fetch.md#browser-handoff) は Google Fonts、GitHub Releases、Fontsource で `query` とページ内の `index` を受け付けます。ブラウザーの Fontsource は管理者とオーナー専用で、候補の `subset` も指定します。GitHub Releases と Fontsource は従来の識別子指定も使えます。
 
 Debian は信頼情報があっても検索、直接指定、取得設定への指定を 400 で拒否します。保存済みの選択は保持し、読み出しと取得の対象から外します。利用可能な選択が残らなければ取得はオフです。CLI は既存の更新対象を扱い、配布元を選べません。一般利用者が所有するフォントは週次更新の対象外です。
 

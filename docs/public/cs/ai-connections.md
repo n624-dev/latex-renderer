@@ -4,10 +4,10 @@ category: AI a MCP
 title: Připojení k AI (Vlastní server)
 description: Připojte ChatGPT nebo Claude k vlastnímu serveru Renderer a spravujte přístup.
 navOrder: 46
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "e4021d13e079"
-translatedFrom: "dfd0754ec736"
+revision: "83cf70b3ca00"
+translatedFrom: "7f8d55c7d23f"
 ---
 
 Tento návod je pro připojení k vlastnímu serveru přes veřejnou bránu. [Připojení k AI (Tento web)](/cs/docs/mcp/)
@@ -53,7 +53,7 @@ Ověřte, že Renderer otevřete například přes místní síť nebo VPN.
 
 1. Pro soukromý server musí správce zaregistrovat a spustit agenta, který se připojí k bráně. Zvolte **Získat kód připojení**.
 2. Přihlaste se k Rendereru a v nabídce účtu otevřete **Připojení k AI**. Pokud položka chybí, přidejte na konec adresy serveru `/oauth/relay` a otevřete tuto adresu. Do pole **Kód připojení** zadejte osm číslic a zvolte **Pokračovat**. Na schválení máte standardně pět minut od otevření stránky se žádostí. Pak kód vyprší.
-3. Ověřte aplikaci a oprávnění. Zvolte **Povolit přístup** a v původním prohlížeči **Zkontrolovat schválení**.
+3. Ověřte aplikaci a oprávnění. Zvolte **Povolit připojení** a v původním prohlížeči **Zkontrolovat schválení**.
 
 ### Oprávnění {#権限}
 
@@ -63,7 +63,7 @@ Výchozí oprávnění jsou `mcp:read` a `mcp:render`.
 - **Vytváření, úpravy a převod dokumentů** (`mcp:render`) — Aplikace může v dokumentu také přidávat a odebírat soubory.
 - **Povolit zastavení převodů** (`mcp:cancel`) — Může zastavit čekající i probíhající převody.
 - **Povolit mazání projektů a výsledků převodu** (`mcp:delete`) — Může také mazat revize, měnit dobu uchování výsledků a vybírat konečnou verzi.
-- **Povolit stahování a registraci osobních písem** (`mcp:fonts:prepare`) — Aplikace může pouze stahovat a registrovat vaše vlastní osobní písma. Pokud volbu nezaškrtnete, příslušné nástroje se v seznamu nezobrazí. Ve výchozím nastavení je volba vypnutá. Tato verze pouze uloží vaši volbu. Písma nestahuje ani neregistruje. [Změny oprávnění od v1.12.2 Stable](/cs/docs/updates/#permission-changes)
+- **Povolit stahování a registraci osobních písem** (`mcp:fonts:prepare`) — Aplikace může pouze stahovat a registrovat vaše vlastní osobní písma. Pokud volbu nezaškrtnete, příslušné nástroje se v seznamu nezobrazí. Ve výchozím nastavení je volba vypnutá. [Změny oprávnění od v1.12.2 Stable](/cs/docs/updates/#permission-changes)
 
 V Rendereru můžete zvlášť povolit rušení úloh a mazání uložených projektů a výsledků. Obě volby jsou ve výchozím stavu vypnuté. Mazání vyžaduje oprávnění ke čtení nebo vykreslování, které můžete udělit současně. Další oprávnění přidáte novým připojením. Zobrazí se jen povolené nástroje. Pokud je seznam zastaralý, obnovte ho v aplikaci.
 

@@ -1,4 +1,4 @@
-import { resolveDisplayLocale } from "@latex-renderer/shared/locale";
+import { createRemoteMcpRuntime } from "./runtime.js";
 import { createAdaptorServer } from "@hono/node-server";
 import {
   startHttpService,
@@ -6,15 +6,11 @@ import {
 } from "../../../deploy/scripts/http-idle-server.mjs";
 import { createBrowserAuthenticationFromEnvironment } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
-import {
-  RemoteOAuthService,
-  RemoteRenderService,
-} from "@latex-renderer/remote-mcp-core";
+import { RemoteOAuthService } from "@latex-renderer/remote-mcp-core";
 import {
   boundedIntegerEnvironment,
   exactHttpsOrigin,
   loadResourceLimits,
-  PLATFORM_VERSION,
   positiveBytesEnvironment,
   positiveIntegerEnvironment,
   validPortEnvironment,
@@ -25,7 +21,6 @@ import {
   defaultRelayClockSkewMs,
   maxRelayClockSkewMs,
 } from "./app.js";
-import { createRemoteMcpHandler } from "./mcp.js";
 import { oauthDiagnostics } from "./diagnostics.js";
 import { relayTransportsFromEnvironment } from "./relay-identity.js";
 import { loadLocalRelay } from "./relay-agent.js";
@@ -51,49 +46,47 @@ const oauth = new RemoteOAuthService(
     Date.now,
     oauthDiagnostics(required("STORAGE_ROOT")),
   ),
-  renders = new RemoteRenderService(
+  runtime = createRemoteMcpRuntime({
     database,
-    required("STORAGE_ROOT"),
-    required("RENDERER_IMAGE"),
     publicOrigin,
-    positiveIntegerEnvironment(process.env, "MAX_QUEUE_LENGTH", 100),
-    positiveBytesEnvironment(
+    storageRoot: required("STORAGE_ROOT"),
+    rendererVersion: required("RENDERER_IMAGE"),
+    maxQueueLength: positiveIntegerEnvironment(
+      process.env,
+      "MAX_QUEUE_LENGTH",
+      100,
+    ),
+    maxUserStorageBytes: positiveBytesEnvironment(
       process.env,
       "MAX_USER_STORAGE_BYTES",
       1024 * 1024 * 1024,
     ),
-    "/var/lib/latex-renderer/environment",
-    loadResourceLimits(process.env),
-    positiveBytesEnvironment(
+    environmentRoot: "/var/lib/latex-renderer/environment",
+    sourceLimits: loadResourceLimits(process.env),
+    maxOutputBytes: positiveBytesEnvironment(
       process.env,
       "MAX_OUTPUT_BYTES",
       200 * 1024 * 1024,
     ),
-    positiveIntegerEnvironment(process.env, "ARTIFACT_RETENTION_HOURS", 24),
-    {
-      minFreeStorageBytes: positiveBytesEnvironment(
-        process.env,
-        "MIN_FREE_STORAGE_BYTES",
-        5 * 1024 * 1024 * 1024,
-      ),
-    },
-  ),
+    artifactRetentionHours: positiveIntegerEnvironment(
+      process.env,
+      "ARTIFACT_RETENTION_HOURS",
+      24,
+    ),
+    minFreeStorageBytes: positiveBytesEnvironment(
+      process.env,
+      "MIN_FREE_STORAGE_BYTES",
+      5 * 1024 * 1024 * 1024,
+    ),
+  }),
   registrationLimiter = new AnonymousRegistrationLimiter(),
   { instanceId, https: relayIdentity } = relayTransportsFromEnvironment(
     publicOrigin,
     process.env,
   ),
-  mcp = createRemoteMcpHandler(renders, PLATFORM_VERSION, (userId) =>
-    resolveDisplayLocale({
-      saved: database.users.displayLocale(userId) ?? undefined,
-    }),
-  ),
   appDependencies = {
-    database,
+    ...runtime,
     browserAuth: authentication.browserAuth,
-    mcp,
-    publicOrigin,
-    relayDownload: renders.relayDownload.bind(renders),
   },
   relayAgent = loadLocalRelay(appDependencies, instanceId, process.env),
   app = createRemoteMcpApp({
@@ -127,12 +120,14 @@ startHttpService(
     port,
     name: "remote_mcp",
     onIdle: () => {
+      runtime.personalFonts.dispose();
       relayAgent?.close();
       database.close();
     },
     busyUntil: () =>
       Math.max(
         oauth.idleBlockedUntil(),
+        runtime.personalFonts.idleBlockedUntil(),
         relayAgent?.idleBlockedUntil() ?? 0,
         registrationLimiter.idleBlockedUntil(),
         authentication.browserAuth.idleBlockedUntil(),

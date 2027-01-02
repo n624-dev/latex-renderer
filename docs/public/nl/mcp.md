@@ -4,10 +4,10 @@ category: AI en MCP
 title: AI-verbindingen (Deze site)
 description: Verbind Remote MCP via OAuth of werk rechtstreeks met lokale bestanden via Local MCP.
 navOrder: 45
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "3701b63dca8f"
-translatedFrom: "6881d0cf72fe"
+revision: "b8a83f401e9b"
+translatedFrom: "6b46c434dea7"
 ---
 
 Volg deze stappen als je een account op deze site hebt. [AI-verbindingen (Je eigen server)](/nl/docs/ai-connections/)
@@ -33,7 +33,7 @@ Standaard gelden `mcp:read` en `mcp:render`.
 - **Documenten maken, bewerken en converteren** (`mcp:render`) — De app kan ook bestanden aan een document toevoegen en eruit verwijderen.
 - **De app toestaan conversies te stoppen** (`mcp:cancel`) — De app kan wachtende en lopende conversies stoppen.
 - **Verwijderen van projecten en conversieresultaten toestaan** (`mcp:delete`) — De app kan ook revisies verwijderen, de bewaartermijn van resultaten wijzigen en de definitieve versie kiezen.
-- **Persoonlijke lettertypen downloaden en registreren toestaan** (`mcp:fonts:prepare`) — De app mag alleen uw eigen lettertypen downloaden en registreren. Als u dit vakje niet aanvinkt, verschijnen de bijbehorende hulpmiddelen niet in de lijst. Standaard uitgeschakeld. Deze versie bewaart alleen uw keuze en downloadt of registreert geen lettertypen.
+- **Persoonlijke lettertypen downloaden en registreren toestaan** (`mcp:fonts:prepare`) — De app mag alleen uw eigen lettertypen downloaden en registreren. Als u dit vakje niet aanvinkt, verschijnen de bijbehorende hulpmiddelen niet in de lijst. Standaard uitgeschakeld.
 
 Kies in Renderer apart of de app taken mag annuleren of opgeslagen projecten en resultaten mag verwijderen. Beide opties staan standaard uit. Voor verwijderen is lees- of rendertoegang nodig. Die kun je tegelijk geven. Maak opnieuw verbinding om rechten toe te voegen. Je ziet alleen toegestane tools. Vernieuw de lijst in de app als die verouderd is. Ga terug en kies een machtiging als daarom wordt gevraagd.
 
@@ -187,7 +187,7 @@ Geef `idempotencyKey` door aan `create_project`. Blijft het antwoord uit, probee
 
 Controleer de tools en `get_renderer_capabilities`. Lokaal toont het rapport beschikbaarheid en alternatieven met elke actieve rendersleutel. Zonder rapport is ondersteuning onzeker. Omgeving en ziplimieten vereisen `render:create`. Controleer onderstaande rechten.
 
-`render:fonts:prepare` — Local MCP mag alleen privélettertypen van de sleuteleigenaar ophalen en registreren. Zonder deze optie verschijnt het hulpmiddel niet in de lijst. Totdat het hulpmiddel beschikbaar is, verschijnt dit recht niet in het webformulier voor het uitgeven van sleutels. Ook `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` zijn vereist. Bestaande sleutels krijgen dit recht niet bij vervanging, updates of opnieuw verbinden. [Gewijzigde rechten sinds v1.12.2 Stable](/nl/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP mag alleen privélettertypen van de sleuteleigenaar ophalen en registreren. Zonder deze optie verschijnt het hulpmiddel niet in de lijst. Ook `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` zijn vereist. Bestaande sleutels krijgen dit recht niet bij vervanging, updates of opnieuw verbinden. [Gewijzigde rechten sinds v1.12.2 Stable](/nl/docs/updates/#permission-changes)
 
 ## Werken met lokale bestanden {#ローカルファイルを直接扱う}
 
@@ -281,6 +281,14 @@ Bij het hernoemen van een project of het opheffen van de beveiliging van een rev
 - Geef bij een hulpvraag alleen het taak-ID en de foutcode door. Deel geen bronnen, PDF's, tokens of onbewerkte logboeken.
 
 ## Extra lettertypen {#追加フォント}
+
+**`prepare_personal_fonts`** — `search` zoekt op naam of GitHub-eigenaar/repository. `select` controleert de index vanaf 0 en de `subset` voor Fontsource. `confirm` registreert voor privégebruik met de laatste `reference` en `digest`. `result` geeft `fontIds` voor de conversie.
+
+Remote MCP en openbare MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Downloaden vereist toestemming van de beheerder en je uitdrukkelijke keuze. Je kunt alleen lettertypen voor jezelf toevoegen. Na het verbinden hoef je geen toestemming meer te geven op een aparte pagina.
+
+Google Fonts, GitHub Releases, Fontsource — [Instellingen en vereisten voor lettertypen](/nl/docs/server-setup/#font-status)
 
 In Local MCP geeft `operationAvailability` aan of je kunt zoeken in de uitvoeringsomgeving (`search_fonts`), de lijst en details van geregistreerde lettertypen kunt bekijken (`search_fonts.registered`) en afhankelijkheden kunt controleren (`search_fonts.check`). Roep steeds `search_fonts` aan.
 

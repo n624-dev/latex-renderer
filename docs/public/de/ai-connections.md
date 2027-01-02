@@ -4,10 +4,10 @@ category: KI und MCP
 title: KI-Verbindungen (Eigener Server)
 description: ChatGPT oder Claude mit dem eigenen Renderer verbinden und Zugriffe verwalten.
 navOrder: 46
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "c85d90b0aa0f"
-translatedFrom: "dfd0754ec736"
+revision: "d9429077f89b"
+translatedFrom: "7f8d55c7d23f"
 ---
 
 So verbinden Sie Ihren eigenen Server über das öffentliche Gateway. [KI-Verbindungen (Diese Website)](/de/docs/mcp/)
@@ -53,7 +53,7 @@ Stellen Sie sicher, dass Sie Renderer etwa über LAN oder VPN erreichen.
 
 1. Für private Server muss die Administration einen Agenten registrieren und starten, der das Gateway kontaktiert. Wählen Sie **Verbindungscode anfordern**.
 2. Melden Sie sich bei Renderer an und öffnen Sie **KI-Verbindungen** im Kontomenü. Fehlt der Eintrag, hängen Sie `/oauth/relay` an die Serveradresse an und öffnen Sie diese Adresse. Geben Sie unter **Verbindungscode** die acht Ziffern ein und wählen Sie **Weiter**. Ab dem Öffnen der Zustimmungsseite haben Sie standardmäßig fünf Minuten für die Freigabe. Dann verfällt der Code.
-3. Prüfen Sie App und Rechte. Wählen Sie **Zugriff erlauben** und im ursprünglichen Browser **Genehmigung prüfen**.
+3. Prüfen Sie App und Rechte. Wählen Sie **Verbindung zulassen** und im ursprünglichen Browser **Genehmigung prüfen**.
 
 ### Berechtigungen {#権限}
 
@@ -63,7 +63,7 @@ Voreingestellt sind `mcp:read` und `mcp:render`.
 - **Dokumente erstellen, bearbeiten und konvertieren** (`mcp:render`) — Die App kann auch Dateien im Dokument hinzufügen und entfernen.
 - **Abbrechen von Konvertierungen erlauben** (`mcp:cancel`) — Die App kann wartende und laufende Konvertierungen abbrechen.
 - **Löschen von Projekten und Konvertierungsergebnissen erlauben** (`mcp:delete`) — Die App kann auch Revisionen löschen, die Aufbewahrungsdauer der Ergebnisse ändern und die endgültige Version festlegen.
-- **Persönliche Schriftarten herunterladen und registrieren** (`mcp:fonts:prepare`) — Die App darf nur Ihre eigenen Schriftarten herunterladen und registrieren. Ohne diese Auswahl erscheinen die zugehörigen Werkzeuge nicht in der Liste. Standardmäßig deaktiviert. Diese Version speichert nur Ihre Auswahl. Sie lädt keine Schriftarten herunter und registriert keine. [Geänderte Berechtigungen seit v1.12.2 Stable](/de/docs/updates/#permission-changes)
+- **Persönliche Schriftarten herunterladen und registrieren** (`mcp:fonts:prepare`) — Die App darf nur Ihre eigenen Schriftarten herunterladen und registrieren. Ohne diese Auswahl erscheinen die zugehörigen Werkzeuge nicht in der Liste. Standardmäßig deaktiviert. [Geänderte Berechtigungen seit v1.12.2 Stable](/de/docs/updates/#permission-changes)
 
 In Renderer können Sie das Abbrechen von Aufträgen und das Löschen gespeicherter Projekte und Ergebnisse einzeln erlauben. Beide Optionen sind anfangs aus. Zum Löschen ist Lese- oder Renderzugriff nötig. Sie können ihn gleichzeitig gewähren. Verbinden Sie sich erneut, um Rechte hinzuzufügen. Nur erlaubte Werkzeuge werden angezeigt. Aktualisieren Sie bei Bedarf die Liste in der App.
 

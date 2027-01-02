@@ -6,8 +6,8 @@ description: Opret en PDF fra en TeX-fil eller et ZIP-arkiv, og se resultater fr
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "b53c795d4dfb"
-translatedFrom: "434e246d9fa8"
+revision: "345248106344"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Opret en PDF i browseren {#ブラウザでpdfへ変換}
@@ -37,6 +37,8 @@ Vil du bruge en anden motor end LuaLaTeX, skal du vælge den under **Destination
 **[Skrifttyper](/app/fonts/)** Se dit lagerforbrug. Vælg et navn for at se varianter, tilføjelsesdato og licens. Tjek begrænsningerne for indlejring af hver variant før deling.
 
 Under [administration af skrifttyper](/admin/fonts/) kan du åbne en række med automatiske opdateringer for at se historikken for en delt skrifttype, du har tilføjet. Dine øvrige opdateringer vises under listen. Skrifttyper, som almindelige brugere ejer, opdateres ikke ugentligt.
+
+**Hvis sletningen blev udsat** Serveren beholdt den gamle version og tjekker igen, om det er sikkert at slette den, før den prøver igen.
 
 Vælg en tilladt kilde. Søg efter navn i Google Fonts og Fontsource. Vælg et delsæt i Fontsource. Den nyeste version i WOFF2 bruges. Indtast `owner/repository` i GitHub Releases, og vælg en fil. Den nyeste stabile version er valgt på forhånd. Filupload kræver en særskilt tilladelse.
 

@@ -6,8 +6,8 @@ description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönü�
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "0857f52761d3"
-translatedFrom: "434e246d9fa8"
+revision: "65f0d50f8ce2"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -37,6 +37,8 @@ LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri 
 **[Yazı tipleri](/app/fonts/)** Depolama kullanımını kontrol edin. Stilleri, eklenme tarihini ve lisansı görmek için adı seçin. Paylaşmadan önce her stilin gömme kısıtlamalarını kontrol edin.
 
 [Yazı tipi yönetiminde](/admin/fonts/) otomatik güncelleme satırını genişleterek eklediğiniz paylaşılan yazı tipinin geçmişini görebilirsiniz. Diğer güncelleme geçmişleriniz listenin altındadır. Normal kullanıcıların sahip olduğu yazı tipleri haftalık olarak güncellenmez.
+
+**Silme ertelendiyse** Sunucu eski sürümü sakladı. Bir sonraki silme denemesinden önce silmenin güvenli olup olmadığını yeniden kontrol edecek.
 
 İzin verilen bir kaynak seçin. Google Fonts ve Fontsource’ta ada göre arayın. Fontsource için bir alt küme seçin. En son sürüm WOFF2 biçiminde kullanılır. GitHub Releases için `owner/repository` girip bir dosya seçin. En son kararlı sürüm önceden seçilidir. Dosya yükleme izni ayrıdır.
 

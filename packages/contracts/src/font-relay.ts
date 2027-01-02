@@ -6,7 +6,7 @@ import {
   type RendererRelayRequest,
 } from "./renderer-relay.js";
 export const fontToolName = "prepare_personal_fonts";
-// A discriminator for the offline contract only.
+// Only this tool accepts a correlated relay request.
 export function personalPreparation({
   operation,
 }: Pick<RendererRelayRequest, "operation">) {
@@ -14,15 +14,28 @@ export function personalPreparation({
 }
 
 // Renderer and updated Agent, before the existing strict request check.
-// An absent field takes the original path, including local JSON-RPC ID generation.
+// The absolute Unix millisecond deadline is required by the live Renderer.
+// The earlier offline RPC fixture omits it. Ordinary requests stay strict.
 export const extendedFontRelay = rendererRelayRequestSchema
-  .extend({ fontRpcId: z.uuidv4() })
+  .extend({
+    fontRpcId: z.uuidv4(),
+    fontDeadline: z.int().positive().optional(),
+  })
   .refine(personalPreparation);
-export function readFontRelayRequest(input: unknown) {
+export function readFontRelayRequest(input: unknown): {
+  request: RendererRelayRequest;
+  fontRpcId: string | undefined;
+  fontDeadline?: number;
+} {
   const legacy = rendererRelayRequestSchema.safeParse(input);
   if (legacy.success) return { request: legacy.data, fontRpcId: undefined };
-  const { fontRpcId, ...request } = extendedFontRelay.parse(input);
-  return { request, fontRpcId };
+  const { fontRpcId, fontDeadline, ...request } =
+    extendedFontRelay.parse(input);
+  return {
+    request,
+    fontRpcId,
+    ...(fontDeadline !== undefined && { fontDeadline }),
+  };
 }
 
 export const availability = z.strictObject({

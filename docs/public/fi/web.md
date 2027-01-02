@@ -6,8 +6,8 @@ description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele a
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "78821c02fdd8"
-translatedFrom: "434e246d9fa8"
+revision: "1e67bf1ed060"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}
@@ -37,6 +37,8 @@ Jos haluat käyttää muuta käännösmoottoria kuin LuaLaTeXia, valitse se kohd
 **[Fontit](/app/fonts/)** Tarkista tallennustilan käyttö. Näet leikkaukset, lisäyspäivän ja lisenssin valitsemalla nimen. Tarkista kunkin leikkauksen upotusrajoitukset ennen jakamista.
 
 Avaa [fonttien hallinnassa](/admin/fonts/) automaattisten päivitysten rivi, niin näet lisäämäsi jaetun fontin historian. Muut päivityshistoriasi näkyvät luettelon alla. Tavallisten käyttäjien omistamia fontteja ei päivitetä viikoittain.
+
+**Jos poistamista lykättiin** Palvelin säilytti vanhan version ja tarkistaa ennen seuraavaa poistoyritystä, onko poistaminen turvallista.
 
 Valitse sallittu lähde. Hae nimellä Google Fontsista ja Fontsourcesta. Valitse Fontsourcessa osajoukko. Käytössä on uusin versio WOFF2-muodossa. Kirjoita GitHub Releases -hakuun `owner/repository` ja valitse tiedosto. Uusin vakaa julkaisu on valittu oletuksena. Tiedostojen lähettämiseen on erillinen lupa.
 

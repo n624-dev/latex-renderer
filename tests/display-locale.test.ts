@@ -253,6 +253,15 @@ describe("display locale", () => {
   it.each(displayLocales)(
     "uses the connection page name throughout the web menus in %s",
     (locale) => {
+      const { approve, denyConnection, connectionServer } = aiMessages[locale];
+      expect(consentCatalog(locale)).toMatchObject({
+        approve,
+        deny: denyConnection,
+      });
+      expect(browserMessages[locale]).toMatchObject({
+        allowConnection: approve,
+        installation: connectionServer,
+      });
       const name = aiMessages[locale].connections;
       expect(siteCatalog(locale).aiIntegrations).toBe(name);
       expect(siteCatalog(locale).externalName).toBe(name);

@@ -1,21 +1,42 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import { ApiKeyService } from "@latex-renderer/auth";
 import type { FontCheckRequest } from "@latex-renderer/contracts";
 import {
+  localFontConnection,
   localFontRequest,
   type FontPreparationView,
 } from "@latex-renderer/contracts/font-preparation";
+import {
+  personalFontToolRequest,
+  personalFontToolResult,
+} from "@latex-renderer/contracts/personal-font-tool";
+import {
+  fontFetchAccess,
+  lockdownGeneration,
+  readFontFetchPolicy,
+  requestSignal,
+} from "@latex-renderer/database";
 import type { LocalRegistration } from "@latex-renderer/database/font-handoff";
 import {
   createFontPreparationViews,
+  createPersonalFontTool,
+  type PersonalFontIdentity,
   fontPreparationDigest,
   planFor,
   type FontPreparationSnapshot,
 } from "@latex-renderer/renderer-core";
 import { AppError, parseBearer, sha256Hex } from "@latex-renderer/shared";
 import type { Hono } from "hono";
-import { createLocalFontLifetimes } from "./local-font-lifetime.js";
-import { authorizeLocalFontPreparation } from "./local-font-preparation.js";
+import {
+  createLocalFontConnections,
+  createLocalFontLifetimes,
+} from "./local-font-lifetime.js";
+import {
+  authenticateLocalFontKey,
+  authorizeLocalFontPreparation,
+} from "./local-font-preparation.js";
+import type { InternalApiDependencies } from "./types.js";
 import { readLocalFontPreparationResult } from "./local-font-preparation-result.js";
 
 type Settings = Parameters<typeof createLocalFontLifetimes>[0];
@@ -64,13 +85,143 @@ type Supply = {
 };
 
 const denied = () =>
-  new AppError("FORBIDDEN", "Personal font access denied", 403);
+  new AppError("FORBIDDEN", "Font is missing or unavailable", 403);
 
-// Explicit test installation only. No entry in the product router or gateway.
+export const localFontExchange = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("available") }),
+  z.strictObject({ action: z.literal("connect") }),
+  localFontConnection.extend({ action: z.literal("disconnect") }),
+  localFontConnection.extend({
+    action: z.literal("renew"),
+    sequence: z.int().positive(),
+  }),
+  localFontConnection.extend({
+    action: z.literal("call"),
+    input: personalFontToolRequest,
+  }),
+]);
+
+export function mountLocalFontTool(app: Hono, deps: InternalApiDependencies) {
+  const { database, storageRoot, fontInspection, shutdown } = deps;
+  const tool =
+    storageRoot && fontInspection?.workerUid
+      ? createPersonalFontTool({ ...deps, storageRoot })
+      : undefined;
+  const sessions = createLocalFontConnections((id) => tool?.disconnect(id));
+  shutdown?.addEventListener(
+    "abort",
+    () => {
+      sessions.dispose();
+      tool?.dispose();
+    },
+    { once: true },
+  );
+
+  app.post("/fonts/preparation", async (c) => {
+    const header = c.req.header("Authorization");
+    const body = localFontExchange.safeParse(
+      await c.req.json().catch(() => undefined),
+    ).data;
+    if (!body)
+      throw new AppError("INVALID_REQUEST", "The operation failed.", 400);
+    if (!header || shutdown?.aborted) throw denied();
+    const request = requestSignal(c.req.raw.signal, { includeClient: true });
+    const read = (connectionId: string) =>
+      database.readSnapshot(() => {
+        const key = authenticateLocalFontKey(
+          deps.apiKeys,
+          header,
+          c.req.header("Accept-Language"),
+          { recordUsage: false },
+        );
+        const identity: PersonalFontIdentity = {
+          kind: "render",
+          connectionId,
+          userId: key.userId,
+          serviceAccountId: key.serviceAccountId,
+          securityVersion: key.userSecurityVersion,
+          scopes: key.scopes,
+        };
+        // The key's rotation successor may read old Jobs, never this connection.
+        const policy = readFontFetchPolicy(database);
+        const row = database.apiKeys.get(key.apiKeyId);
+        if (!row) throw denied();
+        const binding = JSON.stringify([
+          key,
+          row.expires_at,
+          lockdownGeneration(database),
+          policy.revision,
+        ]);
+        if (
+          !policy.providers.some((requestedProvider) =>
+            fontFetchAccess(database, () => ({
+              ...identity,
+              scope: "private",
+              requestedProvider,
+            })).enabled.includes(requestedProvider),
+          )
+        )
+          throw denied();
+        return { identity, binding };
+      });
+    if (body.action === "available" || body.action === "connect") {
+      const bind = (connectionId: string) => {
+        const { binding } = read(connectionId);
+        if (!tool || request.aborted) throw denied();
+        return binding;
+      };
+      if (body.action === "available") {
+        bind(randomUUID());
+        return c.json(true);
+      }
+      const { connectionId } = sessions.open(header, bind);
+      return c.json({ connectionId });
+    }
+    const session = sessions.get(body.connectionId, header);
+    if (body.action === "disconnect") {
+      session.close();
+      return c.json(true);
+    }
+    const signal = AbortSignal.any([request, session.signal]);
+    function requireAuthorization() {
+      if (signal.aborted) throw denied();
+      try {
+        const live = read(session.connectionId);
+        session.check();
+        if (session.binding !== live.binding) throw denied();
+        return live.identity;
+      } catch (error) {
+        session.close();
+        throw error;
+      }
+    }
+    requireAuthorization();
+    if (body.action === "renew") {
+      session.renew(body.sequence);
+      return c.json(true);
+    }
+    if (!tool) throw denied();
+    const result = await tool.handle(body.input, {
+      signal,
+      authorize() {
+        try {
+          return requireAuthorization();
+        } catch {
+          return undefined;
+        }
+      },
+    });
+    requireAuthorization();
+    return c.json(personalFontToolResult.parse(result));
+  });
+}
+
+// Explicit test installation only. The production route uses the shared tool.
 export function mountOfflineLocalFonts(
   app: Hono,
   settings: Settings,
   supply: Supply,
+  path = "/internal/v1/fonts/preparation",
 ) {
   const lifetimes = createLocalFontLifetimes(settings);
   const views = createFontPreparationViews({ capacity: supply.capacity });
@@ -284,7 +435,7 @@ export function mountOfflineLocalFonts(
     }
   }
 
-  app.post("/internal/v1/fonts/preparation", async (c) => {
+  app.post(path, async (c) => {
     const authorization = c.req.header("Authorization");
     const signal = c.req.raw.signal;
     try {

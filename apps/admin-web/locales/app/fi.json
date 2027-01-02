@@ -163,6 +163,7 @@
   "fontPins": "Käytössä olevaa, versioon lukittua tai päivitettävää fonttia ei voi poistaa.",
   "fontDisableNote": "Nykyiset työt säilyttävät version. Käytöstä poisto estää uudet muunnokset.",
   "fontMine": "Omat fontit",
+  "fontPersonalUpdates": "Itse lisäämäsi fontit eivät päivity automaattisesti.",
   "fontDisableQuestion": "Poistetaanko fontti käytöstä?",
   "fontDeleteQuestion": "Poistetaanko fontti?",
   "fontShareQuestion": "Jaetaanko fontti kaikille?",

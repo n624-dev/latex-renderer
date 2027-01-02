@@ -1,3 +1,4 @@
+import { fontPreparationScopes } from "@latex-renderer/contracts";
 import { pickFields } from "./picker.js";
 import { keyWords } from "./terminal.js";
 import { formatTerminal } from "../../../packages/server-setup-core/src/terminal-messages.mjs";
@@ -288,8 +289,8 @@ export function configureAdminHelp(command: Command, path = ""): void {
         : "This key can read the input files and results of the user linked to the service account.";
       const prepare = localized
         ? adminLabels.preparePrivateFonts
-        : "Local MCP will fetch and register only the key owner's private fonts. Without this permission the tool stays off the list. It is not available yet.";
-      scope.description = `${scope.description || "Scopes"} (render:read:own) ${note} (render:fonts:prepare) ${prepare}`;
+        : "Local MCP can add private fonts for the key owner from sources allowed by the administrator.";
+      scope.description = `${scope.description || "Scopes"} (render:read:own) ${note} (render:fonts:prepare) ${prepare} (+ ${fontPreparationScopes.join(" + ")})`;
     }
   }
   command.configureHelp({

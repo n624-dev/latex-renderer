@@ -19,7 +19,7 @@ afterAll(async () => {
   await browser.close();
 });
 
-async function fixture(admin = false) {
+async function fixture(admin = false, disabled = false) {
   const page = await newTestPage(browser, {
     viewport: { width: 360, height: 800 },
     locale: "en",
@@ -56,7 +56,17 @@ async function fixture(admin = false) {
         json: { quotaUsedBytes: 1024, quotaBytes: 4096 },
       });
     if (name === path + "/families")
-      return route.fulfill({ json: familyFixture() });
+      return route.fulfill({
+        json: disabled
+          ? {
+              ...familyFixture(),
+              items: familyFixture().items.map((item) => ({
+                ...item,
+                state: "disabled",
+              })),
+            }
+          : familyFixture(),
+      });
     if (name.startsWith(path)) {
       if (request.method() !== "GET") {
         writes.push(request);
@@ -91,7 +101,10 @@ async function fixture(admin = false) {
         if (url.searchParams.get("includeFaces") !== "true")
           errors.push("missing faces");
         return route.fulfill({
-          json: fontPage,
+          json: {
+            ...fontPage,
+            items: [own, { ...shared, source: "github-releases" }],
+          },
         });
       }
       return route.fulfill({
@@ -138,6 +151,42 @@ async function fixture(admin = false) {
   return { page, row, writes, dialog: page.locator("dialog[open]") };
 }
 
+it("separates disabled status from the font link and limits the personal note to regular users", async () => {
+  const { page, row } = await fixture(true, true);
+  expect(await page.locator("#font-weekly-owners").count()).toBe(0);
+  const mark = row.locator('.main button + .status[data-icon="stopped"]');
+  expect(await mark.innerText()).toBe(text.disabled);
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 850 });
+    expect(
+      await mark.evaluate((node) => {
+        const btn = node.previousElementSibling?.getBoundingClientRect();
+        const badge = node.getBoundingClientRect();
+        return (
+          btn &&
+          btn.right <= badge.left &&
+          badge.top < btn.bottom &&
+          btn.top < badge.bottom
+        );
+      }),
+    ).toBe(true);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  }
+  expect(
+    await mark.evaluate((node) => getComputedStyle(node).textDecorationLine),
+  ).toBe("none");
+  expect(await row.locator(".main button").innerText()).not.toContain(
+    text.disabled,
+  );
+  expect(
+    await row.locator("[data-action=share],[data-action=disable]").count(),
+  ).toBe(0);
+});
+
 it("shows faces and licence text safely and limits changes to private fonts", async () => {
   const { page, row, writes, dialog } = await fixture();
   expect(await row.innerText()).toContain(
@@ -145,6 +194,13 @@ it("shows faces and licence text safely and limits changes to private fonts", as
   );
   expect(await row.innerText()).toContain("LuaLaTeX");
   expect(await row.innerText()).toContain("v2");
+  expect(await page.locator("#font-weekly-owners").innerText()).toBe(
+    text.fontPersonalUpdates,
+  );
+  await page.locator("#shared-list").getByText("GitHub Releases").waitFor();
+  expect(
+    await page.locator("#app-fonts th:nth-child(2)").allTextContents(),
+  ).toEqual([text.fontProvider, text.fontProvider]);
   expect(await page.locator("#shared-list tr").last().innerText()).toContain(
     "XeLaTeX",
   );
@@ -213,6 +269,20 @@ it("shows faces and licence text safely and limits changes to private fonts", as
       ),
     );
   expect(columns).toHaveLength(2);
+  expect(
+    await page.locator("#app-fonts section").evaluateAll((sections) =>
+      sections.map((section) => {
+        const title = section.querySelector("h2"),
+          table = section.querySelector("table");
+        return (
+          !!title &&
+          !!table &&
+          table.getBoundingClientRect().top >
+            title.getBoundingClientRect().bottom
+        );
+      }),
+    ),
+  ).toEqual([true, true]);
   expect(columns[0]).toEqual(columns[1]);
   await row.locator("[data-action=detail]").click();
   await dialog

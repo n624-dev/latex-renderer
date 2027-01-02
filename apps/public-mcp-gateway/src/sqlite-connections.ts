@@ -92,6 +92,22 @@ export class SqliteConnectionStore
   implements ConnectionStore, DcrClientStore, AgentEnrollmentStore
 {
   readonly #database: DatabaseSync;
+  readonly #fontRequests = new Map<string, Set<AbortController>>();
+
+  watchFontRequest(id: string, request: AbortController) {
+    const requests = this.#fontRequests.get(id) ?? new Set<AbortController>();
+    requests.add(request);
+    this.#fontRequests.set(id, requests);
+    return () => {
+      requests.delete(request);
+      if (!requests.size) this.#fontRequests.delete(id);
+    };
+  }
+
+  #stopFontRequests(id: string) {
+    for (const request of this.#fontRequests.get(id) ?? []) request.abort();
+  }
+
   readonly oauth: TokenExchangeStore;
   readonly agentPairing: SqliteAgentPairing;
 
@@ -708,6 +724,7 @@ export class SqliteConnectionStore
           "UPDATE authorizations SET local_grant_id = ?, reauth_required = 0 WHERE id = ?",
         )
         .run(input.localGrantId, input.id);
+      this.#stopFontRequests(input.id);
       if (input.displayName)
         this.#profileFor(
           grant.instanceId,
@@ -899,6 +916,7 @@ export class SqliteConnectionStore
         UPDATE authorizations SET transport_id = ?, local_grant_id = ?, scopes = ? WHERE id = ?
       `,
       ).run(transportId, localGrantId, JSON.stringify(target.scopes), grant.id);
+      this.#stopFontRequests(grant.id);
       if (old.endpoint.kind === "https")
         db.prepare(
           `DELETE FROM transports WHERE id = ?
@@ -1012,6 +1030,7 @@ export class SqliteConnectionStore
   }
 
   #revoke(id: string, now: number): boolean {
+    this.#stopFontRequests(id);
     const updated =
       this.#database
         .prepare(

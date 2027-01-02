@@ -1,3 +1,4 @@
+import { webFontAsset } from "@latex-renderer/shared/web-fonts";
 import { createAdaptorServer } from "@hono/node-server";
 import { Server, ServerResponse } from "node:http";
 import { createAgentEnrollmentHandler } from "./agent-enrollment-http.js";
@@ -20,6 +21,7 @@ import {
 import type { ClientMetadataFetcher } from "./client-metadata.js";
 import { GatewayOAuthTokens } from "./oauth-tokens.js";
 import { mcpFailureFields, type McpRequestLog } from "./mcp-request-log.js";
+import { createPersonalFontRelay } from "./personal-font-relay.js";
 import { createPublicMcp } from "./public-mcp.js";
 import { RelayReferences } from "./relay-references.js";
 import {
@@ -227,6 +229,18 @@ export function createGateway(options: {
     cacheBytes: capacity.cacheBytes,
   });
   const mcp = createPublicMcp({
+    personalFonts: createPersonalFontRelay(
+      store,
+      dispatch,
+      references,
+      tokens,
+      (auth) => {
+        const endpoint = store.transport(auth.transportId)?.endpoint;
+        return endpoint?.kind === "https"
+          ? https.fontRoute(auth.id, auth.localGrantId, endpoint.mcpUrl)
+          : agent.fontRoute(auth.transportId, auth.localGrantId);
+      },
+    ),
     version: options.version,
     tokens,
     dispatch,
@@ -366,6 +380,22 @@ export function createGateway(options: {
       });
     }
     try {
+      const fontPrefix = "/assets/fonts/";
+      if (url.pathname.startsWith(fontPrefix)) {
+        if (incoming.method !== "GET" && incoming.method !== "HEAD")
+          return new Response(null, {
+            status: 405,
+            headers: { Allow: "GET, HEAD" },
+          });
+        const asset = await webFontAsset(
+          url.pathname.slice(fontPrefix.length),
+          incoming.method === "HEAD",
+        );
+        if (!asset) return new Response(null, { status: 404 });
+        asset.headers.set("X-Content-Type-Options", "nosniff");
+        asset.headers.set("Cache-Control", "public, max-age=86400");
+        return asset;
+      }
       const canonical = new Request(
         new URL(origin + url.pathname + url.search),
         incoming,

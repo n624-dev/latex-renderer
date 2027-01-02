@@ -151,6 +151,7 @@ export default {
     waitForResult: "Odotetaan käännöstulosta.",
     fileName: "Uuden tekstitiedoston nimi",
     existingFile: "Samanniminen tiedosto on jo olemassa.",
+    fileReadFailed: "Tiedostoa ”{path}” ei voitu lukea. Yritä avata se uudelleen.{reason}",
     fileExtension: "Tiedostonimen päätteen on oltava {extensions}.",
     attachmentPath: "Tiedoston polku projektissa",
     replaceFile: "Korvataanko {path}?",

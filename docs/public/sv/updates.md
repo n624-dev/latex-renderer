@@ -6,52 +6,24 @@ description: Installera en stabil version, verifiera resultatet och välj en åt
 navOrder: 68
 updated: "2027-01-02"
 since: "v1.3.6"
-revision: "9a494ce4a9dd"
-translatedFrom: "5a02f5715f50"
+revision: "8f4381926fd6"
+translatedFrom: "c2a9b7521c4b"
 ---
 
 ## Ändrade behörigheter sedan v1.12.2 Stable {#permission-changes}
 
-Två valfria behörigheter gäller bara hämtning och registrering av dina egna privata teckensnitt. Delade teckensnitt och andras teckensnitt ingår inte. Båda är avstängda som standard. Uppdateringar, återanslutning och nyckelbyten lägger inte automatiskt till dem i befintliga samtycken, äldre `mcp`-behörigheter eller nycklar.
+Uppdateringar, återanslutning och nyckelbyte ger inga nya behörigheter till befintliga anslutningar, API-nycklar eller äldre `mcp`-godkännanden.
+
+Du kan bara lägga till teckensnitt för eget bruk. Hämtning kräver administratörens tillstånd och ditt aktiva val. Båda behörigheterna är avstängda som standard.
 
 - För Remote MCP och offentlig MCP ansluter du igen, markerar **Tillåt hämtning och registrering av personliga typsnitt** (`mcp:fonts:prepare`) på Renderers samtyckessida, godkänner och uppdaterar verktygslistan.
-- `render:fonts:prepare` — Local MCP får bara hämta och registrera nyckelägarens privata teckensnitt. Utan detta val visas inte verktyget i listan. Tills verktyget blir tillgängligt visas inte den här behörigheten i webbformuläret för att utfärda nycklar. Även `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` krävs. Befintliga nycklar får inte behörigheten vid nyckelbyte, uppdatering eller återanslutning.
+- Ny renderingsnyckel för Local MCP — **Sök efter och lägg till mina teckensnitt** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
 
-Utan behörigheten förblir verktyget dolt även efter lanseringen. Bara ditt val sparas.
+Administratörer kan se tiden för nästa automatiska säkerhetskopia. Äldre inställningar kan dölja den.
 
-Administratörer kan spara alla inställningar för externa teckensnitt med en enda begäran till administrations-API:t. Hämtning och åtkomst för vanliga användare är avstängda som standard även på befintliga servrar. Endast Google Fonts är förvalt. Inga hämtningar eller automatiska uppdateringar startar när du sparar.
-
-För serveradministratörer får bara `backup request` läsåtkomst till fyra egenskaper för `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) för att visa tiden för nästa automatiska säkerhetskopiering. Den kan inte ändra tidtagare, läsa andra tidtagare eller lista jobb. Med äldre regler kan tiden saknas.
-
-Efter start kontrollerar `latex-renderer-ingress-completion.service` HTTPS-återställningen. Det enda undantaget för skrivåtkomst är `/etc/latex-renderer/installation-transaction`. Användarna får inga nya behörigheter.
+[Inställningar och krav för typsnitt](/sv/docs/server-setup/#font-status)
 
 ## Före uppdateringen {#更新する前に}
-
-Välj källor och kontrollera delade typsnitt och resultatet av den senaste uppdateringen i [Administration](/admin/fonts/). Se din lagringsanvändning under [Typsnitt](/app/fonts/).
-
-Öppna menyn i slutet av raden för att inaktivera eller ta bort ett delat typsnitt. Fäll ut namnet för att se varför automatiska uppdateringar är avstängda. Manuellt tillagda typsnitt uppdateras inte automatiskt.
-
-Du kan lägga till filer även när hämtning är avstängd. Kontots användning inkluderar reservationer. Återstående kvot garanterar inte ledigt diskutrymme.
-
-En administratör tillåter hämtning från källan. Ägaren aktiverar målet och vanliga veckovisa uppdateringar. Säkerheten kontrolleras automatiskt. Låsta versioner och pauser efter återställning behålls.
-
-Om en uppdatering avbröts för att lagringsplatsen ändrades visas orsaken i historiken.
-
-En lyckad uppdatering finns kvar i historiken. Om versionen har tagits bort visar historiken att det inte går att gå tillbaka till den.
-
-Äldre versioner skyddas tills det har gått 30 dagar utan referenser. Servern kontrollerar att arkivet har skapats, granskats och publicerats och att säkerhetskopieringen har läst klart teckensnitten. Samma arkiv måste ha verifierats i den aktuella generationen.
-
-Borttagningen väntar inte på att uppladdningen ska slutföras. Du får fortfarande en avisering om uppladdningen misslyckas.
-
-Även med förkortad historik kan varje mål visa den senast registrerade orsaken till uppskov och kontrolltiden. Aktuell status för säkerhetskopiering är okänd. En saknad post visar varken att borttagningen sköts upp eller att den är säker.
-
-Kommandot visar upp till 10 mål och de senaste 10 åtgärderna per mål. Det fasta värdet för borttagning av gamla versioner visar inte om borttagningen är aktiv.
-
-`n624-latex admin system font-updates --format text`
-
-Välj ett befintligt mål som du äger. Exemplet aktiverar målet och vanliga veckovisa uppdateringar och stänger av säkerhetsuppdateringar. Alla tre är avstängda som standard. Byt ut id, revision och orsak. Kontrollera igen vid konflikt. Inga uppdateringar startar när du sparar. Endast vanliga veckovisa uppdateringar kan köras automatiskt. För att spara krävs `admin:system:write`.
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Vad vill du ändra? | Var? |
 | --- | --- |
@@ -59,7 +31,8 @@ Välj ett befintligt mål som du äger. Exemplet aktiverar målet och vanliga ve
 | Version eller språk i TeX Live | **Administration → TeX-miljö**. Se [Byt TeX-miljö](/sv/docs/self-hosting/#tex環境の初期設定). |
 | Lokalt APT-paket `n624-latex` | [Uppdatera APT-paketet](/sv/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/sv/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[Uppdatera från v1.6.9 eller tidigare](/sv/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [Skapa och verifiera en krypterad säkerhetskopia](/sv/docs/backups/#手動で作成する).
 2. Välj en tid då få konverteringsjobb pågår.
 3. Lämna underhållsläget på `normal`. Uppdateraren stoppar och startar de tjänster som behövs och kör en testkonvertering.
@@ -86,7 +59,7 @@ Sidan visar **Misslyckat steg** eller **Senast bekräftade steg**, orsaken, den 
 
 - Visas `Release vX has no latex-renderer-server-X.tar.gz asset` på den gamla sidan behövs förkontrollen. Om du försökte installera versionen ska du först se till att sökningen efter uppdateringar lyckas.
 - `Update preflight paused.` Om kontrollen avbryts slutför du pågående arbete eller den återställning som krävs och kör kontrollen igen. Reparera eller installera om det angivna verktyget från ett betrott paket innan du försöker igen.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- Om bytet av uppdateringsprogram avbröts kör du det här återställningskommandot innan du försöker igen. `sudo /usr/bin/n624-latex server updater-bootstrap recover`
 - **`UPDATE_MAINTENANCE_ACTIVE`.** Kontrollera om underhåll pågår och återgå till läge `normal` innan du startar uppdateringen.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** Följ [Granska återställningspunkten efter ett fel](/sv/docs/backups/#更新失敗後の復旧点を確認する).
 
@@ -121,6 +94,28 @@ I uppdateringspolicyn kan du välja mellan att kontrollera och avisera (standard
 - Automatisk installation gäller bara stabila versioner.
 - När en automatisk uppdatering startar väntar dess systemd-tjänst tills uppdateringen är klar. Den lyckas när både programmet och Updater har växlat och registrerar ett fel om uppdateringen stannar eller misslyckas.
 - För att testa en versionskandidat i en separat testmiljö anger du den publicerade taggen i formatet `vX.Y.Z-rc.N`.
+
+## Inställningar och krav för typsnitt {#font-updates}
+
+Välj källor och kontrollera delade typsnitt och resultatet av den senaste uppdateringen i [Administration](/admin/fonts/). Se din lagringsanvändning under [Typsnitt](/app/fonts/).
+
+Veckouppdateringar gäller endast teckensnitt som tillhör administratörer och serverägare. En administratör tillåter hämtning från källan. Ägaren aktiverar målet och vanliga veckovisa uppdateringar. Säkerheten kontrolleras automatiskt. Låsta versioner och pauser efter återställning behålls.
+
+En äldre version får tas bort först efter 30 dagar i följd utan referenser och när servern har bekräftat att en säkerhetskopia av den aktuella installationen har skapats och verifierats.
+
+Borttagningen väntar inte på att uppladdningen ska slutföras. Du får fortfarande en avisering om uppladdningen misslyckas.
+
+Kontrollera dina uppdateringsmål och historiken (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+Aktivera bara veckovisa uppdateringar. Byt ut ID, revision och orsak. Ingen uppdatering startar när du sparar (`admin:system:write`).
+
+```sh
+n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## Återgå till föregående version {#前の版へ戻す}
 

@@ -6,8 +6,8 @@ description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från ti
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "7272d2a6c1f8"
-translatedFrom: "434e246d9fa8"
+revision: "3640b6267de9"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -37,6 +37,8 @@ Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**.
 **[Typsnitt](/app/fonts/)** Kontrollera lagringsutrymmet. Välj ett namn för att se stilar, tilläggsdatum och licens. Kontrollera begränsningarna för inbäddning av varje stil innan du delar.
 
 Öppna en rad under automatiska uppdateringar i [typsnittshanteringen](/admin/fonts/) för att se historiken för ett delat typsnitt som du har lagt till. Dina övriga uppdateringar visas under listan. Typsnitt som ägs av vanliga användare uppdateras inte varje vecka.
+
+**Om borttagningen sköts upp** Servern behöll den gamla versionen och kontrollerar om den kan tas bort säkert före nästa försök.
 
 Välj en tillåten källa. Sök på namn i Google Fonts och Fontsource. Välj en delmängd i Fontsource. Den senaste versionen i WOFF2 används. Ange `owner/repository` i GitHub Releases och välj en fil. Den senaste stabila versionen är förvald. Filuppladdning kräver separat behörighet.
 

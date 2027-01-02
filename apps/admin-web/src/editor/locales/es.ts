@@ -149,6 +149,7 @@ export default {
     waitForResult: "Esperando el resultado de compilación.",
     fileName: "Nombre del nuevo archivo de texto",
     existingFile: "Ya existe un archivo con ese nombre.",
+    fileReadFailed: "No se pudo leer «{path}». Vuelva a abrir el archivo.{reason}",
     fileExtension: "El nombre del archivo debe terminar en {extensions}.",
     attachmentPath: "Ruta del archivo en el proyecto",
     replaceFile: "¿Reemplazar {path}?",

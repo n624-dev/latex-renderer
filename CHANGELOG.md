@@ -2,15 +2,23 @@
 
 ## Unreleased
 
+- Font lists show the source and separate disabled status from the name. Regular users see which fonts are excluded from automatic updates. Admin history shows result icons, aligned dates and what happens after a deferred deletion, without repeating the typefaces.
+
+- PDF comparison now distinguishes conversions made in the same minute and keeps the selection when loading more results. Changed page links have one underline. Conversion errors, history and editor messages have more consistent spacing on phones.
+- Editor file read errors name the file and explain how to retry. File alerts, PNG previews and conversion notices wrap more evenly. Save all PDFs now clarifies which PDFs are included when only some conversions succeed.
+- Added private font preparation for MCP connections with explicit permission. Searches use the same providers and isolated Worker checks as the web app. A retry can recover the registered font ID without another download.
 - Fixed a 503 error when isolated workers could not read the code needed to inspect and load fonts, extract font archives or check server icons.
+- Public MCP connections over HTTPS and Agent can use a privately registered font in a render. Cancelling a request or disconnecting stops pending work. Existing connections keep their current permissions.
 - Admin job deletion now shows the same user, time and duplicate markers as the list. Job and input file searches hide Clear until a filter is active. Compact durations and aligned copy buttons improve readability on phones.
 - Compare current and proposed backup limits side by side. The confirmation lists which backups will be deleted and which will remain, and shows a deletion warning only when backups will be deleted immediately.
 - Storage cleanup aligns checkboxes with row labels, shows how many revisions or results you are deleting, and hides zero shared space. Input search results use a shorter file name heading.
-- Sign-out failures now show the same retry guidance and technical details in the app, administration and API guide. Access requests have their own heading and status icons. The sign-in menu leaves room for the server name on small screens and at 200% zoom. The admin PDF link sits closer to the account name.
+- Sign-out failures now show the same retry guidance and technical details in the app, administration and API guide. Access requests have their own heading and status icons. The sign-in menu leaves room for the server name on small screens and at 200% zoom. Admin pages align the account name with the right edge of the content. Convert to PDF and Administration sit next to the name on their respective pages. Theme buttons now fit longer translations on narrow screens.
 - Conversion results hide empty pinned font lists and leave more space below listed fonts. The Source details link aligns with the ZIP button when it wraps. Review the current and new deadlines before saving a change. PDF comparisons show shorter page links and clearer page counts. API keys with no expiry now say “Never” in English.
 - Administrators can choose a country by name to sort TeX languages. The dialog shows the detected country separately. The TeX page also clarifies security warnings and removes repeated update information.
 - Keep failed conversion controls in place while More opens below the row. Prevent a new batch submission while selected retries still need confirmation.
 - Keep the More menu within the page margins on small screens for admin jobs and input files.
+- Improved Japanese line breaks in font update notices, history, embedding restrictions and storage usage on small screens.
+
 - Local MCP now names a missing allowed folder, keeps other folders available, and uses the missing folder once it appears. `jobs retry-svg --json` now reports `success: false` when the retry fails.
 - On Windows, setup now registers MCP with Codex and Claude Code installed through npm, and installing or removing the client keeps %variables% in your user PATH.
 - Fixed saving and reading the admin CLI key on Windows, and made an unreadable saved key distinct from a missing one.
@@ -24,6 +32,7 @@
 - Retrying a Job or converting saved input again after a lost response no longer creates a duplicate Job, and errors from buttons inside administration dialogs now appear in the dialog.
 - Apply the confirmed local backup retention limits even when the off-host upload fails, while still reporting the failed upload.
 - Sign-out now leaves the page only after it succeeds and prompts you to try again if it fails. A canceled, expired or failed external sign-in returns to the login page with an explanation.
+- Remote MCP rechecks the current connection and its permissions before registering a personal font. An interrupted Agent approval leaves font downloads disabled for that connection.
 - Cancelling, abandoning or failing to complete a new HTTPS connection or sign-in renewal through the public gateway now also revokes the unused approval in Renderer, with retries if Renderer is unreachable.
 - Ticket key revocation, API key expiry and audit log filters now accept UTC offsets and compare entered times correctly. Ticket key revocation on the server explains invalid or ambiguous dates.
 
@@ -40,7 +49,7 @@
 - Weekly font updates now run on standard installations when an administrator allows downloads from the source and enables weekly updates for a family they own. Fonts owned by regular users are excluded from weekly updates. Downloads remain off by default. Local files can still be added with downloads off.
 - Running setup again or updating the client now keeps the saved Skill and MCP choices instead of turning both integrations back on. Options given on the command line still take precedence.
 - Fixed LAN HTTPS certificate renewal getting stuck when a saved certificate order had expired or no longer existed at the certificate authority.
-- On narrow phones, sign-in and access requests group the four navigation links in pairs. Direct MCP approval gives the server name the space left by the account. The setup guide explains where to configure font downloads and what automatic updates and removal of old versions require.
+- On narrow phones, sign-in and access requests group the four navigation links in pairs. Direct MCP approval gives the server name the space left by the account. The setup guide links to weekly font updates and backup requirements. Update commands wrap in copyable examples.
 
 - Backup confirmations keep timestamps and sizes readable on narrow screens. Administration dialogs stack labels above dated values on phones.
 - On narrow Administration screens, job deletion keeps document names above their timestamps and numbers. Job actions, TeX updates, sign-in addresses and service account headings wrap more clearly. API key details show translated key types and give permissions the full column width.
@@ -56,9 +65,10 @@
 - MCP connection lists explain each granted permission. Expand a private server or unnamed account to check its identifier before approving or disconnecting.
 
 - The internal Debian font adapter follows one HTTPS redirect per file to `cdn-fastly.deb.debian.org` with the same path. Signature, size and SHA-256 checks still apply.
+- Administrators can use Fontsource in the browser. Regular users with download access can explicitly select it in MCP. Weekly updates exclude fonts owned by regular users.
 - GitHub Releases font downloads now accept a direct response or one redirect to GitHub’s release asset host. Both paths verify the file size and SHA-256.
 
-- The admin key form hides the reserved Local MCP font permission. Existing keys, API and CLI grants are unchanged. Permission groups resize with the dialog on narrow screens in WebKit. Checkboxes and status icons align with the first line of text. Notifications use consistent columns, backup cleanup results appear below the time, and the system page explains when measurements refresh. The TeX page explains pending security checks and shows the build warning once near Apply.
+- The render key form and CLI offer personal font downloads as an unchecked option. Existing keys, API and CLI grants are unchanged. Permission groups resize with the dialog on narrow screens in WebKit. Checkboxes and status icons align with the first line of text. Notifications use consistent columns, backup cleanup results appear below the time, and the system page explains when measurements refresh. The TeX page explains pending security checks and shows the build warning once near Apply.
 
 - Font lists show style counts for personal and shared fonts. Details show the date added and include licence text when available. Sharing links each embedding restriction to the affected styles. For manual uploads, the automatic updates table keeps dashes in the result and date columns on desktop. Phones show labelled values and hide both inapplicable fields.
 
@@ -87,7 +97,7 @@
 
 - Web pages and dialogs show the time zone once. Dates follow the display language. Times include minutes, with seconds in audit and operation logs. Numbered offsets distinguish repeated times when clocks change.
 
-- The browser API can list eligible GitHub release files and search Fontsource by name. Fontsource selections use the current WOFF2 package. Font groups now report deletion restrictions and reasons for inactive updates.
+- The browser API can list eligible GitHub release files and search Fontsource by name for administrators. Fontsource selections use the current WOFF2 package. Font groups now report deletion restrictions and reasons for inactive updates.
 
 - Search Google Fonts and Fontsource by name and GitHub Releases by repository. Choose a subset or release file and follow progress in one dialog. Admin groups linked fonts and shows why updates or deletion are unavailable.
 
@@ -105,15 +115,15 @@
 
 - Added signed-in browser requests for font search, selection, progress and cancellation. The Worker checks every file before a family can be added. Sharing requires confirmation. Each group reports whether automatic updates are active, off or unknown. Saving a preference does not trigger an immediate update.
 
-- The app wraps long licence text and shows embedding restrictions before sharing a font. Font transfers keep the chosen name visible. Disabling and deleting a font have separate confirmations. Administrators decide whether to share it. Imports reject duplicate final filenames regardless of case. Internal font intake retains signed Debian release dates and digests across restarts and supports variable-only Fontsource families.
+- The app wraps long licence text and shows embedding restrictions before sharing a font. Font transfers keep the chosen name visible. Disabling and deleting a font have separate confirmations. Administrators decide whether to share it. Imports reject duplicate final filenames regardless of case. Internal font intake supports variable-only Fontsource families.
 
 - Administration labels sign-in IDs, clarifies access requests and shows document names and creation times before bulk deletion. Version details stay with the version on small screens. The TeX security warning is clearer and the menu hides zero notification counts.
 
-- OTC uploads retain their original name and use a .ttc filename for TeX. Conflicting names stop the entire import. Internal downloads now queue additions, report specific failures, reuse a daily Google Fonts index and verify Debian source directories. External downloads default to off.
+- OTC uploads retain their original name and use a .ttc filename for TeX. Conflicting names stop the entire import. Internal downloads now queue additions, report specific failures and reuse a daily Google Fonts index. External downloads default to off.
 
 - Internal font intake now checks an entire distribution and reserves space for every style in the selected family. Families sharing a collection stay together across files. Updates, rollback and removal apply to the whole group. Saved documents retain their original versions.
 
-- Added an internal Google Fonts name index and download checks for Google Fonts, Debian, GitHub Releases and Fontsource. External downloads default to off.
+- Added an internal Google Fonts name index and download checks for Google Fonts, GitHub Releases and Fontsource. External downloads default to off.
 
 - The Worker checks uploaded fonts in isolation. Each face keeps its embedded version, licence information when readable and original embedding flags. Missing metadata and nonzero flags no longer block inspection. Diagnostics identify explicit embedding restrictions reported during conversion.
 
@@ -175,13 +185,13 @@
 
 - Update minimatch to 11.0.25 for ESLint and typescript-eslint (GHSA-p9q2-3w37-w9wr).
 
-- [Permission changes since v1.12.2 Stable](docs/public/en/updates.md) are available in all 18 languages. Both personal font permissions default to off. Skipping them keeps the corresponding tools hidden even after release. The personal font preparation tool is available only in offline tests. Its permissions do not control browser downloads or retirement of old font versions.
+- [Permission changes since v1.12.2 Stable](docs/public/en/updates.md) are available in all 18 languages. Both personal font permissions start unchecked. Administrators must allow downloads and separately enable access for regular users. MCP permissions do not control browser downloads or retirement of old font versions.
 
 - Overlapping HTTPS sign-in callbacks from the same browser now share one code exchange and show the same confirmation page, even if the first request disconnects. This applies to new public MCP connections, sign-in renewal and switching to HTTPS.
 
 - The public MCP gateway now serves browser and Apple touch icons without sign-in. Browsers can cache them for one day.
 
-- Offline MCP tests now cover personal font preview, separate approval, one-time execution, cancellation and owner-only result lookup over Local, direct Remote, public HTTPS and Agent connections. Production tool lists are unchanged.
+- Offline MCP tests now cover personal font preview, separate approval, one-time execution, cancellation and owner-only result lookup over Local, direct Remote, public HTTPS and Agent connections.
 
 - The self-hosted connection guide now explains how to connect through the public directory first and when to use manual setup in all 18 languages.
 
@@ -191,17 +201,17 @@
 
 - Application updates and rollbacks can now use the full minute of lock waiting either at request time or before deployment. This lets short tasks such as recovery point cleanup finish. Scheduling the Update Manager restart after success has its own one-minute wait.
 
-- Offline direct Remote, HTTPS and Agent tests now cover personal font confirmation through private registration and cancellation. Production tools and permissions are unchanged.
+- Offline direct Remote, HTTPS and Agent tests now cover personal font confirmation through private registration and cancellation.
 
-- Offline Web and render API tests now cover private font registration in SQLite and authenticated result lookup after a lost confirmation reply. Production routes and permissions are unchanged.
+- Offline Web and render API tests now cover private font registration in SQLite and authenticated result lookup after a lost confirmation reply.
 
 - Remote MCP now accepts eight simultaneous attachment imports by default and allows 45 seconds per download batch. Operators can tune import and relay limits, temporary PDF capacity, inspection queues, timeouts and retry delays. Existing explicit gateway transfer limits still apply unless overridden for attachments.
 
 - An explicit offline font preparation check can now register approved private additions and record the operation in one SQLite transaction. Inspection alone leaves fonts unpublished. Production registration through this path remains disabled.
 
-- Offline Local MCP tests now cover personal font confirmation, cancellation, connection expiry and read-only result lookup through the internal HTTP handler. The installed Local MCP server does not expose this tool.
+- Offline Local MCP tests now cover personal font confirmation, cancellation, connection expiry and read-only result lookup through the internal HTTP handler.
 
-- Offline Remote and public MCP tests now match personal font preparation replies and cancellation outcomes over the existing HTTPS and Agent handlers. Production capabilities and tools are unchanged.
+- Offline Remote and public MCP tests now match personal font preparation replies and cancellation outcomes over the existing HTTPS and Agent handlers.
 
 - Public MCP now checks current permissions for the operations shown by `get_renderer_capabilities`, just as it does for `tools/list` on HTTPS and Agent connections. The check works even when a profile has only one dispatch slot.
 
@@ -209,17 +219,17 @@
 
 - Offline personal font preparation now binds the displayed files, licences, uses, storage charge and expiry to one confirmation. An attempt does not establish registration or availability.
 
-- Local MCP can explain missing permissions and how to get a new render API key in 18 languages when the server explicitly identifies private font preparation. Other operations do not prompt for these permissions. The preparation tool remains unavailable.
+- Local MCP can explain missing permissions and how to get a new render API key in 18 languages when the server explicitly identifies private font preparation. Other operations do not prompt for these permissions.
 
 - Offline font preparation can hold a single-use confirmation across requests in one process. Public operations and downloads remain disabled for this flow.
 
-- Remote and public MCP add an unchecked permission for personal font downloads and registration (`mcp:fonts:prepare`). Existing connections, legacy `mcp` grants and API keys gain no access. To opt in, reconnect, select the permission on Renderer, approve and refresh the tool list. Reconnecting or refreshing a token alone adds nothing.
+- Connection approval labels the server and places Allow connection above Deny. Remote and public MCP add an unchecked permission for personal font downloads and registration (`mcp:fonts:prepare`). Existing connections, legacy `mcp` grants and API keys gain no access. To opt in, reconnect, select the permission on Renderer, approve and refresh the tool list. Reconnecting or refreshing a token alone adds nothing.
 
 - [Offline font preparation checks](docs/remote-font-preparation-grants.md) recheck the user, current grant and document access at the Renderer before acquisition and when committing a test record.
 
 - Offline font preparation can recheck document access, selected fonts, Runtime evidence and independent reviews together. Public font checks and downloads are unchanged.
 
-- Administrators using the API or CLI can explicitly grant `render:fonts:prepare` on a new Local MCP render key for the owner's private fonts. The tool is not yet available. It also needs the existing `render:create`, `render:project:read`, `render:fonts:read` and `render:fonts:write` permissions. Rotation, updates and reconnection add no permissions.
+- Local MCP adds `prepare_personal_fonts` for provider search, inspection and private registration. Pass the returned `fontIds` to an existing render tool. The server must allow downloads. A new render key needs explicit `render:fonts:prepare`, `render:create`, `render:project:read`, `render:fonts:read` and `render:fonts:write` permissions. Rotation, updates and reconnection add no permissions.
 
 - Owners can see when data grew during a failed backup in the Admin Web audit log and Admin CLI text output.
 

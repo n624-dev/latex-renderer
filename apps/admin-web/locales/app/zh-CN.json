@@ -163,6 +163,7 @@
   "fontPins": "无法删除正在使用、已锁定版本或正在更新的字体。",
   "fontDisableNote": "现有任务保留此版本。停用后无法用于新转换。",
   "fontMine": "我的字体",
+  "fontPersonalUpdates": "您自行添加的字体不会自动更新。",
   "fontDisableQuestion": "要停用此字体吗？",
   "fontDeleteQuestion": "要删除此字体吗？",
   "fontShareQuestion": "要与所有人共享此字体吗？",

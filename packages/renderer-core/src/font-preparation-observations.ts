@@ -68,7 +68,7 @@ interface Owner {
 
 // Cheap invalidation of already verified files, including replacements at the
 // same path. Never read a ZIP or hash font contents under the admission lock.
-function stamp(path: string) {
+export function stamp(path: string) {
   const stat = lstatSync(path, { bigint: true });
   if (!stat.isFile()) throw new Error("Missing font preparation input");
   return [path, stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs];

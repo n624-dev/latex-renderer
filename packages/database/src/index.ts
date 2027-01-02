@@ -43,6 +43,7 @@ export {
 } from "./font-fetch-policy.js";
 export { FontUpdates } from "./font-updates.js";
 export {
+  personalFamilyResult,
   reconcileFontUpdate,
   withFontUpdateOwner,
   withFontUpdateWorker,

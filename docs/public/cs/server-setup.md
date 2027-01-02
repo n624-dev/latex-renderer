@@ -6,8 +6,8 @@ description: Nastavte přihlášení, HTTPS a provozní limity připraveného se
 navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
-revision: "5cb81bbd9c92"
-translatedFrom: "8d2377fb6e50"
+revision: "adcac1e04448"
+translatedFrom: "3991bc9caa93"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -278,15 +278,9 @@ Stahování a přístup běžných uživatelů jsou ve výchozím stavu vypnuté
 
 Vyberte zdroje, povolte stahování a uložte nastavení. Stahování pro běžné uživatele povolte zvlášť.
 
-Správce povolí stahování ze zdroje. Vlastník zapne cíl a běžné týdenní aktualizace. Bezpečnost se kontroluje automaticky. Pevné verze a pozastavení po obnově zůstávají v platnosti.
+V prohlížeči mohou Fontsource používat jen správci. V MCP mohou Fontsource při hledání zvolit i běžní uživatelé s povoleným stahováním. Po obnovení musí obě možnosti počkat na ověření.
 
-Staré verze jsou chráněny, dokud neuplyne 30 dní bez odkazů. Server ověří dokončení vytvoření, kontroly a zveřejnění archivu i to, že proces zálohování dočetl písma. Stejný archiv musí projít ověřením v aktuální generaci.
-
-Odebrání nečeká na dokončení přenosu. Na chyby přenosu budete nadále upozorněni.
-
-Vlastní cíle a historii aktualizací zobrazíte tímto příkazem. Použijte vlastní klíč správce s oprávněním číst systémové informace `admin:system:read`. Pevná hodnota pro odstraňování starých verzí neuvádí, zda je odstraňování aktivní.
-
-`n624-latex admin system font-updates --format text`
+[Zkontrolujte své cíle aktualizací a historii](/cs/docs/updates/#font-updates)
 
 ## Odesílání oznámení {#notification-delivery}
 

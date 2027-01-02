@@ -6,15 +6,6 @@ export function positionMenu(menu: HTMLDetailsElement) {
   const rect = box.getBoundingClientRect();
   if (rect.bottom > innerHeight && rect.top > innerHeight / 2)
     menu.classList.add("up");
-  for (const group of box.querySelectorAll(".seg")) {
-    group.classList.remove("stacked");
-    if (
-      [...group.children].some(
-        (button) => button.scrollWidth > button.clientWidth,
-      )
-    )
-      group.classList.add("stacked");
-  }
   mark(box);
 }
 function mark(box: Element) {

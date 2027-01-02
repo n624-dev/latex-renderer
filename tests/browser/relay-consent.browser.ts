@@ -1,3 +1,4 @@
+import { routeWebFonts } from "../helpers/browser-web-fonts.js";
 import { standardName } from "@latex-renderer/shared";
 import { once } from "node:events";
 import { createServer, type Server } from "node:https";
@@ -32,7 +33,11 @@ import {
 } from "../helpers/browser-engine.js";
 import { checkConsentLayout, checkLayout } from "../helpers/browser-layout.js";
 
-async function checkPermissions(page: Page, locale: DisplayLocale) {
+async function checkPermissions(
+  page: Page,
+  locale: DisplayLocale,
+  selectFonts: boolean,
+) {
   await page.setViewportSize({ width: 320, height: 800 });
   const t = aiMessages[locale];
   expect(await page.locator(".permissions span").allTextContents()).toEqual([
@@ -43,6 +48,18 @@ async function checkPermissions(page: Page, locale: DisplayLocale) {
     t.readHint,
     t.renderHint,
   ]);
+  expect(await page.locator("main dt").first().innerText()).toBe(
+    t.connectionServer,
+  );
+  expect(await page.locator("button[value=approve]").innerText()).toBe(
+    t.approve,
+  );
+  expect(
+    await page
+      .locator("button[value=deny], form:has(button[value=approve]) > a.btn")
+      .innerText(),
+  ).toBe(t.denyConnection);
+  expect(await page.getByRole("checkbox").count()).toBe(3);
   for (const key of ["cancel", "delete", "prepareFonts"] as const) {
     const box = page.getByRole("checkbox", {
       name: t[`${key}Scope`],
@@ -67,7 +84,7 @@ async function checkPermissions(page: Page, locale: DisplayLocale) {
       expect(Math.abs(inputRect.y - textRect.y)).toBeLessThan(8);
       expect(inputRect.x + inputRect.width).toBeLessThan(textRect.x);
     }
-    await box.check();
+    if (key !== "prepareFonts" || selectFonts) await box.check();
   }
   await checkConsentLayout(page);
 }
@@ -118,9 +135,7 @@ function agentPath(input: Parameters<typeof fetch>[0]) {
   return new URL(input instanceof Request ? input.url : input).pathname;
 }
 
-it("approves and revokes relay access through native HTTPS forms with strict Origin and CSRF checks", async ({
-  annotate,
-}) => {
+it.for([false, true])("relay fonts %s", async (selectFonts, { annotate }) => {
   const tls = ingressTlsFixture();
   const database = new RendererDatabase(":memory:");
   const grants = new LocalRelayGrants(":memory:");
@@ -224,6 +239,7 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
         ignoreHTTPSErrors: true,
         javaScriptEnabled: false,
       });
+      await routeWebFonts(page, origin);
       await page.context().addCookies([
         {
           name: SESSION_COOKIE,
@@ -296,8 +312,8 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
           contentType: "image/png",
           body: await page.screenshot({ fullPage: true }),
         });
-      await checkPermissions(page, "en");
-      expect((await submit("Approve access", origin)).status()).toBe(200);
+      await checkPermissions(page, "en", selectFonts);
+      expect((await submit("Allow connection", origin)).status()).toBe(200);
       expect(await page.locator("body").innerText()).toContain(
         "Access approved",
       );
@@ -308,7 +324,7 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
             "mcp:render",
             "mcp:cancel",
             "mcp:delete",
-            "mcp:fonts:prepare",
+            ...(selectFonts ? ["mcp:fonts:prepare"] : []),
           ],
         },
       ]);
@@ -328,14 +344,14 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
         t.renderScope,
         t.cancelScope,
         t.deleteScope,
-        t.prepareFontsScope,
+        ...(selectFonts ? [t.prepareFontsScope] : []),
       ]);
       expect(await permissions.locator("small").allTextContents()).toEqual([
         t.readHint,
         t.renderHint,
         t.cancelHint,
         t.deleteHint,
-        t.prepareFontsHint,
+        ...(selectFonts ? [t.prepareFontsHint] : []),
       ]);
       await checkConsentLayout(page);
       expect((await submit("Disconnect", origin)).status()).toBe(303);
@@ -440,7 +456,11 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
             body: await page.screenshot({ fullPage: true }),
           });
         }
-        await checkPermissions(page, locale);
+        if (locale === "ja")
+          expect(await page.locator("main").innerText()).toContain(
+            "Permission testがLaTeX Rendererへの",
+          );
+        await checkPermissions(page, locale, selectFonts);
       }
 
       // Another tab signed in as a different user after this form was opened.

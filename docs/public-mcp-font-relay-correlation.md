@@ -1,16 +1,22 @@
 # B21 個人用フォント準備の通信 ID
 
-決定 711、704、695 に基づく[オフライン用モジュール](../apps/public-mcp-gateway/src/font-relay-correlation.ts)。
-[照合試験](../tests/public-mcp-font-relay-correlation.test.ts)と
-[互換試験](../tests/public-mcp-font-relay-wire.test.ts)および[オフライン結合](public-mcp-font-preparation-cancellation.md)で使用する。
-`prepare_personal_fonts` は試験用の操作名。本番の能力広告、ツール、取得・登録は無効のままとする。
+[公開ゲートウェイ](../apps/public-mcp-gateway/src/personal-font-relay.ts) は HTTPS と Agent の両方で
+`prepare_personal_fonts` を中継する。接続時に `mcp:fonts:prepare` を選び、
+読み取りと変換も許可した場合に限る。既存の同意や更新時に追加しない。
+取得と本人用の登録は [Remote](../apps/remote-mcp/src/font-relay.ts) が共通の取得設定と検査を使って行う。
+
+`search`、`select`、`preview` が返す公開参照は、同意、本人のプロファイル、
+付与、経路、資格情報またはファイル接続、選択内容の `digest` に結び付く。
+各段階で最新の組を使う。`confirm` の応答を失った場合は同じ組で `result` を呼ぶ。
+登録済みの `fontIds` は同じ同意と付与で `create_render` に渡せる。
+公開側では元の ID やフォントファイルを保存しない。
 
 ## 接続先と Agent の対応確認
 
 一操作ごとに [RendererDispatch.call](../apps/public-mcp-gateway/src/renderer-dispatch.ts)
 で従来どおり `check_renderer_availability` を呼ぶ。認証済みの成功応答に限り、
 `available: true` に加えて次の明示値を要求する。権限、版、ペアリングや署名の項目、
-ツール一覧から推定しない。能力は認可を与えない。
+ツール一覧から推定しない。本番ではさらに `fontTool: 1` と必要な権限の報告を確認する。
 
 | 経路 | 接続先からの応答 | Gateway の条件 |
 | --- | --- | --- |
@@ -36,7 +42,7 @@
    HTTPS では資格情報の世代番号が再利用されるので、同じ保存済み資格情報かも
    確認する。Agent では制御接続の世代とファイル接続の実体の両方を照合する。
    この対応を保証できないときは `current` を未確定にして送らない。
-2. 各経路の既存要求を組み立てた時点で、対象操作だけ最上位に `fontRpcId` を
+2. 各経路の既存要求を組み立てた時点で、対象操作だけ最上位に `fontRpcId` と `fontDeadline` を
    追加する。Gateway が毎回 UUID v4 を生成する。引数、診断 ID、Agent 外側の
    RPC ID、承認要求 UUID、操作 ID は流用しない。照合情報や同意 ID は転送しない。
 3. [Agent の受信検査](../apps/public-mcp-agent/src/gateway-connection.ts)と
@@ -49,28 +55,20 @@
 4. 一度に一送信だけを待つ。一致した成功応答を一度だけ渡し、失敗や待機終了では
    `end()` で閉じる。切断・操作取消は信号で全体を閉じる。
    [837 の固定期限](public-mcp-font-preparation-cancellation.md)を延長しない。
-   自動再送はしない。再送時も操作 ID と最初の `originalRpcId` を維持し、
-   今回の `rpcId` を別に記録する。
+   `fontDeadline` は Unix ミリ秒で、30 秒、各資格情報の期限、要求の残り時間のうち最短とする。
+   取消を HTTPS では HTTP 要求の中断、Agent では RPC の取消で伝える。自動再送はしない。
 
-## オフラインでの接続
+## 互換試験
 
-[Gateway の試験用入口](../apps/public-mcp-gateway/src/font-relay-transport.ts)は同意単位で履歴を持つ。
-HTTPS は注入した JSON クライアントでのみ、保存済みの世代と暗号文、接続先 URL を比較する。
-照会と準備送信では資格情報の更新や 401 後の再送を行わない。
-Agent は試験用の接続集合を注入する。制御世代と制御・ファイル接続の実体を比較し、
-ファイル接続だけを交換しても無効とする。両経路とも認証済みの照会で
-読み取り、レンダリング、個人用フォント準備の三権限を確認する。
-送信直前に実際の送り先を比較し、応答時にも保存情報と接続を読み直す。
-
-[拡張契約](../packages/contracts/src/font-relay.ts)は旧スキーマと分離した。
-Agent は試験用のローカル通信を注入して明示的に有効化した場合に限り、
-ファイル接続上の照会を変換する。Remote の試験用依存がない構成は従来の形式だけを受け付ける。
-通常の起動、権限、公開ツール一覧、保存形式は変わらない。
+[拡張契約](../packages/contracts/src/font-relay.ts) は従来の要求と分けて検査する。
+[照合試験](../tests/public-mcp-font-relay-correlation.test.ts) では旧形式も確認する。
+期限のない拡張要求を使う登録試験は `offlineFonts` を注入した場合に限る。
+通常の Remote は期限のない登録要求を拒否する。
 
 [実際の要求形式を通す試験](../tests/public-mcp-font-relay-wire.test.ts)は
 HTTPS の送信先と Agent のソケット・ローカル HTTP をメモリ内で置き換える。
 照会、準備、一般操作、付与取消を既存のハンドラに渡す。
-同意内で一つの照合値を複数の操作に割り当てない。元の実行 RPC の成功応答で
+旧方式のオフライン試験では、同意内で一つの照合値を複数の操作に割り当てない。元の実行 RPC の成功応答で
 開始または確定を照合できた操作だけ、明示的に再照会できる。
 試験では Gateway の既存の送信中要求を参照する関数を Remote に注入する。
 元の実行 RPC、照合値、今回の送信中 RPC が同じ操作に対応する場合だけ再照会を認める。

@@ -105,18 +105,18 @@ it("checks the session and CSRF before upload, limits streams and hides private 
   expect(page.items).toMatchObject([
     {
       id,
+      source: "manual",
       faces: faces.map(({ family, style }) => ({ family, style })),
       engines: ["lualatex", "xelatex"],
     },
   ]);
   expect(page.items[0]).not.toHaveProperty("licenseText");
-  expect(
-    (
-      (await (await app.request(path, { headers })).json()) as {
-        items: unknown[];
-      }
-    ).items[0],
-  ).not.toHaveProperty("faces");
+  expect(page.items[0]).not.toHaveProperty("ownerUserId");
+  const basic = (await (await app.request(path, { headers })).json()) as {
+    items: unknown[];
+  };
+  expect(basic.items[0]).not.toHaveProperty("source");
+  expect(basic.items[0]).not.toHaveProperty("faces");
   const url = path + "/" + id;
   expect((await app.request(url, { headers: assertion("other") })).status).toBe(
     404,

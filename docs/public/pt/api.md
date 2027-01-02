@@ -6,8 +6,8 @@ description: Envie um ZIP por HTTP, consulte o estado da conversão e baixe o PD
 navOrder: 70
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "1f0ed9c5f8f6"
-translatedFrom: "109ae973fc29"
+revision: "b1bf7bc1929e"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Fluxo de trabalho {#利用の流れ}
@@ -35,7 +35,7 @@ Envie todas as credenciais no cabeçalho HTTP `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Ler os metadados e arquivos do rascunho compartilhado.
   - `render:draft:write` — Abrir, editar e salvar rascunhos compartilhados.
   - `render:pdf:inspect` — Solicitar e ler inspeções de PDF dos trabalhos pertencentes a essa chave.
-  - `render:fonts:prepare` — O Local MCP só poderá obter e registrar fontes privadas do titular da chave. Sem essa opção, a ferramenta não aparece na lista. Até que a ferramenta esteja disponível, esta permissão não aparecerá no formulário web de emissão de chaves. A ferramenta também exige `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. A rotação, a atualização e a reconexão não adicionam a permissão às chaves existentes. [Alterações de permissões desde a v1.12.2 Stable](/pt/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — O Local MCP só poderá obter e registrar fontes privadas do titular da chave. Sem essa opção, a ferramenta não aparece na lista. A ferramenta também exige `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. A rotação, a atualização e a reconexão não adicionam a permissão às chaves existentes. [Alterações de permissões desde a v1.12.2 Stable](/pt/docs/updates/#permission-changes)
 - **Tokens de curta duração (`uploadTicket` e `jobTicket`).** Usados para enviar o ZIP, consultar o estado, cancelar, baixar arquivos ou excluir um trabalho. Para cancelar ou excluir com um ticket renovado, a chave também precisa de `render:create`.
 
 Ao emitir a chave, selecione explicitamente as permissões para ler ou alterar o estado do documento e executar a limpeza de revisões.
@@ -90,6 +90,7 @@ Os resultados com `not_checked` não foram verificados. A pesquisa de pacotes ta
 | `GET` | `/api/v1/environment/packages/search` | Pesquisar nomes de pacotes |
 | `GET` | `/api/v1/fonts` | Listar fontes (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Verificar fontes necessárias (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Importar pacote de fontes (Só administradores, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Exportar pacote de fontes (Só administradores, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Verificar armazenamento de fontes (Só administradores, `render:fonts:share` + `render:fonts:write`) |

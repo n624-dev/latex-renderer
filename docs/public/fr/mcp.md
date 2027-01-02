@@ -4,10 +4,10 @@ category: IA et MCP
 title: Connexions aux services d’IA (Ce site)
 description: Connectez Remote MCP par OAuth ou utilisez Local MCP pour travailler directement sur des fichiers locaux.
 navOrder: 45
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "d338ca5ab599"
-translatedFrom: "6881d0cf72fe"
+revision: "935ed73cdbeb"
+translatedFrom: "6b46c434dea7"
 ---
 
 Suivez ces étapes si vous avez un compte sur ce site. [Connexions aux services d’IA (Votre propre serveur)](/fr/docs/ai-connections/)
@@ -33,7 +33,7 @@ Les droits par défaut sont `mcp:read` et `mcp:render`.
 - **Créer, modifier et convertir des documents** (`mcp:render`) — L’application peut aussi ajouter ou retirer des fichiers dans un document.
 - **Autoriser l’arrêt des conversions** (`mcp:cancel`) — Elle peut arrêter les conversions en attente ou en cours.
 - **Autoriser la suppression de projets et de résultats de conversion** (`mcp:delete`) — Elle peut aussi supprimer des révisions, modifier la durée de conservation des résultats et choisir la version finale.
-- **Autoriser le téléchargement et l’enregistrement de polices personnelles** (`mcp:fonts:prepare`) — L’application peut uniquement télécharger et enregistrer vos propres polices personnelles. Si vous ne cochez pas cette case, les outils associés ne figureront pas dans la liste. Case décochée par défaut. Cette version mémorise seulement votre choix. Elle ne télécharge et n’enregistre aucune police.
+- **Autoriser le téléchargement et l’enregistrement de polices personnelles** (`mcp:fonts:prepare`) — L’application peut uniquement télécharger et enregistrer vos propres polices personnelles. Si vous ne cochez pas cette case, les outils associés ne figureront pas dans la liste. Case décochée par défaut.
 
 Dans Renderer, autorisez séparément l’annulation des tâches et la suppression des projets enregistrés et des rendus. Les deux options sont désactivées par défaut. La suppression exige un droit de lecture ou de rendu que vous pouvez accorder en même temps. Reconnectez-vous pour ajouter des droits. Seuls les outils autorisés figurent dans la liste. Si elle est ancienne, actualisez-la dans l’application. Si vous devez choisir une autorisation, revenez en arrière et sélectionnez-en une.
 
@@ -187,7 +187,7 @@ Passez `idempotencyKey` à `create_project`. En cas de perte de la réponse, ré
 
 Vérifiez les outils et `get_renderer_capabilities`. En local, le rapport indique les disponibilités et les alternatives. Sans rapport, la compatibilité reste incertaine. Toute clé de rendu active permet de le lire. L’environnement et les limites ZIP exigent `render:create`. Vérifiez les droits ci-dessous.
 
-`render:fonts:prepare` — Local MCP pourra récupérer et enregistrer uniquement les polices privées du titulaire de la clé. Si la case reste décochée, l’outil sera masqué dans la liste. Tant que l’outil est indisponible, cette autorisation reste masquée dans le formulaire web de création de clés. L’outil exige aussi `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotation, les mises à jour et la reconnexion ne l’ajoutent pas aux clés existantes. [Changements d’autorisations depuis v1.12.2 Stable](/fr/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP pourra récupérer et enregistrer uniquement les polices privées du titulaire de la clé. Si la case reste décochée, l’outil sera masqué dans la liste. L’outil exige aussi `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotation, les mises à jour et la reconnexion ne l’ajoutent pas aux clés existantes. [Changements d’autorisations depuis v1.12.2 Stable](/fr/docs/updates/#permission-changes)
 
 ## Travailler avec des fichiers locaux {#ローカルファイルを直接扱う}
 
@@ -281,6 +281,14 @@ Consultez `get_authoring_guide`, `local`. Vérifiez les diagnostics et toutes le
 - Pour demander de l’aide, communiquez uniquement l’identifiant de tâche et le code d’erreur. Gardez confidentiels les sources, le PDF, les jetons et les journaux non expurgés.
 
 ## Polices supplémentaires {#追加フォント}
+
+**`prepare_personal_fonts`** — `search` cherche par nom ou propriétaire/dépôt GitHub. `select` vérifie l’indice à partir de 0 et le `subset` de Fontsource. `confirm` enregistre pour un usage privé avec les derniers `reference` et `digest`. `result` renvoie les `fontIds` pour la conversion.
+
+Remote MCP et MCP public — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Les téléchargements exigent l’accord de l’administrateur et votre choix explicite. Vous pouvez ajouter des polices uniquement pour vous. Une fois la connexion établie, aucune autre page d’approbation n’est nécessaire.
+
+Google Fonts, GitHub Releases, Fontsource — [Polices et conditions requises](/fr/docs/server-setup/#font-status)
 
 Dans Local MCP, `operationAvailability` indique si vous pouvez rechercher des polices dans l’environnement (`search_fonts`), consulter la liste et les détails des polices enregistrées (`search_fonts.registered`) ou vérifier les dépendances (`search_fonts.check`). Appelez `search_fonts` dans les trois cas.
 

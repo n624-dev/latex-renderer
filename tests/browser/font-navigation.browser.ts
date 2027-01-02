@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { displayLocales } from "../../packages/shared/src/locale.js";
 import { useScreenFixture } from "../helpers/browser-screens.js";
 import { runningHealth } from "../helpers/admin-health.js";
-import { checkTextReflow } from "../helpers/browser-layout.js";
+import { checkSingleLine, checkTextReflow } from "../helpers/browser-layout.js";
 import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
 import { appCatalog } from "../../apps/admin-web/src/app-messages.js";
 
@@ -18,7 +18,10 @@ for (const locale of displayLocales)
     it(`opens the font pages by keyboard in ${locale} at ${width}px`, async ({
       annotate,
     }) => {
-      const { page, origin, errors } = await open({}, locale);
+      const { page, origin, errors } = await open(
+        { "/app/api/v1/me": { isAdmin: false, userId: "regular" } },
+        locale,
+      );
       const phone = width < 1200;
       const capture = async (name: string) => {
         await page.evaluate(async () => {
@@ -130,10 +133,49 @@ for (const locale of displayLocales)
               0,
             );
           }
+          const weekly = page.locator("#font-weekly-owners");
+          await checkTextReflow(weekly);
+          const preceding = weekly.locator("xpath=preceding-sibling::*[1]");
+          if (admin)
+            expect(
+              await preceding
+                .locator("[name=allowUsers]")
+                .getAttribute("aria-describedby"),
+            ).toBe("font-weekly-owners");
+          else
+            expect(await preceding.textContent()).toBe(
+              appCatalog(locale).fontMine,
+            );
+          expect(await weekly.textContent()).toBe(
+            admin
+              ? adminCatalog(locale).fontWeeklyOwners
+              : appCatalog(locale).fontPersonalUpdates,
+          );
+          if (locale === "ja") {
+            if (width >= 390) await checkSingleLine(weekly);
+            const phrases = weekly.locator(".font-sentence");
+            expect(await phrases.count()).toBe(2);
+            for (const phrase of await phrases.all())
+              await checkSingleLine(phrase);
+          }
+          if (!admin) {
+            const usage = page.locator("#font-usage");
+            await usage.locator(":scope > span").first().waitFor();
+            await checkTextReflow(usage);
+            if (locale === "ja")
+              await checkSingleLine(usage.locator(".font-sentence"));
+          }
           await capture(area + "-fonts");
           if (admin) {
             const log = page.locator("#font-log > summary");
-            await log.waitFor();
+            await checkTextReflow(log);
+            expect(await log.textContent()).toBe(
+              adminCatalog(locale).fontOtherUpdates,
+            );
+            if (locale === "ja")
+              await checkSingleLine(
+                log.getByText("フォントの更新履歴", { exact: true }),
+              );
             await log.press("Enter");
             await page.locator("#font-history-42 summary").press("Enter");
             await page
@@ -269,6 +311,9 @@ it("opens a saved System history link without reading ticket keys", async () => 
     expect(page.url()).toBe(
       origin + "/admin/fonts/?from=bookmark#font-history-42",
     );
+    await page.goto(origin + "/admin/fonts/?from=legacy#font-target-42");
+    await page.locator("#font-history-42[open] [role=table]").waitFor();
+    expect(await page.locator("#font-target-42").count()).toBe(0);
     expect(requests).not.toContain("/admin/api/v1/system/ticket-keys");
   } finally {
     await page.close();

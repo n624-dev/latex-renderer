@@ -6,8 +6,8 @@ description: Prześlij ZIP przez HTTP, sprawdź stan konwersji i pobierz PDF.
 navOrder: 70
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "067095690924"
-translatedFrom: "109ae973fc29"
+revision: "cfdacc05cd59"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Przebieg operacji {#利用の流れ}
@@ -35,7 +35,7 @@ Wszystkie dane dostępowe przesyłaj w nagłówku HTTP `Authorization: Bearer <T
   - `render:draft:read` — odczyt metadanych i plików wspólnej wersji roboczej.
   - `render:draft:write` — otwieranie, edycja i zapis wspólnych wersji roboczych.
   - `render:pdf:inspect` — zlecanie i odczyt inspekcji PDF dla zadań należących do tego klucza.
-  - `render:fonts:prepare` — Local MCP będzie pobierać i rejestrować tylko prywatne czcionki właściciela klucza. Bez tego uprawnienia narzędzie nie pojawi się na liście. Dopóki narzędzie nie będzie dostępne, to uprawnienie nie pojawi się w formularzu wydawania kluczy w panelu administracyjnym. Wymagane są też `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Zmiana klucza, aktualizacja ani ponowne połączenie nie dodają uprawnienia do istniejących kluczy. [Zmiany uprawnień od v1.12.2 Stable](/pl/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP będzie pobierać i rejestrować tylko prywatne czcionki właściciela klucza. Bez tego uprawnienia narzędzie nie pojawi się na liście. Wymagane są też `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Zmiana klucza, aktualizacja ani ponowne połączenie nie dodają uprawnienia do istniejących kluczy. [Zmiany uprawnień od v1.12.2 Stable](/pl/docs/updates/#permission-changes)
 - **Krótkotrwałe tokeny (`uploadTicket` i `jobTicket`).** Służą do przesyłania ZIP, sprawdzania stanu, anulowania, pobierania plików lub usuwania zadania. Aby anulować lub usunąć zadanie za pomocą odnowionego biletu, klucz potrzebuje też `render:create`.
 
 Uprawnienia do odczytu lub zmiany stanu dokumentu oraz do czyszczenia rewizji wybierz jawnie podczas wydawania klucza.
@@ -90,6 +90,7 @@ Wyniki oznaczone jako `not_checked` nie zostały zweryfikowane. Wyszukiwanie pak
 | `GET` | `/api/v1/environment/packages/search` | Wyszukiwanie nazw pakietów |
 | `GET` | `/api/v1/fonts` | Lista czcionek (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Sprawdź wymagane czcionki (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Importuj pakiet czcionek (Tylko administratorzy, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Eksportuj pakiet czcionek (Tylko administratorzy, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Sprawdź magazyn czcionek (Tylko administratorzy, `render:fonts:share` + `render:fonts:write`) |

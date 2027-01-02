@@ -6,52 +6,24 @@ description: Kararlı sürümü uygulayın, sonucu doğrulayın ve hata durumund
 navOrder: 68
 updated: "2027-01-02"
 since: "v1.3.6"
-revision: "f05075082392"
-translatedFrom: "5a02f5715f50"
+revision: "b60b6b4c22bd"
+translatedFrom: "c2a9b7521c4b"
 ---
 
 ## v1.12.2 Stable sonrasındaki izin değişiklikleri {#permission-changes}
 
-İsteğe bağlı iki izin yalnızca kendi özel yazı tiplerinizi indirmek ve kaydetmek içindir. Paylaşılan veya başkalarına ait yazı tipleri kapsam dışıdır. İkisi de varsayılan olarak kapalıdır. Güncelleme, yeniden bağlanma ve anahtar değişimi bu izinleri mevcut onaylara, eski `mcp` izinlerine veya anahtarlara otomatik olarak eklemez.
+Güncellemeler, yeniden bağlanma ve anahtar yenileme mevcut bağlantılara, API anahtarlarına veya eski `mcp` izinlerine yeni yetkiler eklemez.
+
+Yalnızca kendi kullanımınız için yazı tipi ekleyebilirsiniz. İndirme için yönetici izni ve sizin açık seçiminiz gerekir. Her iki izin de varsayılan olarak kapalıdır.
 
 - Remote MCP ve herkese açık MCP için yeniden bağlanın, Renderer onay sayfasında **Kişisel yazı tiplerini indirmeye ve kaydetmeye izin ver** (`mcp:fonts:prepare`) seçeneğini işaretleyin, onaylayın ve araç listesini yenileyin.
-- `render:fonts:prepare` — Local MCP yalnızca anahtar sahibinin özel yazı tiplerini alıp kaydedebilir. Seçilmezse araç listede görünmez. Araç kullanıma sunulana kadar bu izin web yönetim panelindeki anahtar verme formunda görünmez. Araç için `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` izinleri de gerekir. Anahtar değişimi, güncelleme veya yeniden bağlanma mevcut anahtarlara bu izni eklemez.
+- Local MCP için yeni işleme anahtarı — **Yazı tiplerimi bul ve ekle** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
 
-İzni seçmezseniz araç yayımlandıktan sonra da listede görünmez. Yalnızca seçiminiz kaydedilir.
+Yöneticiler bir sonraki otomatik yedekleme zamanını görebilir. Eski ayarlarda bu bilgi görünmeyebilir.
 
-Yöneticiler, yönetim API’sine tek bir istek göndererek tüm harici yazı tipi ayarlarını kaydedebilir. Mevcut sunucularda da indirme ve normal kullanıcı erişimi varsayılan olarak kapalıdır. Başlangıçta yalnızca Google Fonts seçilidir. Kaydetmek indirmeleri veya otomatik güncellemeleri başlatmaz.
-
-Sunucu yöneticilerinin bir sonraki otomatik yedekleme saatini görebilmesi için yalnızca `backup request` işlemine `latex-renderer-backup.timer` zamanlayıcısının dört özelliğini (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) okuma izni eklendi. Zamanlayıcıları değiştiremez, diğer zamanlayıcıları sorgulayamaz veya işleri listeleyemez. Eski ilkelerde saat görünmeyebilir.
-
-Açılıştan sonra HTTPS kurtarmasını denetleyen `latex-renderer-ingress-completion.service` için tek yazma istisnası `/etc/latex-renderer/installation-transaction` dizinidir. Kullanıcılar ek izin almaz.
+[Yazı tipi ayarları ve gereksinimleri](/tr/docs/server-setup/#font-status)
 
 ## Güncellemeden önce {#更新する前に}
-
-[Yönetim](/admin/fonts/) bölümünde kaynakları seçin, paylaşılan yazı tiplerini ve son güncelleme sonucunu inceleyin. Depolama kullanımınız için [Yazı tipleri](/app/fonts/) sayfasına bakın.
-
-Paylaşılan bir yazı tipini devre dışı bırakmak veya silmek için satır sonundaki menüyü açın. Otomatik güncellemelerin neden kapalı olduğunu görmek için yazı tipinin adını genişletin. Elle eklenen yazı tipleri otomatik olarak güncellenmez.
-
-İndirmeler kapalıyken de dosya ekleyebilirsiniz. Hesap kullanımına ayrılmış alan da dahildir. Kalan kota diskte boş alan olduğunu garanti etmez.
-
-Yönetici kaynaktan indirmeye izin verir. Sahibi hedefi ve haftalık normal güncellemeleri etkinleştirir. Güvenlik denetimleri otomatik yapılır. Sabitlenen sürümler ve geri yükleme sonrası duraklatmalar korunur.
-
-Depolama konumu değiştiği için bir güncelleme iptal edildiyse işlem geçmişinde bu neden gösterilir.
-
-Başarılı güncelleme geçmişte kalır. Sürüm kaldırıldıysa geçmişte bu sürüme geri dönemeyeceğiniz belirtilir.
-
-Eski sürümler, 30 gün boyunca hiçbir başvuru kalmayana kadar korunur. Sunucu arşivin oluşturulduğunu, denetlendiğini ve yayımlandığını, ayrıca yedekleme işleminin yazı tiplerini okumayı bitirdiğini kontrol eder. Aynı arşiv geçerli nesilde başarıyla doğrulanmış olmalıdır.
-
-Kaldırma işlemi yüklemenin bitmesini beklemez. Yükleme hataları için bildirim gönderilmeye devam eder.
-
-Geçmiş kısaltılsa bile her hedef için son kayıtlı erteleme nedeni ve kontrol zamanı gösterilebilir. Güncel yedekleme durumu bilinmez. Kayıt olmaması kaldırmanın ertelendiğini veya güvenli olduğunu göstermez.
-
-Komut en fazla 10 hedefi ve her hedefin son 10 işlemini gösterir. Eski sürümleri kaldırma ayarının sabit değeri, kaldırma işleminin etkin olup olmadığını göstermez.
-
-`n624-latex admin system font-updates --format text`
-
-Size ait mevcut bir hedef seçin. Örnek, hedefi ve haftalık normal güncellemeleri açar, güvenlik güncellemelerini kapatır. Varsayılan olarak üçü de kapalıdır. Kimliği, revizyonu ve nedeni değiştirin. Çakışma olursa yeniden kontrol edin. Kaydetmek güncelleme başlatmaz. Yalnızca haftalık normal güncellemeler otomatik olarak çalışabilir. Kaydetmek için `admin:system:write` gerekir.
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Değiştirilecek öğe | Kullanılacak bölüm |
 | --- | --- |
@@ -59,7 +31,8 @@ Size ait mevcut bir hedef seçin. Örnek, hedefi ve haftalık normal güncelleme
 | TeX Live sürümü veya dilleri | **Yönetim → TeX ortamı**. [TeX ortamını değiştirme](/tr/docs/self-hosting/#tex環境の初期設定) bölümüne bakın. |
 | Yerel APT paketi `n624-latex` | [APT paketini güncelleme](/tr/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/tr/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[v1.6.9 veya daha eski bir sürümden güncelleme](/tr/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [Şifrelenmiş bir yedek oluşturun ve doğrulayın](/tr/docs/backups/#手動で作成する).
 2. Az sayıda etkin dönüştürme işi olan bir zaman seçin.
 3. Bakım modunu `normal` olarak bırakın. Güncelleyici gerekli hizmetleri durdurup başlatır ve bir deneme dönüştürmesi yapar.
@@ -86,7 +59,7 @@ Sayfada **Başarısız adım** veya **Son doğrulanan adım**, neden, geçerli s
 
 - Eski sayfadaki `Release vX has no latex-renderer-server-X.tar.gz asset` iletisi ön denetim gerektiğini belirtir. Sürümü uygulamayı denediyseniz önce güncelleme denetiminin başarıyla tamamlandığından emin olun.
 - `Update preflight paused.` Ön denetim duraklarsa süren işlemleri veya istenen kurtarmayı tamamlayıp denetimi tekrarlayın. Belirtilen aracı güvenilir bir paketten onarın veya yeniden kurup tekrar deneyin.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- Güncelleyici değişimi kesildiyse yeniden denemeden önce bu kurtarma komutunu çalıştırın. `sudo /usr/bin/n624-latex server updater-bootstrap recover`
 - **`UPDATE_MAINTENANCE_ACTIVE`.** Bakım yapılıp yapılmadığını kontrol edin ve güncellemeye başlamadan önce `normal` moduna dönün.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** [Hata sonrasında kurtarma noktasını inceleme](/tr/docs/backups/#更新失敗後の復旧点を確認する) yönergelerini izleyin.
 
@@ -121,6 +94,28 @@ Güncelleme ilkesinde denetleyip bildirme (varsayılan) veya doğrulamadan sonra
 - Otomatik uygulama yalnızca kararlı sürümleri kapsar.
 - Otomatik güncelleme başladığında ilgili systemd hizmeti güncellemenin bitmesini bekler. Hem uygulama hem Updater geçiş yaptığında başarıyla tamamlanır, güncelleme durur veya başarısız olursa hata kaydeder.
 - Bir sürüm adayını ayrı bir test ortamında denemek için yayımlanan etiketi `vX.Y.Z-rc.N` biçiminde belirtin.
+
+## Yazı tipi ayarları ve gereksinimleri {#font-updates}
+
+[Yönetim](/admin/fonts/) bölümünde kaynakları seçin, paylaşılan yazı tiplerini ve son güncelleme sonucunu inceleyin. Depolama kullanımınız için [Yazı tipleri](/app/fonts/) sayfasına bakın.
+
+Haftalık güncellemeler yalnızca yöneticilerin ve sunucu sahiplerinin yazı tiplerini kapsar. Yönetici kaynaktan indirmeye izin verir. Sahibi hedefi ve haftalık normal güncellemeleri etkinleştirir. Güvenlik denetimleri otomatik yapılır. Sabitlenen sürümler ve geri yükleme sonrası duraklatmalar korunur.
+
+Eski bir sürüm ancak aralıksız 30 gün boyunca hiçbir yerden başvurulmadığında ve sunucu mevcut kurulumun yedeklenip doğrulandığını onayladığında silinebilir.
+
+Kaldırma işlemi yüklemenin bitmesini beklemez. Yükleme hataları için bildirim gönderilmeye devam eder.
+
+Güncelleme hedeflerinizi ve geçmişinizi kontrol edin (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+Yalnızca haftalık güncellemeleri açın. Kimliği, revizyonu ve nedeni değiştirin. Kaydetmek güncellemeyi başlatmaz (`admin:system:write`).
+
+```sh
+n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## Önceki sürüme dönme {#前の版へ戻す}
 

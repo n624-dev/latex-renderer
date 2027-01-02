@@ -6,8 +6,8 @@ description: Crea un PDF a partir de un archivo TeX o ZIP y consulta los resulta
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "7eb5a063e2c3"
-translatedFrom: "434e246d9fa8"
+revision: "f4be33bb4f42"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Crear un PDF en el navegador {#ブラウザでpdfへ変換}
@@ -37,6 +37,8 @@ Para usar otro motor en lugar de LuaLaTeX, selecciónalo en **Destino y opciones
 **[Fuentes](/app/fonts/)** Consulta el espacio usado. Selecciona un nombre para ver los estilos, la fecha de incorporación y la licencia. Antes de compartir, revisa las restricciones de incrustación de cada estilo.
 
 En [Administración de fuentes](/admin/fonts/), despliega una fila de actualizaciones automáticas para ver el historial de una fuente compartida que añadiste. Tus demás historiales aparecen debajo de la lista. Las fuentes de los usuarios sin privilegios de administración no se actualizan semanalmente.
+
+**Si se aplazó la eliminación** El servidor conservó la versión anterior. Antes de volver a intentar eliminarla, comprobará si es seguro hacerlo.
 
 Elige una fuente permitida. Busca por nombre en Google Fonts y Fontsource. En Fontsource elige un subconjunto. Se usa la última versión en WOFF2. En GitHub Releases escribe `owner/repository` y elige un archivo. La última versión estable está preseleccionada. La carga de archivos tiene un permiso independiente.
 

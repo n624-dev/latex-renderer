@@ -10,7 +10,7 @@ import {
 import { AppError, parseBearer } from "@latex-renderer/shared";
 import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 
-// For a future tool listing. Only an explicit render grant counts.
+// Only an explicit render grant counts.
 export function missingLocalFontPreparationScopes(
   identity: Pick<AuthenticatedServiceAccount, "keyKind" | "scopes">,
 ) {
@@ -33,6 +33,32 @@ export function authorizeLocalFontPreparation(
   acceptLanguage?: string,
   options?: { recordUsage?: boolean },
 ) {
+  const identity = authenticateLocalFontKey(
+    apiKeys,
+    authorization,
+    acceptLanguage,
+    options,
+  );
+  if (
+    identity.userId !== target.ownerUserId ||
+    target.scope !== "private" ||
+    target.thirdParty !== false
+  )
+    throw new AppError(
+      "FORBIDDEN",
+      localizedDiagnostic("Font is missing or unavailable", acceptLanguage),
+      403,
+    );
+  return identity;
+}
+
+// New registrations derive the private target exclusively from this key.
+export function authenticateLocalFontKey(
+  apiKeys: ApiKeyService,
+  authorization: string | undefined,
+  acceptLanguage?: string,
+  options?: { recordUsage?: boolean },
+) {
   const identity = apiKeys.authenticate(
     parseBearer(authorization),
     undefined,
@@ -52,12 +78,7 @@ export function authorizeLocalFontPreparation(
         alternative: { surface: "api_key" },
       },
     );
-  if (
-    !identity.userId ||
-    identity.userId !== target.ownerUserId ||
-    target.scope !== "private" ||
-    target.thirdParty !== false
-  )
+  if (!identity.userId)
     throw new AppError(
       "FORBIDDEN",
       localizedDiagnostic("Font is missing or unavailable", acceptLanguage),

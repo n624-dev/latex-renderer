@@ -4,10 +4,10 @@ category: AI i MCP
 title: Połączenia z usługami AI (Ta strona)
 description: Połącz Remote MCP przez OAuth lub skorzystaj z Local MCP, aby pracować bezpośrednio na plikach lokalnych.
 navOrder: 45
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "ff8681c36425"
-translatedFrom: "6881d0cf72fe"
+revision: "47789546e8d7"
+translatedFrom: "6b46c434dea7"
 ---
 
 Jeśli masz konto na tej stronie, wykonaj poniższe kroki. [Połączenia z usługami AI (Własny serwer)](/pl/docs/ai-connections/)
@@ -33,7 +33,7 @@ Domyślne uprawnienia to `mcp:read` i `mcp:render`.
 - **Tworzenie, edycja i konwersja dokumentów** (`mcp:render`) — Aplikacja może też dodawać i usuwać pliki w dokumencie.
 - **Zezwól na zatrzymywanie konwersji** (`mcp:cancel`) — Może zatrzymywać konwersje oczekujące i trwające.
 - **Zezwól na usuwanie projektów i wyników konwersji** (`mcp:delete`) — Może też usuwać rewizje, zmieniać okres przechowywania wyników i wybierać wersję końcową.
-- **Zezwól na pobieranie i rejestrowanie osobistych czcionek** (`mcp:fonts:prepare`) — Aplikacja może tylko pobierać i rejestrować Twoje osobiste czcionki. Jeśli nie zaznaczysz tej opcji, powiązane narzędzia nie pojawią się na liście. Opcja jest domyślnie wyłączona. Ta wersja tylko zapisuje wybór. Nie pobiera ani nie rejestruje czcionek.
+- **Zezwól na pobieranie i rejestrowanie osobistych czcionek** (`mcp:fonts:prepare`) — Aplikacja może tylko pobierać i rejestrować Twoje osobiste czcionki. Jeśli nie zaznaczysz tej opcji, powiązane narzędzia nie pojawią się na liście. Opcja jest domyślnie wyłączona.
 
 W Rendererze osobno zezwól na anulowanie zadań i usuwanie zapisanych projektów oraz wyników. Obie opcje są domyślnie wyłączone. Usuwanie wymaga prawa do odczytu lub renderowania, które możesz nadać jednocześnie. Połącz się ponownie, aby dodać uprawnienia. Lista zawiera tylko dozwolone narzędzia. Jeśli jest nieaktualna, odśwież ją w aplikacji. Jeśli pojawi się prośba o wybór uprawnienia, wróć i wybierz jedno.
 
@@ -187,7 +187,7 @@ Przekaż `idempotencyKey` do `create_project`. Jeśli odpowiedź zaginie, ponów
 
 Sprawdź narzędzia i `get_renderer_capabilities`. Lokalnie każdy aktywny klucz renderowania pozwala sprawdzić dostępność i alternatywy. Bez raportu obsługa pozostaje niepotwierdzona. Środowisko i limity ZIP wymagają `render:create`. Sprawdź uprawnienia poniżej.
 
-`render:fonts:prepare` — Local MCP będzie pobierać i rejestrować tylko prywatne czcionki właściciela klucza. Bez tego uprawnienia narzędzie nie pojawi się na liście. Dopóki narzędzie nie będzie dostępne, to uprawnienie nie pojawi się w formularzu wydawania kluczy w panelu administracyjnym. Wymagane są też `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Zmiana klucza, aktualizacja ani ponowne połączenie nie dodają uprawnienia do istniejących kluczy. [Zmiany uprawnień od v1.12.2 Stable](/pl/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP będzie pobierać i rejestrować tylko prywatne czcionki właściciela klucza. Bez tego uprawnienia narzędzie nie pojawi się na liście. Wymagane są też `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Zmiana klucza, aktualizacja ani ponowne połączenie nie dodają uprawnienia do istniejących kluczy. [Zmiany uprawnień od v1.12.2 Stable](/pl/docs/updates/#permission-changes)
 
 ## Praca z plikami lokalnymi {#ローカルファイルを直接扱う}
 
@@ -281,6 +281,14 @@ Przy zmianie nazwy projektu lub zdjęciu ochrony wersji `destructiveHint` ma war
 - Zgłaszając problem, przekaż tylko identyfikator zadania i kod błędu. Nie udostępniaj źródeł, PDF, tokenów ani nieocenzurowanych dzienników.
 
 ## Dodatkowe czcionki {#追加フォント}
+
+**`prepare_personal_fonts`** — `search` wyszukuje po nazwie lub parze właściciel/repozytorium GitHub. `select` sprawdza indeks od 0 i `subset` dla Fontsource. `confirm` rejestruje do użytku prywatnego z ostatnimi `reference` i `digest`. `result` zwraca `fontIds` do konwersji.
+
+Remote MCP i publiczny MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Pobieranie wymaga zgody administratora i Twojego wyraźnego wyboru. Możesz dodawać czcionki tylko dla siebie. Po połączeniu nie trzeba już zatwierdzać ich na osobnym ekranie.
+
+Google Fonts, GitHub Releases, Fontsource — [Ustawienia i wymagania dotyczące czcionek](/pl/docs/server-setup/#font-status)
 
 W Local MCP pole `operationAvailability` wskazuje dostępność wyszukiwania w środowisku wykonawczym (`search_fonts`), listy i szczegółów zarejestrowanych czcionek (`search_fonts.registered`) oraz sprawdzania zależności (`search_fonts.check`). W każdym przypadku wywołaj `search_fonts`.
 

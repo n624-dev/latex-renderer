@@ -156,10 +156,11 @@ with **Revoke**. Then choose
 **Issue API key**, select the service account, key type, and intended scopes,
 enter a name, and click **Issue**. Use **Copy and close** to capture the secret.
 
-The key form hides `render:fonts:prepare` until the Local MCP tool is available.
-This optional permission covers only the key owner's private fonts. The API
-and `api-keys create --scope` still accept it for new render keys. The tool
-will also require `render:create`, `render:project:read`, `render:fonts:read`
+For Local MCP, select **Find and add my fonts** when issuing a new render key
+in the web form or CLI menu. In `api-keys create --scope` or the API, specify
+`render:fonts:prepare`.
+This unchecked permission covers only the key owner's private fonts from
+sources allowed by the administrator. On the same key, select `render:create`, `render:project:read`, `render:fonts:read`
 and `render:fonts:write`. Each scope grants its usual access independently.
 Rotating a key preserves its scopes.
 
@@ -331,7 +332,7 @@ archives immediately. See the preview and confirmation commands in the
 ### External font permissions
 
 Open **Administration → Fonts → External font downloads** to save the
-download policy. Use the row menu to disable or delete a shared font. If the font is in use, the menu explains why deletion is unavailable. Expand a font name to see why updates are off. For manual uploads, desktop rows show dashes for the result and check time. Phones omit both fields. Google Fonts uses
+download policy. Use the row menu to disable or delete a shared font. If the font is in use, the menu explains why deletion is unavailable. Expand a font name under **Automatic updates** to see why updates are off. For manual uploads, desktop rows show dashes for the result and check time. Phones omit both fields. Google Fonts uses
 a name search. Enter the GitHub repository and choose a release file. For Fontsource choose a family and subset. Selecting a family includes
 every style and all linked collection names. Check the list after a lost reply
 before trying again.
@@ -352,6 +353,7 @@ the response. If none remain available, downloads are off.
 Select at least one when enabling downloads. Each save records the previous
 and new settings in the audit log. Reload after a conflict or an uncertain
 response. The read-only `fontsourcePaused` flag takes precedence after restore.
+In the browser, Fontsource is for administrators only. In MCP, authorized regular users may explicitly select Fontsource for a search. Weekly updates exclude fonts owned by regular users.
 The server checks these settings during downloads and before publishing a weekly update. Manual uploads and API key permissions are independent.
 
 The [browser transfer contract](docs/font-fetch.md#browser-handoff) covers
@@ -367,7 +369,9 @@ not read your account or the current download policy. Check **Administration
 
 Check account storage in **Fonts** in the app. Administration shows shared
 font names and the last available update result. Expand the corresponding row for
-your operation history. For your saved preferences and quota, use
+your operation history. The shared list gives the font version. History
+identifies active and previous versions by their role, without internal numbers.
+For your saved preferences and quota, use
 `n624-latex admin system font-updates --format text` or
 `GET /admin/api/v1/system/font-updates` with `admin:system:read`.
 Use the CLI output for the target ID and revision when saving preferences.
@@ -388,7 +392,9 @@ still trigger notifications. See
 
 Each target can show the last recorded reason
 for deferral and the check time even if the operation is outside recent
-history. Admin Web uses the browser’s time zone. The CLI and API use UTC. The check describes past conditions. A missing record tells you
+history. Admin Web uses the browser’s time zone. The CLI and API use UTC. The check describes past conditions.
+The server left the old version in place at that check. Before another deletion
+attempt it checks safety again. A missing record tells you
 neither whether retirement was deferred nor whether it would be safe.
 
 If a storage change interrupted an update, the history shows the recorded

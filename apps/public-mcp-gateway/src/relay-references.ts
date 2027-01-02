@@ -118,6 +118,18 @@ export const relayResourceUriPattern = new RegExp(
   `^${resourcePrefix}${encodedReference.source.slice(1)}`,
 );
 
+// Newly prepared IDs are bound to this grant even when another connection
+// uses the same public client and profile. Existing object references retain
+// their established lifetime.
+export function preparedFontKind(auth: ConnectionAuthorization) {
+  return JSON.stringify([
+    "prepared-font",
+    auth.id,
+    auth.transportId,
+    auth.localGrantId,
+  ]);
+}
+
 export class RelayReferences {
   readonly #key: Buffer;
   readonly #nonceKey: Buffer;
@@ -218,15 +230,21 @@ export class RelayReferences {
           ? relayReferenceField("projectId")
           : relayReferenceField(key);
       if (field === undefined || typeof value !== "string") return value;
-      try {
-        const opened = this.open(authorization, field.kind, value);
-        if (relayReferenceValueMatches(field, opened)) return opened;
-      } catch (error) {
-        if (
-          !(error instanceof DispatchFailure) ||
-          error.code !== "invalid_reference"
-        )
-          throw error;
+      const kinds =
+        field.kind === "object" && field.entity === "font"
+          ? [field.kind, preparedFontKind(authorization)]
+          : [field.kind];
+      for (const kind of kinds) {
+        try {
+          const opened = this.open(authorization, kind, value);
+          if (relayReferenceValueMatches(field, opened)) return opened;
+        } catch (error) {
+          if (
+            !(error instanceof DispatchFailure) ||
+            error.code !== "invalid_reference"
+          )
+            throw error;
+        }
       }
       throw new DispatchFailure("invalid_reference", key);
     });
@@ -426,11 +444,15 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function publicReferenceJsonSchema(schema: JsonSchema): JsonSchema {
+export function publicReferenceJsonSchema(
+  schema: JsonSchema,
+  personalFonts = false,
+): JsonSchema {
   function visit(value: JsonSchema, field?: string): JsonSchema {
     if (
       field !== undefined &&
-      relayReferenceField(field) !== undefined &&
+      (relayReferenceField(field) !== undefined ||
+        (personalFonts && field === "reference")) &&
       value.type === "string"
     )
       return {

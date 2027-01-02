@@ -62,6 +62,7 @@ import {
   projectNameRequestSchema,
   renderProjectRevisionRequestSchema,
 } from "../apps/internal-api/src/routes.js";
+import { localFontExchange } from "../apps/internal-api/src/local-font-transport.js";
 import {
   adminMutationReasonRequestSchema,
   adminRetentionCleanupSchema,
@@ -365,8 +366,49 @@ function fontBodies(prefix: string): ContractCase[] {
     ],
   ];
 }
+const connectionId = "a".repeat(43);
+const fontLookup = { reference: "b".repeat(43), digest: sha256 };
+const fontCall = (input: object) => ({ action: "call", connectionId, input });
 const gatewayBodies: readonly ContractCase[] = [
   ...fontBodies("/api/v1"),
+  [
+    "POST /api/v1/fonts/preparation",
+    localFontExchange,
+    [
+      { action: "available" },
+      { action: "connect" },
+      { action: "disconnect", connectionId },
+      { action: "renew", connectionId, sequence: 1 },
+      fontCall({
+        action: "search",
+        source: "github-releases",
+        query: "Example/Demo",
+      }),
+      fontCall({
+        action: "search",
+        source: "google-fonts",
+        query: "Noto Sans",
+      }),
+      fontCall({ action: "preview", input: { projectId, revisionId } }),
+      fontCall({ action: "select", ...fontLookup, index: 0, subset: "latin" }),
+      ...["confirm", "cancel", "result"].map((action) =>
+        fontCall({ action, ...fontLookup }),
+      ),
+    ],
+    [
+      { action: "connect", connectionId },
+      { action: "renew", connectionId, sequence: 0 },
+      fontCall({
+        action: "search",
+        source: "fontsource",
+        query: "https://example.test",
+      }),
+      fontCall({ action: "search", source: "debian-main", query: "Test" }),
+      fontCall({ action: "confirm", ...fontLookup, scope: "shared" }),
+      fontCall({ action: "confirm", ...fontLookup, ownerUserId: "other" }),
+      fontCall({ action: "select", ...fontLookup, index: 64 }),
+    ],
+  ],
   [
     "POST /api/v1/projects",
     projectNameRequestSchema,

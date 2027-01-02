@@ -26,6 +26,7 @@ import {
 import {
   checkActionMenu,
   checkScreenSpacing,
+  checkSingleLine,
   checkTextReflow,
   cssPixels,
 } from "../helpers/browser-layout.js";
@@ -3974,11 +3975,17 @@ describe("App render in the selected browser", () => {
   async function renderMixedBatch(
     locale: DisplayLocale,
     failureCount: 1 | 2 | 4,
+    withDetails = false,
   ) {
     const { page, state, errors } = await fixture(undefined, locale);
     const labels = appCatalog(locale);
     await page.setViewportSize({ width: 390, height: 850 });
     state.staged = true;
+    const diagnostics = JSON.stringify({ errors: [] });
+    if (withDetails)
+      await page.route("**/app/api/v1/jobs/*/artifacts/errors.json", (route) =>
+        route.fulfill({ body: diagnostics }),
+      );
     const failedIds = new Set(
       Array.from(
         { length: failureCount },
@@ -4009,7 +4016,20 @@ describe("App render in the selected browser", () => {
           status: "failed",
           errorCode: "LATEX_COMPILE_FAILED",
           errorMessage: null,
-          artifacts: [],
+          artifacts: withDetails
+            ? [
+                {
+                  type: "errors",
+                  relativePath: "errors.json",
+                  size: Buffer.byteLength(diagnostics),
+                  sha256: createHash("sha256")
+                    .update(diagnostics)
+                    .digest("hex"),
+                  createdAt: "2026-01-01T00:00:00.000Z",
+                  downloadUrl: `/api/v1/jobs/${id}/artifacts/errors.json`,
+                },
+              ]
+            : [],
           previews: [],
           retentionExpiresAt: null,
         },
@@ -4035,6 +4055,40 @@ describe("App render in the selected browser", () => {
       failure,
     };
   }
+
+  it.each(["ja", "en"] as const)(
+    "spaces the error download equally between Log and Technical information in %s",
+    async (locale) => {
+      const { page, failure, labels, errors } = await renderMixedBatch(
+        locale,
+        1,
+        true,
+      );
+      await failure.locator(".row-details > summary").click();
+      const action = failure.getByRole("button", {
+        name: labels.errorDetails,
+        exact: true,
+      });
+      await action.waitFor();
+      for (const width of [1280, 390, 320]) {
+        await page.setViewportSize({ width, height: 850 });
+        const log = await failure
+          .locator(".logs details[open] > summary")
+          .boundingBox();
+        const button = await action.boundingBox();
+        const info = await failure
+          .locator(".job-technical > summary")
+          .boundingBox();
+        if (!log || !button || !info)
+          throw new Error("Missing diagnostic controls");
+        const above = button.y - log.y - log.height;
+        const below = info.y - button.y - button.height;
+        expect(above).toBeGreaterThanOrEqual(8);
+        expect(Math.abs(above - below)).toBeLessThanOrEqual(1);
+      }
+      expect(errors).toEqual([]);
+    },
+  );
 
   async function failedBatch(locale: "ja" | "en") {
     const batch = await renderMixedBatch(locale, 1);
@@ -4194,6 +4248,7 @@ describe("App render in the selected browser", () => {
         expect(Math.abs(button.x - message.x)).toBeLessThanOrEqual(1);
       }
       await checkTextReflow(notice);
+      if (locale === "ja") await checkSingleLine(notice, "ませんでした。");
     }
   }
 
@@ -4208,6 +4263,7 @@ describe("App render in the selected browser", () => {
       });
       await page.locator("#app-retry-failed-render").click();
       await checkUnconfirmed(page, locale, 2);
+      expect(await page.locator("#app-pdf-save-scope").isVisible()).toBe(true);
       await page.locator("#app-render-form").dispatchEvent("submit");
       expect(await page.locator("#app-check-retry").isEnabled()).toBe(true);
       expect(await page.locator('[data-run="succeeded"]').count()).toBe(3);
@@ -4224,6 +4280,7 @@ describe("App render in the selected browser", () => {
       await page.route("**/app/api/v1/jobs/*/retry", (route) => route.abort());
       await page.locator("#app-retry-failed-render").click();
       await checkUnconfirmed(page, locale, 3);
+      expect(await page.locator("#app-pdf-save-scope").isVisible()).toBe(true);
       expect(await rows.locator('[data-run="unconfirmed"]').count()).toBe(3);
       expect(await failure.count()).toBe(1);
       const more = failure.locator(".row-details > summary");
@@ -4247,7 +4304,8 @@ describe("App render in the selected browser", () => {
                   box.height,
                 ];
               }),
-            );
+            )
+            .then((boxes) => boxes.map((box) => box.map(cssPixels)));
         const before = await positions();
         await more.press("Enter");
         await failure.locator(".inputs h2").waitFor();
@@ -4318,6 +4376,25 @@ describe("App render in the selected browser", () => {
     for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 850 });
       await checkRowActions(rows, width);
+      expect(
+        await page.locator("#app-download-successful-render").innerText(),
+      ).toBe(locale === "ja" ? "PDFをまとめて保存" : "Save all PDFs");
+      const scope = page.locator("#app-pdf-save-scope");
+      await checkTextReflow(scope);
+      const counts = page.locator("#app-render-batch-summary > span");
+      expect(await counts.count()).toBe(2);
+      for (const count of await counts.all()) await checkSingleLine(count);
+      expect(await scope.innerText()).toBe(
+        locale === "ja"
+          ? "PDFの生成に成功した分だけ保存します。"
+          : "Only successfully generated PDFs are included.",
+      );
+      const button = await page
+        .locator("#app-download-successful-render")
+        .boundingBox();
+      const note = await scope.boundingBox();
+      if (!button || !note) throw new Error("Missing PDF save controls");
+      expect(note.y - button.y - button.height).toBeLessThanOrEqual(12);
       const reset = await page.locator("#app-reselect").evaluate((node) => {
         const { right, height, top, bottom } = node.getBoundingClientRect();
         const title = document
@@ -4379,7 +4456,8 @@ describe("App render in the selected browser", () => {
       expect(first.left).toBe(title.left);
       expect(first.height).toBeGreaterThanOrEqual(44);
       expect(last.height).toBeGreaterThanOrEqual(44);
-      expect(first.top).toBeGreaterThanOrEqual(issue.bottom);
+      expect(first.top - issue.bottom).toBeGreaterThanOrEqual(8);
+      expect(last.top - issue.bottom).toBeGreaterThanOrEqual(8);
       expect(last.left - first.right).toBeGreaterThanOrEqual(6);
       expect(last.top).toBeLessThan(first.bottom);
       expect(last.right).toBeLessThanOrEqual(width);
@@ -4548,8 +4626,10 @@ describe("App render in the selected browser", () => {
       });
       await hint.waitFor();
       const first = items.locator(".document-row").first();
-      for (const width of [390, 1280]) {
+      for (const width of [320, 390, 1280]) {
         await page.setViewportSize({ width, height: 850 });
+        await checkTextReflow(hint);
+        if (locale === "en") await checkSingleLine(hint, "this page.");
         const hintEnd = await hint.evaluate(
           (node) => node.getBoundingClientRect().bottom,
         );
@@ -4733,6 +4813,18 @@ describe("App render in the selected browser", () => {
     expect(
       await page.locator("#app-download-successful-render").innerText(),
     ).toBe("Save all PDFs");
+    const scope = page.locator(
+      "#app-download-successful-render + #app-pdf-save-scope",
+    );
+    expect(await scope.innerText()).toBe(
+      "Only successfully generated PDFs are included.",
+    );
+    expect(
+      await page
+        .locator("#app-download-successful-render")
+        .getAttribute("aria-describedby"),
+    ).toBe("app-pdf-save-scope");
+    await checkTextReflow(scope);
     const downloading = page.waitForEvent("download");
     await page.locator("#app-download-successful-render").click();
     expect((await downloading).suggestedFilename()).toBe(
@@ -4866,6 +4958,18 @@ describe("App render in the selected browser", () => {
           throw new Error(
             `Missing visible history link or conversion row at ${width}px`,
           );
+        const title = await page
+          .getByRole("heading", { name: labels.recentConversions, exact: true })
+          .boundingBox();
+        if (!title) throw new Error("Missing recent conversions heading");
+        expect(
+          Math.abs(title.y + title.height / 2 - link.y - link.height / 2),
+        ).toBeLessThanOrEqual(2);
+        expect(await history.innerText()).toBe(
+          width <= 360 ? labels.history : labels.allConversionHistory,
+        );
+        if (width <= 390)
+          expect(cssPixels(link.height)).toBeGreaterThanOrEqual(44);
         expect(
           Math.abs(link.x + link.width - (row.x + row.width)),
           `History alignment at ${width}px`,
@@ -5236,6 +5340,7 @@ describe("App render in the selected browser", () => {
     expect(
       await page.locator("#app-render-batch-summary + .actions").isHidden(),
     ).toBe(true);
+    expect(await page.locator("#app-pdf-save-scope").isHidden()).toBe(true);
     expect(await summary.innerText()).toContain("Failed 2");
     expect(await page.locator('[data-run="unconfirmed"]').count()).toBe(3);
     expect(await page.locator('[data-run="failed"]').count()).toBe(2);
@@ -5520,6 +5625,12 @@ describe("App render in the selected browser", () => {
     expect(
       await page.locator("#app-render-form .primary:visible").innerText(),
     ).toBe("PDFをまとめて保存");
+    expect(await page.locator("#app-pdf-save-scope").isHidden()).toBe(true);
+    expect(
+      await page
+        .locator("#app-download-successful-render")
+        .getAttribute("aria-describedby"),
+    ).toBeNull();
     expect(await start(page).isEnabled()).toBe(true);
     await page.locator("#app-reselect").click();
     await page

@@ -59,10 +59,14 @@ const attempted = { status: "attempted", publication: "unpublished" };
 
 function fixture(
   mode: "inspection" | "registration" | "worker mismatch" = "inspection",
+  preciseExpiry = false,
 ) {
   if (mode === "inspection") vi.useFakeTimers();
   else {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    // Freeze both clock sources for the exact 15 s boundary. Real timers still run.
+    vi.useFakeTimers({
+      toFake: preciseExpiry ? ["Date", "performance"] : ["Date"],
+    });
     vi.setSystemTime(releaseTime);
   }
   const logs = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -157,6 +161,9 @@ function fixture(
   );
   const readReceipt = vi.fn(() => state.receipt);
   const locks: boolean[] = [];
+  // Keep the offline fixture behind the same middleware without shadowing
+  // the production handler registered by createInternalApp.
+  const offlinePath = "/internal/v1/fonts/preparation/offline";
   function start() {
     const app = product();
     const registry = mountOfflineLocalFonts(
@@ -187,6 +194,7 @@ function fixture(
               };
             },
           },
+      offlinePath,
     );
     return { app, ...registry };
   }
@@ -205,10 +213,7 @@ function fixture(
         calls.push(body);
         expect(url.pathname).toBe("/api/v1/fonts/preparation");
         expect(init.redirect).toBe("error");
-        const response = await api.app.request(
-          url.pathname.replace("/api/v1", "/internal/v1"),
-          init,
-        );
+        const response = await api.app.request(offlinePath, init);
         if (state.lose === body.action) {
           await response.text();
           throw new Error("Reply lost");
@@ -439,7 +444,7 @@ it("keeps lost replies unknown and allows only original-key read-only evidence a
   expect(f.attempt).toHaveBeenCalledOnce();
 });
 
-it("keeps legacy clients and the default internal router unchanged", async () => {
+it("keeps legacy clients unchanged and checks their grant on the installed route", async () => {
   const f = fixture();
   const legacy = f.client(f.issue(true).token);
   const request = await connectLocalMcp(legacy.server);
@@ -449,13 +454,21 @@ it("keeps legacy clients and the default internal router unchanged", async () =>
   expect(list).toEqual(await old("tools/list", {}));
   await original.close();
   expect(f.calls).toEqual([]);
-  expect(
-    (
-      await f
-        .product()
-        .request("/internal/v1/fonts/preparation", { method: "POST" })
-    ).status,
-  ).toBe(404);
+  const response = await f.product().request("/internal/v1/fonts/preparation", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + f.issue(true).token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "connect" }),
+  });
+  expect(response.status).toBe(403);
+  expect(await response.json()).toMatchObject({
+    error: {
+      code: "INSUFFICIENT_SCOPE",
+      details: { missingScopes: ["render:fonts:prepare"] },
+    },
+  });
   await expect(legacy.preview()).rejects.toMatchObject({
     code: "INSUFFICIENT_SCOPE",
   });
@@ -511,7 +524,10 @@ it.each([
 ])(
   "binds Local confirmation to the issuing SQLite transaction (%s)",
   async (fault) => {
-    const f = fixture(fault === "worker mismatch" ? fault : "registration");
+    const f = fixture(
+      fault === "worker mismatch" ? fault : "registration",
+      fault === "expiry",
+    );
     const c = f.client();
     const view = await c.preview();
     const proof = f.proof(view);

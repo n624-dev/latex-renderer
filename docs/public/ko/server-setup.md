@@ -6,8 +6,8 @@ description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS �
 navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
-revision: "575c43010859"
-translatedFrom: "8d2377fb6e50"
+revision: "aabad066c6f8"
+translatedFrom: "3991bc9caa93"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -278,15 +278,9 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 다운로드할 출처를 선택하고 다운로드를 허용한 뒤 저장하세요. 일반 사용자에게는 별도로 허용하세요.
 
-관리자가 배포처에서 다운로드를 허용하고 소유자가 대상과 주간 일반 업데이트를 켭니다. 안전 검사는 자동으로 진행합니다. 고정 버전과 복원 후 일시 중지는 유지됩니다.
+브라우저에서는 관리자만 Fontsource를 사용할 수 있습니다. MCP에서는 다운로드가 허용된 일반 사용자도 검색할 때 Fontsource를 선택할 수 있습니다. 복원 후에는 확인이 끝날 때까지 두 경로 모두 중지됩니다.
 
-참조 중인 이전 버전은 보호됩니다. 참조가 없는 상태로 30일이 지나야 삭제할 수 있습니다. 서버는 백업 파일의 생성, 검사, 게시가 끝나고 백업 생성 작업이 글꼴을 모두 읽었는지 확인합니다. 현재 세대에서 같은 백업 파일의 검증에도 성공해야 합니다.
-
-삭제할 때 외부 전송이 끝날 때까지 기다리지 않습니다. 전송 실패 알림은 계속 보냅니다.
-
-본인의 업데이트 대상과 기록을 보려면 시스템 정보 읽기 권한이 있는 관리자 키로 다음 명령을 실행하세요. 필요한 읽기 권한은 `admin:system:read`입니다. 응답의 회수 설정은 고정값이므로 실제 회수 여부를 알 수 없습니다.
-
-`n624-latex admin system font-updates --format text`
+[내 업데이트 대상과 기록을 확인합니다](/ko/docs/updates/#font-updates)
 
 ## 알림 전송 {#notification-delivery}
 

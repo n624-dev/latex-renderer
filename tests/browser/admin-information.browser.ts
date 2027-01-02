@@ -3213,7 +3213,10 @@ it.each(["ja", "en"] as const)(
     await page.locator("#key-create").click();
     const fields = page.locator('[data-key-kind="render"]');
     expect(await fields.locator('[value="render:fonts:prepare"]').count()).toBe(
-      0,
+      1,
+    );
+    expect(await fields.innerText()).toContain(
+      adminLabels(locale)("findMyFonts"),
     );
     expect(await fields.innerText()).not.toMatch(/render:|Local MCP/);
     expect(
@@ -3276,7 +3279,7 @@ it.each(["ja", "en"] as const)(
   },
 );
 
-it("selects an explicit account outside the first page and keeps scope labels aligned", async () => {
+it.each([false, true])("issue key, fonts %s", async (selectFonts) => {
   const { page, errors, mutations, accountState } = await fixture("keys", {
     query: `?account=${requestedId}`,
     pagedAccounts: true,
@@ -3289,7 +3292,8 @@ it("selects an explicit account outside the first page and keeps scope labels al
   expect(await page.locator('[name="account"]').inputValue()).toBe(requestedId);
   expect(await page.locator('[name="scope"]:checked').count()).toBe(2);
   const prepare = page.locator('input[value="render:fonts:prepare"]');
-  expect(await prepare.count()).toBe(0);
+  expect(await prepare.count()).toBe(1);
+  expect(await prepare.isChecked()).toBe(false);
   expect(await page.getByText(messages("preparePrivateFonts")).count()).toBe(0);
   const optional = page.locator('input[value="render:fonts:write"]');
   expect(await optional.isChecked()).toBe(false);
@@ -3308,8 +3312,24 @@ it("selects an explicit account outside the first page and keeps scope labels al
   await readOwn.check();
   expect(await note.isVisible()).toBe(true);
   await page.locator("#dialog-key-kind").selectOption("admin");
+  expect(await prepare.isDisabled()).toBe(true);
+  expect(await prepare.isVisible()).toBe(false);
   expect(await note.isVisible()).toBe(false);
   await page.locator("#dialog-key-kind").selectOption("render");
+  expect(await prepare.isChecked()).toBe(false);
+  if (selectFonts) {
+    for (const scope of [
+      "render:project:read",
+      "render:fonts:read",
+      "render:fonts:write",
+    ]) {
+      const box = page.locator(`input[value="${scope}"]`);
+      expect(await box.isChecked()).toBe(false);
+      await box.check();
+    }
+    expect(await prepare.isChecked()).toBe(false);
+    await prepare.check();
+  }
   const draftRead = page.locator(
     'input[name="scope"][value="render:draft:read"]',
   );
@@ -3335,7 +3355,15 @@ it("selects an explicit account outside the first page and keeps scope labels al
   );
   expect(mutations[0]?.csrf).toBe("fixture-csrf");
   expect(JSON.parse(mutations[0]?.body ?? "{}")).toMatchObject({
-    scopes: ["render:create", "render:read:own", "render:draft:read"],
+    scopes: [
+      "render:create",
+      "render:read:own",
+      ...(selectFonts ? ["render:project:read"] : []),
+      "render:draft:read",
+      ...(selectFonts
+        ? ["render:fonts:read", "render:fonts:write", "render:fonts:prepare"]
+        : []),
+    ],
   });
   const value = page.locator("[data-issued-credential]");
   await expect.poll(() => value.textContent()).toBe(fixtureCredential);

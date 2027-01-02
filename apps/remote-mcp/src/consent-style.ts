@@ -165,6 +165,7 @@ header > span { display:flex; align-items:center; gap:var(--space-2); min-inline
 header > span img { flex:none }
 header bdi, form > *, dl > *, .permissions li { min-inline-size:0 }
 h1,h2 { text-wrap:balance }
+@media (max-width:720px) { h1 { font-size:1.375rem } }
 main { width:min(100%,var(--shell)); margin:auto; padding:2rem var(--gutter) 5rem }
 main > * + *, section > * + *, form > * + * { margin-block-start:1rem }
 section { margin-block-start:2.25rem }
@@ -202,6 +203,9 @@ form:has(.connection-methods) { justify-content:center; gap:var(--space-5); marg
 }
 form + form { border-top:var(--border); padding-top:1rem }
 form button { flex:1 1 auto }
+form:has(> button[value=approve]) { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-2) }
+form:has(> button[value=approve]) > :is(button,.btn) { width:100%; min-block-size:2.75rem }
+main:has(button[value=approve]) { font-size:var(--font-sm) }
 .field label { margin:0 }
 .field input { max-width:100% }
 form button.quiet { flex:0 1 auto }

@@ -98,7 +98,23 @@ def restored:
     .slot == $new.slot and .updaterCommit == $new.commit and (.workerPid | test("^[1-9][0-9]*$")) and
     .recoveryPoint == $new.recoveryPoint and (.ciphertext | hash) and .ciphertext == $new.ciphertext and .ownerLogin == true and .render == true);
 
-restored and (.[:-3] |
+def mcp:
+  (map(select(.phase=="stable-font-access"))[0].worker) as $uid |
+  (.[-7:-3] | map(.phase)) == ["stable-mcp-local","stable-mcp-direct","stable-mcp-agent","stable-mcp-public"] and
+  all(.[-7:-3][]; .cell == $cell) and
+  all(.[-7:-4][];
+    .scope=="private" and .source=="google-fonts" and (.googleCommit | test("^[a-f0-9]{40}$")) and
+    (.fontId | test("^font_[0-9a-f]{32}$")) and (.original | hash) and (.sha256 | hash) and (.pdf | hash) and
+    .receipt.worker==$uid and (.receipt.request | hash) and .receipt.error==null and
+    .receipt.original==.original and .receipt.output==.sha256 and
+    all([.disabled,.ungranted,.explicit,.revoked,.replay,.cancelled,.debianHidden,.relayUnchanged,.restored][]; .==true)) and
+  (.[-7:-4] | map(.family)==["Actor","Alata","Aboreto"] and
+    (map(.fontId)|unique|length)==3 and (map(.original)|unique|length)==3 and (map(.receipt.request)|unique|length)==3) and
+  .[-5].original!=(map(select(.phase=="stable-font-user"))[0].original) and
+  (.[-5] | all([.enrolled,.paired,.sealed,.retired,.guestRestored][]; .==true)) and
+  .[-4].loopbackRejected==true;
+
+restored and mcp and (.[:-7] |
 .[-2] as $google | del(.[-2]) | .[-2] as $user |
 .[-3] as $admin | .[1].slot as $slot | .[-8].worker as $worker | .[-6].refresh.id as $prior |
 ($google | .phase == "stable-font-google" and .cell == $cell and .relayUnchanged == true and .restored == true and

@@ -6,8 +6,8 @@ description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP e
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "b0647f74c549"
-translatedFrom: "434e246d9fa8"
+revision: "29f0930c826f"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}
@@ -37,6 +37,8 @@ Pour utiliser un moteur autre que LuaLaTeX, sélectionnez-le dans **Destination 
 **[Polices](/app/fonts/)** Consultez l’espace utilisé. Sélectionnez un nom pour voir les styles, la date d’ajout et la licence. Avant le partage, vérifiez les restrictions d’incorporation de chaque style.
 
 Dans la [gestion des polices](/admin/fonts/), dépliez une ligne des mises à jour automatiques pour voir l’historique d’une police partagée que vous avez ajoutée. Vos autres historiques figurent sous la liste. Les polices appartenant aux utilisateurs ordinaires sont exclues des mises à jour hebdomadaires.
+
+**Si la suppression a été reportée** Le serveur a conservé l’ancienne version. Avant de réessayer, il vérifiera si la suppression est sans risque.
 
 Choisissez une source autorisée. Recherchez un nom dans Google Fonts et Fontsource. Dans Fontsource, choisissez un sous-ensemble. La dernière version au format WOFF2 est utilisée. Dans GitHub Releases, saisissez `owner/repository` et choisissez un fichier. La dernière version stable est présélectionnée. L’envoi de fichiers dépend d’une autorisation distincte.
 

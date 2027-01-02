@@ -2,7 +2,10 @@ import { aiMessages } from "@latex-renderer/shared/ai-messages";
 import type { Page } from "playwright";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { startGatewayFixture } from "../helpers/gateway-screen.js";
+import {
+  openGatewayScreen,
+  startGatewayFixture,
+} from "../helpers/gateway-screen.js";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import { expect, it } from "vitest";
 import { browserMessages } from "../../apps/public-mcp-gateway/src/browser-messages.js";
@@ -119,6 +122,32 @@ async function checkConnectionMethods(page: Page, locale: "ja" | "de") {
   }
 }
 
+it.each(["ja", "en"] as const)(
+  "shows the private font grant selected on the Renderer without another checkbox in %s",
+  async (locale) => {
+    const browser = await launchTestBrowser();
+    try {
+      const page = await newTestPage(browser, {
+        ignoreHTTPSErrors: true,
+        javaScriptEnabled: false,
+        locale,
+      });
+      await openGatewayScreen(page, "approval", true);
+      const t = aiMessages[locale];
+      expect(
+        await page.locator(".permissions li span").allTextContents(),
+      ).toEqual([t.readScope, t.renderScope, t.prepareFontsScope]);
+      expect(
+        await page.locator(".permissions small").allTextContents(),
+      ).toEqual([t.readHint, t.renderHint, t.prepareFontsHint]);
+      expect(await page.getByRole("checkbox").count()).toBe(0);
+      await checkConsentLayout(page);
+    } finally {
+      await browser.close();
+    }
+  },
+);
+
 it.each([
   ["127.0.0.1", "deny", "ja"],
   ["127.0.0.1", "deny", "de"],
@@ -206,6 +235,12 @@ it.each([
         await page.locator('button[value="status"]').click();
         expect(await page.locator("button[value=approve]").innerText()).toBe(
           t.allowConnection,
+        );
+        expect(await page.locator("button[value=deny]").innerText()).toBe(
+          t.denyConnection,
+        );
+        expect(await page.locator("main").innerText()).not.toContain(
+          t.prepareFontsHint,
         );
         expect(await page.locator("dd").allTextContents()).toContain(
           t.signedInAccount + " local-user",

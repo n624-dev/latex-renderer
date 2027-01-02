@@ -6,52 +6,24 @@ description: Apply a stable release, verify the update, and choose a recovery or
 navOrder: 68
 updated: "2027-01-02"
 since: "v1.3.6"
-revision: "094e9ce6a545"
-translatedFrom: "5a02f5715f50"
+revision: "6d52afa24013"
+translatedFrom: "c2a9b7521c4b"
 ---
 
 ## Permission changes since v1.12.2 Stable {#permission-changes}
 
-Two optional permissions cover downloading and registering your own private fonts only. Shared fonts and other users’ fonts are excluded. Both default to off. Updates, reconnection and key rotation never add them automatically to existing approvals, legacy `mcp` grants or keys.
+Updates, reconnection and key rotation grant no extra permissions to existing connections, API keys or legacy `mcp` grants.
+
+You can add fonts only for yourself. Downloads need administrator approval and your explicit choice. Both permissions are off by default.
 
 - For Remote and public MCP, reconnect, select **Allow personal font downloads and registration** (`mcp:fonts:prepare`) on the Renderer consent page, approve and refresh the tool list.
-- `render:fonts:prepare` — Local MCP will fetch and register only the key owner's private fonts. Without this permission the tool stays off the list. Until the tool is available, the admin web form for issuing keys hides this permission. The tool also requires `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Existing keys never gain this permission through rotation, updates or reconnection.
+- New Local MCP render key — **Find and add my fonts** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
 
-If you skip the permission, the tool will stay hidden even after release. Only your choice is saved.
+Administrators can check the next automatic backup time. Older settings may hide it.
 
-Administrators can save all external font settings in one Admin API request. Downloads and access for regular users default to off, including on existing servers. Only Google Fonts is preselected. Saving does not start downloads or automatic updates.
-
-For server administrators, only `backup request` gains read access to four properties of `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) to show the next automatic backup time. It cannot change timers, query other timers or list jobs. Older policies may leave the time unavailable.
-
-The only write exception for `latex-renderer-ingress-completion.service`, which checks HTTPS recovery after boot, is `/etc/latex-renderer/installation-transaction`. Users gain no privileges.
+[Font settings and requirements](/en/docs/server-setup/#font-status)
 
 ## Before updating {#更新する前に}
-
-In [Administration](/admin/fonts/), choose the sources for shared fonts and check the latest update results. Open [Fonts](/app/fonts/) in the app for your storage usage.
-
-To disable or delete a shared font, open the menu at the end of its row. Expand the font name to see why automatic updates are off. Fonts added manually are excluded.
-
-You can add files with downloads off. Account usage includes active holds. Remaining quota does not guarantee free disk space.
-
-An administrator allows downloads from the source. The owner enables the target and weekly normal updates. Safety checks run automatically. Pinned versions and pauses after restore stay in place.
-
-If a change in storage location cancelled an update, the operation history shows that reason.
-
-History keeps the successful update and shows when you can no longer roll back because the version was removed.
-
-Old versions stay protected for 30 days after the last reference is removed. The server checks that backup creation, inspection and publication are complete and that the backup process has finished reading fonts. The same archive must pass verification in the current generation.
-
-The server does not wait for the upload to finish before removing old versions. Upload failures still trigger notifications.
-
-Even with shortened history, each target can show the last recorded reason for deferral and the check time. Current backup activity is unknown. A missing record establishes neither a deferral nor safe conditions for removal.
-
-The command shows up to 10 targets and the last 10 operations for each. The fixed value for removing old versions does not show whether the server is currently removing them.
-
-`n624-latex admin system font-updates --format text`
-
-Save preferences for an existing target of your own. This example enables the target and weekly normal updates and leaves security updates off. All three default to off. Replace the ID, revision and reason. Read again after a conflict. Saving preferences starts no updates. Only weekly normal updates can run automatically. Saving requires `admin:system:write`.
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | What you want to change | Where to change it |
 | --- | --- |
@@ -59,7 +31,8 @@ Save preferences for an existing target of your own. This example enables the ta
 | TeX Live version or languages | **Administration → TeX environment**. See [Configure the TeX environment](/en/docs/self-hosting/#tex環境の初期設定). |
 | Local `n624-latex` APT package | [Update the APT package](/en/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/en/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[Upgrading from v1.6.9 or earlier](/en/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [Create and verify an encrypted backup](/en/docs/backups/#手動で作成する).
 2. Choose a time when few users have active conversion jobs.
 3. Leave maintenance mode at `normal`. The updater stops and starts the necessary services and runs a test conversion.
@@ -86,7 +59,7 @@ The page shows **Failed step** or **Last confirmed step**, the cause, the curren
 
 - If the old update page shows `Release vX has no latex-renderer-server-X.tar.gz asset`, your host needs preflight. If you tried to apply the release, run a successful update check before continuing.
 - `Update preflight paused.` Finish any pending work or required recovery and rerun the same command. Repair or reinstall any listed tool from a trusted package before retrying.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- If the updater switch was interrupted, run this recovery command before retrying. `sudo /usr/bin/n624-latex server updater-bootstrap recover`
 - **`UPDATE_MAINTENANCE_ACTIVE`.** Check for ongoing maintenance work. Return maintenance mode to `normal` before starting the update.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** Follow [Review a recovery point after an unsuccessful update](/en/docs/backups/#更新失敗後の復旧点を確認する).
 
@@ -121,6 +94,28 @@ Under **Update policy**, choose between checking and notifying only (the default
 - Automatic updates apply only to stable releases.
 - When an automatic update starts, its systemd service waits for that update to finish. It succeeds once both the application and the updater have switched over, and it records a failure if the update stops or fails.
 - To test a release candidate in a dedicated test environment, enter its published tag explicitly in the form `vX.Y.Z-rc.N`.
+
+## Font settings and requirements {#font-updates}
+
+In [Administration](/admin/fonts/), choose the sources for shared fonts and check the latest update results. Open [Fonts](/app/fonts/) in the app for your storage usage.
+
+Weekly updates cover only fonts owned by administrators and server owners. An administrator allows downloads from the source. The owner enables the target and weekly normal updates. Safety checks run automatically. Pinned versions and pauses after restore stay in place.
+
+An old version can be removed only after 30 consecutive days without references and once the server confirms a completed, verified backup for the current installation.
+
+Retirement does not wait for upload to finish. Upload failures still trigger notifications.
+
+Check your update targets and history (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+Enable weekly updates only (`admin:system:write`). Replace `<id>` and `<revision>` with the numbers shown above and `Review` with your reason. Saving does not start an update.
+
+```sh
+n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## Roll back to the previous version {#前の版へ戻す}
 

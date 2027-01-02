@@ -1,10 +1,11 @@
-import type { OfflineFontContext } from "./font-relay.js";
+import type { FontRelayContext } from "./font-relay.js";
 import {
   fontRelayHeader,
   personalPreparation,
 } from "@latex-renderer/contracts/font-preparation";
 import { randomUUID } from "node:crypto";
 import {
+  mayPrepareFonts,
   rendererMcpToolPolicies,
   prepareFontsScope,
   type RendererMcpScope,
@@ -22,7 +23,7 @@ import type { RelayAttachmentReader } from "./relay-attachment.js";
 
 export async function dispatchRelayOperation(options: {
   handler: McpHttpHandler;
-  offlineFont?: OfflineFontContext;
+  font?: FontRelayContext;
   attachments?: RelayAttachmentReader;
   publicOrigin: string;
   userId: string;
@@ -31,8 +32,8 @@ export async function dispatchRelayOperation(options: {
   operation: RendererRelayOperation;
   signal: AbortSignal;
 }): Promise<Response> {
-  const { operation, scopes, offlineFont } = options;
-  const extended = offlineFont?.fontRpcId && personalPreparation({ operation });
+  const { operation, scopes, font } = options;
+  const extended = font?.fontRpcId && personalPreparation({ operation });
   let params: Record<string, unknown>;
   if (operation.method === "tools/call") {
     if (operation.name === "check_renderer_availability")
@@ -41,12 +42,14 @@ export async function dispatchRelayOperation(options: {
           available: true,
           scopes,
           generation: requestGeneration(),
-          ...(offlineFont && { fontRpc: 1 }),
-          ...(offlineFont?.relay.tool &&
-            (offlineFont.principal.kind !== "agent" ||
-              offlineFont.principal.approved) && { fontTool: 1 }),
+          ...(font && { fontRpc: 1 }),
+          ...(font?.relay.tool &&
+            mayPrepareFonts(scopes) &&
+            (font.principal.kind !== "agent" || font.principal.approved) && {
+              fontTool: 1,
+            }),
         },
-        offlineFont?.principal.kind === "agent"
+        font?.principal.kind === "agent"
           ? { headers: { [fontRelayHeader]: "1" } }
           : undefined,
       );
@@ -94,15 +97,15 @@ export async function dispatchRelayOperation(options: {
       jsonrpc: "2.0",
       method: operation.method,
       params,
-      id: offlineFont?.fontRpcId ?? randomUUID(),
+      id: font?.fontRpcId ?? randomUUID(),
     }),
   });
   const response =
-    extended && offlineFont.fontRpcId
-      ? await offlineFont.relay.call(
-          offlineFont.principal,
+    extended && font.fontRpcId
+      ? await font.relay.call(
+          font.principal,
           scopes,
-          offlineFont.fontRpcId,
+          font.fontRpcId,
           request,
           operation.method === "tools/call" ? operation.arguments : undefined,
         )

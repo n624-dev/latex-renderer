@@ -56,7 +56,7 @@ export class AgentGatewayConnection {
       maximumBytes: number;
       capacity: number;
       timeoutMs: number;
-      offlineFonts?: boolean;
+      legacyFontRelay?: boolean;
       execute: (
         method: string,
         payload: unknown,
@@ -160,20 +160,30 @@ export class AgentGatewayConnection {
     const { execute } = this.options;
 
     if (method === "renderer.call" || method === "renderer.attachment.v1") {
-      const offline =
-        this.options.offlineFonts && method === "renderer.call" && generation;
-      const input = offline
-        ? readFontRelayRequest(payload).request
-        : rendererRelayRequestSchema.parse(payload);
-      if (offline && input.instanceId !== this.options.instanceId)
+      const files =
+        !this.options.legacyFontRelay &&
+        method === "renderer.call" &&
+        generation;
+      const parsed = files ? readFontRelayRequest(payload) : undefined;
+      const input =
+        parsed?.request ?? rendererRelayRequestSchema.parse(payload);
+      if (files && input.instanceId !== this.options.instanceId)
         throw new Error("Invalid relay instance");
+      if (parsed?.fontDeadline !== undefined) {
+        const remaining = parsed.fontDeadline - Date.now();
+        if (remaining <= 0) throw new Error("Expired font request");
+        signal = AbortSignal.any([
+          signal,
+          AbortSignal.timeout(Math.min(remaining, this.options.timeoutMs)),
+        ]);
+      }
       const { operation } = input;
       if (
-        offline &&
+        files &&
         operation.method === "tools/call" &&
         operation.name === "check_renderer_availability"
       )
-        return execute(method, payload, signal, offline);
+        return execute(method, payload, signal, files);
       if (
         isAttachmentCall(operation) &&
         (!attachmentRelay || method !== "renderer.attachment.v1")

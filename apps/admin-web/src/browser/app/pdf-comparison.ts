@@ -28,7 +28,7 @@ function report(value: Comparison) {
   const { comparedPages, changedPreviewPages, maxPageSidePixels } =
     value.visualCoverage;
   const link = (job: string, n: number, label: string) =>
-    `<a class="link" href="/app/jobs/${encodeURIComponent(job)}/?page=${n}#preview">${label} <span class="nowrap">${m("pageNumber", { page: n })}</span></a>`;
+    `<a class="link" href="/app/jobs/${encodeURIComponent(job)}/?page=${n}#preview"><span>${label} <span class="nowrap">${m("pageNumber", { page: n })}</span></span></a>`;
   return `<dl class="details">
     <dt>${m("pdfMetadata")}</dt><dd>${observed(value.pdfMetadata)}</dd>
     <dt>${m("pdfText")}</dt><dd>${observed(value.extractedText)}</dd>
@@ -87,8 +87,39 @@ export function installComparison(
   let cursor: string | null = null,
     appended = false,
     pending = false;
-  let lastNumber = 0;
   const options = new Map<string, HTMLOptionElement>();
+  function labelOptions() {
+    // A later page can add a collision with a previously unique minute.
+    const minutes = new Map<string, number>();
+    for (const { dataset } of options.values()) {
+      const minute = dataset.minute ?? "";
+      minutes.set(minute, (minutes.get(minute) ?? 0) + 1);
+    }
+    const groups = new Map<string, HTMLOptionElement[]>();
+    for (const option of options.values()) {
+      const { minute = "", createdAt, document: name, engine } = option.dataset;
+      const label =
+        minutes.get(minute) === 1
+          ? minute
+          : [formatDate(createdAt, appLanguage(), "log"), name, engine]
+              .filter(Boolean)
+              .join(" ");
+      const key = label
+        .trim()
+        .replace(/[ \t\r\n]+/g, " ")
+        .normalize();
+      const group = groups.get(key) ?? [];
+      group.push(option);
+      groups.set(key, group);
+    }
+    for (const [label, group] of groups) {
+      group.forEach((option, index) => {
+        // Only indistinguishable copies need a position within their group.
+        const text = group.length === 1 ? label : `(${index + 1}) ${label}`;
+        if (option.textContent !== text) option.textContent = text;
+      });
+    }
+  }
   function describeSelection() {
     const selected = select.selectedOptions.item(0)?.dataset;
     required(selection.querySelector("bdi"), "document").textContent =
@@ -113,8 +144,8 @@ export function installComparison(
       }
       const option = options.get(item.id) ?? new Option("", item.id);
       option.dataset.dated = "";
-      option.dataset.number ??= String(++lastNumber);
-      option.textContent = `#${option.dataset.number} ${formatDate(item.createdAt, appLanguage())}`;
+      option.dataset.createdAt = item.createdAt;
+      option.dataset.minute = formatDate(item.createdAt, appLanguage());
       option.dataset.document = item.documentName ?? item.entrypoint;
       option.dataset.engine = formatEngine(item.engine ?? "");
       if (!options.has(item.id)) {
@@ -130,6 +161,8 @@ export function installComparison(
           options.delete(id);
         }
     }
+    labelOptions();
+    if (options.has(selected)) select.value = selected;
     if (!first || !appended || !value.nextCursor) cursor = value.nextCursor;
     more.hidden = !cursor;
     select.disabled = compare.disabled = !options.size;

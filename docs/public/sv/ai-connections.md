@@ -4,10 +4,10 @@ category: AI och MCP
 title: AI-anslutningar (Egen server)
 description: Anslut ChatGPT eller Claude till din egen Renderer och hantera åtkomsten.
 navOrder: 46
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "41c769991911"
-translatedFrom: "dfd0754ec736"
+revision: "3015c624dd43"
+translatedFrom: "7f8d55c7d23f"
 ---
 
 Använd den här guiden för att ansluta till din egen server via den offentliga gatewayen. [AI-anslutningar (Den här webbplatsen)](/sv/docs/mcp/)
@@ -53,7 +53,7 @@ Se till att du kan nå Renderer, till exempel via LAN eller VPN.
 
 1. För en privat server måste administratören registrera och starta en agent som ansluter till gatewayen. Välj **Hämta en anslutningskod**.
 2. Logga in i Renderer och öppna **AI-anslutningar** i kontomenyn. Om alternativet saknas lägger du till `/oauth/relay` i slutet av serveradressen och öppnar den. Ange de åtta siffrorna under **Anslutningskod** och välj **Fortsätt**. Som standard har du fem minuter på dig att godkänna åtkomsten från det att du öppnar sidan för samtycke. Därefter upphör koden att gälla.
-3. Kontrollera app och behörigheter. Välj **Tillåt åtkomst** och sedan **Kontrollera godkännandet** i den ursprungliga webbläsaren.
+3. Kontrollera app och behörigheter. Välj **Tillåt anslutning** och sedan **Kontrollera godkännandet** i den ursprungliga webbläsaren.
 
 ### Behörigheter {#権限}
 
@@ -63,7 +63,7 @@ Standardvalen är `mcp:read` och `mcp:render`.
 - **Skapa, redigera och konvertera dokument** (`mcp:render`) — Appen kan också lägga till och ta bort filer i dokumentet.
 - **Tillåt att appen stoppar konverteringar** (`mcp:cancel`) — Appen kan stoppa både köade och pågående konverteringar.
 - **Tillåt radering av projekt och konverteringsresultat** (`mcp:delete`) — Appen kan även radera revisioner, ändra hur länge resultaten sparas och välja slutversion.
-- **Tillåt hämtning och registrering av personliga typsnitt** (`mcp:fonts:prepare`) — Appen får bara hämta och registrera dina egna typsnitt. Om du inte markerar rutan visas inte de tillhörande verktygen i listan. Av som standard. Den här versionen sparar bara ditt val. Den hämtar eller registrerar inga typsnitt. [Ändrade behörigheter sedan v1.12.2 Stable](/sv/docs/updates/#permission-changes)
+- **Tillåt hämtning och registrering av personliga typsnitt** (`mcp:fonts:prepare`) — Appen får bara hämta och registrera dina egna typsnitt. Om du inte markerar rutan visas inte de tillhörande verktygen i listan. Av som standard. [Ändrade behörigheter sedan v1.12.2 Stable](/sv/docs/updates/#permission-changes)
 
 I Renderer väljer du separat om appen får avbryta jobb eller ta bort sparade projekt och resultat. Båda valen är avstängda från början. För att ta bort krävs läs- eller renderingsbehörighet som du kan ge samtidigt. Anslut igen för att lägga till behörigheter. Bara tillåtna verktyg visas. Uppdatera listan i appen om den är inaktuell.
 

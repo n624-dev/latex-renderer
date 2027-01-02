@@ -163,6 +163,7 @@
   "fontPins": "No se pueden borrar fuentes en uso, fijadas o en proceso de actualización.",
   "fontDisableNote": "Los trabajos existentes conservan esta versión. Desactivarla impide nuevas conversiones.",
   "fontMine": "Mis fuentes",
+  "fontPersonalUpdates": "Las fuentes que añadas no se actualizarán automáticamente.",
   "fontDisableQuestion": "¿Desactivar esta fuente?",
   "fontDeleteQuestion": "¿Eliminar esta fuente?",
   "fontShareQuestion": "¿Compartir esta fuente con todos?",

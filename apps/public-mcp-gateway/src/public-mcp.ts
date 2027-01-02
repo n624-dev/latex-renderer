@@ -1,5 +1,7 @@
+import { personalFontToolDefinition } from "@latex-renderer/contracts/personal-font-tool";
+import type { createPersonalFontRelay } from "./personal-font-relay.js";
 import type {
-  OfflineFontRoute,
+  FontRoute,
   offlineFontTransport,
 } from "./font-relay-transport.js";
 import {
@@ -104,10 +106,11 @@ export function createPublicMcp(options: {
   version: string;
   tokens: GatewayOAuthTokens;
   dispatch: RendererDispatch;
+  personalFonts?: ReturnType<typeof createPersonalFontRelay>;
   offlineFonts?: (authorization: ConnectionAuthorization) =>
     | {
         history: ReturnType<typeof offlineFontTransport>;
-        route: OfflineFontRoute | undefined;
+        route: FontRoute | undefined;
       }
     | undefined;
   references: RelayReferences;
@@ -134,10 +137,11 @@ export function createPublicMcp(options: {
 }) {
   const bodies = options.capacity && new RequestBodies(options.capacity);
   const definitions = publicToolDefinitions(options.maxSourceBytes);
-  function publicInputSchema(input: z.ZodType) {
+  function publicInputSchema(input: z.ZodType, personalFonts = false) {
     return compactMcpSchema(
       publicReferenceJsonSchema(
         z.toJSONSchema(input, { io: "input", unrepresentable: "any" }),
+        personalFonts,
       ),
     ) as Tool["inputSchema"];
   }
@@ -188,7 +192,8 @@ export function createPublicMcp(options: {
           ? AbortSignal.any([signal, caller])
           : signal;
       const authorization = token && options.tokens.authenticate(token);
-      if (!authorization) throw new Error("Invalid public MCP authorization");
+      if (!token || !authorization)
+        throw new Error("Invalid public MCP authorization");
       const canUpload =
         !!options.uploads && authorization.scopes.includes("mcp:render");
       const eligible =
@@ -236,6 +241,12 @@ export function createPublicMcp(options: {
       );
       const probeFonts = async (signal: AbortSignal) => {
         try {
+          if (options.personalFonts)
+            return (
+              (await options
+                .personalFonts(authorization, token)
+                ?.available(signal)) ?? false
+            );
           const fonts = options.offlineFonts?.(authorization);
           return (
             !!fonts &&
@@ -257,16 +268,21 @@ export function createPublicMcp(options: {
             : mayUseRendererTool(name, scopes),
         );
         if (
-          options.offlineFonts &&
+          (options.personalFonts || options.offlineFonts) &&
           mayPrepareFonts(scopes) &&
           (await probeFonts(abortSignal(ctx.mcpReq.signal)))
         ) {
-          const { inputSchema, ...definition } = fontToolDefinition(locale);
+          const { inputSchema, ...definition } = options.personalFonts
+            ? personalFontToolDefinition(locale)
+            : fontToolDefinition(locale);
           listed.push(
             listedMcpTool({
               name: fontToolName,
               ...definition,
-              inputSchema: publicInputSchema(inputSchema),
+              inputSchema: publicInputSchema(
+                inputSchema,
+                !!options.personalFonts,
+              ),
             }),
           );
         }
@@ -322,18 +338,26 @@ export function createPublicMcp(options: {
           };
           return failure;
         };
-        if (options.offlineFonts && request.params.name === fontToolName) {
+        if (
+          (options.personalFonts || options.offlineFonts) &&
+          request.params.name === fontToolName
+        ) {
           const signal = abortSignal(ctx.mcpReq.signal);
           const live = await options.dispatch.toolScopes(authorization, signal);
           if (!mayPrepareFonts(live))
             return insufficientScope(prepareFontsScope);
           try {
-            const parsed = fontToolRequest.safeParse(
-              options.references.arguments(
-                authorization,
-                request.params.arguments ?? {},
-              ),
-            );
+            const personal = options.personalFonts?.(authorization, token);
+            if (options.personalFonts && !personal)
+              return invalidOperation(messages.unknownTool);
+            const parsed = personal
+              ? personal.parse(request.params.arguments ?? {})
+              : fontToolRequest.safeParse(
+                  options.references.arguments(
+                    authorization,
+                    request.params.arguments ?? {},
+                  ),
+                );
             if (!parsed.success)
               return invalidOperation(
                 mcpInputError(
@@ -342,8 +366,18 @@ export function createPublicMcp(options: {
                   diagnostic,
                 ),
               );
-            const fonts = options.offlineFonts(authorization);
-            if (!fonts) return invalidOperation(messages.unknownTool);
+            if (personal)
+              return (
+                (await personal.call(locale, parsed.data, signal)) ??
+                invalidOperation(messages.unknownTool)
+              );
+            const fonts = options.offlineFonts?.(authorization);
+            if (
+              !fonts ||
+              parsed.data.action === "search" ||
+              parsed.data.action === "select"
+            )
+              return invalidOperation(messages.unknownTool);
             const result = await fonts.history
               .tool(authorization, fonts.route, signal, parsed.data)
               .catch(() => undefined);
@@ -367,7 +401,7 @@ export function createPublicMcp(options: {
             request.params.arguments.check.diagnosis !== undefined;
           const signal = abortSignal(ctx.mcpReq.signal);
           const supportsFonts =
-            options.offlineFonts &&
+            (options.personalFonts || options.offlineFonts) &&
             name === "get_renderer_capabilities" &&
             mayPrepareFonts(authorization.scopes) &&
             (await probeFonts(signal));

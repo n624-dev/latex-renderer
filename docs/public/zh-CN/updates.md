@@ -6,52 +6,24 @@ description: 应用正式版本、验证更新，并在失败时选择恢复或�
 navOrder: 68
 updated: "2027-01-02"
 since: "v1.3.6"
-revision: "76dd0d73e737"
-translatedFrom: "5a02f5715f50"
+revision: "0c55ae6b2cfb"
+translatedFrom: "c2a9b7521c4b"
 ---
 
 ## 自 v1.12.2 Stable 以来的权限变更 {#permission-changes}
 
-新增两项可选权限，仅用于获取和注册自己的私有字体，不包括共享字体或他人的字体。两项默认均关闭。更新、重新连接或轮换密钥都不会将其自动添加到已有授权、旧版 `mcp` 授权或现有密钥中。
+更新、重新连接或轮换密钥不会增加现有连接、API 密钥或旧版 `mcp` 授权的权限。
+
+只能为自己添加个人字体。下载需要管理员允许并由本人明确勾选。两项权限默认均关闭。
 
 - 使用 Remote MCP 或公共 MCP 时，请重新连接，在 Renderer 同意页面勾选 **允许获取和注册个人字体** (`mcp:fonts:prepare`)，批准后刷新工具列表。
-- `render:fonts:prepare`：Local MCP 仅获取并注册密钥所有者的个人字体。不勾选时，工具不会出现在列表中。该工具推出前，管理网页的密钥签发表单中不会显示此权限。该工具还需要 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`。轮换密钥、更新或重新连接不会为现有密钥添加此权限。
+- 新的 Local MCP 渲染密钥 — **搜索并添加我的字体** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
 
-未勾选时，即使工具发布后也不会出现在列表中。目前只保存选择。
+管理员可以查看下次自动备份时间。旧设置可能不会显示该时间。
 
-管理员可通过管理 API 一次保存所有外部字体设置。即使是现有服务器，外部下载和普通用户访问也默认关闭。初始只选中 Google Fonts。保存不会启动下载或自动更新。
-
-为方便服务器管理员查看下次自动备份时间，仅为 `backup request` 增加了读取 `latex-renderer-backup.timer` 四个属性（`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`）的权限。不能修改计时器、查询其他计时器或列出作业。旧策略下可能无法显示时间。
-
-启动后检查 HTTPS 恢复情况的 `latex-renderer-ingress-completion.service` 仅对 `/etc/latex-renderer/installation-transaction` 有写入例外。用户权限不变。
+[字体设置和运行条件](/zh-CN/docs/server-setup/#font-status)
 
 ## 更新前的准备 {#更新する前に}
-
-在[管理页面](/admin/fonts/)选择字体来源，查看共享字体和上次更新结果。在应用的[字体](/app/fonts/)页面查看个人存储用量。
-
-如需停用或删除共享字体，请打开行末的菜单。展开字体名称即可查看关闭自动更新的原因。手动添加的字体不参与自动更新。
-
-即使关闭下载，也能从文件添加字体。账户用量包括已预留的空间。剩余配额不保证磁盘有可用空间。
-
-管理员允许从指定来源下载，所有者启用目标和每周常规更新。系统自动进行安全检查。固定版本和恢复后的暂停状态保持不变。
-
-如果因存储位置更改而取消更新，操作历史记录会显示这一原因。
-
-更新成功的记录会保留。如果版本已回收，操作历史记录会显示无法回退到该版本的原因。
-
-仍被引用的旧版本会受到保护。连续 30 天没有引用后才可移除。服务器会确认备份归档已创建、检查并发布，且创建备份的进程已读完字体数据。同一归档还必须在当前代中通过验证。
-
-移除旧版本无需等待外部传输完成。传输失败时仍会发送通知。
-
-即使历史记录被截断，每个目标仍可显示上次有记录的暂缓原因和检查时间。这不代表当前的备份状态。没有记录时，无法判断是否暂缓过回收或回收是否安全。
-
-以下命令最多显示 10 个更新目标，每个目标最多显示最近 10 条操作记录。返回的回收设置是固定值，不能说明回收功能是否正在运行。
-
-`n624-latex admin system font-updates --format text`
-
-只能选择自己已有的目标。示例启用目标和每周常规更新，关闭安全更新。三项默认均关闭。请替换 ID、修订号和原因。发生冲突时请重新查看。保存不会启动更新。只有每周常规更新可以自动运行。保存需要 `admin:system:write` 权限。
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | 更改内容 | 操作位置 |
 | --- | --- |
@@ -59,7 +31,8 @@ translatedFrom: "5a02f5715f50"
 | TeX Live 版本或语言 | **管理 → TeX 环境**。参见[更改 TeX 环境](/zh-CN/docs/self-hosting/#tex環境の初期設定)。 |
 | 本机 APT 软件包 `n624-latex` | [更新 APT 版](/zh-CN/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/zh-CN/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[从 v1.6.9 或更早版本升级](/zh-CN/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [手动创建并验证加密备份](/zh-CN/docs/backups/#手動で作成する)。
 2. 选择用户转换作业较少的时间段。
 3. 维护模式保持 `normal`。
@@ -86,7 +59,7 @@ translatedFrom: "5a02f5715f50"
 
 - 旧版提示 `Release vX has no latex-renderer-server-X.tar.gz asset` 时需预检。若已尝试应用，请先成功检查一次更新。
 - `Update preflight paused.` 完成待办操作或恢复，用可信软件包修复或重装所列工具，再次运行预检命令。
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- 如果更新程序切换中断，请先运行此命令恢复，再重试。 `sudo /usr/bin/n624-latex server updater-bootstrap recover`
 - **出现 `UPDATE_MAINTENANCE_ACTIVE`。** 维护结束后改回 `normal` 再更新。
 - **出现 `Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`。** 按[更新失败后检查恢复点](/zh-CN/docs/backups/#更新失敗後の復旧点を確認する)中的步骤操作。
 
@@ -121,6 +94,28 @@ translatedFrom: "5a02f5715f50"
 - 自动应用仅适用于正式版（Stable）。
 - 自动更新开始后，其 systemd 服务会等待更新结束。应用和 Updater 都完成切换后，服务以成功结束；更新停止或失败时会记录错误。
 - 要在专用验证环境试用候选版本（RC），请在版本栏明确指定形如 `vX.Y.Z-rc.N` 的已发布标签。
+
+## 字体设置和运行条件 {#font-updates}
+
+在[管理页面](/admin/fonts/)选择字体来源，查看共享字体和上次更新结果。在应用的[字体](/app/fonts/)页面查看个人存储用量。
+
+每周更新仅适用于管理员和服务器所有者的字体。管理员允许从指定来源下载，所有者启用目标和每周常规更新。系统自动进行安全检查。固定版本和恢复后的暂停状态保持不变。
+
+只有旧版本连续30天没有被引用，且服务器确认当前环境的备份已完成并通过验证，才可将其删除。
+
+移除旧版本无需等待外部传输完成。传输失败时仍会发送通知。
+
+查看自己的更新目标和历史记录（`admin:system:read`）。
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+仅启用每周更新。请替换编号、修订号和原因。保存不会立即启动更新（`admin:system:write`）。
+
+```sh
+n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## 回滚到上一版本 {#前の版へ戻す}
 

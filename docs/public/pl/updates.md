@@ -6,52 +6,24 @@ description: Jak zastosować wydanie stabilne, sprawdzić wynik i wybrać metod�
 navOrder: 68
 updated: "2027-01-02"
 since: "v1.3.6"
-revision: "f07bf5dacb8c"
-translatedFrom: "5a02f5715f50"
+revision: "09394e02016d"
+translatedFrom: "c2a9b7521c4b"
 ---
 
 ## Zmiany uprawnień od v1.12.2 Stable {#permission-changes}
 
-Dwa opcjonalne uprawnienia dotyczą wyłącznie pobierania i rejestrowania własnych prywatnych czcionek. Nie obejmują czcionek udostępnionych ani cudzych. Domyślnie są wyłączone. Aktualizacja, ponowne połączenie ani wymiana klucza nie dodają ich automatycznie do dotychczasowych zgód, starszych uprawnień `mcp` ani kluczy.
+Aktualizacje, ponowne połączenie i wymiana kluczy nie zwiększają uprawnień istniejących połączeń, kluczy API ani wcześniejszych zgód `mcp`.
+
+Możesz dodawać czcionki tylko dla siebie. Pobieranie wymaga zgody administratora i Twojego wyraźnego wyboru. Oba uprawnienia są domyślnie wyłączone.
 
 - W przypadku Remote MCP i publicznego MCP połącz się ponownie, zaznacz **Zezwól na pobieranie i rejestrowanie osobistych czcionek** (`mcp:fonts:prepare`) na stronie zgody w Rendererze, zatwierdź i odśwież listę narzędzi.
-- `render:fonts:prepare` — Local MCP będzie pobierać i rejestrować tylko prywatne czcionki właściciela klucza. Bez tego uprawnienia narzędzie nie pojawi się na liście. Dopóki narzędzie nie będzie dostępne, to uprawnienie nie pojawi się w formularzu wydawania kluczy w panelu administracyjnym. Wymagane są też `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Zmiana klucza, aktualizacja ani ponowne połączenie nie dodają uprawnienia do istniejących kluczy.
+- Nowy klucz renderowania dla Local MCP — **Wyszukaj i dodaj moje czcionki** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
 
-Bez tego uprawnienia narzędzie pozostanie ukryte nawet po publikacji. Zapisywany jest tylko wybór.
+Administratorzy mogą sprawdzić termin następnej automatycznej kopii zapasowej. Przy starszych ustawieniach może być niewidoczny.
 
-Administratorzy mogą zapisać wszystkie ustawienia czcionek zewnętrznych jednym żądaniem do API administracyjnego. Pobieranie i dostęp dla zwykłych użytkowników są domyślnie wyłączone także na istniejących serwerach. Początkowo wybrana jest tylko usługa Google Fonts. Zapisanie ustawień nie uruchamia pobierania ani automatycznych aktualizacji.
-
-Aby administratorzy serwera widzieli termin następnej automatycznej kopii zapasowej, tylko `backup request` otrzymuje prawo odczytu czterech właściwości zegara `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`). Nie może zmieniać zegarów, sprawdzać innych zegarów ani wyświetlać listy zadań. Przy starszych zasadach termin może być niedostępny.
-
-Po uruchomieniu `latex-renderer-ingress-completion.service` sprawdza przywrócenie HTTPS. Jedynym wyjątkiem dla zapisu jest `/etc/latex-renderer/installation-transaction`. Użytkownicy nie zyskują uprawnień.
+[Ustawienia i wymagania dotyczące czcionek](/pl/docs/server-setup/#font-status)
 
 ## Przed aktualizacją {#更新する前に}
-
-W [panelu administracyjnym](/admin/fonts/) wybierz źródła i sprawdź wspólne czcionki oraz wynik ostatniej aktualizacji. Zużycie miejsca znajdziesz w sekcji [Czcionki](/app/fonts/).
-
-Aby wyłączyć lub usunąć udostępnioną czcionkę, otwórz menu na końcu wiersza. Rozwiń nazwę czcionki, aby sprawdzić, dlaczego automatyczne aktualizacje są wyłączone. Czcionki dodane ręcznie nie są aktualizowane automatycznie.
-
-Pliki można dodawać nawet przy wyłączonym pobieraniu. Użycie miejsca na koncie obejmuje aktywne rezerwacje. Pozostały limit nie gwarantuje wolnego miejsca na dysku.
-
-Administrator zezwala na pobieranie ze źródła. Właściciel włącza cel i zwykłe cotygodniowe aktualizacje. Kontrole bezpieczeństwa są automatyczne. Przypięte wersje i wstrzymanie po przywróceniu pozostają w mocy.
-
-Jeśli aktualizację anulowano z powodu zmiany miejsca zapisu, historia operacji zawiera tę informację.
-
-Udana aktualizacja pozostaje w historii. Po usunięciu wersji w historii pojawia się informacja, że nie można do niej wrócić.
-
-Starsze wersje pozostają chronione, dopóki nie minie 30 dni bez odwołań. Serwer sprawdza, czy zakończono tworzenie, kontrolę i publikację archiwum oraz czy proces tworzenia kopii zakończył odczyt czcionek. To samo archiwum musi pomyślnie przejść weryfikację w bieżącej generacji.
-
-Usuwanie nie czeka na zakończenie wysyłania. Nadal otrzymasz powiadomienie o błędzie wysyłania.
-
-Nawet przy skróconej historii dla każdego celu może być widoczny ostatni zapisany powód odroczenia i czas kontroli. Bieżący stan kopii zapasowej pozostaje nieznany. Brak wpisu nie potwierdza odroczenia ani bezpieczeństwa usuwania.
-
-Polecenie pokazuje do 10 celów i 10 ostatnich operacji dla każdego z nich. Stała wartość usuwania starych wersji nie wskazuje, czy usuwanie jest aktywne.
-
-`n624-latex admin system font-updates --format text`
-
-Wybierz własny istniejący cel. Przykład włącza cel i zwykłe cotygodniowe aktualizacje, a wyłącza aktualizacje zabezpieczeń. Wszystkie trzy opcje są domyślnie wyłączone. Zastąp identyfikator, rewizję i powód. W razie konfliktu sprawdź ponownie. Zapis nie uruchamia aktualizacji. Automatycznie mogą się uruchamiać tylko zwykłe aktualizacje cotygodniowe. Do zapisania ustawień potrzebujesz `admin:system:write`.
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Co chcesz zmienić | Gdzie to zrobić |
 | --- | --- |
@@ -59,7 +31,8 @@ Wybierz własny istniejący cel. Przykład włącza cel i zwykłe cotygodniowe a
 | Wersja TeX Live lub języki | **Administracja → Środowisko TeX**. Zobacz [Zmiana środowiska TeX](/pl/docs/self-hosting/#tex環境の初期設定). |
 | Lokalny pakiet APT `n624-latex` | [Aktualizacja pakietu APT](/pl/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/pl/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[Aktualizacja z wersji v1.6.9 lub starszej](/pl/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [Utwórz i zweryfikuj zaszyfrowaną kopię zapasową](/pl/docs/backups/#手動で作成する).
 2. Wybierz porę, gdy trwa niewiele zadań konwersji.
 3. Pozostaw tryb konserwacji w stanie `normal`. Aktualizator zatrzyma i uruchomi odpowiednie usługi oraz wykona konwersję testową.
@@ -86,7 +59,7 @@ Strona pokazuje **Nieudany krok** lub **Ostatni potwierdzony krok**, przyczynę,
 
 - Komunikat `Release vX has no latex-renderer-server-X.tar.gz asset` na starej stronie oznacza, że potrzebna jest kontrola wstępna. Po próbie instalacji upewnij się, że wyszukiwanie aktualizacji kończy się pomyślnie.
 - `Update preflight paused.` Jeśli kontrola się zatrzyma, dokończ bieżące zadania lub wymagane odzyskiwanie i powtórz kontrolę. Napraw wskazane narzędzie lub zainstaluj je ponownie z zaufanego pakietu i spróbuj jeszcze raz.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- Jeśli zmiana programu aktualizującego została przerwana, przed ponowną próbą wykonaj to polecenie odzyskiwania. `sudo /usr/bin/n624-latex server updater-bootstrap recover`
 - **`UPDATE_MAINTENANCE_ACTIVE`.** Sprawdź, czy trwają prace konserwacyjne, i przed rozpoczęciem aktualizacji przywróć tryb `normal`.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** Postępuj zgodnie z instrukcją [sprawdzania punktu odzyskiwania po awarii](/pl/docs/backups/#更新失敗後の復旧点を確認する).
 
@@ -121,6 +94,28 @@ W zasadach aktualizacji możesz wybrać sprawdzanie z powiadomieniem (domyślnie
 - Automatyczne stosowanie obejmuje wyłącznie wydania stabilne.
 - Po uruchomieniu automatycznej aktualizacji jej usługa systemd czeka na zakończenie. Kończy się powodzeniem po przełączeniu aplikacji i Updatera, a gdy aktualizacja się zatrzyma lub nie powiedzie, zapisuje błąd.
 - Aby przetestować wersję kandydującą w oddzielnym środowisku testowym, podaj jej opublikowany znacznik w formacie `vX.Y.Z-rc.N`.
+
+## Ustawienia i wymagania dotyczące czcionek {#font-updates}
+
+W [panelu administracyjnym](/admin/fonts/) wybierz źródła i sprawdź wspólne czcionki oraz wynik ostatniej aktualizacji. Zużycie miejsca znajdziesz w sekcji [Czcionki](/app/fonts/).
+
+Cotygodniowe aktualizacje dotyczą tylko czcionek administratorów i właścicieli serwera. Administrator zezwala na pobieranie ze źródła. Właściciel włącza cel i zwykłe cotygodniowe aktualizacje. Kontrole bezpieczeństwa są automatyczne. Przypięte wersje i wstrzymanie po przywróceniu pozostają w mocy.
+
+Starą wersję można usunąć dopiero po 30 kolejnych dniach bez odwołań, gdy serwer potwierdzi też utworzenie i weryfikację kopii zapasowej bieżącej instalacji.
+
+Usuwanie nie czeka na zakończenie wysyłania. Nadal otrzymasz powiadomienie o błędzie wysyłania.
+
+Sprawdź swoje cele aktualizacji i historię (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+Włącz tylko cotygodniowe aktualizacje. Zastąp identyfikator, numer rewizji i powód. Zapisanie nie uruchamia aktualizacji (`admin:system:write`).
+
+```sh
+n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## Powrót do poprzedniej wersji {#前の版へ戻す}
 

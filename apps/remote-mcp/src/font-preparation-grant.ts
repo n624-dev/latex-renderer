@@ -72,10 +72,13 @@ function expiry(timestamp: string) {
   return ms;
 }
 
-function authenticate(
+export function authenticateRemoteFont(
   db: RendererDatabase,
   endpoint: Endpoint,
-  op: RemoteFontOperation,
+  op: Pick<
+    RemoteFontOperation,
+    "userId" | "securityVersion" | "grantId" | "credential" | "target"
+  >,
   now: number,
 ) {
   const { userId, securityVersion, credential, grantId } = op;
@@ -221,7 +224,7 @@ function remoteFontChecks({
     )
       throw forbidden();
     assertSourceWritable(db);
-    const { credentialId, expiresAt, scopes } = authenticate(
+    const { credentialId, expiresAt, scopes } = authenticateRemoteFont(
       db,
       destination,
       op,

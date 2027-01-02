@@ -6,52 +6,24 @@ description: Applica una versione stabile, verifica il risultato e scegli una pr
 navOrder: 68
 updated: "2027-01-02"
 since: "v1.3.6"
-revision: "e9e1527e5a1c"
-translatedFrom: "5a02f5715f50"
+revision: "ad2acaa4cd23"
+translatedFrom: "c2a9b7521c4b"
 ---
 
 ## Modifiche ai permessi da v1.12.2 Stable {#permission-changes}
 
-Due permessi facoltativi riguardano solo il download e la registrazione dei tuoi font privati. Sono esclusi quelli condivisi o di altri utenti. Entrambi sono disattivati per impostazione predefinita. Aggiornamenti, riconnessioni e rotazioni delle chiavi non li aggiungono automaticamente ai consensi esistenti, ai vecchi permessi `mcp` o alle chiavi.
+Gli aggiornamenti, la riconnessione e la rotazione delle chiavi non aggiungono permessi alle connessioni esistenti, alle chiavi API o alle vecchie autorizzazioni `mcp`.
+
+Puoi aggiungere caratteri solo per uso personale. Per scaricare servono il permesso dell’amministratore e la tua scelta esplicita. Entrambe le autorizzazioni sono disattivate per impostazione predefinita.
 
 - Per Remote MCP e MCP pubblico, riconnettiti, seleziona **Consenti di scaricare e registrare font personali** (`mcp:fonts:prepare`) nella pagina di consenso di Renderer, approva e aggiorna l’elenco degli strumenti.
-- `render:fonts:prepare` — Local MCP potrà scaricare e registrare solo i font privati del titolare della chiave. Senza questa opzione lo strumento non compare nell’elenco. Finché lo strumento non sarà disponibile, questa autorizzazione non apparirà nel modulo web per il rilascio delle chiavi. Servono anche `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Rotazione, aggiornamenti e riconnessione non aggiungono il permesso alle chiavi esistenti.
+- Nuova chiave di rendering per Local MCP — **Cerca e aggiungi i miei font** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
 
-Senza il permesso, lo strumento resterà nascosto anche dopo la pubblicazione. Si salva solo la scelta.
+Gli amministratori possono vedere l’ora del prossimo backup automatico. Le vecchie impostazioni potrebbero nasconderla.
 
-Gli amministratori possono salvare tutte le impostazioni dei caratteri esterni con una sola richiesta all’API di amministrazione. I download e l’accesso degli utenti comuni sono disattivati per impostazione predefinita anche sui server esistenti. Solo Google Fonts è preselezionato. Il salvataggio non avvia download né aggiornamenti automatici.
-
-Per chi amministra il server, solo `backup request` ottiene la lettura di quattro proprietà di `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) per mostrare l’ora del prossimo backup automatico. Non può modificare timer, consultarne altri o elencare i lavori. Con le vecchie regole l’orario può mancare.
-
-Dopo l’avvio `latex-renderer-ingress-completion.service` verifica il ripristino HTTPS. L’unica eccezione di scrittura è `/etc/latex-renderer/installation-transaction`. Gli utenti non acquisiscono permessi.
+[Impostazioni e requisiti dei caratteri](/it/docs/server-setup/#font-status)
 
 ## Prima dell’aggiornamento {#更新する前に}
-
-In [Amministrazione](/admin/fonts/) scegli le origini e controlla i font condivisi e l’esito dell’ultimo aggiornamento. Verifica lo spazio usato in [Caratteri](/app/fonts/).
-
-Apri il menu a fine riga per disattivare o eliminare un carattere condiviso. Espandi il nome per vedere perché gli aggiornamenti automatici sono disattivati. I caratteri aggiunti manualmente non si aggiornano automaticamente.
-
-Puoi aggiungere file anche con i download disattivati. Lo spazio usato dall’account include le prenotazioni attive. La quota residua non garantisce spazio libero su disco.
-
-Un amministratore consente i download dalla fonte. Il proprietario attiva la destinazione e gli aggiornamenti normali settimanali. I controlli di sicurezza sono automatici. Restano in vigore le versioni fissate e le pause dopo il ripristino.
-
-Se un aggiornamento è stato annullato perché è cambiato il percorso di archiviazione, la cronologia mostra il motivo.
-
-L’aggiornamento riuscito resta nella cronologia. Se la versione è stata rimossa, la cronologia indica che non puoi più ripristinarla.
-
-Le vecchie versioni restano protette finché non trascorrono 30 giorni senza riferimenti. Il server controlla che la creazione, il controllo e la pubblicazione dell’archivio siano terminati e che il processo di backup abbia finito di leggere i caratteri. Lo stesso archivio deve superare la verifica nella generazione corrente.
-
-La rimozione non attende la fine dell’invio. Gli errori di invio vengono ancora notificati.
-
-Anche con la cronologia ridotta, ogni destinazione può mostrare l’ultimo motivo di rinvio registrato e l’ora della verifica. Lo stato attuale del backup resta ignoto. Senza una registrazione non si può dedurre né un rinvio né la sicurezza del ritiro.
-
-Il comando mostra fino a 10 destinazioni e le ultime 10 operazioni per ciascuna. Il valore fisso per la rimozione delle vecchie versioni non indica se è in corso.
-
-`n624-latex admin system font-updates --format text`
-
-Scegli una destinazione esistente di tua proprietà. L’esempio attiva la destinazione e gli aggiornamenti normali settimanali e disattiva quelli di sicurezza. Le tre opzioni sono disattivate per impostazione predefinita. Sostituisci ID, revisione e motivo. In caso di conflitto ricontrolla. Il salvataggio non avvia aggiornamenti. Solo gli aggiornamenti ordinari settimanali possono essere eseguiti automaticamente. Per salvare serve `admin:system:write`.
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Cosa vuoi cambiare | Dove intervenire |
 | --- | --- |
@@ -59,7 +31,8 @@ Scegli una destinazione esistente di tua proprietà. L’esempio attiva la desti
 | Versione o lingue di TeX Live | **Amministrazione → Ambiente TeX**. Consulta [Modificare l’ambiente TeX](/it/docs/self-hosting/#tex環境の初期設定). |
 | Pacchetto APT locale `n624-latex` | [Aggiornare il pacchetto APT](/it/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/it/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[Aggiornamento da v1.6.9 o versioni precedenti](/it/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [Crea e verifica un backup cifrato](/it/docs/backups/#手動で作成する).
 2. Scegli un momento con pochi processi di conversione attivi.
 3. Mantieni la modalità di manutenzione su `normal`. Il programma di aggiornamento arresta e avvia i servizi necessari ed esegue una conversione di prova.
@@ -86,7 +59,7 @@ La pagina mostra **Passaggio non riuscito** o **Ultimo passaggio confermato**, l
 
 - Se la vecchia pagina mostra `Release vX has no latex-renderer-server-X.tar.gz asset`, serve il controllo preliminare. Se hai tentato l’installazione, verifica prima che la ricerca degli aggiornamenti vada a buon fine.
 - `Update preflight paused.` Se il controllo si interrompe, completa le operazioni in corso o il ripristino richiesto e ripetilo. Ripara o reinstalla lo strumento segnalato da un pacchetto affidabile prima di riprovare.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- Se il passaggio al nuovo programma di aggiornamento si è interrotto, esegui questo comando di ripristino prima di riprovare. `sudo /usr/bin/n624-latex server updater-bootstrap recover`
 - **`UPDATE_MAINTENANCE_ACTIVE`.** Verifica se è in corso una manutenzione e torna alla modalità `normal` prima di avviare l’aggiornamento.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** Segui le istruzioni per [esaminare il punto di recupero dopo un errore](/it/docs/backups/#更新失敗後の復旧点を確認する).
 
@@ -121,6 +94,28 @@ Nei criteri di aggiornamento puoi scegliere tra controllo con notifica (predefin
 - L’applicazione automatica riguarda solo le versioni stabili.
 - Quando parte un aggiornamento automatico, il relativo servizio systemd ne attende la fine. Termina con successo dopo il passaggio sia dell’applicazione sia dell’Updater e registra un errore se l’aggiornamento si ferma o non riesce.
 - Per provare una versione candidata in un ambiente di test dedicato, specifica il tag pubblicato nel formato `vX.Y.Z-rc.N`.
+
+## Impostazioni e requisiti dei caratteri {#font-updates}
+
+In [Amministrazione](/admin/fonts/) scegli le origini e controlla i font condivisi e l’esito dell’ultimo aggiornamento. Verifica lo spazio usato in [Caratteri](/app/fonts/).
+
+Gli aggiornamenti settimanali riguardano solo i caratteri degli amministratori e dei proprietari del server. Un amministratore consente i download dalla fonte. Il proprietario attiva la destinazione e gli aggiornamenti normali settimanali. I controlli di sicurezza sono automatici. Restano in vigore le versioni fissate e le pause dopo il ripristino.
+
+Una vecchia versione può essere rimossa solo dopo 30 giorni consecutivi senza riferimenti e quando il server conferma il completamento e la verifica del backup dell’installazione corrente.
+
+La rimozione non attende la fine dell’invio. Gli errori di invio vengono ancora notificati.
+
+Controlla i tuoi elementi da aggiornare e la cronologia (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+Attiva solo gli aggiornamenti settimanali. Sostituisci ID, revisione e motivo. Il salvataggio non avvia aggiornamenti (`admin:system:write`).
+
+```sh
+n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## Tornare alla versione precedente {#前の版へ戻す}
 

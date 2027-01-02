@@ -163,6 +163,7 @@
   "fontPins": "Nie można usunąć używanej, przypiętej ani aktualizowanej czcionki.",
   "fontDisableNote": "Istniejące zadania zachowają tę wersję. Wyłączenie blokuje nowe konwersje.",
   "fontMine": "Moje czcionki",
+  "fontPersonalUpdates": "Samodzielnie dodane czcionki nie aktualizują się automatycznie.",
   "fontDisableQuestion": "Wyłączyć tę czcionkę?",
   "fontDeleteQuestion": "Usunąć tę czcionkę?",
   "fontShareQuestion": "Udostępnić tę czcionkę wszystkim?",

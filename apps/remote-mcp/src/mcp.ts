@@ -1,4 +1,14 @@
 import { directFontCall, type OfflineDirectFonts } from "./font-tool.js";
+import type { RemotePersonalFonts } from "./personal-fonts.js";
+import {
+  personalFontToolDefinition,
+  personalFontToolRequest,
+  personalFontToolReply,
+  fontToolName,
+  fontToolDenied,
+  fontToolScopes,
+  mayPrepareFonts,
+} from "@latex-renderer/contracts/personal-font-tool";
 import {
   aiMessages,
   missingMcpPermission,
@@ -6,6 +16,7 @@ import {
 import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import { z } from "zod";
 import {
+  hasRemoteMcpScope,
   prepareFontsScope,
   fontSearchResult,
   mayUseRendererTool,
@@ -36,12 +47,9 @@ import type {
   RemoteMcpScope,
 } from "@latex-renderer/remote-mcp-core";
 import {
-  fontToolName,
   fontToolDefinition,
   fontToolRequest,
   fontToolReply,
-  fontToolDenied,
-  mayPrepareFonts,
   changeInstructions,
   documentInstructions,
   installMcpInputReplies,
@@ -100,7 +108,7 @@ export function createRemoteMcpHandler(
   renders: RemoteRenderService,
   version: string,
   userLocale: (userId: string) => DisplayLocale = () => "en",
-  offlineFonts?: OfflineDirectFonts,
+  fontService?: OfflineDirectFonts | RemotePersonalFonts,
 ): McpHttpHandler {
   return createMcpHandler(
     (context) => {
@@ -151,45 +159,80 @@ export function createRemoteMcpHandler(
         },
       );
       installMcpInputReplies(server.server);
-      const fonts = !relayed && offlineFonts;
+      const fonts = !relayed && fontService;
       const visible = !!fonts && mayPrepareFonts(identity.scopes);
       installMcpToolList(server.server, (name) =>
         name === fontToolName
           ? visible
           : mayUseRendererTool(name, identity.scopes),
       );
-      if (fonts)
-        server.registerTool(
-          fontToolName,
-          fontToolDefinition(locale, false, diagnostic),
-          async (input, { mcpReq }) => {
-            const auth = context.authInfo;
-            if (!visible || !auth)
-              return {
-                ...fontToolDenied(
-                  missingMcpPermission(aiMessages[locale], prepareFontsScope),
-                ),
-                ...authenticationFailure(identity, prepareFontsScope),
-              };
-            const request = fontToolRequest.safeParse(input).data;
-            if (!request)
-              return fontToolDenied(
-                mcpText(locale, "toolOperationFailed"),
-                "INVALID_ARGUMENT",
-              );
-            const result = await directFontCall(
-              fonts,
+      if (fonts) {
+        const runFont = async (input: unknown, { mcpReq }: ServerContext) => {
+          const auth = context.authInfo;
+          const denied = () => {
+            const scope =
+              fontToolScopes.find(
+                (s) => !hasRemoteMcpScope(identity.scopes, s),
+              ) ?? prepareFontsScope;
+            return {
+              ...fontToolDenied(
+                missingMcpPermission(aiMessages[locale], scope),
+              ),
+              ...authenticationFailure(identity, scope),
+            };
+          };
+          if (!visible || !auth) return denied();
+          const invalid = () =>
+            fontToolDenied(
+              mcpText(locale, "toolOperationFailed"),
+              "INVALID_ARGUMENT",
+            );
+          const signal = callerSignal(mcpReq.signal);
+          if ("handle" in fonts) {
+            const grantId = auth.extra?.grantId;
+            if (typeof grantId !== "string") return denied();
+            const request = personalFontToolRequest.safeParse(input).data;
+            if (!request) return invalid();
+            const result = await fonts.handle(
               {
+                kind: "direct",
                 userId: identity.userId,
-                token: auth.token,
+                grantId,
+                accessToken: auth.token,
                 clientId: auth.clientId,
               },
               request,
-              callerSignal(mcpReq.signal),
-            ).catch(() => undefined);
-            return fontToolReply(locale, request.action, result);
-          },
-        );
+              signal,
+            );
+            return personalFontToolReply(locale, result);
+          }
+          const request = fontToolRequest.safeParse(input).data;
+          if (!request) return invalid();
+          const result = await directFontCall(
+            fonts,
+            {
+              userId: identity.userId,
+              token: auth.token,
+              clientId: auth.clientId,
+            },
+            request,
+            signal,
+          ).catch(() => undefined);
+          return fontToolReply(locale, request.action, result);
+        };
+        if ("handle" in fonts)
+          server.registerTool(
+            fontToolName,
+            personalFontToolDefinition(locale, false, diagnostic),
+            runFont,
+          );
+        else
+          server.registerTool(
+            fontToolName,
+            fontToolDefinition(locale, false, diagnostic),
+            runFont,
+          );
+      }
       registerGuideResource(server, resourceDefinitions);
       server.registerTool(
         "get_authoring_guide",

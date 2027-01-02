@@ -133,6 +133,7 @@ export interface ConnectionStore {
     stagedId?: string,
   ): ConnectionAuthorization;
   authorization(id: string): ConnectionAuthorization | undefined;
+  watchFontRequest?(id: string, request: AbortController): () => void;
   authorizationClient(
     id: string,
   ): { id: string; callbackHost?: string } | undefined;

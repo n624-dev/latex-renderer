@@ -2,6 +2,10 @@ export const login = `
 /* Login */
 .auth { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; padding: clamp(2rem, 14vh, 8rem) 1.25rem 4rem; }
 .auth > div { min-inline-size:0; grid-template-columns:minmax(0,1fr); inline-size: 100%; max-inline-size: 22rem; }
+.auth > .stack:has(.consent-server) { max-inline-size:28rem; font-size:var(--font-sm); }
+.auth:has(.consent-server) { padding-block-start:clamp(2rem,9vh,6rem); }
+.auth:has(.consent-server) h1 { margin-block-end:var(--space-1); }
+.auth .consent-server { display:flex; flex-wrap:wrap; gap:var(--space-1) var(--space-3); }
 .auth .permissions { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-2); padding:0; }
 .auth .permission-choice input { align-self:flex-start; margin-block-start:0.125rem; min-block-size:0; }
 .auth .permission-choice small { font-weight:400; }

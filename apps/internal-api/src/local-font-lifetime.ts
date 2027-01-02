@@ -23,7 +23,7 @@ type Renewal = Proof & { sequence: number };
 
 const opaqueId = () => randomBytes(32).toString("base64url");
 const denied = () =>
-  new AppError("FORBIDDEN", "Personal font access denied", 403);
+  new AppError("FORBIDDEN", "Font is missing or unavailable", 403);
 
 function fingerprint(authorization: string) {
   try {
@@ -33,16 +33,12 @@ function fingerprint(authorization: string) {
   }
 }
 
-// Offline, one instance per originating API. This index can only renew a
-// live operation. Confirmation and admission still belong to the B11 caller.
-export function createLocalFontLifetimes(settings: Settings) {
-  const shutdown = new AbortController();
-  const renewals = new Map<string, (request: Renewal) => void>();
+function lifetimeClock(shutdown: AbortController) {
   let lastWall = 0;
   let lastTick = 0;
   let elapsedWall = 0;
 
-  function clock() {
+  return function clock() {
     let wall: number;
     let tick: number;
     try {
@@ -69,7 +65,95 @@ export function createLocalFontLifetimes(settings: Settings) {
     lastWall = wall;
     lastTick = tick;
     return elapsedWall;
+  };
+}
+
+// Only live connections are kept here. The shared tool owns references,
+// cancellation of individual operations and registration results.
+export function createLocalFontConnections(disconnect: (id: string) => void) {
+  const shutdown = new AbortController();
+  const clock = lifetimeClock(shutdown);
+  const sessions = new Map<
+    string,
+    {
+      connectionId: string;
+      binding: string;
+      credential: string;
+      signal: AbortSignal;
+      check: () => number;
+      close: () => void;
+      renew: (next: number) => void;
+    }
+  >();
+  function open(authorization: string, bind: (connectionId: string) => string) {
+    const connectionId = opaqueId();
+    const binding = bind(connectionId);
+    const credential = fingerprint(authorization);
+    const stop = new AbortController();
+    let sequence = 0;
+    let deadline = clock() + localFontPreparationTiming.lifetimeMs;
+    let timer: NodeJS.Timeout;
+    function close() {
+      if (!sessions.delete(connectionId)) return;
+      clearTimeout(timer);
+      stop.abort();
+      disconnect(connectionId);
+    }
+    function check() {
+      const now = clock();
+      if (stop.signal.aborted || now >= deadline) {
+        close();
+        throw denied();
+      }
+      return now;
+    }
+    function arm() {
+      timer = setTimeout(close, deadline - check());
+      timer.unref();
+    }
+    if (sessions.size >= 1024 || sessions.has(connectionId)) throw denied();
+    const session = {
+      connectionId,
+      binding,
+      credential,
+      signal: stop.signal,
+      check,
+      close,
+      renew(next: number) {
+        const now = check();
+        if (next !== sequence + 1) throw denied();
+        sequence = next;
+        deadline = now + localFontPreparationTiming.lifetimeMs;
+        clearTimeout(timer);
+        arm();
+      },
+    };
+    sessions.set(connectionId, session);
+    arm();
+    return session;
   }
+  shutdown.signal.addEventListener("abort", () => {
+    for (const session of sessions.values()) session.close();
+  });
+  return {
+    open,
+    get(id: string, authorization: string) {
+      const session = sessions.get(id);
+      if (!session || session.credential !== fingerprint(authorization))
+        throw denied();
+      session.check();
+      return session;
+    },
+    dispose: () => shutdown.abort(),
+  };
+}
+
+// Offline, one instance per originating API. This index can only renew a
+// live operation. Confirmation and admission still belong to the B11 caller.
+export function createLocalFontLifetimes(settings: Settings) {
+  const shutdown = new AbortController();
+  const clock = lifetimeClock(shutdown);
+  const renewals = new Map<string, (request: Renewal) => void>();
 
   function connect() {
     clock();

@@ -6,8 +6,8 @@ description: Skicka ett ZIP-arkiv via HTTP, kontrollera konverteringen och hämt
 navOrder: 70
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "2ece002965f2"
-translatedFrom: "109ae973fc29"
+revision: "db82e566d003"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Arbetsgång {#利用の流れ}
@@ -35,7 +35,7 @@ Skicka alla åtkomstuppgifter i HTTP-huvudet `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Läsa det delade utkastets metadata och filer.
   - `render:draft:write` — Öppna, redigera och spara delade utkast.
   - `render:pdf:inspect` — Begära och läsa PDF-kontroller för jobb som ägs av nyckeln.
-  - `render:fonts:prepare` — Local MCP får bara hämta och registrera nyckelägarens privata teckensnitt. Utan detta val visas inte verktyget i listan. Tills verktyget blir tillgängligt visas inte den här behörigheten i webbformuläret för att utfärda nycklar. Även `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` krävs. Befintliga nycklar får inte behörigheten vid nyckelbyte, uppdatering eller återanslutning. [Ändrade behörigheter sedan v1.12.2 Stable](/sv/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP får bara hämta och registrera nyckelägarens privata teckensnitt. Utan detta val visas inte verktyget i listan. Även `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` krävs. Befintliga nycklar får inte behörigheten vid nyckelbyte, uppdatering eller återanslutning. [Ändrade behörigheter sedan v1.12.2 Stable](/sv/docs/updates/#permission-changes)
 - **Kortlivade token (`uploadTicket` och `jobTicket`).** För att ladda upp ZIP, kontrollera status, avbryta, hämta filer eller ta bort ett jobb. För att avbryta eller ta bort med en förnyad biljett behöver nyckeln även `render:create`.
 
 Välj uttryckligen behörigheterna för att läsa eller ändra dokumentets tillstånd och för att rensa versioner när nyckeln utfärdas.
@@ -90,6 +90,7 @@ Resultat med `not_checked` har inte verifierats. Paketsökningen kan även hitta
 | `GET` | `/api/v1/environment/packages/search` | Sök efter paketnamn |
 | `GET` | `/api/v1/fonts` | Lista teckensnitt (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Kontrollera nödvändiga teckensnitt (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Importera teckensnittspaket (Endast administratörer, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Exportera teckensnittspaket (Endast administratörer, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Kontrollera teckensnittslagring (Endast administratörer, `render:fonts:share` + `render:fonts:write`) |

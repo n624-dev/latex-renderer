@@ -1,3 +1,5 @@
+import { publicWebFontFiles } from "@latex-renderer/shared/web-fonts";
+import { consentStyle } from "../apps/public-mcp-gateway/src/consent-style.js";
 import { connectionCode } from "./helpers/public-mcp.js";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -2143,6 +2145,48 @@ describe("consent page", () => {
     };
   }
 
+  it("serves only bundled web fonts and styles without a consent session", async () => {
+    using fixture = createTestGateway({ documents: {} });
+    for (const extension of [".css", ".woff2"]) {
+      const file = publicWebFontFiles.find(({ path }) =>
+        path.endsWith(extension),
+      );
+      if (!file) throw new Error("Missing font asset");
+      const url = new URL(file.path, issuer);
+      const body = await readFile(file.source);
+      for (const method of ["GET", "HEAD"]) {
+        const response = await fixture.gateway.fetch(
+          new Request(url, { method }),
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Content-Type")).toBe(
+          extension === ".css" ? "text/css; charset=utf-8" : "font/woff2",
+        );
+        expect(response.headers.get("Content-Length")).toBe(
+          String(body.length),
+        );
+        expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+        expect(response.headers.has("Set-Cookie")).toBe(false);
+        if (method === "HEAD") expect(response.body).toBeNull();
+        else
+          expect(Buffer.from(await response.arrayBuffer()).equals(body)).toBe(
+            true,
+          );
+      }
+      expect(
+        (await fixture.gateway.fetch(new Request(url, { method: "POST" })))
+          .status,
+      ).toBe(405);
+    }
+    expect(
+      (
+        await fixture.gateway.fetch(
+          new Request(issuer + "/assets/fonts/manifest.json"),
+        )
+      ).status,
+    ).toBe(404);
+  });
+
   it("serves the bundled gateway icons without a consent session", async () => {
     using fixture = createTestGateway({ documents: {} });
     const png = await readFile(
@@ -2295,7 +2339,7 @@ describe("consent page", () => {
     );
     expect(consent.html).not.toContain("an app on this computer");
     expect(consent.csp).toBe(
-      "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action https:; frame-ancestors 'none'",
+      `default-src 'none'; font-src 'self'; style-src 'self' 'sha256-${createHash("sha256").update(consentStyle).digest("base64")}'; base-uri 'none'; form-action https:; frame-ancestors 'none'`,
     );
     const { approved, reviewHtml } = await consent.approve();
     // The final confirmation repeats who receives the connection.
@@ -2483,7 +2527,7 @@ describe("consent page", () => {
       expect(consent.html).toContain(
         "<p><strong>This connection goes to an app on this computer. Continue only if you started it yourself.</strong></p>",
       );
-      const policy = `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action https: ${source}; frame-ancestors 'none'`;
+      const policy = `default-src 'none'; font-src 'self'; style-src 'self' 'sha256-${createHash("sha256").update(consentStyle).digest("base64")}'; base-uri 'none'; form-action https: ${source}; frame-ancestors 'none'`;
       expect(consent.csp).toBe(policy);
       const { approved, pairingCsp, reviewCsp, reviewHtml } =
         await consent.approve();

@@ -2,6 +2,11 @@ import {
   offlineLocalFontTool,
   type OfflineLocalFontOptions,
 } from "./local-font-transport.js";
+import { localPersonalFonts } from "./personal-fonts.js";
+import {
+  fontToolName,
+  personalFontToolDefinition,
+} from "@latex-renderer/contracts/personal-font-tool";
 import {
   isBusyNotice,
   operationMessages,
@@ -30,7 +35,6 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
   fontToolDefinition,
-  fontToolName,
   authoringGuideToolDefinition,
   changeInstructions,
   documentInstructions,
@@ -140,16 +144,21 @@ export function createLatexRendererMcpServer(
   );
 
   installMcpInputReplies(server.server);
-  const fonts =
-    offlineFonts && offlineLocalFontTool(server, offlineFonts, locale);
-  installMcpToolList(
-    server.server,
-    (name) => name !== fontToolName || fonts?.visible() === true,
-  );
-  if (fonts)
+  const fonts = offlineFonts
+    ? offlineLocalFontTool(server, offlineFonts, locale)
+    : localPersonalFonts(server, locale, diagnostic ?? ((text) => text));
+  installMcpToolList(server.server);
+  filterLocalFonts(server, (signal) => fonts.visible(signal));
+  if (offlineFonts)
     server.registerTool(
       fontToolName,
       fontToolDefinition(locale, true, diagnostic),
+      (input, { mcpReq }) => fonts.call(input, mcpReq.signal),
+    );
+  else
+    server.registerTool(
+      fontToolName,
+      personalFontToolDefinition(locale, true, diagnostic),
       (input, { mcpReq }) => fonts.call(input, mcpReq.signal),
     );
   server.registerTool(
@@ -375,7 +384,7 @@ export function createLatexRendererMcpServer(
   );
   registerProjectTools(server, operations);
   registerSavedRevisionFileTools(server, operations);
-  registerAuthoringTools(server, operations, fonts?.visible);
+  registerAuthoringTools(server, operations, (signal) => fonts.visible(signal));
   const guide = localTool(authoringGuideToolDefinition);
   server.registerTool("get_authoring_guide", guide, async ({ topic }) => {
     try {
@@ -436,10 +445,41 @@ function localTool<
   };
 }
 
+type ShowFonts = (signal: AbortSignal) => boolean | Promise<boolean>;
+
+// The shared list filter is synchronous. Resolve this request's live grant
+// inside the SDK handler, without caching visibility across concurrent lists.
+function filterLocalFonts(server: McpServer, visible: ShowFonts) {
+  const protocol = server.server;
+  const register = protocol.setRequestHandler.bind(protocol);
+  protocol.setRequestHandler = new Proxy(register, {
+    apply(target, receiver, args: unknown[]) {
+      if (args[0] === "tools/list") {
+        protocol.setRequestHandler = register;
+        type Context = { mcpReq: { signal: AbortSignal } };
+        type List = { tools: { name: string }[] };
+        const list = args[1] as (
+          request: unknown,
+          context: Context,
+        ) => List | Promise<List>;
+        args[1] = async (request: unknown, context: Context) => {
+          const result = await list(request, context);
+          if (await visible(context.mcpReq.signal)) return result;
+          return {
+            ...result,
+            tools: result.tools.filter(({ name }) => name !== fontToolName),
+          };
+        };
+      }
+      Reflect.apply(target, receiver, args);
+    },
+  });
+}
+
 function registerAuthoringTools(
   server: McpServer,
   operations: McpOperations,
-  showFonts?: () => boolean,
+  showFonts: ShowFonts,
 ): void {
   const run = operations.runAuthoringOperation;
   if (run === undefined) return;
@@ -551,9 +591,15 @@ function registerAuthoringTools(
             capabilityResult && "capabilities" in capabilityResult
               ? capabilityResult.capabilities.connection
               : undefined;
+          const available = capabilityResult && (await showFonts(signal));
+          const availability = capabilityResult?.operationAvailability;
+          if (availability) {
+            if (available) availability[fontToolName] = { status: "available" };
+            else delete availability.prepare_personal_fonts;
+          }
           if (connection) {
             connection.operations = [
-              ...(showFonts?.() ? [fontToolName] : []),
+              ...(available ? [fontToolName] : []),
               ...connection.operations
                 .filter((operation) => operation !== fontToolName)
                 .filter((operation) =>

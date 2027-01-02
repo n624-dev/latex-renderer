@@ -1,5 +1,5 @@
 import { openDialog } from "../dialogs.js";
-import { requireElement } from "../admin/view.js";
+import { required, requireElement } from "../admin/view.js";
 import { zipStoredFiles } from "../render/zip-writer.js";
 import { UploadDiagnostic } from "../upload-messages.js";
 import {
@@ -24,9 +24,28 @@ export function conversionSelection<T extends { selected: boolean }>(
 export function batchActions(message: AdminRenderText, prefix = "") {
   const label = (key: Parameters<AdminRenderText>[0]) => escape(message(key));
   return `<div class="sec-head"><div id="${prefix}render-batch-summary" class="counts" role="status"></div><div class="actions">
-<button data-mutation id="${prefix}retry-failed-render" class="primary" type="button" disabled>${label("retryFailedJobsOnly")}</button><button id="${prefix}download-successful-render" type="button" disabled>${label("downloadAllSuccessfulPdfs")}</button><button data-mutation id="${prefix}cancel-all-render" class="danger" type="button">${label("cancelAll")}</button></div></div>
+<button data-mutation id="${prefix}retry-failed-render" class="primary" type="button" disabled>${label("retryFailedJobsOnly")}</button><button id="${prefix}download-successful-render" type="button" disabled>${label("saveAllPdfs")}</button><span id="${prefix}pdf-save-scope" class="pdf-save-scope muted small" hidden>${label("pdfSaveScope")}</span><button data-mutation id="${prefix}cancel-all-render" class="danger" type="button">${label("cancelAll")}</button></div></div>
 `;
 }
+
+export function updatePdfSaveScope(
+  button: HTMLButtonElement,
+  tasks: readonly PdfTask[],
+) {
+  const scope = requireElement<HTMLElement>(
+    required(button.parentElement, "batch actions"),
+    ".pdf-save-scope",
+  );
+  // A failed SVG stage can still leave a usable PDF in the archive.
+  const hidden =
+    button.hidden ||
+    tasks.every(({ job }) => job?.status === "succeeded" && finishedPdf(job));
+  if (scope.hidden === hidden) return;
+  scope.hidden = hidden;
+  if (scope.hidden) button.removeAttribute("aria-describedby");
+  else button.setAttribute("aria-describedby", scope.id);
+}
+
 export function keyOptions(message: AdminRenderText) {
   const label = (key: Parameters<AdminRenderText>[0]) => escape(message(key));
   return `<div id="no-key" class="notice warn" data-icon="warning" hidden><div><strong>${label("noSourceOwnerKeys")}</strong><p>${label("dailyNoKey")}</p><a class="btn" href="/admin/api-keys/" rel="noopener" target="_blank">${label("dailyIssueTab")}</a></div></div>

@@ -1,8 +1,51 @@
 # B21 personal font preparation in MCP
 
-[bindPersonalFontPreparation](../packages/renderer-core/src/personal-font-preparation.ts)
-is an offline check for a proposed personal registration. Only injected tests can reach it from MCP. Keep ordinary [diagnosis and rendering](font-supply-contract.md)
-on their existing paths, including shared access, retries and saved pins.
+## Personal family transfer
+
+Create one `createPersonalFontTool(deps)` per server from
+`@latex-renderer/renderer-core`. Supply the writable `database`, `storageRoot`,
+`maxUserStorageBytes`, `minFreeStorageBytes` and the existing `fontInspection.workerUid`.
+When omitted, the peer UID is resolved from the API account. A missing peer
+disables acquisition. Pass `rendererVersion`, `environmentRoot` and
+`sourceLimits` for document previews. Use the [tool definition and validators](../packages/contracts/src/personal-font-tool.ts)
+from `@latex-renderer/contracts/personal-font-tool`.
+
+Call `tool.handle(input, { authorize, signal })` with the current request signal.
+The synchronous, read-only callback checks the live credential, consent and
+connection on the same database handle, including inside the publication
+transaction. It returns `undefined` on denial. Otherwise return the owner's
+`userId`, `securityVersion`, effective `scopes`, and a unique server-issued
+`connectionId` bound to the credential and grant generation. Local also
+returns `kind: "render"` and `serviceAccountId`. Remote uses `kind: "mcp"`.
+Use `tool.disconnect(connectionId)` on expiry or disconnect and `tool.dispose()`
+on shutdown. The connection layer must reject any further use of a closed
+connection. Do not reuse a connection ID after reconnecting.
+
+External access and the separate permission for regular users default to off.
+[Explicit connection permissions](font-supply-contract.md#b21-personal-font-permission)
+cover private additions for the owner. The client can finish the selection
+without a separate approval screen. Licence names are informational.
+
+| Action | Input | Result |
+| --- | --- | --- |
+| `search` | `source`, `query`, optional `offset` | A page of up to 64 candidates. Search `google-fonts` and `fontsource` by family, `github-releases` by owner/repository. |
+| `select` | Latest `reference` and `digest`, zero-based `index`, plus a listed `subset` for Fontsource | Fetch and inspect. If an archive returns `choices`, select again with its new digest and the group index. |
+| `preview` | Unchanged font check `input` | Inspect one unambiguous literal family absent from the document selection using the local Google catalogue. For multiple or ambiguous families use explicit searches. |
+| `confirm` | Latest `reference` and `digest` from `confirmation_required` | Load in the Worker, then register privately. A successful `committed` reply includes `fontIds` for rendering. |
+| `cancel` | Current `reference` and `digest` | Stop that pending operation. A committed registration remains available. |
+| `result` | Same pair used for `confirm` | Recover the active registration or return `unknown`. |
+
+Selections expire after 90 seconds of waiting. The [same transfer](../packages/renderer-core/src/font-transfer.ts)
+as the web app retains provider rows, verified originals, inspection data
+and the selected family. The digest changes at each selection and binds the
+ordered manifest. A pending operation cannot survive a process restart.
+The existing operation ID contains a server-derived attempt key scoped to
+the connection, owner and final selection. Repeated confirmation after a
+lost reply can only look up the matching published generation. Recovery
+checks the current permission, provider observations and private registration
+records. The representative ID selects every member of the family. Add it
+to any existing render selection. Saved revisions keep their original pins.
+The following offline fixtures exercise the older independent approval flow.
 
 ## Offline MCP contract
 
@@ -103,6 +146,30 @@ The [current route actor](../apps/internal-api/src/routes.ts) carries a Job
 credential owner that survives rotation and provides no Local MCP connection
 lifetime. It cannot supply this observation by itself.
 
+## Local MCP
+
+The [stdio client](../apps/mcp-server/src/personal-fonts.ts) resolves the same
+profile as rendering. The [internal route](../apps/internal-api/src/local-font-transport.ts)
+uses the [shared tool](../packages/renderer-core/src/personal-font-tool.ts).
+Use `POST /api/v1/fonts/preparation` through the Gateway. The internal target
+is `POST /internal/v1/fonts/preparation`. See the [HTTP contract](../openapi/gateway.openapi.yaml).
+The Gateway accepts up to 64 KiB of JSON on this route. It allows 120 seconds
+for the response because selection and confirmation can wait for the Worker.
+Renew the connection independently while a call is in progress.
+
+An `available` check allocates no session. After `connect`, send `call` with
+the server-issued connection ID and the tool arguments in `input`. Keep
+the ID outside MCP. Renew and disconnect as described in the
+[Local permission contract](local-font-permissions.md). The API checks the
+original key, both security versions, policy and connection lifetime on
+each request and when the shared tool reauthorizes inside its transaction.
+An aborted request stops that call. A lost disconnect leaves at most the
+remaining lease. A reconnect starts with a new ID.
+
+After a lost reply use `result` with the original pair on the same connection.
+Pass the returned `fontIds` to `create_render_job` or `render_project`.
+Existing permissions, shared access, retries and saved pins remain unchanged.
+
 ## Offline Local MCP connection lifetime
 
 Use one [lifetime registry](../apps/internal-api/src/local-font-lifetime.ts)
@@ -113,8 +180,8 @@ still owns capacity, confirmation and single use.
 The [offline test](../tests/local-font-transport.test.ts) installs
 [mountOfflineLocalFonts](../apps/internal-api/src/local-font-transport.ts)
 on a fresh internal app and routes the existing client’s font POST directly
-to it in memory. The production router, gateway and tool catalogue have no
-entry for this exchange. The inspection fixture runs a simulated attempt
+to it in memory. Its test-only envelope differs from the production exchange.
+The inspection fixture runs a simulated attempt
 and a separate check without publication. The [registration fixture](../tests/helpers/local-font-registration.ts)
 uses the same confirmation and lifetime with a disposable SQLite store.
 API and Worker independently verify the supplied source bytes,

@@ -152,6 +152,7 @@ export default {
     waitForResult: "コンパイル結果を待っています。",
     fileName: "ファイル名",
     existingFile: "同じ名前のファイルがすでにあります。",
+    fileReadFailed: "「{path}」を読み込めませんでした。もう一度開いてください。{reason}",
     fileExtension: "ファイル名の末尾を {extensions} にしてください。",
     attachmentPath: "プロジェクト内のファイル名",
     replaceFile: "{path} を置き換えますか？",

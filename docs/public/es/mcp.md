@@ -4,10 +4,10 @@ category: IA y MCP
 title: Conexiones con IA (Este sitio)
 description: Conecta Remote MCP mediante OAuth o usa Local MCP para trabajar directamente con archivos locales.
 navOrder: 45
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "91560801c805"
-translatedFrom: "6881d0cf72fe"
+revision: "875f4d9afc26"
+translatedFrom: "6b46c434dea7"
 ---
 
 Sigue estos pasos si tienes una cuenta en este sitio. [Conexiones con IA (Tu propio servidor)](/es/docs/ai-connections/)
@@ -33,7 +33,7 @@ Los permisos predeterminados son `mcp:read` y `mcp:render`.
 - **Crear, editar y convertir documentos** (`mcp:render`) — También puede añadir y quitar archivos del documento.
 - **Permitir detener conversiones** (`mcp:cancel`) — Puede detener las conversiones en cola y en curso.
 - **Permitir eliminar proyectos y resultados de conversiones** (`mcp:delete`) — También puede eliminar revisiones, cambiar el plazo de conservación de los resultados y elegir la versión final.
-- **Permitir descargar y registrar fuentes personales** (`mcp:fonts:prepare`) — Solo se pueden descargar y registrar tus propias fuentes personales. Si no marcas esta casilla, las herramientas correspondientes no aparecerán en la lista. Desactivado de forma predeterminada. Esta versión solo guarda tu elección. No descarga ni registra fuentes.
+- **Permitir descargar y registrar fuentes personales** (`mcp:fonts:prepare`) — Solo se pueden descargar y registrar tus propias fuentes personales. Si no marcas esta casilla, las herramientas correspondientes no aparecerán en la lista. Desactivado de forma predeterminada.
 
 En Renderer, elige por separado si la aplicación puede cancelar trabajos o eliminar proyectos guardados y resultados. Ambas opciones están desactivadas de inicio. Para eliminar se necesita permiso de lectura o renderizado, que puedes conceder a la vez. Vuelve a conectarte para añadir permisos. Solo se muestran las herramientas permitidas. Si la lista está desactualizada, actualízala en la aplicación. Si se le pide que elija un permiso, vuelva atrás y seleccione uno.
 
@@ -187,7 +187,7 @@ Pasa `idempotencyKey` a `create_project`. Si no recibes respuesta, repite la sol
 
 Consulta las herramientas y `get_renderer_capabilities`. En local, cualquier clave de renderizado activa permite ver disponibilidad y alternativas. Sin informe no se confirma la compatibilidad. Entorno y límites ZIP requieren `render:create`. Comprueba los permisos siguientes.
 
-`render:fonts:prepare` — Local MCP solo podrá obtener y registrar las fuentes privadas del titular de la clave. Si no se marca la opción, la herramienta no aparecerá en la lista. Hasta que la herramienta esté disponible, este permiso no aparecerá en el formulario web de emisión de claves. También se requieren `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotación, las actualizaciones y la reconexión no añaden el permiso a las claves existentes. [Cambios de permisos desde v1.12.2 Stable](/es/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP solo podrá obtener y registrar las fuentes privadas del titular de la clave. Si no se marca la opción, la herramienta no aparecerá en la lista. También se requieren `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotación, las actualizaciones y la reconexión no añaden el permiso a las claves existentes. [Cambios de permisos desde v1.12.2 Stable](/es/docs/updates/#permission-changes)
 
 ## Trabajar con archivos locales {#ローカルファイルを直接扱う}
 
@@ -281,6 +281,14 @@ Consulta `get_authoring_guide`, `local`. Revisa diagnósticos y todas las págin
 - Al solicitar ayuda, facilita solo el ID de trabajo y el código de error. No compartas fuentes, PDF, tokens ni registros sin editar.
 
 ## Fuentes adicionales {#追加フォント}
+
+**`prepare_personal_fonts`** — `search` busca por nombre o propietario/repositorio de GitHub. `select` comprueba el índice desde 0 y el `subset` de Fontsource. `confirm` registra para uso personal con los últimos `reference` y `digest`. `result` devuelve `fontIds` para convertir.
+
+Remote MCP y MCP público — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Las descargas requieren autorización del administrador y tu selección explícita. Solo puedes añadir fuentes para uso personal. Una vez establecida la conexión, no hace falta aprobarlas en otra pantalla.
+
+Google Fonts, GitHub Releases, Fontsource — [Configuración y requisitos de las fuentes](/es/docs/server-setup/#font-status)
 
 En Local MCP, `operationAvailability` indica si puedes buscar en el entorno (`search_fonts`), consultar la lista y los detalles de fuentes registradas (`search_fonts.registered`) o comprobar dependencias (`search_fonts.check`). Llama a `search_fonts` en los tres casos.
 

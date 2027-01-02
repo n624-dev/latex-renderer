@@ -6,8 +6,8 @@ description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort s
 navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
-revision: "d3c737311912"
-translatedFrom: "8d2377fb6e50"
+revision: "63bc6d4357b5"
+translatedFrom: "3991bc9caa93"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -278,15 +278,9 @@ Nedlasting og tilgang for vanlige brukere er slått av som standard, også på e
 
 Velg kilder, tillat nedlasting og lagre. Gi vanlige brukere tilgang separat.
 
-En administrator tillater nedlasting fra kilden. Eieren aktiverer målet og vanlige ukentlige oppdateringer. Sikkerheten kontrolleres automatisk. Låste versjoner og pauser etter gjenoppretting beholdes.
+Bare administratorer kan bruke Fontsource i nettleseren. I MCP kan også vanlige brukere med nedlastingstillatelse velge Fontsource når de søker. Etter gjenoppretting er begge mulighetene satt på pause til kontrollen er ferdig.
 
-Gamle versjoner er beskyttet til det har gått 30 dager uten referanser. Serveren sjekker at arkivet er opprettet, kontrollert og publisert, og at sikkerhetskopieringen er ferdig med å lese skriftene. Det samme arkivet må være verifisert i gjeldende generasjon.
-
-Fjerning venter ikke på at opplastingen skal bli ferdig. Du får fortsatt varsel hvis opplastingen mislykkes.
-
-Se dine egne oppdateringsmål og historikk med denne kommandoen. Bruk din egen administratornøkkel med tillatelse til å lese systeminformasjon `admin:system:read`. Den faste verdien for fjerning av gamle versjoner viser ikke om fjerningen er aktiv.
-
-`n624-latex admin system font-updates --format text`
+[Sjekk oppdateringsmålene dine og historikken](/no/docs/updates/#font-updates)
 
 ## Sending av varsler {#notification-delivery}
 

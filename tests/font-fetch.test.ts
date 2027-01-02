@@ -1,4 +1,27 @@
+import {
+  lookup,
+  network,
+  publicAddress,
+  replies,
+  requests,
+  sent,
+  type Reply,
+} from "./fixtures/font-provider.js";
+import {
+  RendererSourceStore,
+  zipFiles,
+  createPersonalFontTool,
+  type PersonalFontIdentity,
+} from "../packages/renderer-core/src/index.js";
+import {
+  fontToolScopes,
+  localFontPreparationScopes,
+} from "../packages/contracts/src/index.js";
 import { fontSourceSchema } from "../packages/contracts/src/font-supply.js";
+import {
+  remoteFontFixture,
+  remoteFontRoutes,
+} from "./helpers/remote-personal-fonts.js";
 import { startFontServices } from "../apps/admin-api/src/services/font-startup.js";
 import { fontInputs } from "../apps/admin-api/src/services/font-inputs.js";
 import { UpdateManagerClient } from "../apps/admin-api/src/services/update-manager.js";
@@ -10,14 +33,12 @@ import {
   transferFixture,
 } from "./helpers/font-transfer.js";
 import { createHash } from "node:crypto";
-import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
-import type { RequestOptions } from "node:https";
 import { dirname } from "node:path";
-import { Readable } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi, onTestFinished } from "vitest";
-import { sha256Hex } from "@latex-renderer/shared";
+import { DEFAULT_RESOURCE_LIMITS, sha256Hex } from "@latex-renderer/shared";
 import {
+  validateFontSelection,
   FontUpdates,
   RendererDatabase,
   readFontLookup,
@@ -42,89 +63,13 @@ import { debianFixture } from "./helpers/debian-font.js";
 import { fontUpdateWorker, registration } from "./helpers/font-evidence.js";
 import { authority } from "./helpers/fontsource.js";
 import { identity } from "./helpers/web-font.js";
+import { localFontTool } from "./helpers/local-font-tool.js";
 
 vi.mock("../deploy/scripts/verify-detached.mjs", () => ({
   verifyCleartextSignature: vi.fn(),
   verifyDetachedSignature: vi.fn(),
 }));
-const publicAddress = "104.18.32.47";
-let address = publicAddress,
-  peer = publicAddress,
-  authorized = true,
-  clock = 0;
-const lookup = vi.fn(() =>
-  Promise.resolve([{ address, family: address.includes(":") ? 6 : 4 }]),
-);
-vi.mock("node:dns/promises", () => ({ lookup: () => lookup() }));
-interface Reply {
-  body: Buffer;
-  headers?: Record<string, string>;
-  locations?: string[];
-  status?: number;
-  complete?: boolean;
-  onRead?: () => void;
-  chunks?: () => AsyncIterable<Buffer>;
-}
-const replies: Reply[] = [];
-const unexpectedRequests: string[] = [];
-const requests: RequestOptions[] = [];
-const sent: string[] = [];
-vi.mock("node:https", async (original) => ({
-  ...(await original<typeof import("node:https")>()),
-  request(options: RequestOptions, receive: (response: Readable) => void) {
-    requests.push(options);
-    const req = Object.assign(new EventEmitter(), {
-      destroy(error: Error) {
-        req.emit("error", error);
-        req.emit("close");
-      },
-      end() {
-        sent.push(String(options.path));
-        const reply = replies.shift();
-        if (!reply) {
-          unexpectedRequests.push(String(options.path));
-          req.destroy(new Error("Unexpected font provider request"));
-          return;
-        }
-        const response = Object.assign(
-          Readable.from(
-            (async function* () {
-              reply.onRead?.();
-              if (reply.chunks) yield* reply.chunks();
-              else if (reply.body.length) yield reply.body;
-            })(),
-          ),
-          {
-            statusCode: reply.status ?? 200,
-            headersDistinct: {
-              location:
-                reply.locations ??
-                (reply.headers?.location
-                  ? [reply.headers.location]
-                  : undefined),
-            },
-            headers: reply.headers ?? {
-              "content-length": String(reply.body.length),
-            },
-            complete: reply.complete ?? true,
-            trailers: {},
-          },
-        );
-        response.once("close", () => req.emit("close"));
-        receive(response);
-      },
-    });
-    queueMicrotask(() => {
-      const socket = Object.assign(new EventEmitter(), {
-        authorized,
-        remoteAddress: peer,
-      });
-      req.emit("socket", socket);
-      if (!authorized) socket.emit("secureConnect");
-    });
-    return req;
-  },
-}));
+let clock = 0;
 const data = Buffer.from("opaque");
 const json = (value: unknown) => ({ body: Buffer.from(JSON.stringify(value)) });
 const frame = (bytes: Buffer) =>
@@ -148,18 +93,9 @@ function owner() {
 beforeEach(() => {
   clock += 120000;
   vi.spyOn(performance, "now").mockImplementation(() => clock);
-  peer = address = publicAddress;
-  authorized = true;
-  requests.length =
-    sent.length =
-    replies.length =
-    unexpectedRequests.length =
-      0;
-  lookup.mockClear();
 });
 afterEach(() => {
   vi.restoreAllMocks();
-  expect(unexpectedRequests).toEqual([]);
 });
 
 it.each(["user", "admin"] as const)(
@@ -337,7 +273,7 @@ it("defaults off and rejects foreign sources, paths, URLs and extra fields befor
 it("resolves each request separately and stops if a later answer is private", async () => {
   release();
   defined(replies[0]).onRead = () => {
-    address = "192.168.0.15";
+    network.address = "192.168.0.15";
   };
   await expect(
     externalFontFetch({ enabled }).acquire(owner(), github),
@@ -376,7 +312,7 @@ it.each([
   "::1",
   "::ffff:127.0.0.1",
 ])("does not connect to %s", async (ip) => {
-  address = ip;
+  network.address = ip;
   await expect(
     externalFontFetch({ enabled }).acquire(owner(), github),
   ).rejects.toThrow();
@@ -384,10 +320,10 @@ it.each([
 });
 it("checks the authorized TLS socket and exact peer before sending HTTP", async () => {
   const source = externalFontFetch({ enabled });
-  peer = "104.18.32.48";
+  network.peer = "104.18.32.48";
   await expect(source.acquire(owner(), github)).rejects.toThrow();
-  peer = publicAddress;
-  authorized = false;
+  network.peer = publicAddress;
+  network.authorized = false;
   await expect(source.acquire(owner(), github)).rejects.toThrow();
   expect(requests).toHaveLength(2);
   expect(sent).toEqual([]);
@@ -630,7 +566,7 @@ it("pins the release host independently and keeps the signed path out of evidenc
   redirectedRelease();
   const second = "104.18.32.48";
   defined(replies[2]).onRead = () => {
-    peer = address = second;
+    network.peer = network.address = second;
   };
   const result = await externalFontFetch({ enabled }).acquire(owner(), github);
   expect(result.pin.artifact).toEqual(identity(data));
@@ -756,8 +692,8 @@ it.each(["private", "peer", "timeout", "permission"])(
     redirectedRelease();
     const actor = owner();
     defined(replies[2]).onRead = () => {
-      if (reason === "private") address = "127.0.0.1";
-      if (reason === "peer") peer = "104.18.32.48";
+      if (reason === "private") network.address = "127.0.0.1";
+      if (reason === "peer") network.peer = "104.18.32.48";
       if (reason === "timeout") clock += 300000;
       if (reason === "permission") actor.current.mockReturnValue(false);
     };
@@ -878,16 +814,13 @@ it("rejects altered inspection input and frames and conflicting stored pins", as
   expect(actor.inspect).toHaveBeenCalledTimes(2);
 });
 
-it("matches the exact Fontsource package file hash before isolated WOFF2 unpacking", async () => {
+function fontsourceDownload() {
   const name = "/files/demo-latin-400-normal.woff2";
   const file = {
     name,
     size: data.length,
     hash: createHash("sha256").update(data).digest("base64"),
   };
-  const actor = owner();
-  const store = authority();
-  const service = externalFontFetch({ enabled, fontsource: store.db.raw });
   const path = "@fontsource/demo@1.2.3" + name;
   const url = { woff2: "https://cdn.jsdelivr.net/npm/" + path };
   const api = {
@@ -901,6 +834,31 @@ it("matches the exact Fontsource package file hash before isolated WOFF2 unpacki
     weights: [400],
     variants: { "400": { normal: { latin: { url } } } },
   };
+  const output = Buffer.from("sfnt");
+  const header = [
+    "1",
+    "woff2",
+    data.length,
+    sha256Hex(data),
+    process.versions.node,
+    process.versions.brotli,
+    "ttf",
+    "1:" + sha256Hex("glyph"),
+  ].join(" ");
+  const response = Buffer.concat([
+    Buffer.from(header + "\n"),
+    frame(output),
+    Buffer.from("\n"),
+    output,
+  ]);
+  return { name, file, api, output, response };
+}
+
+it("matches the exact Fontsource package file hash before isolated WOFF2 unpacking", async () => {
+  const actor = owner();
+  const store = authority();
+  const service = externalFontFetch({ enabled, fontsource: store.db.raw });
+  const { name, file, api, output, response } = fontsourceDownload();
   for (const change of [
     { npmVersion: "1.2.4" },
     { variants: {} },
@@ -923,25 +881,7 @@ it("matches the exact Fontsource package file hash before isolated WOFF2 unpacki
   await expect(service.acquire(actor, fontsource)).rejects.toThrow();
   expect(actor.inspect).not.toHaveBeenCalled();
   replies.push(json(api), json({ files: [file] }), { body: data });
-  const output = Buffer.from("sfnt");
-  const header = [
-    "1",
-    "woff2",
-    data.length,
-    sha256Hex(data),
-    process.versions.node,
-    process.versions.brotli,
-    "ttf",
-    "1:" + sha256Hex("glyph"),
-  ].join(" ");
-  actor.inspect.mockResolvedValueOnce(
-    Buffer.concat([
-      Buffer.from(header + "\n"),
-      frame(output),
-      Buffer.from("\n"),
-      output,
-    ]),
-  );
+  actor.inspect.mockResolvedValueOnce(response);
   const result = await service.acquire(actor, fontsource);
   expect(result.files[0]?.bytes).toEqual(output);
   expect(result.files[0]?.inspection.unpack?.format).toBe("woff2");
@@ -1108,9 +1048,9 @@ it.each([
   if (reason === "oversize")
     first.headers = { location: debianTarget, "content-length": "1025" };
   first.onRead = () => {
-    if (reason === "private") address = "127.0.0.1";
-    if (reason === "peer") peer = "104.18.32.48";
-    if (reason === "tls") authorized = false;
+    if (reason === "private") network.address = "127.0.0.1";
+    if (reason === "peer") network.peer = "104.18.32.48";
+    if (reason === "tls") network.authorized = false;
     if (reason === "deadline") clock += 300000;
   };
   replies.push(
@@ -1145,7 +1085,7 @@ it.each(["direct", "cdn", "signature", "index", "package"])(
       if (mode !== "direct") {
         const hop = redirect(debianCdn + defined(paths[i]));
         hop.onRead = () => {
-          peer = address = "104.18.32.48";
+          network.peer = network.address = "104.18.32.48";
         };
         replies.push(hop);
       }
@@ -1154,7 +1094,7 @@ it.each(["direct", "cdn", "signature", "index", "package"])(
       replies.push({
         body: corrupt ? Buffer.alloc(body.length) : body,
         onRead: () => {
-          peer = address = publicAddress;
+          network.peer = network.address = publicAddress;
         },
       });
     }
@@ -1997,6 +1937,176 @@ it.each(
   15000,
 );
 
+for (const route of remoteFontRoutes) {
+  it(
+    "recovers the private family after a lost Remote " +
+      route +
+      " reply and renders with its ID",
+    async () => {
+      const f = await remoteFontFixture(route);
+      githubList();
+      release();
+      const { confirm, previous } = await f.prepare();
+      const result = { ...confirm, action: "result" };
+      const other = f.connect();
+      expect(await f.run(confirm, other)).toEqual({ status: "stopped" });
+      if (route === "direct") {
+        const forwarded = await f.relay(confirm);
+        expect(await forwarded.json()).toMatchObject({
+          result: { value: { status: "stopped" } },
+        });
+      }
+      expect(await f.run({ ...confirm, digest: previous })).toEqual({
+        status: "stopped",
+      });
+      expect(f.idleUntil()).toBeGreaterThan(Date.now());
+      expect(f.load).not.toHaveBeenCalled();
+      let protectedCommit = false;
+      if (route === "agent") {
+        const read = f.grants.lookup.bind(f.grants);
+        vi.spyOn(f.grants, "lookup").mockImplementation((id, now) => {
+          if (
+            !protectedCommit &&
+            f.db.raw.isTransaction &&
+            f.db.raw.prepare("SELECT 1 FROM font_family_lookups").get()
+          ) {
+            expect(() => f.other.exec("BEGIN IMMEDIATE")).toThrow(
+              /locked|busy/,
+            );
+            protectedCommit = true;
+          }
+          return read(id, now);
+        });
+      }
+      // Retry with a fresh HTTP request (and relay RPC) while the original
+      // confirmation is still waiting for the Worker.
+      let duplicate: unknown;
+      const load = defined(f.load.getMockImplementation());
+      f.load.mockImplementationOnce(async (...args) => {
+        duplicate = await f.run(confirm);
+        f.wire.lose = true;
+        return load(...args);
+      });
+      const lost = expect(f.run(confirm)).rejects.toThrow("Reply lost");
+      await f.processNext();
+      await lost;
+      expect(duplicate).toEqual({ status: "unknown" });
+      if (route === "agent") {
+        expect(protectedCommit).toBe(true);
+        f.other.exec("BEGIN IMMEDIATE; ROLLBACK");
+      }
+      f.restart();
+      const receipt = await f.run(result);
+      if (receipt.status !== "committed") throw new Error(receipt.status);
+      expect(receipt.fontIds).toHaveLength(1);
+      expect(f.wire.lost).toHaveProperty(
+        route === "direct" ? "result.structuredContent.result" : "result.value",
+        receipt,
+      );
+      expect(await f.run(confirm)).toEqual(receipt);
+      expect(await f.run(result, other)).toEqual({ status: "unknown" });
+      expect(await f.run({ ...result, digest: previous })).toEqual({
+        status: "unknown",
+      });
+      expect(f.db.fonts.list("alice")).toMatchObject([
+        { id: receipt.fontIds[0], scope: "private" },
+      ]);
+      expect(f.db.fonts.list("owner")).toEqual([]);
+      expect(f.load).toHaveBeenCalledOnce();
+      expect(f.fetched).toHaveBeenCalledOnce();
+      expect(savedLookups(f.db)).toEqual([
+        { source: github.source, repositoryId: 45 },
+      ]);
+      const job = await f.call(
+        {
+          inlineSource: String.raw`\documentclass{article}
+\usepackage{fontspec}
+\setmainfont{Test}
+\begin{document}Test\end{document}`,
+          engine: "lualatex",
+          fontIds: receipt.fontIds,
+        },
+        f.connection,
+        "create_render",
+      );
+      expect(job).toMatchObject({ job: { fontIds: receipt.fontIds } });
+      expect(f.db.raw.prepare("SELECT font_id FROM job_fonts").all()).toEqual([
+        { font_id: receipt.fontIds[0] },
+      ]);
+      f.policy(2, false);
+      expect(await f.run(result)).toEqual({ status: "unknown" });
+      f.policy(3);
+      f.removeScope();
+      if (route === "direct")
+        expect(await f.direct(result)).toMatchObject({ isError: true });
+      else expect((await f.relay(result)).status).toBe(403);
+    },
+  );
+
+  it.each([
+    "cancel",
+    "cancel-loading",
+    "revoke",
+    "scope",
+    "owner",
+    "policy",
+    "abort",
+    "expiry",
+  ] as const)(
+    "blocks Remote " + route + " registration on %s",
+    async (fault) => {
+      const f = await remoteFontFixture(route);
+      githubList();
+      release();
+      const { confirm } = await f.prepare();
+      if (fault === "cancel") {
+        expect(await f.run({ ...confirm, action: "cancel" })).toEqual({
+          status: "cancellation_requested",
+        });
+        expect(await f.run(confirm)).toEqual({ status: "unknown" });
+        expect(f.load).not.toHaveBeenCalled();
+      } else {
+        let cancelled = false;
+        if (fault === "cancel-loading") {
+          const load = defined(f.load.getMockImplementation());
+          f.load.mockImplementationOnce(async (...args) => {
+            const report = await load(...args);
+            const reply = await f.run({ ...confirm, action: "cancel" });
+            cancelled = reply.status === "cancellation_requested";
+            return report;
+          });
+        }
+        f.hook.mockImplementationOnce(() => {
+          if (fault === "revoke") f.revoke();
+          if (fault === "scope") f.removeScope();
+          if (fault === "owner")
+            f.db.raw.exec(
+              "UPDATE users SET security_version=security_version+1 WHERE id='alice'",
+            );
+          if (fault === "policy") f.policy(2, false);
+          if (fault === "abort") f.abort.abort();
+          if (fault === "expiry")
+            vi.spyOn(Date, "now").mockReturnValue(
+              Date.now() + (route === "direct" ? 601000 : 31000),
+            );
+        });
+        const pending = f.run(confirm).catch((error: unknown) => {
+          if (!f.abort.signal.aborted) throw error;
+          return { status: "disconnected" };
+        });
+        await f.processNext();
+        expect((await pending).status).not.toBe("committed");
+        expect(f.hook).toHaveBeenCalledOnce();
+        if (fault === "cancel-loading") expect(cancelled).toBe(true);
+      }
+      expect(f.db.fonts.list("alice")).toEqual([]);
+      expect(f.db.fonts.list("owner")).toEqual([]);
+      expect(savedLookups(f.db)).toEqual([]);
+      expect(f.db.fonts.pendingBytes()).toBe(0);
+    },
+  );
+}
+
 function collectionReport(bytes: Buffer) {
   const faces = inspectStructure("ttc", bytes);
   const receipt = [
@@ -2560,6 +2670,167 @@ it("cancels a browser addition in the provider queue before DNS", async () => {
   expect(f.db.fonts.list("alice")).toHaveLength(1);
 });
 
+it("accepts the existing document preview and cancel inputs through Local MCP and the Gateway", async () => {
+  const f = await localFontTool();
+  f.policy();
+  const sourceId = await f.documentSource();
+  const { family, metadata } = google();
+  replies.push(json(family), { body: metadata }, { body: data });
+  const preview = f.run({
+    action: "preview",
+    input: { sourceId, entrypoint: "main.tex", engine: "lualatex" },
+  });
+  await f.processNext();
+  const view = await preview;
+  if (view.status !== "confirmation_required") throw new Error(view.status);
+  expect(view.names).toEqual(["Test"]);
+  const { reference, digest } = view;
+  expect(await f.run({ action: "cancel", reference, digest })).toEqual({
+    status: "cancellation_requested",
+  });
+  expect(f.db.fonts.list("alice")).toEqual([]);
+});
+
+async function prepareLocalCandidate() {
+  const f = await localFontTool();
+  f.policy();
+  const { family, metadata } = google();
+  replies.push(json(family), { body: metadata }, { body: data });
+  const list = await f.run({
+    action: "search",
+    source: "google-fonts",
+    query: "Test",
+  });
+  if (list.status !== "candidates") throw new Error(list.status);
+  expect(list.candidates).toEqual([{ name: "Test" }]);
+  const selecting = f.run({
+    action: "select",
+    reference: list.reference,
+    digest: list.digest,
+    index: 0,
+  });
+  await f.processNext();
+  const view = await selecting;
+  if (view.status !== "confirmation_required") throw new Error(view.status);
+  expect(view.names).toEqual(["Test"]);
+  expect(f.fetched).toHaveBeenCalledOnce();
+  expect(f.db.fonts.list("alice")).toEqual([]);
+  expect(view.digest).not.toBe(list.digest);
+  const confirm = {
+    action: "confirm",
+    reference: view.reference,
+    digest: view.digest,
+  };
+  return { ...f, confirm, previousDigest: list.digest };
+}
+
+it("registers through ordinary Local MCP once, recovers a lost response and pins the returned ID to a render", async () => {
+  const f = await prepareLocalCandidate();
+  const { confirm } = f;
+  expect(await f.run({ ...confirm, digest: f.previousDigest })).toEqual({
+    status: "stopped",
+  });
+  expect(await f.call({ ...confirm, scope: "shared" })).toMatchObject({
+    isError: true,
+  });
+  expect(await f.call({ ...confirm, ownerUserId: "owner" })).toMatchObject({
+    isError: true,
+  });
+  const other = await f.connect();
+  expect(await other.run(confirm)).toEqual({ status: "stopped" });
+  expect(f.load).not.toHaveBeenCalled();
+  f.wire.loseConfirm = true;
+  const registering = f.run(confirm);
+  await f.processNext();
+  expect(await registering).toEqual({ status: "unknown" });
+  const retry = await f.run(confirm);
+  if (retry.status !== "committed") throw new Error(retry.status);
+  expect(await f.run({ ...confirm, action: "result" })).toEqual(retry);
+  expect(await other.run({ ...confirm, action: "result" })).toEqual({
+    status: "unknown",
+  });
+  expect(f.db.fonts.list("alice")).toMatchObject([
+    { id: retry.fontIds[0], scope: "private" },
+  ]);
+  expect(f.db.fonts.list("owner")).toEqual([]);
+  expect(f.load).toHaveBeenCalledOnce();
+  expect(f.fetched).toHaveBeenCalledOnce();
+  expect(await f.render(retry.fontIds)).toMatchObject([
+    { sha256: sha256Hex(data), faces: [{ family: "Test" }] },
+  ]);
+});
+
+it.each([
+  "cancel",
+  "reconnect",
+  "revoke",
+  "scope",
+  "owner",
+  "policy",
+  "abort",
+] as const)("does not publish after Local %s", async (reason) => {
+  const f = await prepareLocalCandidate();
+  const { confirm } = f;
+  if (reason === "cancel") {
+    expect(await f.run({ ...confirm, action: "cancel" })).toEqual({
+      status: "cancellation_requested",
+    });
+    expect(await f.run(confirm)).toEqual({ status: "unknown" });
+  } else if (reason === "reconnect") {
+    await f.server.close();
+    await vi.waitFor(() => expect(f.actions).toContain("disconnect"));
+    const next = await f.connect();
+    expect(await next.run(confirm)).toEqual({ status: "unknown" });
+    expect(f.connections[1]).not.toBe(f.connections[0]);
+  } else if (reason === "abort") {
+    const stop = new AbortController();
+    f.hook.mockImplementationOnce(() => stop.abort());
+    const registering = f.post(
+      {
+        action: "call",
+        connectionId: defined(f.connections[0]),
+        input: confirm,
+      },
+      f.key.token,
+      stop.signal,
+    );
+    await f.processNext();
+    expect(f.hook).toHaveBeenCalledOnce();
+    expect((await registering).status).toBe(403);
+    expect(await f.run(confirm)).toEqual({ status: "unknown" });
+  } else {
+    f.hook.mockImplementationOnce(() => {
+      if (reason === "revoke")
+        f.db.apiKeys.revoke(f.key.id, new Date().toISOString());
+      else if (reason === "scope")
+        f.db.raw
+          .prepare("UPDATE api_keys SET scopes_json=? WHERE id=?")
+          .run(
+            JSON.stringify([
+              "render:create",
+              "render:project:read",
+              "render:fonts:read",
+              "render:fonts:write",
+            ]),
+            f.key.id,
+          );
+      else if (reason === "owner")
+        f.db.raw
+          .prepare(
+            "UPDATE users SET security_version=security_version+1 WHERE id=?",
+          )
+          .run("alice");
+      else f.policy(2, false);
+    });
+    const registering = f.call(confirm);
+    await f.processNext();
+    expect(f.hook).toHaveBeenCalledOnce();
+    expect(await registering).toMatchObject({ isError: true });
+  }
+  expect(f.db.fonts.list("alice")).toEqual([]);
+  expect(f.db.fonts.list("owner")).toEqual([]);
+});
+
 it("registers the Google candidate from the same search and hides source revisions", async () => {
   const f = await transferFixture();
   f.policy();
@@ -3105,3 +3376,365 @@ it("checks both settings, rejects a changed repository and resumes after a new s
   });
   expect(await active()).toBe(true);
 }, 20000);
+
+async function personalTransfer(kind: "render" | "mcp" = "mcp") {
+  const f = await transferFixture();
+  const deps = { ...f.deps, storageRoot: f.config.storageRoot };
+  for (const [id, ownerUserId] of [
+    ["local", "alice"],
+    ["other", "owner"],
+  ] as const)
+    f.db.serviceAccounts.insert({
+      id,
+      name: id,
+      ownerUserId,
+      clientType: "mcp",
+      timestamp: new Date().toISOString(),
+    });
+  const base = {
+    userId: "alice",
+    securityVersion: defined(f.db.users.get("alice")).security_version,
+    connectionId: "connection",
+  };
+  const principal: PersonalFontIdentity =
+    kind === "mcp"
+      ? { ...base, kind, scopes: fontToolScopes }
+      : {
+          ...base,
+          kind,
+          scopes: localFontPreparationScopes,
+          serviceAccountId: "local",
+        };
+  const tool = createPersonalFontTool(deps);
+  onTestFinished(() => tool.dispose());
+  const abort = new AbortController();
+  const context = {
+    signal: abort.signal,
+    authorize: vi.fn<() => PersonalFontIdentity | undefined>(() => principal),
+  };
+  const call = (value: unknown) => tool.handle(value, context);
+  const search = {
+    action: "search",
+    source: github.source,
+    query: github.repository,
+  };
+  async function prepare() {
+    githubList();
+    const page = await call(search);
+    if (page.status !== "candidates") throw new Error("Missing candidates");
+    expect(page.candidates).toHaveLength(2);
+    const { reference, digest } = page;
+    release();
+    const selecting = call({ action: "select", reference, digest, index: 0 });
+    await f.processNext();
+    const ready = await selecting;
+    if (ready.status !== "confirmation_required")
+      throw new Error("Missing inspection");
+    expect(ready.names).toEqual(["Test"]);
+    expect(ready.digest).not.toBe(digest);
+    expect(f.db.fonts.list("alice")).toEqual([]);
+    return { action: "confirm", reference, digest: ready.digest };
+  }
+  return { ...f, deps, tool, context, principal, abort, call, search, prepare };
+}
+
+it.each(["render", "mcp"] as const)(
+  "returns one private render ID after lost %s replies, including across tool instances",
+  async (kind) => {
+    const f = await personalTransfer(kind);
+    expect(await f.call(f.search)).toEqual({ status: "stopped" });
+    f.policy(1, false);
+    expect(await f.call(f.search)).toEqual({ status: "stopped" });
+    f.policy(2);
+    f.context.authorize.mockReturnValueOnce({
+      ...f.principal,
+      scopes: ["mcp", "render:create"],
+    });
+    expect(await f.call(f.search)).toEqual({ status: "stopped" });
+    expect(sent).toEqual([]);
+    const confirm = await f.prepare();
+    for (const other of [
+      { ...f.principal, connectionId: "replaced" },
+      kind === "render"
+        ? { ...f.principal, userId: "owner", serviceAccountId: "other" }
+        : { ...f.principal, userId: "owner" },
+    ]) {
+      expect(
+        await f.tool.handle(confirm, { ...f.context, authorize: () => other }),
+      ).toEqual({ status: "stopped" });
+    }
+    for (const change of [
+      { index: 1 },
+      { scope: "shared" },
+      { digest: sha256Hex("changed") },
+      { userId: "owner" },
+    ])
+      expect(await f.call({ ...confirm, ...change })).toEqual({
+        status: "stopped",
+      });
+    const first = f.call(confirm);
+    expect(await f.call(confirm)).toEqual({ status: "unknown" });
+    await f.processNext();
+    await first;
+    f.tool.dispose();
+    const retry = createPersonalFontTool(f.deps);
+    onTestFinished(() => retry.dispose());
+    const result = { ...confirm, action: "result" };
+    const reply = await retry.handle(result, f.context);
+    if (reply.status !== "committed") throw new Error("Missing registration");
+    expect(reply.fontIds).toHaveLength(1);
+    expect(await retry.handle(confirm, f.context)).toEqual(reply);
+    expect(
+      await retry.handle(result, {
+        ...f.context,
+        authorize: () => ({ ...f.principal, connectionId: "other" }),
+      }),
+    ).toEqual({ status: "unknown" });
+    expect(f.db.fonts.list("alice")).toMatchObject([
+      { id: reply.fontIds[0], scope: "private" },
+    ]);
+    expect(f.db.fonts.list("owner")).toEqual([]);
+    f.db.transaction(() =>
+      validateFontSelection(f.db, "alice", "lualatex", reply.fontIds),
+    );
+    expect(savedLookups(f.db)).toEqual([
+      { source: "github-releases", repositoryId: 45 },
+    ]);
+    expect(f.fetched).toHaveBeenCalledOnce();
+    expect(f.load).toHaveBeenCalledOnce();
+    expect(
+      f.db.raw.prepare("SELECT id FROM font_update_operations").all(),
+    ).toHaveLength(1);
+  },
+  15000,
+);
+
+it("expires an inspected family before Worker load even if timer delivery is late", async () => {
+  const f = await personalTransfer();
+  f.policy();
+  const confirm = await f.prepare();
+  clock += 90001;
+  expect(await f.call(confirm)).toEqual({ status: "stopped" });
+  expect(f.load).not.toHaveBeenCalled();
+  expect(f.db.fonts.list("alice")).toEqual([]);
+});
+
+it.each([
+  "cancel",
+  "disconnect",
+  "abort",
+  "revoke",
+  "policy",
+  "observation",
+  "transaction",
+] as const)(
+  "stops personal family activation during Worker load or final write (%s)",
+  async (fault) => {
+    const f = await personalTransfer();
+    f.policy();
+    const confirm = await f.prepare();
+    const cancel = { ...confirm, action: "cancel" };
+    let cancellation: ReturnType<typeof f.call> | undefined;
+    f.hook.mockImplementation(() => {
+      switch (fault) {
+        case "cancel":
+          cancellation = f.call(cancel);
+          break;
+        case "disconnect":
+          f.tool.disconnect(f.principal.connectionId);
+          break;
+        case "abort":
+          f.abort.abort();
+          break;
+        case "revoke":
+          f.context.authorize.mockReturnValue(undefined);
+          break;
+        case "policy":
+          f.policy(2, false);
+          break;
+        case "observation":
+          f.db.raw.exec(
+            "UPDATE font_fetch_observations SET inspection=lower(hex(randomblob(32)))",
+          );
+          break;
+        case "transaction":
+          f.context.authorize.mockImplementation(() =>
+            f.db.raw.isTransaction &&
+            f.db.raw.prepare("SELECT 1 FROM font_family_lookups").get()
+              ? undefined
+              : f.principal,
+          );
+          break;
+      }
+    });
+    const pending = f.call(confirm);
+    await f.processNext();
+    expect((await pending).status).not.toBe("committed");
+    if (fault === "cancel")
+      expect(await cancellation).toEqual({ status: "cancellation_requested" });
+    expect(f.hook).toHaveBeenCalledOnce();
+    expect(f.db.fonts.list("alice")).toEqual([]);
+    expect(savedLookups(f.db)).toEqual([]);
+    expect(f.db.fonts.pendingBytes()).toBe(0);
+    expect(await f.call(confirm)).toEqual({ status: "unknown" });
+  },
+  15000,
+);
+
+it("rejects a release changed after search, a stale choice and an invented Fontsource subset", async () => {
+  const f = await personalTransfer();
+  f.policy();
+  githubList();
+  const page = await f.call(f.search);
+  if (page.status !== "candidates") throw new Error("Missing candidates");
+  const pick = {
+    action: "select",
+    index: 0,
+    reference: page.reference,
+    digest: page.digest,
+  };
+  release(Buffer.from("replaced"));
+  expect(await f.call(pick)).toEqual({ status: "stopped" });
+  replies.length = 0;
+  expect(await f.call({ ...pick, index: 1 })).toEqual({ status: "stopped" });
+  replies.push(
+    json([{ id: "demo", family: "Test", subsets: ["latin"], license: "OFL" }]),
+  );
+  const other = await f.call({
+    action: "search",
+    source: "fontsource",
+    query: "test",
+  });
+  if (other.status !== "candidates")
+    throw new Error("Missing Fontsource candidates");
+  expect(other.candidates[0]?.license).toBe("OFL");
+  other.candidates[0]?.subsets?.push("invented");
+  expect(
+    await f.call({
+      ...pick,
+      reference: other.reference,
+      digest: other.digest,
+      subset: "invented",
+    }),
+  ).toEqual({ status: "stopped" });
+  expect(f.fetched).not.toHaveBeenCalled();
+  expect(f.db.fonts.list("alice")).toEqual([]);
+});
+
+it("binds Google selection to its page and cancels the inspected family before staging", async () => {
+  const f = await personalTransfer();
+  f.policy();
+  const { family, metadata } = google();
+  const page = await f.call({
+    action: "search",
+    source: "google-fonts",
+    query: "test",
+  });
+  if (page.status !== "candidates")
+    throw new Error("Missing Google candidates");
+  const { reference, digest } = page;
+  replies.push(json(family), { body: metadata }, { body: data });
+  const selecting = f.call({ action: "select", index: 0, reference, digest });
+  await f.processNext();
+  const ready = await selecting;
+  if (ready.status !== "confirmation_required")
+    throw new Error("Missing Google inspection");
+  expect(await f.call({ action: "confirm", reference, digest })).toEqual({
+    status: "stopped",
+  });
+  expect(
+    await f.call({ action: "cancel", reference, digest: ready.digest }),
+  ).toEqual({ status: "cancellation_requested" });
+  expect(
+    await f.call({ action: "confirm", reference, digest: ready.digest }),
+  ).toEqual({ status: "unknown" });
+  expect(f.load).not.toHaveBeenCalled();
+  expect(f.db.fonts.list("alice")).toEqual([]);
+});
+
+it("binds a document preview to its owner and the original ZIP through confirmation", async () => {
+  const f = await personalTransfer();
+  f.policy();
+  const store = new RendererSourceStore(
+    f.db,
+    f.deps.storageRoot,
+    DEFAULT_RESOURCE_LIMITS,
+    f.deps.maxUserStorageBytes,
+  );
+  const path = "main.tex";
+  const archive = await zipFiles(
+    [{ path, bytes: Buffer.from("\\setmainfont{Test}") }],
+    store.zipLimits(),
+  );
+  const source = await store.storeReadySource("alice", archive, [path], {
+    oneOffDownload: false,
+  });
+  const request = {
+    action: "preview",
+    input: { sourceId: source.id, entrypoint: path, engine: "lualatex" },
+  };
+  expect(
+    await f.tool.handle(request, {
+      ...f.context,
+      authorize: () => ({ ...f.principal, userId: "owner" }),
+    }),
+  ).toEqual({ status: "stopped" });
+  expect(sent).toEqual([]);
+  const { family, metadata } = google();
+  replies.push(json(family), { body: metadata }, { body: data });
+  const preview = f.call(request);
+  await f.processNext();
+  const ready = await preview;
+  if (ready.status !== "confirmation_required")
+    throw new Error("Missing preview");
+  const { reference, digest } = ready;
+  f.db.raw
+    .prepare("UPDATE sources SET sha256=? WHERE id=?")
+    .run(sha256Hex("other"), source.id);
+  expect(
+    (await f.call({ action: "confirm", reference, digest })).status,
+  ).not.toBe("committed");
+  expect(f.db.fonts.list("alice")).toEqual([]);
+  expect(f.load).not.toHaveBeenCalled();
+});
+
+it("uses the selected Fontsource subset, checks WOFF2 and returns the registered family ID", async () => {
+  const f = await personalTransfer();
+  f.policy();
+  const { api, file, response, output } = fontsourceDownload();
+  replies.push(json([api]), json(api), json({ files: [file] }), { body: data });
+  f.fetched.mockResolvedValueOnce(response);
+  const page = await f.call({
+    action: "search",
+    source: "fontsource",
+    query: "Test",
+  });
+  if (page.status !== "candidates") throw new Error("Missing Fontsource page");
+  const selecting = f.call({
+    action: "select",
+    reference: page.reference,
+    digest: page.digest,
+    index: 0,
+    subset: "latin",
+  });
+  await f.processNext();
+  const ready = await selecting;
+  if (ready.status !== "confirmation_required")
+    throw new Error("Missing Fontsource inspection");
+  const registering = f.call({
+    action: "confirm",
+    reference: ready.reference,
+    digest: ready.digest,
+  });
+  await f.processNext();
+  const done = await registering;
+  if (done.status !== "committed")
+    throw new Error("Missing Fontsource registration");
+  expect(f.db.fonts.inspect("alice", defined(done.fontIds[0]))).toMatchObject({
+    scope: "private",
+    sha256: sha256Hex(output),
+  });
+  expect(savedLookups(f.db)).toEqual([
+    { source: "fontsource", id: "demo", subset: "latin", format: "woff2" },
+  ]);
+});

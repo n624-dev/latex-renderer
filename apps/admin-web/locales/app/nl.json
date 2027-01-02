@@ -163,6 +163,7 @@
   "fontPins": "Lettertypen die in gebruik zijn, zijn vastgezet of worden bijgewerkt, kunnen niet worden verwijderd.",
   "fontDisableNote": "Bestaande taken behouden deze versie. Uitschakelen blokkeert nieuwe conversies.",
   "fontMine": "Mijn lettertypen",
+  "fontPersonalUpdates": "Lettertypen die je zelf toevoegt, worden niet automatisch bijgewerkt.",
   "fontDisableQuestion": "Dit lettertype uitschakelen?",
   "fontDeleteQuestion": "Dit lettertype verwijderen?",
   "fontShareQuestion": "Dit lettertype met iedereen delen?",

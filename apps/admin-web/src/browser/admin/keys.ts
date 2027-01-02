@@ -130,10 +130,6 @@ export function createKeys({
       adminMessage("theServerReturnedAnInvalidResponse"),
     );
     const { renderScopes, adminScopes } = keyPermissions(adminMessage);
-    // Keep all grants for existing keys. Only offer permissions with a live tool.
-    const issueScopes = renderScopes.filter(
-      ([scope]) => scope !== "render:fonts:prepare",
-    );
     const scopeFields = (items: readonly Scope[], kind: "render" | "admin") =>
       `<fieldset data-key-kind="${kind}"><legend>${esc(adminMessage("keyPermissions"))}</legend>${items.map(([value, label, selected]) => `<label class="check"><input type="checkbox" name="scope" value="${value}" ${selected ? "checked" : ""}><span>${esc(value === "render:fonts:prepare" ? adminMessage("findMyFonts") : label)}${value === "admin:*" ? `<small>${esc(adminMessage("contentReview"))}</small>` : ""}</span></label>`).join("")}</fieldset>`;
     const requestedAccount = params.get("account");
@@ -370,7 +366,7 @@ export function createKeys({
           esc(adminMessage("name")) +
           '<input name="name" required maxlength="100"></label>' +
           kindField +
-          scopeFields(issueScopes, "render") +
+          scopeFields(renderScopes, "render") +
           (me.role === "owner" ? scopeFields(adminScopes, "admin") : "") +
           "<label>" +
           esc(adminMessage("expires")) +

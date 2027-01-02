@@ -6,8 +6,8 @@ description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "bb1fefefdaaf"
-translatedFrom: "109ae973fc29"
+revision: "77f0cb682a65"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Workflow {#利用の流れ}
@@ -35,7 +35,7 @@ Send all credentials in the HTTP header `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Read the shared draft metadata and files.
   - `render:draft:write` — Open, edit, and save shared drafts.
   - `render:pdf:inspect` — Request and read PDF inspections for jobs owned by that key.
-  - `render:fonts:prepare` — Local MCP will fetch and register only the key owner's private fonts. Without this permission the tool stays off the list. Until the tool is available, the admin web form for issuing keys hides this permission. The tool also requires `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Existing keys never gain this permission through rotation, updates or reconnection. [Permission changes since v1.12.2 Stable](/en/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP will fetch and register only the key owner's private fonts. Without this permission the tool stays off the list. The tool also requires `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Existing keys never gain this permission through rotation, updates or reconnection. [Permission changes since v1.12.2 Stable](/en/docs/updates/#permission-changes)
 - **Short-lived tokens (`uploadTicket` and `jobTicket`).** Use these to upload a ZIP, read job status, cancel a job, retrieve artifacts, or delete a job. To cancel or delete a Job with a renewed ticket, the key also needs `render:create`.
 
 Select the scopes for reading or changing document state and applying revision cleanup explicitly when issuing a key.
@@ -90,6 +90,7 @@ Results marked `not_checked` are unverified. Package searches may also match dis
 | `GET` | `/api/v1/environment/packages/search` | Search package names |
 | `GET` | `/api/v1/fonts` | List fonts (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Check font dependencies (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Import a font pack (Administrators only, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Export a font pack (Administrators only, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Check font storage (Administrators only, `render:fonts:share` + `render:fonts:write`) |

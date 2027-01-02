@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { sha256Hex } from "@latex-renderer/shared";
 import { expect, it, onTestFinished } from "vitest";
 import gateway from "../apps/gateway-worker/src/index.js";
+import { localFontTool } from "./helpers/local-font-tool.js";
+import { localFontConnection } from "../packages/contracts/src/font-preparation.js";
 import {
   jobStagesSchema,
   renderStageStatusSchema,
@@ -341,6 +343,37 @@ it("validates real Gateway replies for health, Projects, Drafts, environment and
   await gatewayResponse("GET /api/v1/environment/profiles", profiles, 200);
 });
 
+it("checks Local font preparation through the authenticated Gateway", async () => {
+  const f = await localFontTool();
+  f.policy();
+  const request = gatewayRequest({
+    token: f.key.token,
+    internalFetch: f.internalFetch,
+  });
+  const path = "/api/v1/fonts/preparation";
+  async function post(body: object) {
+    return gatewayResponse(
+      "POST " + path,
+      await request("POST", path, body),
+      200,
+    );
+  }
+  const session = localFontConnection.parse(await post({ action: "connect" }));
+  expect(await post({ action: "renew", ...session, sequence: 1 })).toBe(true);
+  expect(
+    await post({
+      action: "call",
+      ...session,
+      input: {
+        action: "result",
+        reference: "x".repeat(43),
+        digest: "a".repeat(64),
+      },
+    }),
+  ).toEqual({ status: "unknown" });
+  expect(await post({ action: "disconnect", ...session })).toBe(true);
+});
+
 it("validates ticket, ZIP upload, status, binary download, PDF inspection and job mutation replies", async () => {
   const f = await sourcePipelineFixture(
     {},
@@ -357,6 +390,11 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
   );
   onTestFinished(f.close);
   const gateway = gatewayRequest(f);
+  await gatewayResponse(
+    "POST /api/v1/fonts/preparation",
+    await gateway("POST", "/api/v1/fonts/preparation", { action: "connect" }),
+    403,
+  );
   async function check(
     method: string,
     path: string,
@@ -948,7 +986,12 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
   rendererResponse.expectComplete();
 });
 
-function gatewayRequest(f: Awaited<ReturnType<typeof sourcePipelineFixture>>) {
+function gatewayRequest(
+  f: Pick<
+    Awaited<ReturnType<typeof sourcePipelineFixture>>,
+    "token" | "internalFetch"
+  >,
+) {
   return (
     method: string,
     path: string,

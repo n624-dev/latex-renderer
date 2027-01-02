@@ -6,8 +6,8 @@ description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf eine
 navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
-revision: "9002004667a3"
-translatedFrom: "8d2377fb6e50"
+revision: "e17896988914"
+translatedFrom: "3991bc9caa93"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -278,15 +278,9 @@ Downloads und der Zugriff für normale Benutzer sind auch auf bestehenden Server
 
 Wählen Sie die Quellen aus, erlauben Sie Downloads und speichern Sie die Einstellungen. Erlauben Sie Downloads für normale Benutzer separat.
 
-Ein Administrator erlaubt Downloads von der Quelle. Der Eigentümer aktiviert das Ziel und die wöchentlichen normalen Updates. Die Sicherheitsprüfung läuft automatisch. Festgelegte Versionen und Pausen nach der Wiederherstellung bleiben erhalten.
+Im Browser ist Fontsource nur für Administratoren verfügbar. In MCP können auch normale Nutzer mit Downloadberechtigung bei der Suche Fontsource wählen. Nach einer Wiederherstellung sind beide Wege bis zur Prüfung gesperrt.
 
-Alte Versionen bleiben geschützt, bis 30 Tage ohne Verweise vergangen sind. Der Server prüft, ob das Archiv erstellt, geprüft und bereitgestellt wurde und der Sicherungsprozess die Schriftarten vollständig gelesen hat. Dasselbe Archiv muss in der aktuellen Generation erfolgreich verifiziert worden sein.
-
-Die Entfernung wartet nicht auf das Ende des Uploads. Bei Uploadfehlern erhalten Sie weiterhin eine Benachrichtigung.
-
-Mit diesem Befehl sehen Sie Ihre eigenen Updateziele und deren Verlauf. Ihr eigener Administratorschlüssel benötigt Leserechte für Systeminformationen `admin:system:read`. Der feste Wert für das Entfernen alter Versionen gibt keine Auskunft über den laufenden Betrieb.
-
-`n624-latex admin system font-updates --format text`
+[Eigene Updateziele und Verlauf prüfen](/de/docs/updates/#font-updates)
 
 ## Benachrichtigungsversand {#notification-delivery}
 

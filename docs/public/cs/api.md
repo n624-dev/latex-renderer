@@ -6,8 +6,8 @@ description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "7796e8d208f8"
-translatedFrom: "109ae973fc29"
+revision: "76223d56747d"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -35,7 +35,7 @@ Všechny přihlašovací údaje předávejte v hlavičce HTTP `Authorization: Be
   - `render:draft:read` — čtení metadat a souborů sdíleného konceptu.
   - `render:draft:write` — otevírání, úpravy a ukládání sdílených konceptů.
   - `render:pdf:inspect` — vyžádání a čtení kontrol PDF pro úlohy, které patří danému klíči.
-  - `render:fonts:prepare` — Local MCP bude stahovat a registrovat pouze soukromá písma vlastníka klíče. Bez této volby se nástroj v seznamu nezobrazí. Dokud nebude nástroj dostupný, toto oprávnění se ve webovém formuláři pro vydání klíče nezobrazí. Nástroj vyžaduje také `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Výměna klíče, aktualizace ani opětovné připojení toto oprávnění ke stávajícím klíčům nepřidá. [Změny oprávnění od v1.12.2 Stable](/cs/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP bude stahovat a registrovat pouze soukromá písma vlastníka klíče. Bez této volby se nástroj v seznamu nezobrazí. Nástroj vyžaduje také `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Výměna klíče, aktualizace ani opětovné připojení toto oprávnění ke stávajícím klíčům nepřidá. [Změny oprávnění od v1.12.2 Stable](/cs/docs/updates/#permission-changes)
 - **Krátkodobé tokeny (`uploadTicket` a `jobTicket`).** Slouží k nahrání ZIP, čtení stavu, zrušení, stažení souborů nebo odstranění úlohy. Ke zrušení nebo odstranění úlohy s obnoveným lístkem potřebuje klíč také `render:create`.
 
 Oprávnění ke čtení nebo změně stavu dokumentu a k provedení čištění revizí vyberte při vydání klíče výslovně.
@@ -90,6 +90,7 @@ Výsledky označené jako `not_checked` nejsou ověřené. Při hledání balí�
 | `GET` | `/api/v1/environment/packages/search` | Vyhledávání názvů balíčků |
 | `GET` | `/api/v1/fonts` | Vypsat písma (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Zkontrolovat potřebná písma (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Importovat balíček písem (Pouze správci, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Exportovat balíček písem (Pouze správci, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Zkontrolovat úložiště písem (Pouze správci, `render:fonts:share` + `render:fonts:write`) |

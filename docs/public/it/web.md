@@ -6,8 +6,8 @@ description: Crea un PDF da un file TeX o ZIP e consulta i risultati delle conve
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "4862649278b8"
-translatedFrom: "434e246d9fa8"
+revision: "b8ec9b7d924e"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Creare un PDF nel browser {#ブラウザでpdfへ変換}
@@ -37,6 +37,8 @@ Per usare un motore diverso da LuaLaTeX, selezionalo in **Destinazione e opzioni
 **[Caratteri](/app/fonts/)** Controlla lo spazio usato. Seleziona un nome per vedere gli stili, la data di aggiunta e la licenza. Prima di condividere, verifica le restrizioni di incorporamento di ogni stile.
 
 Nella [gestione dei caratteri](/admin/fonts/), espandi una riga degli aggiornamenti automatici per vedere la cronologia di un carattere condiviso che hai aggiunto. Le altre cronologie sono sotto l’elenco. I caratteri degli utenti ordinari sono esclusi dagli aggiornamenti settimanali.
+
+**Se l’eliminazione è stata rinviata** Il server ha conservato la vecchia versione. Prima di riprovare, controllerà se è sicuro eliminarla.
 
 Scegli un’origine consentita. Cerca per nome in Google Fonts e Fontsource. Per Fontsource scegli un sottoinsieme. Si usa la versione più recente in WOFF2. Per GitHub Releases inserisci `owner/repository` e scegli un file. È preselezionata la versione stabile più recente. Il caricamento di file ha un’autorizzazione separata.
 

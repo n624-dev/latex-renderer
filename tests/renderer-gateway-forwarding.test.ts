@@ -358,6 +358,7 @@ it("requires bounded font uploads and keeps the small JSON limit on other font o
     ["/api/v1/fonts", undefined, 411, "LENGTH_REQUIRED"],
     ["/api/v1/fonts/import", maxFontUploadBytes + 1, 413, "REQUEST_TOO_LARGE"],
     ["/api/v1/fonts/check", 65537, 413, "REQUEST_TOO_LARGE"],
+    ["/api/v1/fonts/preparation", 65537, 413, "REQUEST_TOO_LARGE"],
   ] as const) {
     const response = await app.request(path, {
       method: "POST",

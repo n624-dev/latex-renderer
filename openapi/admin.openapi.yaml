@@ -3114,10 +3114,9 @@ components:
           uniqueItems: true
           description: >-
             Render and admin scopes cannot be mixed. Admin key issuance is owner-only.
-            Explicitly select render:fonts:prepare only for future Local MCP retrieval and
-            registration of the key owner's private fonts. The tool is unavailable in this release.
-            The web form omits this permission until the tool is available.
-            It will also require render:create, render:project:read, render:fonts:read and
+            Explicitly select render:fonts:prepare for Local MCP retrieval and
+            registration of the key owner's private fonts. Server permissions apply.
+            This also requires render:create, render:project:read, render:fonts:read and
             render:fonts:write. Rotation preserves the exact scopes.
           oneOf:
             - items: { pattern: '^render:' }

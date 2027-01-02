@@ -7,6 +7,7 @@ import {
   standaloneProbeAuthorization,
 } from "@latex-renderer/shared";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { fontUploadTimeoutMs } from "../packages/contracts/src/font-upload.js";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
 import { normalDatabase } from "./helpers/normal-database.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
@@ -481,6 +482,7 @@ describe("renderer route contract", () => {
   it.each([
     ["GET", "/api/v1/environment"],
     ["POST", "/api/v1/pdf-inspections/compare"],
+    ["POST", "/api/v1/fonts/preparation"],
   ])(
     "propagates a Renderer client abort to Internal API for %s %s",
     async (method, path) => {
@@ -644,6 +646,23 @@ describe("renderer route contract", () => {
     expect(await timeout.json()).toMatchObject({
       error: { code: "GATEWAY_TIMEOUT" },
     });
+    expect(vi.getTimerCount()).toBe(0);
+
+    const preparation = app.request("/api/v1/fonts/preparation", {
+      method: "POST",
+      body: JSON.stringify({ action: "available" }),
+    });
+    await vi.advanceTimersByTimeAsync(30_000 + fontUploadTimeoutMs - 1);
+    // Both the header deadline and the request watcher must still be active.
+    expect(vi.getTimerCount()).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    const preparationTimeout = await preparation;
+    expect(preparationTimeout.status).toBe(504);
+    // The watcher owns the response until its body is read or cancelled.
+    expect(await preparationTimeout.json()).toMatchObject({
+      error: { code: "GATEWAY_TIMEOUT" },
+    });
+    expect(vi.getTimerCount()).toBe(0);
 
     const client = new AbortController();
     const canceled = app.request("/api/v1/environment", {

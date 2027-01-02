@@ -47,6 +47,11 @@ export async function proxyGatewayJson(input: {
   const started = Date.now();
   const bodyRequired = input.bodyRequired !== false;
   const fontUpload = isFontUpload(input.request.method, input.upstreamPath);
+  // A preview carries the document check as JSON. Selection and confirmation
+  // can each wait for the same isolated Worker as a font upload.
+  const fontPreparation =
+    input.request.method === "POST" &&
+    input.upstreamPath === "/internal/v1/fonts/preparation";
   const pdfReviews = input.upstreamPath.endsWith("/pdf-reviews");
   const draftEdit = input.upstreamPath.endsWith("/draft/changes");
   const sourceZip = !bodyRequired && input.upstreamPath.endsWith("/source.zip");
@@ -75,7 +80,8 @@ export async function proxyGatewayJson(input: {
       ? MAX_DRAFT_EDIT_JSON_BYTES
       : pdfReviews || input.upstreamPath.endsWith("/document-state/conditions")
         ? MAX_PROJECT_STATE_JSON_BYTES
-        : input.upstreamPath.startsWith("/internal/v1/environment/")
+        : fontPreparation ||
+            input.upstreamPath.startsWith("/internal/v1/environment/")
           ? MAX_REQUIREMENTS_JSON_BYTES
           : input.upstreamPath.endsWith("/revision-diff")
             ? MAX_REVISION_DIFF_JSON_BYTES
@@ -338,7 +344,9 @@ export async function proxyGatewayJson(input: {
   }
   const timeout =
     downloadType === undefined
-      ? AbortSignal.timeout(fontUpload ? fontUploadTimeoutMs : 10_000)
+      ? AbortSignal.timeout(
+          fontUpload || fontPreparation ? fontUploadTimeoutMs : 10_000,
+        )
       : null;
   const signal =
     timeout === null
@@ -524,6 +532,7 @@ export const gatewayRoutes: readonly Readonly<GatewayRouteDefinition>[] = [
   { path: "/api/v1/fonts/diagnose", methods: ["POST"] },
   { path: "/api/v1/fonts/export", methods: ["POST"] },
   { path: "/api/v1/fonts/import", methods: ["POST"] },
+  { path: "/api/v1/fonts/preparation", methods: ["POST"] },
   { path: "/api/v1/fonts", methods: ["GET", "POST"] },
   { path: "/api/v1/fonts/{fontId}", methods: ["GET", "DELETE"] },
   {

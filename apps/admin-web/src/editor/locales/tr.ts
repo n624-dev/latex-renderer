@@ -149,6 +149,7 @@ export default {
     waitForResult: "Derleme sonucu bekleniyor.",
     fileName: "Yeni metin dosyasının adı",
     existingFile: "Bu adda bir dosya zaten var.",
+    fileReadFailed: "“{path}” okunamadı. Dosyayı tekrar açmayı deneyin.{reason}",
     fileExtension: "Dosya adının uzantısı {extensions} olmalıdır.",
     attachmentPath: "Dosyanın projedeki yolu",
     replaceFile: "{path} değiştirilsin mi?",

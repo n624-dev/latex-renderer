@@ -188,6 +188,13 @@ it("explains job access and private font preparation in issuance help and the sc
   const note = adminCatalog(locale).renderReadOwnNote;
   for (const text of [defined(prompt)[0], create.helpInformation()]) {
     expect(text).toContain("render:read:own");
+    for (const scope of [
+      "render:create",
+      "render:project:read",
+      "render:fonts:read",
+      "render:fonts:write",
+    ])
+      expect(text.replace(/\s/g, "")).toContain(scope);
     expect(text.replace(/\s/g, "")).toContain(note.replace(/\s/g, ""));
     expect(text.replace(/\s/g, "")).toContain(
       (

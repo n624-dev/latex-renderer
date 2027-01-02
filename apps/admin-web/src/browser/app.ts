@@ -228,6 +228,7 @@ export function installApp(
           selected ?? authenticated.resolvedDisplayLocale,
           authenticated.userId,
           recoverSession,
+          appMessage("couldNotCompleteTheOperationPlease"),
         );
       }
     })

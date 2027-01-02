@@ -176,7 +176,10 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
 #font-fetch-policy {container:font-policy / inline-size}
 #font-fetch-policy .checks {grid-template-columns:minmax(0,1fr)}
 @container font-policy (min-width:32rem) {#font-fetch-policy .checks {grid-template-columns:repeat(3,minmax(0,1fr))}}
-#font-weekly-owners {text-wrap:balance;overflow-wrap:anywhere}
+#app-fonts h2 {margin-block-end:var(--space-3)}
+#app-fonts #font-weekly-owners {margin-block:0 var(--space-3)}
+#font-weekly-owners {inline-size:100%;max-inline-size:none;margin-block:var(--space-1) 0;min-inline-size:0;text-wrap:pretty;overflow-wrap:anywhere}
+#font-fetch-policy label:has([name=allowUsers]) {align-items:center}
 #font-fetch-policy .check, dialog:has(.font-terms) .check {align-items:start}
 #font-fetch-policy .check input, dialog:has(.font-terms) .check input {margin-block-start:.25rem}
 #fontsource-review:not(:empty) {margin-block-start:var(--space-4)}
@@ -219,10 +222,15 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
 .font-faces li > div {margin-block-start:var(--space-1)}
 .font-faces li + li {border-block-start:var(--border);margin-block-start:.75rem;padding-block-start:.75rem}
 #font-usage {display:flex;flex-wrap:wrap;gap:.25rem 1.5rem}
-#font-usage span {text-wrap:pretty}
+#font-usage > span {min-inline-size:0;overflow-wrap:anywhere;text-wrap:pretty}
 #app-fonts .main button {display:block;padding-inline:0;border-inline:0;text-align:start;white-space:normal;overflow-wrap:anywhere;max-inline-size:100%}
 #app-fonts .main button > span {display:block;max-inline-size:100%;text-wrap:balance;text-decoration:underline}
-.font-disabled {white-space:nowrap}
+.font-disabled {display:flex;align-items:center;gap:var(--space-2);min-inline-size:0}
+.font-disabled > :first-child {min-inline-size:0}
+.font-disabled .status {flex:none;max-inline-size:45%;overflow-wrap:anywhere}
+.font-disabled .status > span {min-inline-size:0}
+.font-disabled :is(.font-count,.font-group-more) {max-inline-size:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+.font-table .font-name {padding-inline-start:var(--font-indent);min-block-size:var(--control);align-content:center}
 @media(min-width:721px){
  #app-fonts table {table-layout:fixed;width:100%}
  #app-fonts th {white-space:normal;overflow-wrap:anywhere}
@@ -236,6 +244,7 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
  #app-fonts td.named {flex:1 1 100%;overflow-wrap:anywhere}
 }
 .font-entry:has(input[type=file]), dialog.font-detail {inline-size:min(36rem,100% - 2rem)}
+@media(max-width:360px){dialog.font-detail {padding-inline:.75rem}}
 dialog.font-detail[open] {display:flex;flex-direction:column}
 .font-detail form {min-block-size:0;grid-template-rows:minmax(0,1fr) auto}
 .font-detail-body {overflow:auto;overscroll-behavior:contain;grid-template-columns:minmax(0,1fr);padding:.25rem;margin:-.25rem}
@@ -297,6 +306,11 @@ dialog:has(.font-terms) .foot {flex-wrap:wrap}
  .font-table td.named {min-inline-size:0;max-inline-size:100%}
  /* Keep the menu beside the name, inside the table's measured width. */
  #font-shared .font-table tr {padding-inline-end:0}
+ /* Let the open disclosure follow all the metadata in the flex row. */
+ #font-shared td.main:has(> details[open]), #font-shared td.main > details[open] {display:contents}
+ #font-shared td.main > details[open] > summary {order:0;flex:1 1 0;min-inline-size:0}
+ #font-shared td.main > details[open]::details-content {order:4;flex:1 1 100%;min-inline-size:0}
+ #font-shared td.main > details[open] > :not(summary) {order:4;flex:1 1 100%;min-inline-size:0}
  #font-shared .font-table .act {position:relative;inset:auto;order:1;align-self:start;flex:none}
  #font-shared .font-table .menu > div {max-inline-size:min(20rem,100cqi)}
  #font-updates .font-table tr {padding-inline-end:0}
@@ -307,7 +321,7 @@ dialog:has(.font-terms) .foot {flex-wrap:wrap}
 }
 #font-updates .font-failure td, #font-updates .font-record td {inline-size:100%;min-inline-size:0}
 #font-updates .font-failure td {text-wrap:pretty}
-.font-sentence {display:inline-block;max-inline-size:100%;text-wrap:balance;line-break:strict}
+.font-sentence {display:inline-block;max-inline-size:100%;overflow-wrap:anywhere;text-wrap:balance;line-break:strict}
 #font-updates .font-record {display:none}
 #font-updates .font-record td {border:0}
 #font-updates tr:has(.main > details[open]) + .font-record,
@@ -318,9 +332,11 @@ dialog:has(.font-terms) .foot {flex-wrap:wrap}
  #font-updates tr:has(.main > details[open]) + .font-failure + .font-record {display:block}
 }
 .font-settings {container:font-history / inline-size;min-inline-size:0;font-size:var(--font-sm);overflow-wrap:anywhere}
+#font-log > summary > span {min-inline-size:0;overflow-wrap:anywhere;text-wrap:balance}
 #font-log .font-settings {border-block-start:var(--border);padding-block:1rem}
 .font-settings h4 {margin-block-end:var(--space-1)}
 .font-removal {margin-block:.5rem}
+.font-removal p {margin-block-start:var(--space-2);text-wrap:pretty;line-break:strict}
 #font-updates [data-history-status], .font-settings :is(summary,dd,[role=cell]:last-child) {text-wrap:balance}
 #font-updates .font-settings summary, #font-log > summary {display:flex;align-items:center}
 #font-updates .font-settings summary::before, #font-log > summary::before {flex:none}
@@ -328,14 +344,19 @@ dialog:has(.font-terms) .foot {flex-wrap:wrap}
 .font-history [role=row] {display:grid;grid-template-columns:subgrid;grid-column:1/-1;padding-block:.625rem;row-gap:.25rem}
 .font-history [role=row] + [role=row] {border-block-start:var(--border)}
 .font-history [role=columnheader] {font-weight:600}
-.font-history [role=cell] > div {display:flex;flex-wrap:wrap;gap:0 .5rem;justify-content:space-between}
+.font-history [role=cell]:first-child {display:grid;grid-template-columns:minmax(0,max-content) max-content;column-gap:.5rem;align-content:start;font-variant-numeric:tabular-nums}
+.font-history [role=cell] > div {display:grid;grid-template-columns:subgrid;grid-column:1/-1}
 @container font-history (max-width:46rem){
  .font-history {display:block}
  .font-history [role=row] {display:flex;flex-wrap:wrap;column-gap:1rem}
  .font-history [role=row]:first-child {position:absolute;clip-path:inset(50%);inline-size:1px;block-size:1px;overflow:hidden}
  .font-history [role=cell]:is(:first-child,:last-child) {flex-basis:100%}
  .font-history [role=cell][data-label]::before {content:attr(data-label) " ";color:var(--text-muted)}
- .font-history [role=cell] > div {justify-content:start}
+ .font-history [role=cell] {min-inline-size:0}
+}
+@container font-history (max-width:16rem){
+ .font-history [role=cell]:first-child {grid-template-columns:100%}
+ .font-history [role=cell] time.nowrap {white-space:normal}
 }
 #font-updates details {scroll-margin-block-start:calc(var(--header) + 1rem)}
 #font-updates summary {min-block-size:var(--control);align-content:center}

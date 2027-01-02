@@ -8,6 +8,7 @@ import { escape } from "./html.js";
 export type FontDetail = ReturnType<typeof fontDetailSchema.parse>;
 export type FontItem = ReturnType<typeof fontSummarySchema.parse> & {
   faces?: Pick<FontDetail["faces"][number], "family" | "style">[];
+  source?: string | undefined;
   engines?: string[] | undefined;
 };
 export type FontPage = { items: FontItem[]; nextCursor: string | null };

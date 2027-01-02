@@ -6,8 +6,8 @@ description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "95e319b8f1ef"
-translatedFrom: "109ae973fc29"
+revision: "d335361c839a"
+translatedFrom: "ce91cc588729"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -35,7 +35,7 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
   - `render:draft:read`：读取共享草稿的元数据和文件。
   - `render:draft:write`：打开、编辑和保存共享草稿。
   - `render:pdf:inspect`：为该密钥拥有的作业请求并读取 PDF 检查结果。
-  - `render:fonts:prepare`：Local MCP 仅获取并注册密钥所有者的个人字体。不勾选时，工具不会出现在列表中。该工具推出前，管理网页的密钥签发表单中不会显示此权限。该工具还需要 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`。轮换密钥、更新或重新连接不会为现有密钥添加此权限。 [自 v1.12.2 Stable 以来的权限变更](/zh-CN/docs/updates/#permission-changes)
+  - `render:fonts:prepare`：Local MCP 仅获取并注册密钥所有者的个人字体。不勾选时，工具不会出现在列表中。该工具还需要 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`。轮换密钥、更新或重新连接不会为现有密钥添加此权限。 [自 v1.12.2 Stable 以来的权限变更](/zh-CN/docs/updates/#permission-changes)
 - **使用短期令牌（`uploadTicket` 和 `jobTicket`）的操作**包括上传 ZIP、查询作业状态、取消作业、获取输出和删除作业。使用续期票据取消或删除任务时，密钥还需要 `render:create` 权限。
 
 读取或更改文档状态以及执行修订版清理的权限，需要在签发密钥时明确选择。
@@ -90,6 +90,7 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 | `GET` | `/api/v1/environment/packages/search` | 搜索宏包名称 |
 | `GET` | `/api/v1/fonts` | 列出字体 (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | 检查字体依赖 (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | 导入字体包 (仅限管理员、`render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | 导出字体包 (仅限管理员、`render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | 检查字体存储 (仅限管理员、`render:fonts:share` + `render:fonts:write`) |

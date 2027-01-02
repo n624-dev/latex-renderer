@@ -4,9 +4,9 @@ category: AIとMCP
 title: AI連携（このサイト）
 description: OAuthで接続するRemote MCPと、ローカルファイルを扱うLocal MCPの使い分けです。
 navOrder: 45
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "6881d0cf72fe"
+revision: "6b46c434dea7"
 ---
 
 このサイトのアカウントで連携する方は、以下の手順で接続します。 [AI連携（自分のサーバー）](/docs/ai-connections/)
@@ -32,7 +32,7 @@ ChatGPT や Claude（Web、デスクトップ等）からサーバーに接続�
 - **文書の作成、編集、変換** (`mcp:render`) — 文書内のファイルの追加と削除もできます。
 - **変換の中止を許可** (`mcp:cancel`) — 待機中や処理中の変換を中止できます。
 - **プロジェクトや変換結果の削除を許可** (`mcp:delete`) — 改訂も削除できます。結果の保存期間や最終版も変更できます。
-- **個人用フォントの取得と登録を許可** (`mcp:fonts:prepare`) — 自分の個人用フォントの取得と登録だけができます。選ばないと、該当するツールは一覧に表示されません。初めはオフです。この版では選択内容を保存するだけで、フォントの取得や登録は行いません。
+- **個人用フォントの取得と登録を許可** (`mcp:fonts:prepare`) — 自分の個人用フォントの取得と登録だけができます。選ばないと、該当するツールは一覧に表示されません。初めはオフです。
 
 Renderer の承認画面で、変換の中止と保存済みプロジェクトや結果の削除を個別に選べます。どちらも初めはオフです。削除には読み取りか変換の権限が必要で、同時に許可できます。権限を追加するには接続し直してください。使えるツールだけが表示されます。古い一覧が残る場合はアプリで再読み込みしてください。権限を選ぶよう求められたら、前の画面に戻って選び直せます。
 
@@ -193,7 +193,7 @@ AI に文書のテキストを送って PDF や SVG に変換し、エラー診�
 
 対応サーバーでは、Local MCPの `get_renderer_capabilities` がツールごとの利用可否と、利用できない操作の代替手順を返します。レポートは有効な描画用APIキーで閲覧できます。描画環境と実効ZIP上限の確認には `render:create` が必要です。レポートが省略された場合、接続先での操作の対応状況は未確認です。
 
-`render:fonts:prepare`：Local MCP で本人の個人用フォントだけを取得して登録します。提供開始まで、管理画面のキー発行時にこの権限は表示されません。ほかに `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` が必要です。既存のキーには、交換、更新、再接続でも追加されません。 [v1.12.2 Stable からの権限変更](/docs/updates/#permission-changes)
+`render:fonts:prepare`：Local MCP で本人の個人用フォントだけを取得して登録します。ほかに `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` が必要です。既存のキーには、交換、更新、再接続でも追加されません。 [v1.12.2 Stable からの権限変更](/docs/updates/#permission-changes)
 
 ## ローカルファイルを直接扱う
 
@@ -288,11 +288,19 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 
 ## 追加フォント
 
+**`prepare_personal_fonts`** — `search` で書体名か GitHub の所有者/リポジトリを検索。`select` で 0 から始まる番号と Fontsource の `subset` を指定して検査します。最新の `reference` と `digest` で `confirm` を実行すると自分用に登録し、`result` で変換用の `fontIds` を確認できます。
+
+Remote MCP と公開 MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+取得には管理者の許可と本人の選択が必要です。追加できるのは自分用のフォントだけです。接続後に別画面で承認する必要はありません。
+
+Google Fonts、GitHub Releases、Fontsource — [フォントの設定と実行条件](/docs/server-setup/#font-status)
+
 Local MCP の `operationAvailability` では、`search_fonts` は実行環境の検索、`search_fonts.registered` は登録一覧と詳細、`search_fonts.check` は依存検査の利用可否を示します。どの場合も `search_fonts` を呼び出します。
 
 query を省き collection=registered を指定すると fontIds 用の ID を一覧できます。 `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). 公開ゲートウェイでは、同じ接続で取得した参照を `fontIds` に指定してください。
 
-Source の描画と改訂の作成に `fontIds` を指定します。編集や下書きのプレビューは元の改訂の指定を引き継ぎます。MCP からは登録できません。追加フォントには LuaLaTeX または XeLaTeX が必要です。フォントは合計64 MiB、16件まで選べます。
+Source の描画と改訂の作成に `fontIds` を指定します。編集や下書きのプレビューは元の改訂の指定を引き継ぎます。MCP では手元のファイルをアップロードできません。追加フォントには LuaLaTeX または XeLaTeX が必要です。フォントは合計64 MiB、16件まで選べます。
 
 下書き保存の再送では `fontIds` の順序は問いません。省略すると引き継ぎ、`[]` で解除します。
 

@@ -163,6 +163,7 @@
   "fontPins": "Não é possível excluir fontes em uso, fixadas ou em atualização.",
   "fontDisableNote": "Os trabalhos existentes mantêm esta versão. Desativá-la impede novas conversões.",
   "fontMine": "Minhas fontes",
+  "fontPersonalUpdates": "As fontes que você adiciona não são atualizadas automaticamente.",
   "fontDisableQuestion": "Desativar esta fonte?",
   "fontDeleteQuestion": "Excluir esta fonte?",
   "fontShareQuestion": "Compartilhar esta fonte com todos?",

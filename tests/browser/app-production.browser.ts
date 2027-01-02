@@ -38,6 +38,7 @@ async function fixture(
   options: {
     locale?: "en" | "ja" | "de";
     sameFontDetails?: boolean;
+    comparisonPages?: boolean;
     singlePage?: boolean;
     pinned?: "matching" | "different-version";
     oneOff?: boolean;
@@ -251,6 +252,33 @@ async function fixture(
     };
     if (path === "/app/api/v1/jobs") {
       if (url.searchParams.get("projectId") !== projectId) return send({}, 400);
+      if (options.comparisonPages) {
+        const candidate = (
+          digit: string,
+          changes: Partial<typeof job> = {},
+        ) => ({
+          ...job,
+          id: "job_" + digit.repeat(32),
+          ...changes,
+        });
+        return url.searchParams.get("cursor") === "next"
+          ? send({
+              items: [
+                candidate("5", { entrypoint: "notes.tex" }),
+                candidate("6", { engine: "xelatex" }),
+                candidate("7", { createdAt: "2026-12-23T09:00:43.000Z" }),
+                candidate("8", { entrypoint: "notes.tex" }),
+              ],
+              nextCursor: null,
+            })
+          : send({
+              items: [
+                candidate("3", { createdAt: "2026-12-23T09:01:04.000Z" }),
+                candidate("2"),
+              ],
+              nextCursor: "next",
+            });
+      }
       return url.searchParams.get("cursor") === "next"
         ? send({ items: [{ ...job, id: other }], nextCursor: null })
         : send({
@@ -830,6 +858,21 @@ it.each(["en", "ja"] as const)(
         labels.otherPdf + " " + pageNumber,
         labels.currentPdf + " " + pageNumber,
       ]);
+      for (const link of await links.all()) {
+        await checkSingleLine(link);
+        expect(
+          await link.evaluate((node) => {
+            const text = node.firstElementChild;
+            return (
+              text !== null &&
+              node.childNodes.length === 1 &&
+              text.textContent === node.textContent &&
+              getComputedStyle(node).textDecorationLine === "none" &&
+              getComputedStyle(text).textDecorationLine === "underline"
+            );
+          }),
+        ).toBe(true);
+      }
       const start = await heading.evaluate(
         (node) => node.getBoundingClientRect().left,
       );
@@ -907,7 +950,8 @@ it("compares only two different saved PDFs from this project and opens the chang
   expect(await panel.locator("option").count()).toBe(1);
   const selection = panel.locator("[data-selected]");
   const choice = await panel.locator("option").innerText();
-  expect(choice).toMatch(/^#1 \d/);
+  expect(choice).toMatch(/^12\/23\/2026,\s+09:00\s+AM$/);
+  expect(await panel.locator("select").inputValue()).toBe(other);
   expect(choice).not.toContain(other.slice(-8));
   expect(await panel.locator("option").getAttribute("value")).toBe(other);
   expect(choice).toMatch(/\d+:\d\d(?!:)/);
@@ -971,6 +1015,54 @@ it("compares only two different saved PDFs from this project and opens the chang
   );
   expect(errors).toEqual([]);
 });
+
+it.each(["ja", "en"] as const)(
+  "relabels earlier same-minute PDFs without changing the selected comparison in %s",
+  async (locale) => {
+    const { page, comparisons, errors } = await fixture({
+      locale,
+      comparisonPages: true,
+    });
+    const panel = page.locator(".pdf-comparison");
+    await panel.locator("summary").click();
+    const select = panel.locator("select");
+    await select.selectOption(other);
+    const options = select.locator("option");
+    const initial = await options.allTextContents();
+    expect(initial).toHaveLength(2);
+    expect(initial.join(" ")).not.toMatch(/#|\d+:\d+:\d+|main\.tex|LuaLaTeX/);
+    await panel.locator("[data-more]").click();
+    await expect.poll(() => options.count()).toBe(6);
+    const labels = await options.allTextContents();
+    expect(labels[0]).toBe(initial[0]);
+    expect(labels[1]).toContain("main.tex LuaLaTeX");
+    expect(labels[2]).toContain("notes.tex LuaLaTeX");
+    expect(labels[3]).toContain("main.tex XeLaTeX");
+    expect(labels[4]).toContain(":00:43");
+    expect(labels[5]).toContain("notes.tex LuaLaTeX");
+    expect(new Set(labels).size).toBe(6);
+    expect(labels.join(" ")).not.toMatch(/#|job_|[a-f0-9]{8}/);
+    expect(await select.inputValue()).toBe(other);
+    expect(await panel.locator("[data-selected] bdi").textContent()).toBe(
+      "main.tex",
+    );
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      expect(
+        await panel.evaluate((node) => node.scrollWidth <= node.clientWidth),
+      ).toBe(true);
+    }
+    await panel.locator("[data-compare]").click();
+    await panel.getByText(appCatalog(locale).changedPages).waitFor();
+    expect(comparisons).toEqual([
+      {
+        before: { jobId: other, pdfSha256: digest(other) },
+        after: { jobId: current, pdfSha256: digest(current) },
+      },
+    ]);
+    expect(errors).toEqual([]);
+  },
+);
 
 it("rechecks project membership before sending the PDF pair", async () => {
   const { page, comparisons } = await fixture({ wrongProject: true });

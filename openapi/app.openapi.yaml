@@ -75,7 +75,7 @@ paths:
     get:
       summary: List private and shared fonts
       parameters:
-        - { in: query, name: includeFaces, schema: { type: boolean, default: false }, description: Include family and style for every face and eligible engines when known. }
+        - { in: query, name: includeFaces, schema: { type: boolean, default: false }, description: Include family and style for every face, the source and eligible engines when known. }
         - { in: query, name: cursor, schema: { type: string } }
         - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
       responses:
@@ -1429,6 +1429,7 @@ components:
                       properties:
                         family: { type: string }
                         style: { type: string }
+                  source: { enum: [manual, offline-pack, google-fonts, github-releases, fontsource, debian-main], description: Recorded origin when known. Historical origins do not grant permission to fetch fonts. }
                   engines: { type: array, items: { enum: [lualatex, xelatex] } }
     Sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
     DraftVersion: { type: integer, minimum: 1 }

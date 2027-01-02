@@ -25,7 +25,7 @@ The server policy replaces any catalogue review prerequisite for the new externa
 
 - Pass the returned `enabled` as the provider list to the fetcher. Recreate it when the policy changes. Pass `current` with the caller's abort signal to each search, cached read and acquisition. The provider type is `FontSource["source"]`.
 - For registration and updates, recheck the exact provider with `current(provider)` inside the final write transaction along with the transfer, inspection, quota and ownership checks. Abort the whole operation on denial. Keep network waits outside database snapshots.
-- Use `web` for an explicit browser choice, `render` for private preparation with the five Local scopes and `mcp` for private preparation with current effective Remote scopes. Existing local searches and uploads keep their original permissions. Only a direct administrator choice or a matching authorized update can use Fontsource. An `update` grant must match the running operation, owner, revision, provider and pin. Restoration can pause Fontsource independently of the policy.
+- Use `web` for an explicit browser choice, `render` for private preparation with the five Local scopes and `mcp` for private preparation with current effective Remote scopes. Existing local searches and uploads keep their original permissions. Fontsource requires a direct administrator choice on the web, an explicit MCP search with `requestedProvider` set to `fontsource`, or a matching authorized update. An `update` grant must match the running operation, owner, revision, provider and pin. Restoration can pause Fontsource independently of the policy.
 
 
 ## Registration evidence and recovery

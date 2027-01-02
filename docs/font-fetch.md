@@ -495,8 +495,9 @@ Cover the complete paths through these files.
 A standard installation supports personal and shared file uploads. External
 downloads and access for regular users default to off. An administrator can
 enable interactive searches of Google Fonts, GitHub Releases and Fontsource
-subject to provider checks. Fontsource requires an administrator and remains
-paused after restore until verified. Weekly updates use the same enabled sources and require a separate setting
+subject to provider checks. The browser requires an administrator for Fontsource. An explicitly authorized
+[MCP search](personal-font-preparation.md#personal-family-transfer) may also select it.
+Both paths respect the restore pause until verification. Weekly updates use the same enabled sources and require a separate setting
 on each eligible family. Retirement has its own requirements below.
 
 1. Back up the database and storage together before upgrading. Drain work and

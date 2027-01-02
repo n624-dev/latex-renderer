@@ -4,10 +4,10 @@ category: KI og MCP
 title: KI-tilkoblinger (Egen server)
 description: Koble ChatGPT eller Claude til din egen Renderer og administrer tilgang.
 navOrder: 46
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "bd2cf71547e8"
-translatedFrom: "dfd0754ec736"
+revision: "412e6cfd79c2"
+translatedFrom: "7f8d55c7d23f"
 ---
 
 Bruk denne veiledningen for å koble til din egen server via den offentlige gatewayen. [KI-tilkoblinger (Dette nettstedet)](/no/docs/mcp/)
@@ -53,7 +53,7 @@ Sjekk at du kan åpne Renderer, for eksempel via lokalnettet eller VPN.
 
 1. For en privat server må administratoren registrere og starte en agent som kobler seg til gatewayen. Velg **Hent en tilkoblingskode**.
 2. Logg inn på Renderer og åpne **KI-tilkoblinger** i kontomenyen. Hvis valget mangler, legger du til `/oauth/relay` på slutten av serveradressen og åpner den. Oppgi de åtte sifrene under **Tilkoblingskode** og velg **Fortsett**. Som standard har du fem minutter på å godkjenne fra du åpner godkjenningssiden. Deretter utløper koden.
-3. Sjekk appen og tillatelsene. Velg **Tillat tilgang** og deretter **Sjekk godkjenningen** i den opprinnelige nettleseren.
+3. Sjekk appen og tillatelsene. Velg **Tillat tilkobling** og deretter **Sjekk godkjenningen** i den opprinnelige nettleseren.
 
 ### Tillatelser {#権限}
 
@@ -63,7 +63,7 @@ Standardvalgene er `mcp:read` og `mcp:render`.
 - **Opprette, redigere og konvertere dokumenter** (`mcp:render`) — Appen kan også legge til og fjerne filer i dokumentet.
 - **Tillat å stoppe konverteringer** (`mcp:cancel`) — Appen kan stoppe konverteringer i kø og under behandling.
 - **Tillat sletting av prosjekter og konverteringsresultater** (`mcp:delete`) — Appen kan også slette revisjoner, endre hvor lenge resultatene lagres og velge endelig versjon.
-- **Tillat nedlasting og registrering av personlige skrifttyper** (`mcp:fonts:prepare`) — Appen kan bare laste ned og registrere dine egne skrifttyper. Hvis du ikke merker av, vises ikke de aktuelle verktøyene i listen. Av som standard. Denne versjonen lagrer bare valget ditt. Den laster ikke ned eller registrerer skrifttyper. [Endrede tillatelser siden v1.12.2 Stable](/no/docs/updates/#permission-changes)
+- **Tillat nedlasting og registrering av personlige skrifttyper** (`mcp:fonts:prepare`) — Appen kan bare laste ned og registrere dine egne skrifttyper. Hvis du ikke merker av, vises ikke de aktuelle verktøyene i listen. Av som standard. [Endrede tillatelser siden v1.12.2 Stable](/no/docs/updates/#permission-changes)
 
 I Renderer velger du separat om appen kan avbryte jobber eller slette lagrede prosjekter og resultater. Begge valgene er av som standard. Sletting krever lese- eller renderingstilgang som du kan gi samtidig. Koble til på nytt for å legge til tillatelser. Bare tillatte verktøy vises. Oppdater listen i appen hvis den er utdatert.
 

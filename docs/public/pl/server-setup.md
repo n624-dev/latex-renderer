@@ -6,8 +6,8 @@ description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotow
 navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
-revision: "b56e13b9c117"
-translatedFrom: "8d2377fb6e50"
+revision: "eed09340bde3"
+translatedFrom: "3991bc9caa93"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -278,15 +278,9 @@ Pobieranie i dostęp dla zwykłych użytkowników są domyślnie wyłączone tak
 
 Wybierz źródła, zezwól na pobieranie i zapisz ustawienia. Dostęp dla zwykłych użytkowników włącz osobno.
 
-Administrator zezwala na pobieranie ze źródła. Właściciel włącza cel i zwykłe cotygodniowe aktualizacje. Kontrole bezpieczeństwa są automatyczne. Przypięte wersje i wstrzymanie po przywróceniu pozostają w mocy.
+W przeglądarce tylko administratorzy mogą korzystać z Fontsource. W MCP zwykli użytkownicy z prawem pobierania też mogą wybrać Fontsource podczas wyszukiwania. Po przywróceniu obie opcje są wstrzymane do czasu weryfikacji.
 
-Starsze wersje pozostają chronione, dopóki nie minie 30 dni bez odwołań. Serwer sprawdza, czy zakończono tworzenie, kontrolę i publikację archiwum oraz czy proces tworzenia kopii zakończył odczyt czcionek. To samo archiwum musi pomyślnie przejść weryfikację w bieżącej generacji.
-
-Usuwanie nie czeka na zakończenie wysyłania. Nadal otrzymasz powiadomienie o błędzie wysyłania.
-
-Aby sprawdzić własne cele aktualizacji i ich historię, wykonaj to polecenie. Użyj własnego klucza administratora z uprawnieniem do odczytu informacji o systemie `admin:system:read`. Stała wartość usuwania starych wersji nie wskazuje, czy usuwanie jest aktywne.
-
-`n624-latex admin system font-updates --format text`
+[Sprawdź swoje cele aktualizacji i historię](/pl/docs/updates/#font-updates)
 
 ## Wysyłanie powiadomień {#notification-delivery}
 

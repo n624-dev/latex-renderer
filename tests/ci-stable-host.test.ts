@@ -7,6 +7,16 @@ import {
   webFailure,
 } from "../deploy/ci/test-hosts/stable-web-fonts.mjs";
 import { publicFontHosts } from "../deploy/ci/test-hosts/stable-google.mjs";
+import { prepareGoogle } from "../deploy/ci/test-hosts/stable-mcp-fonts.mjs";
+import {
+  gatewayProxy,
+  gatewayOrigin,
+  callback,
+} from "../deploy/ci/test-hosts/stable-agent.mjs";
+import {
+  grant,
+  revokeAgent,
+} from "../deploy/ci/test-hosts/stable-mcp-client.mjs";
 import { canDiagnose } from "../deploy/ci/test-hosts/stable-font-diagnostic.mjs";
 import {
   FontCheckError,
@@ -28,6 +38,33 @@ const digest = "sha256:" + "b".repeat(64);
 
 afterEach(() => {
   vi.unstubAllEnvs();
+});
+
+it("keeps backup exclusion synchronous through a delayed acknowledgement", async () => {
+  const { waitForBackupAck } =
+    await import("../deploy/ci/test-hosts/transition.mjs");
+  let elapsed = 0;
+  const clock = () => elapsed;
+  const pause = () => {
+    elapsed += 10;
+  };
+  const retry = () => {
+    throw Object.assign(new Error("pipe"), { code: "EAGAIN" });
+  };
+  expect(
+    waitForBackupAck(
+      (buf: Buffer) => (elapsed < 30 ? retry() : buf.write("1")),
+      clock,
+      pause,
+    ),
+  ).toBeUndefined();
+  expect(elapsed).toBe(30);
+  expect(() => waitForBackupAck(() => 0, clock, pause)).toThrow(/Missing/);
+  expect(() =>
+    waitForBackupAck((buf: Buffer) => buf.write("0"), clock, pause),
+  ).toThrow();
+  expect(() => waitForBackupAck(retry, clock, pause)).toThrow(/timeout/);
+  expect(elapsed).toBe(15030);
 });
 
 it("requires a live heartbeat from the same Worker after systemd starts it", async () => {
@@ -59,6 +96,215 @@ it("requires a live heartbeat from the same Worker after systemd starts it", asy
   ).rejects.toThrow(/heartbeat timeout/);
   expect(time).toBe(30000);
 });
+
+it("keeps enrollment and WebSocket traffic inside the TLS guest", async () => {
+  const proxy = await gatewayProxy();
+  expect(proxy.match(/\blisten\s+[^;]+;/g)).toEqual([
+    "listen 127.0.0.1:14443 ssl;",
+  ]);
+  expect(proxy).toContain("server_name latex-renderer-ci.test;");
+  expect(proxy).toContain("proxy_set_header Host $http_host;");
+  expect(proxy).toContain("proxy_set_header Upgrade $http_upgrade;");
+  expect(proxy).toContain("proxy_pass http://127.0.0.1:3120;");
+  expect(proxy).toContain("access_log off;");
+});
+
+it.each([false, true])(
+  "separates the gateway and Renderer cookie jars during pairing and revocation (opt in %s)",
+  async (prepare) => {
+    const renderer = "https://latex-renderer-ci.test",
+      session = "session=renderer",
+      csrf = "x".repeat(43);
+    const token = "gateway_access_" + "t".repeat(43);
+    let state = "",
+      approved = false,
+      revoked = false;
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        if (typeof input !== "string")
+          throw new Error("Expected a fixed origin");
+        const url = new URL(input);
+        expect(init?.redirect).toBe("manual");
+        const headers = new Headers(init?.headers);
+        const form =
+          init?.body instanceof URLSearchParams
+            ? new URLSearchParams(await new Request(input, init).text())
+            : undefined;
+        const action = form?.get("action");
+        if (url.origin === renderer) {
+          expect(url.pathname).toBe("/oauth/relay");
+          if (!form) {
+            expect(headers.get("cookie")).toBe(session);
+            return new Response(
+              'name="csrf" value="' + csrf + '" name="grant" value="local"',
+              { headers: { "Set-Cookie": "relay_csrf=" + csrf + "; Secure" } },
+            );
+          }
+          expect(headers.get("cookie")).toBe(session + "; relay_csrf=" + csrf);
+          expect(headers.get("origin")).toBe(renderer);
+          expect(form.get("csrf")).toBe(csrf);
+          if (action === "claim") {
+            expect(form.get("code")).toBe("12345678");
+            return new Response(
+              '<input name="claim" value="claimed"><input type="checkbox" name="allow_fonts_prepare">',
+            );
+          }
+          if (action === "approve") {
+            expect(form.get("claim")).toBe("claimed");
+            expect(form.get("allow_fonts_prepare")).toBe(prepare ? "1" : null);
+            approved = true;
+            return new Response();
+          }
+          expect(action).toBe("revoke");
+          expect(form.get("grant")).toBe("local");
+          revoked = true;
+          return new Response(null, { status: 303 });
+        }
+        expect(url.origin).toBe(gatewayOrigin);
+        expect(headers.get("cookie")).toBe(action ? "browser=gateway" : null);
+        if (url.pathname === "/oauth/register")
+          return Response.json(
+            { client_id: "gateway_client_" + "a".repeat(32) },
+            { status: 201 },
+          );
+        if (url.pathname === "/oauth/token") {
+          expect(approved).toBe(true);
+          expect(form?.get("code")).toBe("issued");
+          return Response.json({
+            token_type: "Bearer",
+            access_token: token,
+            scope:
+              "mcp:read mcp:render" + (prepare ? " mcp:fonts:prepare" : ""),
+          });
+        }
+        expect(url.pathname).toBe("/oauth/authorize");
+        if (!action) {
+          state = url.searchParams.get("state") ?? "";
+          return new Response('name="flow" value="start"', {
+            headers: { "Set-Cookie": "browser=gateway; Secure" },
+          });
+        }
+        expect(headers.get("origin")).toBe(gatewayOrigin);
+        expect(form?.get("flow")).toBe("start");
+        if (action === "pair")
+          return new Response('<p class="code">1234<span>5678</span></p>');
+        expect(action).toBe("approve");
+        const location =
+          callback +
+          "?" +
+          new URLSearchParams({
+            state,
+            code: "issued",
+            iss: gatewayOrigin,
+          }).toString();
+        return new Response(null, { status: 303, headers: { location } });
+      });
+    try {
+      expect(await grant(session, prepare, true)).toBe(token);
+      await revokeAgent(session);
+      expect(revoked).toBe(true);
+    } finally {
+      fetch.mockRestore();
+    }
+  },
+);
+
+it.each([false, true])(
+  "binds MCP approval to the inspected selection and checks replayed IDs (sealed %s)",
+  async (agent) => {
+    const name = "prepare_personal_fonts",
+      source = "google-fonts",
+      fontId = agent ? "lrref_" + "a".repeat(96) : "font_" + "a".repeat(32);
+    const receipt = { worker: 105, request: sha, original: sha, output: sha };
+    const actions: string[] = [];
+    let changed = false;
+    const rpc = (
+      method: string,
+      params: { name: string; arguments: Record<string, unknown> },
+    ) => {
+      if (method === "tools/list")
+        return {
+          tools: [
+            {
+              name,
+              inputSchema: {
+                source: [source, "fontsource", "github-releases"],
+                action: ["search", "select"],
+              },
+            },
+          ],
+        };
+      expect(params.name).toBe(name);
+      const input = params.arguments;
+      const success = (result: unknown) => ({
+        structuredContent: { success: true, operation: name, result },
+      });
+      const decline = { isError: true };
+      if (
+        input.action === "search" &&
+        (input.source !== source ||
+          input.query !== "Actor" ||
+          input.scope ||
+          input.userId)
+      )
+        return decline;
+      actions.push(String(input.action));
+      const reference = agent ? "lrref_" + "r".repeat(96) : "r".repeat(43);
+      if (input.action === "search")
+        return success({
+          status: "candidates",
+          source,
+          candidates: [{ name: "Actor" }],
+          reference,
+          digest: "1".repeat(64),
+        });
+      if (input.action === "cancel")
+        return success({ status: "cancellation_requested" });
+      if (input.action === "select") {
+        if (actions.at(-2) === "cancel") return decline;
+        expect(input.index).toBe(0);
+        return success({
+          status: "confirmation_required",
+          source,
+          fileCount: 1,
+          names: ["Actor"],
+          reference,
+          digest: "2".repeat(64),
+        });
+      }
+      if (input.index !== undefined) return decline;
+      expect(input.digest).toBe("2".repeat(64));
+      return success({
+        status: "committed",
+        fontIds: [changed && input.action === "result" ? "other" : fontId],
+      });
+    };
+    const observe = async (_mode: string, start: () => Promise<void>) => {
+      await start();
+      return receipt;
+    };
+    const run = () => prepareGoogle(rpc, "Actor", () => {}, observe, agent);
+    await expect(run()).resolves.toEqual({ fontId, receipt });
+    expect(actions).toEqual([
+      "search",
+      "cancel",
+      "select",
+      "search",
+      "select",
+      "confirm",
+      "confirm",
+      "result",
+      "confirm",
+    ]);
+    changed = true;
+    await expect(run()).rejects.toThrow();
+    changed = false;
+    await expect(
+      prepareGoogle(rpc, "Actor", () => {}, observe, !agent),
+    ).rejects.toThrow();
+  },
+);
 
 it("keeps the original failures private when Node prints both checks and their cause", () => {
   const command = Object.assign(new Error("private-command"), {
@@ -565,6 +811,44 @@ function evidence(cell: string) {
         worker: 105,
       },
     },
+    ...["local", "direct", "agent"].map((route, i) => ({
+      phase: "stable-mcp-" + route,
+      scope: "private",
+      source: "google-fonts",
+      family: ["Actor", "Alata", "Aboreto"][i],
+      googleCommit: "a".repeat(40),
+      fontId: "font_" + "cde".charAt(i).repeat(32),
+      ...(route === "agent" && {
+        enrolled: true,
+        paired: true,
+        sealed: true,
+        retired: true,
+        guestRestored: true,
+      }),
+      original: "678".charAt(i).repeat(64),
+      sha256: proof.digest,
+      pdf: "a".repeat(64),
+      receipt: {
+        worker: 105,
+        original: "678".charAt(i).repeat(64),
+        output: proof.digest,
+        request: "543".charAt(i).repeat(64),
+      },
+      disabled: true,
+      ungranted: true,
+      explicit: true,
+      revoked: true,
+      replay: true,
+      cancelled: true,
+      debianHidden: true,
+      relayUnchanged: true,
+      restored: true,
+    })),
+    {
+      phase: "stable-mcp-public",
+      loopbackRejected: true,
+      publicTransfer: false,
+    },
     {
       phase: "stable-debian-policy",
       fixture: true,
@@ -654,6 +938,12 @@ it.each(cells)(
     ).toBe(false);
     const replace = (phase: string, change: object) =>
       rows.map((r) => (r.phase === phase ? { ...r, ...change } : r));
+    expect(
+      accepts(replace("stable-mcp-public", { publicTransfer: undefined })),
+    ).toBe(true);
+    expect(
+      accepts(rows.filter((row) => row.phase !== "stable-mcp-agent")),
+    ).toBe(false);
     const access = rows.find((row) => row.phase === "stable-font-access");
     if (!access || !("mounts" in access))
       throw new Error("Missing reader mounts");
@@ -800,6 +1090,27 @@ it.each(cells)(
       ],
       ["stable-font-user", { receipt: null }],
       ["stable-font-weekly", { personal: undefined }],
+      ["stable-mcp-local", { source: "manual" }],
+      ["stable-mcp-local", { receipt: null }],
+      ["stable-mcp-local", { scope: "shared" }],
+      ["stable-mcp-local", { disabled: false }],
+      ["stable-mcp-direct", { pdf: undefined }],
+      ["stable-mcp-direct", { revoked: false }],
+      ["stable-mcp-direct", { explicit: false }],
+      ["stable-mcp-direct", { restored: false }],
+      ["stable-mcp-direct", { debianHidden: false }],
+      ["stable-mcp-agent", { enrolled: false }],
+      ["stable-mcp-agent", { paired: false }],
+      ["stable-mcp-agent", { family: "Abel" }],
+      ["stable-mcp-agent", { sealed: false }],
+      ["stable-mcp-agent", { retired: false }],
+      ["stable-mcp-agent", { guestRestored: false }],
+      ["stable-mcp-agent", { fontId: "font_" + "d".repeat(32) }],
+      ["stable-mcp-agent", { receipt: null }],
+      ["stable-mcp-agent", { pdf: undefined }],
+      ["stable-mcp-agent", { revoked: false }],
+      ["stable-mcp-agent", { source: "manual" }],
+      ["stable-mcp-public", { loopbackRejected: false }],
       ["stable-debian-policy", { preserved: false }],
       ["stable-debian-policy", { hidden: false }],
       ["stable-restart", { workerPid: "110" }],
@@ -824,8 +1135,6 @@ it.each(cells)(
       ["stable-font-weekly", { slot: "c".repeat(64) }],
       ["stable-font-weekly", { event: { result: "failure" } }],
     ] as const)
-      expect(
-        accepts(rows.map((r) => (r.phase === phase ? { ...r, ...change } : r))),
-      ).toBe(false);
+      expect(accepts(replace(phase, change))).toBe(false);
   },
 );

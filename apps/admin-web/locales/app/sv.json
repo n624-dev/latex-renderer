@@ -163,6 +163,7 @@
   "fontPins": "Typsnitt som används, är låsta till en version eller uppdateras kan inte tas bort.",
   "fontDisableNote": "Befintliga jobb behåller versionen. Inaktivering blockerar nya konverteringar.",
   "fontMine": "Mina typsnitt",
+  "fontPersonalUpdates": "Teckensnitt som du själv lägger till uppdateras inte automatiskt.",
   "fontDisableQuestion": "Inaktivera typsnittet?",
   "fontDeleteQuestion": "Ta bort typsnittet?",
   "fontShareQuestion": "Dela typsnittet med alla?",

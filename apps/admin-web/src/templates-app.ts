@@ -6,7 +6,6 @@ import { localizedAppScript } from "./assets/localized-app-script.js";
 import type { AppBrowserPage } from "./browser-pages.js";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { SOURCE_FILE_EXTENSIONS } from "@latex-renderer/shared/resource-limits";
-import { adminLabels } from "./admin-messages.js";
 import { appLabels } from "./app-messages.js";
 import { editorContent } from "./editor/template.js";
 import {
@@ -104,7 +103,7 @@ export function appRenderPage(locale: DisplayLocale = "ja"): string {
       </div>
     </form>
     <div id="app-render-results" class="sec" hidden><p id="app-render-status" class="sr" role="status"></p><div id="app-render-items" class="stack"></div></div>
-    <section class="sec"><div class="sec-head"><h2>${escapeHtml(t("recentConversions"))}</h2><a class="small" href="/app/history/">${escapeHtml(t("allConversionHistory"))}</a></div><div id="app-recent-jobs">${loadingStatus(t("loading"))}</div></section>`,
+    <section class="sec"><div class="sec-head"><h2>${escapeHtml(t("recentConversions"))}</h2><a class="small" href="/app/history/"><span>${escapeHtml(t("allConversionHistory"))}</span><span class="short-history">${escapeHtml(t("history"))}</span></a></div><div id="app-recent-jobs">${loadingStatus(t("loading"))}</div></section>`,
     locale,
   );
 }
@@ -139,7 +138,7 @@ export function appFontsPage(locale: DisplayLocale = "ja") {
   return shell(
     "fonts",
     t("fonts"),
-    `<div class="head"><h1>${escapeHtml(t("fonts"))}</h1><div id="font-intake"></div></div><p id="font-usage"></p><p id="font-weekly-owners" class="small muted">${escapeHtml(adminLabels(locale)("fontWeeklyOwners"))}</p><div id="app-fonts">${loadingStatus(t("loading"))}</div>`,
+    `<div class="head"><h1>${escapeHtml(t("fonts"))}</h1><div id="font-intake"></div></div><p id="font-usage"></p><div id="app-fonts">${loadingStatus(t("loading"))}</div>`,
     locale,
   );
 }

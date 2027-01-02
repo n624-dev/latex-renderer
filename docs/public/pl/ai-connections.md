@@ -4,10 +4,10 @@ category: AI i MCP
 title: Połączenia z usługami AI (Własny serwer)
 description: Połącz ChatGPT lub Claude z własnym serwerem Renderer i zarządzaj dostępem.
 navOrder: 46
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "15d3d972b4fd"
-translatedFrom: "dfd0754ec736"
+revision: "e3e1661cc25f"
+translatedFrom: "7f8d55c7d23f"
 ---
 
 Ten poradnik opisuje łączenie się z własnym serwerem przez publiczną bramę. [Połączenia z usługami AI (Ta strona)](/pl/docs/mcp/)
@@ -53,7 +53,7 @@ Upewnij się, że możesz otworzyć Renderer, np. w sieci lokalnej lub przez VPN
 
 1. Na prywatnym serwerze administrator musi zarejestrować i uruchomić agenta, który łączy się z bramą. Wybierz **Pobierz kod połączenia**.
 2. Zaloguj się do Renderera i otwórz **Połączenia z usługami AI** w menu konta. Jeśli nie ma takiej opcji, dodaj `/oauth/relay` na końcu adresu serwera i otwórz ten adres. Wpisz osiem cyfr w polu **Kod połączenia** i wybierz **Dalej**. Domyślnie masz pięć minut na zatwierdzenie dostępu od otwarcia strony zgody. Po tym czasie kod wygasa.
-3. Sprawdź aplikację i uprawnienia. Wybierz **Zezwól na dostęp**, a w pierwotnej przeglądarce **Sprawdź zatwierdzenie**.
+3. Sprawdź aplikację i uprawnienia. Wybierz **Zezwól na połączenie**, a w pierwotnej przeglądarce **Sprawdź zatwierdzenie**.
 
 ### Uprawnienia {#権限}
 
@@ -63,7 +63,7 @@ Domyślne uprawnienia to `mcp:read` i `mcp:render`.
 - **Tworzenie, edycja i konwersja dokumentów** (`mcp:render`) — Aplikacja może też dodawać i usuwać pliki w dokumencie.
 - **Zezwól na zatrzymywanie konwersji** (`mcp:cancel`) — Może zatrzymywać konwersje oczekujące i trwające.
 - **Zezwól na usuwanie projektów i wyników konwersji** (`mcp:delete`) — Może też usuwać rewizje, zmieniać okres przechowywania wyników i wybierać wersję końcową.
-- **Zezwól na pobieranie i rejestrowanie osobistych czcionek** (`mcp:fonts:prepare`) — Aplikacja może tylko pobierać i rejestrować Twoje osobiste czcionki. Jeśli nie zaznaczysz tej opcji, powiązane narzędzia nie pojawią się na liście. Opcja jest domyślnie wyłączona. Ta wersja tylko zapisuje wybór. Nie pobiera ani nie rejestruje czcionek. [Zmiany uprawnień od v1.12.2 Stable](/pl/docs/updates/#permission-changes)
+- **Zezwól na pobieranie i rejestrowanie osobistych czcionek** (`mcp:fonts:prepare`) — Aplikacja może tylko pobierać i rejestrować Twoje osobiste czcionki. Jeśli nie zaznaczysz tej opcji, powiązane narzędzia nie pojawią się na liście. Opcja jest domyślnie wyłączona. [Zmiany uprawnień od v1.12.2 Stable](/pl/docs/updates/#permission-changes)
 
 W Rendererze osobno zezwól na anulowanie zadań i usuwanie zapisanych projektów oraz wyników. Obie opcje są domyślnie wyłączone. Usuwanie wymaga prawa do odczytu lub renderowania, które możesz nadać jednocześnie. Połącz się ponownie, aby dodać uprawnienia. Lista zawiera tylko dozwolone narzędzia. Jeśli jest nieaktualna, odśwież ją w aplikacji.
 

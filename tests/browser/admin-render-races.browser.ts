@@ -1801,6 +1801,7 @@ it("downloads more than 100 successful PDFs together", async () => {
   expect(
     await page.locator("#download-successful-render.primary").innerText(),
   ).toBe("PDFをまとめて保存");
+  expect(await page.locator("#pdf-save-scope").isHidden()).toBe(true);
   const downloading = page.waitForEvent("download").catch(() => undefined);
   await page.locator("#download-successful-render").click();
   await expect
@@ -1864,6 +1865,10 @@ it("bundles a PDF whose SVG output failed", async () => {
   await page.locator("#app-render-start").click();
   const bulk = page.locator("#download-successful-render");
   await expect.poll(() => bulk.isEnabled()).toBe(true);
+  expect(await bulk.getAttribute("aria-describedby")).toBe("pdf-save-scope");
+  expect(await page.locator("#pdf-save-scope").innerText()).toBe(
+    "PDFの生成に成功した分だけ保存します。",
+  );
   expect(
     await bulk.evaluate((node) => node.classList.contains("primary")),
   ).toBe(false);

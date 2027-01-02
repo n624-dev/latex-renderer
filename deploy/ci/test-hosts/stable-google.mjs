@@ -6,13 +6,11 @@ import {
   setupDatabasePath,
 } from "../../scripts/server-setup-state.mjs";
 
-const unit = "latex-renderer-admin-api.service";
-const directory = "/run/systemd/system/" + unit + ".d";
-const dropin = directory + "/91-ci-google-fonts.conf";
+const admin = "latex-renderer-admin-api.service";
 const file = "/run/ci-google-fonts.hosts";
 
 // The update relay is private. The product rejects a private peer before
-// opening a socket. Remove exactly that alias in the Admin API mount
+// opening a socket. Remove exactly that alias in one reader's mount
 // namespace only. No proxy, custom transport, token or new trust anchor.
 export function publicFontHosts(original) {
   const lines = original.split("\n");
@@ -38,7 +36,7 @@ function index() {
   );
 }
 
-async function verify(show, expected) {
+async function verify(unit, show, expected) {
   const pid = show(unit, "MainPID");
   assert.match(pid, /^[1-9]\d*$/);
   assert.equal(show(unit, "User"), "latex-renderer");
@@ -64,11 +62,21 @@ async function verify(show, expected) {
   return pid;
 }
 
-export async function googleAttempt({ ctl, show, record }, add) {
+export async function googleAttempt({ ctl, show, record }, add, unit = admin) {
+  assert(
+    [
+      admin,
+      "latex-renderer-internal-api.service",
+      "latex-renderer-remote-mcp.service",
+    ].includes(unit),
+  );
+  const directory = "/run/systemd/system/" + unit + ".d";
+  const dropin = directory + "/91-ci-google-fonts.conf";
   const original = await readFile("/etc/hosts", "utf8");
   const hosts = publicFontHosts(original);
-  const before = await verify(show, original);
-  assert(!index(), "Google index already present");
+  ctl("start", unit);
+  const before = await verify(unit, show, original);
+  if (unit === admin) assert(!index(), "Google index already present");
   const proof = { relayUnchanged: false, restored: false, freshIndex: false };
   await mkdir(directory, { recursive: true });
   await writeFile(file, hosts, { flag: "wx", mode: 0o644 });
@@ -81,7 +89,7 @@ export async function googleAttempt({ ctl, show, record }, add) {
     try {
       ctl("daemon-reload");
       ctl("restart", unit);
-      proof.adminPid = await verify(show, hosts);
+      proof.adminPid = await verify(unit, show, hosts);
       assert.notEqual(proof.adminPid, before);
       assert((await readFile("/etc/hosts", "utf8")) === original);
       const start = Date.now();
@@ -89,19 +97,19 @@ export async function googleAttempt({ ctl, show, record }, add) {
         await add();
       } finally {
         const row = index();
-        if (row) {
+        if (row && unit === admin) {
           assert(row.fetched_at >= start && row.fetched_at <= Date.now());
           assert.match(row.digest, /^[a-f0-9]{64}$/);
           proof.freshIndex = true;
           proof.indexDigest = row.digest;
         }
-        assert.equal(await verify(show, hosts), proof.adminPid);
+        assert.equal(await verify(unit, show, hosts), proof.adminPid);
       }
     } finally {
       await rm(dropin);
       ctl("daemon-reload");
       ctl("restart", unit);
-      proof.restoredPid = await verify(show, original);
+      proof.restoredPid = await verify(unit, show, original);
       proof.restored =
         proof.restoredPid !== proof.adminPid &&
         !show(unit, "DropInPaths").includes(dropin);
@@ -110,7 +118,7 @@ export async function googleAttempt({ ctl, show, record }, add) {
     }
   } finally {
     await rm(file);
-    await record("stable-font-google", proof);
+    if (unit === admin) await record("stable-font-google", proof);
   }
   assert(proof.restored && proof.relayUnchanged);
   return proof;

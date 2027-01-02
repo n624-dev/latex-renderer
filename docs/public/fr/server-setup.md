@@ -6,8 +6,8 @@ description: Configurez l’authentification, HTTPS et les limites d’exécutio
 navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
-revision: "b1d6cbe67f02"
-translatedFrom: "8d2377fb6e50"
+revision: "7793090120a9"
+translatedFrom: "3991bc9caa93"
 ---
 
 ## Choisir une procédure {#どの手順を使うか}
@@ -278,15 +278,9 @@ Les téléchargements et l’accès des utilisateurs ordinaires sont désactivé
 
 Choisissez les sources, autorisez les téléchargements et enregistrez. L’accès des utilisateurs ordinaires se règle séparément.
 
-Un administrateur autorise les téléchargements depuis la source. Le propriétaire active la cible et les mises à jour normales hebdomadaires. Les contrôles de sécurité sont automatiques. Les versions épinglées et les pauses après restauration sont conservées.
+Dans le navigateur, Fontsource est réservé aux administrateurs. Avec MCP, les utilisateurs autorisés à télécharger peuvent aussi choisir Fontsource lors de la recherche. Après une restauration, les deux accès restent suspendus jusqu’à la vérification.
 
-Les anciennes versions restent protégées tant que 30 jours consécutifs ne se sont pas écoulés sans référence. Le serveur vérifie que la création, le contrôle et la publication de l’archive sont terminés et que la sauvegarde a fini de lire les polices. La même archive doit avoir été vérifiée avec succès dans la génération actuelle.
-
-La suppression n’attend pas la fin du transfert. Les échecs de transfert sont toujours signalés.
-
-Pour consulter vos propres cibles de mise à jour et leur historique, exécutez cette commande avec votre clé d’administration. Elle doit permettre la lecture des informations système `admin:system:read`. La valeur fixe du retrait des anciennes versions ne renseigne pas sur son fonctionnement réel.
-
-`n624-latex admin system font-updates --format text`
+[Consultez vos cibles de mise à jour et leur historique](/fr/docs/updates/#font-updates)
 
 ## Envoi des notifications {#notification-delivery}
 

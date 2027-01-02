@@ -16,6 +16,7 @@
       "@latex-renderer/shared/audit-messages": ["./packages/shared/src/audit-messages.ts"],
       "@latex-renderer/shared/retention-labels": ["./packages/shared/src/retention-labels.ts"],
       "@latex-renderer/shared/locale": ["./packages/shared/src/locale.ts"],
+      "@latex-renderer/shared/web-fonts": ["./packages/shared/src/web-fonts.ts"],
       "@latex-renderer/shared/ai-messages": ["./packages/shared/src/ai-messages.ts"],
       "@latex-renderer/shared/draft-reply-quota": [
         "./packages/shared/src/draft-reply-quota.ts"
@@ -69,6 +70,9 @@
       ],
       "@latex-renderer/contracts/font-upload": [
         "./packages/contracts/src/font-upload.ts"
+      ],
+      "@latex-renderer/contracts/personal-font-tool": [
+        "./packages/contracts/src/personal-font-tool.ts"
       ],
       "@latex-renderer/contracts/font-preparation": [
         "./packages/contracts/src/font-preparation.ts"

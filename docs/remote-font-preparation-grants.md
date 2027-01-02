@@ -1,12 +1,32 @@
 # B21 接続先での個人用フォント準備の再照合
 
-[内部モジュール](../apps/remote-mcp/src/font-preparation-grant.ts)と
-[オフライン試験](../tests/remote-font-preparation-grant.test.ts)の範囲は
-Renderer の本人、現行付与、文書、選択、確認から登録確定と取消結果の照合まで。
-[専用権限の同意条件](font-supply-contract.md#b21-personal-font-permission)は変わらない。
-実経路からは呼び出さない。試験だけが `test_commits` を用意する。
+## 通常起動
 
-## 実行順
+[Remote の起動処理](../apps/remote-mcp/src/runtime.ts)は直接 OAuth、公開 HTTPS、Agent で
+一つの [個人用フォント処理](../apps/remote-mcp/src/personal-fonts.ts)を使う。
+接続時に読み取り、変換、個人用フォントの取得と登録を許可する。
+管理者の取得許可と一般利用者への許可は既定でオフ。
+[共通処理](personal-font-preparation.md)が取得元、選択、検査、登録先を確認する。
+追加の承認画面はない。Agent は新しい付与の承認応答が届くまで取得権限を保存しない。
+
+[認証の再確認](../apps/remote-mcp/src/font-preparation-grant.ts)は、
+直接接続と HTTPS ではアクセス・トークンとその付与、Agent では承認済みの付与を読み直す。
+接続 ID は経路、サーバー、本人、セキュリティ版、資格情報、付与とその期限に結び付く。
+資格情報が替わると前の選択を使えない。公開側はさらに
+[同意と通信経路](public-mcp-font-relay-correlation.md)に参照を結び付ける。
+中継先は転送権限と現行権限の両方を要求し、通信 ID と期限を検査する。
+通信が中断したときは処理を止める。公開側の取消は中断または付与の失効が届いてから
+接続先で観測できる。先に確定した登録は残る。
+
+登録の確定時も同じ SQLite 接続で本人と権限を確認する。Agent は Renderer の同期取引内で
+付与 DB の書き込みを予約して読み直し、確定またはロールバック後に予約を解放する。
+別の書き込みと競合して予約できなければ登録を止める。
+応答を失ったら同じ接続で同じ `reference` と `digest` を `result` に渡す。
+確定した本人用の有効な組だけが `fontIds` を返す。再起動後も再照会できる。
+[通常経路の試験](../tests/font-fetch.test.ts)では取得から変換ジョブへの指定まで、
+[認可試験](../tests/remote-personal-fonts.test.ts)では権限と中継の入力を確認する。
+
+## オフライン試験の実行順
 
 1. 元 API が [previewRemoteRegistration](../apps/remote-mcp/src/font-registration.ts) で
    操作別の確認を発行し、既存の単回参照で表示内容と計画を照合する。
@@ -40,7 +60,7 @@ Renderer の本人、現行付与、文書、選択、確認から登録確定�
    [結果照合](remote-font-preparation-receipts.md)に検査成功や試行結果を使わない。
    `beginRemoteFontPreparation` と `commitForTest` は排他単体試験用に残す。
 
-## Agent の別 DB と拒否条件
+## オフライン試験での Agent の別 DB と拒否条件
 
 単独の `lookup` では、付与あり → 別接続で本人が取消を確定 →
 Renderer で旧結果を使って登録、の順が成立する。Renderer の排他だけでは防げない。
@@ -54,14 +74,3 @@ Renderer で旧結果を使って登録、の順が成立する。Renderer の�
 同一ファイルを二接続から書込予約する構成では拒否し、事前照会に戻さない。
 両 DB を同時に更新する原子性は提供しない。通常の SQLite 排他が効く同一ファイルを
 全利用者が開くことが前提で、稼働中の DB ファイル差替えには対応しない。
-
-## 本番接続までに残る条件
-
-現行の `identityFromAuth` は元資格情報と接続寿命を保持せず、中継先の
-`dispatchRelayOperation` は合成トークンを使う。公開側で転送後に Gateway の
-同意が消え、接続先の付与取消が遅れれば、転送時の権限と接続先の DB だけからは
-取消を検出できない。Agent の承認応答待ちも付与行だけでは判定できない。
-試験の `current()` は接続中の最新の転送権限と承認状態をローカルで供給する。
-これを保証できない実経路は拒否する。DB 排他中に Gateway に問い合わせない。
-確認参照の接続限定、公開側の失効伝達と接続先での確定順序、元 API の生存確認、
-全件照合を統合して検証するまで公開しない。

@@ -12,10 +12,7 @@ import {
   type DisplayLocale,
 } from "@latex-renderer/shared/locale";
 import { languageName, siteCatalog, siteText } from "./site-messages.js";
-import {
-  fontStylesheet,
-  regionalFontStylesheets,
-} from "./assets/font-assets.js";
+import { webFontLinks, regionalFontStylesheets } from "./assets/font-assets.js";
 
 const browserKeys = [
   "themeLight",
@@ -247,17 +244,10 @@ function siteAssets(
   metadata = "",
   liveLocale = false,
 ) {
-  const href =
-    language === "ja" || language === "zh-CN" || language === "ko"
-      ? regionalFontStylesheets[language]
-      : undefined;
-  const regional = href
-    ? `<link id="regional-web-font" rel="stylesheet" href="${escapeHtml(href)}">`
-    : "";
   const switcher = liveLocale
     ? `<meta name="regional-web-fonts" content="${escapeHtml(JSON.stringify(regionalFontStylesheets))}">`
     : "";
-  return `${brandLinks(currentBrand(), faviconUrl)}<meta name="server-name" content="${escapeHtml(currentBrand().name)}"><meta name="standard-name" content="${standardName}">${metadata}<link rel="stylesheet" href="${escapeHtml(fontStylesheet)}">${regional}${switcher}`;
+  return `${brandLinks(currentBrand(), faviconUrl)}<meta name="server-name" content="${escapeHtml(currentBrand().name)}"><meta name="standard-name" content="${standardName}">${metadata}${webFontLinks(language, escapeHtml)}${switcher}`;
 }
 
 export function escapeHtml(value: string): string {

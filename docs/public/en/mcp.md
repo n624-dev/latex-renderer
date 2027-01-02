@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections (This site)
 description: Connect Remote MCP with OAuth, or use Local MCP to work directly with local files.
 navOrder: 45
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "d5982bbebca9"
-translatedFrom: "6881d0cf72fe"
+revision: "23436a6053f6"
+translatedFrom: "6b46c434dea7"
 ---
 
 Follow these steps if you have an account on this site. [AI connections (Your own server)](/en/docs/ai-connections/)
@@ -33,7 +33,7 @@ The defaults are `mcp:read` and `mcp:render`.
 - **Create, edit and convert documents** (`mcp:render`) — The app can also add and remove files within a document.
 - **Allow stopping conversions** (`mcp:cancel`) — The app can stop queued and running conversions.
 - **Allow deleting projects and conversion results** (`mcp:delete`) — The app can also delete revisions, change how long results are kept and choose the final version.
-- **Allow personal font downloads and registration** (`mcp:fonts:prepare`) — The app can only download and register fonts for your personal use. If you skip this option, the related tools won’t appear in the list. Off by default. This version saves your choice only. It does not download or register fonts.
+- **Allow personal font downloads and registration** (`mcp:fonts:prepare`) — The app can only download and register fonts for your personal use. If you skip this option, the related tools won’t appear in the list. Off by default.
 
 On Renderer, choose separately whether the app can cancel jobs or delete saved projects and results. Both start off. Deletion needs read or render access, which you can grant at the same time. Connect again to add permissions. Only permitted tools are listed. If the app shows an old list, refresh it. If asked to select a permission, go back and choose one.
 
@@ -195,7 +195,7 @@ Available operations depend on the connected Renderer and its version. Check the
 
 On compatible servers, Local MCP's `get_renderer_capabilities` reports availability by tool and suggests alternatives for unavailable operations. Any active rendering key can read the report. Runtime details and effective ZIP limits require `render:create`. An omitted report means the connected server's operation availability is unverified.
 
-`render:fonts:prepare` — Local MCP will fetch and register only the key owner's private fonts. Without this permission the tool stays off the list. Until the tool is available, the admin web form for issuing keys hides this permission. The tool also requires `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Existing keys never gain this permission through rotation, updates or reconnection. [Permission changes since v1.12.2 Stable](/en/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP will fetch and register only the key owner's private fonts. Without this permission the tool stays off the list. The tool also requires `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Existing keys never gain this permission through rotation, updates or reconnection. [Permission changes since v1.12.2 Stable](/en/docs/updates/#permission-changes)
 
 ## Work directly with local files {#ローカルファイルを直接扱う}
 
@@ -289,6 +289,14 @@ Read `get_authoring_guide` with topic `local` for the authoring workflow. Check 
 - Share only the job ID and error code with support. Keep source documents, PDFs, tokens, and raw logs private.
 
 ## Additional fonts {#追加フォント}
+
+**`prepare_personal_fonts`** — `search` finds fonts by name or GitHub owner/repo. `select` checks a zero-based index and Fontsource `subset`. `confirm` registers privately with the latest `reference` and `digest`. `result` returns `fontIds` for rendering.
+
+Remote and public MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Downloads need administrator approval and your explicit choice. You can add fonts only for yourself. After you connect, no separate approval screen is needed.
+
+Google Fonts, GitHub Releases, Fontsource — [Font settings and requirements](/en/docs/server-setup/#font-status)
 
 In Local MCP, `operationAvailability` lists `search_fonts` for runtime search, `search_fonts.registered` for registered font lists and details, and `search_fonts.check` for dependency checks. Call `search_fonts` for all three.
 

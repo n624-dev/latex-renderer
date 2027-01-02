@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { appCatalog } from "../../apps/admin-web/src/app-messages.js";
 import { checkSingleLine, checkTextReflow } from "../helpers/browser-layout.js";
 import type { Browser } from "playwright";
 import type { DisplayLocale } from "../../packages/shared/src/locale.js";
@@ -1860,6 +1861,65 @@ describe("Project editor failure recovery", () => {
     }
   });
 
+  it.each(["ja", "en"] as const)(
+    "names the unreadable file and keeps the open buffer until retry in %s",
+    async (locale) => {
+      const path = "chapter.tex";
+      const f = await editorRecoveryFixture({
+        locale,
+        extraFiles: { [path]: "Chapter" },
+        viewport: { width: 390, height: 850 },
+      });
+      try {
+        const files = f.page.locator("#editor-files");
+        const notice = f.page.locator("#editor-message");
+        const generic = appCatalog(locale).couldNotCompleteTheOperationPlease;
+        await f.page.route(
+          "**/draft/file?*",
+          (route) =>
+            route.fulfill({
+              status: 503,
+              json: { error: { code: "UNAVAILABLE", message: generic } },
+            }),
+          { times: 1 },
+        );
+        await files.selectOption(path);
+        await expect
+          .poll(() => notice.textContent())
+          .toBe(
+            locale === "ja"
+              ? "「chapter.tex」を読み込めませんでした。もう一度開いてください。"
+              : "Could not read “chapter.tex”. Try opening it again.",
+          );
+        expect(await notice.getAttribute("data-icon")).toBe("failure");
+        expect(await files.inputValue()).toBe("main.tex");
+        expect(await f.source.textContent()).toBe("Original");
+        for (const width of [1280, 320, 390]) {
+          await f.page.setViewportSize({ width, height: 850 });
+          await checkTextReflow(notice);
+          const band = defined(await notice.boundingBox());
+          expect(band.x).toBeGreaterThanOrEqual(8);
+          expect(width - band.x - band.width).toBeCloseTo(band.x, 0);
+        }
+        f.state.failRead = path;
+        await files.selectOption(path);
+        await expect
+          .poll(() => notice.textContent())
+          .toContain("Draft file read failed");
+        expect(await notice.textContent()).toContain(path);
+        expect(await f.source.textContent()).toBe("Original");
+        f.state.failRead = undefined;
+        await files.selectOption(path);
+        await expect.poll(() => f.source.textContent()).toBe("Chapter");
+        expect(await notice.textContent()).toBe("");
+        expect(await notice.getAttribute("data-icon")).toBeNull();
+        expect(f.state.writes).toEqual([]);
+      } finally {
+        await f.page.close();
+      }
+    },
+  );
+
   it("discards the old buffer when a committed rename is followed by a failed read", async () => {
     const f = await editorRecoveryFixture();
     try {
@@ -1989,6 +2049,7 @@ describe("Project editor failure recovery", () => {
         for (const width of [320, 390, 1280]) {
           await page.setViewportSize({ width, height: 850 });
           await checkTextReflow(error);
+          if (locale === "ja") await checkSingleLine(error, "ください。");
           const dialog = defined(
             await page.locator("#editor-question").boundingBox(),
           );
@@ -2424,6 +2485,38 @@ describe("Project editor failure recovery", () => {
       await f.page.close();
     }
   });
+
+  it.each(["ja", "en"] as const)(
+    "keeps the PNG fallback notice readable in %s",
+    async (locale) => {
+      const f = await editorRecoveryFixture({
+        locale,
+        format: "pdf",
+        viewport: { width: 390, height: 850 },
+        loadPdf: () => Buffer.from("invalid PDF"),
+      });
+      try {
+        await f.page.locator('button[data-panel="preview"]').click();
+        const notice = f.page.locator("#editor-preview-notice");
+        await notice.waitFor();
+        expect(await notice.textContent()).toBe(
+          locale === "ja"
+            ? "PDFを表示できないため、PNGで表示しています。"
+            : english.previewFallback,
+        );
+        for (const width of [390, 320, 1280]) {
+          await f.page.setViewportSize({ width, height: 850 });
+          await checkTextReflow(notice);
+          await checkSingleLine(
+            notice,
+            locale === "ja" ? "います。" : "PNG instead.",
+          );
+        }
+      } finally {
+        await f.page.close();
+      }
+    },
+  );
 
   it("releases obsolete workers and canvases and falls back to the requested PNG page", async () => {
     const f = await editorRecoveryFixture({

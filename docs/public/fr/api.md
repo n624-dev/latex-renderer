@@ -6,8 +6,8 @@ description: Envoyez un ZIP par HTTP, suivez l’état de la conversion et tél�
 navOrder: 70
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "d0bafb70345d"
-translatedFrom: "109ae973fc29"
+revision: "3390e13994a4"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Déroulement d’une conversion {#利用の流れ}
@@ -35,7 +35,7 @@ Transmettez tous les identifiants dans l’en-tête HTTP `Authorization: Bearer 
   - `render:draft:read` — Lire les métadonnées et les fichiers du brouillon partagé.
   - `render:draft:write` — Ouvrir, modifier et enregistrer des brouillons partagés.
   - `render:pdf:inspect` — Demander et lire les inspections de PDF des tâches appartenant à cette clé.
-  - `render:fonts:prepare` — Local MCP pourra récupérer et enregistrer uniquement les polices privées du titulaire de la clé. Si la case reste décochée, l’outil sera masqué dans la liste. Tant que l’outil est indisponible, cette autorisation reste masquée dans le formulaire web de création de clés. L’outil exige aussi `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotation, les mises à jour et la reconnexion ne l’ajoutent pas aux clés existantes. [Changements d’autorisations depuis v1.12.2 Stable](/fr/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP pourra récupérer et enregistrer uniquement les polices privées du titulaire de la clé. Si la case reste décochée, l’outil sera masqué dans la liste. L’outil exige aussi `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotation, les mises à jour et la reconnexion ne l’ajoutent pas aux clés existantes. [Changements d’autorisations depuis v1.12.2 Stable](/fr/docs/updates/#permission-changes)
 - **Jetons de courte durée (`uploadTicket` et `jobTicket`).** Servent à envoyer le ZIP, à consulter l’état, à annuler, à télécharger les fichiers ou à supprimer une tâche. Pour annuler ou supprimer une tâche avec un jeton renouvelé, la clé doit aussi avoir `render:create`.
 
 Sélectionnez explicitement, lors de l’émission de la clé, les autorisations de lecture ou de modification de l’état du document et de nettoyage des révisions.
@@ -90,6 +90,7 @@ Les résultats marqués `not_checked` ne sont pas vérifiés. La recherche d’e
 | `GET` | `/api/v1/environment/packages/search` | Rechercher des noms de paquets |
 | `GET` | `/api/v1/fonts` | Lister les polices (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Vérifier les polices requises (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Importer un lot de polices (Administrateurs uniquement, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Exporter un lot de polices (Administrateurs uniquement, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Vérifier le stockage des polices (Administrateurs uniquement, `render:fonts:share` + `render:fonts:write`) |

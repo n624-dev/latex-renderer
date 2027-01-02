@@ -4,10 +4,10 @@ category: AI och MCP
 title: AI-anslutningar (Den här webbplatsen)
 description: Anslut Remote MCP via OAuth eller arbeta direkt med lokala filer via Local MCP.
 navOrder: 45
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "f2e37fe8992c"
-translatedFrom: "6881d0cf72fe"
+revision: "13fcd5d08006"
+translatedFrom: "6b46c434dea7"
 ---
 
 Följ de här stegen om du har ett konto på den här webbplatsen. [AI-anslutningar (Egen server)](/sv/docs/ai-connections/)
@@ -33,7 +33,7 @@ Standardvalen är `mcp:read` och `mcp:render`.
 - **Skapa, redigera och konvertera dokument** (`mcp:render`) — Appen kan också lägga till och ta bort filer i dokumentet.
 - **Tillåt att appen stoppar konverteringar** (`mcp:cancel`) — Appen kan stoppa både köade och pågående konverteringar.
 - **Tillåt radering av projekt och konverteringsresultat** (`mcp:delete`) — Appen kan även radera revisioner, ändra hur länge resultaten sparas och välja slutversion.
-- **Tillåt hämtning och registrering av personliga typsnitt** (`mcp:fonts:prepare`) — Appen får bara hämta och registrera dina egna typsnitt. Om du inte markerar rutan visas inte de tillhörande verktygen i listan. Av som standard. Den här versionen sparar bara ditt val. Den hämtar eller registrerar inga typsnitt.
+- **Tillåt hämtning och registrering av personliga typsnitt** (`mcp:fonts:prepare`) — Appen får bara hämta och registrera dina egna typsnitt. Om du inte markerar rutan visas inte de tillhörande verktygen i listan. Av som standard.
 
 I Renderer väljer du separat om appen får avbryta jobb eller ta bort sparade projekt och resultat. Båda valen är avstängda från början. För att ta bort krävs läs- eller renderingsbehörighet som du kan ge samtidigt. Anslut igen för att lägga till behörigheter. Bara tillåtna verktyg visas. Uppdatera listan i appen om den är inaktuell. Om du uppmanas att välja en behörighet går du tillbaka och väljer en.
 
@@ -187,7 +187,7 @@ Skicka `idempotencyKey` till `create_project`. Om svaret uteblir, försök igen 
 
 Kontrollera verktygen och `get_renderer_capabilities`. Lokalt visar rapporten tillgänglighet och alternativ för alla aktiva renderingsnycklar. Utan rapport är stödet okänt. Miljö och ZIP-gränser kräver `render:create`. Kontrollera behörigheterna nedan.
 
-`render:fonts:prepare` — Local MCP får bara hämta och registrera nyckelägarens privata teckensnitt. Utan detta val visas inte verktyget i listan. Tills verktyget blir tillgängligt visas inte den här behörigheten i webbformuläret för att utfärda nycklar. Även `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` krävs. Befintliga nycklar får inte behörigheten vid nyckelbyte, uppdatering eller återanslutning. [Ändrade behörigheter sedan v1.12.2 Stable](/sv/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP får bara hämta och registrera nyckelägarens privata teckensnitt. Utan detta val visas inte verktyget i listan. Även `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` krävs. Befintliga nycklar får inte behörigheten vid nyckelbyte, uppdatering eller återanslutning. [Ändrade behörigheter sedan v1.12.2 Stable](/sv/docs/updates/#permission-changes)
 
 ## Arbeta med lokala filer {#ローカルファイルを直接扱う}
 
@@ -281,6 +281,14 @@ Läs `get_authoring_guide`, `local`. Kontrollera diagnostik och alla sidor (`get
 - Ange bara jobb-ID och felkod när du ber om hjälp. Dela inte källor, PDF-filer, token eller oredigerade loggar.
 
 ## Extra teckensnitt {#追加フォント}
+
+**`prepare_personal_fonts`** — `search` söker efter namn eller ägare/arkiv på GitHub. `select` kontrollerar index från 0 och `subset` för Fontsource. `confirm` registrerar för eget bruk med senaste `reference` och `digest`. `result` ger `fontIds` för konvertering.
+
+Remote MCP och offentlig MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Hämtning kräver administratörens tillstånd och ditt aktiva val. Du kan bara lägga till teckensnitt för eget bruk. Efter anslutningen behöver du inte godkänna på en separat sida.
+
+Google Fonts, GitHub Releases, Fontsource — [Inställningar och krav för typsnitt](/sv/docs/server-setup/#font-status)
 
 I Local MCP visar `operationAvailability` om du kan söka i körmiljön (`search_fonts`), visa listan och detaljerna för registrerade teckensnitt (`search_fonts.registered`) och kontrollera beroenden (`search_fonts.check`). Anropa `search_fonts` i alla tre fallen.
 

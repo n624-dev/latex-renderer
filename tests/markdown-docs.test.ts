@@ -34,42 +34,93 @@ describe("Markdown public documentation", () => {
       const admin = adminCatalog(locale);
       const web = pages.find(({ slug }) => slug === "web")?.markdown;
       expect(web).toContain(admin.fontWeeklyOwners);
+      expect(web).toContain(admin.fontRemovalRetry);
       expect(web).not.toMatch(/debian/i);
       const setup = setupTexts(locale);
       const updates = pages.find(({ slug }) => slug === "updates")?.markdown;
-      for (const text of [updates, section]) {
-        expect(text).toContain(admin.fontAuthorization);
-        expect(text).toContain(admin.fontSafety);
-        expect(text).toContain(admin.fontRetirementCheck);
-        for (const message of [admin.fontArchiveCheck, admin.fontDelivery])
-          expect(text?.split(message)).toHaveLength(2);
+      const prefix = locale === "ja" ? "" : "/" + locale;
+      expect(section).toContain("(" + prefix + "/docs/updates/#font-updates)");
+      const fonts = updates?.split("{#font-updates}")[1]?.split(/^## /m)[0];
+      if (!fonts) throw new Error("Missing weekly update guidance");
+      for (const text of [fonts, section]) {
+        expect(text).not.toContain(admin.fontArchiveCheck);
         expect(text).not.toMatch(
-          /all backup processes|子プロセスを含む|子プロセスも含めて/,
+          /all backup processes|子プロセスを含む|子プロセスも含めて|書庫|世代|回収設定は固定値|fixed retirement/i,
         );
-        expect(text).toContain(fontStatusCommand);
       }
-      expect(updates).toContain(
-        "--enabled on --normal-updates on --security-updates off",
+      for (const message of [
+        admin.fontAuthorization,
+        admin.fontSafety,
+        admin.fontDelivery,
+      ]) {
+        expect(fonts.split(message)).toHaveLength(2);
+        expect(section).not.toContain(message);
+      }
+      expect(fonts).toContain("30");
+      expect(fonts).toContain("(/admin/fonts/)");
+      expect(fonts).toContain("(/app/fonts/)");
+      expect(updates).toMatch(
+        /^- .+\s`sudo \/usr\/bin\/n624-latex server updater-bootstrap recover`$/m,
       );
-      expect(updates).toContain("`admin:system:write`");
+      if (locale === "ja")
+        expect(fonts).toMatch(
+          /参照されない状態が30日以上.*バックアップの作成と検証/,
+        );
+      if (locale === "en")
+        expect(fonts).toMatch(
+          /30 consecutive days without references.*completed, verified backup/,
+        );
+      expect(section).not.toContain(fontStatusCommand);
+      for (const [scope, command] of [
+        ["read", fontStatusCommand],
+        [
+          "write",
+          "n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes",
+        ],
+      ] as const) {
+        const block = "```sh\n" + command + "\n```";
+        const parts = fonts.split(block);
+        expect(parts).toHaveLength(2);
+        const intro = parts[0]?.trim().split("\n").at(-1);
+        expect(intro).toContain("`admin:system:" + scope + "`");
+        expect(intro?.replace(/`.*?`/g, "")).toMatch(/\p{L}/u);
+        expect(renderPublicDoc("updates", locale)).toContain(
+          '<code class="language-sh">' + escapeHtml(command),
+        );
+      }
       expect(section).toContain(setup.fontStatus);
       expect(section).toContain(
         `[${admin.fonts}](/admin/fonts/) → ${admin.fontFetchHeading}`,
       );
       expect(section).toContain("Google Fonts");
+      expect(section).toContain("Fontsource");
+      expect(section).toContain("MCP");
+      expect(section).not.toMatch(/debian/i);
+      if (locale === "ja") {
+        expect(section).toContain(
+          "ブラウザーでFontsourceを使えるのは管理者だけ",
+        );
+        expect(section).toContain("検索時にFontsourceを指定");
+        expect(fonts).toContain(
+          "週次更新の対象は管理者とサーバー所有者のフォントだけ",
+        );
+      }
+      if (locale === "en") {
+        expect(section).toContain(
+          "Only administrators can use Fontsource in the browser",
+        );
+        expect(section).toContain("regular users allowed to download fonts");
+        expect(fonts).toContain(
+          "Weekly updates cover only fonts owned by administrators and server owners",
+        );
+      }
       expect(section).not.toContain(setup.fontPolicy);
       expect(section).not.toContain(setup.fontAccount);
-      const paragraphs = section.trim().split("\n\n");
-      expect(paragraphs.at(-2)).toContain("`admin:system:read`");
-      expect(
-        paragraphs.at(-2)?.replace("`admin:system:read`", "").trim(),
-      ).toMatch(/\p{L}/u);
-      expect(paragraphs.at(-1)).toBe("`" + fontStatusCommand + "`");
     },
   );
 
   it.each(displayLocales)(
-    "separates host, consent and render key changes since v1.12.2 in %s",
+    "separates optional consent and new render key permissions since v1.12.2 in %s",
     (locale) => {
       const pages = getPublicDocs(locale);
       const updates = pages.find(({ slug }) => slug === "updates");
@@ -77,12 +128,11 @@ describe("Markdown public documentation", () => {
         .split(/^## /m)
         .find((part) => part.split("\n")[0]?.includes("{#permission-changes}"));
       expect(section).toContain("v1.12.2 Stable");
-      expect(section).toContain("Google Fonts");
       expect(section).toContain("`mcp`");
-      expect(section).toContain("`latex-renderer-ingress-completion.service`");
-      expect(section).toContain(
-        "`/etc/latex-renderer/installation-transaction`",
+      expect(section).not.toMatch(
+        /backup request|latex-renderer-ingress-completion|installation-transaction|LoadState|UnitFileState|ActiveState|NextElapseUSecRealtime/,
       );
+      expect(updates?.markdown).not.toMatch(/^- `[^`]+`$/m);
       const lines = section?.split("\n") ?? [];
       const remote = lines.find((line) => line.includes("`mcp:fonts:prepare`"));
       expect(remote).toContain(aiMessages[locale].prepareFontsScope);
@@ -94,23 +144,49 @@ describe("Markdown public documentation", () => {
       );
       expect(local).toContain("Local MCP");
       expect(local).not.toContain("mcp:");
+      expect(local).toContain(adminCatalog(locale).findMyFonts);
+      const api = pages.find((page) => page.slug === "api")?.markdown;
+      const mcp = pages.find((page) => page.slug === "mcp")?.markdown;
       for (const scope of [
+        "render:fonts:prepare",
         "render:create",
         "render:project:read",
         "render:fonts:read",
         "render:fonts:write",
       ])
-        expect(local).toContain(`\`${scope}\``);
-      const backup = lines.find((line) => line.includes("`backup request`"));
-      expect(backup).toContain("`latex-renderer-backup.timer`");
-      for (const property of [
-        "LoadState",
-        "UnitFileState",
-        "ActiveState",
-        "NextElapseUSecRealtime",
+        for (const text of [api, local, mcp])
+          expect(text).toContain("`" + scope + "`");
+      expect(mcp).toContain("`mcp:read` + `mcp:render` + `mcp:fonts:prepare`");
+      const tool = mcp
+        ?.split("\n")
+        .find((line) => line.includes("`prepare_personal_fonts`"));
+      for (const field of [
+        "search",
+        "select",
+        "subset",
+        "reference",
+        "digest",
+        "confirm",
+        "result",
+        "fontIds",
       ])
-        expect(backup).toContain(`\`${property}\``);
+        expect(tool).toContain("`" + field + "`");
+      expect(mcp).toContain("Google Fonts");
+      expect(mcp).toContain("GitHub Releases");
+      expect(mcp).toContain("Fontsource");
+      expect(tool).not.toMatch(/debian/i);
+      if (locale === "ja") {
+        expect(mcp).toContain("別画面で承認する必要はありません");
+        expect(section).toContain("どちらの権限も初めはオフ");
+      }
+      if (locale === "en") {
+        expect(mcp).toContain("no separate approval screen");
+        expect(section).toContain("Both permissions are off by default");
+      }
       const prefix = locale === "ja" ? "" : `/${locale}`;
+      expect(section).toContain(
+        "(" + prefix + "/docs/server-setup/#font-status)",
+      );
       for (const slug of ["ai-connections", "api", "mcp", "backups"])
         expect(
           pages.find((page) => page.slug === slug)?.markdown,
@@ -203,6 +279,27 @@ describe("Markdown public documentation", () => {
     }
   });
 
+  const migrationLinks = {
+    cs: "Aktualizace z verze v1.6.9 nebo starší",
+    da: "Opdater fra v1.6.9 eller tidligere",
+    de: "Update von v1.6.9 oder älter",
+    en: "Upgrading from v1.6.9 or earlier",
+    es: "Actualizar desde v1.6.9 o una versión anterior",
+    fi: "Päivitys versiosta v1.6.9 tai vanhemmasta",
+    fr: "Mise à jour depuis la version v1.6.9 ou une version antérieure",
+    it: "Aggiornamento da v1.6.9 o versioni precedenti",
+    ko: "v1.6.9 이하에서 업데이트하는 방법",
+    nl: "Bijwerken vanaf v1.6.9 of ouder",
+    no: "Oppdater fra v1.6.9 eller eldre",
+    pl: "Aktualizacja z wersji v1.6.9 lub starszej",
+    pt: "Atualizar a partir da versão v1.6.9 ou anterior",
+    ru: "Обновление с версии v1.6.9 или более ранней",
+    sv: "Uppdatera från v1.6.9 eller tidigare",
+    tr: "v1.6.9 veya daha eski bir sürümden güncelleme",
+    ja: "v1.6.9以前から更新する手順",
+    "zh-CN": "从 v1.6.9 或更早版本升级",
+  };
+
   const recoveryWarnings = {
     ja: "このリリースではアプリだけを前の版に戻せません",
     en: "This release does not allow application-only rollback",
@@ -254,6 +351,7 @@ describe("Markdown public documentation", () => {
         guide?.markdown
           .split("\n")
           .find((line) => line.includes("/oauth/relay")) ?? "";
+      expect(guide?.markdown).toContain(`**${aiMessages[locale].approve}**`);
       const menu = adminCatalog(locale).aiIntegrations;
       expect(step).toContain(menu);
       expect(step.indexOf("/oauth/relay")).toBeGreaterThan(step.indexOf(menu));
@@ -547,7 +645,7 @@ describe("Markdown public documentation", () => {
       }
       const reference = docs.find(({ slug }) => slug === "reference")?.markdown;
       expect(updates).toContain(
-        `[≤ v1.6.9](${locale === "ja" ? "" : `/${locale}`}/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)`,
+        `[${migrationLinks[locale]}](${locale === "ja" ? "" : `/${locale}`}/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)`,
       );
       expect(updates).toContain("v1.3.3 → v1.3.4");
       expect(reference).toContain("version=1.3.3");

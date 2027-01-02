@@ -4,10 +4,10 @@ category: AI 和 MCP
 title: AI 连接（本站）
 description: 通过 OAuth 连接 Remote MCP，或通过 Local MCP 直接处理本地文件。
 navOrder: 45
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "96048ce5d7c8"
-translatedFrom: "6881d0cf72fe"
+revision: "5cf53fb76f12"
+translatedFrom: "6b46c434dea7"
 ---
 
 如果你使用本站账号，请按以下步骤连接。 [AI 连接（自己的服务器）](/zh-CN/docs/ai-connections/)
@@ -33,7 +33,7 @@ translatedFrom: "6881d0cf72fe"
 - **创建、编辑和转换文档** (`mcp:render`) — 还可以在文档中添加和删除文件。
 - **允许停止转换** (`mcp:cancel`) — 应用可以停止排队中或正在进行的转换。
 - **允许删除项目和转换结果** (`mcp:delete`) — 还可以删除修订版、更改结果的保存期限和指定最终版本。
-- **允许获取和注册个人字体** (`mcp:fonts:prepare`) — 只能获取和注册你自己的个人字体。不勾选此项，相关工具就不会出现在列表中。默认不勾选。此版本只保存你的选择，不会获取或注册字体。
+- **允许获取和注册个人字体** (`mcp:fonts:prepare`) — 只能获取和注册你自己的个人字体。不勾选此项，相关工具就不会出现在列表中。默认不勾选。
 
 在 Renderer 中，可分别允许取消任务和删除已保存的项目及结果。两项默认均关闭。删除需要读取或渲染权限，可同时授予。要添加权限，请重新连接。列表只显示可用工具。如果应用显示旧列表，请刷新。如果提示选择权限，请返回上一页选择。
 
@@ -187,7 +187,7 @@ translatedFrom: "6881d0cf72fe"
 
 检查工具列表和 `get_renderer_capabilities`。在本地，任何有效渲染密钥都可查看工具可用性和替代方案。没有报告时无法确认支持情况。查看环境和 ZIP 限制需要 `render:create`。各操作所需权限见下表。
 
-`render:fonts:prepare`：Local MCP 仅获取并注册密钥所有者的个人字体。不勾选时，工具不会出现在列表中。该工具推出前，管理网页的密钥签发表单中不会显示此权限。该工具还需要 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`。轮换密钥、更新或重新连接不会为现有密钥添加此权限。 [自 v1.12.2 Stable 以来的权限变更](/zh-CN/docs/updates/#permission-changes)
+`render:fonts:prepare`：Local MCP 仅获取并注册密钥所有者的个人字体。不勾选时，工具不会出现在列表中。该工具还需要 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`。轮换密钥、更新或重新连接不会为现有密钥添加此权限。 [自 v1.12.2 Stable 以来的权限变更](/zh-CN/docs/updates/#permission-changes)
 
 ## 直接处理本地文件 {#ローカルファイルを直接扱う}
 
@@ -281,6 +281,14 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 - 联系支持时仅提供作业 ID 和错误码，不要粘贴输入、PDF、令牌或原始日志。
 
 ## 附加字体 {#追加フォント}
+
+**`prepare_personal_fonts`** — `search` 按字体名称或 GitHub 所有者/仓库搜索。`select` 按从 0 开始的序号及 Fontsource 的 `subset` 检查。`confirm` 用最新的 `reference` 和 `digest` 私人注册，`result` 返回转换用的 `fontIds`。
+
+Remote MCP 和公共 MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+下载需要管理员允许并由本人明确勾选。只能为自己添加个人字体。连接后无需在其他页面再次批准。
+
+Google Fonts、GitHub Releases、Fontsource — [字体设置和运行条件](/zh-CN/docs/server-setup/#font-status)
 
 在 Local MCP 的 `operationAvailability` 中，`search_fonts` 表示运行环境搜索，`search_fonts.registered` 表示已注册字体列表和详情，`search_fonts.check` 表示依赖检查。三种操作都调用 `search_fonts`。
 

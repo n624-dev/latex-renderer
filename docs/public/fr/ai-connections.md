@@ -4,10 +4,10 @@ category: IA et MCP
 title: Connexions aux services d’IA (Votre propre serveur)
 description: Relier ChatGPT ou Claude à votre propre serveur Renderer et gérer les accès.
 navOrder: 46
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "6a1dc772b2b5"
-translatedFrom: "dfd0754ec736"
+revision: "09ce2df6e2f2"
+translatedFrom: "7f8d55c7d23f"
 ---
 
 Ce guide vous explique comment accéder à votre serveur via la passerelle publique. [Connexions aux services d’IA (Ce site)](/fr/docs/mcp/)
@@ -53,7 +53,7 @@ Vérifiez que vous pouvez ouvrir Renderer, par exemple via le réseau local ou u
 
 1. Pour un serveur privé, l’administrateur doit enregistrer et démarrer un agent qui contacte la passerelle. Choisissez **Obtenir un code de connexion**.
 2. Connectez-vous à Renderer et ouvrez **Connexions aux services d’IA** dans le menu de votre compte. Si cette option manque, ajoutez `/oauth/relay` à la fin de l’adresse du serveur et ouvrez cette adresse. Saisissez les huit chiffres dans **Code de connexion** et choisissez **Continuer**. Par défaut, vous avez cinq minutes pour autoriser l’accès à compter de l’ouverture de la page de consentement. Le code expire à la fin de ce délai.
-3. Vérifiez l’application et les droits. Choisissez **Autoriser l’accès** puis, dans le navigateur initial, **Vérifier l’approbation**.
+3. Vérifiez l’application et les droits. Choisissez **Autoriser la connexion** puis, dans le navigateur initial, **Vérifier l’approbation**.
 
 ### Autorisations {#権限}
 
@@ -63,7 +63,7 @@ Les droits par défaut sont `mcp:read` et `mcp:render`.
 - **Créer, modifier et convertir des documents** (`mcp:render`) — L’application peut aussi ajouter ou retirer des fichiers dans un document.
 - **Autoriser l’arrêt des conversions** (`mcp:cancel`) — Elle peut arrêter les conversions en attente ou en cours.
 - **Autoriser la suppression de projets et de résultats de conversion** (`mcp:delete`) — Elle peut aussi supprimer des révisions, modifier la durée de conservation des résultats et choisir la version finale.
-- **Autoriser le téléchargement et l’enregistrement de polices personnelles** (`mcp:fonts:prepare`) — L’application peut uniquement télécharger et enregistrer vos propres polices personnelles. Si vous ne cochez pas cette case, les outils associés ne figureront pas dans la liste. Case décochée par défaut. Cette version mémorise seulement votre choix. Elle ne télécharge et n’enregistre aucune police. [Changements d’autorisations depuis v1.12.2 Stable](/fr/docs/updates/#permission-changes)
+- **Autoriser le téléchargement et l’enregistrement de polices personnelles** (`mcp:fonts:prepare`) — L’application peut uniquement télécharger et enregistrer vos propres polices personnelles. Si vous ne cochez pas cette case, les outils associés ne figureront pas dans la liste. Case décochée par défaut. [Changements d’autorisations depuis v1.12.2 Stable](/fr/docs/updates/#permission-changes)
 
 Dans Renderer, autorisez séparément l’annulation des tâches et la suppression des projets enregistrés et des rendus. Les deux options sont désactivées par défaut. La suppression exige un droit de lecture ou de rendu que vous pouvez accorder en même temps. Reconnectez-vous pour ajouter des droits. Seuls les outils autorisés figurent dans la liste. Si elle est ancienne, actualisez-la dans l’application.
 

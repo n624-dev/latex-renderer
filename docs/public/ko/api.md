@@ -6,8 +6,8 @@ description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF�
 navOrder: 70
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "3459de095e19"
-translatedFrom: "109ae973fc29"
+revision: "78818b3d3349"
+translatedFrom: "ce91cc588729"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -35,7 +35,7 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
   - `render:draft:read` — 공유 초안의 메타데이터와 파일을 읽습니다.
   - `render:draft:write` — 공유 초안을 열고 편집하고 저장합니다.
   - `render:pdf:inspect` — 해당 키가 소유한 작업의 PDF 검사를 요청하고 읽습니다.
-  - `render:fonts:prepare` — Local MCP에서 키 소유자의 개인용 글꼴만 가져와 등록합니다. 선택하지 않으면 도구 목록에 표시되지 않습니다. 도구가 제공되기 전까지 관리 웹 화면에서 키를 발급할 때 이 권한은 표시되지 않습니다. 이 도구에는 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` 권한도 필요합니다. 키 교체, 업데이트 또는 재연결로 기존 키에 이 권한이 추가되지 않습니다. [v1.12.2 Stable 이후 권한 변경](/ko/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP에서 키 소유자의 개인용 글꼴만 가져와 등록합니다. 선택하지 않으면 도구 목록에 표시되지 않습니다. 이 도구에는 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` 권한도 필요합니다. 키 교체, 업데이트 또는 재연결로 기존 키에 이 권한이 추가되지 않습니다. [v1.12.2 Stable 이후 권한 변경](/ko/docs/updates/#permission-changes)
 - **단기 토큰(`uploadTicket`, `jobTicket`) 사용.** ZIP 업로드, 작업 상태 조회, 취소, 결과 다운로드 및 삭제에 사용합니다. 갱신한 티켓으로 작업을 취소하거나 삭제하려면 키에 `render:create` 권한도 필요합니다.
 
 문서 상태를 읽거나 변경하는 권한과 버전 정리를 실행하는 권한은 키를 발급할 때 명시적으로 선택하세요.
@@ -90,6 +90,7 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
 | `GET` | `/api/v1/environment/packages/search` | 패키지 이름 검색 |
 | `GET` | `/api/v1/fonts` | 글꼴 목록 (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | 글꼴 의존성 확인 (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | 글꼴 팩 가져오기 (관리자 전용, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | 글꼴 팩 내보내기 (관리자 전용, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | 글꼴 저장소 확인 (관리자 전용, `render:fonts:share` + `render:fonts:write`) |

@@ -6,7 +6,7 @@ description: HTTP リクエストで ZIP を送り、変換の状態を確認し
 navOrder: 70
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "109ae973fc29"
+revision: "ce91cc588729"
 ---
 
 ## 利用の流れ
@@ -34,7 +34,7 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
   - `render:draft:read`：共有下書きの一覧と本文を読む。
   - `render:draft:write`：共有下書きを開き、編集、保存する。
   - `render:pdf:inspect`：そのキーが所有するジョブのPDF品質検査を要求し、結果を読む。
-  - `render:fonts:prepare`：Local MCP で本人の個人用フォントだけを取得して登録します。提供開始まで、管理画面のキー発行時にこの権限は表示されません。ほかに `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` が必要です。既存のキーには、交換、更新、再接続でも追加されません。 [v1.12.2 Stable からの権限変更](/docs/updates/#permission-changes)
+  - `render:fonts:prepare`：Local MCP で本人の個人用フォントだけを取得して登録します。ほかに `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` が必要です。既存のキーには、交換、更新、再接続でも追加されません。 [v1.12.2 Stable からの権限変更](/docs/updates/#permission-changes)
 - **短時間トークン（`uploadTicket` / `jobTicket`）を使う操作**：ZIP アップロード、ジョブの状態取得、キャンセル、成果物取得、削除。更新したチケットでジョブをキャンセルまたは削除するには、キーに `render:create` も必要です。
 
 文書状態の閲覧、変更と改訂整理の実行には、キー発行時に対応するスコープを明示的に選択してください。
@@ -90,6 +90,7 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 | `GET`                      | `/api/v1/environment/packages/search`                        | パッケージ名を検索                                                                             |
 | `GET` | `/api/v1/fonts` | フォント一覧 (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | 必要なフォントを確認 (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | フォントパックを取り込む (管理者のみ、`render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | フォントパックを書き出す (管理者のみ、`render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | フォントの保存状態を確認 (管理者のみ、`render:fonts:share` + `render:fonts:write`) |
@@ -524,7 +525,7 @@ UTF-8 の JSON 1行、LF、フォントの原本の順に送り、Content-Length
 {"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
 ```
 
-Source の描画と改訂の作成に `fontIds` を指定します。編集や下書きのプレビューは元の改訂の指定を引き継ぎます。MCP からは登録できません。追加フォントには LuaLaTeX または XeLaTeX が必要です。フォントは合計64 MiB、16件まで選べます。 `"fontIds": ["font_…"]`
+Source の描画と改訂の作成に `fontIds` を指定します。編集や下書きのプレビューは元の改訂の指定を引き継ぎます。MCP では手元のファイルをアップロードできません。追加フォントには LuaLaTeX または XeLaTeX が必要です。フォントは合計64 MiB、16件まで選べます。 `"fontIds": ["font_…"]`
 
 下書き保存の再送では `fontIds` の順序は問いません。省略すると引き継ぎ、`[]` で解除します。
 

@@ -89,6 +89,7 @@ import {
 } from "@latex-renderer/contracts";
 import {
   fontInspectionSchema,
+  fontRegistrationEvidenceSchema,
   texFontFilename,
   type FontBlob,
   type FontInspection,
@@ -841,6 +842,7 @@ export class RendererFontStore {
       pin: FontSource;
       lookup?: import("@latex-renderer/contracts/font-supply").FontLookup;
       observed?: ReadonlySet<string>;
+      personalAttempt?: string;
       inputs: readonly ReviewedInput[];
       check: () => void;
       readBlob: (hash: string) => Buffer;
@@ -1000,6 +1002,7 @@ export class RendererFontStore {
                     registration.lookup,
                     registration.observed,
                   );
+                  if (registration.personalAttempt) check();
                 }
               : undefined,
             checkApplication,
@@ -1093,6 +1096,7 @@ export class RendererFontStore {
             return true;
           }
         : undefined,
+      registration.personalAttempt,
     );
   }
 
@@ -1673,7 +1677,17 @@ export class RendererFontStore {
     const hasMore = rows.length > limit;
     if (hasMore) rows.pop();
     const items = rows.map(
-      ({ id, filename, version, licenseName, scope, state, size, faces }) => ({
+      ({
+        id,
+        filename,
+        version,
+        licenseName,
+        scope,
+        state,
+        size,
+        faces,
+        origin,
+      }) => ({
         id,
         filename,
         version,
@@ -1683,6 +1697,8 @@ export class RendererFontStore {
         size,
         family: faces[0]?.family ?? "",
         ...(includeFaces && {
+          source:
+            fontRegistrationEvidenceSchema.shape.origin.safeParse(origin).data,
           faces: faces.map(({ family, style }) => ({ family, style })),
           engines: fontEngines(faces),
         }),

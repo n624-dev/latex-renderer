@@ -4,10 +4,10 @@ category: AI 및 MCP
 title: AI 연동 (이 사이트)
 description: OAuth로 Remote MCP에 연결하거나 Local MCP로 로컬 파일을 직접 다룹니다.
 navOrder: 45
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "caaf1e3bf1a5"
-translatedFrom: "6881d0cf72fe"
+revision: "9dd87eec3df0"
+translatedFrom: "6b46c434dea7"
 ---
 
 이 사이트의 계정으로 연결하려면 아래 단계를 따르세요. [AI 연동 (자체 서버)](/ko/docs/ai-connections/)
@@ -33,7 +33,7 @@ ChatGPT 또는 Claude(웹, 데스크톱 등)에서 서버에 연결하려면 **R
 - **문서 작성, 편집 및 변환** (`mcp:render`) — 문서에 파일을 추가하거나 문서에서 삭제할 수도 있습니다.
 - **변환 중지 허용** (`mcp:cancel`) — 대기 중이거나 진행 중인 변환을 중지할 수 있습니다.
 - **프로젝트 및 변환 결과 삭제 허용** (`mcp:delete`) — 개정판도 삭제할 수 있습니다. 결과 보관 기간과 최종 버전도 변경할 수 있습니다.
-- **개인용 글꼴 가져오기 및 등록 허용** (`mcp:fonts:prepare`) — 본인의 개인용 글꼴만 가져오고 등록할 수 있습니다. 선택하지 않으면 관련 도구가 목록에 표시되지 않습니다. 기본적으로 선택되어 있지 않습니다. 이 버전에서는 선택만 저장하며 글꼴을 가져오거나 등록하지 않습니다.
+- **개인용 글꼴 가져오기 및 등록 허용** (`mcp:fonts:prepare`) — 본인의 개인용 글꼴만 가져오고 등록할 수 있습니다. 선택하지 않으면 관련 도구가 목록에 표시되지 않습니다. 기본적으로 선택되어 있지 않습니다.
 
 Renderer에서 작업 취소와 저장된 프로젝트 및 결과 삭제를 따로 허용할 수 있습니다. 기본적으로 둘 다 꺼져 있습니다. 삭제하려면 읽기 또는 렌더링 권한이 필요하며 함께 허용할 수 있습니다. 권한을 추가하려면 다시 연결하세요. 허용된 도구만 표시됩니다. 앱에 이전 목록이 보이면 새로 고치세요. 권한을 선택하라는 안내가 나오면 이전 화면으로 돌아가 선택하세요.
 
@@ -187,7 +187,7 @@ AI는 요청과 대화에서 어떤 문서인지 알 수 없을 때만 물어봅
 
 도구 목록과 `get_renderer_capabilities` 결과를 확인하세요. 로컬에서는 활성 렌더링 키로 도구 사용 가능 여부와 대안을 확인합니다. 보고서가 없으면 지원 여부를 알 수 없습니다. 환경과 ZIP 제한을 보려면 `render:create` 권한이 필요합니다. 아래 권한을 확인하세요.
 
-`render:fonts:prepare` — Local MCP에서 키 소유자의 개인용 글꼴만 가져와 등록합니다. 선택하지 않으면 도구 목록에 표시되지 않습니다. 도구가 제공되기 전까지 관리 웹 화면에서 키를 발급할 때 이 권한은 표시되지 않습니다. 이 도구에는 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` 권한도 필요합니다. 키 교체, 업데이트 또는 재연결로 기존 키에 이 권한이 추가되지 않습니다. [v1.12.2 Stable 이후 권한 변경](/ko/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP에서 키 소유자의 개인용 글꼴만 가져와 등록합니다. 선택하지 않으면 도구 목록에 표시되지 않습니다. 이 도구에는 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` 권한도 필요합니다. 키 교체, 업데이트 또는 재연결로 기존 키에 이 권한이 추가되지 않습니다. [v1.12.2 Stable 이후 권한 변경](/ko/docs/updates/#permission-changes)
 
 ## 로컬 파일 직접 다루기 {#ローカルファイルを直接扱う}
 
@@ -281,6 +281,14 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 - 지원 요청에는 작업 ID와 오류 코드만 제공하고 소스, PDF, 토큰 또는 원시 로그는 붙여 넣지 마세요.
 
 ## 추가 글꼴 {#追加フォント}
+
+**`prepare_personal_fonts`** — `search`로 글꼴 이름이나 GitHub 소유자/저장소를 검색합니다. `select`는 0부터 시작하는 번호와 Fontsource의 `subset`으로 검사합니다. `confirm`은 최신 `reference`와 `digest`로 개인용으로 등록하고 `result`는 변환용 `fontIds`를 반환합니다.
+
+Remote MCP와 공개 MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+다운로드하려면 관리자가 허용하고 본인이 직접 선택해야 합니다. 개인용 글꼴만 추가할 수 있습니다. 연결 후 별도 화면에서 승인할 필요가 없습니다.
+
+Google Fonts, GitHub Releases, Fontsource — [글꼴 설정과 실행 조건](/ko/docs/server-setup/#font-status)
 
 Local MCP의 `operationAvailability`에서 `search_fonts`는 실행 환경 검색, `search_fonts.registered`는 등록 글꼴 목록과 상세 정보, `search_fonts.check`는 의존성 검사 가능 여부를 나타냅니다. 세 경우 모두 `search_fonts`를 호출하세요.
 

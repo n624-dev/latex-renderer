@@ -131,7 +131,7 @@ it("opens relocated technical details for an existing heading fragment", async (
   }
 });
 
-it("keeps dense API examples usable and searchable on a small screen", async () => {
+it("keeps API examples searchable and update commands readable and copyable", async () => {
   if (!browser) throw new Error("Browser not started");
   const page = await newTestPage(browser, {
     viewport: { width: 320, height: 700 },
@@ -167,7 +167,9 @@ it("keeps dense API examples usable and searchable on a small screen", async () 
         });
       return route.fulfill({
         contentType: "text/html",
-        body: renderPublicDoc("api"),
+        body: path.endsWith("/docs/updates/")
+          ? renderPublicDoc("updates", path.startsWith("/en/") ? "en" : "ja")
+          : renderPublicDoc("api"),
       });
     });
 
@@ -236,6 +238,32 @@ it("keeps dense API examples usable and searchable on a small screen", async () 
       .fill("CLI インストール");
     const firstResult = page.locator("#docs-search-results a").first();
     expect(await firstResult.getAttribute("href")).toBe("/docs/client/");
+    for (const prefix of ["", "/en"]) {
+      await page.goto("https://renderer.invalid" + prefix + "/docs/updates/");
+      const block = page
+        .locator(".code-block")
+        .filter({ hasText: "set-font-updates" });
+      const pre = block.locator("pre");
+      await block.locator(".code-copy").click();
+      await page.waitForFunction(() =>
+        document.body.dataset.copiedExample?.includes("--reason Review --yes"),
+      );
+      expect(
+        await page.evaluate(() => document.body.dataset.copiedExample),
+      ).toBe(await pre.locator("code").textContent());
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 700 });
+        expect(
+          await pre.evaluate((el) => {
+            return (
+              el.tabIndex === 0 &&
+              el.scrollWidth <= el.clientWidth + 1 &&
+              document.documentElement.scrollWidth <= innerWidth
+            );
+          }),
+        ).toBe(true);
+      }
+    }
   } finally {
     await page.close();
   }

@@ -26,7 +26,12 @@ import {
   parseEnvironmentFile,
   validateProfileValues,
 } from "../../scripts/validate-production-profile.mjs";
-import { preparePackage, stage, rollbackRequest } from "./transition.mjs";
+import {
+  FontCheckError,
+  preparePackage,
+  stage,
+  rollbackRequest,
+} from "./transition.mjs";
 import {
   capturePredecessorHost,
   restorePredecessor,
@@ -42,6 +47,8 @@ import {
 import { verifyPublishedRelease } from "../../scripts/release-publication.mjs";
 import { checkFontRetirement } from "./stable-retirement.mjs";
 import { checkWebFonts } from "./stable-web-fonts.mjs";
+
+export { FontCheckError };
 
 const app = "/opt/latex-renderer";
 const envFile = "/etc/latex-renderer/renderer.env";
@@ -330,29 +337,6 @@ async function watchDpkg(run, maintenance, target) {
   };
 }
 
-// Node prints AggregateError.errors and cause on uncaught failures. Keep
-// command arguments, stderr and session data out of both printed paths.
-export class FontCheckError extends Error {
-  #original;
-
-  constructor(message, original) {
-    super(message);
-    this.#original = original;
-  }
-
-  original() {
-    return this.#original;
-  }
-
-  static combined(inspection, web) {
-    return new AggregateError(
-      [inspection, web],
-      "Font inspection and Web validation failed",
-      { cause: web },
-    );
-  }
-}
-
 export async function stableHostChecks({ run, target, baseline, maintenance }) {
   const {
     HOST_LABEL: image,
@@ -485,8 +469,10 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
       // restore while a temporary service override could affect the old app.
       if (
         webFailure &&
-        /ci-google-fonts|ci-font-clock/.test(
-          show("latex-renderer-admin-api.service", "DropInPaths"),
+        ["admin-api", "internal-api", "remote-mcp"].some((service) =>
+          /ci-google-fonts|ci-font-clock|ci-font-agent/.test(
+            show("latex-renderer-" + service + ".service", "DropInPaths"),
+          ),
         )
       )
         throw webFailure;

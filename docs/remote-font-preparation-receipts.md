@@ -2,7 +2,7 @@
 
 決定 704、695、686 に基づく[内部応答契約](../apps/remote-mcp/src/font-preparation-receipt.ts)。
 [専用試験](../tests/remote-font-preparation-receipt.test.ts)で[Gateway とのオフライン結合](public-mcp-font-preparation-cancellation.md)も確認する。
-本番の要求・応答、取消、画面、保存形式は変更せず、本番の取得・登録は無効のままとする。
+以下はオフライン試験専用の応答である。[通常経路](remote-font-preparation-grants.md)では、共通の登録記録を照合して `result` に本人の `fontIds` を返す。
 
 ## 一操作の照合
 

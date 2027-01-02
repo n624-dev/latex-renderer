@@ -1,3 +1,5 @@
+import { fontRelayContext } from "./font-relay.js";
+import { webFontLinks } from "@latex-renderer/shared/web-fonts";
 import {
   brandLinks,
   isolatedName,
@@ -55,7 +57,12 @@ const grantPattern = /^relay_grant_[a-f0-9]{32}$/;
 export function loadLocalRelay(
   deps: Pick<
     RemoteMcpAppDependencies,
-    "database" | "browserAuth" | "mcp" | "publicOrigin" | "relayDownload"
+    | "database"
+    | "browserAuth"
+    | "mcp"
+    | "publicOrigin"
+    | "relayDownload"
+    | "personalFonts"
   >,
   instanceId: string | undefined,
   environment: NodeJS.ProcessEnv,
@@ -95,6 +102,7 @@ export function createLocalRelay(
     | "mcp"
     | "publicOrigin"
     | "relayDownload"
+    | "personalFonts"
     | "offlineFonts"
   >,
   options: {
@@ -204,6 +212,7 @@ export function createLocalRelay(
           };
         });
         const removed = options.grants.revoke(input.data.grant);
+        if (removed) deps.personalFonts?.disconnect(input.data.grant);
         return Response.json({ revoked: true, ...(removed && receipt?.()) });
       }
       if (pathname === rendererRelayAgentDownloadPath && deps.relayDownload) {
@@ -231,7 +240,7 @@ export function createLocalRelay(
         );
       }
       const parsed = (
-        deps.offlineFonts
+        deps.personalFonts || deps.offlineFonts
           ? localOperation.or(extendedFontRelay)
           : localOperation
       ).safeParse(
@@ -263,22 +272,13 @@ export function createLocalRelay(
       }
       const response = await dispatchRelayOperation({
         handler: deps.mcp,
-        ...(deps.offlineFonts && {
-          offlineFont: {
-            relay: deps.offlineFonts,
-            principal: {
-              kind: "agent" as const,
-              instanceId: options.instanceId,
-              userId: grant.userId,
-              grantId: grant.id,
-              approved: !awaitingApproval.has(grant.id),
-              grants: options.grants,
-            },
-            ...("fontRpcId" in input &&
-              typeof input.fontRpcId === "string" && {
-                fontRpcId: input.fontRpcId,
-              }),
-          },
+        ...fontRelayContext(deps, input, {
+          kind: "agent" as const,
+          instanceId: options.instanceId,
+          userId: grant.userId,
+          grantId: grant.id,
+          approved: !awaitingApproval.has(grant.id),
+          grants: options.grants,
         }),
         ...("attachmentRelay" in input &&
           input.attachmentRelay && {
@@ -431,7 +431,7 @@ export function createLocalRelay(
         : "";
       const choices = permissionChoices(claim.data.scopes, locale, html);
       return response(
-        `${identity(clientLabel(claim.data))}${update}${permissionList(scopes, locale, html, "approval")}${form(csrfCookie, `<input type="hidden" name="claim" value="${html(claim.data.id)}">${choices}<a href="${localApprovalPath}">${text("cancelApproval")}</a><button name="action" value="approve">${text("approve")}</button>`)}`,
+        `${identity(clientLabel(claim.data))}${update}${permissionList(scopes, locale, html, "approval")}${form(csrfCookie, `<input type="hidden" name="claim" value="${html(claim.data.id)}">${choices}<button name="action" value="approve">${text("approve")}</button><a class="btn" href="${localApprovalPath}">${text("denyConnection")}</a>`)}`,
       );
     }
     if (action === "approve") {
@@ -452,7 +452,7 @@ export function createLocalRelay(
       if (scopes.length === 0) return response(text("selectPermission"), 400);
       pending.delete(id);
       assertRequestActive();
-      const grant = options.grants.create(
+      const { id: grant, acknowledge } = options.grants.beginApproval(
         userId,
         user.security_version,
         scopes,
@@ -476,6 +476,8 @@ export function createLocalRelay(
         )
           throw new Error("Gateway rejected the approval");
         assertRequestActive();
+        request.signal.throwIfAborted();
+        acknowledge();
       } catch (error) {
         options.grants.revoke(grant, userId);
         return agentFailure(error);
@@ -488,6 +490,7 @@ export function createLocalRelay(
       const grant = fields.get("grant") ?? "";
       if (!grantPattern.test(grant) || !options.grants.revoke(grant, userId))
         return response(text("connectionUnavailable"), 404);
+      deps.personalFonts?.disconnect(grant);
       await agent("revoke", { grant }, request.signal).catch(() => undefined);
       return new Response(null, {
         status: 303,
@@ -546,7 +549,7 @@ function page(
 ): Response {
   const title = html(aiMessages[locale].connections);
   return new Response(
-    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} | ${html(isolatedName(brand.name))}</title>${brandLinks(brand)}<style>${consentStyle}</style><header><span><img width="22" height="22" alt="" src="${brand.icon ?? "/favicon.svg"}"> <bdi>${html(brand.name)}</bdi></span></header><main><h1>${title}</h1><p><strong><bdi dir="ltr">${html(host)}</bdi></strong></p>${content}</main></html>`,
+    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} | ${html(isolatedName(brand.name))}</title>${brandLinks(brand)}${webFontLinks(locale, html)}<style>${consentStyle}</style><header><span><img width="22" height="22" alt="" src="${brand.icon ?? "/favicon.svg"}"> <bdi>${html(brand.name)}</bdi></span></header><main><h1>${title}</h1><dl><dt>${html(aiMessages[locale].connectionServer)}</dt><dd><strong><bdi dir="ltr">${html(host)}</bdi></strong></dd></dl>${content}</main></html>`,
     {
       status,
       headers: {
@@ -554,7 +557,7 @@ function page(
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "Referrer-Policy": "same-origin",
-        "Content-Security-Policy": `default-src 'none'; img-src 'self'; style-src 'sha256-${createHash("sha256").update(consentStyle).digest("base64")}'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,
+        "Content-Security-Policy": `default-src 'none'; img-src 'self'; font-src 'self'; style-src 'self' 'sha256-${createHash("sha256").update(consentStyle).digest("base64")}'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,
       },
     },
   );

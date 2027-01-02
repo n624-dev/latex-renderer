@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
+import type { FontCandidate } from "@latex-renderer/contracts/personal-font-tool";
 import { selectableFontProviders } from "@latex-renderer/contracts/font-upload";
 import {
   debianFontPackage,
@@ -19,22 +20,17 @@ import {
   fontFamilyGroups,
 } from "@latex-renderer/database";
 import {
-  dispatchFetchedFont,
+  createFontTransfer,
   fetchFailure,
   isFetchFailure,
   fontStoreForRequest,
   fontShareTerms,
-  type FontAcquisition,
 } from "@latex-renderer/renderer-core";
 import { intakeSlots } from "@latex-renderer/zip-validation";
 import { AppError, pageSize, sha256Hex } from "@latex-renderer/shared";
 import { requireAppActor } from "../auth/actor.js";
 import { automaticFontUpdateStatus } from "../services/font-updates.js";
 import { fontFetchService } from "../services/font-fetch-service.js";
-import {
-  fontObservations,
-  fontProviderLookup,
-} from "../services/font-observations.js";
 import type { AdminDependencies, AppActor } from "../types.js";
 import { readBoundedChunks } from "../middleware/body-limit.js";
 import { parse, readJson } from "./helpers.js";
@@ -124,14 +120,7 @@ type State =
 interface View {
   transferId: string;
   state: State;
-  candidates?: {
-    name: string;
-    variantCount?: number;
-    license?: string;
-    release?: string;
-    latest?: boolean;
-    subsets?: string[];
-  }[];
+  candidates?: FontCandidate[];
   total?: number;
   choices?: Group[];
   sharing?: {
@@ -579,120 +568,52 @@ export function installFontTransfers(router: Hono, deps: AdminDependencies) {
           beginRegistration,
         );
       }
-      const observed = new Set<string>();
-      const fetcher = service();
-      const owner: FontAcquisition = {
+      const transfer = createFontTransfer(
+        service(),
+        dispatch,
+        store,
         signal,
         current,
-        progress(state) {
-          authorize();
+        (state) => {
+          if (state === "inspecting") hold();
           entry.view = view(state);
         },
-        accepts: fontObservations(database, authorize, observed),
-        inspect(file, bytes, inspection) {
-          authorize();
-          hold();
-          entry.view = view("inspecting");
-          return dispatchFetchedFont(dispatch, file, bytes, inspection);
-        },
-      };
-      async function fromDistribution(
-        distribution: Awaited<ReturnType<typeof fetcher.acquire>>,
-      ) {
-        const names =
-          distribution.choices.length > 1
-            ? await choose(distribution.choices)
-            : undefined;
-        return distribution.selectGroup(names);
-      }
+      );
       async function acquire() {
         if ("query" in request) {
-          const { source, query, offset } = request;
-          if (source === "google-fonts") await fetcher.refreshGoogle(owner);
-          const page =
-            source === "google-fonts"
-              ? fetcher.searchGoogle(owner, query, offset)
-              : await fetcher.search(owner, source, query, offset);
-          const candidates: NonNullable<View["candidates"]> =
-            "entries" in page
-              ? page.entries.map(({ name, variantCount, license }) => ({
-                  name,
-                  ...(variantCount && { variantCount }),
-                  ...(license && { license }),
-                }))
-              : page.candidates;
-          if (!candidates.length) return;
-          entry.view = view("choose", { candidates, total: page.total });
+          const page = await transfer.search(
+            request.source,
+            request.query,
+            request.offset,
+          );
+          if (!page.candidates.length) return;
+          entry.view = view("choose", {
+            candidates: page.candidates,
+            total: page.total,
+          });
           const { index, subset } = await wait<{
             index: number;
             subset: string | undefined;
           }>((resume) => {
             entry.choose = (index, subset) => {
-              authorize();
-              const candidate = candidates[index];
-              if (
-                !candidate ||
-                (candidate.subsets
-                  ? !subset || !candidate.subsets.includes(subset)
-                  : subset !== undefined)
-              )
-                throw conflict();
+              page.validate(index, subset);
               entry.view = view("waiting");
               resume({ index, subset });
             };
           });
-          if ("entries" in page) {
-            const row = page.entries[index];
-            const live = fetcher.searchGoogle(owner, query, offset);
-            if (
-              !row ||
-              live.version !== page.version ||
-              live.entries[index]?.id !== row.id
-            )
-              throw conflict();
-            return {
-              input: { source: "google-fonts" as const },
-              selected: await (
-                await fetcher.googleStyles(owner, row.id)
-              ).acquireFamily(owner),
-            };
-          }
-          const result = await page.select(index, subset);
-          return {
-            input: result.input,
-            selected:
-              "distribution" in result
-                ? await fromDistribution(result.distribution)
-                : result.family,
-          };
+          return page.select(index, subset);
         }
         if (request.source === "local") throw denied();
-        return {
-          input: request,
-          selected:
-            request.source === "fontsource"
-              ? await fetcher.fontsourceFamily(owner, request)
-              : await fromDistribution(await fetcher.acquire(owner, request)),
-        };
+        return transfer.acquire(request);
       }
       const result = await acquire();
       if (!result) return;
-      const { selected, input } = result;
-      await beginRegistration(selected.inputs.map((f) => f.inspection));
-      authorize();
-      return store.applyFamily(
-        userId,
-        {
-          ...selected,
-          lookup: fontProviderLookup(input, selected.names),
-          observed,
-        },
-        null,
-        undefined,
-        signal,
-        authorize,
-        target,
-      );
+      const family =
+        "choices" in result
+          ? result.choose(await choose(result.choices))
+          : result;
+      await beginRegistration(family.selected.inputs.map((f) => f.inspection));
+      return transfer.register(family, target);
     }
     const release = wiring?.hold?.();
     void run()

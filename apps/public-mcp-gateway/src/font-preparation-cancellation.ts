@@ -1,4 +1,4 @@
-// Offline observations only. No relay message, authorization or commit API.
+// The per-call deadline is shared with the live relay. Evidence below is test-only.
 import { isDeepStrictEqual } from "node:util";
 import type {
   ConnectionAuthorization,

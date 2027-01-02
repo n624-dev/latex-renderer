@@ -40,6 +40,18 @@ beforeEach(() => {
   });
 });
 
+it("reads the next backup time using the four permitted timer properties", async () => {
+  expect(await status()).toMatchObject({ nextBackupAt: stamp });
+  expect(
+    command.mock.calls.map(([file, args]) => [file, ...args]),
+  ).toContainEqual([
+    "/usr/bin/systemctl",
+    "show",
+    "--property=LoadState,UnitFileState,ActiveState,NextElapseUSecRealtime",
+    "latex-renderer-backup.timer",
+  ]);
+});
+
 it.each([
   scheduled.replace("enabled", "disabled"),
   scheduled.replace("enabled", "masked-runtime"),

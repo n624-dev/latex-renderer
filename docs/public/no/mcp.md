@@ -4,10 +4,10 @@ category: KI og MCP
 title: KI-tilkoblinger (Dette nettstedet)
 description: Koble til Remote MCP med OAuth eller arbeid direkte med lokale filer via Local MCP.
 navOrder: 45
-updated: "2027-01-01"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "ee7f17806d51"
-translatedFrom: "6881d0cf72fe"
+revision: "a6d87977bdc0"
+translatedFrom: "6b46c434dea7"
 ---
 
 Følg disse trinnene hvis du har en konto på dette nettstedet. [KI-tilkoblinger (Egen server)](/no/docs/ai-connections/)
@@ -33,7 +33,7 @@ Standardvalgene er `mcp:read` og `mcp:render`.
 - **Opprette, redigere og konvertere dokumenter** (`mcp:render`) — Appen kan også legge til og fjerne filer i dokumentet.
 - **Tillat å stoppe konverteringer** (`mcp:cancel`) — Appen kan stoppe konverteringer i kø og under behandling.
 - **Tillat sletting av prosjekter og konverteringsresultater** (`mcp:delete`) — Appen kan også slette revisjoner, endre hvor lenge resultatene lagres og velge endelig versjon.
-- **Tillat nedlasting og registrering av personlige skrifttyper** (`mcp:fonts:prepare`) — Appen kan bare laste ned og registrere dine egne skrifttyper. Hvis du ikke merker av, vises ikke de aktuelle verktøyene i listen. Av som standard. Denne versjonen lagrer bare valget ditt. Den laster ikke ned eller registrerer skrifttyper.
+- **Tillat nedlasting og registrering av personlige skrifttyper** (`mcp:fonts:prepare`) — Appen kan bare laste ned og registrere dine egne skrifttyper. Hvis du ikke merker av, vises ikke de aktuelle verktøyene i listen. Av som standard.
 
 I Renderer velger du separat om appen kan avbryte jobber eller slette lagrede prosjekter og resultater. Begge valgene er av som standard. Sletting krever lese- eller renderingstilgang som du kan gi samtidig. Koble til på nytt for å legge til tillatelser. Bare tillatte verktøy vises. Oppdater listen i appen hvis den er utdatert. Hvis du blir bedt om å velge en tillatelse, går du tilbake og velger en.
 
@@ -187,7 +187,7 @@ Oppgi `idempotencyKey` i `create_project`. Hvis svaret uteblir, prøv igjen inne
 
 Sjekk verktøyene og `get_renderer_capabilities`. Lokalt viser rapporten tilgjengelighet og alternativer med alle aktive gjengivelsesnøkler. Uten rapport er støtten ukjent. Miljø og ZIP-grenser krever `render:create`. Se rettighetene nedenfor.
 
-`render:fonts:prepare` — Local MCP kan bare hente og registrere nøkkeleierens private skrifter. Uten dette valget vises ikke verktøyet i listen. Denne tillatelsen vises ikke i nettskjemaet for utstedelse av nøkler før verktøyet er tilgjengelig. Verktøyet krever også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøkler får ikke tillatelsen ved nøkkelbytte, oppdatering eller ny tilkobling. [Endrede tillatelser siden v1.12.2 Stable](/no/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP kan bare hente og registrere nøkkeleierens private skrifter. Uten dette valget vises ikke verktøyet i listen. Verktøyet krever også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøkler får ikke tillatelsen ved nøkkelbytte, oppdatering eller ny tilkobling. [Endrede tillatelser siden v1.12.2 Stable](/no/docs/updates/#permission-changes)
 
 ## Arbeid med lokale filer {#ローカルファイルを直接扱う}
 
@@ -281,6 +281,14 @@ Les `get_authoring_guide`, `local`. Sjekk diagnostikk og alle sider (`get_render
 - Når du ber om hjelp, oppgi bare jobb-ID og feilkode. Ikke del kilder, PDF, token eller uredigerte logger.
 
 ## Ekstra skrifter {#追加フォント}
+
+**`prepare_personal_fonts`** — `search` søker etter navn eller eier/kodelager på GitHub. `select` sjekker indeks fra 0 og `subset` for Fontsource. `confirm` registrerer for privat bruk med siste `reference` og `digest`. `result` gir `fontIds` for konvertering.
+
+Remote MCP og offentlig MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Nedlasting krever administratorens tillatelse og ditt uttrykkelige valg. Du kan bare legge til skrifter til eget bruk. Etter tilkobling trenger du ikke godkjenne på en egen side.
+
+Google Fonts, GitHub Releases, Fontsource — [Innstillinger og krav for skrifter](/no/docs/server-setup/#font-status)
 
 I Local MCP viser `operationAvailability` om du kan søke i kjøremiljøet (`search_fonts`), se listen og detaljene for registrerte skrifter (`search_fonts.registered`) og kontrollere avhengigheter (`search_fonts.check`). Kall `search_fonts` i alle tre tilfellene.
 

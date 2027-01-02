@@ -6,51 +6,23 @@ description: 正式版の更新方針、適用後の確認、失敗時の確認�
 navOrder: 68
 updated: "2027-01-02"
 since: "v1.3.6"
-revision: "5a02f5715f50"
+revision: "c2a9b7521c4b"
 ---
 
 ## v1.12.2 Stable からの権限変更 {#permission-changes}
 
-自分の個人用フォントの取得と登録に限る任意権限が2つ増えました。共有フォントや他の人のフォントは対象外です。どちらも既定はオフで、既存の同意、旧 `mcp`、既存キーには、更新、再接続、キー交換だけでは追加されません。
+更新や再接続、キーの交換で、既存の接続やAPIキー、旧 `mcp` の権限は増えません。
+
+追加できるのは自分用のフォントだけです。取得には管理者の許可と本人の選択が必要です。どちらの権限も初めはオフです。
 
 - Remote MCP と公開 MCP では、再接続時に Renderer の同意画面で **個人用フォントの取得と登録を許可** (`mcp:fonts:prepare`) を選んで承認し、ツール一覧を更新します。
-- `render:fonts:prepare`：Local MCP で本人の個人用フォントだけを取得して登録します。提供開始まで、管理画面のキー発行時にこの権限は表示されません。ほかに `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` が必要です。既存のキーには、交換、更新、再接続でも追加されません。
+- Local MCP の新しい描画用キー — **自分のフォントを検索して追加する** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
 
-選ばなければ提供後も該当ツールは一覧に出ません。現在は MCP の権限の選択だけを保存します。
+管理者は次の自動バックアップ日時を確認できます。以前の設定では表示されない場合があります。
 
-管理 API で外部フォントの取得設定をまとめて保存できます。取得と一般利用者への許可は既存サーバーでも既定でオフです。初めは Google Fonts だけが選択されています。保存しても取得や自動更新は始まりません。
-
-サーバー管理者向けに、次回の自動バックアップ日時を確認するため、`backup request` に限り `latex-renderer-backup.timer` の4項目（`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`）の読取が加わりました。タイマー変更、他のタイマーの照会、ジョブ一覧の取得はできません。旧ポリシーでは日時が表示されないことがあります。
-
-起動後に HTTPS の復旧を確認する `latex-renderer-ingress-completion.service` の書込例外は `/etc/latex-renderer/installation-transaction` だけです。利用者の権限は増えません。
+[フォントの設定と実行条件](/docs/server-setup/#font-status)
 
 ## 更新する前に
-
-[管理画面のフォント](/admin/fonts/)で配布元を選びます。全員が使えるフォントと最後の更新結果もここで確認できます。自分の使用量は[利用者画面のフォント](/app/fonts/)で確認してください。
-
-共有フォントを無効にするか削除するには、行末のメニューを開きます。自動更新がオフの理由は、フォント名を開いて確認できます。手動で追加したフォントは自動更新の対象外です。
-
-外部取得がオフでもファイルから追加できます。使用量には予約中の容量を含みます。残りはディスクの空き容量を保証しません。
-
-管理者が配布元からの取得を許可し、所有者が対象と週次の通常更新を有効にします。安全性は自動で検査します。固定版は更新せず、復元後の一時停止も維持します。
-
-保存先の変更で更新が取り消された場合は、操作履歴に「保存先が変わったため中断」と表示されます。
-
-古い版を削除しても更新成功の記録は残ります。履歴には、その版に戻せないことが表示されます。
-
-参照中の古い版は保護します。最後の参照がなくなってから30日以上たつと削除の対象になります。サーバーは書庫の作成、検査、公開が終わり、作成処理がフォントを読み終えたことを確認します。現在の世代で同じ書庫の検証に成功した記録も必要です。
-
-古い版の削除は外部送信の完了を待ちません。送信に失敗した場合は引き続き通知します。
-
-履歴が省略されても、記録があれば対象ごとに前回の見送り理由と確認時刻が表示されます。現在のバックアップ状況は分かりません。記録がなくても、見送ったかどうかや安全に削除できるかどうかは判断できません。
-
-次のコマンドは更新対象を最大10件、操作履歴を対象ごとに最新10件まで表示します。「古い版の削除（固定値）」は、削除の実行状況を示すものではありません。
-
-`n624-latex admin system font-updates --format text`
-
-自分の既存の対象だけに設定を保存できます。対象と週次の通常更新をオンにし、セキュリティ更新をオフにする例です。3項目とも既定はオフです。番号、リビジョン、理由は置き換えてください。競合時は再確認してください。保存だけでは更新は始まりません。自動実行の対象は週次の通常更新だけです。保存には `admin:system:write` が必要です。
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | 変えたいもの | 操作する場所 |
 | --- | --- |
@@ -58,7 +30,8 @@ revision: "5a02f5715f50"
 | TeX Live の版や言語 | **管理 → TeX環境**。[TeX 環境を変更する](/docs/self-hosting/#tex環境の初期設定) |
 | 端末の APT パッケージ `n624-latex` | [APT 版の更新](/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[v1.6.9以前から更新する手順](/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [暗号化バックアップを手動作成して検証](/docs/backups/#手動で作成する)しておく。
 2. 利用者の変換ジョブが落ち着いている時間帯を選ぶ。
 3. 保守モードを通常（`normal`）のままにする。更新処理が必要なサービスの停止と起動、変換テストを行います。
@@ -85,7 +58,7 @@ revision: "5a02f5715f50"
 
 - 旧画面に `Release vX has no latex-renderer-server-X.tar.gz asset` と出たら事前確認が必要です。適用に失敗した場合は更新の確認を成功させてから進みます。
 - `Update preflight paused.` 進行中の作業や必要な復旧を終え、同じ事前確認を再実行します。ツールの要件が表示されたら、信頼できるパッケージで修復または再インストールしてからやり直します。
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- 更新プログラムの切り替えが中断した場合は、次のコマンドで復旧してからやり直します。 `sudo /usr/bin/n624-latex server updater-bootstrap recover`
 - **`UPDATE_MAINTENANCE_ACTIVE` が表示された場合**：進行中の作業がないか確認し、保守モードを通常（`normal`）に戻してから更新を開始します。
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED` が表示された場合**：[更新失敗後の復旧点を確認する](/docs/backups/#更新失敗後の復旧点を確認する)の手順へ進んでください。
 
@@ -120,6 +93,28 @@ Nginx、Caddy、Apache を独自に管理している場合は、更新後のリ
 - 自動適用の対象は正式版（Stable）のみです。
 - 自動適用を開始した場合、systemd の更新サービスは同じ更新の完了まで待ちます。アプリと Updater の切り替えまで確認できれば成功し、更新が中断、失敗した場合は失敗を記録します。
 - 検証専用環境でリリース候補（RC）を試す場合は、バージョン欄に `vX.Y.Z-rc.N` の形式で公開済みタグを明示指定して適用します。
+
+## フォントの設定と実行条件 {#font-updates}
+
+[管理画面のフォント](/admin/fonts/)で配布元を選びます。全員が使えるフォントと最後の更新結果もここで確認できます。自分の使用量は[利用者画面のフォント](/app/fonts/)で確認してください。
+
+週次更新の対象は管理者とサーバー所有者のフォントだけです。管理者が配布元からの取得を許可し、所有者が対象と週次の通常更新を有効にします。安全性は自動で検査します。固定版は更新せず、復元後の一時停止も維持します。
+
+旧版を削除できるのは、どこからも参照されない状態が30日以上続き、サーバーが現在の環境でバックアップの作成と検証を確認できた場合だけです。
+
+回収は外部送信の完了を待ちません。送信に失敗した場合は引き続き通知します。
+
+自分の更新対象と履歴を確認します（`admin:system:read`）。
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+週次更新だけを有効にする例です（`admin:system:write`）。`<id>` と `<revision>` は上の一覧で確認した番号、`Review` は変更理由に置き換えます。保存だけでは更新は始まりません。
+
+```sh
+n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## 前の版へ戻す
 

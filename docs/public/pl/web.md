@@ -6,8 +6,8 @@ description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcze�
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "1bbd32532ab6"
-translatedFrom: "434e246d9fa8"
+revision: "c34882b990f7"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -37,6 +37,8 @@ Aby użyć innego silnika niż LuaLaTeX, wybierz go w **Miejsce zapisu i opcje w
 **[Czcionki](/app/fonts/)** Sprawdź zajęte miejsce. Wybierz nazwę, aby zobaczyć odmiany, datę dodania i licencję. Przed udostępnieniem sprawdź ograniczenia osadzania każdej odmiany.
 
 W [panelu zarządzania czcionkami](/admin/fonts/) rozwiń wiersz aktualizacji automatycznych, aby zobaczyć historię dodanej przez siebie czcionki udostępnionej. Pozostałe historie aktualizacji znajdziesz pod listą. Czcionki należące do zwykłych użytkowników nie są aktualizowane co tydzień.
+
+**Jeśli odłożono usunięcie** Serwer zachował starą wersję. Przed kolejną próbą sprawdzi, czy można ją bezpiecznie usunąć.
 
 Wybierz dozwolone źródło. W Google Fonts i Fontsource wyszukaj nazwę. W Fontsource wybierz podzbiór. Użyta zostanie najnowsza wersja w formacie WOFF2. W GitHub Releases wpisz `owner/repository` i wybierz plik. Domyślnie wybrana jest najnowsza stabilna wersja. Przesyłanie plików wymaga osobnego uprawnienia.
 

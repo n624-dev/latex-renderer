@@ -651,7 +651,11 @@ async function scopes(io: MenuTerminal) {
       for (;;) {
         const remaining = all.filter((v) => !selected.includes(v));
         const index = await choose(io, keyWords.scopes, [
-          ...remaining,
+          ...remaining.map((scope) =>
+            scope === "render:fonts:prepare"
+              ? scope + "  " + keyWords.findMyFonts
+              : scope,
+          ),
           ...(selected.length ? [keyWords.save] : []),
         ]);
         const value = remaining[index];

@@ -150,6 +150,7 @@ export default {
     waitForResult: "Wachten op het compilatieresultaat.",
     fileName: "Naam van het nieuwe tekstbestand",
     existingFile: "Er bestaat al een bestand met die naam.",
+    fileReadFailed: "Kan ‘{path}’ niet lezen. Probeer het bestand opnieuw te openen.{reason}",
     fileExtension: "De bestandsnaam moet eindigen op {extensions}.",
     attachmentPath: "Bestandspad in het project",
     replaceFile: "{path} vervangen?",

@@ -6,8 +6,8 @@ description: 将 TeX 文件或 ZIP 转换为 PDF，查看结果和以往的转�
 navOrder: 12
 updated: "2027-01-02"
 since: "v1.0.0"
-revision: "67eb7319876d"
-translatedFrom: "434e246d9fa8"
+revision: "a900185880e2"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## 在浏览器中生成 PDF {#ブラウザでpdfへ変換}
@@ -37,6 +37,8 @@ translatedFrom: "434e246d9fa8"
 **[字体](/app/fonts/)** 在此查看存储用量。选择名称可查看样式、添加日期和许可证。共享前请检查每种样式的嵌入限制。
 
 在[字体管理](/admin/fonts/)的自动更新列表中展开相应行，即可查看自己添加的共享字体的更新历史。其余个人更新记录位于列表下方。普通用户拥有的字体不参与每周更新。
+
+**如果推迟了旧版本的删除** 服务器保留了旧版本。下次尝试删除前，服务器会再次检查能否安全删除。
 
 选择允许的来源。按名称搜索 Google Fonts 和 Fontsource。在 Fontsource 中选择子集，系统使用最新版 WOFF2。在 GitHub Releases 中输入 `owner/repository` 并选择文件。默认选中最新正式版。上传文件的权限单独设置。
 

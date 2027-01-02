@@ -27,8 +27,9 @@ export const menus = `
 .menu-head span { color: var(--text-muted); font-size: var(--font-sm); }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-radius: calc(var(--radius) + 2px); background: var(--bg-subtle); }
 .seg button { min-block-size: var(--control); padding: 0.125rem 0.5rem; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--text-muted); font: 400 var(--font-sm)/1.3 var(--font-ui); white-space: nowrap; cursor: pointer; }
-/* A language with long words stacks the three choices. The product sets this class after measuring. */
-.seg.stacked { grid-auto-flow: row; }
+/* Fit translated choices on every layout, including font and selection changes. */
+.seg:has(> [data-theme-set]) { display:flex; flex-wrap:wrap; }
+.seg > button[data-theme-set] { flex:1 0 auto; min-inline-size:0; max-inline-size:100%; white-space:normal; overflow-wrap:anywhere; }
 .seg button[aria-pressed="true"] { background: var(--selected); color: var(--text); border-color: var(--line-control); font-weight: 500; }
 .menu .seg { margin: 0.25rem 0.625rem 0.5rem; }
 .menu .label { padding: 0.375rem 0.625rem 0; color: var(--text-muted); font-size: var(--font-sm); }
@@ -39,5 +40,4 @@ export const menus = `
 
 .menu > div { inline-size:max-content; overscroll-behavior:contain; }
 .menu:has(.seg) > div { inline-size:min(19rem,100vw - 2rem); min-inline-size:0; }
-.seg.stacked button { white-space:normal; overflow-wrap:break-word; }
 `;

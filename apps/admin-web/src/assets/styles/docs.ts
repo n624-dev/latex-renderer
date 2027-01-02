@@ -83,6 +83,7 @@ ul.direct-files { padding-inline-start: 1.25rem; font-size: var(--font-sm); list
 .docs-content :is(pre, .table-wrap):focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .docs-content pre { font-size: 0.9rem; line-height: 1.6; tab-size: 2; }
 .docs-content pre code { overflow-wrap: normal; }
+.docs-content #font-updates ~ :is(pre, .code-block) code { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media screen {
   .docs-main :not(pre) > code {
     display:inline-block; vertical-align:bottom; max-inline-size:100%;

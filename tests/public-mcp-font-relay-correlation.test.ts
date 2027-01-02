@@ -27,7 +27,7 @@ const available = { available: true, fontRpc: 1 };
 const headers = new Headers({ [fontRelayHeader]: "1" });
 const generation = "a".repeat(32);
 
-it("keeps the strict legacy request and only accepts an optional v4 UUID for personal preparation", () => {
+it("keeps the strict legacy request and limits the RPC ID and deadline to personal preparation", () => {
   const fontRpcId = randomUUID();
   const extended = { ...request, fontRpcId };
   expect(rendererRelayRequestSchema.safeParse(extended).success).toBe(false);
@@ -50,7 +50,17 @@ it("keeps the strict legacy request and only accepts an optional v4 UUID for per
     expect(() =>
       readFontRelayRequest({ ...request, fontRpcId: value }),
     ).toThrow();
+  const fontDeadline = Date.now() + 30000;
+  expect(readFontRelayRequest({ ...extended, fontDeadline })).toStrictEqual({
+    request,
+    fontRpcId,
+    fontDeadline,
+  });
   for (const bad of [
+    { ...request, fontDeadline },
+    ...[0, -1, 1.5, "1", null, Number.MAX_SAFE_INTEGER + 1].map(
+      (fontDeadline) => ({ ...extended, fontDeadline }),
+    ),
     { ...extended, extra: true },
     { ...extended, scopes: [] },
     { ...extended, operation: { ...request.operation, extra: true } },

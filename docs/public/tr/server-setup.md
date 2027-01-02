@@ -6,8 +6,8 @@ description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalı�
 navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
-revision: "f2aff267c55a"
-translatedFrom: "8d2377fb6e50"
+revision: "6a08cbcf153d"
+translatedFrom: "3991bc9caa93"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -278,15 +278,9 @@ Mevcut sunucularda da indirme ve normal kullanıcı erişimi varsayılan olarak 
 
 Kaynakları seçin, indirmeye izin verin ve kaydedin. Normal kullanıcılara ayrıca izin verin.
 
-Yönetici kaynaktan indirmeye izin verir. Sahibi hedefi ve haftalık normal güncellemeleri etkinleştirir. Güvenlik denetimleri otomatik yapılır. Sabitlenen sürümler ve geri yükleme sonrası duraklatmalar korunur.
+Tarayıcıda Fontsource’u yalnızca yöneticiler kullanabilir. MCP’de indirme izni olan normal kullanıcılar da arama sırasında Fontsource’u seçebilir. Geri yüklemeden sonra doğrulama tamamlanana kadar iki yöntem de duraklatılır.
 
-Eski sürümler, 30 gün boyunca hiçbir başvuru kalmayana kadar korunur. Sunucu arşivin oluşturulduğunu, denetlendiğini ve yayımlandığını, ayrıca yedekleme işleminin yazı tiplerini okumayı bitirdiğini kontrol eder. Aynı arşiv geçerli nesilde başarıyla doğrulanmış olmalıdır.
-
-Kaldırma işlemi yüklemenin bitmesini beklemez. Yükleme hataları için bildirim gönderilmeye devam eder.
-
-Kendi güncelleme hedeflerinizi ve geçmişinizi görmek için bu komutu kendi yönetici anahtarınızla çalıştırın. Anahtarda sistem bilgilerini okuma izni `admin:system:read` olmalıdır. Eski sürümleri kaldırma ayarının sabit değeri, kaldırma işleminin etkin olup olmadığını göstermez.
-
-`n624-latex admin system font-updates --format text`
+[Güncelleme hedeflerinizi ve geçmişinizi kontrol edin](/tr/docs/updates/#font-updates)
 
 ## Bildirim gönderimi {#notification-delivery}
 

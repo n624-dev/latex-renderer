@@ -151,6 +151,7 @@ export default {
     waitForResult: "Warten auf das Kompilierungsergebnis.",
     fileName: "Name der neuen Textdatei",
     existingFile: "Eine Datei mit diesem Namen existiert bereits.",
+    fileReadFailed: "„{path}“ konnte nicht gelesen werden. Öffnen Sie die Datei erneut.{reason}",
     fileExtension: "Der Dateiname muss auf {extensions} enden.",
     attachmentPath: "Dateipfad im Projekt",
     replaceFile: "{path} ersetzen?",

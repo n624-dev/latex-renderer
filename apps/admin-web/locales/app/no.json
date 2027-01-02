@@ -163,6 +163,7 @@
   "fontPins": "Skrifter som er i bruk, låst til en versjon eller under oppdatering, kan ikke slettes.",
   "fontDisableNote": "Eksisterende jobber beholder versjonen. Deaktivering hindrer nye konverteringer.",
   "fontMine": "Mine skrifter",
+  "fontPersonalUpdates": "Skrifter du legger til selv, oppdateres ikke automatisk.",
   "fontDisableQuestion": "Deaktivere skriften?",
   "fontDeleteQuestion": "Slette skriften?",
   "fontShareQuestion": "Dele skriften med alle?",

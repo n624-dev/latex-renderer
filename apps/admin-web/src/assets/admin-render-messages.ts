@@ -23,6 +23,7 @@ export const adminRenderMessageKeys = [
   "dailySelf",
   "resultOwner",
   "renderKeyOption",
+  "pdfSaveScope",
   "saveAllPdfs",
   "dailyNoKey",
   "dailyIssueTab",

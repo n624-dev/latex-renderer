@@ -163,6 +163,7 @@
   "fontPins": "Non puoi eliminare caratteri in uso, bloccati a una versione o in aggiornamento.",
   "fontDisableNote": "I lavori esistenti mantengono questa versione. Disattivarla blocca le nuove conversioni.",
   "fontMine": "I miei caratteri",
+  "fontPersonalUpdates": "I caratteri che aggiungi non si aggiornano automaticamente.",
   "fontDisableQuestion": "Disattivare questo carattere?",
   "fontDeleteQuestion": "Eliminare questo carattere?",
   "fontShareQuestion": "Condividere questo carattere con tutti?",

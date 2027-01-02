@@ -1,3 +1,4 @@
+import { fontPhraseHtml } from "../../font-transfer-messages.js";
 import {
   startRefresh,
   type RefreshEvent,
@@ -14,7 +15,9 @@ import {
   variants,
   licenseLabel,
   deletionReason,
-  disabledFontPrefix,
+  disabledFontStatus,
+  displayName,
+  variantList,
   fontQuestion,
   readFamilies,
   familyUrl,
@@ -82,8 +85,8 @@ export function partitionFontHistory(items: Family[], targets: FontTarget[]) {
   return { matched, other };
 }
 
-function targetContent(
-  view: AdminView,
+export function targetContent(
+  view: Pick<AdminView, "adminMessage" | "esc">,
   target: FontTarget,
   standalone: boolean,
 ) {
@@ -106,17 +109,6 @@ function targetContent(
     cancelled: "fontCancelled",
   } as const;
   const { id, history, historyTruncated } = target;
-  const slot = (role: "active" | "last_good", revision: number | null) => {
-    const finished = history.find((op) => op.role === role)?.finishedAt;
-    return row(
-      roles[role],
-      revision === null
-        ? label("none")
-        : finished
-          ? date(finished)
-          : label("fontPresent"),
-    );
-  };
   // The fixed collection flag is not a check of the host's activity.
   const check = target.retirement?.lastDeferral;
   const columns = ["date", "type", "result", "fontContent"] as const;
@@ -134,25 +126,23 @@ function targetContent(
       return `<div role="row">
       <div role="cell">${stamp("started", op.startedAt)}${op.finishedAt ? stamp("finished", op.finishedAt) : ""}</div>
       <div role="cell" data-label="${label("type")}">${label(op.type === "apply" ? "texUpdateManual" : "applyAutomatically")}</div>
-      <div role="cell" data-label="${label("result")}">${label(op.status)}</div>
-      <div role="cell">${notes || label("none")}</div>
+      <div role="cell" data-label="${label("result")}">${statusBadge(op.status, t(op.status))}</div>
+      <div role="cell">${notes || "—"}</div>
     </div>`;
     })
     .join("");
-  const limit = historyTruncated
-    ? esc(t("fontHistoryLimit", { count: fontUpdateViewLimit }))
-    : history.length;
+  const limit =
+    historyTruncated && history.length === fontUpdateViewLimit
+      ? esc(t("fontHistoryLimit", { count: fontUpdateViewLimit }))
+      : history.length;
   return `<div class="font-settings">
     ${standalone ? `<h3>${esc(sourceName(target.provider))}</h3>` : ""}
-    <details id="font-target-${id}"><summary>${label("versionDetails")}</summary><dl class="kv">
-      ${slot("active", target.activeRevision)}${slot("last_good", target.lastGoodRevision)}
-    </dl></details>
     ${
       check
         ? `<div class="font-removal"><h4>${label("fontCollection")}</h4><dl class="kv">
-      ${row("fontLastDeferral", label(fontDeferralLabels[check.reason]))}
+      ${row("fontLastDeferral", fontPhraseHtml(t(fontDeferralLabels[check.reason])))}
       ${row("checkedAt", `<time datetime="${esc(check.checkedAt)}">${esc(formatDate(check.checkedAt, appLanguage()))}</time>`)}
-    </dl></div>`
+    </dl><p>${label("fontRemovalRetry")}</p></div>`
         : ""
     }
     <details id="font-history-${id}"><summary><span>${label("texHistory")} (${limit})</span></summary>
@@ -161,7 +151,7 @@ function targetContent(
           ? `<div class="font-history" role="table" aria-label="${label("texHistory")}">
         <div role="row">${columns.map((key) => `<div role="columnheader">${label(key)}</div>`).join("")}</div>${rows}
       </div>`
-          : label("none")
+          : "—"
       }
     </details></div>`;
 }
@@ -169,10 +159,7 @@ function targetContent(
 function updateResult(view: AdminView, item: Family) {
   if (manual(item)) return null;
   const last = item.last;
-  if (!last)
-    return last === null
-      ? escape(view.adminMessage("none"))
-      : t("unknownValue");
+  if (!last) return last === null ? "—" : t("unknownValue");
   switch (last.status) {
     case "failed":
       return statusBadge("failed", msg("failed"));
@@ -213,8 +200,30 @@ function failureRow(item: Family) {
 function manual(item: Family) {
   return item.source === "manual" || item.automaticReason === "manual";
 }
-function groupName(item: Family, note = "", prefix = "") {
-  if (item.names.length === 1) return variants(item, note, prefix);
+function groupName(
+  item: Family,
+  update?: { reason: string; history: boolean },
+) {
+  const single = item.names.length === 1 ? item.families[0] : undefined;
+  const badge = item.state === "disabled" ? disabledFontStatus() : "";
+  const heading = (title: string, label: string) => {
+    const caption = badge
+      ? `<span class="font-disabled"><span>${title}</span>${badge}</span>`
+      : title;
+    const content = update
+      ? update.reason
+        ? `<small>${update.reason}</small>`
+        : ""
+      : single
+        ? variantList(single)
+        : variants(item);
+    if (update && !content && !update.history)
+      return `<div class="font-name">${caption}</div>`;
+    const accessible = label + (badge ? " " + t("disabled") : "");
+    return `<details><summary aria-label="${accessible}">${caption}</summary>${content}</details>`;
+  };
+  if (single)
+    return heading(displayName(single, true), escape(displayName(single)));
   const name = item.names[0] ?? "";
   const count = item.names.length - 1;
   const label = t("fontGroup", { name, count });
@@ -231,7 +240,7 @@ function groupName(item: Family, note = "", prefix = "") {
       return `<span class="font-group-more">${phrase}</span>`;
     })
     .join(`<span>${escape(name)}</span>`);
-  return `<details><summary aria-label="${prefix ? t("disabled") + " " : ""}${label}">${prefix}${title}</summary>${note}${variants(item)}</details>`;
+  return heading(title, label);
 }
 function automatic(item: Family) {
   if (manual(item)) return t("fontNotApplicable");
@@ -254,10 +263,6 @@ function updateReason(item: Family, pauseNotice: string) {
     default:
       return "";
   }
-}
-function updateName(item: Family, pauseNotice: string) {
-  const reason = updateReason(item, pauseNotice);
-  return groupName(item, reason ? `<small>${reason}</small>` : "");
 }
 function actions(view: AdminView, item: Family) {
   const disable =
@@ -330,7 +335,7 @@ export function watchFontUpdates(
   const updates = document.createElement("section");
   updates.id = "font-updates";
   updates.className = "sec";
-  updates.innerHTML = `<div class="sec-head"><h2>${t("fontAuto")}</h2></div><div data-results></div><div data-history-status></div><details id="font-log" hidden><summary>${escape(view.adminMessage("fontOtherUpdates"))}</summary><div></div></details>`;
+  updates.innerHTML = `<div class="sec-head"><h2>${t("fontAuto")}</h2></div><div data-results></div><div data-history-status></div><details id="font-log" hidden><summary><span>${fontPhraseHtml(view.adminMessage("fontOtherUpdates"))}</span></summary><div></div></details>`;
   out.append(section, updates);
   const list = requireElement<HTMLElement>(section, "[data-fonts]"),
     results = requireElement<HTMLElement>(updates, "[data-results]"),
@@ -412,7 +417,7 @@ export function watchFontUpdates(
   );
   historyStatus.className = "small muted";
   let linked = /^#font-(target|history)-\d+$/.test(location.hash)
-    ? location.hash
+    ? location.hash.replace("#font-target-", "#font-history-")
     : "";
   let previous: FontUpdateView | undefined,
     displayed: FontUpdateView | undefined;
@@ -450,7 +455,15 @@ export function watchFontUpdates(
         data.items,
         "update",
         [
-          [msg("name"), "main", (item) => updateName(item, pauseNotice)],
+          [
+            msg("name"),
+            "main",
+            (item) =>
+              groupName(item, {
+                reason: updateReason(item, pauseNotice),
+                history: matched.has(item.id),
+              }),
+          ],
           [msg("fontAuto"), "named font-auto", automatic],
           [
             msg("result"),
@@ -466,7 +479,7 @@ export function watchFontUpdates(
                 : item.last
                   ? `<time>${escape(formatDate(item.last.at, appLanguage()))}</time>`
                   : item.last === null
-                    ? escape(view.adminMessage("none"))
+                    ? "—"
                     : t("unknownValue"),
           ],
         ],
@@ -522,16 +535,7 @@ export function watchFontUpdates(
     const applied = updatePanel(
       list,
       fontTable(data.items, "group", [
-        [
-          msg("name"),
-          "main",
-          (item) =>
-            groupName(
-              item,
-              "",
-              item.state === "disabled" ? disabledFontPrefix() : "",
-            ),
-        ],
+        [msg("name"), "main", (item) => groupName(item)],
         [
           msg("fontProvider"),
           "named",
@@ -754,9 +758,10 @@ export function watchFontUpdates(
     )
       return false;
     displayed = previous;
-    historyStatus.textContent = displayed.truncated
-      ? view.adminMessage("fontRecentTargets", { count: fontUpdateViewLimit })
-      : "";
+    historyStatus.textContent =
+      displayed.truncated && displayed.targets.length === fontUpdateViewLimit
+        ? view.adminMessage("fontRecentTargets", { count: fontUpdateViewLimit })
+        : "";
     if (latest) return displayResults(latest);
     if (familyReadFailed) showOther(displayed.targets);
     return true;

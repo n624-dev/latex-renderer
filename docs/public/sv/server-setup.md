@@ -6,8 +6,8 @@ description: Ställ in autentisering, HTTPS och körningsgränser på en förber
 navOrder: 64
 updated: "2027-01-02"
 since: "v1.4.0"
-revision: "893d69f9c2f8"
-translatedFrom: "8d2377fb6e50"
+revision: "42383991e5a3"
+translatedFrom: "3991bc9caa93"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -278,15 +278,9 @@ Hämtning och åtkomst för vanliga användare är avstängda som standard även
 
 Välj källor, tillåt hämtning och spara. Ge vanliga användare åtkomst separat.
 
-En administratör tillåter hämtning från källan. Ägaren aktiverar målet och vanliga veckovisa uppdateringar. Säkerheten kontrolleras automatiskt. Låsta versioner och pauser efter återställning behålls.
+Bara administratörer kan använda Fontsource i webbläsaren. I MCP kan även vanliga användare med hämtningstillstånd välja Fontsource vid sökning. Efter återställning pausas båda alternativen tills kontrollen är klar.
 
-Äldre versioner skyddas tills det har gått 30 dagar utan referenser. Servern kontrollerar att arkivet har skapats, granskats och publicerats och att säkerhetskopieringen har läst klart teckensnitten. Samma arkiv måste ha verifierats i den aktuella generationen.
-
-Borttagningen väntar inte på att uppladdningen ska slutföras. Du får fortfarande en avisering om uppladdningen misslyckas.
-
-Visa dina egna uppdateringsmål och historik med det här kommandot. Använd din egen administratörsnyckel med behörighet att läsa systeminformation `admin:system:read`. Det fasta värdet för borttagning av gamla versioner visar inte om borttagningen är aktiv.
-
-`n624-latex admin system font-updates --format text`
+[Kontrollera dina uppdateringsmål och historiken](/sv/docs/updates/#font-updates)
 
 ## Skicka aviseringar {#notification-delivery}
 

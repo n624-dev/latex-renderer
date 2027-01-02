@@ -1,5 +1,5 @@
 import { personalPreparation } from "@latex-renderer/contracts/font-preparation";
-import type { OfflineFontSend } from "./font-relay-transport.js";
+import type { FontSend } from "./font-relay-transport.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { z } from "zod";
 import {
@@ -50,7 +50,7 @@ export function invalidOperation(message: string) {
 export { DispatchFailure } from "./dispatch-capacity.js";
 
 interface DestinationRequest {
-  offlineFont?: OfflineFontSend;
+  fontRelay?: FontSend;
   authorization: ConnectionAuthorization;
   transport: ConnectionTransport;
   operation: RendererRelayOperation;
@@ -374,7 +374,7 @@ export class RendererDispatch {
     operation: RendererRelayOperation,
     signal: AbortSignal,
     mode?: "advisory" | { charged: boolean } | TransferBuffer | CapabilityProbe,
-    offlineFont?: OfflineFontSend,
+    fontRelay?: FontSend,
   ): Promise<unknown> {
     const request = this.#request.getStore();
     if (request) request.dispatched = true;
@@ -465,11 +465,11 @@ export class RendererDispatch {
       operation.method === "tools/call" &&
       operation.name === "check_renderer_availability";
     const preparation =
-      offlineFont?.fontRpcId && personalPreparation({ operation });
+      fontRelay?.fontRpcId && personalPreparation({ operation });
     if (
-      offlineFont &&
+      fontRelay &&
       !preparation &&
-      (!probe || offlineFont.fontRpcId !== undefined)
+      (!probe || fontRelay.fontRpcId !== undefined)
     )
       throw new DispatchFailure("invalid_operation");
     if (
@@ -514,7 +514,7 @@ export class RendererDispatch {
             throw new DispatchFailure("insufficient_scope");
           const send = () =>
             this.transports[transport.endpoint.kind]({
-              ...(offlineFont && { offlineFont }),
+              ...(fontRelay && { fontRelay }),
               authorization,
               transport,
               operation,
