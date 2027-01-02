@@ -44,7 +44,16 @@ function requireCurrent(value: unknown): asserts value {
 
 // Reject a pending activation and fence replacement of either trusted file
 // across the final synchronous transaction, including an image change back.
-export function runtimeGeneration(config: WorkerConfig) {
+export function runtimeGeneration(
+  config: Pick<
+    WorkerConfig,
+    | "rendererEnvironmentFile"
+    | "imageManagerStatePath"
+    | "runtimeActivationJournal"
+  >,
+  previous?: string,
+  step?: (reason: string) => void,
+) {
   const {
     rendererEnvironmentFile,
     imageManagerStatePath,
@@ -55,16 +64,36 @@ export function runtimeGeneration(config: WorkerConfig) {
       imageManagerStatePath &&
       runtimeActivationJournal,
   );
-  requireCurrent(
-    !lstatSync(runtimeActivationJournal, { throwIfNoEntry: false }),
-  );
-  return [rendererEnvironmentFile, imageManagerStatePath]
-    .map((path) => {
-      const stat = lstatSync(path, { bigint: true });
-      requireCurrent(stat.isFile());
-      return [stat.dev, stat.ino, stat.ctimeNs].join("/");
-    })
-    .join(",");
+  const before = step && previous?.split(",");
+  let change: string | undefined;
+  let reason = "ready-runtime-journal-stat";
+  try {
+    const journal = lstatSync(runtimeActivationJournal, {
+      throwIfNoEntry: false,
+    });
+    reason = "ready-runtime-journal-present";
+    requireCurrent(!journal);
+    const files = [rendererEnvironmentFile, imageManagerStatePath].map(
+      (path, index) => {
+        const name = index === 0 ? "env" : "state";
+        reason = `ready-runtime-${name}-stat`;
+        const stat = lstatSync(path, { bigint: true });
+        requireCurrent(stat.isFile());
+        const identity = [stat.dev, stat.ino].join("/") + "/";
+        const file = identity + String(stat.ctimeNs);
+        const old = before?.[index];
+        if (!change && old && old !== file) {
+          change = `ready-runtime-${name}-${old.startsWith(identity) ? "ctime" : "replaced"}`;
+        }
+        return file;
+      },
+    );
+    if (change) step?.(change);
+    return files.join(",");
+  } catch (error) {
+    step?.(reason);
+    throw error;
+  }
 }
 
 export async function requireCommittedFontRuntime(

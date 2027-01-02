@@ -520,6 +520,7 @@ export async function checkWebFonts(options) {
       ...progress,
       ...webFailure(error),
       workerCodes: codes(),
+      woff2: options.reader,
     });
   }
   await runWeb(options, progress, capture).catch(capture);

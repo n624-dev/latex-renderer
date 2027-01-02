@@ -62,6 +62,138 @@ const ctl = (...args) =>
   }).trim();
 const show = (unit, key) => ctl("show", "-p", key, "--value", unit);
 
+// No font input, host mounts or output from the loader crosses this boundary.
+const readerProbe = `
+export LC_ALL=C PATH=/usr/bin:/bin
+finish() { printf '%s\\n' "$1"; exit 0; }
+reader=/opt/renderer/woff2-reader
+pin=$reader.pin
+test -f "$reader" && test ! -L "$reader" || finish reader-missing
+test -x "$reader" || finish reader-noexec
+test -r "$reader" || finish reader-unreadable
+test -f "$pin" && test ! -L "$pin" || finish pin-missing
+test -r "$pin" || finish pin-unreadable
+size=$(stat -c %s "$pin") && test "$size" -le 401 || finish pin-invalid
+value=$(cat "$pin") || finish pin-unreadable
+digest=$(sha256sum "$reader") || finish hash-failed
+case "$value" in *" \${digest%% *}") ;; *) finish hash-mismatch ;; esac
+libs=$(ldd -r "$reader" 2>&1)
+status=$?
+case "$libs" in
+  *"not found"*) finish libs-missing ;;
+  *"undefined symbol"*) finish libs-failed ;;
+esac
+test "$status" = 0 || finish libs-failed
+case "$libs" in *libwoff2dec.so*) finish ok ;; *) finish libs-unverified ;; esac
+`;
+
+export function probeWorkerReader(uid, env, run) {
+  const socket = "unix:///run/user/" + uid + "/docker.sock";
+  const user = env.RENDERER_CONTAINER_UID ?? "10000";
+  const group = env.RENDERER_CONTAINER_GID ?? "10000";
+  const image = env.RENDERER_IMAGE;
+  if (
+    !Number.isSafeInteger(uid) ||
+    uid <= 0 ||
+    env.DOCKER_HOST !== socket ||
+    env.DOCKER_CONTEXT !== undefined ||
+    env.RENDERER_APPARMOR_PROFILE ||
+    env.RENDERER_SECCOMP_PROFILE !== "/etc/latex-renderer/seccomp.json" ||
+    ![user, group].every(
+      (id) => /^[1-9]\d*$/.test(id) && Number(id) <= 2147483647,
+    ) ||
+    !/^sha256:[a-f0-9]{64}$/.test(image)
+  )
+    return "worker-unverified";
+  try {
+    const result = run(
+      "/usr/sbin/runuser",
+      [
+        "-u",
+        "latex-render-worker",
+        "--",
+        "/usr/bin/env",
+        "-i",
+        "PATH=/usr/bin:/bin",
+        "DOCKER_HOST=" + socket,
+        "/usr/bin/docker",
+        "run",
+        "--rm",
+        "--pull=never",
+        "--no-healthcheck",
+        "--network=none",
+        "--read-only",
+        "--log-driver=none",
+        "--ipc=none",
+        "--cgroupns=private",
+        "--user",
+        user + ":" + group,
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--security-opt=seccomp=/etc/latex-renderer/seccomp.json",
+        "--pids-limit=32",
+        "--cpus=1",
+        "--memory=128m",
+        "--memory-swap=128m",
+        "--ulimit=fsize=0:0",
+        "--ulimit=nofile=256:256",
+        "--entrypoint=/usr/bin/timeout",
+        image,
+        "--signal=KILL",
+        "3",
+        "/bin/sh",
+        "-c",
+        readerProbe,
+      ],
+      { encoding: "utf8", stdio: "pipe", timeout: 6000, maxBuffer: 4096 },
+    );
+    const codes = [
+      "reader-missing",
+      "reader-noexec",
+      "reader-unreadable",
+      "pin-missing",
+      "pin-unreadable",
+      "pin-invalid",
+      "hash-failed",
+      "hash-mismatch",
+      "libs-missing",
+      "libs-failed",
+      "libs-unverified",
+      "ok",
+    ];
+    return codes.find((code) => result === code + "\n") ?? "probe-invalid";
+  } catch {
+    return "probe-failed";
+  }
+}
+
+async function workerReader({ workerPid, workerUid }) {
+  try {
+    const settings = (
+      await readFile("/proc/" + workerPid + "/environ", "utf8")
+    ).split("\0");
+    const env = Object.fromEntries(
+      settings
+        .filter((item) => item.includes("="))
+        .map((item) => {
+          const at = item.indexOf("=");
+          return [item.slice(0, at), item.slice(at + 1)];
+        }),
+    );
+    // Worker refreshes the image at claim time. Avoid diagnosing a stale startup ID.
+    const contents = await profile();
+    parseEnvironmentFile(contents);
+    if (
+      show(worker, "MainPID") !== workerPid ||
+      parseEnv(contents).RENDERER_IMAGE !== env.RENDERER_IMAGE
+    )
+      return "worker-unverified";
+    return probeWorkerReader(workerUid, env, execFileSync);
+  } catch {
+    return "worker-unverified";
+  }
+}
+
 function checkStableSettings(contents, mode) {
   parseEnvironmentFile(contents); // Reject duplicate keys before parsing the timeout.
   const settings = parseEnv(contents);
@@ -463,8 +595,10 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
           throw error;
         inspectionFailure = new FontCheckError("Font inspection failed", error);
       }
+      const reader = await workerReader(restarted);
+      console.log("stable-font-woff2", reader);
       try {
-        await checkWebFonts({ login, slot, target, record, ctl, show });
+        await checkWebFonts({ login, slot, target, record, ctl, show, reader });
       } catch (error) {
         webFailure = new FontCheckError("Web font validation failed", error);
       }

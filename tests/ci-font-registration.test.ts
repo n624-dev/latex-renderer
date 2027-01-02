@@ -1,4 +1,11 @@
-import { mkdirSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, it, vi } from "vitest";
 import {
@@ -14,6 +21,65 @@ import {
 import { authority } from "./helpers/fontsource.js";
 import { unpackedRegistration } from "./helpers/font-evidence.js";
 import { defined } from "./helpers/assert-defined.js";
+import { runtimeGeneration } from "../apps/renderer-worker/src/font-update.js";
+
+it("distinguishes both runtime files and journal failures without changing the generation fence", () => {
+  const dir = mkdtempSync(join(tmpdir(), "font-generation-"));
+  const files = [join(dir, "env"), join(dir, "state")] as const;
+  const journal = join(dir, "journal");
+  const config = {
+    rendererEnvironmentFile: files[0],
+    imageManagerStatePath: files[1],
+    runtimeActivationJournal: journal,
+  };
+  const step = vi.fn();
+  try {
+    for (const path of files) writeFileSync(path, "");
+    const current = runtimeGeneration(config);
+    expect(current).toMatch(/^\d+\/\d+\/\d+,\d+\/\d+\/\d+$/);
+    expect(runtimeGeneration(config, current, step)).toBe(current);
+    expect(step).not.toHaveBeenCalled();
+    for (const [i, path] of files.entries()) {
+      const baseline = runtimeGeneration(config);
+      const prefix = i === 0 ? "ready-runtime-env-" : "ready-runtime-state-";
+      for (const field of [0, 1, 2]) {
+        const previous = baseline.split(",");
+        const parts = defined(previous[i]).split("/");
+        parts[field] = "-1";
+        previous[i] = parts.join("/");
+        expect(runtimeGeneration(config, previous.join(","), step)).toBe(
+          baseline,
+        );
+        expect(step).toHaveBeenLastCalledWith(
+          prefix + (field === 2 ? "ctime" : "replaced"),
+        );
+      }
+      rmSync(path);
+      expect(() => runtimeGeneration(config, baseline, step)).toThrow();
+      expect(step).toHaveBeenLastCalledWith(prefix + "stat");
+      writeFileSync(path, "");
+    }
+    writeFileSync(journal, "");
+    expect(() => runtimeGeneration(config, current, step)).toThrow();
+    expect(step).toHaveBeenLastCalledWith("ready-runtime-journal-present");
+    const loop = join(dir, "loop");
+    symlinkSync(loop, loop);
+    expect(() =>
+      runtimeGeneration(
+        { ...config, runtimeActivationJournal: join(loop, "child") },
+        current,
+        step,
+      ),
+    ).toThrow();
+    expect(step).toHaveBeenLastCalledWith("ready-runtime-journal-stat");
+    rmSync(journal);
+    rmSync(files[0]);
+    symlinkSync(files[1], files[0]);
+    expect(() => runtimeGeneration(config)).toThrow();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 it("releases the shared registration slot after an installed load fails, even across API startup", async () => {
   const { db, path } = authority();
@@ -185,6 +251,16 @@ it("separates Axis exit 70 from inspection and readiness codes", () => {
       "--after-cursor=3",
       "_SYSTEMD_UNIT=latex-renderer-worker.service",
       "MESSAGE=font-ci ready-runtime",
+      ...[
+        "env-replaced",
+        "env-ctime",
+        "env-stat",
+        "state-replaced",
+        "state-ctime",
+        "state-stat",
+        "journal-present",
+        "journal-stat",
+      ].map((code) => "MESSAGE=font-ci ready-runtime-" + code),
     ]),
   );
 });

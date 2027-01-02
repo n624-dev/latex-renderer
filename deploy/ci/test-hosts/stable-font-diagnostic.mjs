@@ -149,6 +149,9 @@ const stages = new Set(
   ready-source ready-generation ready-claims ready-preview ready-pdf
   ready-document ready-abort ready-lease ready-image ready-worker ready-storage
   ready-intake ready-runtime ready-schema ready-schema-runtime
+  ready-runtime-env-replaced ready-runtime-env-ctime ready-runtime-env-stat
+  ready-runtime-state-replaced ready-runtime-state-ctime ready-runtime-state-stat
+  ready-runtime-journal-present ready-runtime-journal-stat
   ready-schema-worker ready-schema-lease ready-schema-expiry ready-schema-cache
 `
     .trim()

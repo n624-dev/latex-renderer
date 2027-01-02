@@ -345,7 +345,7 @@ async function runFontRequest(
                 if (!Object.is(config.fontInspection?.familyIntake, true))
                   throw unavailable();
                 step?.("ready-runtime");
-                if (runtimeGeneration(config) !== generation)
+                if (runtimeGeneration(config, generation, step) !== generation)
                   throw unavailable();
               };
               phase = "runtime";

@@ -24,6 +24,7 @@ import {
 } from "../deploy/ci/test-hosts/stable-font-diagnostic.mjs";
 import {
   FontCheckError,
+  probeWorkerReader,
   waitForWorker,
 } from "../deploy/ci/test-hosts/stable-host.mjs";
 import { verifiedPasswordSession } from "../deploy/ci/predecessor-recovery.mjs";
@@ -69,6 +70,66 @@ it("keeps backup exclusion synchronous through a delayed acknowledgement", async
   ).toThrow();
   expect(() => waitForBackupAck(retry, clock, pause)).toThrow(/timeout/);
   expect(elapsed).toBe(15030);
+});
+
+it("probes only the pinned rootless Worker reader and discards unexpected output", () => {
+  const env = {
+    DOCKER_HOST: "unix:///run/user/112/docker.sock",
+    RENDERER_IMAGE: "sha256:" + "a".repeat(64),
+    RENDERER_CONTAINER_UID: "10001",
+    RENDERER_SECCOMP_PROFILE: "/etc/latex-renderer/seccomp.json",
+    SECRET: "secret-value",
+  };
+  const run = vi.fn<(command: string, args: string[]) => string>(() => "ok\n");
+  for (const invalid of [
+    { RENDERER_IMAGE: "latest" },
+    { RENDERER_CONTAINER_UID: "0" },
+    { DOCKER_HOST: "unix:///var/run/docker.sock" },
+    { DOCKER_CONTEXT: "other" },
+  ]) {
+    expect(probeWorkerReader(112, { ...env, ...invalid }, run)).toBe(
+      "worker-unverified",
+    );
+  }
+  expect(run).not.toHaveBeenCalled();
+  expect(probeWorkerReader(112, env, run)).toBe("ok");
+  const args = run.mock.calls[0]?.[1] ?? [];
+  expect(args).toEqual(
+    expect.arrayContaining([
+      "latex-render-worker",
+      "DOCKER_HOST=" + env.DOCKER_HOST,
+      "--rm",
+      "--network=none",
+      "--read-only",
+      "--pull=never",
+      "--cap-drop=ALL",
+      "--security-opt=no-new-privileges",
+      "--security-opt=seccomp=/etc/latex-renderer/seccomp.json",
+      "10001:10000",
+      "--ulimit=fsize=0:0",
+      env.RENDERER_IMAGE,
+    ]),
+  );
+  expect(args.join(" ")).not.toMatch(
+    /secret-value|--mount|--volume|--privileged/,
+  );
+  for (const code of [
+    "reader-missing",
+    "reader-noexec",
+    "pin-missing",
+    "hash-mismatch",
+    "libs-missing",
+    "libs-failed",
+  ]) {
+    run.mockReturnValueOnce(code + "\n");
+    expect(probeWorkerReader(112, env, run)).toBe(code);
+  }
+  run.mockReturnValueOnce("ok\n/private\n");
+  expect(probeWorkerReader(112, env, run)).toBe("probe-invalid");
+  run.mockImplementationOnce(() => {
+    throw new Error("/private");
+  });
+  expect(probeWorkerReader(112, env, run)).toBe("probe-failed");
 });
 
 it("requires a live heartbeat from the same Worker after systemd starts it", async () => {
