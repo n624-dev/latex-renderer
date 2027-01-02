@@ -470,10 +470,16 @@ export class SqliteConnectionStore
     input: NewAuthorization,
     now: number,
     sealHttpsCredentials?: (authorizationId: string) => string,
+    stagedId?: string,
   ): ConnectionAuthorization {
-    return this.#transaction(() =>
-      this.#createAuthorization(input, now, sealHttpsCredentials),
-    );
+    return this.#transaction(() => {
+      if (
+        stagedId !== undefined &&
+        !this.#releaseHttpsRevocation(stagedId, now)
+      )
+        throw new Error("The HTTPS approval is no longer available");
+      return this.#createAuthorization(input, now, sealHttpsCredentials);
+    });
   }
 
   #createAuthorization(
@@ -683,7 +689,12 @@ export class SqliteConnectionStore
           input.instance.publicKey,
           input.mcpUrl,
         );
-      if (!existing) return false;
+      if (
+        !existing ||
+        (input.stagedId !== undefined &&
+          !this.#releaseHttpsRevocation(input.stagedId, now))
+      )
+        return false;
       this.#database
         .prepare(
           `
@@ -757,6 +768,17 @@ export class SqliteConnectionStore
     `,
       )
       .all({ $now: now, $id: id ?? null }) as unknown as HttpsRevocation[];
+  }
+
+  /** Once delivery is due, the credentials can no longer be used. */
+  #releaseHttpsRevocation(id: string, now: number): boolean {
+    return (
+      this.#database
+        .prepare(
+          "DELETE FROM switch_https_revocations WHERE id = ? AND due_at > ?",
+        )
+        .run(id, now).changes === 1
+    );
   }
 
   refreshHttpsRevocation(item: HttpsRevocation, envelope: string): void {

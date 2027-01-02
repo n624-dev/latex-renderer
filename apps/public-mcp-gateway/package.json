@@ -1,6 +1,6 @@
 {
   "name": "@latex-renderer/public-mcp-gateway",
-  "version": "1.13.0-rc.916",
+  "version": "1.13.0-rc.917",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",

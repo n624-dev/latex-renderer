@@ -1,3 +1,4 @@
+import { schoolIcon } from "./fixtures/server-icon.js";
 import { fixtureInspection } from "../deploy/ci/test-hosts/font-load-proof.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -8,6 +9,7 @@ import {
   runDocker,
 } from "../apps/renderer-worker/src/docker.js";
 import { declaration, identity, wrapFixture } from "./helpers/web-font.js";
+import { metadataFont, requiredNames } from "./helpers/fonts.js";
 import {
   absent,
   config,
@@ -145,6 +147,42 @@ describe.skipIf(image === undefined)("one-shot restricted font reader", () => {
   }
 
   it("rejects hostile inputs inside the container and releases the slot after each failure", async () => {
+    const icon = (input: Buffer) =>
+      worker.inspectServerIcon(config, input, new AbortController().signal, {
+        record: () => Promise.resolve(),
+        clear: () => Promise.resolve(),
+      });
+    expect((await icon(schoolIcon())).length).toBe(3 * (32 ** 2 + 180 ** 2));
+    await absent();
+    for (const shape of ["wide", "tall"] as const) {
+      await expect(icon(schoolIcon(64, 255, shape))).rejects.toMatchObject({
+        status: 400,
+      });
+      await absent();
+    }
+    await expect(icon(Buffer.from("<svg/>"))).rejects.toMatchObject({
+      status: 400,
+    });
+    await absent();
+    const licenseText = "Example License\nTerms";
+    const valid = metadataFont(
+      [...requiredNames, [13, licenseText], [14, "https://example.invalid/"]],
+      2,
+    );
+    expect(await inspect("Restricted.ttf", valid)).toMatchObject({
+      bytes: valid,
+      inspection: {
+        faces: [
+          {
+            version: "",
+            fsType: 2,
+            licenseName: "Example License",
+            licenseText,
+          },
+        ],
+      },
+    });
+    await absent();
     const restricted = fixture("Axis.ttf");
     restricted.writeUInt16BE(
       2,
@@ -294,7 +332,7 @@ describe.skipIf(image === undefined)(
       );
     }
 
-    it("rejects transformed stream bombs, invalid directories, substreams and restricted output", async () => {
+    it("rejects transformed stream bombs, invalid directories and substreams while preserving embedding flags", async () => {
       const sfnt = fixture("Axis.ttf");
       const input = wrapFixture(sfnt, "woff2", false, "both");
       const truncated = Buffer.from(input.subarray(0, -5));
@@ -312,7 +350,6 @@ describe.skipIf(image === undefined)(
       const hostile = [
         truncated,
         overlap,
-        wrapFixture(restricted, "woff2", false, "both"),
         wrapFixture(sfnt, "woff2", true, "both"),
         ...(
           [
@@ -327,6 +364,12 @@ describe.skipIf(image === undefined)(
           ] as const
         ).map((problem) => wrapFixture(sfnt, "woff2", false, problem)),
       ];
+      const result = await supply(
+        "Restricted.woff2",
+        wrapFixture(restricted, "woff2", false, "both"),
+      );
+      expect(result.inspection.faces[0]?.fsType).toBe(2);
+      await absent();
       for (const bytes of hostile) {
         await expect(supply("Hostile.woff2", bytes)).rejects.toMatchObject({
           code: "INVALID_FONT",
@@ -384,7 +427,7 @@ describe.skipIf(image === undefined)(
       }
 
       it(
-        "rejects hostile lengths, expansion, truncation and restricted " +
+        "rejects hostile lengths, expansion and truncation while preserving embedding flags in " +
           format,
         async () => {
           const sfnt = fixture("Axis.ttf");
@@ -409,6 +452,19 @@ describe.skipIf(image === undefined)(
             0x100,
             sfnt.readUInt32BE(sfnt.indexOf("OS/2") + 8) + 8,
           );
+          // WOFF supplies the original table checksum and must still reject
+          // this edit. WOFF2 reconstructs the checksum from the new table.
+          if (format === "woff")
+            await expect(
+              supply("Damaged.woff", wrapFixture(sfnt, format)),
+            ).rejects.toMatchObject({ code: "INVALID_FONT" });
+          const valid = metadataFont(requiredNames, 0x100);
+          const result = await supply(
+            "Restricted." + format,
+            wrapFixture(valid, format),
+          );
+          expect(result.inspection.faces[0]?.fsType).toBe(0x100);
+          await absent();
           for (const input of [
             bytes.subarray(0, 15),
             truncated,
@@ -416,7 +472,6 @@ describe.skipIf(image === undefined)(
             hostile,
             overflow,
             expanded,
-            wrapFixture(sfnt, format),
           ]) {
             await expect(
               supply("Hostile." + format, input),
@@ -434,6 +489,7 @@ describe.skipIf(image === undefined)(
       expect(result.provenance).toEqual(declaration("Pair.OTC", bytes));
       expect(result.inspection).toMatchObject({
         filename: "Pair.ttc",
+        originalFilename: "Pair.OTC",
         original: identity(bytes),
         output: identity(bytes),
         unpack: null,

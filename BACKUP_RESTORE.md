@@ -9,6 +9,8 @@ generation directory. Use the same snapshot for SQLite and the Source ZIPs.
 
 Audit export is independently encrypted and uploaded to append-only/off-host storage.
 
+The SQLite backup includes the display name and both regenerated icons in the single optional `system_settings` entry `server_branding`. The entry needs no schema migration. An older version that ignores the entry shows its own defaults. After restore or re-upgrade, load the login page and compare the name and icon URLs with the snapshot. Restoring an earlier snapshot also restores its earlier appearance.
+
 ## Schedule
 
 The schedule uses the server time zone and adds up to 20 minutes of randomized delay.
@@ -31,9 +33,12 @@ preview. To recover an interrupted change, use
 Before the first prune, including after upgrading an installation with
 an existing retention policy, an owner must review and confirm the deletion
 list. Backups continue while confirmation is pending. Pruning runs immediately
-on confirmation and after every successful backup once retention is active. It
-enforces the age, generation count, and total byte limits on `BACKUP_DIRECTORY`. The
-newest local archive and the latest restore-verified archive are always kept.
+on confirmation and after every completed local backup once retention is active,
+even if its upload fails. The upload failure still fails the backup service.
+Pruning follows the same limits whether or not an archive was uploaded. A
+failed creation or archive check deletes nothing. Retention enforces the age,
+generation count, and total byte limits on `BACKUP_DIRECTORY`. The newest local
+archive and the latest restore-verified archive are always kept.
 The plan warns if the protected archives alone exceed a limit. Uploaded copies
 follow their own retention policy.
 
@@ -42,6 +47,29 @@ verification. The overview shows its creation time and size, the last successful
 check, the schedule and free space. **Next cleanup** lists the dates of backups
 due for deletion. Open **File name** in a backup's row to copy its name for a
 restore on the host.
+
+After a successful scheduled, manual or pre-update backup, systemd starts
+`latex-renderer-backup-verify.service` through `OnSuccess=`. Creation receives
+only the encryption recipient. Only the verifier receives the decryption
+credential. If the key is kept off the server, the check and its notifications
+are skipped. Use the separate-host procedure below.
+
+The verifier waits up to 30 minutes for updates, recovery, creation and
+[host resources](docs/runtime-resource-and-oauth-recovery.md). It releases
+all work locks before sleeping. Verification has a separate 30-minute limit.
+The verifier blocks updates and pruning during the check. It holds the
+creation lock only while selecting the newest completed archive.
+Concurrent starts join the same service. A timeout stops the check and
+preserves the previous verification receipt. A failed check leaves creation
+and update results intact. Use `n624-latex admin backup verify` to retry.
+
+The Admin API checks at startup whether the latest backup still needs verification.
+
+To turn off automatic checks while retaining manual verification, clear
+`OnSuccess=` in a `[Unit]` drop-in for `latex-renderer-backup.service` and
+reload systemd. Keep any unrelated success actions in the drop-in.
+Disabling the creation timer only stops scheduled creation. A separate local
+verification timer keeps its own schedule.
 
 The managed verifier logs `restore_test.completed` only after the check and
 cleanup succeed and the server saves the verification receipt. If the check
@@ -98,11 +126,8 @@ the database. It also checks [internal font update references](docs/font-supply-
 when present. A [verified private update](docs/font-supply-contract.md#hidden-registration-and-selection-b16)
 keeps its full file set and original deadline across restore. An unfinished
 reservation contributes no files and cannot be selected.
-For [official pack evidence](docs/font-supply-contract.md#durable-official-pack-evidence),
-backup and restore verify the archived manifests, proof hashes, inventories
-and dependencies. A restore provides no fresh trust or Worker readiness.
 Full backups carry the exact files of older retained generations, including
-supporting documents and detached proofs. Restore rejects missing or changed
+originals and any supporting documents. Restore rejects missing or changed
 bytes even if a newer generation is available. A backup lease blocks retirement
 only while held. Daily backups leave the 30-day clock running.
 After restore, [font retention](docs/font-supply-contract.md#b19-final-reference-accounting)
@@ -114,19 +139,22 @@ ownership and permissions. A backup without font entries shows
 `restoreFonts: false` and leaves the current directory untouched. The same
 release and schema checks still apply. See [Font storage](docs/font-manager.md).
 
-Guided restore keeps [offline catalogue reviews](docs/font-supply-contract.md#durable-offline-reviews)
-and revocations from both databases. Before stopping services, it rejects
-conflicting destinations or archive members even across different item IDs.
-The restored history grants no approval.
-
 Guided restore keeps first-inspection hashes from both databases. A conflict
 for the same versioned Fontsource file stops restore before the switch.
 If the result includes `fontsourcePaused: true`, only Fontsource downloads
 and updates need [administrator confirmation](docs/font-supply-contract.md#fontsource-snapshots-and-recovery).
 Existing fonts, saved selections and documents remain usable after lockdown.
 After lockdown, [check the stored files and confirm once](ADMIN_GUIDE.md#fontsource-after-restore)
-in Admin System or the Admin CLI. A failed check keeps the pause in place.
-External acquisition remains disabled.
+in **Administration → Fonts** or the Admin CLI. A failed check keeps the pause in place.
+Confirmation leaves download permissions unchanged.
+
+For [font retirement](docs/font-fetch.md#retirement-and-rollback), the backup
+service records archive creation, inspection and publication and the end of
+font reads before starting external delivery. Verify that same archive on
+the current deployment and maintenance generation. If automatic verification
+has not run, an owner can request it with `n624-latex admin backup verify`.
+An ongoing or failed upload does not block retirement. Upload failures
+still trigger notifications.
 
 Keep 14 daily and 3 monthly encrypted generations off-host. Alert if no successful backup or audit export appears within 30 hours. Encryption recipients/keys and upload credentials are systemd credentials, never repository files.
 

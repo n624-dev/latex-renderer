@@ -6,7 +6,7 @@ import {
   type RefreshMode,
 } from "@latex-renderer/client-core/browser-refresh";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
-import { formatDate } from "../format.js";
+import { dateHtml, formatDate } from "../format.js";
 import {
   reportInvalidReads,
   afterSignIn,
@@ -41,7 +41,7 @@ export function invalidateDialog(view: AdminView) {
 
 // A failed read is temporary. Only restore a submit button we disabled,
 // and never clear a separate warning about a changed target.
-function dialogConnection(message?: string) {
+function dialogConnection(message?: string, stamp = "") {
   const dialog = document.querySelector<HTMLDialogElement>(
     "dialog.admin-dialog[open]",
   );
@@ -50,11 +50,17 @@ function dialogConnection(message?: string) {
   );
   const error = dialog?.querySelector(".dialog-error");
   if (!dialog || !submit || !error) return;
+  error.toggleAttribute("data-dated", !!stamp && !dialog.dataset.changed);
   if (message) {
     dialog.dataset.stale ??=
-      submit.disabled && dialog.dataset.busy !== "true" ? "disabled" : "true";
+      submit.disabled &&
+      !submit.hasAttribute("data-invalid") &&
+      dialog.dataset.busy !== "true"
+        ? "disabled"
+        : "true";
     submit.disabled = true;
-    if (!dialog.dataset.changed) error.textContent = message;
+    if (!dialog.dataset.changed)
+      error.innerHTML = dateHtml(stamp, () => message);
   } else if (dialog.dataset.stale) {
     const disabled = dialog.dataset.stale === "disabled";
     delete dialog.dataset.stale;
@@ -62,6 +68,7 @@ function dialogConnection(message?: string) {
       error.textContent = "";
       submit.disabled =
         disabled ||
+        submit.hasAttribute("data-invalid") ||
         dialog.dataset.busy === "true" ||
         dialog.dataset.blocked === "true";
     }
@@ -182,7 +189,7 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
   const bar = document.createElement("div");
   bar.setAttribute("role", "status");
   bar.hidden = true;
-  out.after(bar);
+  out.before(bar);
   let controller: ReturnType<typeof startRefresh> | undefined;
   let clearTimer: ReturnType<typeof setTimeout> | undefined;
   let locked = false;
@@ -200,6 +207,7 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
     for (const button of paused)
       if (
         button.isConnected &&
+        !button.hasAttribute("data-invalid") &&
         (!button.closest("[data-blocked]") ||
           button.matches("button[type=button][data-retention-review]")) &&
         !button.matches("dialog[data-changed] button[type=submit]")
@@ -311,22 +319,29 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
         locked = signedOut || state === "forbidden";
         out.classList.toggle("outdated", lost || locked || verifying);
         const last = lastSuccess
-          ? formatDate(
-              new Date(lastSuccess).toISOString(),
-              document.documentElement.lang,
-            )
+          ? formatDate(lastSuccess, document.documentElement.lang)
           : "—";
         const healthy = out.querySelector<HTMLElement>("[data-healthy]");
         const warning =
           state === "conflict"
             ? t("managementChanged")
             : t("managementOffline", { time: last });
-        dialogConnection(lost || locked || verifying ? warning : undefined);
+        const dated = !!lastSuccess && state !== "conflict";
+        dialogConnection(
+          lost || locked || verifying ? warning : undefined,
+          dated && (lost || locked || verifying) ? last : "",
+        );
+        bar.toggleAttribute("data-dated", dated && lost);
+        healthy?.toggleAttribute(
+          "data-dated",
+          !!lastSuccess && (lost || locked),
+        );
         if (healthy)
-          healthy.textContent =
+          healthy.innerHTML = dateHtml(last, () =>
             lost || locked
               ? t("managementLastHealthy", { time: last })
-              : t("healthy");
+              : t("healthy"),
+          );
         onConnection?.(state);
         bar.className = "livebar notice" + (lost || locked ? " stale" : "");
         bar.dataset.icon = lost || locked ? "warning" : "success";
@@ -348,20 +363,19 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
               locked = false;
               verifying = true;
               bar.hidden = true;
-              out.after(bar);
+              out.before(bar);
               watch(mode, sources, onConnection, undefined, timeoutMs);
             });
           if (dialog) {
             dialog.prepend(bar);
-            dialog.addEventListener("close", () => out.after(bar), {
+            dialog.addEventListener("close", () => out.before(bar), {
               once: true,
               signal,
             });
           }
           return;
         }
-        bar.textContent =
-          state === "recovered" ? t("managementRecovered") : warning;
+        bar.innerHTML = `<span>${dateHtml(last, () => (state === "recovered" ? t("managementRecovered") : warning))}</span>`;
         if (state === "recovered")
           clearTimer = setTimeout(() => {
             bar.hidden = true;

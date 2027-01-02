@@ -84,7 +84,6 @@ function own<T>(
       securityVersion: 1,
       type: "apply",
       pin,
-      packFilesSha256: null,
       reviewSha256: input.license.evidence.sha256,
     },
     (id, at, _grantId, directoryId) => {

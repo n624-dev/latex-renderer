@@ -8,52 +8,28 @@ import {
   fontAvailabilitySchema,
   fontGuidanceSchema,
   fontInspectionSchema,
-  fontPackAttestationSchema,
+  fontCatalogueEntrySchema,
   fontSourceSchema,
-  officialFontPackManifestBytes,
-  officialFontPackManifestSchema,
 } from "../packages/contracts/src/font-supply.js";
 import type { FontFace } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
 import { inspectFont } from "../packages/renderer-core/src/font-parser.js";
+import { matchesStoredFaces } from "../packages/database/src/font-inspection-result.js";
 import { defined } from "./helpers/assert-defined.js";
 
-// Literal wire order, including non-ASCII text. Hashes stand in for test blobs.
-const blob = (digit: string) => `{"sha256":"${digit.repeat(64)}","size":12}`;
+import { file as sample } from "./fixtures/font-source.js";
+const file = {
+  ...sample,
+  source: {
+    ...sample.source,
+    source: "google-fonts",
+    version: "c".repeat(40),
+    artifact: sample.original,
+  },
+  engines: ["lualatex"],
+};
 const runtimeDigest = "sha256:" + "a".repeat(64);
-const canonical = [
-  '{"format":"official-font-pack-v1","pack":{"id":"latin","version":"1.0.0"},',
-  `"runtimeDigests":["${runtimeDigest}"],"dependencies":[],"sourceCommit":"${"b".repeat(40)}",`,
-  `"tools":[{"name":"builder","version":"1"}],"inventory":${blob("1")},"files":[{`,
-  `"filename":"A.ttf","version":"1","original":${blob("2")},`,
-  '"faces":[{"index":0,"family":"A","style":"Regular","postScriptName":"A","weight":400}],',
-  `"source":{"source":"google-fonts","itemId":"a","version":"${"c".repeat(40)}","artifact":${blob("2")}},`,
-  `"license":{"licenseName":"Example","licenseText":${blob("3")},"copyright":"© Example",`,
-  `"reservedNames":[],"documents":[{"role":"notice","name":"NOTICE","blob":${blob("4")}}],`,
-  `"basis":"review","evidence":${blob("5")},"rights":{"server":"allow","thirdPartyRender":"deny",`,
-  '"privateUse":"allow","sharedUse":"unknown","distributeOriginal":"deny","redistributeInPack":"allow",',
-  '"unpack":"deny","convert":"deny","modify":"deny","embedPdf":"allow","subsetPdf":"allow",',
-  '"deliverSvg":"unknown","backup":"allow","restore":"allow"}}}]}',
-].join("");
-const wire: unknown = JSON.parse(canonical);
-const manifest = officialFontPackManifestSchema.parse(wire);
-const file = manifest.files[0];
-if (!file) throw new Error("Missing fixture file");
-
-it("fixes the signed bytes independently of input key order and detached proof", () => {
-  const { pack, ...body } = manifest;
-  const reordered = { ...body, pack: { version: pack.version, id: pack.id } };
-  expect(officialFontPackManifestBytes(reordered)).toEqual(
-    new TextEncoder().encode(canonical),
-  );
-  const proof = fontPackAttestationSchema.parse({
-    subject: { ...manifest.pack, manifestSha256: "d".repeat(64) },
-    bundle: { sha256: "e".repeat(64), size: 100 },
-  });
-  expect(
-    officialFontPackManifestSchema.safeParse({ ...manifest, proof }).success,
-  ).toBe(false);
-  expect(fontPackManifestSchema.safeParse(manifest).success).toBe(false);
+it("retains the unsigned transfer format", () => {
   const legacy = fontPackManifestSchema.parse({
     format: "font-pack-v1",
     files: [
@@ -66,10 +42,10 @@ it("fixes the signed bytes independently of input key order and detached proof",
       },
     ],
   });
-  expect(officialFontPackManifestSchema.safeParse(legacy).success).toBe(false);
+  expect(legacy.files[0]?.filename).toBe("A.ttf");
 });
 
-it("rejects unpinned sources, unsafe file identities and incomplete redistribution evidence", () => {
+it("rejects unpinned sources, unsafe file identities", () => {
   for (const source of [
     "google-fonts",
     "debian-main",
@@ -88,25 +64,16 @@ it("rejects unpinned sources, unsafe file identities and incomplete redistributi
     },
     { source: { ...file.source, source: "github-releases", member: "A.ttf" } },
     { filename: "../A.ttf" },
-    { original: { ...file.original, size: 13 } },
     { original: { ...file.original, size: 32 * 1024 ** 2 + 1 } },
     { original: { ...file.original, sha256: "A".repeat(64) } },
     { faces: [{ ...file.faces[0], index: 1 }] },
-    { license: { ...file.license, basis: "declaration" } },
-    {
-      license: {
-        ...file.license,
-        rights: { ...file.license.rights, redistributeInPack: "unknown" },
-      },
-    },
-  ]) {
+  ])
     expect(
-      officialFontPackManifestSchema.safeParse({
-        ...manifest,
-        files: [{ ...file, ...changes }],
-      }).success,
+      fontCatalogueEntrySchema.safeParse({ ...file, ...changes }).success,
     ).toBe(false);
-  }
+  expect(
+    fontCatalogueEntrySchema.safeParse({ ...file, license: null }).success,
+  ).toBe(true);
 });
 
 function inspectFixture(filename: string) {
@@ -139,7 +106,7 @@ for (const [filename, engines] of [
   });
 }
 
-it("requires complete, contiguous, unrestricted faces throughout a collection", () => {
+it("requires complete, contiguous faces with unsigned embedding flags throughout a collection", () => {
   const pair = inspectFixture("Pair.ttc");
   const first = defined(pair.faces[0]);
   const second = defined(pair.faces[1]);
@@ -148,6 +115,7 @@ it("requires complete, contiguous, unrestricted faces throughout a collection", 
     faces: [first, { ...second, ...changes }],
   });
   const mixed = withSecond({
+    fsType: 2,
     legacyFamily: "A".repeat(512),
     colorTables: ["sbix", "SVG "],
   });
@@ -161,7 +129,7 @@ it("requires complete, contiguous, unrestricted faces throughout a collection", 
   for (const changes of [
     { index: 0 },
     { index: 2 },
-    { fsType: 2 },
+    { fsType: 65536 },
     { fsType: undefined },
     { width: 10 },
     { family: "A".repeat(513) },
@@ -174,6 +142,35 @@ it("requires complete, contiguous, unrestricted faces throughout a collection", 
     expect(fontInspectionSchema.safeParse(withSecond(changes)).success).toBe(
       false,
     );
+});
+
+it("accepts legacy inspection metadata without weakening the pinned face comparison", () => {
+  const pair = inspectFixture("Pair.ttc");
+  const old = fontInspectionSchema.shape.faces.parse(
+    pair.faces.map((face) => ({ ...face, version: undefined })),
+  );
+  expect(old[0]?.version).toBe("");
+  const current = fontInspectionSchema.shape.faces.parse(
+    pair.faces.map((face) => ({
+      ...face,
+      licenseName: "Example License",
+      licenseText: "Example License\nTerms",
+    })),
+  );
+  expect(matchesStoredFaces(current, old)).toBe(true);
+  expect(matchesStoredFaces(old, current)).toBe(false);
+  for (const change of [
+    { weight: 500 },
+    { fsType: 2 },
+    { family: "Renamed" },
+  ]) {
+    const changed = structuredClone(current);
+    Object.assign(defined(changed[1]), change);
+    expect(matchesStoredFaces(changed, old)).toBe(false);
+  }
+  const edited = structuredClone(current);
+  defined(edited[0]).licenseText = "Other";
+  expect(matchesStoredFaces(edited, current)).toBe(false);
 });
 
 it("rejects invalid or inconsistent variation metadata", () => {
@@ -219,10 +216,8 @@ it("keeps catalogue and inspection evidence separate from registration and Runti
       .success,
   ).toBe(false);
   expect(
-    officialFontPackManifestSchema.safeParse({
-      ...manifest,
-      files: [{ ...file, faces: inspection.faces }],
-    }).success,
+    fontCatalogueEntrySchema.safeParse({ ...file, faces: inspection.faces })
+      .success,
   ).toBe(false);
   const registered = {
     stage: "registered",

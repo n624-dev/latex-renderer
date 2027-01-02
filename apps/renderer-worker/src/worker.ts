@@ -135,6 +135,13 @@ async function withHostRuntimeAdmission<T>(
   }
 }
 
+// The user can act on these causes, for example by using smaller images.
+const outputLimitCodes: ReadonlySet<string> = new Set([
+  "OUTPUT_LIMIT",
+  "OUTPUT_FILE_LIMIT",
+  "OUTPUT_DIRECTORY_LIMIT",
+]);
+
 export async function runWorker(
   database: RendererDatabase,
   config: WorkerConfig,
@@ -427,7 +434,8 @@ export async function runWorker(
       metrics?.waitEnded();
       await recoverExpiredLeases(recoverNow);
       recoverNow = false;
-      if (config.fontInspection) {
+      const inspectionUid = config.fontInspection?.apiUid ?? config.iconApiUid;
+      if (inspectionUid) {
         try {
           await recoverFontLease(config);
         } catch {
@@ -436,10 +444,11 @@ export async function runWorker(
           continue;
         }
       }
-      const font = config.fontInspection
+      const font = inspectionUid
         ? await nextFontRequest(
             config.storageRoot,
-            config.fontInspection.apiUid,
+            inspectionUid,
+            !config.fontInspection,
           )
         : undefined;
       if (font) maintenanceOnly = false;
@@ -922,6 +931,7 @@ export async function runWorker(
             ? "INSUFFICIENT_STORAGE"
             : error instanceof AppError &&
                 (rejected ||
+                  outputLimitCodes.has(error.code) ||
                   database.outputStages.checkpoint(job.id) !== undefined ||
                   database.artifacts.hasPublishedPdf(job.id))
               ? error.code

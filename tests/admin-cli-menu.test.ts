@@ -156,7 +156,7 @@ it("keeps secrets out of command arguments and requires explicit confirmation", 
   expect(cancelled.ask).toHaveBeenCalledTimes(3);
   expect(run).not.toHaveBeenCalled();
 
-  const accepted = terminal(["1", "1", "yes", "fixture-secret"]);
+  const accepted = terminal(["1", "1", "y", "fixture-secret"]);
   const invocation = await chooseAdminInvocation(program, accepted, false);
   expect(invocation).toEqual({
     args: ["auth", "login", "--api-key-stdin"],
@@ -953,7 +953,7 @@ it("asks for every parent option but lets one with a default stay blank", async 
     "--limit <count>: ",
     "--limit <count>: ",
     "--verbose? [y/N] ",
-    "Run this operation? [y/N] ",
+    "group leaf? [y/N] ",
   ]);
   expect(io.write).toHaveBeenCalledWith("Enter a value.\n");
   expect(invocation?.args).toEqual(["group", "--limit=5", "--verbose", "leaf"]);
@@ -973,7 +973,7 @@ it("selects TeX history from the registered command and cancels before dispatch"
       tex.commands.findIndex((command) => command.name() === "history") + 1,
     ),
   ];
-  const io = terminal([...choices, "yes"]);
+  const io = terminal([...choices, "y"]);
   expect(await chooseAdminInvocation(program, io, false)).toEqual({
     args: ["tex", "history"],
   });
@@ -1197,7 +1197,7 @@ it("checks Fontsource files without a prompt and explains the gap before a singl
   }
 });
 
-it("explains the disabled policy before confirming all three font preferences", async () => {
+it("explains saving and weekly requirements before confirming all three font preferences", async () => {
   const system = defined(program.commands.find((c) => c.name() === "system"));
   for (const reply of ["n", "y"]) {
     const io = terminal([
@@ -1215,7 +1215,11 @@ it("explains the disabled policy before confirming all three font preferences", 
     ]);
     const result = await chooseAdminInvocation(program, io, false);
     expect(io.write).toHaveBeenCalledWith(
-      adminCatalog(locale).fontUpdatesOff + "\n",
+      [
+        adminCatalog(locale).fontSaveOnly,
+        adminCatalog(locale).fontAuthorization,
+        "",
+      ].join("\n"),
     );
     expect(result?.args).toEqual(
       reply === "n"

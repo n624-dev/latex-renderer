@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, readdirSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
 import {
@@ -8,23 +8,16 @@ import {
 } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
 import { renderFonts } from "../../apps/renderer-worker/src/render-fonts.js";
-import {
-  fontBackupRows,
-  verifyBackupPacks,
-} from "../../deploy/scripts/backup-boundary.mjs";
+import { fontBackupRows } from "../../deploy/scripts/backup-boundary.mjs";
 import {
   backupRecords,
   readWorkRecords,
 } from "../../deploy/scripts/management-work.mjs";
 import { pinRenderFonts } from "../../packages/database/src/font-selection.js";
 import { RendererFontStore } from "../../packages/renderer-core/src/font-store.js";
-import { packSwitchVerifier } from "../../packages/renderer-core/src/font-pack-evidence.js";
 import { defined } from "../helpers/assert-defined.js";
-import { fontUpdateWorker } from "../helpers/font-evidence.js";
-import {
-  additionalPackMember,
-  packGeneration,
-} from "./font-pack-generation.js";
+import { fontUpdateWorker, registration } from "../helpers/font-evidence.js";
+import { fontGeneration } from "./font-generation.js";
 import {
   collectFixtureFonts,
   retirementSession,
@@ -50,9 +43,6 @@ function records({ raw }: RendererDatabase) {
     versions: raw.prepare("SELECT * FROM font_versions ORDER BY id").all(),
     evidence: raw
       .prepare("SELECT * FROM font_registration_evidence ORDER BY font_id")
-      .all(),
-    packs: raw
-      .prepare("SELECT * FROM font_pack_evidence ORDER BY operation_id")
       .all(),
     seals: raw.prepare("SELECT * FROM font_generation_retirements").all(),
     members: raw
@@ -96,35 +86,40 @@ export async function retirementArchives(
     // The queued legacy and Draft jobs each reserve 200 MiB for output.
     // Keep both reservations intact while staging all four generations.
     const store = new RendererFontStore(db, storage, 512 * 1024 ** 2, 0);
-    const pack = packGeneration(db, storage, userId, true);
-    const { target } = pack;
-    const shared = additionalPackMember();
+    const provider = fontGeneration(db, storage, userId);
+    const { target } = provider;
     const publish = async (version: number, expectedActive: string | null) => {
       const bytes = Buffer.from(`font revision ${version}`);
-      const op = pack.start(version, [shared], bytes);
-      const ids = await op.stage(undefined, store);
-      await pack.updates.switchSelection(
+      const op = provider.start(version, bytes);
+      const ids = await op.stage(store);
+      await provider.updates.switchSelection(
         storage,
         {
           action: "activate",
           id: op.id,
-          revision: pack.revision(),
+          revision: provider.revision(),
           expectedActive,
         },
         fontUpdateWorker(),
-        packSwitchVerifier(op.source),
       );
       return {
         id: op.id,
-        source: op.source,
         ids,
         hash: sha256Hex(bytes),
-        proof: op.current.pin.bundle.sha256,
+        proof: op.evidence.sha256,
       };
     };
     const pinned = await publish(1, null);
     const first = defined(pinned.ids[0]);
-    const second = defined(pinned.ids[1]);
+    const draft = {
+      ...registration("d", userId),
+      filename: "Draft.ttf",
+      sha256: pinned.hash,
+      size: Buffer.byteLength("font revision 1"),
+    };
+    const second = draft.id;
+    db.fonts.reserve(draft);
+    db.fonts.finish(second, "ready");
     db.transaction(() => {
       db.raw
         .prepare(
@@ -151,11 +146,11 @@ export async function retirementArchives(
     const old = await publish(2, pinned.id);
     const previous = await publish(3, old.id);
     const current = await publish(4, previous.id);
-    const sharedHash = shared.entry.original.sha256;
+    const sharedHash = pinned.hash;
     const files = new Map<string, Buffer>();
     for (const { sha256, storagePath } of fontBackupRows(db.raw))
       files.set(sha256, readFileSync(join(storage, storagePath)));
-    expect(files.get(sharedHash)).toEqual(shared.bytes);
+    expect(files.get(sharedHash)).toEqual(Buffer.from("font revision 1"));
     expect(files.has(old.hash)).toBe(true);
     expect(files.has(old.proof)).toBe(true);
 
@@ -186,8 +181,10 @@ export async function retirementArchives(
     expect(remaining).not.toContain(old.hash);
     expect(remaining).not.toContain(old.proof);
 
-    const count = point === "sealed" ? 2 : point === "partial" ? 1 : 0;
-    if (count < 2) await collect(db, 2 - count);
+    const count = point === "collected" ? 0 : 1;
+    // A crash after the first unlink leaves the deleting row for retry.
+    if (point === "partial") unlinkSync(join(storage, "fonts", old.proof));
+    if (!count) await collect(db, 1);
     const archived = records(db);
     expect(
       archived.versions.filter((row) => row.state === "deleting"),
@@ -211,7 +208,6 @@ export async function retirementArchives(
         expect(readFileSync(join(storage, "fonts", hash))).toEqual(
           files.get(hash),
         );
-      await verifyBackupPacks(database.raw, storage);
       const revision = [{ id: first, name: "A.ttf", version: "1" }];
       expect(
         database.fonts.recordedRevisionSelection("revision_1", userId),
@@ -232,8 +228,8 @@ export async function retirementArchives(
       expect(database.fonts.recordedSelection("draft", userId)).toEqual([
         {
           id: second,
-          name: shared.entry.filename,
-          version: shared.entry.version,
+          name: "Draft.ttf",
+          version: "1",
         },
       ]);
       expect(await renderFonts(database, storage, "draft")).toMatchObject([
@@ -293,7 +289,6 @@ export async function retirementArchives(
               revision: updates.target(target).revision,
             },
             fontUpdateWorker(),
-            packSwitchVerifier(op.source),
           );
         const retry = retirementSession(restored, root, storage);
         if (!retired) {

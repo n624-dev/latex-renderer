@@ -1,30 +1,31 @@
+import { validateFontLookups } from "./font-lookup.js";
 import type { DatabaseSync } from "node:sqlite";
-import { fontIdsSchema } from "@latex-renderer/contracts";
+import {
+  assertFamilyFileCount,
+  fontFamilyGroups,
+  familyPin,
+  isFamilyItem,
+  maxFamilyMembers,
+  type FamilyMember,
+} from "./font-family.js";
+import { fontIdSchema } from "@latex-renderer/contracts";
 import {
   fontSourceSchema,
-  officialFontPackManifestSchema,
-  officialFontPackRefSchema,
-  type FontPackEvidence,
   type FontSource,
   type FontRegistrationEvidence,
-  type OfficialFontPackManifest,
-  type OfficialFontPackRef,
 } from "@latex-renderer/contracts/font-supply";
-import { nowIso, sha256Hex } from "@latex-renderer/shared";
+import { AppError, nowIso, sha256Hex } from "@latex-renderer/shared";
 import {
   registrationBlobs,
   registrationRights,
   requireFontsourceContinuity,
   fontsourceContinuity,
 } from "./font-evidence.js";
+import { readRetirement, retirementSnapshot } from "./font-retirement.js";
 import {
-  checkGenerationEvidence,
-  generationEvidence,
-  preparePackReservation,
-  validatePackReferences,
-} from "./font-pack-evidence.js";
-import { readRetirement } from "./font-retirement.js";
-import { assertDistinctFontFaces } from "./font-selection.js";
+  assertDistinctFontFaces,
+  brokenFontReferences,
+} from "./font-selection.js";
 import {
   verifyFontUpdate,
   type FontUpdateWorker,
@@ -37,10 +38,9 @@ import {
 } from "./repositories/fonts.js";
 import { withWriteTransaction } from "./write-transaction.js";
 
-type Pin = FontSource | OfficialFontPackRef;
-type Provider = FontSource["source"] | "official-pack";
+type Pin = FontSource;
+type Provider = FontSource["source"];
 type Failure = "interrupted" | "preparation" | "validation" | "cancelled";
-type PackFile = OfficialFontPackManifest["files"][number];
 
 interface Target {
   id: number;
@@ -48,6 +48,7 @@ interface Target {
   provider: Provider;
   item_id: string;
   revision: number;
+  removed_revision: number;
   enabled: number;
   normal_updates: number;
   security_updates: number;
@@ -65,7 +66,6 @@ interface Operation {
   cancellation_reason: unknown;
   finished_at: string | null;
   pin_json: string;
-  pack_files_sha256: string | null;
   status: "running" | "failed" | "succeeded";
   role: "staged" | "active" | "last_good" | "retained" | null;
   registrations_sha256: string | null;
@@ -83,11 +83,6 @@ function policyFlag(value: unknown) {
 }
 
 function encodePin(target: Target, input: unknown) {
-  if (target.provider === "official-pack") {
-    const pin = officialFontPackRefSchema.parse(input);
-    check(pin.id === target.item_id);
-    return JSON.stringify(pin);
-  }
   const pin = fontSourceSchema.parse(input);
   check(pin.source === target.provider && pin.itemId === target.item_id);
   return JSON.stringify(pin);
@@ -98,9 +93,14 @@ function readTarget(db: DatabaseSync, id: number) {
     .prepare("SELECT * FROM font_update_targets WHERE id=?")
     .get(id) as unknown as Target | undefined;
   check(target);
+  check(
+    target.removed_revision === 0 ||
+      (isFamilyItem(target.item_id) &&
+        target.removed_revision > 0 &&
+        target.removed_revision <= target.revision),
+  );
   fontSourceSchema.shape.itemId.parse(target.item_id);
-  if (target.provider !== "official-pack")
-    fontSourceSchema.shape.source.parse(target.provider);
+  fontSourceSchema.shape.source.parse(target.provider);
   if (target.pin_json !== null)
     check(encodePin(target, JSON.parse(target.pin_json)) === target.pin_json);
   return target;
@@ -137,12 +137,6 @@ function validateOperation(target: Target, op: Operation) {
     encodePin(target, pin) === op.pin_json &&
       pin.version === op.requested_version,
   );
-  check(
-    target.provider === "official-pack"
-      ? op.pack_files_sha256 !== null &&
-          /^[a-f0-9]{64}$/.test(op.pack_files_sha256)
-      : op.pack_files_sha256 === null,
-  );
   if (op.status === "running") {
     check(target.enabled === 1 && target.revision === op.revision);
     check(target.pin_json === null || target.pin_json === op.pin_json);
@@ -165,7 +159,6 @@ export interface Admission {
   type: string;
   startedAt: string;
   pin: string;
-  files: string | null;
   review: string;
 }
 
@@ -192,30 +185,13 @@ export function fontOperationId(
   target: Target,
   directory: string,
   key: string,
-  { review, targetId, revision, type, startedAt, pin, files }: Admission,
+  { review, targetId, revision, type, startedAt, pin }: Admission,
 ) {
   const active = db
     .prepare(
       "SELECT id FROM font_update_operations WHERE target_id=? AND role='active'",
     )
     .get(targetId);
-  // For a durable review, bind its immutable digest independently of the
-  // actor's current role, approval window and revocation state. A different
-  // valid review of the same artifact must not pass as the original.
-  const archived: string[] = [];
-  if (
-    target.provider === "fontsource" ||
-    target.provider === "github-releases"
-  ) {
-    const source = fontSourceSchema.parse(JSON.parse(pin));
-    const saved = db
-      .prepare(
-        "SELECT review_sha256 FROM main.font_catalogue_reviews WHERE source=? AND item_id=? AND version=?",
-      )
-      .get(source.source, source.itemId, source.version);
-    check(typeof saved?.review_sha256 === "string");
-    archived.push(saved.review_sha256);
-  }
   const binding = fontChecksum([
     directory,
     key,
@@ -225,13 +201,11 @@ export function fontOperationId(
     type,
     startedAt,
     pin,
-    files,
     target.owner_user_id,
     target.pin_json,
     target.normal_updates,
     target.security_updates,
     active?.id,
-    ...archived,
   ]);
   return key + "_" + review + binding;
 }
@@ -269,19 +243,10 @@ export function readFontAdmission(
     type: row.type,
     startedAt: row.started_at,
     pin: row.pin_json,
-    files: row.pack_files_sha256,
     review: match[2],
   };
   check(fontOperationId(db, target, op.directory, match[1], op) === id);
   return op;
-}
-
-// The ordered B14 file plan binds registrations to the candidate. Its
-// digest cannot authenticate the manifest, release or dependency graph.
-function packDigest(files: readonly PackFile[]) {
-  return sha256Hex(
-    JSON.stringify(officialFontPackManifestSchema.shape.files.parse(files)),
-  );
 }
 
 function liveMember(
@@ -329,6 +294,7 @@ function liveMember(
     op.role === "staged",
   );
   return {
+    state: row.state,
     scope: row.scope,
     filename: row.filename,
     faces_json: row.faces_json,
@@ -345,9 +311,13 @@ function binding(
   retired?: ReturnType<typeof readRetirement>,
 ) {
   check(
-    fontIdsSchema.parse(ids).length > 0 && new Set(ids).size === ids.length,
+    ids.length > 0 &&
+      ids.length <= maxFamilyMembers &&
+      ids.every((id) => fontIdSchema.safeParse(id).success) &&
+      new Set(ids).size === ids.length,
   );
-  const files: PackFile[] = [];
+  const members: FamilyMember[] = [];
+  const states = new Set<string>();
   const selected: { filename: string; faces: FontFace[] }[] = [];
   let bytes = 0;
   const records = ids.map((id, index) => {
@@ -355,68 +325,53 @@ function binding(
       ? retired.members[index]
       : liveMember(db, target, op, id, switching);
     check(row);
-    const { record, rights, share, officialPack } = row.decisions;
+    const { record } = row.decisions;
     check(
       record?.source &&
         record.ownerUserId === target.owner_user_id &&
-        record.fontId === id &&
-        rights.server === "allow",
-    );
-    check(
-      row.scope === "shared"
-        ? share === "allow"
-        : rights.privateUse === "allow",
+        record.fontId === id,
     );
     const filename = String(row.filename);
     const faces = JSON.parse(String(row.faces_json)) as FontFace[];
     selected.push({ filename, faces });
     bytes += record.output.size;
-    if (target.provider === "official-pack") {
-      check(officialPack === "allow" && !record.unpack);
-      files.push({
-        filename,
-        version: record.version,
-        original: record.original,
+    if (isFamilyItem(target.item_id)) {
+      states.add(
+        JSON.stringify([row.scope, "state" in row ? row.state : null]),
+      );
+      check(
+        record.familyOperation === op.id &&
+          states.size === 1 &&
+          record.version === op.requested_version &&
+          record.license === null,
+      );
+      const { original, output, unpack } = record;
+      members.push({
         source: record.source,
-        license: record.license,
-        faces: faces.map(
-          ({ index, family, style, postScriptName, weight }) => ({
-            index,
-            family,
-            style,
-            postScriptName,
-            weight,
+        inspection: {
+          filename,
+          ...(record.originalFilename && {
+            originalFilename: record.originalFilename,
           }),
-        ),
+          faces,
+          original,
+          output,
+          unpack,
+        } as FamilyMember["inspection"],
       });
     } else
-      check(ids.length === 1 && JSON.stringify(record.source) === op.pin_json);
-    return record;
+      check(
+        !record.familyOperation &&
+          ids.length === 1 &&
+          JSON.stringify(record.source) === op.pin_json,
+      );
+    return [filename, row.faces_json, record];
   });
+  if (members.length)
+    check(JSON.stringify(familyPin(target.item_id, members)) === op.pin_json);
   check(bytes <= 64 * 1024 ** 2);
   assertDistinctFontFaces(selected);
-  if (files.length) check(packDigest(files) === op.pack_files_sha256);
-  let pack: FontPackEvidence | undefined;
-  if (files.length)
-    pack = retired
-      ? checkGenerationEvidence(retired.pack, op.pin_json, op.pack_files_sha256)
-      : generationEvidence(
-          db,
-          op.id,
-          ids[0],
-          op.pin_json,
-          op.pack_files_sha256,
-        );
-  else if (retired) check(retired.pack === null);
-  return sha256Hex(
-    JSON.stringify([
-      op.id,
-      op.target_id,
-      op.pin_json,
-      records,
-      ...(pack ? [pack] : []),
-    ]),
-  );
+  return sha256Hex(JSON.stringify([op.id, op.target_id, op.pin_json, records]));
 }
 
 function savedIds(db: DatabaseSync, id: string) {
@@ -474,12 +429,14 @@ function validateGenerations(
     const later = versions.get(op.requested_version);
     if (later)
       check(
-        op.status === "failed" &&
-          later.pin_json === op.pin_json &&
-          later.pack_files_sha256 === op.pack_files_sha256,
+        (op.status === "failed" || op.revision <= target.removed_revision) &&
+          later.pin_json === op.pin_json,
       );
     versions.set(op.requested_version, op);
-    if (op.status === "succeeded") hasSuccess = true;
+    if (op.status === "succeeded") {
+      if (op.revision <= target.removed_revision) check(op.role === "retained");
+      else hasSuccess = true;
+    }
     const ids = savedIds(db, op.id);
     const retired = readRetirement(db, op.id);
     if (retired)
@@ -505,6 +462,7 @@ function validateGenerations(
       retired,
     );
     if (retired) check(digest === retired.original);
+    if (op.revision <= target.removed_revision) check(retired);
     if (
       op.role === "retained" &&
       op.registrations_sha256 === rolledBack(digest)
@@ -547,7 +505,7 @@ export function runningFontUpdate(db: DatabaseSync) {
 }
 
 export function validateFontUpdates(db: DatabaseSync) {
-  validatePackReferences(db);
+  validateFontLookups(db);
   for (const table of [
     "font_update_targets",
     "font_update_operations",
@@ -555,12 +513,40 @@ export function validateFontUpdates(db: DatabaseSync) {
     "font_registration_evidence",
     "font_generation_retirements",
     "font_retired_registrations",
+    "font_local_members",
+    "font_collection_names",
   ])
     check(!db.prepare(`PRAGMA foreign_key_check(${table})`).get());
+  check(
+    !db
+      .prepare(
+        `SELECT 1 FROM font_collection_names c JOIN font_versions f ON c.font_id=f.id
+    WHERE f.origin NOT IN ('manual','offline-pack') OR f.filename<>substr(c.original_filename,1,length(c.original_filename)-4)||'.ttc'
+    OR lower(substr(c.original_filename,-4))<>'.otc' LIMIT 1`,
+      )
+      .get(),
+  );
+  for (const row of db
+    .prepare(
+      `SELECT min(m.font_id) AS member FROM font_local_members m
+    JOIN font_versions f ON f.id=m.font_id WHERE f.state<>'deleting' GROUP BY m.ids_json`,
+    )
+    .iterate())
+    localFamily(db, String(row.member));
   for (const { id } of db
     .prepare("SELECT id FROM font_update_targets")
     .iterate())
     validateGenerations(db, readTarget(db, Number(id)));
+  check(
+    !db
+      .prepare(
+        `SELECT 1 FROM font_registration_evidence e JOIN font_versions f ON f.id=e.font_id
+    LEFT JOIN font_update_registrations r ON r.font_id=e.font_id
+    WHERE f.state<>'deleting' AND json_extract(e.record_json,'$.familyOperation') IS NOT NULL
+    AND json_extract(e.record_json,'$.familyOperation') IS NOT r.operation_id LIMIT 1`,
+      )
+      .get(),
+  );
   // A lost set of links and staging markers must not look like a request
   // that never reserved anything. Only update staging uses this hold.
   check(
@@ -582,12 +568,186 @@ export function validateFontUpdates(db: DatabaseSync) {
   return { pending, admission };
 }
 
+function requireOne(changes: number | bigint) {
+  if (changes !== 1) throw new Error("Incomplete font retirement");
+}
+
+// Both explicit deletion and retirement preserve the ordered history.
+// Physical removal remains fenced by the backup-aware collector.
+export function sealFontMembers(db: DatabaseSync, id: string, at: string) {
+  const { ids, original } = retainedBinding(db, id);
+  const copy = db.prepare(
+    `INSERT INTO font_retired_registrations
+     SELECT ?,?,d.* FROM font_retention_declarations d WHERE d.font_id=?`,
+  );
+  for (const [position, font] of ids.entries())
+    requireOne(copy.run(id, position, font).changes);
+  const { digest } = retirementSnapshot(db, id, at, original);
+  const detach = db.prepare(
+    "DELETE FROM font_update_registrations WHERE operation_id=? AND font_id=?",
+  );
+  const mark = db.prepare(
+    "UPDATE font_versions SET state='deleting' WHERE id=? AND state IN ('ready','disabled')",
+  );
+  for (const font of ids) {
+    // The unbind trigger also invalidates the observation.
+    requireOne(detach.run(id, font).changes);
+    requireOne(mark.run(font).changes);
+  }
+  requireOne(
+    db
+      .prepare(
+        `INSERT INTO font_generation_retirements(operation_id,retired_at,original_sha256,snapshot_sha256)
+     VALUES (?,?,?,?)`,
+      )
+      .run(id, at, original, digest).changes,
+  );
+  return ids;
+}
+
+function localFamily(db: DatabaseSync, fontId: string) {
+  const selection = db
+    .prepare("SELECT ids_json FROM font_local_members WHERE font_id=?")
+    .get(fontId);
+  if (!selection) return;
+  const ids = fontIdSchema
+    .array()
+    .max(maxFamilyMembers)
+    .parse(JSON.parse(String(selection.ids_json)));
+  const rows = db
+    .prepare(
+      `SELECT f.id,f.filename,f.faces_json,f.owner_user_id,f.scope,f.state,f.origin,m.position
+    FROM font_local_members m JOIN font_versions f ON f.id=m.font_id
+    WHERE m.ids_json=? AND f.origin IN ('manual','offline-pack') ORDER BY m.position`,
+    )
+    .all(JSON.stringify(ids));
+  const first = rows[0];
+  check(
+    first &&
+      ids.includes(fontId) &&
+      ids.length >= 2 &&
+      rows.length === ids.length &&
+      (first.state === "ready" || first.state === "disabled"),
+  );
+  const files = rows.map((row, i) => {
+    check(
+      row.position === i &&
+        row.id === ids[i] &&
+        row.owner_user_id === first.owner_user_id &&
+        row.origin === first.origin &&
+        row.scope === first.scope &&
+        row.state === first.state,
+    );
+    return {
+      filename: String(row.filename),
+      faces: JSON.parse(String(row.faces_json)) as FontFace[],
+    };
+  });
+  check(fontFamilyGroups(files).length === 1);
+  assertDistinctFontFaces(files);
+  return { ids, op: null, target: null };
+}
+
+// A published ID selects the exact generation that issued it, including on a
+// retry. Never follow the target's current pointer for a saved selection.
+export function familyGeneration(db: DatabaseSync, fontId: string) {
+  const link = db
+    .prepare(
+      `SELECT json_extract(e.record_json,'$.familyOperation') AS expected,
+    f.origin,r.operation_id AS actual,t.item_id FROM font_versions f LEFT JOIN font_registration_evidence e ON e.font_id=f.id
+    LEFT JOIN font_update_registrations r ON r.font_id=f.id
+    LEFT JOIN font_update_operations o ON o.id=r.operation_id
+    LEFT JOIN font_update_targets t ON t.id=o.target_id WHERE f.id=?`,
+    )
+    .get(fontId);
+  if (!link?.expected && !isFamilyItem(String(link?.item_id)))
+    return link?.origin === "offline-pack" || link?.origin === "manual"
+      ? localFamily(db, fontId)
+      : undefined;
+  check(typeof link?.expected === "string" && link.actual === link.expected);
+  const op = db
+    .prepare("SELECT * FROM font_update_operations WHERE id=?")
+    .get(link.expected) as unknown as Operation | undefined;
+  check(op?.status === "succeeded");
+  const target = readTarget(db, op.target_id);
+  validateOperation(target, op);
+  const ids = savedIds(db, op.id);
+  const digest = binding(db, target, op, ids, false);
+  check(
+    ids.includes(fontId) &&
+      (op.registrations_sha256 === digest ||
+        (op.role === "retained" &&
+          op.registrations_sha256 === rolledBack(digest))),
+  );
+  return { op, target, ids };
+}
+
 // Internal persistence only. The caller supplies the font operation ID.
 // No scheduler, trust roots or production Worker adapter are installed.
 export class FontUpdates {
   constructor(private readonly db: DatabaseSync) {}
 
-  private activeBinding(id: string) {
+  familyInUse(targetId: number) {
+    return !!this.db
+      .prepare(
+        `SELECT 1 FROM font_update_operations o LEFT JOIN font_update_registrations r ON r.operation_id=o.id
+        WHERE o.target_id=? AND (o.status='running' OR EXISTS (SELECT 1 FROM job_fonts WHERE font_id=r.font_id)
+          OR EXISTS (SELECT 1 FROM revision_fonts WHERE font_id=r.font_id)) LIMIT 1`,
+      )
+      .get(targetId);
+  }
+
+  removeFamily(fontId: string, actor: { id: string; role: string }) {
+    check(this.db.isTransaction);
+    const generation = familyGeneration(this.db, fontId);
+    const target = generation?.target;
+    check(generation && target && generation.op.role === "active");
+    const scope = this.db
+      .prepare("SELECT scope FROM font_versions WHERE id=?")
+      .get(fontId)?.scope;
+    check(
+      scope === "private"
+        ? target.owner_user_id === actor.id
+        : scope === "shared" &&
+            (actor.role === "admin" || actor.role === "owner"),
+    );
+    validateGenerations(this.db, target);
+    const operations = this.db
+      .prepare(
+        `SELECT id FROM font_update_operations o
+      WHERE target_id=? AND status='succeeded' AND NOT EXISTS (
+        SELECT 1 FROM font_generation_retirements WHERE operation_id=o.id)`,
+      )
+      .all(target.id);
+    if (
+      target.pin_json ||
+      brokenFontReferences(this.db).length ||
+      this.familyInUse(target.id)
+    )
+      throw new AppError(
+        "FONT_IN_USE",
+        "A saved selection or update uses this font",
+        409,
+      );
+    this.db
+      .prepare(
+        "UPDATE font_update_operations SET role='retained' WHERE target_id=? AND role IN ('active','last_good')",
+      )
+      .run(target.id);
+    const at = nowIso();
+    for (const op of operations) sealFontMembers(this.db, String(op.id), at);
+    check(
+      this.db
+        .prepare(
+          `UPDATE font_update_targets SET enabled=0,normal_updates=0,security_updates=0,
+        removed_revision=revision, revision=revision+1 WHERE id=? AND revision=?`,
+        )
+        .run(target.id, target.revision).changes === 1,
+    );
+    validateGenerations(this.db, this.target(target.id));
+  }
+
+  repairBinding(id: string) {
     const op = this.db
       .prepare(
         `SELECT o.* FROM font_update_registrations r
@@ -603,54 +763,11 @@ export class FontUpdates {
       target.enabled === 1 &&
         (!target.pin_json || target.pin_json === op.pin_json),
     );
-    if (target.provider !== "official-pack")
-      check(
-        binding(this.db, target, op, savedIds(this.db, op.id), true) ===
-          op.registrations_sha256,
-      );
-    return { target, op };
-  }
-
-  // B6 repair is still limited to individual provider registrations.
-  repairBinding(id: string) {
-    const active = this.activeBinding(id);
-    check(active?.target.provider !== "official-pack");
-    return active;
-  }
-
-  // Read-only diagnosis needs the full generation even for a later member.
-  recheckBinding(owner: string, id: string) {
-    const active = this.activeBinding(id);
-    if (!active) {
-      // Pack members keep their provider origin. A deleted membership must
-      // not turn a later member into an ordinary standalone registration.
-      for (const row of this.db
-        .prepare(
-          `SELECT t.id FROM font_update_targets t JOIN font_versions f
-         ON f.owner_user_id=t.owner_user_id WHERE f.id=? AND t.owner_user_id=?
-         AND f.origin NOT IN ('manual','offline-pack') AND t.provider='official-pack'`,
-        )
-        .iterate(id, owner))
-        validateGenerations(this.db, this.target(Number(row.id)));
-      return null;
-    }
-    const { target, op } = active;
-    check(target.owner_user_id === owner);
-    if (target.provider !== "official-pack")
-      return { ...active, ids: [id], pack: undefined };
-    validatePackReferences(this.db);
-    const [current] = validateGenerations(this.db, target, op.id);
-    check(current?.id === op.id);
-    const ids = savedIds(this.db, op.id);
-    check(ids.includes(id));
-    const pack = generationEvidence(
-      this.db,
-      op.id,
-      ids[0],
-      op.pin_json,
-      op.pack_files_sha256,
+    check(
+      binding(this.db, target, op, savedIds(this.db, op.id), true) ===
+        op.registrations_sha256,
     );
-    return { ...active, ids, pack };
+    return { target, op };
   }
 
   create(owner: string, provider: Provider, itemId: string) {
@@ -713,7 +830,6 @@ export class FontUpdates {
       priority: "normal" | "security";
       pin: Pin;
       directoryId?: string;
-      files?: readonly PackFile[];
     },
     at = nowIso(),
   ) {
@@ -752,16 +868,14 @@ export class FontUpdates {
         if (typeof last?.at === "string")
           check(Date.parse(at) - Date.parse(last.at) >= 7 * 86400000);
       }
-      const pack =
-        request.files === undefined ? null : packDigest(request.files);
       // A retry may use a new operation ID, never new content for an existing version.
       check(
         !this.db
           .prepare(
             `SELECT 1 FROM font_update_operations WHERE target_id=? AND requested_version=?
-        AND (pin_json<>? OR pack_files_sha256 IS NOT ? OR status='succeeded')`,
+        AND (pin_json<>? OR (status='succeeded' AND revision>?))`,
           )
-          .get(id, request.pin.version, pin, pack),
+          .get(id, request.pin.version, pin, target.removed_revision),
       );
       this.db
         .prepare(
@@ -770,8 +884,8 @@ export class FontUpdates {
         .run(id);
       this.db
         .prepare(
-          `INSERT INTO font_update_operations(id,target_id,revision,type,requested_version,pin_json,pack_files_sha256,started_at,directory_id)
-        VALUES(?,?,?,?,?,?,?,?,?)`,
+          `INSERT INTO font_update_operations(id,target_id,revision,type,requested_version,pin_json,started_at,directory_id)
+        VALUES(?,?,?,?,?,?,?,?)`,
         )
         .run(
           request.id,
@@ -780,7 +894,6 @@ export class FontUpdates {
           request.type,
           request.pin.version,
           pin,
-          pack,
           at,
           request.directoryId ?? null,
         );
@@ -820,41 +933,29 @@ export class FontUpdates {
       row: FontReservation;
       record: FontRegistrationEvidence;
     }[],
-    pack?: FontPackEvidence,
   ) {
     return withWriteTransaction(this.db, () => {
       const { target, op } = this.running(id);
+      assertFamilyFileCount(candidates.length);
       check(
-        op.role === null && candidates.length > 0 && candidates.length <= 16,
+        op.role === null &&
+          candidates.length > 0 &&
+          (isFamilyItem(target.item_id) || candidates.length === 1),
       );
-      check((target.provider === "official-pack") === (pack !== undefined));
-      const reservation =
-        pack === undefined
-          ? undefined
-          : preparePackReservation(this.db, pack, candidates);
       const fonts = new FontsRepository(this.db);
       const insert = this.db.prepare(
         "INSERT INTO font_update_registrations(operation_id,position,font_id) VALUES(?,?,?)",
       );
       const ids = candidates.map(({ row, record }, index) => {
         fonts.reserve(
-          index === 0 && reservation
-            ? { ...row, charge: row.charge + reservation.charge }
-            : row,
-          record,
+          row,
+          isFamilyItem(target.item_id)
+            ? { ...record, familyOperation: id }
+            : record,
         );
         insert.run(id, index, row.id);
         return row.id;
       });
-      if (reservation) {
-        const first = ids[0];
-        check(first);
-        this.db
-          .prepare(
-            "INSERT INTO font_pack_evidence(operation_id,font_id,record_json) VALUES (?,?,?)",
-          )
-          .run(id, first, reservation.json);
-      }
       const deadline = this.db
         .prepare(
           `SELECT min(expires_at) AS expiry FROM font_versions
@@ -963,8 +1064,10 @@ export class FontUpdates {
       action: "activate" | "rollback";
     },
     worker: FontUpdateWorker,
-    // Bind to packSwitchVerifier with independent, current application pins.
-    verifyPack?: (root: string, evidence: FontPackEvidence) => Promise<boolean>,
+    onSwitch?: (ids: readonly string[]) => void,
+    caller?: AbortSignal,
+    published?: () => void,
+    beforePublish?: () => Promise<void>,
   ) {
     const { id, revision, expectedActive, action } = request;
     check(["activate", "rollback"].includes(action));
@@ -987,7 +1090,7 @@ export class FontUpdates {
       );
       const owner = this.db
         .prepare(
-          "SELECT security_version FROM users WHERE id=? AND status='active'",
+          "SELECT security_version,role FROM users WHERE id=? AND status='active'",
         )
         .get(target.owner_user_id);
       check(owner);
@@ -999,25 +1102,25 @@ export class FontUpdates {
             )
             .get(),
         );
-      if (target.provider === "official-pack") validatePackReferences(this.db);
       const [active, , previous] = validateGenerations(this.db, target, id);
       check((active?.id ?? null) === expectedActive);
       const ids = savedIds(this.db, id);
-      const pack =
-        target.provider === "official-pack"
-          ? generationEvidence(
-              this.db,
-              id,
-              ids[0],
-              op.pin_json,
-              op.pack_files_sha256,
-            )
-          : undefined;
-      if (target.provider === "official-pack") check(pack && verifyPack);
+      const scope = (operation: string) =>
+        this.db
+          .prepare(
+            `SELECT scope FROM font_versions f
+        JOIN font_update_registrations r ON r.font_id=f.id WHERE r.operation_id=? AND r.position=0`,
+          )
+          .get(operation)?.scope;
+      const shared =
+        isFamilyItem(target.item_id) && active && scope(active.id) === "shared";
+      if (shared) check(owner.role === "owner" || owner.role === "admin");
+      if (isFamilyItem(target.item_id) && action === "rollback")
+        check((scope(id) === "shared") === Boolean(shared));
       return {
         target,
         op,
-        pack,
+        shared,
         generation,
         active,
         previous,
@@ -1026,15 +1129,6 @@ export class FontUpdates {
       };
     };
     const before = withWriteTransaction(this.db, snapshot);
-    if (before.pack) {
-      check(
-        verifyPack &&
-          worker.current()?.runtimeDigest === before.pack.runtimeDigest,
-      );
-      check(
-        Object.is(await verifyPack(root, structuredClone(before.pack)), true),
-      );
-    }
     const checkWorker = await verifyFontUpdate(
       this.db,
       root,
@@ -1043,15 +1137,19 @@ export class FontUpdates {
       before.ids,
       worker,
       action,
+      caller,
     );
+    if (beforePublish) {
+      await beforePublish();
+      await worker.recheckHandoff?.();
+    }
     requireIndependentWrite();
     withWriteTransaction(this.db, () => {
+      onSwitch?.([...before.ids]);
       const current = snapshot();
       check(JSON.stringify(before) === JSON.stringify(current));
       const { target, active, previous } = current;
       checkWorker();
-      if (current.pack)
-        check(worker.current()?.runtimeDigest === current.pack.runtimeDigest);
       if (action === "rollback") {
         check(active?.registrations_sha256);
         this.db
@@ -1098,6 +1196,16 @@ export class FontUpdates {
             )
             .run(fontUpdateHold, id).changes === current.ids.length,
         );
+        if (current.shared)
+          check(
+            this.db
+              .prepare(
+                `UPDATE font_versions SET scope='shared' WHERE state='ready'
+          AND id IN (SELECT font_id FROM font_update_registrations WHERE operation_id=?)`,
+              )
+              .run(id).changes === current.ids.length,
+          );
+        published?.();
       }
     });
   }

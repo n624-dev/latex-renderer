@@ -106,8 +106,6 @@ function permitted(
           row.entry.source,
         )
       );
-    case "pack-build":
-      return row.entry.license?.rights.redistributeInPack === "allow";
   }
 }
 

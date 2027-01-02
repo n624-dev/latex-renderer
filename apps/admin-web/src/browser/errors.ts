@@ -1,3 +1,4 @@
+import { withoutGeneratedFileNote } from "@latex-renderer/contracts/render-messages";
 import { escape } from "./html.js";
 
 export function displayError(
@@ -13,7 +14,8 @@ export function displayError(
   output.replaceChildren(notice);
 }
 
-export function texErrorKey(message: string) {
+export function texErrorKey(original: string) {
+  const message = withoutGeneratedFileNote(original);
   // The log parser can append the single command that TeX stopped at.
   return /^Undefined control sequence\. \\(?:[A-Za-z@:_]+|\S)$/.test(message)
     ? "Undefined control sequence."

@@ -49,32 +49,19 @@ import {
   fontUpdateWorker,
   unpackedRegistration,
 } from "./helpers/font-evidence.js";
-import { packGeneration } from "./fixtures/font-pack-generation.js";
+import { fontGeneration } from "./fixtures/font-generation.js";
 import { retirementArchives } from "./fixtures/font-retirement-restore.js";
 import {
   checkFontRestore,
   prepareFontRestore,
 } from "./fixtures/font-update-restore.js";
 import { defined } from "./helpers/assert-defined.js";
-import {
-  approvalFor,
-  encode,
-  insertArchivedReview,
-  now,
-  otherRelease,
-  release as releaseReview,
-} from "./helpers/font-review.js";
-import { fontReviewStore } from "../packages/renderer-core/src/font-review-store.js";
 import { FontGenerationRetention } from "../packages/database/src/font-generation-retention.js";
 import {
   beginFontRetirementCheck,
   fontRetirementStatus,
 } from "../packages/database/src/font-retirement-deferral.js";
-import { packSwitchVerifier } from "../packages/renderer-core/src/font-pack-evidence.js";
-import {
-  fontBackupRows,
-  verifyBackupPacks,
-} from "../deploy/scripts/backup-boundary.mjs";
+import { fontBackupRows } from "../deploy/scripts/backup-boundary.mjs";
 import { FontUpdates } from "../packages/database/src/font-updates.js";
 import {
   confirmFontsourceContinuity,
@@ -231,6 +218,17 @@ describe.skipIf(!enabled)(
       const path = join(template, "data", database);
       const db = new RendererDatabase(path);
       db.migrate();
+      db.settings.upsert(
+        "server_branding",
+        { name: "Example School" },
+        "test",
+        ownerCredential.password_updated_at,
+      );
+      db.raw
+        .prepare(
+          "INSERT INTO revoked_tickets VALUES ('kid','v0','rotation',?,?)",
+        )
+        .run("2099-01-01T01:00:00+09:00", time);
       const generation = fontSupplyGeneration(db);
       version = Number(
         db.raw.prepare("SELECT max(version) AS v FROM schema_migrations").get()
@@ -573,6 +571,12 @@ describe.skipIf(!enabled)(
       live
         .prepare("INSERT INTO revoked_tickets VALUES ('kid','v1','leak',?,?)")
         .run("2099-01-01T00:00:00.000Z", time);
+      // This is later than the archived 01:00 at UTC+9.
+      live
+        .prepare(
+          "UPDATE revoked_tickets SET reason='leak',expires_at=? WHERE selector_value='v0'",
+        )
+        .run("2099-01-01T00:00:00.000Z");
       live.close();
       const plan = preview();
       expect(plan.lostOrChanged.revoked_tickets).toBeUndefined();
@@ -581,10 +585,13 @@ describe.skipIf(!enabled)(
       expect(
         db
           .prepare(
-            "SELECT reason FROM revoked_tickets WHERE selector_type='kid' AND selector_value='v1'",
+            "SELECT selector_value,reason FROM revoked_tickets WHERE selector_type='kid' ORDER BY selector_value",
           )
-          .get(),
-      ).toEqual({ reason: "leak" });
+          .all(),
+      ).toEqual([
+        { selector_value: "v0", reason: "leak" },
+        { selector_value: "v1", reason: "leak" },
+      ]);
       db.close();
     });
     function checkPreparationRestore(
@@ -605,6 +612,9 @@ describe.skipIf(!enabled)(
         );
         expect(Number(request.expires_at)).toBeGreaterThan(Date.now());
         expect(request.result_id).toBe("00000000-0000-4000-8000-000000000001");
+        expect(restored.settings.value("server_branding", null)).toEqual({
+          name: "Example School",
+        });
         expect(restored.settings.value("maintenance_mode", null)).toBe(mode);
         const start = () =>
           startPreparationApi(
@@ -920,42 +930,41 @@ describe.skipIf(!enabled)(
       }> = [];
       const files = new Map<string, Buffer>();
       const archive = join(dir, "backups", name);
-      const owner = "user_pack";
+      const owner = "user_font";
       let target: number;
       try {
         db.users.insertInvitation({
           id: owner,
-          displayName: "Pack owner",
+          displayName: "Font owner",
           role: "admin",
           createdBy: "test",
           timestamp: time,
         });
-        const pack = packGeneration(db, storage, owner, true);
-        target = pack.target;
+        const provider = fontGeneration(db, storage, owner);
+        target = provider.target;
         let active: string | null = null;
         for (const version of [1, 2, 3]) {
           const bytes = Buffer.from(`font revision ${version}`);
-          const op = pack.start(version, [], bytes);
+          const op = provider.start(version, bytes);
           const registration = defined((await op.stage())[0]);
-          await pack.updates.switchSelection(
+          await provider.updates.switchSelection(
             storage,
             {
               action: "activate",
               id: op.id,
               expectedActive: active,
-              revision: pack.revision(),
+              revision: provider.revision(),
             },
             fontUpdateWorker(),
-            packSwitchVerifier(op.source),
           );
           active = op.id;
           generations.push({
             id: op.id,
             registration,
             bytes,
-            proof: op.current.detached.provenance,
+            proof: op.proof,
             hash: createHash("sha256").update(bytes).digest("hex"),
-            bundle: op.current.pin.bundle.sha256,
+            bundle: op.evidence.sha256,
           });
         }
         const old = defined(generations[0]);
@@ -974,7 +983,7 @@ describe.skipIf(!enabled)(
         ).toBe("writers_unknown");
         for (const { storagePath } of fontBackupRows(db.raw))
           files.set(storagePath, readFileSync(join(storage, storagePath)));
-        const destination = join(dir, "pack-backups");
+        const destination = join(dir, "provider-backups");
         const full = createBackup(dir, destination, coordination);
         renameSync(join(destination, full), archive);
         expect(await retention.observe()).toBe(true);
@@ -1034,7 +1043,6 @@ describe.skipIf(!enabled)(
         );
         for (const [relative, bytes] of files)
           expect(readFileSync(join(storage, relative))).toEqual(bytes);
-        await verifyBackupPacks(restored.raw, storage);
         elapsed += grace;
         const recovery = new FontGenerationRetention(
           restored.raw,
@@ -1120,7 +1128,7 @@ describe.skipIf(!enabled)(
         const plan = preview();
         expect(plan.lostOrChanged).toMatchObject({
           font_generation_retirements: 1,
-          font_retired_registrations: 2,
+          font_retired_registrations: 1,
         });
         if (point === "sealed") {
           run("install:storage/fonts", plan.approval, true);
@@ -1156,83 +1164,6 @@ describe.skipIf(!enabled)(
       expect(existsSync(join(dir, "stopped"))).toBe(false);
       check(false);
     });
-    it.each([
-      "revoked",
-      "conflict",
-      "destination",
-      "member",
-      "distinct",
-    ] as const)(
-      "preserves review history across guided restore (%s)",
-      (scenario) => {
-        const input =
-          scenario === "revoked" || scenario === "conflict"
-            ? releaseReview()
-            : otherRelease(scenario);
-        const approval = approvalFor(input);
-        const { pin, sha256 } = approval;
-        const trust = {
-          now: () => now,
-          current: () => ({ complete: true, approvals: [approval] }),
-        };
-        const path = join(data(), database);
-        const live = new RendererDatabase(path);
-        try {
-          const store = fontReviewStore(live, trust);
-          store.add(pin, encode(input));
-          if (scenario === "revoked" || scenario === "destination")
-            store.revoke(pin, sha256);
-          expect(fontBackupRows(live.raw)).toHaveLength(1);
-        } finally {
-          live.close();
-        }
-        const archived = releaseReview();
-        if (scenario === "conflict") archived.metadata.commit = "b".repeat(40);
-        const savedReview = approvalFor(archived);
-        editDatabase((db) => {
-          insertArchivedReview(db, archived, scenario === "member");
-          expect(fontBackupRows(db)).toHaveLength(1);
-        });
-        if (scenario !== "revoked" && scenario !== "distinct") {
-          run("invalid");
-          expect(existsSync(join(dir, "stopped"))).toBe(false);
-          check(false);
-          return;
-        }
-        run("apply", preview().approval);
-        check(true);
-        const restored = new RendererDatabase(path);
-        try {
-          if (scenario === "distinct") {
-            const view = fontReviewStore(restored, {
-              ...trust,
-              current: () => ({
-                complete: true,
-                approvals: [approval, savedReview],
-              }),
-            }).forActor(() => "read", ["github-releases"]);
-            expect(view.matches("Demo")).toEqual({
-              complete: true,
-              entries: [archived.record.entry, input.record.entry],
-            });
-            expect(view.reviewed(pin)).toBeUndefined();
-            return;
-          }
-          expect(
-            restored.raw
-              .prepare("SELECT revoked FROM font_catalogue_reviews")
-              .get(),
-          ).toEqual({ revoked: 1 });
-          expect(
-            fontReviewStore(restored, trust)
-              .forActor(() => "acquire", ["github-releases"])
-              .reviewed(pin),
-          ).toBeUndefined();
-        } finally {
-          restored.close();
-        }
-      },
-    );
     it("refuses conflicting archived and live pins before stopping services", () => {
       editDatabase((db) => bind(db, 1, "archive"));
       const live = new DatabaseSync(join(data(), database));

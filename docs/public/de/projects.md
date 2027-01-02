@@ -4,10 +4,10 @@ category: Projekte
 title: TeX- und ZIP-Dateien vorbereiten
 description: Wählen Sie die zu sendenden Dateien, prüfen Sie die Grenzen und richten Sie Vorlagen und Literaturverzeichnisse für jeden Satzmotor ein.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "f14f873f1451"
-translatedFrom: "e33ba17897df"
+revision: "2151fe3f894a"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Projektstruktur {#構成}
@@ -63,7 +63,7 @@ Das Dokument legt fest, wie das Literaturverzeichnis verarbeitet wird. Ein klass
 
 ## Gespeicherte Projekte und Revisionen {#保存projectと改訂}
 
-Prüfen Sie vor der erneuten Konvertierung im Revisionsmenü die gespeicherten Dateinamen, Versionen und IDs der Schriftarten. Klappen Sie die zusätzlichen Schriftarten im Konvertierungsverlauf oder in der Schriftprüfung auf. Ist derselbe Eintrag zugänglich, sehen Sie auch Familie und Stil. Unbestätigte Versionen werden nicht durch aktuelle ersetzt.
+Prüfen Sie vor der erneuten Konvertierung im Revisionsmenü die gespeicherten Dateinamen und Versionen der Schriftarten. Klappen Sie die zusätzlichen Schriftarten im Konvertierungsverlauf oder in der Schriftprüfung auf. Ist derselbe Eintrag zugänglich, sehen Sie auch Familie und Stil. Unbestätigte Versionen werden nicht durch aktuelle ersetzt.
 
 In der Webanwendung (`/app/`) umgewandelte Dokumente werden in Projekten gespeichert.
 

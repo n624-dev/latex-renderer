@@ -6,7 +6,7 @@ import {
   type RefreshEvent,
 } from "@latex-renderer/client-core/browser-refresh";
 import { appLanguage, appMessage } from "./messages.js";
-import { formatDate } from "../format.js";
+import { dateHtml, formatDate } from "../format.js";
 import { escape, messageHtml as m } from "./html.js";
 import { showInitialLoadError } from "./errors.js";
 
@@ -21,22 +21,22 @@ function connectionNotice() {
   const bar = document.createElement("div");
   bar.hidden = true;
   bar.setAttribute("role", "status");
-  document.querySelector("main")?.append(bar);
+  document.querySelector("main")?.prepend(bar);
   let timer: ReturnType<typeof setTimeout> | undefined;
   return ({ state, lastSuccess }: RefreshEvent) => {
-    clearTimeout(timer);
     if (state === "stale") return;
+    clearTimeout(timer);
     if (state === "fresh") {
       bar.hidden = true;
       return;
     }
     const recovered = state === "recovered",
       login = state === "signed-out";
+    bar.dataset.conversionConnection = state;
     bar.hidden = false;
     bar.className = recovered ? "livebar" : "livebar stale";
-    const date = lastSuccess
-      ? formatDate(new Date(lastSuccess).toISOString(), appLanguage())
-      : "";
+    const date = lastSuccess ? formatDate(lastSuccess, appLanguage()) : "";
+    bar.toggleAttribute("data-dated", !recovered && !!date);
     const label = recovered
       ? "backOnline"
       : login
@@ -45,7 +45,7 @@ function connectionNotice() {
           ? "accessToThisConversionResultHas"
           : "offline";
     const inputs = !!document.querySelector(recoverableInputs);
-    bar.innerHTML = `<div class="notice" data-icon="${recovered ? "success" : "warning"}"><div><strong>${m(label)}</strong>${!recovered && date ? `<br>${m("lastRead", { date })}` : ""}${login ? `<div class="actions"><a class="btn" ${inputs ? 'target="_blank" rel="noopener"' : ""} href="${escape(loginLink())}">${m("login")}</a></div>` : ""}</div></div>`;
+    bar.innerHTML = `<div class="notice" data-icon="${recovered ? "success" : "warning"}"><div><strong>${m(label)}</strong>${!recovered && date ? `<br>${dateHtml(date, () => appMessage("lastRead", { date }))}` : ""}${login ? `<div class="actions"><a class="btn" ${inputs ? 'target="_blank" rel="noopener"' : ""} href="${escape(loginLink())}">${m("login")}</a></div>` : ""}</div></div>`;
     if (recovered)
       timer = setTimeout(() => {
         bar.hidden = true;

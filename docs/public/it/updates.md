@@ -4,20 +4,22 @@ category: Hosting in proprio
 title: Aggiornare il server o tornare alla versione precedente
 description: Applica una versione stabile, verifica il risultato e scegli una procedura di recupero in caso di errore.
 navOrder: 68
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "02b765f65d67"
-translatedFrom: "0197dee4d0f3"
+revision: "e9e1527e5a1c"
+translatedFrom: "ca25b516d907"
 ---
 
 ## Modifiche ai permessi da v1.12.2 Stable {#permission-changes}
 
 Due permessi facoltativi riguardano solo il download e la registrazione dei tuoi font privati. Sono esclusi quelli condivisi o di altri utenti. Entrambi sono disattivati per impostazione predefinita. Aggiornamenti, riconnessioni e rotazioni delle chiavi non li aggiungono automaticamente ai consensi esistenti, ai vecchi permessi `mcp` o alle chiavi.
 
-- Per Remote MCP e MCP pubblico, riconnettiti, seleziona `mcp:fonts:prepare` nella pagina di consenso di Renderer, approva e aggiorna l’elenco degli strumenti.
-- Per Local MCP, chiedi all’amministratore una nuova chiave API di rendering con `render:fonts:prepare` e i quattro permessi esistenti (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Impostala nella connessione.
+- Per Remote MCP e MCP pubblico, riconnettiti, seleziona **Consenti di scaricare e registrare font personali** (`mcp:fonts:prepare`) nella pagina di consenso di Renderer, approva e aggiorna l’elenco degli strumenti.
+- `render:fonts:prepare` — Local MCP potrà scaricare e registrare solo i font privati del titolare della chiave. Senza questa opzione lo strumento non compare nell’elenco. Finché lo strumento non sarà disponibile, questa autorizzazione non apparirà nel modulo web per il rilascio delle chiavi. Servono anche `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Rotazione, aggiornamenti e riconnessione non aggiungono il permesso alle chiavi esistenti.
 
-Senza il permesso, lo strumento resterà nascosto anche dopo la pubblicazione. Si salva solo la scelta. In produzione restano disattivati download, registrazione, rimozione delle vecchie versioni e pubblicazione dello strumento.
+Senza il permesso, lo strumento resterà nascosto anche dopo la pubblicazione. Si salva solo la scelta.
+
+Gli amministratori possono salvare tutte le impostazioni dei caratteri esterni con una sola richiesta all’API di amministrazione. I download e l’accesso degli utenti comuni sono disattivati per impostazione predefinita anche sui server esistenti. Solo Google Fonts è preselezionato. Il salvataggio non avvia download né aggiornamenti automatici.
 
 Per chi amministra il server, solo `backup request` ottiene la lettura di quattro proprietà di `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) per mostrare l’ora del prossimo backup automatico. Non può modificare timer, consultarne altri o elencare i lavori. Con le vecchie regole l’orario può mancare.
 
@@ -25,27 +27,31 @@ Dopo l’avvio `latex-renderer-ingress-completion.service` verifica il ripristin
 
 ## Prima dell’aggiornamento {#更新する前に}
 
-Gli amministratori possono consultare le proprie impostazioni di aggiornamento dei font, lo spazio e le operazioni recenti.
+In [Amministrazione](/admin/fonts/) scegli le origini e controlla i font condivisi e l’esito dell’ultimo aggiornamento. Verifica lo spazio usato in [Caratteri](/app/fonts/).
 
-**[Sistema](/admin/system/) → Controlla gli aggiornamenti dei tuoi font**
+Apri il menu a fine riga per disattivare o eliminare un carattere condiviso. Espandi il nome per vedere perché gli aggiornamenti automatici sono disattivati. I caratteri aggiunti manualmente non si aggiornano automaticamente.
 
-Scegli Modifica per la destinazione. Imposta le tre opzioni separatamente. Disattivando la destinazione mantieni entrambe le preferenze di aggiornamento. La versione fissata è di sola lettura. Inserisci un motivo per il registro (massimo 500 caratteri) e salva. In caso di conflitto o dubbi controlla le impostazioni ricaricate.
+Puoi aggiungere file anche con i download disattivati. Lo spazio usato dall’account include le prenotazioni attive. La quota residua non garantisce spazio libero su disco.
 
-Nessuna origine configurata. Download, aggiornamenti, attivazione e riparazione automatica sono disattivati. Usabilità dei font e disponibilità di aggiornamenti da verificare. Lo spazio usato dall’account include le prenotazioni attive. La quota residua non garantisce spazio libero su disco.
+Un amministratore consente i download dalla fonte. Il proprietario attiva la destinazione e gli aggiornamenti normali settimanali. I controlli di sicurezza sono automatici. Restano in vigore le versioni fissate e le pause dopo il ripristino.
 
 Se un aggiornamento è stato annullato perché è cambiato il percorso di archiviazione, la cronologia mostra il motivo.
 
 L’aggiornamento riuscito resta nella cronologia. Se la versione è stata rimossa, la cronologia indica che non puoi più ripristinarla.
 
-Il ritiro delle vecchie versioni è disattivato. Anche con la cronologia ridotta, ogni destinazione può mostrare l’ultimo motivo di rinvio registrato e l’ora della verifica (UTC). Lo stato attuale del backup resta ignoto. Senza una registrazione non si può dedurre né un rinvio né la sicurezza del ritiro.
+Le vecchie versioni restano protette finché non trascorrono 30 giorni senza riferimenti. Il server controlla che la creazione, il controllo e la pubblicazione dell’archivio siano terminati e che il processo di backup abbia finito di leggere i caratteri. Lo stesso archivio deve superare la verifica nella generazione corrente.
+
+La rimozione non attende la fine dell’invio. Gli errori di invio vengono ancora notificati.
+
+Anche con la cronologia ridotta, ogni destinazione può mostrare l’ultimo motivo di rinvio registrato e l’ora della verifica. Lo stato attuale del backup resta ignoto. Senza una registrazione non si può dedurre né un rinvio né la sicurezza del ritiro.
+
+Il comando mostra fino a 10 destinazioni e le ultime 10 operazioni per ciascuna. Il valore fisso per la rimozione delle vecchie versioni non indica se è in corso.
 
 `n624-latex admin system font-updates --format text`
 
-Scegli una destinazione esistente di tua proprietà. L’esempio attiva la destinazione e gli aggiornamenti di sicurezza e disattiva quelli ordinari settimanali. Le tre opzioni sono disattivate per impostazione predefinita. Sostituisci ID, revisione e motivo. In caso di conflitto ricontrolla. Il salvataggio non avvia aggiornamenti.
+Scegli una destinazione esistente di tua proprietà. L’esempio attiva la destinazione e gli aggiornamenti normali settimanali e disattiva quelli di sicurezza. Le tre opzioni sono disattivate per impostazione predefinita. Sostituisci ID, revisione e motivo. In caso di conflitto ricontrolla. Il salvataggio non avvia aggiornamenti. Solo gli aggiornamenti ordinari settimanali possono essere eseguiti automaticamente. Per salvare serve `admin:system:write`.
 
-`admin:system:write`
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Cosa vuoi cambiare | Dove intervenire |
 | --- | --- |

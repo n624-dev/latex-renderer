@@ -4,10 +4,10 @@ category: API
 title: API publique
 description: Envoyez un ZIP par HTTP, suivez l’état de la conversion et téléchargez le PDF.
 navOrder: 70
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "2c601aacb51d"
-translatedFrom: "a7644271da94"
+revision: "d0bafb70345d"
+translatedFrom: "109ae973fc29"
 ---
 
 ## Déroulement d’une conversion {#利用の流れ}
@@ -35,7 +35,7 @@ Transmettez tous les identifiants dans l’en-tête HTTP `Authorization: Bearer 
   - `render:draft:read` — Lire les métadonnées et les fichiers du brouillon partagé.
   - `render:draft:write` — Ouvrir, modifier et enregistrer des brouillons partagés.
   - `render:pdf:inspect` — Demander et lire les inspections de PDF des tâches appartenant à cette clé.
-  - `render:fonts:prepare` — Local MCP pourra récupérer et enregistrer uniquement les polices privées du titulaire de la clé. Si la case reste décochée, l’outil sera masqué dans la liste. Il est encore indisponible. Un administrateur doit sélectionner cette autorisation à la création d’une clé API de rendu. L’outil exige aussi `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotation, les mises à jour et la reconnexion ne l’ajoutent pas aux clés existantes. [Changements d’autorisations depuis v1.12.2 Stable](/fr/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP pourra récupérer et enregistrer uniquement les polices privées du titulaire de la clé. Si la case reste décochée, l’outil sera masqué dans la liste. Tant que l’outil est indisponible, cette autorisation reste masquée dans le formulaire web de création de clés. L’outil exige aussi `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotation, les mises à jour et la reconnexion ne l’ajoutent pas aux clés existantes. [Changements d’autorisations depuis v1.12.2 Stable](/fr/docs/updates/#permission-changes)
 - **Jetons de courte durée (`uploadTicket` et `jobTicket`).** Servent à envoyer le ZIP, à consulter l’état, à annuler, à télécharger les fichiers ou à supprimer une tâche. Pour annuler ou supprimer une tâche avec un jeton renouvelé, la clé doit aussi avoir `render:create`.
 
 Sélectionnez explicitement, lors de l’émission de la clé, les autorisations de lecture ou de modification de l’état du document et de nettoyage des révisions.
@@ -282,7 +282,7 @@ Pour le web et la CLI, consultez [Obtenir les PDF, PNG et SVG](/fr/docs/outputs/
 
 > [!DETAILS] Coordonnées et schéma de svg/manifest.json (schemaVersion 2)
 >
-> Les SVG sont enregistrés comme `svg/objects/math-NNNNNN.svg` ou `tikz-NNNNNN.svg` avec `Content-Type: image/svg+xml` et `Content-Disposition: attachment`. Si le nombre d’objets ne correspond pas ou si du contenu actif est détecté (références externes, scripts ou attributs d’événements), la tâche entière échoue. `svg/manifest.json` associe les objets aux positions. Les nouvelles sorties utilisent toujours `schemaVersion: 2` et la lecture de la version `1` reste compatible.
+> Les SVG sont enregistrés comme `svg/objects/math-NNNNNN.svg` ou `tikz-NNNNNN.svg` avec `Content-Type: image/svg+xml` et `Content-Disposition: attachment`. Si le nombre d’objets ne correspond pas ou si du contenu actif est détecté (références externes, scripts ou attributs d’événements), la tâche entière échoue. `svg/manifest.json` associe les objets aux positions. Les nouvelles sorties utilisent toujours `schemaVersion: 2` et la lecture de la version `1` reste compatible. Si rien n’est extrait, `objects` est un tableau vide.
 >
 > - **Coordonnées (`coordinateSystem`).** `id` et `page` commencent à 1. L’unité est le point PDF (1/72 de pouce), avec l’origine dans le coin supérieur gauche, x vers la droite et y vers le bas.
 > - **Position connue (`placementStatus: "known"`)**
@@ -504,11 +504,9 @@ Si la tâche est encore en attente après 60 consultations, utilisez le `jobId` 
 
 Les polices envoyées sont privées. Seuls les administrateurs peuvent partager les leurs. Les autres utilisateurs peuvent lire l’original via TeX. Ne partagez que si la redistribution est autorisée.
 
-Tout nouveau partage exige des droits enregistrés, notamment pour le partage et la distribution de l’original. L’envoi de fichiers et l’importation de paquets non signés ne permettent pas encore de les enregistrer. Les polices déjà partagées restent disponibles.
-
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Envoyez un fichier TTF/OTF/TTC de 32 MiB maximum à `POST /api/v1/fonts` au format `application/octet-stream`. La limite pour `licenseText` est de 64 KiB.
+Envoyez un fichier TTF, OTF, TTC ou OTC de 32 MiB maximum à `POST /api/v1/fonts` au format `application/octet-stream`. La limite pour `licenseText` est de 64 KiB. Le serveur conserve le nom d’origine `.otc` et enregistre le fichier sous le nom `.ttc`. Un conflit de noms interrompt toute l’importation. Pour tous les formats, le serveur compare les noms de fichiers enregistrés sans distinguer les majuscules des minuscules.
 
 Utilisez un nom de fichier ASCII de 128 octets maximum, extension comprise.
 Envoyez une ligne JSON en UTF-8, LF et les octets de la police. Indiquez la taille totale dans Content-Length.
@@ -536,3 +534,5 @@ L’enregistrement vérifie aussi la compatibilité des polices héritées avec 
 Vérifiez que la licence autorise l’utilisation sur le serveur, l’incorporation et le partage. Envoyez un fichier à la fois, sans archive.
 
 Utilisez LuaLaTeX pour les polices variables. Les polices couleur ne sont pas prises en charge. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+Dans `faces[]`, `version` indique la version du fichier ou une chaîne vide si elle est inconnue. `licenseName` et `licenseText` ne figurent dans la réponse que si ces données sont lisibles. Vous pouvez enregistrer une police même si `fsType` est différent de zéro. Si l’incorporation est refusée lors de la conversion, le diagnostic peut indiquer `font-embedding-restricted`.

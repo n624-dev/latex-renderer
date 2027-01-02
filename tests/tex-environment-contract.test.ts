@@ -599,7 +599,8 @@ describe("Web and CLI TeX environment parity", () => {
     expect(adminScript).toContain("依存言語collection");
     expect(adminScript).toContain("watchManagerOperation");
     expect(adminScript).toContain("Admin APIへ再接続中");
-    expect(adminScript).toContain("詳細ログを表示");
+    expect(adminScript).toContain("詳細ログ");
+    expect(adminScript).toContain('adminMessage("detailedLog")');
     expect(adminScript).toMatch(
       /state\.activeOperationId\s*\|\|\s*state\.lastOperationId/,
     );

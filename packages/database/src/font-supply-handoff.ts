@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
 import {
-  allowsFontAcquisition,
   fontSupplyReviewSchema,
   type FontDispatch,
   type FontSupplyReview,
@@ -20,10 +19,10 @@ export function bindFontSupply(current: CurrentFontSupply) {
   const { entry, member, output } = review.supply;
   const { artifact, source } = entry.source;
   const archive = member === null ? undefined : planFontArchive(review.supply);
+  const collection = /\.otc$/i.test(entry.filename);
   const web = /\.woff2?$/i.test(entry.filename);
   if (archive) {
     if (
-      !allowsFontAcquisition(review.supply) ||
       (source === "debian-main" && !member?.startsWith("usr/share/fonts/")) ||
       artifact.sha256 === output.sha256 ||
       (web && entry.faces.length !== 1)
@@ -31,13 +30,13 @@ export function bindFontSupply(current: CurrentFontSupply) {
       throw unavailable();
   } else if (
     entry.source.source === "debian-main" ||
-    !web ||
-    entry.faces.length !== 1 ||
+    (!web && !collection) ||
+    (web && entry.faces.length !== 1) ||
     new Set(entry.engines).size !== entry.engines.length ||
-    entry.license?.basis !== "review" ||
-    entry.license.rights.unpack !== "allow" ||
     !isDeepStrictEqual(entry.source.artifact, entry.original) ||
-    output.sha256 === entry.original.sha256
+    (collection
+      ? !isDeepStrictEqual(output, entry.original)
+      : output.sha256 === entry.original.sha256)
   )
     throw unavailable();
   const kind = archive ? "font-archive-v1" : "font-supply-v1";

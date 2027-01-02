@@ -113,6 +113,58 @@ it.skipIf(!process.geteuid)(
   30000,
 );
 
+it("compares ticket key expiry as a time and saves it in UTC", () => {
+  vi.useFakeTimers({ now: new Date("2030-01-02T00:00:00.000Z") });
+  const db = new RendererDatabase(":memory:");
+  try {
+    db.migrate();
+    const ops = localRecovery(db, {
+      passwordPepper: () => Buffer.alloc(32, 2),
+      apiKeys: () => {
+        throw new Error("No API key needed");
+      },
+    });
+    const revoke = (expiresAt: string) =>
+      ops.revokeTicket("v1", { reason: "Rotation", expiresAt });
+    for (const [input, saved] of [
+      ["2030-01-01T20:00:00-08:00", "2030-01-02T04:00:00.000Z"],
+      ["2030-01-02T18:00:00+09:00", "2030-01-02T09:00:00.000Z"],
+      ["2030-01-02T10:00:00Z", "2030-01-02T10:00:00.000Z"],
+    ] as const) {
+      revoke(input);
+      expect(
+        db.raw.prepare("SELECT expires_at FROM revoked_tickets").all(),
+      ).toEqual([{ expires_at: saved }]);
+    }
+    for (const input of ["2030-01-02T08:00:00+09:00", "2030-01-02T00:00:00Z"])
+      expect(() => revoke(input)).toThrow(
+        expect.objectContaining({
+          code: "INVALID_EXPIRY",
+          message: "Expiry must be in the future",
+        }),
+      );
+    for (const input of [
+      "2030-01-03T00:00:00",
+      "2030-01-03",
+      "Jan 3 2030",
+      "2030-02-30T00:00:00Z",
+      "tomorrow",
+    ])
+      expect(() => revoke(input)).toThrow(
+        expect.objectContaining({
+          code: "INVALID_EXPIRY",
+          message: expect.stringContaining("UTC offset") as unknown,
+        }),
+      );
+    expect(
+      db.raw.prepare("SELECT expires_at FROM revoked_tickets").all(),
+    ).toEqual([{ expires_at: "2030-01-02T10:00:00.000Z" }]);
+  } finally {
+    db.close();
+    vi.useRealTimers();
+  }
+});
+
 function recoveryFixture(change?: string) {
   if (!process.geteuid) throw new Error("Linux required");
   vi.spyOn(process, "geteuid").mockReturnValue(0);

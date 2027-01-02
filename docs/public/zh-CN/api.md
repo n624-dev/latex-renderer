@@ -4,10 +4,10 @@ category: API
 title: 公开 API
 description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "df9a8cd9954c"
-translatedFrom: "a7644271da94"
+revision: "95e319b8f1ef"
+translatedFrom: "109ae973fc29"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -35,7 +35,7 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
   - `render:draft:read`：读取共享草稿的元数据和文件。
   - `render:draft:write`：打开、编辑和保存共享草稿。
   - `render:pdf:inspect`：为该密钥拥有的作业请求并读取 PDF 检查结果。
-  - `render:fonts:prepare`：Local MCP 仅获取并注册密钥所有者的个人字体。不勾选时，工具不会出现在列表中。该工具尚未推出。管理员须在签发新的渲染 API 密钥时明确选择此权限。该工具还需要 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`。轮换密钥、更新或重新连接不会为现有密钥添加此权限。 [自 v1.12.2 Stable 以来的权限变更](/zh-CN/docs/updates/#permission-changes)
+  - `render:fonts:prepare`：Local MCP 仅获取并注册密钥所有者的个人字体。不勾选时，工具不会出现在列表中。该工具推出前，管理网页的密钥签发表单中不会显示此权限。该工具还需要 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`。轮换密钥、更新或重新连接不会为现有密钥添加此权限。 [自 v1.12.2 Stable 以来的权限变更](/zh-CN/docs/updates/#permission-changes)
 - **使用短期令牌（`uploadTicket` 和 `jobTicket`）的操作**包括上传 ZIP、查询作业状态、取消作业、获取输出和删除作业。使用续期票据取消或删除任务时，密钥还需要 `render:create` 权限。
 
 读取或更改文档状态以及执行修订版清理的权限，需要在签发密钥时明确选择。
@@ -282,7 +282,7 @@ Web 和 CLI 的具体步骤参见[获取 PDF、PNG 和 SVG](/zh-CN/docs/outputs/
 
 > [!DETAILS] svg/manifest.json 的坐标与结构（schemaVersion 2）
 >
-> SVG 保存为 `svg/objects/math-NNNNNN.svg` 或 `tikz-NNNNNN.svg`，带有 `Content-Type: image/svg+xml` 和 `Content-Disposition: attachment`。若对象数量不符，或含外部引用、脚本、事件属性等主动内容，整个作业将失败。`svg/manifest.json` 记录对应关系。新输出始终使用 `schemaVersion: 2`，同时保留对旧版本 `1` 的读取兼容。
+> SVG 保存为 `svg/objects/math-NNNNNN.svg` 或 `tikz-NNNNNN.svg`，带有 `Content-Type: image/svg+xml` 和 `Content-Disposition: attachment`。若对象数量不符，或含外部引用、脚本、事件属性等主动内容，整个作业将失败。`svg/manifest.json` 记录对应关系。新输出始终使用 `schemaVersion: 2`，同时保留对旧版本 `1` 的读取兼容。没有可提取的内容时，`objects` 为空数组。
 >
 > - **坐标系（`coordinateSystem`）。** `id` 和 `page` 从 1 开始。单位是 PDF 点（1/72 英寸），原点在页面左上角，x 向右、y 向下。
 > - **位置已确定（`placementStatus: "known"`）**
@@ -504,11 +504,9 @@ Content-Length: <ZIP size in bytes>
 
 上传后仅本人可用。只有管理员能共享自己的字体。其他用户可通过 TeX 读取原文件，因此只能共享允许再分发的字体。
 
-新增共享需要有共享、分发原文件等授权记录。目前上传文件或导入未签名的字体包都无法添加这些记录。已共享的字体仍可使用。
-
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-使用 `POST /api/v1/fonts` 以 `application/octet-stream` 格式发送不超过 32 MiB 的 TTF/OTF/TTC 文件。`licenseText` 的上限为 64 KiB。
+使用 `POST /api/v1/fonts` 以 `application/octet-stream` 格式发送不超过 32 MiB 的 TTF、OTF、TTC 或 OTC 文件。`licenseText` 的上限为 64 KiB。服务器会记录原始的 `.otc` 文件名，并以 `.ttc` 为扩展名保存文件。若文件重名，整个导入操作都会停止。所有格式均按保存后的文件名比较，不区分大小写。
 
 文件名使用 ASCII，含扩展名在内最多 128 字节。
 依次发送一行 UTF-8 JSON、LF 和字体原始字节。将总字节数填入 Content-Length。
@@ -536,3 +534,5 @@ Content-Length: <ZIP size in bytes>
 请确认许可允许在服务器上使用、嵌入和共享。每次上传一个文件，不要打包。
 
 可变字体请用 LuaLaTeX。不支持彩色字体。 `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+`faces[]` 中的 `version` 是文件内的版本，未知时为空字符串。仅在可读取时返回 `licenseName` 和 `licenseText`。`fsType` 非零也可注册。如果转换时禁止嵌入字体，诊断中可能出现 `font-embedding-restricted`。

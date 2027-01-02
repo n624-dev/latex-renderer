@@ -5,6 +5,11 @@ dialog::backdrop { background: rgb(0 0 0 / 0.4); }
 dialog .pager .btn { min-block-size: calc(var(--control) + 1px); }
 /* The column never grows with its content, so only a code box scrolls sideways. */
 dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+/* Leave room for the native date, time and picker even with a scrollbar. */
+dialog input[type=datetime-local] { min-inline-size:0; }
+@media (max-width: 22rem) {
+  dialog:has(input[type=datetime-local]) { inline-size:calc(100% - 1rem); max-inline-size:100%; padding-inline:.75rem; }
+}
 .dialog-summary .retention-review { margin-block-start:.75rem; }
 .attributes.retention-review > li { grid-template-columns:minmax(0,1fr); border-block-start:var(--border); padding-block-start:.5rem; }
 @media(max-width:720px) {
@@ -18,10 +23,14 @@ dialog.retention-review form > .kv { grid-template-columns:subgrid; }
   dialog.retention-review form > .kv { grid-template-columns:minmax(0,1fr); row-gap:0; }
   dialog.retention-review form > .kv dd + dt { margin-block-start:.5rem; }
 }
-dialog .foot { display: flex; justify-content: flex-end; gap: 0.5rem; }
-dialog.retention-review .foot { flex-wrap:wrap; }
+dialog .foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+dialog .foot .btn { text-wrap:balance; }
 dialog fieldset { display: grid; gap: 0.75rem; margin: 0; padding: 0; border: 0; }
 dialog legend { padding: 0; margin-block-end: 0.5rem; font-size: var(--font-sm); font-weight: 500; float: inline-start; inline-size: 100%; }
+/* A full-width floated legend can retain the previous grid width in WebKit after a resize. */
+dialog fieldset[data-key-kind] { display:block; }
+dialog [data-key-kind] > legend { float:none; inline-size:auto; max-inline-size:100%; }
+dialog [data-key-kind] > .check + .check { margin-block-start:.75rem; }
 dialog .inline { display: flex; align-items: end; gap: 0.5rem; } dialog .inline .field { flex: 1; }
 
 
@@ -34,6 +43,24 @@ dialog.wide { inline-size:min(54rem,100% - 2rem); }
 .dialog-actions { flex-wrap:wrap; justify-content:flex-end; margin-block-start:var(--space-3); }
 .dialog-description { color:var(--text-muted); margin-block-end:var(--space-3); }
 .dialog-fields { align-items:start; }
+.admin-dialog:has(.request-info) .dialog-heading h2 { text-wrap:balance; }
+.dialog-summary .notice + .attributes { margin-block-start:var(--space-3); }
+.request-info dd { min-inline-size:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.request-info bdi { unicode-bidi:isolate; }
+.request-info bdi > span { display:inline-block; max-inline-size:100%; }
+[data-link] .stack { grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:var(--space-2); }
+[data-link] .stack > .actions { display:contents; }
+[data-link-query] { min-inline-size:0; }
+[data-link-next], [data-link-error] { grid-column:1/-1; }
+[data-link] .notice span { white-space:pre-wrap; overflow-wrap:anywhere; }
+[data-link], [data-link] label, [data-link] select, [data-link] .notice span { min-inline-size:0; }
+@media(min-width:481px) {
+  .dialog-fields:has(> .request-info) label:has(> select) { grid-template-columns:fit-content(45%) minmax(0,1fr); column-gap:var(--space-4); align-items:center; }
+}
+@media(max-width:480px) {
+  :is(.request-info, .admin-dialog > .details:has(.detail-list)) { display:block; }
+  :is(.request-info, .admin-dialog > .details:has(.detail-list)) dd + dt { margin-block-start:var(--space-2); }
+}
 .dialog-fields select:has(+ [data-selected]) { min-inline-size:0; }
 .dialog-summary > dl + .notice, dialog summary.btn + fieldset { margin-block-start:var(--space-3); }
 .dialog-json { max-height:65vh; }

@@ -4,10 +4,10 @@ category: Aplikacja internetowa
 title: Konwersja dokumentów w przeglądarce
 description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcześniejszych konwersji.
 navOrder: 12
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "c79be241a73a"
-translatedFrom: "ef14368d1581"
+revision: "14b03458a917"
+translatedFrom: "a0f49b052cc2"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -28,17 +28,23 @@ Wybierz folder lub ZIP i kliknij **Prześlij bez konwersji**, aby zapisać tymcz
 
 Do limitu trzech zadań wliczają się też te o nieznanym stanie. Jeśli dokumenty czekają, po przywróceniu połączenia wybierz **Wyślij ponownie**. Przeglądarka wznowi sprawdzanie przyjętych zadań.
 
+Jeśli na telefonie konwertujesz kilka dokumentów osobno, w wierszu nieudanej konwersji otwórz **Więcej działań** i wybierz **Wybierz poprawione pliki**.
+
 Aby użyć innego silnika niż LuaLaTeX, wybierz go w **Miejsce zapisu i opcje wyjściowe → Silnik**. [Środowisko renderowania](/app/environment/) pokazuje dostępne silniki i wyniki weryfikacji PDF i SVG. pLaTeX i upLaTeX wymagają kolekcji japońskiej na serwerze.
 
-**Sprawdź czcionki** Otwórz przesłane źródło lub menu zapisanej wersji. Kontrola używa wybranego silnika i czcionek. Nie pobiera ani nie zastępuje czcionek. Zapisz zmiany jako nową wersję. **Przykładowy tekst (opcjonalnie, do 32 jednostek UTF-16)** — Sprawdzane są tylko pojedyncze znaki przy jednoznacznym rozpoznaniu odmiany kroju w Runtime. Niesprawdzone znaki mogą być dostępne. Sama rejestracja nie potwierdza wczytania, kształtowania glifów ani osadzenia w PDF. Sprawdź dziennik i PDF.
+**Sprawdź czcionki** Otwórz przesłane źródło lub menu zapisanej wersji. Kontrola używa wybranego silnika i czcionek. Nie pobiera ani nie zastępuje czcionek. Zapisz zmiany jako nową wersję. **Przykładowy tekst (opcjonalnie)** Wpisz do 32 znaków. Niektóre znaki, np. emoji, liczą się podwójnie. Sama rejestracja nie potwierdza wczytania, kształtowania glifów ani osadzenia w PDF. Sprawdź dziennik i PDF.
 
-**[Dodatkowe czcionki](/app/fonts/)** — Podczas przesyłania podaj wersję, nazwę i pełną treść licencji. Wybierz czcionki w opcjach konwersji lub podczas zapisywania wersji w edytorze. Tylko administratorzy mogą je udostępniać. Wymagany LuaLaTeX lub XeLaTeX. Czcionki zmienne wymagają LuaLaTeX. Do 16 plików i łącznie 64 MiB. Zapisz wersję, aby użyć czcionek w następnym podglądzie. Istniejące zadania zachowają tę wersję. Wyłączenie blokuje nowe konwersje. Nie można usunąć czcionki używanej przez zadanie lub zapisaną wersję.
+**[Czcionki](/app/fonts/)** Sprawdź zajęte miejsce. Wybierz nazwę, aby zobaczyć odmiany, datę dodania i licencję. Przed udostępnieniem sprawdź ograniczenia osadzania każdej odmiany.
 
-Przed ponowną konwersją sprawdź w menu rewizji zapisane nazwy plików, wersje i identyfikatory czcionek.
+Wybierz dozwolone źródło. W Google Fonts i Fontsource wyszukaj nazwę, a w Debianie wpisz część nazwy pakietu. W Fontsource wybierz podzbiór. Użyta zostanie najnowsza wersja w formacie WOFF2. W GitHub Releases wpisz `owner/repository` i wybierz plik. Domyślnie wybrana jest najnowsza stabilna wersja. Przesyłanie plików wymaga osobnego uprawnienia.
 
-Przed ponowną konwersją sprawdź nazwy plików, wersje i identyfikatory przypiętych czcionek w wyniku lub w menu historii. Pierwotny PDF pozostaje bez zmian. Bieżące wersje nie zastępują tych, których nie można potwierdzić. Szczegóły konwersji pokazują również rodzinę i styl czcionki, jeśli te informacje są dostępne. Czcionki użyte w PDF znajdziesz w szczegółach tworzenia.
+Wszystkie style i powiązane rodziny są dodawane razem. Wybierz czcionki w opcjach konwersji lub podczas zapisywania wersji w edytorze. Wymagany LuaLaTeX lub XeLaTeX. Czcionki zmienne wymagają LuaLaTeX. Wybierz do 16 grup. Łączny limit dla wszystkich stylów to 64 pliki i 64 MiB. Zapisz wersję, aby użyć czcionek w następnym podglądzie. Istniejące zadania zachowają tę wersję. Wyłączenie blokuje nowe konwersje. Nie można usunąć czcionki używanej przez zadanie lub zapisaną wersję. Po usunięciu projektu jego wersje nie blokują już usunięcia czcionki.
 
-Nowe udostępnienie wymaga zapisania m.in. zgody na udostępnianie i rozpowszechnianie oryginału. Przesyłanie plików i import niepodpisanych pakietów jeszcze tego nie umożliwiają. Wcześniej udostępnione czcionki pozostają dostępne.
+Przed ponowną konwersją sprawdź nazwy plików i wersje przypiętych czcionek w wyniku lub w menu historii. Pierwotny PDF pozostaje bez zmian. Bieżące wersje nie zastępują tych, których nie można potwierdzić. Szczegóły konwersji pokazują również rodzinę i styl czcionki, jeśli te informacje są dostępne. Czcionki użyte w PDF znajdziesz w szczegółach tworzenia.
+
+Przesłane czcionki są prywatne. Tylko administratorzy mogą udostępniać własne czcionki. Inni użytkownicy mogą odczytać oryginał przez TeX. Udostępniaj tylko wtedy, gdy wolno rozpowszechniać plik.
+
+Przed udostępnieniem sprawdź warunki każdego pliku. Wyświetlony zakaz nie blokuje tej czynności. Administrator musi ustalić, czy udostępnianie jest dozwolone.
 
 ## Edycja dokumentu w przeglądarce {#ブラウザーで文書を編集する}
 
@@ -64,6 +70,8 @@ Edytor używa kodowania UTF-8. Pliki Shift_JIS lub EUC-JP otwórz w edytorze tek
 Początkowo powstaje tylko podgląd PNG pierwszej strony. Kolejne są generowane podczas otwierania. Gotowy PDF można pobrać w trakcie przygotowywania podglądów. Zobacz [Pobieranie PDF, PNG i SVG](/pl/docs/outputs/).
 
 ## Otwieranie wcześniejszych dokumentów i wyników {#以前の文書や結果を開く}
+
+Godziny są podane w strefie czasowej przeglądarki. Przy zmianie czasu porównaj znak ① lub ② obok godziny z oznaczeniami pod nagłówkiem.
 
 - **[Historia](/app/history/)** pokazuje postęp i pliki wynikowe. Do tej samej strony wyników możesz wrócić po zamknięciu przeglądarki.
 - W sekcji **[Projekty](/app/projects/)** znajdziesz zapisane dokumenty i rewizje. Aby ponownie przetworzyć wcześniejsze źródła, otwórz rewizję i kliknij **Konwertuj ponownie**.

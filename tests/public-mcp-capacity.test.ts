@@ -16,6 +16,7 @@ import {
 } from "../apps/remote-mcp/src/mcp-tool-output.js";
 import {
   DispatchCapacity,
+  DispatchFailure,
   dispatchLimits,
   gatewayCapacity,
   RequestBodies,
@@ -1784,4 +1785,39 @@ it("rechecks the public access token after waiting", async () => {
   await first;
   await expect(queued).rejects.toMatchObject({ code: "connection_revoked" });
   expect(f.agent).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["0", 1],
+  ["250", 3],
+])(
+  "waits %s ms for a busy Renderer before refusing a new transfer",
+  async (waitMs, attempts) => {
+    const { dispatch } = fixture({ GATEWAY_QUEUE_WAIT_MS: waitMs });
+    const attempt = vi
+      .fn()
+      .mockRejectedValue(new DispatchFailure("gateway_busy"));
+    const refused = expect(
+      dispatch.whenAvailable(signal, attempt),
+    ).rejects.toMatchObject({ code: "gateway_busy" });
+    await vi.advanceTimersByTimeAsync(Number(waitMs));
+    await refused;
+    expect(attempt).toHaveBeenCalledTimes(attempts);
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+it("sends an operation again only when it was refused before it started", async () => {
+  const { dispatch } = fixture();
+  const attempt = vi
+    .fn()
+    .mockRejectedValueOnce(new DispatchFailure("gateway_busy"))
+    .mockRejectedValueOnce(new DispatchFailure("outcome_unknown"));
+  const failed = expect(
+    dispatch.whenAvailable(signal, attempt, Infinity),
+  ).rejects.toMatchObject({ code: "outcome_unknown" });
+  await vi.advanceTimersByTimeAsync(100);
+  await failed;
+  expect(attempt).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
 });

@@ -4,10 +4,10 @@ category: AI en MCP
 title: AI-verbindingen (Je eigen server)
 description: Verbind ChatGPT of Claude met je eigen Renderer en beheer de toegang.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.9.0"
-revision: "44c1c31600f6"
-translatedFrom: "bad5ca51c41a"
+revision: "3afa89f08519"
+translatedFrom: "dfd0754ec736"
 ---
 
 Gebruik deze handleiding om via de openbare gateway verbinding te maken met je eigen server. [AI-verbindingen (Deze site)](/nl/docs/mcp/)
@@ -71,7 +71,7 @@ Bij oudere Renderers via HTTPS toont de gateway het lege selectievakje voor annu
 
 Ga terug en kies een machtiging als daarom wordt gevraagd. Bij verbinding met een code via een oudere agent toont Renderer het standaard uitgeschakelde vakje voor annuleren alleen als de app daarom vraagt. U kunt zo geen toestemming geven om te verwijderen.
 
-Controleer **Server**, **Account** en **Machtigingen** op de gateway. Kies **Verbinding bevestigen**.
+Controleer **Server**, **Account** en **Machtigingen** op de gateway. Ontbreekt het adres of de accountnaam? Klap de vermelding uit om de ID te controleren. Kies **Verbinding toestaan** als alles klopt.
 
 **Eerste bericht om de verbinding te controleren**
 

@@ -1,4 +1,21 @@
-import type { StructuredErrors, TexPass } from "@latex-renderer/contracts";
+import {
+  generatedFileNote,
+  texFileError,
+  type StructuredErrors,
+  type TexPass,
+} from "@latex-renderer/contracts";
+
+// Classify explicit refusals only. A missing file, an embedding error with
+// no stated restriction, or a selected font's fsType cannot establish cause.
+function embeddingRefused(message: string) {
+  return (
+    /\b(?:fonts?|fsType|licen[cs](?:e|ing))\b/i.test(message) &&
+    /\b(?:embedding|embedded|embed|subsetting|subset)\b/i.test(message) &&
+    /\b(?:not (?:allowed|permitted|licensed)|may not be (?:embedded|subset)|disallowed|forbidden|prohibit(?:s|ed)?|restrict(?:ed|ions?)|licen[cs]e (?:denies|does not (?:allow|permit)))\b/i.test(
+      message,
+    )
+  );
+}
 
 export function parseCompileLog(
   log: string,
@@ -7,6 +24,7 @@ export function parseCompileLog(
   fallbackMessage?: string,
 ): StructuredErrors {
   const errors: StructuredErrors["errors"] = [];
+  const failed = exitCode !== null && exitCode !== 0;
   const warnings: StructuredErrors["warnings"] = [];
   const coverage = {
     scannedLines: 0,
@@ -20,6 +38,7 @@ export function parseCompileLog(
   let lastTexPass: TexPass | undefined;
   let previousLine = "";
   const fileErrorMessages = new Set<string>();
+  const bibliographyFiles = new Set<string>();
   // Trailing whitespace does not distinguish two reports of the same error.
   const errorKey = (message: string) => message.trimEnd().slice(0, 2000);
   const bound = (
@@ -51,6 +70,7 @@ export function parseCompileLog(
     };
     bound(item, message);
     errors.push(item);
+    return item;
   };
   for (let start = 0; start < log.length;) {
     const newline = log.indexOf("\n", start);
@@ -120,15 +140,31 @@ export function parseCompileLog(
       addToolError("svg", line.slice("renderer: ".length), logLine);
       continue;
     }
-    const fileError = parseFileError(line);
-    if (fileError !== null) {
+    if (activeTexPass === undefined) {
+      const database =
+        /^Database file #\d+: (.+)$/.exec(line)?.[1] ??
+        /\bFound BibTeX data source '([^']+)'/.exec(line)?.[1];
+      if (database) bibliographyFiles.add(projectPath(database.trim()));
+    }
+    const located = parseFileError(line, activeTexPass !== undefined);
+    if (located !== null) {
+      const { generated, ...fileError } = located;
       fileErrorMessages.add(errorKey(fileError.message));
       if (errors.length >= 200) {
         coverage.errorsOmitted++;
       } else {
         fileError.logLine = logLine;
         if (activeTexPass) fileError.texPass = activeTexPass;
-        bound(fileError, explainTexError(fileError, log, start));
+        const explained = explainTexError(fileError, log, start);
+        bound(
+          fileError,
+          generated
+            ? explained.trimEnd() +
+                generatedFileNote(
+                  generatedFileOrigin(fileError.file, log, bibliographyFiles),
+                )
+            : explained,
+        );
         errors.push(fileError);
       }
       continue;
@@ -182,7 +218,17 @@ export function parseCompileLog(
     }
     const converter = /^(x?dvipdfmx):(warning|fatal):/.exec(line);
     if (converter?.[1] && converter[2] === "fatal") {
-      addToolError(converter[1], line, logLine);
+      const error = addToolError(converter[1], line, logLine);
+      if (
+        failed &&
+        error &&
+        priorLine.startsWith(converter[1] + ":warning:") &&
+        /\b(?:embedding|embedded|embed|subsetting|subset)\b/i.test(
+          error.message,
+        ) &&
+        embeddingRefused(priorLine.slice(0, 2000))
+      )
+        error.type = "font-embedding-restricted";
       continue;
     }
     // Only output outside a TeX pass can come from BibTeX and its variants.
@@ -240,13 +286,21 @@ export function parseCompileLog(
       continuationPrefix = source === undefined ? "    " : `(${source})`;
     }
   }
-  if (exitCode !== null && exitCode !== 0 && errors.length === 0) {
+  if (failed && errors.length === 0) {
     errors.push({
       file: projectPath(entrypoint),
       line: null,
       message:
         fallbackMessage ?? `Compilation failed with exit code ${exitCode}`,
     });
+  }
+  if (failed) {
+    for (const error of errors) {
+      if (!error.logLine || (error.tool && !/^x?dvipdfmx$/.test(error.tool)))
+        continue;
+      if (embeddingRefused(error.message))
+        error.type = "font-embedding-restricted";
+    }
   }
   return { success: exitCode === 0, exitCode, errors, warnings, coverage };
 }
@@ -274,9 +328,8 @@ function explainTexError(
     8,
   )) {
     if (
-      /^(?:! |RENDERER_|Latexmk: |Run number |.*\.(?:tex|sty|cls):\d+:)/i.test(
-        line,
-      )
+      /^(?:! |RENDERER_|Latexmk: |Run number )/i.test(line) ||
+      texFileError(line) !== null
     )
       break;
     context.push(line);
@@ -315,20 +368,43 @@ function explainTexError(
 
 function parseFileError(
   line: string,
-): StructuredErrors["errors"][number] | null {
-  const marker = /\.(?:tex|sty|cls):(\d+):/i.exec(line);
-  if (marker === null) return null;
-  const extensionEnd = marker.index + marker[0].indexOf(":");
-  const lineNumber = Number(marker[1]);
-  if (!Number.isSafeInteger(lineNumber)) return null;
-  const message = line.slice(marker.index + marker[0].length).trimStart();
+  inTexPass: boolean,
+): (StructuredErrors["errors"][number] & { generated: boolean }) | null {
+  const error = texFileError(line);
+  if (error === null || !Number.isSafeInteger(error.line)) return null;
+  // Other programs in the log can report a position in the same form.
+  if (
+    !inTexPass &&
+    !/\.(?:tex|sty|cls)$/i.test(error.path) &&
+    !/^\/work\/(?:input|output)\//.test(error.path)
+  )
+    return null;
+  const { message } = error;
   if (message.length === 0 || message.startsWith("==> Fatal error occurred"))
     return null;
   return {
-    file: projectPath(line.slice(0, extensionEnd)),
-    line: lineNumber > 0 ? lineNumber : null,
+    file: projectPath(error.path),
+    line: error.line > 0 ? error.line : null,
     message,
+    generated: error.path.startsWith("/work/output/"),
   };
+}
+
+/** Names the input a generated file comes from as far as the log shows it. */
+function generatedFileOrigin(
+  file: string,
+  log: string,
+  bibliographyFiles: ReadonlySet<string>,
+): string {
+  if (/\.bbl$/i.test(file))
+    return bibliographyFiles.size > 0 && bibliographyFiles.size <= 3
+      ? [...bibliographyFiles].join(", ")
+      : "the .bib files";
+  // \include writes one .aux file beside each chapter's name.
+  const chapter = file.replace(/\.aux$/i, ".tex");
+  return chapter !== file && file.includes("/") && log.includes(chapter)
+    ? chapter
+    : "the TeX files";
 }
 
 /** Reads the position BibTeX, pBibTeX and upBibTeX append to an error. */

@@ -31,6 +31,11 @@ import {
   replyLimit,
   unavailable,
 } from "@latex-renderer/database/font-handoff";
+import {
+  admitScheduledFamily,
+  type FamilyGrant,
+} from "./font-update-admission.js";
+import { withFamilyWorker } from "./font-family-dispatch.js";
 import { dispatchFonts } from "./font-dispatch.js";
 import {
   fontPreparationDigest,
@@ -45,6 +50,15 @@ import {
   assertMinimumFreeStorage,
   assertSourceWritable,
   assertUserStorageQuota,
+  assertFamilyFileCount,
+  checkCollectionNames,
+  fontFamilyGroups,
+  familyPin,
+  recordFontLookup,
+  isFamilyItem,
+  withFontUpdateOwner,
+  withFontUpdateWorker,
+  type FontUpdateWorker,
   lockdownGeneration,
   requestSignal,
   openStorageDirectory,
@@ -73,14 +87,17 @@ import {
   registeredFontDetail,
   registeredFontSearch,
 } from "@latex-renderer/contracts";
-import type {
-  FontBlob,
-  FontInspection,
-  FontRegistrationEvidence,
-  FontSource,
+import {
+  fontInspectionSchema,
+  texFontFilename,
+  type FontBlob,
+  type FontInspection,
+  type FontRegistrationEvidence,
+  type FontShareTerms,
+  type FontSource,
 } from "@latex-renderer/contracts/font-supply";
+import { fontContentBudget } from "./font-content.js";
 import { unpack, packHeader, maxHeader, invalidPack } from "./font-pack.js";
-import type { OfflinePackEvidence } from "./font-pack-evidence.js";
 import { diagnoseFonts } from "./font-diagnosis.js";
 import type { FontRecheck, FontRepair } from "./font-repair.js";
 import { inspectFont, maxFontBytes } from "./font-parser.js";
@@ -93,6 +110,30 @@ const exportIdleMs = 60_000;
 function detail(font: FontVersion) {
   const engines = fontEngines(font.faces);
   return { ...font, ...(engines && { engines }) };
+}
+
+// Only pass display fields to the administrator. Unregistered acquisitions
+// have embedded metadata but no recorded sharing decision.
+export function fontShareTerms(
+  file: Pick<FontVersion, "filename" | "faces"> &
+    Partial<Pick<FontVersion, "licenseName" | "licenseText">>,
+  share: FontShareTerms["share"],
+): FontShareTerms {
+  return {
+    filename: file.filename,
+    licenseName: file.licenseName ?? "",
+    licenseText: file.licenseText ?? "",
+    share,
+    faces: file.faces.map(
+      ({ family, style, fsType, licenseName, licenseText }) => ({
+        family,
+        style,
+        fsType,
+        ...(licenseName && { licenseName }),
+        ...(licenseText && { licenseText }),
+      }),
+    ),
+  };
 }
 
 function validate(value: string, max: number) {
@@ -117,11 +158,21 @@ function reservation(
   declaration: FontDeclaration,
   inspected: FontVersion["faces"],
   output: FontBlob,
+  localFamily = false,
 ) {
   const filename = declaration.filename;
-  const declaredVersion = validate(declaration.version, 256);
-  const licenseName = validate(declaration.licenseName, 256);
-  const licenseText = validate(declaration.licenseText, 65536);
+  const declaredVersion =
+    localFamily && declaration.version === ""
+      ? ""
+      : validate(declaration.version, 256);
+  const licenseName =
+    declaration.licenseName === ""
+      ? ""
+      : validate(declaration.licenseName, 256);
+  const licenseText =
+    declaration.licenseText === ""
+      ? ""
+      : validate(declaration.licenseText, 65536);
   const faces = JSON.stringify(inspected);
 
   const id = newId("font");
@@ -144,6 +195,28 @@ function reservation(
   };
 }
 
+type LocalInput = {
+  declaration: FontDeclaration;
+  bytes: Buffer;
+  originalFilename?: string;
+};
+function localInput({ declaration, bytes }: LocalInput): LocalInput {
+  const filename = texFontFilename(declaration.filename);
+  return filename === declaration.filename
+    ? { declaration, bytes }
+    : {
+        declaration: { ...declaration, filename },
+        bytes,
+        originalFilename: declaration.filename,
+      };
+}
+type BeginRegistration = (
+  files: readonly Pick<FontVersion, "filename" | "faces">[],
+) => Promise<void>;
+type ChooseLocalFamily = (
+  choices: Omit<ReturnType<typeof fontFamilyGroups>[number], "positions">[],
+) => readonly string[] | Promise<readonly string[]>;
+
 interface ReviewedInput {
   inspection: FontInspection;
   version: string;
@@ -158,10 +231,12 @@ function reviewedCandidate(
 ) {
   const { original, output, unpack, faces, filename } = inspection;
   validate(filename, maxFontFilenameBytes);
-  const licenseText = new TextDecoder("utf8", {
-    fatal: true,
-    ignoreBOM: true,
-  }).decode(readBlob(license.licenseText.sha256));
+  const licenseText = !license
+    ? ""
+    : new TextDecoder("utf8", {
+        fatal: true,
+        ignoreBOM: true,
+      }).decode(readBlob(license.licenseText.sha256));
   const row = {
     ...reservation(
       userId,
@@ -169,7 +244,7 @@ function reviewedCandidate(
         filename,
         version,
         licenseText,
-        licenseName: license.licenseName,
+        licenseName: license?.licenseName ?? "",
       },
       faces,
       output,
@@ -178,6 +253,9 @@ function reviewedCandidate(
   };
   const record = {
     fontId: row.id,
+    ...(inspection.originalFilename && {
+      originalFilename: inspection.originalFilename,
+    }),
     ownerUserId: userId,
     version,
     origin: source.source,
@@ -216,7 +294,11 @@ export class RendererFontStore {
     private readonly root: string,
     private readonly maxUserStorageBytes: number,
     private readonly minFreeStorageBytes: number,
-    private readonly actorInfo?: { type: string; id: string },
+    private readonly actorInfo?: {
+      type: string;
+      id: string;
+      appRead?: boolean;
+    },
     private readonly fontInspection?: { workerUid: number },
   ) {}
 
@@ -395,6 +477,79 @@ export class RendererFontStore {
     return { fontIds: fonts.map((font) => font.id) };
   }
 
+  // Internal family intake reuses the bounded local transfer. A chooser
+  // receives only display data and must return one complete group.
+  async importLocalFamily(
+    userId: string,
+    request: Request | readonly Request[],
+    choose: ChooseLocalFamily,
+    authorize: () => void,
+    scope?: "shared" | "private",
+    beginRegistration?: BeginRegistration,
+  ) {
+    const pack = request instanceof Request;
+    if (scope && !this.fontInspection?.workerUid) throw unavailable();
+    if (pack || scope === "shared") this.administrator(userId);
+    const uploads = pack ? [request] : request;
+    assertFamilyFileCount(uploads.length);
+    if (!uploads.length) throw invalidPack();
+    const security = this.actor(userId).security_version;
+    const generation = lockdownGeneration(this.db);
+    const deadline = performance.now() + fontUploadTimeoutMs;
+    const signal = AbortSignal.any([
+      ...uploads.map((file) => file.signal),
+      AbortSignal.timeout(fontUploadTimeoutMs),
+    ]);
+    const current = () => {
+      signal.throwIfAborted();
+      authorize();
+      if (pack || scope === "shared") this.administrator(userId);
+      assertSourceWritable(this.db);
+      if (
+        security !== this.actor(userId).security_version ||
+        generation === undefined ||
+        generation !== lockdownGeneration(this.db) ||
+        performance.now() >= deadline
+      )
+        throw unavailable();
+    };
+    const inputs: LocalInput[] = [];
+    const faces: FontVersion["faces"][] = [];
+    let total = 0;
+    for (const file of uploads) {
+      current();
+      await this.intake(userId, file, pack, current, (parts, inspections) => {
+        current();
+        for (const part of parts) {
+          total += part.bytes.length;
+          if (total > 64 * 1024 ** 2)
+            throw new AppError(
+              "FONT_LIMIT",
+              "Selected fonts exceed 64 MiB",
+              422,
+            );
+          inputs.push(part);
+        }
+        if (inspections) faces.push(...inspections);
+      });
+    }
+    if (this.fontInspection && faces.length !== inputs.length)
+      throw unavailable();
+    const [first] = await this.publish(
+      userId,
+      inputs,
+      signal,
+      pack,
+      current,
+      faces,
+      choose,
+      scope,
+      beginRegistration,
+    );
+    if (!first) throw invalidPack();
+    return { id: first.id };
+  }
+
   // Reserve before reading. Only completed, size-checked transfers need a
   // random-access buffer, and their slot stays held through publication.
   private async intake(
@@ -402,9 +557,14 @@ export class RendererFontStore {
     request: Request,
     pack: boolean,
     authorize?: () => void,
+    collect?: (
+      parts: LocalInput[],
+      inspections?: FontVersion["faces"][],
+    ) => void,
   ) {
     const securityVersion = this.actor(userId).security_version;
     const isolated = this.fontInspection;
+    if (isolated && !isolated.workerUid) throw unavailable();
     const expires = Date.now() + fontUploadTimeoutMs;
     const deadline = performance.now() + fontUploadTimeoutMs;
     const generation = lockdownGeneration(this.db);
@@ -482,7 +642,11 @@ export class RendererFontStore {
             this.db,
             userId,
             this.maxUserStorageBytes,
-            length === null ? 1 : Math.max(1, bytes - maxHeader - 1),
+            collect
+              ? 0
+              : length === null
+                ? 1
+                : Math.max(1, bytes - maxHeader - 1),
           );
           const apiUid = process.geteuid?.() ?? 0;
           const directory = isolated
@@ -539,7 +703,11 @@ export class RendererFontStore {
               }
               return [{ declaration, bytes: font }];
             };
-            const inputs = pack ? unpack(data, lf) : manual();
+            const inputs = (pack ? unpack(data, lf) : manual()).map(localInput);
+            if (pack)
+              checkCollectionNames(
+                inputs.map((input) => input.declaration.filename),
+              );
             if (isolated) {
               if (!directory || !isolated.workerUid) throw unavailable();
               checkWritable();
@@ -547,7 +715,7 @@ export class RendererFontStore {
                 this.db,
                 userId,
                 this.maxUserStorageBytes,
-                font.length,
+                collect ? 0 : font.length,
               );
               const faces = await dispatchFonts(
                 directory,
@@ -559,6 +727,10 @@ export class RendererFontStore {
                 checkWritable,
               );
               if (sha256Hex(await read()) !== sha256) throw unavailable();
+              if (collect) {
+                collect(inputs, faces);
+                return [];
+              }
               return await this.publish(
                 userId,
                 inputs,
@@ -567,6 +739,10 @@ export class RendererFontStore {
                 checkWritable,
                 faces,
               );
+            }
+            if (collect) {
+              collect(inputs);
+              return [];
             }
             return await this.publish(
               userId,
@@ -618,10 +794,361 @@ export class RendererFontStore {
       );
     }
     const [font] = await this.publish(userId, [
-      { declaration, bytes: Buffer.from(input) },
+      localInput({ declaration, bytes: Buffer.from(input) }),
     ]);
     if (!font) throw invalidPack();
     return font;
+  }
+
+  // Resolve the trusted peer locally. This path never accepts a client receipt.
+  private dispatch(userId: string, authorize: () => void) {
+    const workerUid = this.fontInspection?.workerUid;
+    if (!workerUid) throw unavailable();
+    return {
+      database: this.db,
+      storageRoot: this.root,
+      workerUid,
+      userId,
+      minFreeStorageBytes: this.minFreeStorageBytes,
+      authorize,
+    };
+  }
+  private shareFamily(userId: string, id: string) {
+    for (const member of this.db.fonts.change(this.actor(userId), id, "share"))
+      this.audit(userId, member, "share");
+  }
+  private rejectDuplicates(
+    userId: string,
+    scope: "private" | "shared",
+    hashes: string[],
+    except: string[] = [],
+  ) {
+    const existing = this.db.raw.prepare(
+      `SELECT id FROM font_versions WHERE state IN ('ready','disabled') AND scope=? AND (scope='shared' OR owner_user_id=?) AND sha256=? AND ${selectableFont()}`,
+    );
+    if (
+      hashes.some((hash) =>
+        existing
+          .all(scope, userId, hash)
+          .some((row) => !except.includes(String(row.id))),
+      )
+    )
+      throw new AppError("FONT_CONFLICT", "Font already registered", 409);
+  }
+  async applyFamily(
+    userId: string,
+    registration: {
+      pin: FontSource;
+      lookup?: import("@latex-renderer/contracts/font-supply").FontLookup;
+      observed?: ReadonlySet<string>;
+      inputs: readonly ReviewedInput[];
+      check: () => void;
+      readBlob: (hash: string) => Buffer;
+    },
+    expected: { id: string; revision: number } | null,
+    worker: FontUpdateWorker | undefined,
+    signal: AbortSignal,
+    authorize: () => void,
+    scope?: "private" | "shared",
+    scheduled?: {
+      operationId: string;
+      updateManager: { state(): Promise<unknown> };
+      current(): FamilyGrant | undefined;
+      started(id: string): void;
+    },
+  ) {
+    if (
+      scheduled &&
+      (scope || worker || !expected || !this.fontInspection?.workerUid)
+    )
+      throw unavailable();
+    if (scope && (worker || expected || !this.fontInspection?.workerUid))
+      throw unavailable();
+    const updates = new FontUpdates(this.db.raw);
+    const pin = structuredClone(registration.pin);
+    if (!isDeepStrictEqual(pin, familyPin(pin.itemId, registration.inputs)))
+      throw invalidPack();
+    const securityVersion = this.actor(userId).security_version;
+    const check = () => {
+      signal.throwIfAborted();
+      authorize();
+      if (scope !== "private") this.administrator(userId);
+      assertSourceWritable(this.db);
+      if (
+        this.actor(userId).security_version !== securityVersion ||
+        !isDeepStrictEqual(pin, registration.pin)
+      )
+        throw unavailable();
+    };
+    const { targetId, revision, expectedActive } = this.db.transaction(() => {
+      registration.check();
+      check();
+      if (scope)
+        this.rejectDuplicates(
+          userId,
+          scope,
+          registration.inputs.map((f) => f.inspection.output.sha256),
+        );
+      const existing = this.db.raw
+        .prepare(
+          `SELECT t.id,t.revision,t.enabled,t.removed_revision,o.id AS active,r.font_id FROM font_update_targets t
+        LEFT JOIN font_update_operations o ON o.target_id=t.id AND o.role='active'
+        LEFT JOIN font_update_registrations r ON r.operation_id=o.id AND r.position=0
+        WHERE t.owner_user_id=? AND t.provider=? AND t.item_id=?`,
+        )
+        .get(userId, pin.source, pin.itemId);
+      if (expected) {
+        if (
+          !existing ||
+          existing.revision !== expected.revision ||
+          existing.font_id !== expected.id ||
+          !existing.enabled ||
+          typeof existing.active !== "string"
+        )
+          throw unavailable();
+        return {
+          targetId: Number(existing.id),
+          revision: expected.revision,
+          expectedActive: existing.active,
+        };
+      }
+      if (scope && existing?.active)
+        throw new AppError("FONT_CONFLICT", "Font already registered", 409);
+      if (
+        existing?.active ||
+        (existing && !existing.enabled && !existing.removed_revision)
+      )
+        throw unavailable();
+      const targetId = existing
+        ? Number(existing.id)
+        : updates.create(userId, pin.source, pin.itemId);
+      const revision = existing?.enabled
+        ? Number(existing.revision)
+        : updates.configure(targetId, Number(existing?.revision ?? 0), {
+            enabled: true,
+            normal: false,
+            security: false,
+            pin: "preserve",
+          }).revision;
+      return { targetId, revision, expectedActive: null };
+    });
+    const publish = async (
+      id: string,
+      checkOwner: () => void,
+      checkApplication?: () => Promise<void>,
+    ) => {
+      const current = () => {
+        check();
+        checkOwner();
+        return true;
+      };
+      try {
+        scheduled?.started(id);
+        const [first] = await this.stageUpdate(
+          userId,
+          id,
+          registration.inputs,
+          registration.readBlob,
+          signal,
+          current,
+          registration.check,
+        );
+        if (!first) throw invalidPack();
+        const activate = (reader: FontUpdateWorker) =>
+          updates.switchSelection(
+            this.root,
+            {
+              id,
+              revision: revision + 1,
+              expectedActive,
+              action: "activate",
+            },
+            reader,
+            (members) => {
+              if (scope)
+                this.rejectDuplicates(
+                  userId,
+                  scope,
+                  registration.inputs.map((f) => f.inspection.output.sha256),
+                );
+              registration.check();
+              current();
+              if (scope || scheduled)
+                assertMinimumFreeStorage(this.root, this.minFreeStorageBytes);
+              assertUserStorageQuota(
+                this.db,
+                userId,
+                this.maxUserStorageBytes,
+                0,
+              );
+              for (const member of members)
+                this.audit(userId, member, "import");
+            },
+            signal,
+            scope || scheduled
+              ? () => {
+                  if (scope) {
+                    check();
+                    if (scope === "shared") this.shareFamily(userId, first);
+                    check();
+                  }
+                  if (!registration.lookup || !registration.observed)
+                    throw invalidPack();
+                  recordFontLookup(
+                    this.db.raw,
+                    id,
+                    registration.lookup,
+                    registration.observed,
+                  );
+                }
+              : undefined,
+            checkApplication,
+          );
+        if (worker) await activate(worker);
+        else if (scope || scheduled)
+          await withFamilyWorker(
+            this.dispatch(userId, current),
+            registration.inputs.map(({ inspection }) => ({
+              filename: inspection.filename,
+              bytes: registration.readBlob(inspection.output.sha256),
+              faces: inspection.faces,
+            })),
+            signal,
+            activate,
+          );
+        else throw unavailable();
+        return { id: first, targetId, revision: revision + 1 };
+      } catch (error) {
+        this.db.cleanupTransaction(() => {
+          if (
+            this.db.raw
+              .prepare(
+                "SELECT 1 FROM font_update_operations WHERE id=? AND status='running'",
+              )
+              .get(id)
+          )
+            updates.fail(id, signal.aborted ? "cancelled" : "validation");
+        });
+        throw error;
+      }
+    };
+    if (scheduled) {
+      let published: Awaited<ReturnType<typeof publish>> | undefined;
+      await admitScheduledFamily(
+        {
+          database: this.db,
+          root: this.root,
+          updateManager: scheduled.updateManager,
+        },
+        {
+          operationId: scheduled.operationId,
+          ownerId: userId,
+          securityVersion,
+          targetId,
+          revision,
+          priority: "normal",
+          pin,
+          reviewSha256: pin.artifact.sha256,
+        },
+        () => scheduled.current(),
+        () => {
+          registration.check();
+          check();
+        },
+        async (id, owner, application) => {
+          published = await publish(id, owner, application);
+        },
+        signal,
+      );
+      if (!published) throw unavailable();
+      return published;
+    }
+    return withFontUpdateOwner(
+      this.db,
+      this.root,
+      {
+        type: "apply",
+        ownerId: userId,
+        securityVersion,
+        targetId,
+        revision,
+        pin,
+        reviewSha256: pin.artifact.sha256,
+      },
+      (id, at, _grant, directoryId) => {
+        registration.check();
+        check();
+        updates.start(
+          targetId,
+          revision,
+          { id, type: "apply", priority: "normal", pin, directoryId },
+          at,
+        );
+        return id;
+      },
+      publish,
+      scope === "private"
+        ? () => {
+            check();
+            return true;
+          }
+        : undefined,
+    );
+  }
+
+  async rollbackFamily(
+    userId: string,
+    expected: { id: string; revision: number },
+    worker: FontUpdateWorker,
+    signal: AbortSignal,
+    authorize: () => void,
+  ) {
+    const version = this.actor(userId).security_version;
+    const generation = lockdownGeneration(this.db);
+    const current = () => {
+      signal.throwIfAborted();
+      authorize();
+      this.administrator(userId);
+      assertSourceWritable(this.db);
+      return (
+        generation !== undefined &&
+        generation === lockdownGeneration(this.db) &&
+        version === this.actor(userId).security_version
+      );
+    };
+    if (!current()) throw unavailable();
+    const row = this.db.raw
+      .prepare(
+        `SELECT a.id AS active,p.id AS previous,t.item_id FROM font_update_targets t
+      JOIN font_update_operations a ON a.target_id=t.id AND a.role='active'
+      JOIN font_update_registrations r ON r.operation_id=a.id AND r.position=0
+      JOIN font_update_operations p ON p.target_id=t.id AND p.role='last_good'
+      WHERE r.font_id=? AND t.owner_user_id=? AND t.revision=?`,
+      )
+      .get(expected.id, userId, expected.revision);
+    if (!row || !isFamilyItem(String(row.item_id))) throw unavailable();
+    const request = {
+      id: String(row.previous),
+      revision: expected.revision,
+      expectedActive: String(row.active),
+      action: "rollback" as const,
+    };
+    await withFontUpdateWorker(
+      this.db,
+      this.root,
+      request.id,
+      current,
+      async (recheck) => {
+        await new FontUpdates(this.db.raw).switchSelection(
+          this.root,
+          request,
+          worker,
+          recheck,
+          signal,
+        );
+      },
+      "rollback",
+    );
   }
 
   // Internal handoff only. Intake supplies verified inspections and reviewed
@@ -633,7 +1160,7 @@ export class RendererFontStore {
     readBlob: (sha256: string) => Buffer,
     signal: AbortSignal,
     isCurrent: () => boolean,
-    pack?: OfflinePackEvidence,
+    checkBatch?: () => void,
   ) {
     const updates = new FontUpdates(this.db.raw);
     const securityVersion = this.actor(userId).security_version;
@@ -647,32 +1174,47 @@ export class RendererFontStore {
         throw unavailable();
     };
     checkWritable();
-    if (!inputs.length || inputs.length > 16) throw invalidPack();
-    const prepared = pack
-      ? await (
-          await import("./font-pack-evidence.js")
-        ).preparePackEvidence(pack, readBlob, checkWritable)
-      : undefined;
-    const read = prepared?.readBlob ?? readBlob;
-    const candidates = inputs.map((input) =>
-      reviewedCandidate(userId, input, read),
-    );
+    assertFamilyFileCount(inputs.length);
+    if (!inputs.length) throw invalidPack();
+    // Pin the actual inspected contents before creating a staging row. The
+    // outer archive belongs to the source adapter, not the storage inventory.
+    checkCollectionNames(inputs.map(({ inspection }) => inspection.filename));
+    const verified = new Map<string, Buffer>();
+    const budget = fontContentBudget("family");
+    const candidates = structuredClone(inputs).map((input) => {
+      const inspection = fontInspectionSchema.parse(input.inspection);
+      assertDistinctFontFaces([inspection]);
+      const { original, output, unpack } = inspection;
+      for (const blob of [
+        original,
+        output,
+        ...(unpack ? [unpack.options] : []),
+      ]) {
+        budget.record(blob);
+        if (verified.has(blob.sha256)) continue;
+        checkWritable();
+        const bytes = readBlob(blob.sha256);
+        if (!Buffer.isBuffer(bytes) || bytes.length !== blob.size)
+          throw invalidPack();
+        const copy = Buffer.from(bytes);
+        if (sha256Hex(copy) !== blob.sha256) throw invalidPack();
+        verified.set(blob.sha256, copy);
+      }
+      return reviewedCandidate(userId, { ...input, inspection }, readBlob);
+    });
     return this.storeFiles(
       signal,
       checkWritable,
       () => {
-        const blobs = updates.stage(
-          operationId,
-          candidates,
-          prepared?.evidence,
-        );
+        checkBatch?.();
+        const blobs = updates.stage(operationId, candidates);
         assertUserStorageQuota(this.db, userId, this.maxUserStorageBytes, 0);
         assertMinimumFreeStorage(
           this.root,
           this.minFreeStorageBytes + this.db.fonts.pendingBytes(),
         );
         return distinctBlobs(blobs, ({ sha256, size }) => () => {
-          const bytes = read(sha256);
+          const bytes = verified.get(sha256) ?? readBlob(sha256);
           if (bytes.length !== size || sha256Hex(bytes) !== sha256)
             throw invalidPack();
           return bytes;
@@ -681,6 +1223,7 @@ export class RendererFontStore {
       () => {
         assertUserStorageQuota(this.db, userId, this.maxUserStorageBytes, 0);
         const ids = candidates.map(({ row }) => row.id);
+        checkBatch?.();
         updates.finishStage(operationId, ids);
         return ids;
       },
@@ -826,7 +1369,7 @@ export class RendererFontStore {
 
   private async publish(
     userId: string,
-    inputs: { declaration: FontDeclaration; bytes: Buffer }[],
+    inputs: LocalInput[],
     signal?: AbortSignal,
     pack = false,
     checkWritable = () => {
@@ -836,23 +1379,69 @@ export class RendererFontStore {
       else this.actor(userId);
     },
     verified?: FontVersion["faces"][],
+    choose?: ChooseLocalFamily,
+    scope?: "shared" | "private",
+    beginRegistration?: BeginRegistration,
   ) {
     checkWritable();
-    const files = inputs.map(({ declaration, bytes }, index) => {
-      const filename = validate(declaration.filename, maxFontFilenameBytes);
-      const inspected = this.fontInspection
-        ? verified?.[index]
-        : inspectFont(filename, bytes);
-      if (!inspected) throw unavailable();
-      const row = reservation(userId, declaration, inspected, {
-        sha256: sha256Hex(bytes),
-        size: bytes.length,
-      });
-      return {
-        bytes,
-        row: { ...row, ...(pack && { origin: "offline-pack" }) },
-      };
-    });
+    checkCollectionNames(inputs.map(({ declaration }) => declaration.filename));
+    const inspectedFiles = inputs.map(
+      ({ declaration, bytes, originalFilename }, index) => {
+        const filename = validate(declaration.filename, maxFontFilenameBytes);
+        const inspected = this.fontInspection
+          ? verified?.[index]
+          : inspectFont(filename, bytes);
+        if (!inspected) throw unavailable();
+        const row = reservation(
+          userId,
+          declaration,
+          inspected,
+          { sha256: sha256Hex(bytes), size: bytes.length },
+          Boolean(choose),
+        );
+        if (originalFilename) row.charge += Buffer.byteLength(originalFilename);
+        return {
+          originalFilename,
+          bytes,
+          faces: inspected,
+          filename,
+          row: { ...row, ...(pack && { origin: "offline-pack" }) },
+        };
+      },
+    );
+    let files = inspectedFiles;
+    if (choose) {
+      const groups = fontFamilyGroups(inspectedFiles);
+      const names =
+        groups.length === 1
+          ? groups[0]?.names
+          : await choose(
+              groups.map(({ names, families, fileCount, faceCount }) =>
+                structuredClone({ names, families, fileCount, faceCount }),
+              ),
+            );
+      const selected = groups.find(
+        (group) =>
+          names &&
+          names.length === group.names.length &&
+          group.names.every((name) => names.includes(name)),
+      );
+      if (!selected) throw invalidPack();
+      files = inspectedFiles.filter((_, i) => selected.positions.includes(i));
+      assertDistinctFontFaces(files);
+      if (files.length > 1) {
+        const extra = Buffer.byteLength(
+          JSON.stringify(files.map(({ row }) => row.id)),
+        );
+        for (const { row } of files) row.charge += extra;
+      }
+      checkWritable();
+    }
+    if (scope) {
+      if (!beginRegistration) throw unavailable();
+      await beginRegistration(files);
+      checkWritable();
+    }
     const charge = files.reduce((sum, file) => sum + file.row.charge, 0);
     return this.storeFiles(
       signal,
@@ -868,7 +1457,21 @@ export class RendererFontStore {
           this.root,
           this.minFreeStorageBytes + this.db.fonts.pendingBytes() + charge,
         );
-        for (const { row } of files) this.db.fonts.reserve(row);
+        if (scope)
+          this.rejectDuplicates(
+            userId,
+            scope,
+            files.map((f) => f.row.sha256),
+          );
+        for (const { row, originalFilename } of files) {
+          this.db.fonts.reserve(row);
+          if (originalFilename)
+            this.db.raw
+              .prepare(
+                "INSERT INTO font_collection_names(font_id,original_filename) VALUES (?,?)",
+              )
+              .run(row.id, originalFilename);
+        }
         return files.map(({ row: { id, sha256, size }, bytes }) => ({
           id,
           sha256,
@@ -880,16 +1483,78 @@ export class RendererFontStore {
         // Staging rows are already charged, including the serialized faces.
         if (this.fontInspection)
           assertUserStorageQuota(this.db, userId, this.maxUserStorageBytes, 0);
-        return files.map(({ row: { id } }) => {
+        if (choose && files.length > 1)
+          this.db.fonts.bindLocalFamily(files.map(({ row }) => row.id));
+        const published = files.map(({ row: { id } }) => {
           this.db.fonts.requireStaging(id);
           this.db.fonts.finish(id, "ready");
           this.audit(userId, id, pack ? "import" : "upload");
           return this.inspect(userId, id);
         });
+        const first = published[0];
+        if (choose && first && published.length > 1)
+          this.db.fonts.requireLocalFamily(first.id);
+        if (scope && first) {
+          checkWritable();
+          assertMinimumFreeStorage(this.root, this.minFreeStorageBytes);
+          this.rejectDuplicates(
+            userId,
+            scope,
+            files.map((f) => f.row.sha256),
+            published.map((p) => p.id),
+          );
+          if (scope === "shared") this.shareFamily(userId, first.id);
+          checkWritable();
+        }
+        return published;
       },
       () => {
         for (const { row } of files) this.db.fonts.finish(row.id, "deleting");
       },
+      scope
+        ? async (commit) => {
+            if (!this.fontInspection?.workerUid || !signal) throw unavailable();
+            return withFamilyWorker(
+              this.dispatch(userId, checkWritable),
+              files,
+              signal,
+              async (worker) => {
+                const lease = worker.current();
+                if (!lease) throw unavailable();
+                await worker.loadAndVerify(
+                  {
+                    ...lease,
+                    nonce: newId("load"),
+                    operationId: newId("local"),
+                    revision: 0,
+                    fonts: files.flatMap(({ row, faces }) =>
+                      faces.map(({ index }) => ({
+                        id: row.id,
+                        scope: "private" as const,
+                        faceIndex: index,
+                        output: { sha256: row.sha256, size: row.size },
+                      })),
+                    ),
+                  },
+                  signal,
+                );
+                for (const {
+                  row: { sha256, size },
+                } of files) {
+                  checkWritable();
+                  await verifyStorageFile(
+                    this.root,
+                    "fonts/" + sha256,
+                    { size, sha256 },
+                    "Font",
+                  );
+                }
+                await worker.recheckHandoff?.();
+                return commit();
+              },
+            );
+          }
+        : undefined,
     );
   }
 
@@ -899,6 +1564,7 @@ export class RendererFontStore {
     reserve: () => StoredBlob[],
     finish: () => T,
     abandon: () => void,
+    verify?: (commit: () => T) => Promise<T>,
   ) {
     const directory = join(this.root, "fonts");
     await mkdir(directory, { recursive: true, mode: 0o770 });
@@ -953,10 +1619,12 @@ export class RendererFontStore {
           "Font",
         );
       }
-      return this.db.transaction(() => {
-        checkWritable();
-        return finish();
-      });
+      const commit = () =>
+        this.db.transaction(() => {
+          checkWritable();
+          return finish();
+        });
+      return verify ? await verify(commit) : commit();
     } catch (error) {
       if (reserved) this.db.cleanupTransaction(abandon);
       throw error;
@@ -969,6 +1637,32 @@ export class RendererFontStore {
     this.actor(userId);
     return this.db.fonts.list(userId, after).map(detail);
   }
+  familyPage(
+    userId: string,
+    scope: FontVersion["scope"],
+    cursor?: string,
+    limit = 20,
+  ) {
+    return this.db.readSnapshot(() => {
+      this.actor(userId);
+      pageSize(limit, { maxSize: 50 });
+      const key = "font-families-" + scope;
+      const after = decodePageCursor(cursor, ["id"], key)?.id ?? "";
+      if (after && !fontIdSchema.safeParse(after).success)
+        throw new AppError("INVALID_CURSOR", "Cursor is invalid", 400);
+      const items = this.db.fonts.families(userId, scope, after, limit + 1);
+      const hasMore = items.length > limit;
+      if (hasMore) items.pop();
+      const last = items.at(-1);
+      return {
+        items,
+        hasMore,
+        nextCursor:
+          hasMore && last ? encodePageCursor({ id: last.id }, key) : null,
+      };
+    });
+  }
+
   page(userId: string, cursor?: string, limit = 20, includeFaces = false) {
     this.actor(userId);
     pageSize(limit, { maxSize: 50 });
@@ -1015,8 +1709,22 @@ export class RendererFontStore {
   }
 
   inspect(userId: string, id: string) {
-    this.actor(userId);
-    return detail(this.db.fonts.inspect(userId, id));
+    const actor = this.actor(userId);
+    const font = this.db.fonts.inspect(userId, id);
+    if (
+      !this.actorInfo?.appRead ||
+      this.actorInfo.id !== userId ||
+      actor.role === "user" ||
+      font.scope !== "private" ||
+      font.state !== "ready"
+    )
+      return detail(font);
+    const shareTerms: FontShareTerms[] = this.db.fonts
+      .selectionFiles(userId, font, false)
+      .map((file) =>
+        fontShareTerms(file, this.db.fonts.rights(userId, file.id).share),
+      );
+    return { ...detail(font), shareTerms };
   }
   change(userId: string, id: string, action: "share" | "disable" | "delete") {
     this.db.transaction(() => {
@@ -1024,8 +1732,8 @@ export class RendererFontStore {
       const user = this.actor(userId);
       if (action === "share")
         assertDistinctFontFaces([this.db.fonts.inspect(userId, id)]);
-      this.db.fonts.change(user, id, action);
-      this.audit(userId, id, action);
+      for (const member of this.db.fonts.change(user, id, action))
+        this.audit(userId, member, action);
     });
   }
 }
@@ -1059,7 +1767,11 @@ export function fontStoreForRequest(
     deps.storageRoot,
     deps.maxUserStorageBytes,
     deps.minFreeStorageBytes ?? 0,
-    actor,
+    {
+      type: actor.type,
+      id: actor.id,
+      appRead: actor.type === "user" && action === "read",
+    },
     deps.fontInspection,
   );
 }

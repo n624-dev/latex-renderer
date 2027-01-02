@@ -32,29 +32,18 @@ import {
 import {
   debianPreparationAdmission,
   prepareDebianFonts,
-  prepareDirectReleaseFonts,
   prepareReleaseFonts,
-  directReleasePreparationAdmission,
   releasePreparationAdmission,
   type DebianPreparation,
-  type DirectReleasePreparation,
   type ReleasePreparation,
 } from "../packages/renderer-core/src/font-preparation-supply.js";
-import { fontReviewStore } from "../packages/renderer-core/src/font-review-store.js";
-import * as reviewSource from "../packages/renderer-core/src/font-review-bundle.js";
 import { RendererFontStore } from "../packages/renderer-core/src/font-store.js";
-import {
-  bundle,
-  ledger,
-  ledgerReview,
-  ledgerTime,
-} from "./fixtures/font-review-ledger.js";
 import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
 import { defined } from "./helpers/assert-defined.js";
 import { debianFixture } from "./helpers/debian-font.js";
 import { archiveResponse } from "./helpers/font-archive.js";
 import { registration } from "./helpers/font-evidence.js";
-import { approvalFor, encode, release } from "./helpers/font-review.js";
+import { approvalFor, observation, release } from "./helpers/font-review.js";
 import { authority } from "./helpers/fontsource.js";
 import { offlineSigningKeys } from "./helpers/offline-signing.js";
 import { identity } from "./helpers/web-font.js";
@@ -154,15 +143,12 @@ function fixture(files = [fixtureFile("woff2", false)]) {
   const store = authority();
   const { db, path } = store;
   const workerDb = store.open();
-  const apiReviews = store.open();
-  const workerReviews = store.open();
   const controller = new AbortController();
   const shutdown = new AbortController();
   onTestFinished(() => {
     controller.abort();
     shutdown.abort();
-    for (const connection of [apiReviews, workerReviews, workerDb])
-      connection.close();
+    workerDb.close();
   });
   const storageRoot = dirname(path);
   vi.stubEnv("RENDERER_RUNTIME_MODE", "classic");
@@ -235,13 +221,15 @@ function fixture(files = [fixtureFile("woff2", false)]) {
       })),
     },
   };
-  function service(connection: typeof db, reviews: typeof db) {
+  function service(connection: typeof db) {
     const live = structuredClone(state);
-    const register = { complete: true, approvals: structuredClone(approvals) };
+    const register = {
+      complete: true,
+      entries: files.map((file) => observation(file.input)),
+    };
     const inspections = structuredClone(files.map((file) => file.expected));
-    const operation: ReleasePreparation = {
+    const owner: ReleasePreparation = {
       db: connection,
-      reviews,
       storageRoot,
       maxUserStorageBytes: 1024 ** 2,
       preparationId: "internal-operation",
@@ -254,10 +242,7 @@ function fixture(files = [fixtureFile("woff2", false)]) {
       },
       current: () => live,
       authorize: () => "acquire",
-    };
-    const owner: DirectReleasePreparation = {
-      ...operation,
-      register: { now: () => Date.now(), current: () => register },
+      source: { now: () => Date.now(), current: () => register },
       expected: (pin, digest) =>
         inspections[
           approvals.findIndex(
@@ -265,13 +250,10 @@ function fixture(files = [fixtureFile("woff2", false)]) {
           )
         ],
     };
-    return { operation, owner, live, register, inspections };
+    return { owner, live, register, inspections };
   }
-  const api = service(db, apiReviews);
-  const worker = service(workerDb, workerReviews);
-  const catalogue = fontReviewStore(db, api.owner.register);
-  for (const { input } of files)
-    catalogue.add(input.record.entry.source, encode(input));
+  const api = service(db);
+  const worker = service(workerDb);
   const row = registration();
   const documents = [
     row.licenseText,
@@ -287,7 +269,7 @@ function fixture(files = [fixtureFile("woff2", false)]) {
   const requests: ReturnType<typeof releasePreparationAdmission>[] = [];
   const deliverClaim = vi.fn((id: string) => {
     requests.push(
-      directReleasePreparationAdmission(
+      releasePreparationAdmission(
         worker.owner,
         requests.length,
         id,
@@ -297,7 +279,7 @@ function fixture(files = [fixtureFile("woff2", false)]) {
     return true;
   });
   const run = () =>
-    prepareDirectReleaseFonts(
+    prepareReleaseFonts(
       api.owner,
       { workerUid: uid, blobs, deliverClaim },
       controller.signal,
@@ -394,7 +376,6 @@ function fixture(files = [fixtureFile("woff2", false)]) {
     files,
     documents,
     approvals,
-    catalogue,
     controller,
     shutdown,
     storageRoot,
@@ -411,159 +392,6 @@ function fixture(files = [fixtureFile("woff2", false)]) {
     refused,
   };
 }
-
-function ledgerFixture() {
-  vi.spyOn(Date, "now").mockReturnValue(ledgerTime);
-  const read = vi
-    .spyOn(reviewSource, "readReviewBundle")
-    .mockReturnValue(bundle());
-  const file = fixtureFile("ttf", true);
-  file.input = ledgerReview();
-  const f = fixture([file]);
-  const api = f.api.operation;
-  const worker = f.worker.operation;
-  const run = () =>
-    prepareReleaseFonts(
-      api,
-      { workerUid: uid, blobs: f.blobs, deliverClaim: f.deliverClaim },
-      f.controller.signal,
-    );
-  const admit = (id: string) =>
-    releasePreparationAdmission(worker, 0, id, f.shutdown.signal);
-  f.deliverClaim.mockImplementation((id) => {
-    f.requests.push(admit(id));
-    return true;
-  });
-  return { f, file, read, run, admit, api, worker };
-}
-
-it.each(["approved", "changed face", "changed frame"])(
-  "checks the %s ZIP reply against the independent application ledger on both sides",
-  async (mode) => {
-    const { f, file, run } = ledgerFixture();
-    const { result, work } = await f.start(run);
-    if (mode !== "approved") {
-      // Both responses pass the catalogue summary. The second changes
-      // only JSON key order in the authenticated frame.
-      const inspection = file.expected.inspection;
-      const face = defined(inspection.faces[0]);
-      const frame = inspectionFrame("ttf", inspection.output, [
-        mode === "changed face" ? { ...face, math: true } : face,
-      ]);
-      expect(frame).not.toEqual(file.frame.toString());
-      file.response = archiveResponse(
-        defined(file.input.record.member),
-        Buffer.from(frame),
-        file.original,
-      );
-    }
-    expect(await work()).toBe(true);
-    expect(await result).toBe(mode === "approved" ? "attempted" : "failed");
-    if (mode === "approved") {
-      expect(f.stage).toHaveBeenCalledOnce();
-      await f.clean();
-    } else await f.refused();
-  },
-);
-
-const ledgerFaults = [
-  "empty",
-  "expired",
-  "version",
-  "evidence",
-  "register",
-  "expected",
-  "digest",
-  "permission",
-] as const;
-
-function invalidateLedger(
-  { f, read, api, worker }: ReturnType<typeof ledgerFixture>,
-  side: "api" | "worker",
-  fault: (typeof ledgerFaults)[number],
-) {
-  const owner = side === "api" ? api : worker;
-  if (fault === "empty") read.mockReturnValue(bundle(ledger([])));
-  if (fault === "expired")
-    read.mockReturnValue(bundle({ ...ledger(), expiresAt: ledgerTime }));
-  if (fault === "version") read.mockReturnValue(bundle(ledger(), "9.2.0"));
-  if (fault === "evidence") {
-    const input = ledger();
-    defined(input.entries[0]).evidence[0] = "changed";
-    read.mockReturnValue(bundle(input));
-  }
-  if (fault === "register" || fault === "expected")
-    Object.assign(owner, { [fault]: f[side].owner[fault] });
-  if (fault === "digest")
-    f[side].live.sourceAuthorizationDigest = sha256Hex("caller");
-  if (fault === "permission") owner.authorize = () => "read";
-}
-
-it.each(ledgerFaults)(
-  "blocks API dispatch on ledger fault %s",
-  async (fault) => {
-    const fixture = ledgerFixture();
-    invalidateLedger(fixture, "api", fault);
-    expect(await fixture.run()).toBe("blocked");
-    expect(fixture.f.deliverClaim).not.toHaveBeenCalled();
-    await fixture.f.refused();
-  },
-);
-
-it.each([
-  ...ledgerFaults,
-  "different ledger",
-  "deadline",
-  "operation",
-  "withdrawal",
-] as const)(
-  "rejects Worker admission on %s without consuming the claim",
-  async (fault) => {
-    const fixture = ledgerFixture();
-    const { f, read, worker, run, admit } = fixture;
-    const second = bundle({ ...ledger(), issuedAt: ledgerTime });
-    f.deliverClaim.mockImplementationOnce((id) => {
-      if (fault === "different ledger") read.mockReturnValue(second);
-      else if (fault === "deadline") worker.grant.deadline--;
-      else if (fault === "operation") worker.preparationId = "other-operation";
-      else if (fault !== "withdrawal")
-        invalidateLedger(fixture, "worker", fault);
-      f.requests.push(admit(id));
-      read.mockReturnValue(bundle());
-      return true;
-    });
-    const { admission, result, work } = await f.start(run);
-    if (fault === "different ledger") read.mockReturnValue(second);
-    if (fault === "withdrawal") {
-      expect(admission.current()).toBeDefined();
-      read.mockReturnValue(bundle(ledger([])));
-    }
-    expect(admission.current()).toBeUndefined();
-    read.mockReturnValue(bundle());
-    expect(admission.claim(defined(f.deliverClaim.mock.calls[0])[0])).toBe(
-      false,
-    );
-    if (fault === "withdrawal") f.controller.abort();
-    expect(await work()).toBe(false);
-    f.controller.abort();
-    expect(await result).toBe("cancelled");
-    expect(f.archive).not.toHaveBeenCalled();
-    await f.refused();
-  },
-);
-
-it("blocks confirmation after withdrawal of the API ledger", async () => {
-  const { f, read, run } = ledgerFixture();
-  f.api.live.policy = "confirm";
-  const preview = await run();
-  if (typeof preview === "string") throw new Error("Missing preview");
-  read.mockReturnValue(bundle(ledger([])));
-  expect(await preview.confirm(preview.plan.actor, preview.digest)).toBe(
-    "blocked",
-  );
-  expect(f.deliverClaim).not.toHaveBeenCalled();
-  await f.refused();
-});
 
 for (const [format, zip] of [
   ["woff", false],
@@ -615,7 +443,7 @@ for (const [format, zip] of [
     expect(await result).toBe("attempted");
     expect(admission.claim(claim)).toBe(false);
     expect(
-      directReleasePreparationAdmission(
+      releasePreparationAdmission(
         f.worker.owner,
         0,
         claim,
@@ -670,7 +498,7 @@ it.each(["success", "failure", "cancel"])(
     const ids = f.deliverClaim.mock.calls.map(([id]) => id);
     expect(new Set(ids).size).toBe(2);
     expect(
-      directReleasePreparationAdmission(
+      releasePreparationAdmission(
         f.worker.owner,
         0,
         defined(ids[1]),
@@ -698,21 +526,18 @@ it.each(["success", "failure", "cancel"])(
   },
 );
 
-it.each([
-  "server",
-  "backup",
-  "restore",
-  "unpack",
-  "privateUse",
-  "embedPdf",
-  "subsetPdf",
-] as const)("requires an explicit %s right before dispatch", async (right) => {
+it("does not require usage decisions for archive inspection", async () => {
   const file = fixtureFile("woff2", true);
-  defined(file.input.record.entry.license).rights[right] = "unknown";
+  file.input.record.entry.license = null;
   const f = fixture([file]);
-  expect(await f.run()).toBe("blocked");
-  expect(f.deliverClaim).not.toHaveBeenCalled();
-  await f.refused();
+  for (const doc of f.documents) f.blobs.delete(sha256Hex(doc));
+  const { work, result } = await f.start();
+  expect(await work()).toBe(true);
+  expect(await result).toBe("attempted");
+  expect(f.rows()).toMatchObject([
+    { state: "staging", license_name: "", license_text: "" },
+  ]);
+  await f.clean();
 });
 
 it.each([
@@ -735,7 +560,7 @@ it.each([
   if (fault === "Fontsource")
     live.enabledSources = ["fontsource", "github-releases"];
   if (fault === "register") register.complete = false;
-  if (fault === "repository") defined(register.approvals[0]).repositoryId = 99;
+  if (fault === "repository") defined(register.entries[0]).repositoryId = 99;
   if (fault === "read-only pin") owner.authorize = () => "read";
   if (fault === "inspection")
     defined(inspections[0]).inspection.original.sha256 = sha256Hex("other");
@@ -765,7 +590,7 @@ it.each(["artifact", "document", "missing", "extra", "space", "delivery"])(
     if (fault === "delivery")
       f.deliverClaim.mockImplementationOnce((id) => {
         f.requests.push(
-          directReleasePreparationAdmission(
+          releasePreparationAdmission(
             f.worker.owner,
             0,
             id,
@@ -829,10 +654,9 @@ it.each([
 ])("withdraws pending work on %s", async (fault) => {
   const f = fixture();
   const { result, work } = await f.start();
-  if (fault === "approval") f.api.register.approvals = [];
+  if (fault === "approval") f.api.register.entries = [];
   if (fault === "revocation") {
-    const { pin, sha256 } = defined(f.approvals[0]);
-    f.catalogue.revoke(pin, sha256);
+    f.api.owner.authorize = () => "hidden";
   }
   if (fault === "deadline")
     vi.spyOn(Date, "now").mockReturnValue(f.api.owner.grant.deadline);
@@ -875,26 +699,21 @@ it.each(["plan", "approval", "credential", "expected frame"])(
   },
 );
 
-it.each(["register", "ledger"])(
-  "rolls back the entire exchange if the %s withdraws during reservation",
-  async (source) => {
-    const bundled = source === "ledger" ? ledgerFixture() : undefined;
-    const f = bundled?.f ?? fixture();
-    const reserve = f.db.fonts.reserve.bind(f.db.fonts);
-    vi.spyOn(f.db.fonts, "reserve").mockImplementationOnce((...args) => {
-      reserve(...args);
-      if (bundled) bundled.read.mockReturnValue(bundle(ledger([])));
-      else f.api.register.complete = false;
-    });
-    const { work, result } = await f.start(bundled?.run);
-    expect(await work()).toBe(true);
-    expect(await result).toBe("failed");
-    expect(f.stage).toHaveBeenCalledOnce();
-    expect(f.db.fonts.pendingBytes()).toBe(0);
-    expect(f.rows()).toEqual([]);
-    await f.clean();
-  },
-);
+it("rolls back the entire exchange if the source changes during reservation", async () => {
+  const f = fixture();
+  const reserve = f.db.fonts.reserve.bind(f.db.fonts);
+  vi.spyOn(f.db.fonts, "reserve").mockImplementationOnce((...args) => {
+    reserve(...args);
+    f.api.register.complete = false;
+  });
+  const { work, result } = await f.start();
+  expect(await work()).toBe(true);
+  expect(await result).toBe("failed");
+  expect(f.stage).toHaveBeenCalledOnce();
+  expect(f.db.fonts.pendingBytes()).toBe(0);
+  expect(f.rows()).toEqual([]);
+  await f.clean();
+});
 
 describe.runIf(process.env.CI === "true" && process.platform === "linux")(
   "signed Debian main preparation",

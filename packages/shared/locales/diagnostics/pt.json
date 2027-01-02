@@ -399,11 +399,19 @@
   "a string matching the pattern in tools/list": "um texto que siga o padrão de tools/list",
   "the format shown in tools/list": "o formato indicado em tools/list",
   "Use letters, digits, spaces and . _ + - without a leading or trailing space": "Use letras, dígitos, espaços e os sinais . _ + - sem espaços no início ou no fim.",
+  "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:": "A pasta permitida não foi encontrada. Crie a pasta ou conecte a unidade e tente novamente. Pasta:",
   "The operation failed.": "A operação falhou.",
   "Check the status before retrying.": "Confira o estado antes de tentar novamente.",
   "If acceptance is uncertain, repeat the same request with the same key within 24 hours.": "Se não souber se foi aceito, repita o mesmo pedido com a mesma chave em até 24 horas.",
   "The client did not cancel this job.": "O cliente não cancelou esta tarefa.",
   "This resource is invalid or unavailable.": "O recurso é inválido ou está indisponível.",
   "Use the protected download link.": "Use o link de download protegido.",
-  "The files changed or expired. Request a new link with {tool}.": "Os arquivos mudaram ou expiraram. Obtenha outro link com {tool}."
+  "The files changed or expired. Request a new link with {tool}.": "Os arquivos mudaram ou expiraram. Obtenha outro link com {tool}.",
+  "Cannot reach the font provider. Try again later.": "Não foi possível conectar ao fornecedor. Tente mais tarde.",
+  "Font downloads are busy. Try again later.": "Há muitos pedidos. Tente mais tarde.",
+  "Font not found. Choose another font.": "Fonte não encontrada. Escolha outra.",
+  "The font download is too large.": "O download é grande demais. Escolha uma fonte menor.",
+  "The font failed safety checks.": "A fonte não passou na verificação de segurança. Escolha outra.",
+  "Font downloads are not allowed.": "Esta conta não permite baixar fontes.",
+  "Two files have the same name. Choose files with different names.": "Dois arquivos têm o mesmo nome. Escolha arquivos com nomes diferentes."
 }

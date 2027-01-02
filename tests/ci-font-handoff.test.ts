@@ -216,7 +216,7 @@ function rehearsal() {
   return { cases, api, worker };
 }
 
-it("binds independent archive reviews to the exact outer, member, output and minimum acquisition rights", () => {
+it("binds independent archive reviews to the exact outer, member, output and exact metadata", () => {
   const { cases } = rehearsal();
   const reviews = cases.map(({ review }) =>
     fontSupplyReviewSchema.parse(review),
@@ -263,7 +263,7 @@ it("binds independent archive reviews to the exact outer, member, output and min
     for (const key of required) {
       rights[key] = "deny";
       expect(bound.check).toThrow();
-      expect(() => bindFontSupply(admission.current)).toThrow();
+      expect(() => bindFontSupply(admission.current)).not.toThrow();
       rights[key] = "allow";
     }
     worker.supply.member = "other.ttf";

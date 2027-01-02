@@ -1,6 +1,33 @@
 export const feedback = `
+/* Discrete visibility keeps the text and focus targets out of the first
+   paint. These delays also work when neither script finishes loading. */
+#session-pending .session-reload { display: grid; justify-items: start; gap: var(--space-3); }
+#session-pending :is(noscript, .session-reload) > p { text-wrap: balance; }
+#session-pending > :is(noscript:has(p), [role="alert"]:not(:empty)) + .session-reload { margin-block-start: var(--space-3); }
+#session-pending > [role="status"] { display: none; }
+#session-pending:not([data-session-state="failed"]):not(:has(noscript > p)) {
+  display: grid;
+  align-items: start;
+}
+#session-pending:not([data-session-state="failed"]):not(:has(noscript > p)) > [role="status"] {
+  display: block;
+  grid-area: 1 / 1;
+  visibility: hidden;
+  animation: session-loading 9.5s step-end .5s;
+}
+#session-pending:not([data-session-state="failed"]):not(:has(noscript > p)) > .session-reload {
+  grid-area: 1 / 1;
+  visibility: hidden;
+  animation: session-reload 10s step-end forwards;
+}
+@keyframes session-loading { from { visibility: visible; } to { visibility: hidden; } }
+@keyframes session-reload { from { visibility: hidden; } to { visibility: visible; } }
+
 /* State: shape and text carry the meaning; colour only supports it. */
 .state { display: inline-flex; align-items: flex-start; gap: 0.375rem; color: var(--text); font-size: var(--font-sm); white-space: normal; vertical-align: middle; }
+/* Grid rows align to the label’s first baseline, even with a tall icon. */
+.job-status-badge { vertical-align:baseline; }
+.job-status-badge > span { align-self:baseline; }
 .state svg { margin-block-start: calc((1lh - 1.125rem) / 2); color: var(--text-muted); }
 .state.ok svg { color: var(--success); }
 .state.bad svg { color: var(--danger); }
@@ -62,11 +89,10 @@ export const feedback = `
 .failed-copy .said { position: static; inline-size: auto; block-size: auto; clip-path: none; flex: 1 1 100%; color: var(--danger); }
 .id .btn.done svg:first-child, .id .btn:not(.done) svg + svg { display: none; }
 .id .btn.done { color: var(--success); }
-/* News about the page itself. The bar is the last thing in the page and sticks to the bottom edge, so it covers a little but moves nothing. */
-.livebar { position: sticky; inset-block-end: 1rem; z-index: 10; margin-block-start: 1.5rem; border-radius: var(--radius); background: var(--bg); box-shadow: var(--shadow-overlay); }
-main:has(.livebar) { scroll-padding-block-end: 8rem; }
-/* On a very low window (400% zoom) only its first line shows; the rest scrolls inside. */
-@media (max-height: 25rem) { .livebar { inset-block-end: 0; max-block-size: 2.75rem; overflow: auto; } }
+/* Keep connection messages in the page flow above the affected content. */
+.livebar { margin-block: 1rem; min-inline-size: 0; border-radius: var(--radius); background: var(--bg); box-shadow: var(--shadow-overlay); }
+.livebar:empty { display: none; }
+@media (max-height: 25rem) { .livebar { max-block-size: 2.75rem; overflow: auto; } }
 /* New rows wait behind one button in the same place. */
 .livebar.only-btn { inline-size: fit-content; margin-inline: auto; }
 
@@ -82,21 +108,23 @@ main:has(.livebar.stale) .state.ok, main:has(.livebar.stale) .state.ok svg, main
 .notice:is(.warn,.warning,[data-icon=warning],[data-icon=partial]) { background:var(--warning-soft); }
 .notice:is(.ok,.success,[data-icon=success]) { background:var(--success-soft); }
 .notice:is(.bad,.error,[data-icon=failure]) { background:var(--danger-soft); }
-:is(#error,#render-error,#app-error,#login-message,#session-error,#password-error,.dialog-error):not(:empty):where(:not(:has(> .notice:only-child))), #success:not(:empty) { color:var(--text); background:var(--danger-soft); border:var(--border); border-radius:var(--radius); padding:var(--space-3); white-space:pre-wrap; margin-block:var(--space-3); }
+:is(#error,#app-error,#login-message,#session-error,#password-error,.dialog-error):not(:empty):where(:not(:has(> .notice:only-child))), #success:not(:empty) { color:var(--text); background:var(--danger-soft); border:var(--border); border-radius:var(--radius); padding:var(--space-3); white-space:pre-wrap; margin-block:var(--space-3); }
 #login-message:not([data-request-state])[role=status], #login-message:is([data-request-state=waiting],[data-request-state=available]) { background:var(--bg-subtle); }
 #success:not(:empty) { background:var(--success-soft); }
 .dialog-json { max-height: min(65vh, 720px); }
 .update-log { max-height: 24rem; }
-:is(#error,#render-error,#app-error,#login-message,#session-error,#password-error,.dialog-error) > .notice:only-child {margin-block:var(--space-3)}
+:is(#error,#app-error,#login-message,#session-error,#password-error,.dialog-error) > .notice:only-child {margin-block:var(--space-3)}
 .operation-progress :is(h3, p, ol) { margin-block: 0.5rem 0; }
-.operation-progress ol { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) repeat(3, auto); gap: 0.35rem 0; list-style: none; max-width: 44rem; padding: 0; }
-.operation-progress li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; row-gap: 0.25rem; }
+/* Bound the cells against the list width before sizing the shared columns.
+   Only the transfer column takes spare space, keeping the meter full width. */
+.operation-progress ol { container-type: inline-size; display: grid; grid-template-columns: 1.25rem repeat(3, max-content) minmax(0, 1fr); gap: 0.35rem 0; list-style: none; padding: 0; }
+.operation-progress li { display: grid; min-inline-size: 0; grid-column: 1 / -1; grid-template-columns: subgrid; row-gap: 0.25rem; }
 .operation-progress li[aria-current] .step-label { font-weight: 500; }
 .operation-progress .step-icon { text-align: center; }
-.operation-progress .step-label { padding-inline-start: 0.5rem; }
-.operation-progress .step-size { grid-area: 1 / 3; }
-.operation-progress .step-state { grid-area: 1 / 4; padding-inline-start: 1.5rem; }
-.operation-progress .step-time { grid-area: 1 / 5; padding-inline-start: 1.5rem; text-align: end; }
+.operation-progress .step-label { min-inline-size: 0; max-inline-size: 45cqi; padding-inline-start: 0.5rem; }
+.operation-progress .step-state { grid-area: 1 / 3; min-inline-size: 0; max-inline-size: 25cqi; padding-inline-start: 1.5rem; }
+.operation-progress .step-time { grid-area: 1 / 4; padding-inline-start: 1.5rem; text-align: end; }
+.operation-progress .step-size { grid-area: 1 / 5; padding-inline-start: 1.5rem; }
 .operation-progress :is(.step-size, .step-time) { font-variant-numeric: tabular-nums; }
 .operation-progress .notice { margin-top: 0.8rem; }
 .operation-progress .notice > :first-child { margin-top: 0; }

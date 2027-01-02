@@ -122,11 +122,13 @@ function checkSchema(db, schema, version) {
 }
 
 function preserveTicketRevocations(db) {
+  // Older records can use a UTC offset, so compare times instead of text.
+  db.function("timestamp_ms", (value) => Date.parse(value));
   db.exec(`INSERT INTO saved.revoked_tickets(selector_type,selector_value,reason,expires_at,created_at)
     SELECT selector_type,selector_value,reason,expires_at,created_at FROM main.revoked_tickets WHERE selector_type='kid'
     ON CONFLICT(selector_type,selector_value) DO UPDATE SET
       reason=excluded.reason, expires_at=excluded.expires_at, created_at=excluded.created_at
-      WHERE excluded.expires_at > revoked_tickets.expires_at`);
+      WHERE timestamp_ms(excluded.expires_at) > timestamp_ms(revoked_tickets.expires_at)`);
 }
 
 // Compare before taking the union. A second pass after stopping writers
@@ -170,28 +172,6 @@ function preserveFontsource(db) {
   }
 }
 
-// Keep both histories on the private copy. Neither side can clear a
-// revocation or replace a binding. No row grants current approval.
-function preserveCatalogueReviews(db) {
-  requireRestore(
-    !db
-      .prepare(
-        `SELECT 1 FROM main.font_catalogue_reviews a
-    JOIN saved.font_catalogue_reviews b USING(source,item_id,version)
-    WHERE a.artifact_sha256<>b.artifact_sha256 OR a.artifact_size<>b.artifact_size
-       OR a.review_sha256<>b.review_sha256 OR a.review<>b.review LIMIT 1`,
-      )
-      .get(),
-  );
-  db.exec(`INSERT INTO saved.font_catalogue_reviews
-    SELECT a.* FROM main.font_catalogue_reviews a
-    WHERE NOT EXISTS (SELECT 1 FROM saved.font_catalogue_reviews b
-      WHERE (b.source,b.item_id,b.version)=(a.source,a.item_id,a.version));
-    UPDATE saved.font_catalogue_reviews AS b SET revoked=1
-    WHERE b.revoked=0 AND EXISTS (SELECT 1 FROM main.font_catalogue_reviews a
-      WHERE (a.source,a.item_id,a.version)=(b.source,b.item_id,b.version) AND a.revoked=1)`);
-}
-
 function compare(current, backup, version, createdAt) {
   const db = new DatabaseSync(current);
   try {
@@ -211,11 +191,7 @@ function compare(current, backup, version, createdAt) {
     if (tables.some(({ name }) => name === "revoked_tickets"))
       preserveTicketRevocations(db);
     preserveFontsource(db);
-    const mergeReviews = !!db
-      .prepare("SELECT 1 FROM main.font_catalogue_reviews LIMIT 1")
-      .get();
-    if (mergeReviews) preserveCatalogueReviews(db);
-    const sources = inputs(backup, createdAt, mergeReviews);
+    const sources = inputs(backup, createdAt);
     const lostOrChanged = {},
       newer = {};
     for (const { name, type } of tables) {
@@ -347,12 +323,10 @@ export async function inspectCurrent(
   }
 }
 
-function inputs(path, createdAt, mergedReviews) {
+function inputs(path, createdAt) {
   const db = new DatabaseSync(path);
   try {
     db.exec("PRAGMA trusted_schema=OFF");
-    // Check the merged history and its total budget before switching.
-    if (mergedReviews) fontBackupRows(db);
     for (const table of ["project_revisions", "project_draft_files"]) {
       requireRestore(
         !db

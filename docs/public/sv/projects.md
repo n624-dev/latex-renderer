@@ -4,10 +4,10 @@ category: Projekt
 title: Förbered TeX- och ZIP-filer
 description: Välj vilka filer som ska skickas, kontrollera gränserna och ställ in mallar och litteraturförteckningar för varje motor.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "e2591fb36054"
-translatedFrom: "e33ba17897df"
+revision: "90501122e456"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Projektets struktur {#構成}
@@ -63,7 +63,7 @@ Dokumentet avgör hur litteraturförteckningen behandlas. En traditionell litter
 
 ## Sparade projekt och versioner {#保存projectと改訂}
 
-Kontrollera teckensnittens sparade filnamn, versioner och ID:n i versionsmenyn före nästa konvertering. Visa extra teckensnitt i konverteringshistoriken eller teckensnittskontrollen. Om samma registrering är tillgänglig visas även familj och stil. Obekräftade versioner ersätts inte med aktuella.
+Kontrollera teckensnittens sparade filnamn och versioner i versionsmenyn före nästa konvertering. Visa extra teckensnitt i konverteringshistoriken eller teckensnittskontrollen. Om samma registrering är tillgänglig visas även familj och stil. Obekräftade versioner ersätts inte med aktuella.
 
 Dokument som konverteras i webbappen (`/app/`) sparas i projekt.
 

@@ -4,10 +4,10 @@ category: API
 title: 공개 API
 description: HTTP로 ZIP을 업로드하고 변환 상태를 확인한 뒤 PDF를 받습니다.
 navOrder: 70
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "778494e83462"
-translatedFrom: "a7644271da94"
+revision: "3459de095e19"
+translatedFrom: "109ae973fc29"
 ---
 
 ## 사용 흐름 {#利用の流れ}
@@ -35,7 +35,7 @@ OpenAPI 정의는 [예약과 작업 생성(gateway.openapi.yaml)](/openapi/gatew
   - `render:draft:read` — 공유 초안의 메타데이터와 파일을 읽습니다.
   - `render:draft:write` — 공유 초안을 열고 편집하고 저장합니다.
   - `render:pdf:inspect` — 해당 키가 소유한 작업의 PDF 검사를 요청하고 읽습니다.
-  - `render:fonts:prepare` — Local MCP에서 키 소유자의 개인용 글꼴만 가져와 등록합니다. 선택하지 않으면 도구 목록에 표시되지 않습니다. 이 도구는 아직 제공되지 않습니다. 관리자가 새 렌더링 API 키를 발급할 때 직접 선택해야 합니다. 이 도구에는 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` 권한도 필요합니다. 키 교체, 업데이트 또는 재연결로 기존 키에 이 권한이 추가되지 않습니다. [v1.12.2 Stable 이후 권한 변경](/ko/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP에서 키 소유자의 개인용 글꼴만 가져와 등록합니다. 선택하지 않으면 도구 목록에 표시되지 않습니다. 도구가 제공되기 전까지 관리 웹 화면에서 키를 발급할 때 이 권한은 표시되지 않습니다. 이 도구에는 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` 권한도 필요합니다. 키 교체, 업데이트 또는 재연결로 기존 키에 이 권한이 추가되지 않습니다. [v1.12.2 Stable 이후 권한 변경](/ko/docs/updates/#permission-changes)
 - **단기 토큰(`uploadTicket`, `jobTicket`) 사용.** ZIP 업로드, 작업 상태 조회, 취소, 결과 다운로드 및 삭제에 사용합니다. 갱신한 티켓으로 작업을 취소하거나 삭제하려면 키에 `render:create` 권한도 필요합니다.
 
 문서 상태를 읽거나 변경하는 권한과 버전 정리를 실행하는 권한은 키를 발급할 때 명시적으로 선택하세요.
@@ -282,7 +282,7 @@ Idempotency-Key: <16–200 characters>
 
 > [!DETAILS] svg/manifest.json 좌표 및 스키마(schemaVersion 2)
 >
-> 추출된 SVG는 `svg/objects/math-NNNNNN.svg` 또는 `tikz-NNNNNN.svg`로 저장하며 응답은 `Content-Type: image/svg+xml`와 `Content-Disposition: attachment`을 사용합니다. 개수가 일치하지 않거나 외부 참조, 스크립트, 이벤트 속성 등 능동 콘텐츠가 있으면 작업 전체가 실패합니다. 대응 정보는 `svg/manifest.json`에 있습니다. 신규 출력은 항상 `schemaVersion: 2`이며 기존 `1` 읽기도 지원합니다.
+> 추출된 SVG는 `svg/objects/math-NNNNNN.svg` 또는 `tikz-NNNNNN.svg`로 저장하며 응답은 `Content-Type: image/svg+xml`와 `Content-Disposition: attachment`을 사용합니다. 개수가 일치하지 않거나 외부 참조, 스크립트, 이벤트 속성 등 능동 콘텐츠가 있으면 작업 전체가 실패합니다. 대응 정보는 `svg/manifest.json`에 있습니다. 신규 출력은 항상 `schemaVersion: 2`이며 기존 `1` 읽기도 지원합니다. 추출할 항목이 없으면 `objects` 값은 빈 배열입니다.
 >
 > - **좌표계(`coordinateSystem`).** `id`와 `page`는 1부터 시작합니다. 단위는 PDF 포인트(1/72인치)이며 원점은 페이지 왼쪽 위, x축은 오른쪽, y축은 아래쪽입니다.
 > - **위치를 확인한 경우(`placementStatus: "known"`)**
@@ -504,11 +504,9 @@ HTTP API는 요청의 성공 여부와 관계없이 이 헤더를 반환합니�
 
 처음에는 본인만 사용할 수 있습니다. 관리자만 자신의 글꼴을 공유할 수 있습니다. 다른 사용자가 TeX로 원본을 읽을 수 있으므로 재배포가 허용된 글꼴만 공유하세요.
 
-새로 공유하려면 공유 및 원본 배포 등의 허가가 기록되어 있어야 합니다. 현재 업로드나 서명되지 않은 팩 가져오기로는 이 허가를 기록할 수 없습니다. 이미 공유한 글꼴은 계속 사용할 수 있습니다.
-
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-32 MiB 이하의 TTF/OTF/TTC 파일을 `application/octet-stream` 형식으로 `POST /api/v1/fonts`에 보냅니다. `licenseText`의 한도는 64 KiB입니다.
+32 MiB 이하의 TTF, OTF, TTC 또는 OTC 파일을 `application/octet-stream` 형식으로 `POST /api/v1/fonts`에 보냅니다. `licenseText`의 한도는 64 KiB입니다. 서버는 원래 `.otc` 이름을 기록하고 파일을 `.ttc`로 저장합니다. 이름이 겹치면 전체 가져오기를 중단합니다. 모든 형식에서 저장할 파일 이름은 대소문자를 구분하지 않습니다.
 
 파일 이름은 확장자를 포함해 ASCII로 최대 128바이트입니다.
 UTF-8 JSON 한 줄, LF, 글꼴 바이트 순서로 보내세요. Content-Length에 전체 바이트 수를 적으세요.
@@ -536,3 +534,5 @@ Source 렌더링과 버전 저장 시 `fontIds`를 지정하세요. 편집과 �
 서버 사용, 임베딩, 공유가 허용되는지 확인하세요. 압축하지 않고 한 파일씩 올리세요.
 
 가변 글꼴에는 LuaLaTeX를 사용하세요. 컬러 글꼴은 지원하지 않습니다. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+`faces[]`의 `version`은 파일에 기록된 버전이며 알 수 없으면 빈 문자열입니다. `licenseName`과 `licenseText`는 읽을 수 있는 경우에만 반환됩니다. `fsType`이 0이 아니어도 등록할 수 있습니다. 변환 중 글꼴 포함이 거부되면 진단에 `font-embedding-restricted`가 표시될 수 있습니다.

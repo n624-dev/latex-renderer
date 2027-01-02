@@ -4,10 +4,10 @@ category: Vlastní server
 title: Vytváření, ověřování a obnova záloh
 description: Porovnejte pravidelné zálohy s body obnovení při aktualizaci, ověřte archiv a obnovte data.
 navOrder: 69
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.3.6"
-revision: "5ab5e9d3be20"
-translatedFrom: "55bbddd07aed"
+revision: "905e9652be68"
+translatedFrom: "264d62cac203"
 ---
 
 ## Co se zálohuje {#何が保存されるか}
@@ -28,8 +28,8 @@ Plánované zálohy obsahují originály dlouhodobě uložených PDF a SVG. Po s
 
 1. Přihlaste se jako vlastník a otevřete **[Správa → Zálohy](/admin/backups/)**.
 2. Vyberte **Vytvořit zálohu** a potvrďte. V části **Nejnovější záloha** zkontrolujte čas a velikost.
-3. Vyberte **Ověřit nejnovější zálohu**. Na serveru musí být dešifrovací klíč. V části **Poslední úspěšné ověření** zjistíte čas a to, zda se ověření týkalo nejnovější zálohy.
-4. V části **Příští úklid** zkontrolujte data záloh ke smazání. Pro obnovu na serveru rozbalte na řádku zálohy **Název souboru** a název zkopírujte.
+3. Pokud je na serveru dešifrovací klíč, server ve výchozím nastavení automaticky ověří každou novou zálohu. Pro další ověření vyberte **Ověřit nejnovější zálohu**. Čas ověření uvádí položka **Poslední úspěšné ověření**. V části **Uložené zálohy** zkontrolujte datum vytvoření řádku se stavem **Ověřeno**.
+4. V části **Příští úklid** zkontrolujte data záloh ke smazání. Před uložením limitů zkontrolujte data v částech **Zálohy ke smazání** a **Zachované zálohy**.
 
 ### Vytvoření a ověření z příkazové řádky {#コマンドで作成-検証する}
 
@@ -40,7 +40,7 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-Stránka správy a terminál zobrazují časy další zálohy, ověření a úklidu systému podle systemd. Ověření se ve výchozím nastavení spouští ručně. [Změny oprávnění od v1.12.2 Stable](/cs/docs/updates/#permission-changes)
+Stránka správy a terminál zobrazují časy další zálohy, ověření a úklidu systému podle systemd. [Změny oprávnění od v1.12.2 Stable](/cs/docs/updates/#permission-changes)
 
 Vlastníci vidí důvod na stránce záloh a v otevřených oznámeních. Chyba zůstává viditelná během čekání i vytváření další zálohy. Po úspěchu zmizí. Čas dalšího automatického spuštění se zobrazí, jen když je známý.
 
@@ -54,7 +54,7 @@ Vlastníci vidí důvod na stránce záloh a v otevřených oznámeních. Chyba 
 | `data_growth` | Během zálohování přibylo dat. |
 | `other` | Zálohování selhalo z jiného důvodu. |
 
-Po vytvoření spusťte `n624-latex admin backup verify`. Pomocí `n624-latex admin backup status` zkontrolujte název souboru a čas v `latestVerification`. Server ukládá zálohu do `BACKUP_DIRECTORY`, ve výchozím nastavení `/var/lib/latex-renderer/backups`. U starších klientů bez příkazu `backup` použijte výše uvedenou stránku správy.
+Pro další ověření spusťte `n624-latex admin backup verify`. Pomocí `n624-latex admin backup status` zkontrolujte název souboru a čas v `latestVerification`. Server ukládá zálohu do `BACKUP_DIRECTORY`, ve výchozím nastavení `/var/lib/latex-renderer/backups`. U starších klientů bez příkazu `backup` použijte výše uvedenou stránku správy.
 
 V části **Kapacita a lhůty** v nastavení serveru zvolte denně v 02:15 (výchozí), každých 12 hodin v 02:15 a 14:15 nebo týdně v neděli v 02:15. Všechny časy platí v časovém pásmu serveru.
 
@@ -142,7 +142,7 @@ Pokud výsledek obnovy obsahuje `fontsourcePaused: true`, mohou chybět záznamy
 
 Záznamy vytvořené po záloze mohou chybět. Pokud se pro určitou verzi souboru nedochoval záznam, příští stažení, které projde kontrolou, se počítá jako první. Všechny dochované otisky se stále musí shodovat.
 
-Ve správě otevřete Systém a zkontrolujte uložené soubory nebo spusťte `n624-latex admin system preview-fontsource`. Po úspěšné kontrole akci jednou potvrďte ve stejném rozhraní. Na příkazovém řádku použijte `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` s vráceným tokenem. Neshoda brání potvrzení.
+Ve správě otevřete [Písma](/admin/fonts/) a zkontrolujte uložené soubory nebo spusťte `n624-latex admin system preview-fontsource`. Po úspěšné kontrole akci jednou potvrďte ve stejném rozhraní. Na příkazovém řádku použijte `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` s vráceným tokenem. Neshoda brání potvrzení.
 
 `BACKUP_INPUT_UNAVAILABLE` — Úloha byla zrušena, protože záloha neobsahovala její vstup.
 

@@ -8,7 +8,7 @@ import {
   preparationInputDigest,
   preparationSelection,
 } from "../../packages/renderer-core/src/font-preparation-observations.js";
-import { onTestFinished, vi } from "vitest";
+import { onTestFinished } from "vitest";
 import {
   fontPreparationScopes,
   localFontPreparationScopes,
@@ -45,17 +45,14 @@ import {
   type RemoteReview,
   type WebReview,
 } from "../../packages/renderer-core/src/font-preparation-supply.js";
-import * as reviewSource from "../../packages/renderer-core/src/font-review-bundle.js";
 import {
-  bundle,
-  ledger,
-  ledgerEntry,
-  ledgerReview,
-  ledgerTime,
-} from "../fixtures/font-review-ledger.js";
+  releaseEntry,
+  releaseObservation,
+  releaseTime,
+} from "../fixtures/font-release.js";
 import { defined } from "./assert-defined.js";
 import { reviewedSnapshot } from "./font-preparation-view.js";
-import { insertArchivedReview } from "./font-review.js";
+import { observation } from "./font-review.js";
 
 import type {
   RemoteSupply,
@@ -84,7 +81,7 @@ export function localRegistration(
     open(input, preparationId, actor, issuer) {
       return fixture.open(input, preparationId, actor, {
         ...issuer,
-        deadline: ledgerTime + 60000,
+        deadline: releaseTime + 60000,
       });
     },
   };
@@ -143,7 +140,7 @@ export function personalRegistration(
     open(input, preparationId, actor, issuer) {
       const source = fixture.open(input, preparationId, actor, {
         ...issuer,
-        deadline: ledgerTime + 60000,
+        deadline: releaseTime + 60000,
       });
       function observe(publishing: boolean) {
         const observation = source.current(publishing);
@@ -178,19 +175,9 @@ function registrationFixture(
 ) {
   const path = defined(database.raw.location());
   const worker = new RendererDatabase(path);
-  const apiReviews = new RendererDatabase(path, { readonly: true });
-  const workerReviews = new RendererDatabase(path, { readonly: true });
-  onTestFinished(() => {
-    worker.close();
-    apiReviews.close();
-    workerReviews.close();
-  });
-  const read = vi
-    .spyOn(reviewSource, "readReviewBundle")
-    .mockReturnValue(bundle());
-  const review = ledgerReview();
-  insertArchivedReview(database.raw, review);
-  const entry = ledgerEntry();
+  onTestFinished(() => worker.close());
+  const review = releaseObservation();
+  const entry = releaseEntry();
   const inspection = fontInspectionSchema.parse(entry.inspection);
   const frame = Buffer.from(
     inspectionFrame("ttf", inspection.output, entry.inspection.faces),
@@ -219,7 +206,11 @@ function registrationFixture(
       const personal = "kind" in issuer && !("remoteDigest" in issuer);
       const web = personal && issuer.kind === "web";
       const operation = { apiId, operationId, connectionId, preparationId };
-      function service(db: RendererDatabase, reviews: RendererDatabase) {
+      function service(db: RendererDatabase) {
+        const inputRecord = structuredClone(review);
+        if (db === worker && workerMismatch)
+          inputRecord.metadata.commit = "b".repeat(40);
+        const snapshot = observation(inputRecord);
         const state = reviewedSnapshot(actor).state;
         defined(state.report.items[0]).path = "main.tex";
         const sources = new RendererSourceStore(
@@ -230,7 +221,14 @@ function registrationFixture(
         );
         const common = {
           db,
-          reviews,
+          source: {
+            now: () => Date.now(),
+            current: () => ({ complete: true, entries: [snapshot] }),
+          },
+          expected: (pin, digest) =>
+            pin.itemId === entry.pin.itemId && snapshot.sha256 === digest
+              ? { inspection, frameSha256: sha256Hex(frame) }
+              : undefined,
           storageRoot,
           maxUserStorageBytes,
           preparationId,
@@ -341,7 +339,7 @@ function registrationFixture(
         }
         return { source, resolve };
       }
-      const local = service(database, apiReviews);
+      const local = service(database);
       let load: PreparationLoadCheck["check"] | undefined;
       const durable = durablePreparationBoundary({
         db: database,
@@ -363,7 +361,7 @@ function registrationFixture(
         claim: (...args) => durable.claim(...args),
         apiId,
         apiEpoch: api.epoch,
-        receiptExpiresAt: ledgerTime + 120000,
+        receiptExpiresAt: releaseTime + 120000,
         current(publishing) {
           const snapshot = publishing
             ? local.source.snapshot()
@@ -401,11 +399,7 @@ function registrationFixture(
                   };
                 },
                 (abort) => {
-                  if (workerMismatch)
-                    read.mockReturnValue(
-                      bundle({ ...ledger(), issuedAt: ledgerTime }),
-                    );
-                  const independent = service(worker, workerReviews);
+                  const independent = service(worker);
                   const lease = {
                     workerId: config.workerId,
                     leaseId: defined(fontLeaseId(config, journal)),

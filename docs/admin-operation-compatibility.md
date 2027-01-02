@@ -1,18 +1,28 @@
 # 管理操作の対応表
 
+管理画面の「設定」でサーバー名とアイコンを変更または標準に戻せます。管理 API は `POST /system/branding` です。設定変更と同じ `admin:system:write` と理由が必要です。ブラウザーでは CSRF を確認します。変更と解除を設定の監査履歴に記録します。プレビューは Web 専用で、管理 CLI にコマンドの追加はありません。
+
+管理画面は PNG、JPEG、WebP の縦横比を保ち、透明な余白を付けて正方形の PNG に変換します。管理 API に直接送る場合は従来どおり 44 KiB 以下の正方形の PNG が必要です。
+
+画像検査中に設定が変わった場合は HTTP 409（`BRANDING_CONFLICT`）を返し、先に保存された設定を維持します。「読み込み直す」で最新の設定と入力した名前を確認できます。必要なら画像を選び直し、操作理由を入力して保存してください。
+
 `n624-latex admin --help` と `sudo n624-latex server config --help --format text` は端末の言語で説明を表示します。対応する18言語以外では英語を使います。管理 CLI の `--json` とサーバー設定の既定の JSON 出力では、コマンド名、項目名、エラーコード、復旧用の ID は従来どおりです。
+
+管理画面の概要とシステム、`n624-latex admin system status --format text` では、Worker と変換開始がともに休止中で待ちがないとき、測定結果の古さだけでは警告しません。開始に必要な空きメモリが変換の上限より小さい場合の注意は、サーバー設定の Web と CUI で確認できます。管理 API と `--json` はすべての `findings` を返します。
+
+管理画面の「設定」と所有者用の「バックアップ」は共通メニューから開きます。システムの資源表では非対応の項目を省き、読み取り失敗は測定値なしと表示します。使用中の署名鍵は独立した項目です。フォントの対象番号とリビジョンはバージョンの詳細で確認できます。空き容量の通知からシステムを開くと、Docker の空き容量が表示されていても、データ保存先の空き容量の測定値がない場合はサーバーでの確認を案内します。通知の基準と変換の開始条件は異なります。
 
 関連Issueは [#381](https://github.com/n624-dev/latex-renderer/issues/381) と [#399](https://github.com/n624-dev/latex-renderer/issues/399) です。
 
-利用者 CLI の `jobs`、`projects`、`source` では、端末で対象 ID を省くと上下キーと Enter で選べます。保存版はプロジェクトを選んでから指定します。数字も使えます。Esc は一つ前のメニューに戻り、Ctrl+C と入力終了は対話を終了します。一覧の権限がない場合は ID を入力します。上下キーで一覧の `>` が移動し、長い一覧はスクロールします。文書名、端末の地域設定に合わせた日時、状態を表示します。同じページで名前と日時が重なった場合だけ ID の末尾も表示します。削除は対象名と取り消せないことを確認してから実行します。
+利用者 CLI の `jobs`、`projects`、`source` では、端末で対象 ID を省くと上下キーと Enter で選べます。保存版はプロジェクトを選んでから指定します。数字も使えます。Esc は一つ前のメニューに戻り、Ctrl+C と入力終了は対話を終了します。一覧の権限がない場合は ID を入力します。上下キーで一覧の `>` が移動し、長い一覧はスクロールします。文書名と端末の地域設定に合わせた日時を表示します。今年以外は年を付け、状態が混ざるときだけ状態を表示します。同じページで名前と日時が重なった場合だけ ID の末尾も表示します。削除は対象名と取り消せないことを確認してから実行します。
 
 サーバーの対話確認では見出しと計画を表示し、承認 ID は内部で照合します。復元はバックアップ名の完全一致が必要です。変更後は再確認が必要です。OIDC と公開アドレスの変更・復帰には従来の確認が必要です。標準入力か標準出力が端末以外の場合と JSON を明示した場合は、対象選択も承認の質問も行いません。
 
-管理 CLI の端末と数字メニューでは、ユーザー、利用申請、外部 ID、サービスアカウント、API キー、ジョブ、ソース、通知、TeX 操作履歴、フォント設定、チケット鍵の対象を選べます。`update operation` は履歴一覧がないため引き続き ID が必要です。API キーの作成では用途や個別権限を選べます。状態を表示し、詳細では全件、失効では期限切れを含む未失効のキー、交換では有効なキーを選べます。一覧が 403 の場合は ID を入力します。ログイン申請の対話承認を除き、詳細も 403 なら入力した ID を確認して続行し、変更の権限と対象の状態はサーバーが検査します。その他の詳細取得エラーでは中止します。交換すると旧キーは直ちに失効し、新しい値は従来どおり一度だけ表示します。
+管理 CLI の端末と数字メニューでは、ユーザー、利用申請、外部 ID、サービスアカウント、API キー、ジョブ、ソース、通知、TeX 操作履歴、フォント設定、チケット鍵の対象を選べます。`update operation` は履歴一覧がないため引き続き ID が必要です。API キーの作成では用途や個別権限を選べます。状態が混在する場合に状態を表示し、詳細では全件、失効では期限切れを含む未失効のキー、交換では有効なキーを選べます。対話形式でログイン申請を承認する場合も断る場合も一覧と詳細の両方が必要です。ほかの操作で一覧が 403 の場合は ID を入力します。詳細も 403 なら入力した ID を確認して続行し、変更の権限と対象の状態はサーバーが検査します。その他の詳細取得エラーでは中止します。交換すると旧キーは直ちに失効し、新しい値は従来どおり一度だけ表示します。
 
 `system apply-retention` と `backup retention set` は、端末で確認値を省くと計画を表示します。半角小文字の `y` だけで表示した `planHash` または `previewToken` を渡し、変更時は再確認します。サーバーの初回保存上限も同様です。復元は日時とサイズから選び、適用時にファイル名を完全一致で入力します。復元が中断した場合、一覧を取得できなくても設定メニューで `RECOVER` を選び、`RECOVER` と入力して復旧できます。チケット署名鍵の削除では使用中や待機中の鍵を選べません。
 
-所有者は Web アプリ、公開 API、利用者 CLI で、成果物の自動削除後も保存期間内の履歴を確認できます。`jobs list --status expired` で絞り込めます。管理画面、管理 API、管理 CLI のジョブ一覧の表示範囲と権限は従来どおりです。
+所有者は Web アプリ、公開 API、利用者 CLI で、成果物の自動削除後も保存期間内の履歴を確認できます。`jobs list --status expired` で絞り込めます。管理画面、管理 API、管理 CLI のジョブ一覧の表示範囲と権限は従来どおりです。対話選択用に GET /jobs で includeAvailability=true を指定すると、取得できる成果物と PDF の有無をページ単位で返します。
 
 ジョブ詳細の `observedAt` は状態を読み取った時刻です。失敗時の `error_message` は最初のエラーか終了コードを示します。管理画面では、前の TeX 処理の警告を件数付きで別に表示します。`errors.json` には従来どおり全処理の記録が残ります。
 
@@ -25,18 +35,22 @@
 |  ×  | その入口では操作できません。                                                                       |
 |  —  | 設定値ではないため、対象外です。                                                                   |
 
+OTC は元の名前を記録し、TeX で使える `.ttc` の名前で保存します。全形式で保存名の大文字と小文字を区別せず、重複すると一括登録全体を中止します。[取得時の待機とエラー](font-fetch.md#screen-integration)は本人用と全員用で共通です。
+
 [追加フォント](font-manager.md)は利用者の Web 画面（`/app/fonts/`）、API、CLI で管理します。管理画面ではキーの権限を設定できます。Remote MCP と公開 MCP の任意権限 `mcp:fonts:prepare` は本人が接続時に選びます。この同意で管理者や API キーの権限は変わりません。本人用 Web の変換結果、履歴メニュー、保存版の操作メニューと詳細では再変換に固定した版を確認できます。管理者の Job 閲覧権限には追加されません。
 
 | 追加フォント | CLI | App API | 公開 API | Web 画面 | レンダリングキーの権限 |
 | --- | --- | --- | --- | --- | --- |
 | 一覧・詳細 | ○ | ○ | ○ | ○ | `render:fonts:read`。一覧の件数は `pageSize`（CLI は `--page-size`）。詳細の `engines` と face 情報で形式を確認 |
 | 登録・無効化・削除 | ○ | ○ | ○ | ○ | `render:fonts:write`。共有済みの変更は管理者のみ |
-| 自分の登録を全員と共有 | ○ | ○ | ○ | ○ | 管理者の `render:fonts:share`。新規共有には登録ごとの共有・原本提供などの許諾記録が必要 |
+| 自分の登録を全員と共有 | ○ | ○ | ○ | ○ | 管理者の `render:fonts:share`。自分の有効な登録を共有すると全員が利用でき、TeX から原本を読める。利用者用 Web の確認画面で全ファイルの利用条件を表示。禁止の記録だけで操作を止めず、管理者が判断 |
 | 変換・保存版の書体選択 | ○ | ○ | ○ | ○ | 変換・保存の権限。Web は変換オプションとエディターで指定。Job 詳細と保存版の履歴で確認 |
 | 依存関係と候補を確認 | ○ | ○ | ○ | × | `render:fonts:read` と `render:project:read` |
 | パック入出力・診断・期限切れ登録の清掃 | ○ | ○ | ○ | × | 管理者の `render:fonts:share` と `render:fonts:write` |
 
-Local MCP の任意権限 `render:fonts:prepare` は、新しい描画用キーの発行時に管理 Web のチェック欄、管理 CLI の `api-keys create --scope`、管理 API の `scopes` で明示的に指定できます。既定ではオフです。キー交換は元の権限を維持します。本人の個人用フォントを取得・登録するツールは未提供です。[必要な権限と変更点](local-font-permissions.md)を参照してください。
+登録詳細の `faces[]` に、ファイル内の版 `version`（不明なら空文字）、読めた `licenseName` と `licenseText`、埋め込み設定の原値 `fsType` を返します。申告内容と区別します。既存の権限と固定済みの選択は変わりません。
+
+Local MCP の任意権限 `render:fonts:prepare` は、ツール提供まで管理 Web の発行画面には表示しません。新しい描画用キーの発行時に管理 CLI の `api-keys create --scope`、管理 API の `scopes` で明示的に指定できます。既定ではオフです。キー交換は元の権限を維持します。本人の個人用フォントを取得・登録するツールは未提供です。[必要な権限と変更点](local-font-permissions.md)を参照してください。
 
 管理APIの `GET /jobs/{id}` と利用者Webのジョブ詳細には `engine` と実行時の `runtimeDigest` が含まれます。ジョブ全体の再試行では元のジョブ、保存版の再実行では同じ版の直前の記録と異なる場合に `previousRuntimeDigest` も返します。以前の記録がなければ比較できません。
 
@@ -105,6 +119,14 @@ Local MCP の任意権限 `render:fonts:prepare` は、新しい描画用キー�
 
 ## 管理画面と管理コマンド
 
+外部フォントの取得設定は[管理画面のフォント](/admin/fonts/)と管理 API の `/admin/api/v1/system/font-fetch-policy` で扱います。管理者とオーナーが対象です。管理キーでは読取に `admin:system:read`、保存に `admin:system:write` が必要です。`GET` の `revision` を `expectedRevision` に入れ、取得可否、配布元、一般利用者への許可を一度の `PATCH` で保存します。変更前後を監査ログに残します。競合時は再読込してください。[設定例](../ADMIN_GUIDE.md#external-font-permissions)を参照してください。管理 CLI からの配布元の設定は未提供です。外部取得がオフでも手元のファイルを追加できます。
+
+[フォントの追加](font-fetch.md#browser-handoff)ではブラウザーのログインが必要です。本人用は `private`、全員用は管理者とオーナーだけが `shared` を指定できます。全員用では検査後に `sharing.shareTerms` で各ファイルの利用条件と書体ごとの埋め込み制限を確認し、共有する場合にだけ `confirm: true` を送ります。利用条件だけで共有を止めることはありません。管理キーでは追加できません。
+
+[ブラウザー用の取得API](font-fetch.md#browser-handoff) は4配布元で `query` とページ内の `index` を受け付けます。Fontsource では候補の `subset` も指定します。従来の識別子指定も使えます。組の一覧では削除を妨げる参照がある場合に `deleteBlocked`、自動更新が稼働していない場合や不明な場合に `automaticReason` を返します。他の利用者の更新設定は開示しません。
+
+ブラウザー用の `GET /app/api/v1/fonts/families` は各組の `automaticActive` を返します。自動更新の稼働対象は `true`、実行されない場合は `false`、他の人の外部フォントなど確認できない場合は `null` です。週次更新は[管理者が許可した配布元と対象ごとの通常更新設定](font-fetch.md#update-authorization)に従います。履歴の `last` は更新対象の所有者だけに返します。管理 CLI と管理 API の設定項目は変わりません。
+
 対話は `n624-latex admin` で開きます。補足のコマンドには `n624-latex admin` を前置します。利用者が自分のデータを扱う操作は、[手元のPCと公開Web](#手元のpcと公開web)の表にあります。
 
 Standalone の管理 Web の「システム」は `GET /admin/api/v1/system/status`（`admin:system:read`）で HTTPS の経路と管理状態を別々に表示します。`system status --json` の `httpsManagement` で方針、更新できない理由、復旧記録の有無を示します。既存の認証済み更新ソケットを通じて更新ヘルパーに読み取り専用の照会を行います。更新中、旧版のヘルパー、設定の不一致などで確認できない場合は `unavailable` です。Cloudflare ではこの項目を返しません。`--format text` でも[サーバー上での確認方法](public/server-setup.md)を案内します。管理 API から HTTPS 設定の変更や復旧はできません。
@@ -115,14 +137,14 @@ Standalone の管理 Web の「システム」は `GET /admin/api/v1/system/stat
 | --------------------------------------------------- | :--: | :------: | :-----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 管理者のログイン・資格情報登録                      |  ○   |    ○     |    ○    | `auth login --api-key-stdin`。Webは設定済みのログイン方式。                                                                                                         |
 | 管理者のログアウト・保存した資格情報の削除          |  ○   |    ○     |    ○    | `auth logout`。端末に保存した管理APIキーを削除。Webは操作中のセッションを終了。                                                                                     |
-| 自分のフォント更新設定、容量、履歴を確認 | ○ | ○ | ○ | [システム](/admin/system/) または `system font-updates`（`GET /system/font-updates`）。予約分を含む使用量と保存済み設定を表示。履歴に保存先変更の記録がある場合だけ、取消に中断理由を併記します。回収済みの版は成功履歴の retired が true になり、管理 Web と CLI ではその版に戻せない理由を表示します。旧応答では省略されます。対象ごとの任意項目 retirement で回収無効を表示し、履歴の省略にかかわらず記録があれば前回の見送り理由と確認時刻（UTC）も表示します。管理 Web は取得時と保存時に X-Expected-Admin-Actor で利用者と権限の一致を確認します。サーバー設定の概要画面と端末では共通の状態と確認手順だけを表示し、この API は呼び出しません。 |
-| 自分の既存の対象ごとにフォント更新の希望を保存 | ○ | ○ | ○ | [システム](/admin/system/) の「編集」で理由を入力して保存。固定バージョンは変更不可。競合時は[再読込後に確認](font-supply-contract.md#b15b22-target-preferences)。 `system set-font-updates <id>`（`PATCH /system/font-updates`）。対象の有効化、通常の週次更新、セキュリティ更新を別々に保存。実際の更新は無効です。 |
-| 復元後の Fontsource 停止を確認・解除 | ○ | ○ | ○ | システムで停止中のみ表示。`system preview-fontsource`（`POST /system/fontsource/preview`）で再検査し、同じ管理者が `system confirm-fontsource --preview-token TOKEN --yes`（`POST /system/fontsource/confirm`）で一度だけ承認。 |
+| 自分のフォント更新設定、容量、履歴を確認 | ○ | ○ | △ | [管理画面](/admin/fonts/)では全員用の一覧と更新状況、本人の詳細ログを表示します。使用量は[本人用フォント](/app/fonts/)で確認します。全項目は `system font-updates`（`GET /system/font-updates`）。予約分を含む使用量と保存済み設定を表示。CLI は対象と対象別の履歴が省略されたとき、それぞれの表示上限を示します。履歴に保存先変更の記録がある場合だけ、取消に中断理由を併記します。回収済みの版は成功履歴の retired が true になり、管理 Web と CLI ではその版に戻せない理由を表示します。旧応答では省略されます。対象ごとの任意項目 retirement の回収設定は互換用の固定値です。管理画面では省き、CLI では固定値と明記します。履歴の省略にかかわらず記録があれば[バックアップの確認](font-retirement-deferral.md)で前回回収を見送った理由と確認日時も表示します。管理画面はブラウザーの時間帯、CLI と API は UTC です。管理 Web は詳細ログの取得時に X-Expected-Admin-Actor で利用者と権限の一致を確認します。サーバー設定の概要画面ではこの API を呼び出しません。 |
+| 自分の既存の対象ごとにフォント更新の希望を保存 | ○ | ○ | × | CLI と API で理由を指定して保存。固定バージョンは変更不可。競合時は[再読込後に確認](font-supply-contract.md#b15b22-target-preferences)。 `system set-font-updates <id>`（`PATCH /system/font-updates`）。対象の有効化、通常の週次更新、セキュリティ更新を別々に保存。外部取得分は[ファミリー単位](font-fetch.md#family-selection-and-display)で管理します。保存だけでは更新は始まりません。取得を許可した配布元で対象と通常更新を有効にすると、固定版を除いて週次更新の対象になります。セキュリティ更新の設定だけでは動きません。 |
+| 復元後の Fontsource 停止を確認・解除 | ○ | ○ | ○ | 停止中はシステムに理由と[フォント](/admin/fonts/)へのリンクを表示。確認と解除はフォント画面で行います。`system preview-fontsource`（`POST /system/fontsource/preview`）で再検査し、同じ管理者が `system confirm-fontsource --preview-token TOKEN --yes`（`POST /system/fontsource/confirm`）で一度だけ承認。対話 CLI はトークン省略時に再検査し、警告を確認後に適用。 |
 | ダッシュボード・稼働状態                            |  ○   |    ○     |    ○    | `system status`。CLIは基礎データを表示。                                                                                                                            |
 | ユーザー一覧・検索・ページ送り                      |  ○   |    ○     |    ○    | `users list`。                                                                                                                                                      |
 | ユーザーの詳細・登録情報                            |  ○   |    ○     |    ○    | `users get`。Webは一覧に登録情報と操作を表示。                                                                                                                      |
 | 利用者別の使用量、上限を確認、変更、解除 | ○ | ○ | ○ | ユーザーの「使用量と上限」、`users get <id>`、`system config set` または `system config reset` に `--user <id>`。 |
-| 利用申請を確認・承認・却下 | ○ | ○ | ○ | `users requests list`、`users requests approve`、`users requests decline`。既存ユーザーへの紐付けはOwnerのみ。管理 Web と対話 CLI では名前・メールを確認。対話 CLI では認証元も表示し、必要なら発行者と外部識別子を照合。識別できない場合は承認不可。紐付け先の名前とメールも確認。非対話 CLI と API は ID を指定。紐付け先の全権限が付与されます。 |
+| 利用申請を確認・承認・却下 | ○ | ○ | ○ | `users requests list`、`users requests approve`、`users requests decline`。既存ユーザーへの紐付けはOwnerのみ。管理 Web と対話 CLI では名前・メールを確認。対話 CLI で承認する前や断る前に必ず選択した申請の詳細を一覧と照合し、ログイン元のアドレス、ログイン元のID、申請日時を表示。照合できない場合は中止。承認時には新規作成と紐付けを区別し、権限を表示。紐付け先の名前とメールが両方重なる場合だけユーザーIDを併記。非対話 CLI と API は ID を指定。紐付け先の全権限が付与されます。 |
 | 利用申請の技術情報 | × | × | ○ | 管理APIの `GET /users/requests/{id}` で個別に確認。端末の一覧には識別子を表示しません。 |
 | ユーザーを作成                                      |  ○   |    ○     |    ○    | `users create`。パスワードまたは外部認証。                                                                                                                          |
 | ユーザーの表示名・メールアドレスを編集              |  ○   |    ○     |    ○    | `users update`。メールを削除する場合は `--clear-email`。                                                                                                            |
@@ -148,10 +170,10 @@ Standalone の管理 Web の「システム」は `GET /admin/api/v1/system/stat
 | 管理者としてSVGだけ再試行                           |  ○   |    ○     |    ○    | `jobs retry-svg`。                                                                                                                                                  |
 | Jobの個別削除                                       |  ○   |    ○     |    ○    | `jobs delete`。                                                                                                                                                     |
 | Jobの一括削除                                       |  ○   |    ○     |    ○    | `jobs bulk-delete` に対象IDを列挙。最終版と別途保存した成果物は削除できません。 |
-| 管理者として使える描画先と入力上限を確認            |  ○   |    ○     |    ○    | `jobs render-targets`。緊急停止中は一括変換画面と描画先・機能の取得も停止。管理通知、バックアップ、復旧、更新は利用可能。                                                                                                                                             |
+| 管理者として使える描画先と入力上限を確認            |  ○   |    ○     |    ○    | `jobs render-targets`。緊急停止中は「PDFに変換」の表示と描画先や機能の取得も停止。管理通知、バックアップ、復旧、更新は利用可能。                                                                                                                                             |
 | Runtimeで利用できるTeXエンジンと出力形式を確認      |  ○   |    ○     |    ○    | `jobs render-capabilities`。Webの描画画面と同じRuntime検証結果を参照。                                                                                              |
 | TeXエンジンを選んで登録済みまたは新規のSourceを描画 |  ○   |    ○     |    ○    | `sources render <id> --engine xelatex`、または `sources create <path> --render --engine xelatex`。省略時はLuaLaTeX。                                                |
-| 管理画面から入力を登録して描画・描画先を選ぶ        |  ○   |    ○     |    ○    | `sources create <path> --key <apiKeyId> --yes` で所有者を選んで登録し、`--render` で描画。Webではジョブまたは入力ファイルから操作。                                 |
+| 「PDFに変換」で入力の所有者を選び登録または変換        |  ○   |    ○     |    ○    | `sources create <path> --key <apiKeyId> --yes` で所有者を選んで登録し、`--render` で描画。Webでは「PDFに変換」の「保存先と出力オプション」で指定。                                 |
 | 他の利用者の入力ファイルの取得を許可、取り消し | ○ | × | ○ | オーナーのブラウザーセッションとCSRFトークンが必要。利用者と管理用APIキーを別々に指定。初期状態は許可なし。許可できるのは有効な管理者とオーナー。管理用キーの場合は、有効期限内で失効しておらず、その管理者またはオーナーのサービスアカウントが有効であることも必要。オーナーのセッションではキー一覧の `canReviewContentAccess` で操作の有無を、確認時の `canEnable` で許可の可否を判定。「入力ファイルの取得権限」で表示名またはキー名、ID、現在の許可状態を確認。取り消しの確認画面には、選んだ利用者の管理画面または指定したキーで取得できなくなる対象を表示。「許可の条件と制限」で詳細を確認。許可済みならキーの失効後も取り消し可能。取得許可を取り消してもキー自体は失効しない。`POST /content-access` で確認した `version` を変更時に `expectedVersion` として送信。許可後に取り消された場合も古い確認には409を返すため、画面を開き直して再確認。 |
 | 理由を記録して入力ZIP、個別ファイルを取得 | ○ | ○ | ○ | `sources download <id> --reason Support --output source.zip`。個別取得は `--file` にZIP内の相対パスを大文字・小文字も含めて正確に指定します。512文字を超えるパスも使えます。 |
 | 理由を記録して結果と入力のZIPを取得 | ○ | ○ | ○ | `jobs download <id> --include-source --reason Support --output job.zip`。入力のZIP、成果物、内容の一覧を同梱。成果物だけの取得やチケット発行に入力の取得許可と理由は不要。 |
@@ -169,14 +191,15 @@ Standalone の管理 Web の「システム」は `GET /admin/api/v1/system/stat
 | 実効設定を上書き                                    |  ○   |    ○     |    ○    | `system config set`、または管理Webの「編集」。                                                                                                                      |
 | 上書きを解除してホスト既定値に戻す                  |  ○   |    ○     |    ○    | `system config reset <key> --reason <reason> --yes`、または管理Webの「ホスト既定値に戻す」。                                                                        |
 | 保守モードの確認・開始・終了                        |  ○   |    ○     |    ○    | `maintenance status`、`maintenance enable`、`maintenance disable`。緊急停止（`--mode lockdown`）中も管理者はログイン、監査ログの閲覧、停止の解除が可能。一般の閲覧・転送は停止し、短時間の停止でも実行中のジョブ、プレビュー生成、PDF 検査、文書の動作確認は後処理を確認してから再試行回数を消費せず待ち行列に戻る。                                                                                                 |
-| Workerの状態・pause・resume・drain                  |  ○   |    ○     |    ○    | `worker status`、`worker pause`、`worker resume`、`worker drain`。                                                                                                  |
+| Workerの状態、一時停止、再開 | ○ | ○ | ○ | `worker status`、`worker pause`、`worker resume`。実行中の変換は続き、新しいジョブは再開するまで始まりません。 |
+| Workerのジョブ取得を停止 | ○ | ○ | × | `worker drain`、`POST /worker/{action}`（action は drain）。管理画面で停止中の状態を確認し、再開できます。 |
 | チケット署名鍵の一覧・失効                          |  ○   |    ○     |    ○    | `ticket-keys list`、`ticket-keys revoke`。管理画面の「システム」では、対象の旧鍵または失効記録がある場合のみ所有者に表示。                                                                                                                          |
 | 監査ログの表示・検索                                |  ○   |    ○     |    ○    | `audit list --format text` は管理画面と同じ操作単位で表示。`--outcome` で結果を絞り込む。JSON と API は全記録を保持し、`--result` は保存値に完全一致。`--view operations` で JSON も操作単位になる。所有者向けに返されたバックアップ作成失敗の理由は管理画面と CLI テキストで結果に併記。 |
-| 管理通知の一覧、詳細、既読                          |  ○   |    ○     |    ○    | `notifications list`、`notifications list --all`、`notifications get <id>`、`notifications seen <id> --yes`。管理Webの[通知](notifications.md)に未読数と履歴を表示。出力障害中はWorkerの通知を維持。空き容量の警告中は同じ障害の通知を追加しない。バックアップ、フォント通知（一時障害と対象別の8種類）、外部送信の状態はOwnerのみ。管理Webでは送信方法ごとに有効状態と失敗を表示し、送信待ちがあれば無効でも件数を表示。既読は全員で共有し、解決とは別に記録。外部送信の設定とテストは「サーバーの設定」の表を参照。 |
+| 管理通知の一覧、詳細、既読                          |  ○   |    ○     |    ○    | `notifications list`、`notifications list --all`、`notifications get <id>`、`notifications seen <id> --yes`。管理Webの[通知](notifications.md)に未読数と履歴を表示。出力障害中はWorkerの通知を維持。空き容量の警告中は同じ障害の通知を追加しない。バックアップ、フォント通知（一時障害と対象別の7種類）、外部送信の状態はOwnerのみ。管理Webでは送信方法ごとに有効状態と失敗を表示し、送信待ちがあれば無効でも件数を表示。既読は全員で共有し、解決とは別に記録。外部送信の設定とテストは「サーバーの設定」の表を参照。 |
 | 定期バックアップの状態、最終検証の表示              |  ○   |    ○     |    ○    | `backup status` と端末メニュー、`GET /backups/status` の省略可能な次回日時（nextRuns）でバックアップ、検証、システム整理の次回日時、予定なし、待機中を確認。                                                                                                                                                   |
 | バックアップ作成・検証を要求                        |  ○   |    ○     |    ○    | `backup create`、`backup verify`。                                                                                                                                  |
 | バックアップの保持日数・世代数・容量上限の確定      |  ○   |    ○     |    ○    | `backup retention set`、Admin API `POST /backups/retention`、または管理Webの「バックアップを残す期間と量」。確定時と以後のバックアップ成功時に整理。 |
-| バックアップの削除候補・容量予算・保持超過の確認    |  ○   |    ○     |    ○    | `backup retention`、Admin API `GET /backups/retention`、または管理Webの「バックアップを残す期間と量」。管理Webでは削除予定を日時で表示し、一覧に残す理由を表示。 |
+| バックアップの削除候補・容量予算・保持超過の確認    |  ○   |    ○     |    ○    | `backup retention`、Admin API `GET /backups/retention`、または管理Webの「バックアップを残す期間と量」。管理Webでは削除予定を日時で表示し、一覧には作成日時、サイズ、検証済みや次の整理で削除などの状態を表示。 |
 | バックアップから本番DBとストレージを復元 | × | × | × | サーバーの root 専用。[サーバーの設定](#サーバーの設定)を参照。 |
 | TeX環境の状態・イメージ・言語一覧                   |  ○   |    ○     |    ○    | `tex status`、`tex images`、`tex languages`。署名済み勧告の重要度と修正候補、Debian の固定値を確認できます。                                                                                                                       |
 | TeX環境の国設定・解除                               |  ○   |    ○     |    ○    | `tex country set`、`tex country clear`。                                                                                                                            |
@@ -193,7 +216,11 @@ Standalone の管理 Web の「システム」は `GET /admin/api/v1/system/stat
 | アプリ更新の操作結果・ログを確認                    |  ○   |    ○     |    ○    | `update operation`。                                                                                                                                                |
 | 管理対象Node.jsとCorepackの版・候補・切替結果       |  ○   |    ○     |    ○    | `update status` のツールチェーン情報。適用は対応するAPT更新で自動実行。                                                                                             |
 
-所有者向けの `GET /backups/status` と未解決の `backup_failed` の一覧・詳細・既読応答に、任意の `backupFailure`（`insufficient_space`、`timeout`、`mismatch`、`key`、`conflict`、`data_growth`（実行中にデータが増えた）、`other`）と `nextBackupAt`（UTC、ミリ秒3桁、末尾 `Z`）を追加。管理Webは待機・実行中も前回の確定失敗を示し、成功後は理由を消します。時刻不明時は省略します。旧応答、`nextRuns`、CLIの操作、利用者に必要な権限は変わりません。ホスト側では `backup request` に限り、[次回日時の確認用にバックアップタイマーの4項目を読み取れます](public/updates.md)。
+管理画面の概要、ジョブ一覧と詳細では、Web と Remote MCP は利用者の表示名、外部からの変換は使用したキー名、キー名がなければ所有者が一致するサービスアカウント名を表示します。`GET /jobs` と `GET /jobs/{id}` の管理セッションに限り、`job_user_name` と、参照先の利用者が存在しない場合の `job_user_deleted` を返します。通常は外部キー制約で利用者が残ります。ジョブの削除、利用者の無効化、キーの失効では利用者を削除済みとしません。旧応答で利用者を特定できない場合は「不明」と表示します。
+
+所有者のバックアップ状態で `automaticVerification` は作成後に自動検証（`after_backup`）、待機（`waiting`）、サーバーに復号鍵がない（`no_key`）、自動起動が無効（`disabled`）、判定できない（`unknown`）を示します。不明の間は自動で再試行しません。検証の通知はそのままにします。`verificationOutcome` は最新の完成ファイルについて確認できた検証結果（`succeeded`、`failed`）です。どちらも省略できます。鍵を戻した後は次回作成を待たずに未検証分を再判定します。見送りや以前のユニットの失敗を現在の検証失敗とみなしません。検証済みのファイルは `latestVerification.archive` で確認します。検証失敗の通知 `backup_verification_failed` は作成の成否と独立です。手動の再検証コマンドと権限は変わりません。
+
+所有者向けの `GET /backups/status` と未解決の `backup_failed` の一覧・詳細・既読応答に、任意の `backupFailure`（`insufficient_space`、`timeout`、`mismatch`、`key`、`conflict`、`data_growth`（実行中にデータが増えた）、`other`）と `nextBackupAt`（UTC、ミリ秒3桁、末尾 `Z`）を追加。管理Webは待機・実行中も前回の確定失敗を示し、成功後は理由を消します。時刻不明時は省略します。旧応答、`nextRuns`、CLIの操作、利用者に必要な権限は変わりません。ホスト側では `backup request` に限り、[次回日時、作成後の起動設定、検証の終了時刻を読み取れます](independent-updater.md)。
 
 管理Webで保存期限の変更時に `RETENTION_CHANGED` が返ったら、「最新の内容を確認」を押してください。同じ条件とカーソルでそのページを開き直し、入力した理由を引き継ぎます。新しい期限と対象件数を確認してから再度確定します。
 
@@ -224,9 +251,24 @@ Standalone の管理 Web の「システム」は `GET /admin/api/v1/system/stat
   - `ready` で保存済み ZIP のサイズが記録と一致すれば `200`（`uploadRequired: false`）が返ります。
   - `ready` でも保存済み ZIP がないかサイズが記録と異なる場合は `409 SOURCE_NOT_READY` が返ります。新しい `Idempotency-Key` で予約し直してください。
 - **ジョブ**では、一覧が自動で更新されても選択が残ります。一括削除では、確認画面に表示されたジョブだけが対象です。
-- **一括変換**で使えるキーがない場合は、別のタブで **APIキー** を開いて発行できます。元のタブに戻ると、選んだ文書を残したまま、使えるキーの一覧だけを取り直します。
-- **一括変換**で応答が届かなかった場合は、タブを開いたまま、ジョブ ID がある行では **監視を再開**、ない行では **もう一度変換** を選びます。再送には元の冪等性キーを使います。新しい一括変換を始めるとキーが変わります。
+- **PDFに変換**（`/app/`）の既定は「自分」です。管理者は「保存先と出力オプション」でキーを選べます。キーがないときは別タブで発行し、元のタブに戻ると、選んだ文書を残したまま一覧を再取得します。
 - キーの発行や交換の結果を確認できない場合、同じ画面からは再送できません。API キーの一覧と監査ログを確認し、発行済みで受け取れなかったキーを失効させてから発行し直します。
+
+### 変換機能の対応表
+
+管理のジョブと入力ファイルからも `/app/` を開きます。`/admin/render` と `/admin/render/` はクエリーを保って 308 で移動します。
+
+| 操作 | 自分 | API キーを指定した管理者 |
+| --- | --- | --- |
+| ファイルの検査 | 複数の TeX、フォルダー、単一 ZIP に対応。除外ファイルを表示し、不足分を追加可能 | 同じ選択と検査を利用。入力上限はログイン時に取得 |
+| 文書の選択 | 候補が複数なら個別選択、全選択、全解除。単一文書は従来の手順 | 同じ。共通の ZIP は一度だけ送信 |
+| 出力の設定 | エンジン、SVG、追加フォント、保存先を選択 | 別の所有者には共有フォントだけを選択可能。本人のプロジェクトは送信しない |
+| 登録 | 単一アーカイブを変換せずにアップロード可能 | API キーを選んで「入力ファイルを登録」を押すと、その所有者に登録。短期参照も発行可能 |
+| 所有者と権限 | 本人のセッションで操作し、結果は本人の履歴と詳細へ | `admin:jobs:write` の検査後にキーを表示。キーの所有者に保存し、管理のジョブ詳細と入力詳細へ |
+| 進行と中止 | 同時に最大3件。複数文書は選択した行で進捗と結果を表示。文書名から詳細を開き、未完了分は確認後に中止 | 共通入力の転送中や予約応答の到着後も中止を反映。完了分は保持 |
+| 通信が切れた場合 | タブを閉じずに再送。受付済みのジョブは監視だけを再開 | ID があれば監視を再開。応答不明なら同じ本文と冪等性キーで再送。再認証時は本人と役割を確認 |
+| 再試行と保存 | 失敗分だけを再試行。成功した PDF をまとめて ZIP に保存（最大 512 MiB） | 同じ。SVG だけが失敗した場合も PDF を保存。個別のプレビュー、ログ、SVG も取得可能 |
+| 制限と監査 | 利用者ごとの容量と待ち行列の制限を適用 | 既存の管理 API で所有者の上限を適用し、実行者を監査ログに記録。保守、緊急停止、資源待ちの判定は共通 |
 
 ### ブラウザーのセッションと表示設定
 
@@ -429,7 +471,7 @@ Ownerのログイン情報とバックアップの保持設定はデータベー
 | Projectの最終版を確認・指定・解除                     |  ○   |    ○     |    ○    | `projects final`、`mark-final`、`unmark-final`。変更前に現在の指定と有効期限への影響を確認。 |
 | Projectの保存量とSourceの保持元を確認                 |  ○   |    ○     |    ○    | `projects storage`。公開Webは「保存容量と改訂の整理」で内訳と削除できない理由を表示。参照IDの一覧はCLIまたはApp APIで確認。 |
 | 保存容量の変換結果を並べ替え | × | × | ○ | 大きい順（既定）、新しい順、古い順。App API の `GET /app/api/v1/jobs` に `sort=size`、`sort=newest`、`sort=oldest` を指定。省略時は変換履歴。 |
-| 保存版の明示的な保護と、選択した保存版の計画・整理    |  ○   |    ○     |    ○    | `projects protect`、`unprotect`、`plan-cleanup`、`cleanup`、`cleanup-status`。CLIでは `planHash` と `--yes` が必要。Webでは選択後に削除内容を確認。 |
+| 保存版の明示的な保護と、選択した保存版の計画・整理    |  ○   |    ○     |    ○    | `projects protect`、`unprotect`、`plan-cleanup`、`cleanup`、`cleanup-status`。対話 CLI は対象を選んで計画を取得し、削除と残存を確認して適用。明示実行には対象 ID、--plan-hash と --yes が必要。整理結果は同じ接続のメニューから選択可能。Webでは選択後に削除内容を確認。 |
 | 一時的なSourceの一覧、詳細、期限、ファイル一覧        |  ○   |    ○     |    ○    | `source list`、`source get`。本人の検索は `source list --file-name … --project … --date YYYY-MM-DD`。APIの `date` とCLIの `--date` はUTC。代わりに `createdFrom` 以上 `createdBefore` 未満のUTC日時（CLIは `--created-from` と `--created-before`）を指定可能。公開Webの日付は端末のタイムゾーン。「保存容量」の入力ファイル一覧で作成日時と保存状況を確認。ファイル名で検索すると、一致したパスと、そのページでファイル一覧がなく検索できなかった件数を表示。Sourceの詳細で本人の変換履歴を新しい順に確認。App API は `GET /app/api/v1/jobs?sourceId=…`。 |
 | 一時的なSourceの元のZIP・単独ファイルを取得           |  ○   |    ○     |    ○    | `source download`、`--file`。                                                                                                                                          |
 | JobのSourceと成果物をまとめて取得                     |  ○   |    ○     |    ○    | `jobs download --include-source` は個別保存。`jobs download --bundle` は `manifest.json` 付きのZIP。Webでも単発Jobと保存版の結果から取得。保存版の原本には `render:project:read` も必要。下書きでは `omitted` に理由と取得方法を記載。HTTP APIは `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`。              |
@@ -437,7 +479,7 @@ Ownerのログイン情報とバックアップの保持設定はデータベー
 | 共有下書きの自動保存                                  |  ×   |    ×     |    ○    | Webでは設定でエンジンを選び、保存した下書きを自動コンパイルできます。端末では `draft put` で明示的に送信。 |
 | 文書条件の確認・編集                                  |  ○   |    ○     |    ○    | `requirements show/edit`。対話では現在の版を表示して使用。環境要件は `requirements check`。 |
 | 制作情報の確認と2つのPDFの比較 | ○ | ○ | ○ | 公開Webの制作情報と `jobs manifest` で、保存済みのPDF構造検査の結果（合格、不合格、要確認、検査できず）と理由、省略の有無を表示。キーで理由を読むには `render:pdf:inspect` も必要。検査に失敗してもPDFを開ける場合がある。公開Webは変換詳細で制作情報をJSON保存し、同じProjectのPDFを比較。比較先から現在のPDFへの変更を表示。 App API は `GET /jobs/{id}/manifest` と `POST /pdf-inspections/compare`。`jobs manifest` は `render:read:own`、`jobs compare` は `render:pdf:inspect`。両方のJobの所有権を確認。PDFの埋め込み、サブセットと固定した登録フォントの版を別々に比較。記録がない場合や一部のみの場合は差を判定しない。対話でハッシュを省略すると制作情報から取得。コマンドは各Job IDの直後にPDFのSHA-256が必要。 |
-| Projectの成果物の保存方式・個別保存・一括解除 | × | ○ | ○ | `projects retention`、`projects set-retention`。影響を確認し、同じ操作に `--plan-hash` を付けて確定。公開Webは所有者が変更内容と即時失効件数を確認して確定。長期保存が禁止されても現在の方式を表示し、期限付き・最終版のみへの変更と保存の解除が可能。保存容量の画面では最終版と別途保存した結果を削除対象から除外。 |
+| Projectの成果物の保存方式・個別保存・一括解除 | × | ○ | ○ | `projects retention`、`projects set-retention`。対話時は新しい計画の影響を確認して適用。明示実行では同じ対象と操作に `--plan-hash` を付けて確定。公開Webは所有者が変更内容と即時失効件数を確認して確定。長期保存が禁止されても現在の方式を表示し、期限付き・最終版のみへの変更と保存の解除が可能。保存容量の画面では最終版と別途保存した結果を削除対象から除外。 |
 | Projectの新規ジョブまたは既存の1件の保持時間を変更 | × | ○ | ○ | `projects set-retention` の `hours` と `inherit`。公開Webはプロジェクト詳細で新規分、変換詳細で保護されていない1件を対象に、保持時間と即時失効件数を確認して確定。既存の1件は `plan.job` で期限も確認。 |
 | Job詳細・取消・個別削除                               |  ○   |    ○     |    ○    | `jobs get`、`cancel`、`delete`。                                                                                                                                       |
 | PDF・プレビュー・成果物の取得                         |  ○   |    ○     |    ○    | `jobs download`。                                                                                                                                                      |

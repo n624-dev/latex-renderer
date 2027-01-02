@@ -1,15 +1,10 @@
 import { lstatSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import {
-  allowsFontAcquisition,
-  fontSourceSchema,
-  officialFontPackRefSchema,
-} from "@latex-renderer/contracts/font-supply";
+import { fontSourceSchema } from "@latex-renderer/contracts/font-supply";
 import { AppError, nowIso, randomSecret } from "@latex-renderer/shared";
 import { acquireMutationLockOnHandle } from "../../../deploy/scripts/mutation-lock.mjs";
-import { storedFontReviews } from "./font-catalogue-reviews.js";
-import { catalogueKey } from "./font-catalogue-snapshot.js";
+import { isFamilyItem } from "./font-family.js";
 import { fontsourceContinuity } from "./font-evidence.js";
 import { brokenFontReferences } from "./font-selection.js";
 import {
@@ -38,7 +33,6 @@ interface Candidate {
   ownerId: string;
   securityVersion: number;
   pin: Request["pin"];
-  packFilesSha256: string | null;
   reviewSha256: string;
 }
 
@@ -114,31 +108,13 @@ function validate(db: RendererDatabase) {
 }
 
 function encode(pin: Candidate["pin"]) {
-  return JSON.stringify(
-    "source" in pin
-      ? fontSourceSchema.parse(pin)
-      : officialFontPackRefSchema.parse(pin),
-  );
-}
-
-function archivedReview(db: RendererDatabase, pin: Candidate["pin"]) {
-  if (
-    !("source" in pin) ||
-    (pin.source !== "fontsource" && pin.source !== "github-releases")
-  )
-    return null;
-  const saved = storedFontReviews(db.raw).find(
-    ({ record }) => catalogueKey(record.entry.source) === catalogueKey(pin),
-  );
-  // Withdrawal retains the original bytes. Loss or substitution is damage.
-  check(saved && encode(saved.record.entry.source) === encode(pin));
-  return saved;
+  return JSON.stringify(fontSourceSchema.parse(pin));
 }
 
 function reviewKey(
   db: RendererDatabase,
   candidate: Candidate,
-  saved = archivedReview(db, candidate.pin),
+  privateAddition?: () => boolean,
 ) {
   const { ownerId, securityVersion, reviewSha256, pin } = candidate;
   check(
@@ -152,23 +128,16 @@ function reviewKey(
     !actor ||
     actor.status !== "active" ||
     actor.security_version !== securityVersion ||
-    (actor.role !== "owner" && actor.role !== "admin") ||
+    (actor.role !== "owner" &&
+      actor.role !== "admin" &&
+      !(
+        Object.is(actor.role, "user") &&
+        isFamilyItem(pin.itemId) &&
+        privateAddition?.() === true
+      )) ||
     generation === undefined
   )
     return;
-  if (saved) {
-    // The approved bytes include the metadata and the validity window.
-    const now = Date.now();
-    if (
-      saved.revoked ||
-      saved.sha256 !== reviewSha256 ||
-      !allowsFontAcquisition(saved.record) ||
-      saved.record.entry.license?.rights.privateUse !== "allow" ||
-      saved.observedAt > now ||
-      saved.expiresAt <= now
-    )
-      return;
-  }
   const continuity =
     "source" in pin && pin.source === "fontsource"
       ? fontsourceContinuity(db.raw)
@@ -219,6 +188,8 @@ export async function withFontUpdateOwner<T>(
     directoryId: string,
   ) => string,
   work: (id: string, checkOwner: () => void) => Promise<T>,
+  // Live browser grant, never serialized into an attempt or reused at restart.
+  privateAddition?: () => boolean,
 ) {
   requireIdleWriter(db);
   const prepare = typeof input === "function" ? input : structuredClone(input);
@@ -233,9 +204,19 @@ export async function withFontUpdateOwner<T>(
       // In particular, do not let start retire a live paused Fontsource claim.
       check(validate(db).pending === undefined);
       assertSourceWritable(db);
-      const { targetId, revision, type, pin, packFilesSha256 } = candidate;
+      const { targetId, revision, type, pin } = candidate;
       const target = new FontUpdates(db.raw).target(targetId);
-      const review = reviewKey(db, candidate);
+      if (privateAddition)
+        check(
+          type === "apply" &&
+            isFamilyItem(target.item_id) &&
+            !db.raw
+              .prepare(
+                "SELECT 1 FROM font_update_operations WHERE target_id=? AND role='active'",
+              )
+              .get(targetId),
+        );
+      const review = reviewKey(db, candidate, privateAddition);
       check(
         review &&
           target.owner_user_id === candidate.ownerId &&
@@ -254,7 +235,6 @@ export async function withFontUpdateOwner<T>(
           type,
           startedAt,
           pin: encode(pin),
-          files: packFilesSha256,
         },
       );
       check(
@@ -267,7 +247,7 @@ export async function withFontUpdateOwner<T>(
       );
       // The synchronous resolver can take us past an approval deadline.
       // Roll back the start and refresh together if authority changed.
-      check(reviewKey(db, candidate) === review);
+      check(reviewKey(db, candidate, privateAddition) === review);
       owned(db, directory, storageId);
       checkDirectory(root, directory);
       return storageId;
@@ -279,7 +259,7 @@ export async function withFontUpdateOwner<T>(
       db.readSnapshot(() => {
         check(held);
         const op = owned(db, directory, id);
-        check(reviewKey(db, candidate) === op.review);
+        check(reviewKey(db, candidate, privateAddition) === op.review);
         checkDirectory(root, directory);
       });
     let result: T;
@@ -348,11 +328,6 @@ function retryable(
   moved = false,
 ) {
   const target = new FontUpdates(db.raw).target(op.targetId);
-  const saved =
-    target.provider === "fontsource" || target.provider === "github-releases"
-      ? archivedReview(db, fontSourceSchema.parse(JSON.parse(op.pin)))
-      : null;
-  if (saved && (saved.revoked || saved.expiresAt <= Date.now())) return false;
   // A paused actor view cannot supply a live review. The durable pause
   // already rules out retry once the exclusive lock proves the owner left.
   if (target.provider === "fontsource" && fontsourceContinuity(db.raw).paused)
@@ -371,11 +346,7 @@ function retryable(
       typeof grant.ownerId === "string" &&
       grant.ownerId.length > 0 &&
       ["apply", "automatic-apply"].includes(grant.type) &&
-      /^[a-f0-9]{64}$/.test(grant.reviewSha256) &&
-      ("source" in grant.pin
-        ? grant.packFilesSha256 === null
-        : grant.packFilesSha256 !== null &&
-          /^[a-f0-9]{64}$/.test(grant.packFilesSha256)),
+      /^[a-f0-9]{64}$/.test(grant.reviewSha256),
   );
   const pin = encode(grant.pin);
   const {
@@ -404,9 +375,8 @@ function retryable(
     grant.revision !== op.revision ||
     grant.ownerId !== target.owner_user_id ||
     grant.type !== op.type ||
-    grant.packFilesSha256 !== op.files ||
     pin !== op.pin ||
-    reviewKey(db, grant, saved) !== op.review
+    reviewKey(db, grant) !== op.review
   )
     return false;
   try {

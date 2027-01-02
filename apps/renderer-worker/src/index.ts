@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { RendererDatabase } from "@latex-renderer/database";
+import { workerFontInspection } from "@latex-renderer/database/font-handoff";
 import { reconcileFontUpdateOnStartup } from "../../../deploy/scripts/font-update-startup.mjs";
 import { loadWorkerConfig } from "./config.js";
 import { runWorker } from "./worker.js";
@@ -10,6 +12,20 @@ import {
 } from "../../../deploy/scripts/worker-demand.mjs";
 
 const config = loadWorkerConfig();
+if (config.healthFile) {
+  try {
+    const uid = Number(
+      execFileSync("/usr/bin/id", ["-u", "latex-renderer"], {
+        encoding: "utf8",
+        timeout: 2000,
+      }),
+    );
+    if (Number.isSafeInteger(uid) && uid > 0) config.iconApiUid = uid;
+  } catch {
+    /* Keep rendering available when the API account is absent. */
+  }
+}
+config.fontInspection = workerFontInspection();
 const database = new RendererDatabase(config.databasePath);
 database.migrate();
 await reconcileFontUpdateOnStartup(database, config.storageRoot);

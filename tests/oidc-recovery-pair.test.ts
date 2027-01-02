@@ -48,6 +48,7 @@ function fixture(
     });
   let now = 1_800_000_000_000;
   const database = new RendererDatabase(":memory:");
+  database.migrate();
   onTestFinished(() => database.close());
   const browserAuth = new BrowserAuthenticationService({
     mode: "password",
@@ -70,6 +71,7 @@ function fixture(
     vi.spyOn(browserAuth, "logout"),
   ];
   const app = createAdminApp({
+    database,
     browserAuth,
     oidcRecovery: { pair, callback },
     deploymentMode,
@@ -107,6 +109,7 @@ function fixture(
   }
   return {
     app,
+    database,
     post,
     pair,
     login,
@@ -136,6 +139,19 @@ async function check(response: Response, success = false) {
   expect((await response.text()).length).toBe(0);
 }
 
+it("escapes the server name without replacing the recovery provider", async () => {
+  const f = fixture();
+  f.database.settings.upsert(
+    "server_branding",
+    { name: "School </title><script>" },
+    "admin",
+    new Date().toISOString(),
+  );
+  const html = await (await f.post(form, navigation)).text();
+  expect(html).toContain("<bdi>School &lt;/title&gt;&lt;script&gt;</bdi>");
+  expect(html).toContain("<bdi>https://id.example.test</bdi>");
+  expect(html).not.toContain("<script>");
+});
 it("ends a native pairing POST with one escaped link and a hash-bound stylesheet", async () => {
   const f = fixture();
   // Entity-like query names must survive HTML parsing, including the ampersand.

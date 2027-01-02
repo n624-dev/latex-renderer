@@ -303,6 +303,7 @@ jobs:
     uses: ./.github/workflows/installed-transition.yml
     with:
       cell: ${{ inputs.transition_cell }}
+      stable_host: ${{ inputs.baseline == 'transition' && !inputs.ingress_rehearsal }}
       ingress_rehearsal: ${{ inputs.ingress_rehearsal && inputs.baseline == 'transition' }}
       commit: ${{ needs.build.outputs.commit }}
       tag: ${{ needs.build.outputs.version-tag }}

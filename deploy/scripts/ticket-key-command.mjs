@@ -1,5 +1,6 @@
 import {
   chooseTerminal,
+  actionQuestion,
   interrupted,
   terminalIO,
   writeMenuLine,
@@ -133,7 +134,7 @@ function ticketPlan(result) {
       ? formatTerminal(words.deleteTarget, {
           target: t("ticketKeys") + " " + result.kid,
         })
-      : t("rotate");
+      : actionQuestion(t("rotate"), terminalSetupLocale());
   return reviewContent(
     title,
     [

@@ -4,10 +4,10 @@ category: Nettapp
 title: Konverter dokumenter i nettleseren
 description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra tidligere konverteringer.
 navOrder: 12
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "e5a02a732f5b"
-translatedFrom: "ef14368d1581"
+revision: "0f12656d22d7"
+translatedFrom: "a0f49b052cc2"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
@@ -28,17 +28,23 @@ Velg en mappe eller ZIP og trykk på **Last opp uten å konvertere** for å lagr
 
 Jobber med ukjent status teller med i grensen på tre. Hvis dokumenter venter, velger du **Send på nytt** når forbindelsen er tilbake. Nettleseren fortsetter å sjekke statusen til godkjente jobber.
 
+Når du konverterer flere dokumenter hver for seg på mobilen, åpner du **Flere handlinger** i raden der konverteringen mislyktes, og velger **Velg rettede filer**.
+
 Hvis du vil bruke en annen motor enn LuaLaTeX, velger du den under **Mål og utdatavalg → Motor**. I [renderingsmiljøet](/app/environment/) ser du hvilke motorer som finnes, og om PDF og SVG er verifisert. pLaTeX og upLaTeX krever den japanske språksamlingen på serveren.
 
-**Sjekk skrifter** Åpne den opplastede kilden eller menyen for en lagret versjon. Kontrollen bruker valgt motor og valgte skrifter. Ingen skrifter lastes ned eller erstattes. Lagre endringene som en ny versjon. **Eksempeltekst (valgfritt, opptil 32 UTF-16-enheter)** — Bare frittstående tegn kontrolleres når én skriftvariant kan identifiseres i kjøremiljøet. Ukontrollerte tegn kan være støttet. Registrering alene bekrefter ikke innlasting, tegnforming eller innbygging i PDF-filen. Kontroller loggen og PDF-filen.
+**Sjekk skrifter** Åpne den opplastede kilden eller menyen for en lagret versjon. Kontrollen bruker valgt motor og valgte skrifter. Ingen skrifter lastes ned eller erstattes. Lagre endringene som en ny versjon. **Eksempeltekst (valgfritt)** Bruk opptil 32 tegn. Noen tegn, som emojier, teller som to. Registrering alene bekrefter ikke innlasting, tegnforming eller innbygging i PDF-filen. Kontroller loggen og PDF-filen.
 
-**[Ekstra skrifter](/app/fonts/)** — Oppgi versjon, lisensnavn og hele lisensen når du laster opp. Velg skrifter i konverteringsvalgene eller når du lagrer en versjon i redigeringsverktøyet. Bare administratorer kan dele skrifter. Krever LuaLaTeX eller XeLaTeX. Variable skrifter krever LuaLaTeX. Maks 16 filer og 64 MiB totalt. Lagre versjonen for å bruke skriftene i neste forhåndsvisning. Eksisterende jobber beholder versjonen. Deaktivering hindrer nye konverteringer. Versjoner som brukes av jobber eller versjoner kan ikke slettes.
+**[Skrifter](/app/fonts/)** Se hvor mye plass du bruker. Velg et navn for å se stiler, dato for tillegg og lisens. Sjekk begrensningene for innebygging av hver stil før du deler.
 
-Åpne revisjonsmenyen før ny konvertering for å se lagrede filnavn, versjoner og ID-er for skrifter.
+Velg en tillatt kilde. Søk etter navn i Google Fonts og Fontsource eller skriv inn en del av pakkenavnet i Debian. Velg et delsett i Fontsource. Den nyeste versjonen i WOFF2 brukes. Skriv inn `owner/repository` i GitHub Releases og velg en fil. Den nyeste stabile versjonen er forhåndsvalgt. Filopplasting har egen tillatelse.
 
-Sjekk filnavn, versjoner og ID-er for låste skrifter i resultatet eller historikkmenyen før du konverterer på nytt. Den opprinnelige PDF-filen endres ikke. Gjeldende versjoner erstatter ikke versjoner som ikke kan bekreftes. Konverteringsdetaljene viser også skriftfamilie og stil når disse opplysningene er tilgjengelige. Se produksjonsdetaljene for skriftene som brukes i PDF-filen.
+Alle stiler og tilknyttede familier legges til sammen. Velg skrifter i konverteringsvalgene eller når du lagrer en versjon i redigeringsverktøyet. Krever LuaLaTeX eller XeLaTeX. Variable skrifter krever LuaLaTeX. Velg opptil 16 grupper. Alle varianter kan til sammen ha opptil 64 filer og bruke 64 MiB. Lagre versjonen for å bruke skriftene i neste forhåndsvisning. Eksisterende jobber beholder versjonen. Deaktivering hindrer nye konverteringer. Versjoner som brukes av jobber eller versjoner kan ikke slettes. Når du sletter et prosjekt, hindrer ikke lenger versjonene at du sletter skrifttypen.
 
-Ny deling krever registrerte rettigheter til blant annet å dele og distribuere originalen. Opplasting og import av usignerte pakker kan foreløpig ikke registrere disse rettighetene. Skrifter som allerede er delt, er fortsatt tilgjengelige.
+Sjekk filnavn og versjoner for låste skrifter i resultatet eller historikkmenyen før du konverterer på nytt. Den opprinnelige PDF-filen endres ikke. Gjeldende versjoner erstatter ikke versjoner som ikke kan bekreftes. Konverteringsdetaljene viser også skriftfamilie og stil når disse opplysningene er tilgjengelige. Se produksjonsdetaljene for skriftene som brukes i PDF-filen.
+
+Opplastede skrifter er private. Bare administratorer kan dele sine egne skrifter. Andre kan lese originalen via TeX. Del bare hvis videre distribusjon er tillatt.
+
+Sjekk vilkårene for hver fil før deling. Et vist forbud blokkerer ikke handlingen. Administratoren må avgjøre om deling er tillatt.
 
 ## Rediger et dokument i nettleseren {#ブラウザーで文書を編集する}
 
@@ -64,6 +70,8 @@ Redigeringsverktøyet bruker UTF-8. Åpne filer i Shift_JIS eller EUC-JP i en te
 Til å begynne med lages bare PNG-forhåndsvisningen av den første siden. Øvrige sider lages når du åpner dem. Du kan laste ned den ferdige PDF-filen mens forhåndsvisningene klargjøres. Se [Hent PDF, PNG og SVG](/no/docs/outputs/).
 
 ## Åpne tidligere dokumenter og resultater {#以前の文書や結果を開く}
+
+Tidene vises i nettleserens tidssone. Hvis tidsforskjellen endres, kan du sammenligne ① eller ② ved klokkeslettet med verdiene under overskriften.
 
 - **[Historikk](/app/history/)** viser fremdrift og resultatfiler. Du kan gå tilbake til den samme resultatsiden etter at du har lukket nettleseren.
 - **[Prosjekter](/app/projects/)** viser lagrede dokumenter og versjoner. For å bruke tidligere inndata åpner du versjonen og klikker på **Konverter på nytt**.

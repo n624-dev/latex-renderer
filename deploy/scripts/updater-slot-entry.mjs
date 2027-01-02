@@ -247,6 +247,22 @@ function systemctl(action, operation, args) {
 
   if (action === "backup" && operation === "request") {
     if (
+      matches(
+        [
+          "show",
+          "--property=ActiveState,Result,InvocationID,OnSuccess",
+          "latex-renderer-backup.service",
+        ],
+        [
+          "show",
+          "--timestamp=us",
+          "--property=ActiveState,Result,InvocationID,InactiveExitTimestamp,LoadState",
+          "latex-renderer-backup-verify.service",
+        ],
+      )
+    )
+      return;
+    if (
       matches([
         "show",
         "--property=LoadState,UnitFileState,ActiveState,NextElapseUSecRealtime",

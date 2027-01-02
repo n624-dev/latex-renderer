@@ -84,6 +84,7 @@ export function editorContent(projectId: string, locale: DisplayLocale) {
  <div class="editor-preview-scroll" tabindex="0" role="region" aria-label="PDF">
  <p id="editor-preview-version" class="notice warn" data-icon="warning"></p>
  <p id="editor-pdf-error" role="alert" class="notice bad" data-icon="failure" hidden></p>
+ <button id="editor-retry-preview" type="button" data-editor-message="retryPreview" hidden></button>
  <p id="editor-preview-notice" class="notice" data-icon="info" role="status" hidden></p>
  <canvas id="editor-canvas" role="img" hidden></canvas></div></div></div>
  <div id="editor-connection" role="status"><span id="editor-connection-label"></span> <a id="editor-login" hidden target="_blank" rel="noopener" data-editor-message="signIn"></a></div>
@@ -106,9 +107,10 @@ export function editorContent(projectId: string, locale: DisplayLocale) {
  <label class="field"><span data-editor-message="revisionOutputs"></span><select id="editor-revision-outputs"><option value="pdf">PDF</option><option value="svg">PDF + SVG</option></select></label>
  <details id="editor-revision-fonts"><summary id="editor-fonts-summary" data-editor-message="extraFonts"></summary><p class="small muted" data-editor-message="fontPreview"></p></details>
  <div class="foot"><button formnovalidate data-editor-message="dismiss" value="cancel" type="button" id="editor-keep-cancel"></button><button class="primary" data-editor-message="saveRevision"></button></div></form></dialog>
- <dialog id="editor-question" aria-labelledby="editor-question-title"><form method="dialog">
+ <dialog id="editor-question" aria-labelledby="editor-question-title"><form id="editor-question-form" method="dialog">
  <h2 id="editor-question-title"></h2>
- <label class="field" id="editor-question-field"><span id="editor-question-label"></span><input class="mono" id="editor-input" required placeholder="chapter1.tex"></label>
+ <label class="field" id="editor-question-field"><span id="editor-question-label"></span><input class="mono" id="editor-input" required placeholder="chapter1.tex" aria-describedby="editor-question-error"></label>
+ <p class="dialog-error" id="editor-question-error" role="alert" hidden></p>
  <div class="foot"><button type="button" data-editor-message="dismiss" id="editor-dismiss"></button><button class="primary" id="editor-accept" value="ok"></button></div></form></dialog>
 
       <dialog id="editor-recovery-dialog" aria-labelledby="editor-recovery-title" aria-describedby="editor-recovery-path editor-recovery-status">

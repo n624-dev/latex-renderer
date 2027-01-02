@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections (This site)
 description: Connect Remote MCP with OAuth, or use Local MCP to work directly with local files.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "5bb63db032e0"
-translatedFrom: "14adf7f5886f"
+revision: "d5982bbebca9"
+translatedFrom: "6881d0cf72fe"
 ---
 
 Follow these steps if you have an account on this site. [AI connections (Your own server)](/en/docs/ai-connections/)
@@ -195,7 +195,7 @@ Available operations depend on the connected Renderer and its version. Check the
 
 On compatible servers, Local MCP's `get_renderer_capabilities` reports availability by tool and suggests alternatives for unavailable operations. Any active rendering key can read the report. Runtime details and effective ZIP limits require `render:create`. An omitted report means the connected server's operation availability is unverified.
 
-`render:fonts:prepare` — Local MCP will fetch and register only the key owner's private fonts. Without this permission the tool stays off the list. It is not available yet. An administrator must select this permission when issuing a new render API key. The tool also requires `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Existing keys never gain this permission through rotation, updates or reconnection. [Permission changes since v1.12.2 Stable](/en/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP will fetch and register only the key owner's private fonts. Without this permission the tool stays off the list. Until the tool is available, the admin web form for issuing keys hides this permission. The tool also requires `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Existing keys never gain this permission through rotation, updates or reconnection. [Permission changes since v1.12.2 Stable](/en/docs/updates/#permission-changes)
 
 ## Work directly with local files {#ローカルファイルを直接扱う}
 

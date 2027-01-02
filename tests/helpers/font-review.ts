@@ -1,4 +1,3 @@
-import type { DatabaseSync } from "node:sqlite";
 import { sha256Hex } from "@latex-renderer/shared";
 import type { ReviewedFontRecord } from "../../packages/contracts/src/font-supply.js";
 import { blob, evidenceFor, registration } from "./font-evidence.js";
@@ -101,27 +100,12 @@ export function otherRelease(kind: "destination" | "member" | "distinct") {
   return input;
 }
 
-// Simulate a row from an independent snapshot, bypassing live admission.
-export function insertArchivedReview(
-  db: DatabaseSync,
-  input: ReturnType<typeof release>,
-  revoked = false,
-) {
-  const { pin, sha256 } = approvalFor(input);
-  db.prepare(
-    `INSERT INTO font_catalogue_reviews
-    (source,item_id,version,artifact_sha256,artifact_size,review_sha256,review,revoked)
-    VALUES (?,?,?,?,?,?,?,?)`,
-  ).run(
-    pin.source,
-    pin.itemId,
-    pin.version,
-    pin.artifact.sha256,
-    pin.artifact.size,
-    sha256,
-    encode(input),
-    Number(revoked),
-  );
+export function observation(input: ReturnType<typeof release>) {
+  return {
+    ...repository,
+    bytes: encode(input),
+    sha256: approvalFor(input).sha256,
+  };
 }
 
 export function fontsource(variable = false) {

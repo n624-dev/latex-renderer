@@ -1,6 +1,7 @@
+import { standardName } from "@latex-renderer/shared";
 import { readFileSync } from "node:fs";
 import { PUBLIC_ORIGIN } from "@latex-renderer/shared";
-import type { DisplayLocale } from "@latex-renderer/shared/locale";
+import { displayTime, type DisplayLocale } from "@latex-renderer/shared/locale";
 import { renderMarkdown } from "./markdown-docs.js";
 import { escapeHtml, shell } from "./templates-shared.js";
 
@@ -43,10 +44,7 @@ export function policyPages(origin?: string) {
         ),
         "utf8",
       );
-      const date = new Intl.DateTimeFormat(language, {
-        dateStyle: "long",
-        timeZone: "UTC",
-      }).format(new Date(effectiveDate));
+      const date = displayTime(effectiveDate, language, "UTC", "day") ?? "—";
       const label = language === "ja" ? "適用日" : "Effective date";
       const content = shell(
         title[language],
@@ -56,7 +54,7 @@ export function policyPages(origin?: string) {
           languages,
           languageUrl: (choice) => urls[choice === "ja" ? "ja" : "en"],
           search: {
-            description: `${title[language]} | LaTeX Renderer`,
+            description: `${title[language]} | ${standardName}`,
             origin,
           },
         },

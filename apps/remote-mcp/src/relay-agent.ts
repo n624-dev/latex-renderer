@@ -1,3 +1,10 @@
+import {
+  brandLinks,
+  isolatedName,
+  publicBrand,
+  storedBrand,
+  type Brand,
+} from "@latex-renderer/shared";
 import { extendedFontRelay } from "@latex-renderer/contracts/font-preparation";
 import { assertRequestActive } from "@latex-renderer/database";
 import { permissionChoices, chosenScopes } from "./permission-choices.js";
@@ -334,6 +341,8 @@ export function createLocalRelay(
           ? `<p>${content}</p><p>${text("restartConnection")}</p>`
           : content,
         status,
+        publicBrand(storedBrand(deps.database)),
+        new URL(deps.publicOrigin).host,
       );
     const identity = (label?: string | null) => {
       if (!label) return `<p>${text("unknownClient")}</p>`;
@@ -532,10 +541,12 @@ function page(
   locale: DisplayLocale,
   content: string,
   status: number,
+  brand: Brand,
+  host: string,
 ): Response {
   const title = html(aiMessages[locale].connections);
   return new Response(
-    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>${consentStyle}</style><header>LaTeX Renderer</header><main><h1>${title}</h1>${content}</main></html>`,
+    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} | ${html(isolatedName(brand.name))}</title>${brandLinks(brand)}<style>${consentStyle}</style><header><span><img width="22" height="22" alt="" src="${brand.icon ?? "/favicon.svg"}"> <bdi>${html(brand.name)}</bdi></span></header><main><h1>${title}</h1><p><strong><bdi dir="ltr">${html(host)}</bdi></strong></p>${content}</main></html>`,
     {
       status,
       headers: {
@@ -543,7 +554,7 @@ function page(
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "Referrer-Policy": "same-origin",
-        "Content-Security-Policy": `default-src 'none'; style-src 'sha256-${createHash("sha256").update(consentStyle).digest("base64")}'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,
+        "Content-Security-Policy": `default-src 'none'; img-src 'self'; style-src 'sha256-${createHash("sha256").update(consentStyle).digest("base64")}'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,
       },
     },
   );

@@ -4,10 +4,10 @@ category: Prosjekter
 title: Klargjør TeX- og ZIP-filer
 description: Velg filene som skal sendes, kontroller grensene og sett opp maler og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "321d11b5017f"
-translatedFrom: "e33ba17897df"
+revision: "2b645e325173"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Prosjektstruktur {#構成}
@@ -63,7 +63,7 @@ Dokumentet bestemmer hvordan litteraturlisten behandles. En tradisjonell littera
 
 ## Lagrede prosjekter og versjoner {#保存projectと改訂}
 
-Åpne revisjonsmenyen før ny konvertering for å se lagrede filnavn, versjoner og ID-er for skrifter. Utvid ekstra skrifter i konverteringsloggen eller skriftkontrollen. Hvis samme registrering er tilgjengelig, ser du også familie og stil. Ubekreftede versjoner erstattes ikke med gjeldende versjoner.
+Åpne revisjonsmenyen før ny konvertering for å se lagrede filnavn og versjoner for skrifter. Utvid ekstra skrifter i konverteringsloggen eller skriftkontrollen. Hvis samme registrering er tilgjengelig, ser du også familie og stil. Ubekreftede versjoner erstattes ikke med gjeldende versjoner.
 
 Dokumenter som konverteres i nettappen (`/app/`), lagres i prosjekter.
 

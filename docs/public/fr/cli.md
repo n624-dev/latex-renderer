@@ -4,10 +4,10 @@ category: CLI
 title: Convertir des documents et télécharger les résultats avec la CLI
 description: Compilez du TeX dans un terminal et téléchargez le PDF, les journaux et les aperçus.
 navOrder: 30
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "54cfdf6cf379"
-translatedFrom: "969e5244dcf3"
+revision: "07b5617307a1"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 Dans le dossier contenant `main.tex`, exécutez `n624-latex main.tex` pour y enregistrer le PDF. Pour une première utilisation, [installez la CLI](/fr/docs/client/) et configurez la connexion.
@@ -19,6 +19,8 @@ Dans un terminal, lancez `n624-latex` sans argument ou utilisez `n624-latex menu
 Dans le terminal, omettez l’ID pour `n624-latex jobs download` ou `n624-latex admin api-keys rotate`. Déplacez `>` avec les flèches et appuyez sur Entrée ou tapez un numéro. Vérifiez le nom avant toute suppression ou rotation.
 
 Dans la CLI d’administration, `api-keys get` affiche toutes les clés, `revoke` inclut les clés expirées non révoquées et `rotate` affiche uniquement les clés actives. Si la liste et les détails renvoient le code 403, vérifiez l’ID saisi avant de confirmer la modification. Avant d’accepter une demande de connexion, vérifiez le nom, l’adresse e-mail et le fournisseur. Si la personne ne peut pas être identifiée, l’approbation est bloquée. En cas de liaison, vérifiez aussi le nom et l’adresse du compte existant.
+
+Avant toute approbation ou tout refus, la CLI compare les détails de la demande sélectionnée à la liste. Vérifiez le fournisseur de connexion et l’identifiant chez ce fournisseur. Pour approuver, vérifiez si le compte sera créé ou associé, contrôlez le rôle et tapez y en minuscule.
 
 Choisissez un Project, une révision, un Job ou une Source dans la liste. **Voir la suite** ouvre la page suivante. Filtrez les tâches du compte par état, y compris les rendus ponctuels. Les aperçus de brouillons sont exclus. Sélectionnez une Source pour voir ses fichiers. Le dernier élément choisi ou créé apparaît en tête jusqu’au changement de connexion.
 
@@ -167,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Le chemin par défaut est le dossier actuel et la valeur par défaut de `--entrypoint` est `main.tex`. La CLI prépare un jeu de sources de 500 fichiers au plus et attend la fin de la tâche. Le point d’entrée peut être le chemin relatif d’un fichier `.tex`. Le serveur vérifie la sûreté du chemin et l’existence du fichier.
-- Avec `--svg`, les expressions mathématiques les plus externes et les schémas TikZ de premier niveau sont également extraits sous forme de SVG distincts.
+- Avec `--svg`, les expressions mathématiques les plus externes et les schémas TikZ de premier niveau sont également extraits sous forme de SVG distincts. En l’absence de formules ou de diagrammes à extraire, la conversion réussit et la sortie SVG contient uniquement `manifest.json`.
 
 ### Réutiliser les sources de plusieurs documents {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -315,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+Dans le terminal, omettez `--plan-hash` pour `cleanup` ou `set-retention`. Vérifiez le nouveau plan et tapez y pour l’appliquer. Avec `--plan-hash`, indiquez les identifiants du projet et de toutes les cibles. Dans le menu, choisissez un nettoyage demandé pendant cette session. Sinon, indiquez le `planHash` initial.
+
 - **`storage`** affiche la taille des sources, des résultats et des réservations, les révisions, brouillons et tâches qui utilisent chaque source, ainsi que la limite de votre compte. L’occupation réelle du disque n’est pas mesurée.
 - **`plan-cleanup`** vérifie seulement les révisions choisies et ne supprime rien. Une révision dont `reasons` est vide peut être supprimée. `estimatedSourceBytes` indique l’espace libérable plus tard. `sharedSourceBytes` reste occupé, car d’autres révisions, brouillons ou tâches utilisent les mêmes sources.
 - **Révisions conservées.** Il est impossible de supprimer la dernière révision, la révision adoptée, celles protégées par `protect`, celles dont une vérification du PDF est enregistrée, la révision de départ d’un brouillon et celles encore liées à l’historique des tâches.
@@ -397,8 +401,6 @@ Consultez le [format JSON de la CLI](/fr/docs/reference/#cliのjson形式) pour 
 ## Polices supplémentaires {#追加フォント}
 
 Les polices envoyées sont privées. Seuls les administrateurs peuvent partager les leurs. Les autres utilisateurs peuvent lire l’original via TeX. Ne partagez que si la redistribution est autorisée.
-
-Tout nouveau partage exige des droits enregistrés, notamment pour le partage et la distribution de l’original. L’envoi de fichiers et l’importation de paquets non signés ne permettent pas encore de les enregistrer. Les polices déjà partagées restent disponibles.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

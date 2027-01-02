@@ -4,10 +4,10 @@ category: IA y MCP
 title: Conexiones con IA (Este sitio)
 description: Conecta Remote MCP mediante OAuth o usa Local MCP para trabajar directamente con archivos locales.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "91ed109fa38f"
-translatedFrom: "14adf7f5886f"
+revision: "91560801c805"
+translatedFrom: "6881d0cf72fe"
 ---
 
 Sigue estos pasos si tienes una cuenta en este sitio. [Conexiones con IA (Tu propio servidor)](/es/docs/ai-connections/)
@@ -187,7 +187,7 @@ Pasa `idempotencyKey` a `create_project`. Si no recibes respuesta, repite la sol
 
 Consulta las herramientas y `get_renderer_capabilities`. En local, cualquier clave de renderizado activa permite ver disponibilidad y alternativas. Sin informe no se confirma la compatibilidad. Entorno y límites ZIP requieren `render:create`. Comprueba los permisos siguientes.
 
-`render:fonts:prepare` — Local MCP solo podrá obtener y registrar las fuentes privadas del titular de la clave. Si no se marca la opción, la herramienta no aparecerá en la lista. Aún no está disponible. El administrador debe seleccionar este permiso al emitir una clave de API de renderizado nueva. También se requieren `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotación, las actualizaciones y la reconexión no añaden el permiso a las claves existentes. [Cambios de permisos desde v1.12.2 Stable](/es/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP solo podrá obtener y registrar las fuentes privadas del titular de la clave. Si no se marca la opción, la herramienta no aparecerá en la lista. Hasta que la herramienta esté disponible, este permiso no aparecerá en el formulario web de emisión de claves. También se requieren `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotación, las actualizaciones y la reconexión no añaden el permiso a las claves existentes. [Cambios de permisos desde v1.12.2 Stable](/es/docs/updates/#permission-changes)
 
 ## Trabajar con archivos locales {#ローカルファイルを直接扱う}
 

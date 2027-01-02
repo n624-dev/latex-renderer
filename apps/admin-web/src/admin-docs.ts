@@ -58,28 +58,34 @@ export function adminDocsContent(
   ) as Operation[]);
   const groups = menu
     .map(([id, name]) => {
-      const rows = entries
-        .filter((op) => op.group === id)
-        .map((op) => [
-          text(op.purpose),
-          op.commands
-            .map((cmd) => code("n624-latex admin " + cmd))
-            .join("<br>"),
-          code(op.request) +
-            (op.retry ? "<br>" + code("Idempotency-Key") : "") +
-            (op.etag ? "<br>" + code("ETag") : ""),
-          [op.permission].flat().map(code).join("<br>") +
-            (op.purpose === "contentAccess"
-              ? "<br>" + text("contentReview")
-              : ""),
-          op.owner ? text(op.owner) : "—",
-        ]);
+      const operationsInGroup = entries.filter((op) => op.group === id);
+      const headers = operationsInGroup.some((op) => op.retry || op.etag);
+      const rows = operationsInGroup.map((op) => [
+        text(op.purpose),
+        op.commands
+          .map(
+            (cmd) =>
+              `<span tabindex="0">${code("n624-latex admin " + cmd)}</span>`,
+          )
+          .join(" "),
+        code(op.request),
+        ...(headers
+          ? [
+              [op.retry && code("Idempotency-Key"), op.etag && code("ETag")]
+                .filter(Boolean)
+                .join(" "),
+            ]
+          : []),
+        [op.permission].flat().map(code).join(" ") +
+          (op.purpose === "contentAccess" ? " " + text("contentReview") : ""),
+        op.owner ? text(op.owner) : "—",
+      ]);
       if (!rows.length) return "";
       const visibility =
         id === "notifications"
           ? `<p>${text("docsVisibility", { updates: code("admin:update:read"), tex: code("admin:tex-environment:read") })}</p>`
           : "";
-      return `<details><summary>${text(name)}</summary>${visibility}${table(text(name), [text("docsPurpose"), cli, "HTTP", text("docsPermission"), text("docsOwners")], rows)}</details>`;
+      return `<details><summary>${text(name)}</summary>${visibility}${table(text(name), [text("docsPurpose"), cli, "HTTP", ...(headers ? [text("httpHeaders")] : []), text("docsPermission"), text("docsOwners")], rows)}</details>`;
     })
     .join("");
 

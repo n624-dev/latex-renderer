@@ -1,8 +1,16 @@
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { openAdminPage, origin } from "../helpers/admin-page.js";
 import { launchTestBrowser } from "../helpers/browser-engine.js";
 import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
+import {
+  displayLocales,
+  type DisplayLocale,
+} from "../../packages/shared/src/locale.js";
+import {
+  checkTextReflow,
+  checkValueColumn,
+} from "../helpers/browser-layout.js";
 
 const text = adminCatalog("en");
 const started = Date.parse("2026-12-24T01:00:00.000Z");
@@ -71,7 +79,7 @@ const kinds = {
     api: "/admin/api/v1/tex-environment",
     target: "#tex-operation",
     apply: "#tex-apply",
-    log: text.showDetailedLog,
+    log: text.detailedLog,
     current: "Current environment: 2026-11-01",
     ids: ["check", "pull", "build", "verify", "switch", "health"],
     state: {
@@ -135,10 +143,11 @@ async function open(
     state?: object;
     unavailable?: boolean;
   },
+  locale: DisplayLocale = "en",
 ) {
   const { api, page: name, target, state } = kinds[kind];
   const writes: string[] = [];
-  const page = await openAdminPage(browser, "en", (route, path) => {
+  const page = await openAdminPage(browser, locale, (route, path) => {
     if (route.request().method() === "POST") writes.push(path);
     if (path === `${api}/state`) {
       const { operation } = server;
@@ -160,12 +169,148 @@ async function open(
       return route.fulfill({ json: server.operation });
     }
   });
-  await page.goto(`${origin}/admin/${name}/?locale=en`);
+  await page.goto(`${origin}/admin/${name}/?locale=${locale}`);
   return { page, writes, card: page.locator(`${target} article`) };
 }
 const step = (page: Page, id: string) => page.locator(`li[data-step="${id}"]`);
 const cells = (page: Page, id: string) =>
   step(page, id).locator(".step-state,.step-time,.step-size").allTextContents();
+
+async function checkStepColumns(card: Locator) {
+  const edges = await card.getByRole("listitem").evaluateAll((items) =>
+    [".step-label", ".step-state", ".step-time"].map((selector) => [
+      ...new Set(
+        items.map((item) => {
+          const cell = item.querySelector(selector);
+          if (!cell) throw new Error("Missing " + selector);
+          if (cell.scrollWidth > cell.clientWidth + 1)
+            throw new Error(`${selector} overflows at ${innerWidth}px`);
+          const { left, right } = cell.getBoundingClientRect();
+          return `${Math.round(left)}-${Math.round(right)}`;
+        }),
+      ),
+    ]),
+  );
+  for (const column of edges) expect(column).toHaveLength(1);
+}
+
+it("shows the rollback version while retaining the exact release in details", async () => {
+  const release = "v1.7.3-rc.2-0123456789ab";
+  const { page } = await open("application", {
+    operation: null,
+    state: { previousReleaseId: release },
+  });
+  try {
+    const versions = page.locator("#update-versions");
+    expect(await versions.innerText()).toContain("v1.7.3-rc.2");
+    expect(await versions.innerText()).not.toContain(release);
+    await page.setViewportSize({ width: 390, height: 850 });
+    const section = versions.locator("section").first();
+    expect(await section.locator(":scope > dl code").count()).toBe(0);
+    await section.locator("#update-version-details summary").press("Enter");
+    expect(await page.locator("#update-version-details").innerText()).toContain(
+      release,
+    );
+  } finally {
+    await page.close();
+  }
+});
+
+it.each(displayLocales)(
+  "aligns skipped steps and elapsed times in %s",
+  async (locale) => {
+    for (const kind of ["tex", "application"] as const) {
+      const id = "op-" + "a".repeat(96);
+      const list = steps(kind, "health").map((item, index) =>
+        index > 0 && index < 4 ? { id: item.id, status: "skipped" } : item,
+      );
+      const { page, card } = await open(
+        kind,
+        {
+          operation: running(kind, "health", {
+            id,
+            progress: { steps: list, observedAt: at(90) },
+          }),
+        },
+        locale,
+      );
+      try {
+        await card.locator("[data-status=skipped]").first().waitFor();
+        expect(await page.locator("html").getAttribute("lang")).toBe(locale);
+        const labels = adminCatalog(locale);
+        const status = card.getByRole("status");
+        expect(await status.getByRole("heading").innerText()).toBe(
+          labels.progressRunningStep.replace("{step}", labels.stepHealth),
+        );
+        expect(await status.locator("strong").isHidden()).toBe(true);
+        for (const width of [1920, 2560]) {
+          await page.setViewportSize({ width, height: 1080 });
+          await checkStepColumns(card);
+          await checkValueColumn(card.locator(".step-label"));
+          await checkValueColumn(card.locator(".step-state"));
+        }
+        if (kind === "tex" && (locale === "ja" || locale === "en")) {
+          for (const width of [320, 390, 1280]) {
+            await page.setViewportSize({ width, height: 900 });
+            await checkStepColumns(card);
+            await checkTextReflow(card.locator("ol"));
+            if (locale === "en") {
+              const lines = await card
+                .locator(".step-label")
+                .evaluateAll((nodes) =>
+                  nodes.flatMap((node) => {
+                    const text = node.firstChild;
+                    if (!(text instanceof Text))
+                      throw new Error("Missing step label");
+                    return Array.from(
+                      text.data.matchAll(/environment/gu),
+                      (match) => {
+                        const range = document.createRange();
+                        range.setStart(text, match.index);
+                        range.setEnd(text, match.index + match[0].length);
+                        return range.getClientRects().length;
+                      },
+                    );
+                  }),
+                );
+              expect(lines).toEqual([1, 1, 1, 1]);
+            }
+          }
+        }
+        await card
+          .locator(".step-label")
+          .first()
+          .evaluate((label) => label.append("X".repeat(160)));
+        for (const width of [1101, 721, 390, 320]) {
+          await page.setViewportSize({ width, height: 900 });
+          await checkTextReflow(card.locator("ol"));
+          await checkStepColumns(card);
+          // Measure the identifier while the disclosure actually shows it.
+          const summary = card.locator("details > summary");
+          await summary.press("Enter");
+          const identifier = card.locator("details[open] .mono");
+          await identifier.waitFor();
+          expect(await identifier.innerText()).toContain(id);
+          await checkTextReflow(card);
+          await summary.press("Enter");
+          await identifier.waitFor({ state: "hidden" });
+          expect(
+            await card
+              .locator(".step-label")
+              .first()
+              .evaluate(
+                (label) =>
+                  label.clientWidth >= 48 &&
+                  label.scrollWidth <= label.clientWidth + 1,
+              ),
+          ).toBe(true);
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  },
+);
 
 it.each(["application", "tex"] as const)(
   "keeps %s progress visible without owner actions for administrators",
@@ -231,7 +376,10 @@ it.each(["application", "tex"] as const)(
           .evaluate((node: HTMLDetailsElement) => node.open),
       ).toBe(false);
       expect(await card.getByRole("listitem").count()).toBe(ids.length);
-      expect(await current.textContent()).toBe(label);
+      expect(await current.textContent()).toBe(
+        text.progressRunningStep.replace("{step}", label ?? ""),
+      );
+      expect(await status.locator("strong").isHidden()).toBe(true);
       expect(await status.locator("strong").textContent()).toBe(
         text.processing,
       );
@@ -259,7 +407,9 @@ it.each(["application", "tex"] as const)(
       await status
         .getByText(text.reconnectingToAdminApi, { exact: true })
         .waitFor();
-      expect(await current.textContent()).toBe(label);
+      expect(await current.textContent()).toBe(
+        text.progressRunningStep.replace("{step}", label ?? ""),
+      );
       expect(await cells(page, "check")).toEqual(["Done", "0:10", ""]);
       expect(await card.getByText(elapsed, { exact: true }).count()).toBe(1);
 
@@ -268,6 +418,7 @@ it.each(["application", "tex"] as const)(
       await step(page, "switch")
         .and(page.locator('[data-status="running"]'))
         .waitFor();
+      expect(await status.locator("strong").isHidden()).toBe(true);
       expect(await status.locator("strong").textContent()).toBe(
         text.processing,
       );
@@ -326,21 +477,23 @@ it("announces step changes only, and shows transferred bytes without guessing a 
     await expect
       .poll(() => cells(page, "download"))
       .toEqual(["Processing", "0:10", "20 MiB / 80 MiB (25%)"]);
-    for (const width of [390, 1280]) {
+    for (const width of [390, 1280, 1920, 2560]) {
       await page.setViewportSize({ width, height: 900 });
-      const edges = await card.getByRole("listitem").evaluateAll((items) =>
-        [".step-state", ".step-time"].map((selector) => [
-          ...new Set(
-            items.map((item) => {
-              const cell = item.querySelector(selector);
-              if (!cell) throw new Error("Missing " + selector);
-              const { left, right } = cell.getBoundingClientRect();
-              return `${Math.round(left)}-${Math.round(right)}`;
-            }),
-          ),
-        ]),
-      );
-      for (const column of edges) expect(column).toHaveLength(1);
+      if (width >= 1920) {
+        await checkValueColumn(card.locator(".step-label"));
+        await checkValueColumn(card.locator(".step-state"));
+      }
+      await checkStepColumns(card);
+      const offset = await card.locator("progress").evaluate((bar) => {
+        const label = bar.parentElement?.querySelector(".step-label");
+        if (!label) throw new Error("Missing progress label");
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        return (
+          bar.getBoundingClientRect().left - range.getBoundingClientRect().left
+        );
+      });
+      expect(Math.abs(offset)).toBeLessThan(1);
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth - innerWidth,
@@ -387,6 +540,12 @@ it("does not report success before the Updater switch and check are confirmed", 
     await card.getByText("Elapsed time: 1:30", { exact: true }).waitFor();
     server.operation = waiting("updater-check");
     await card.getByRole("heading", { name: text.stepUpdaterCheck }).waitFor();
+    expect(await card.getByRole("status").locator("strong").innerText()).toBe(
+      text.applicationUpdatedWaitingForUpdaterTo,
+    );
+    expect(await card.getByRole("status").locator("strong").isVisible()).toBe(
+      true,
+    );
     expect(await page.locator("#success").textContent()).toBe("");
     const done = waiting("updater-check");
     for (const item of (done.progress as { steps: Step[] }).steps)

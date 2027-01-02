@@ -239,7 +239,7 @@ it("does not truncate conflicts or hide an uncertain match", () => {
   ).toBe(false);
 });
 
-it("rejects mismatched, duplicate and unreviewed pins without a network lookup", async () => {
+it("rejects mismatched and duplicate pins without a network lookup", async () => {
   const row = record();
   const { source } = row.entry;
   const view = catalogue(row)(() => "acquire");
@@ -265,9 +265,12 @@ it("rejects mismatched, duplicate and unreviewed pins without a network lookup",
     catalogue(row, changed)(() => "acquire").reviewed(source),
   ).toBeUndefined();
   defined(row.entry.license).rights.backup = "unknown";
-  await expect(fetchRow(row)).rejects.toThrow();
-  defined(row.entry.license).basis = "declaration";
-  expect(catalogue(row)(() => "read").matches("demo.ttf").complete).toBe(false);
+  expect(catalogue(row)(() => "acquire").reviewed(source)).toBeDefined();
+  row.entry.license = null;
+  expect(
+    catalogue(row)(() => "acquire").reviewed(source)?.entry.license,
+  ).toBeNull();
+  expect(catalogue(row)(() => "read").matches("demo.ttf").complete).toBe(true);
   expect(lookup).not.toHaveBeenCalled();
 });
 
@@ -724,7 +727,7 @@ it("rechecks the same operation through DNS, receipt and restricted inspection",
   expect(db.raw.prepare("SELECT * FROM fontsource_pins").get()).toBeUndefined();
 });
 
-it("checks the exact running update and pack redistribution approval", async () => {
+it("checks the exact running update before acquiring its pinned file", async () => {
   const { db } = authority();
   const f = sourceFixture(db, record("fontsource"));
   const updates = new FontUpdates(db.raw);
@@ -758,20 +761,7 @@ it("checks the exact running update and pack redistribution approval", async () 
   await acquireSource(f);
   updates.fail(op, "cancelled");
   await expect(acquireSource(f)).rejects.toThrow();
-  f.operation.current = () => ({ ...grant, trigger: "pack-build" });
-  await expect(acquireSource(f)).rejects.toThrow();
   expect(requests).toHaveLength(2);
-  const row = record("fontsource");
-  defined(row.entry.license).rights.redistributeInPack = "allow";
-  const pack = sourceFixture(db, row);
-  pack.operation.current = () => ({
-    ...grant,
-    trigger: "pack-build",
-    reviewSha256: pack.grant.reviewSha256,
-  });
-  replies.push({ body: pack.response }, {});
-  await acquireSource(pack);
-  expect(requests).toHaveLength(4);
 });
 
 it("pins only inspected originals and rejects a re-reviewed replacement across restarts and item IDs", async () => {

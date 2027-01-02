@@ -34,30 +34,6 @@ configuration key or production adapter enables recovery.
    check. Automatic repair failure needs a successful repair or explicit action.
    No schedule or public endpoint starts this procedure.
 
-### Official pack recheck
-
-1. For an official update supply a synchronous `currentPack(owner, fontId)`
-   lookup alongside `authorizationRevision`. Return `undefined` on uncertainty
-   or revocation. Otherwise return the approved `operationId`, independent
-   current release `pins` (root first, including all dependencies) and a
-   stable offline `verify(manifest, proof, signal)` function. The revision
-   must cover access to the whole generation and changes to trust. The
-   verifier must honor cancellation. Never derive approval from stored
-   evidence, an archive check or a previous successful switch.
-2. Only the owner's enabled target and active successful operation qualify.
-   Check the ordered registrations, rights, target pin, generation digest
-   and [B19 evidence](font-supply-contract.md#durable-official-pack-evidence)
-   held by the first member even when checking another member. Check every
-   local length and SHA-256. Use `packSwitchVerifier` to authenticate each
-   release and rebuild the dependency graph, inventories and ordered file
-   plan. Include reviews for duplicate originals.
-3. The final transaction repeats the approval and registration lookups
-   around the notification write. A changed approval, maintenance generation,
-   file identity or competing observation invalidates the result. Only the
-   requested registration's damage notification can close. This grants no
-   repair, activation or Worker readiness. The [offline tests](../tests/font-pack-recheck.test.ts)
-   supply test keys. No production trust source is connected.
-
 ## Operation handoff
 
 1. After checking application update state, pass a fresh repair operation
@@ -85,11 +61,10 @@ configuration key or production adapter enables recovery.
    Keep it independent of a rollback of the store transaction. On failure or
    cancellation reconcile the operation and use a new ID and scan for a retry.
 4. Only ready, selectable, reviewed provider records qualify. Check the
-   active B16 binding and target policy where present. Official packs remain
-   excluded from automatic repair even after a successful recheck. Check all
+   active B16 binding and target policy where present. Check all
    references to original and output hashes, including hidden and temporary
    rows. Require the same owner, full provenance, version, inspection and
-   licence for each ID. Check rights separately for each scope. An unrelated
+   optional licence metadata for each ID. Check access for each scope. An unrelated
    role, another owner, an unapproved registration or more than 16 IDs blocks
    the operation. Cap distinct local bytes at 64 MiB. The earlier of lease
    expiry and five minutes ends the attempt. Adapters must observe cancellation,
@@ -144,7 +119,7 @@ scan alone cannot reconstruct a load.
 [Offline fixtures](../tests/font-repair.test.ts) use local SQLite connections,
 procfs, flock, synthetic bytes and simulated transfers and Worker responses.
 Before activation demonstrate durable claims and restart reconciliation,
-historical source and licence approval for all four providers, authenticated
+verified historical source metadata for all four providers, authenticated
 B3–5 extraction and inspection, real B14 and B16 loads on each supported
 architecture, cancellation and peak memory limits. Verify service ownership,
 same-filesystem links, directory sync, space limits and concurrent backup,

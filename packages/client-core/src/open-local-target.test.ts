@@ -81,7 +81,9 @@ describe("native PDF and browser opener", () => {
         string[],
         { env: NodeJS.ProcessEnv },
       ];
-      expect(invocation[0]).toBe("powershell.exe");
+      expect(invocation[0]).toMatch(
+        /^[A-Z]:\\.+\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i,
+      );
       expect(invocation[1].at(-1)).toContain("Start-Process -FilePath");
       expect(invocation[2].env.LATEX_RENDER_OPEN_TARGET).toBe(target);
       expect(

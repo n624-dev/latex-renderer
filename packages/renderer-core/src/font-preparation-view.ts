@@ -80,7 +80,7 @@ function details(
         weight,
         requested: requested.has(index),
       })),
-      licenseName: entry.license?.licenseName,
+      licenseName: entry.license?.licenseName ?? "-",
       unpack: archive || /\.woff2?$/i.test(entry.filename),
       originalBytes: entry.original.size,
       outputBytes: output.size,

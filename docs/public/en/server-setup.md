@@ -4,10 +4,10 @@ category: Self-hosting
 title: Server setup wizard
 description: Configure authentication, HTTPS, and execution limits on a prepared server from a browser or terminal.
 navOrder: 64
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "eb9b7c1e2b56"
-translatedFrom: "1984f47ddbe9"
+revision: "211c125174b8"
+translatedFrom: "8f4209d9a7de"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -268,17 +268,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Recovery pending — `sudo n624-latex server config recover`
 
-## Font update status {#font-status}
+## Font settings and requirements {#font-status}
 
-On an existing server, the browser overview and terminal menu show the shared policy for this release.
+On an existing server, the **Font settings and requirements** terminal menu option explains how to check updates.
 
-Sources are not configured. Downloads, updates, activation and automatic repair are disabled. Readiness and available updates are unknown.
+**Sign in as an administrator → [Fonts](/admin/fonts/) → External font downloads**
 
-Setup cannot verify your administrator identity, so it does not fetch your targets, quota or history.
+External downloads are off by default. Only Google Fonts is preselected. With downloads off, users can still add personal fonts from local files and administrators can add shared fonts.
 
-- **Sign in as an administrator → [System](/admin/system/) → Check your font updates**
-- Use the CLI with your own admin key (`admin:system:read`)
-  `n624-latex admin system font-updates --format text`
+Select **Allow downloads** and choose the sources. To include regular users, select **Allow regular users to download fonts too** before saving.
+
+An administrator allows downloads from the source. The owner enables the target and weekly normal updates. Safety checks run automatically. Pinned versions and pauses after restore stay in place.
+
+Old versions stay protected for 30 days after the last reference is removed. The server checks that backup creation, inspection and publication are complete and that the backup process has finished reading fonts. The same archive must pass verification in the current generation.
+
+Retirement does not wait for upload to finish. Upload failures still trigger notifications.
+
+To check your own update targets and history, run this command with your own admin key. The key needs `admin:system:read` permission to read system information. The fixed retirement value in the reply does not show whether retirement is running.
+
+`n624-latex admin system font-updates --format text`
 
 ## Notification delivery {#notification-delivery}
 

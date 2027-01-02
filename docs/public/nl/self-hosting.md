@@ -4,10 +4,10 @@ category: Eigen server
 title: LaTeX Renderer op een eigen server beheren
 description: Kies een ondersteunde configuratie, bereid de host voor en installeer de dienst met updates en back-ups.
 navOrder: 63
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "14ca8376a2e1"
-translatedFrom: "177a5a6c6278"
+revision: "91f804c19335"
+translatedFrom: "59e725762d10"
 ---
 
 ## Installatiemethoden {#現在の提供状況}
@@ -143,7 +143,7 @@ Bij een uitgaande agent haalt de gateway de bestanden op. Zonder `GATEWAY_FILE_O
 
 - [Limieten voor bijlagen](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Doorgifte via agent (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - Aanroepen delen `GATEWAY_MAX_OPERATIONS` (256 per proces) en `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (doorgaans 32 per profiel). `0` schakelt de bijbehorende limiet uit. Verhoog of verwijder de oude instelling `GATEWAY_MAX_OPERATIONS=2` om meer dan twee aanroepen toe te staan.
-- `GATEWAY_QUEUE_WAIT_MS` geeft doorgaans 10000 ms wachttijd. `0` weigert meteen. `GATEWAY_MAX_QUEUED` (16 in totaal) en `GATEWAY_MAX_QUEUED_PER_PROFILE` (doorgaans 4 per profiel) begrenzen de wachtrij. Als de wachtrij vol is of de wachttijd verstrijkt, meldt de gateway `gateway_busy`.
+- `GATEWAY_QUEUE_WAIT_MS` geeft doorgaans 10000 ms wachttijd. `0` weigert meteen. `GATEWAY_MAX_QUEUED` (16 in totaal) en `GATEWAY_MAX_QUEUED_PER_PROFILE` (doorgaans 4 per profiel) begrenzen de wachtrij. Als de wachtrij vol is of de wachttijd verstrijkt, meldt de gateway `gateway_busy`. Deze limiet geldt ook voor de wachttijd voordat een download begint.
 - Antwoorden boven `GATEWAY_ORDINARY_RESPONSE_BYTES` (standaard 160 KiB) tellen volledig mee voor `GATEWAY_LARGE_BUDGET_BYTES` (standaard 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` begrenst elk antwoord (24 MiB in het voorbeeld). Bij de algemene limiet of de profiellimiet (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) wachten nieuwe aanroepen en leesacties via HTTPS en het bestandskanaal van de agent. Annuleren blijft mogelijk. Voor antwoorden die een plek of geheugen bezet houden, geldt ongeacht de grootte standaard een leveringstermijn van 60 seconden vanaf het moment dat ze klaar zijn (`GATEWAY_REPLY_DELIVERY_MS`). Bekijk de [geheugenlimieten van de diensten](#service-memory-limits) en de [volledige instellingentabel](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` verbergt rechtstreekse uploads standaard. `test` biedt ze aan de vermelde profielen aan en `on` aan alle profielen. Beide vereisen `mcp:render`. Met alle rechten krijg je standaard 74 tools en met uploads 77. Downloads en URL-import staan hier los van.

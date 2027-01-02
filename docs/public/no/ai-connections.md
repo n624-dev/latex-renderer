@@ -4,10 +4,10 @@ category: KI og MCP
 title: KI-tilkoblinger (Egen server)
 description: Koble ChatGPT eller Claude til din egen Renderer og administrer tilgang.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.9.0"
-revision: "3c4a08128e23"
-translatedFrom: "bad5ca51c41a"
+revision: "bd2cf71547e8"
+translatedFrom: "dfd0754ec736"
 ---
 
 Bruk denne veiledningen for å koble til din egen server via den offentlige gatewayen. [KI-tilkoblinger (Dette nettstedet)](/no/docs/mcp/)
@@ -71,7 +71,7 @@ Med eldre Renderer over HTTPS viser gatewayen en tom avkrysningsboks for avbryti
 
 Hvis du blir bedt om å velge en tillatelse, går du tilbake og velger en. Når du kobler til med kode via en eldre agent, viser Renderer en tom avkrysningsboks for avbryting bare hvis appen ber om det. Du kan ikke tillate sletting på denne måten.
 
-Sjekk **Server**, **Konto** og **Tillatelser** på gatewayen. Velg **Bekreft tilkoblingen**.
+Sjekk **Server**, **Konto** og **Tillatelser** på gatewayen. Hvis adressen eller kontonavnet mangler, utvider du oppføringen for å se ID-en. Velg **Tillat tilkobling** hvis alt stemmer.
 
 **Første melding for å sjekke tilkoblingen**
 

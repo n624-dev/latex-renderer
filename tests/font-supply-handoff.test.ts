@@ -169,6 +169,10 @@ function fixture(format = "woff2", workerUid = uid, archive?: Archive) {
   const controller = new AbortController();
   const shutdown = new AbortController();
   const api = archive ? archiveReview(format, archive) : review(format);
+  if (format === "otc" && !archive) {
+    api.supply.entry.source.source = "github-releases";
+    api.supply.output = identity(original);
+  }
   const worker = structuredClone(api);
   const current = vi.fn<() => FontSupplyReview | undefined>(() => api);
   let claimed = false;
@@ -197,21 +201,23 @@ function fixture(format = "woff2", workerUid = uid, archive?: Archive) {
     ...(format === "woff2" ? [decoder] : []),
     "7:" + cmap,
   ].join(" ");
-  const response = (header = receipt, report = frame, bytes = output) =>
-    Buffer.concat([Buffer.from(header + "\n" + report + "\n"), bytes]);
   const rawFrame = inspectionFrame(
     format === "otc" ? "ttc" : format,
     identity(original),
     [details],
   );
+  // OTC keeps the original bytes. Only web fonts append a decoded payload.
+  const response = (
+    header = receipt,
+    report = format === "otc" ? rawFrame : frame,
+    bytes = format === "otc" ? Buffer.alloc(0) : output,
+  ) => Buffer.concat([Buffer.from(header + "\n" + report + "\n"), bytes]);
   const body = () =>
     archiveRecord(
       defined(api.supply.member),
-      format.startsWith("woff")
+      format.startsWith("woff") || format === "otc"
         ? response()
-        : format === "otc"
-          ? response(receipt, rawFrame, Buffer.alloc(0))
-          : Buffer.from(rawFrame),
+        : Buffer.from(rawFrame),
     );
   const host = vi.spyOn(parser, "inspectFont").mockImplementation(() => {
     throw new Error("Host parser called");
@@ -293,8 +299,8 @@ function fixture(format = "woff2", workerUid = uid, archive?: Archive) {
           prepareFontArchive(api.supply, artifact).verify(artifact, body())
             .files[0],
         ).optionsBytes ?? Buffer.alloc(0))
-      : prepareFontSupply(api.supply, original).verify(original, response())
-          .optionsBytes;
+      : (prepareFontSupply(api.supply, original).verify(original, response())
+          .optionsBytes ?? Buffer.alloc(0));
     const envelope = (body: Buffer, recipe = options) =>
       Buffer.concat([supplyReplyPrefix(candidate.digest, body, recipe), body]);
     const reply = async (data: Buffer) => {
@@ -409,7 +415,7 @@ it.each(["woff", "woff2"])(
   },
 );
 
-it("refuses unsupported formats, members, unreviewed rights and substituted originals", async () => {
+it("refuses unsupported formats, members and substituted originals", async () => {
   const f = fixture();
   for (const format of ["otc", "ttc", "ttf", "otf", "zip", "deb", "woff3"]) {
     f.current.mockReturnValue(review(format));
@@ -423,13 +429,8 @@ it("refuses unsupported formats, members, unreviewed rights and substituted orig
   supply.member = "Demo.woff2";
   await expect(f.send()).rejects.toThrow();
   supply.member = null;
-  const license = defined(supply.entry.license);
-  license.basis = "declaration";
-  await expect(f.send()).rejects.toThrow();
-  license.basis = "review";
-  license.rights.unpack = "unknown";
-  await expect(f.send()).rejects.toThrow();
-  license.rights.unpack = "allow";
+  supply.entry.license = null;
+  expect(() => bindFontSupply(() => f.api)).not.toThrow();
   await expect(f.send(Buffer.alloc(original.length))).rejects.toThrow();
   expect(f.inspect).not.toHaveBeenCalled();
   await f.clean();
@@ -617,7 +618,7 @@ it("consumes the archive claim even when the isolated reader fails", async () =>
   await f.clean();
 });
 
-it("requires an approved archive, exact member, rights and three consistent identities before dispatch", async () => {
+it("requires an approved archive, exact member and three consistent identities before dispatch", async () => {
   const f = fixture("woff2", uid, "debian-main");
   await expect(f.send(Buffer.alloc(artifact.length))).rejects.toThrow();
   await expect(f.send(artifact.subarray(1))).rejects.toThrow();
@@ -635,7 +636,7 @@ it("requires an approved archive, exact member, rights and three consistent iden
   for (const right of ["server", "unpack", "backup", "restore"] as const) {
     const value = pin();
     defined(value.supply.entry.license).rights[right] = "unknown";
-    expect(() => bindFontSupply(() => value)).toThrow();
+    expect(() => bindFontSupply(() => value)).not.toThrow();
   }
   const unsupported = pin();
   unsupported.supply.entry.source.source = "fontsource";
@@ -643,7 +644,8 @@ it("requires an approved archive, exact member, rights and three consistent iden
   defined(manual.supply.entry.license).basis = "declaration";
   const raw = archiveReview("ttf", "github-releases");
   raw.supply.output.size++;
-  for (const value of [unsupported, manual, raw])
+  expect(() => bindFontSupply(() => manual)).not.toThrow();
+  for (const value of [unsupported, raw])
     expect(() => bindFontSupply(() => value)).toThrow();
   for (const bytes of [artifact, original]) {
     const value = pin();
@@ -1083,3 +1085,25 @@ it.each(["github-releases", "debian-main"] as const)(
     await f.clean();
   },
 );
+
+it("binds a direct OTC receipt without permitting an unpacked substitute", async () => {
+  const f = fixture("otc");
+  const plan = prepareFontSupply(f.api.supply, original);
+  expect(() =>
+    plan.verify(original, f.response(f.receipt, f.rawFrame, output)),
+  ).toThrow();
+  const { result, run } = await f.start();
+  expect(await run()).toBe(true);
+  expect(await result).toMatchObject({
+    bytes: original,
+    originalBytes: original,
+    optionsBytes: null,
+    inspection: {
+      filename: "Demo.ttc",
+      originalFilename: "Demo.otc",
+      unpack: null,
+      output: identity(original),
+    },
+  });
+  await f.clean();
+});

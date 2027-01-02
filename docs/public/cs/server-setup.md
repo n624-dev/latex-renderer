@@ -4,10 +4,10 @@ category: Vlastní server
 title: Průvodce nastavením serveru
 description: Nastavte přihlášení, HTTPS a provozní limity připraveného serveru z prohlížeče nebo terminálu.
 navOrder: 64
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "5f7ccf05c41e"
-translatedFrom: "1984f47ddbe9"
+revision: "5cb81bbd9c92"
+translatedFrom: "8f4209d9a7de"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -268,17 +268,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Čeká se na obnovu — `sudo n624-latex server config recover`
 
-## Stav aktualizací písem {#font-status}
+## Nastavení písem a požadavky {#font-status}
 
-Na nainstalovaném serveru najdete společná pravidla této verze v přehledu v prohlížeči a v nabídce terminálu.
+Na nainstalovaném serveru najdete pokyny ke kontrole v nabídce terminálu pod položkou **Nastavení písem a požadavky**.
 
-Zdroje nejsou nastaveny. Stahování, aktualizace, aktivace a automatické opravy jsou vypnuté. Připravenost písem a dostupnost aktualizací nebyly ověřeny.
+**Přihlaste se jako správce → [Písma](/admin/fonts/) → Stahování externích písem**
 
-Průvodce nemůže ověřit vaši totožnost správce, proto nenačítá vaše cíle, kvótu ani historii.
+Stahování a přístup běžných uživatelů jsou ve výchozím stavu vypnuté i na stávajících serverech. Předem je vybrána pouze služba Google Fonts. Uložením se nespustí stahování ani automatické aktualizace. Soubory můžete přidat i při vypnutém stahování.
 
-- **Přihlaste se jako správce → [Systém](/admin/system/) → Zkontrolovat aktualizace vlastních písem**
-- Použijte CLI s vlastním klíčem správce (`admin:system:read`)
-  `n624-latex admin system font-updates --format text`
+Vyberte zdroje, povolte stahování a uložte nastavení. Stahování pro běžné uživatele povolte zvlášť.
+
+Správce povolí stahování ze zdroje. Vlastník zapne cíl a běžné týdenní aktualizace. Bezpečnost se kontroluje automaticky. Pevné verze a pozastavení po obnově zůstávají v platnosti.
+
+Staré verze jsou chráněny, dokud neuplyne 30 dní bez odkazů. Server ověří dokončení vytvoření, kontroly a zveřejnění archivu i to, že proces zálohování dočetl písma. Stejný archiv musí projít ověřením v aktuální generaci.
+
+Odebrání nečeká na dokončení přenosu. Na chyby přenosu budete nadále upozorněni.
+
+Vlastní cíle a historii aktualizací zobrazíte tímto příkazem. Použijte vlastní klíč správce s oprávněním číst systémové informace `admin:system:read`. Pevná hodnota pro odstraňování starých verzí neuvádí, zda je odstraňování aktivní.
+
+`n624-latex admin system font-updates --format text`
 
 ## Odesílání oznámení {#notification-delivery}
 

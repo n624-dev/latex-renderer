@@ -5,7 +5,7 @@ import {
 } from "@latex-renderer/shared/retention-labels";
 import type { AdminMessage } from "../admin-messages.js";
 import type { AppMessage } from "../app-messages.js";
-import { formatBytes, formatDate } from "./format.js";
+import { dateHtml, formatBytes, formatDate } from "./format.js";
 import { escape } from "./html.js";
 
 export function retentionReview(
@@ -16,8 +16,15 @@ export function retentionReview(
     values?: Record<string, string>,
   ) => string,
   change:
-    | { remove: string }
-    | { after: string; adminReasons: Record<string, string> },
+    | { remove: string; result: string }
+    | {
+        after: string;
+        adminReasons: Record<string, string>;
+        target: (
+          item: RetentionCleanup["entries"][number],
+          index: number,
+        ) => string;
+      },
 ) {
   const labels = retentionLabels(lang);
   const reasons = new Map(
@@ -41,11 +48,13 @@ export function retentionReview(
     retention?: Retention,
   ) => {
     const reason = retentionLabel(retention, lang);
-    return `<dt>${escape(label)}</dt><dd>${escape(formatDate(date, lang))}${reason ? ` (${escape(reason)})` : ""}</dd>`;
+    return `<dt>${escape(label)}</dt><dd>${dateHtml(formatDate(date, lang))}${reason ? ` (${escape(reason)})` : ""}</dd>`;
   };
-  const items = review.entries.map((item) => {
-    const size = formatBytes(item.bytes);
-    const info = "after" in change ? `${escape(item.userId)} (${size})` : size;
+  const items = review.entries.map((item, index) => {
+    const target =
+      "after" in change
+        ? change.target(item, index)
+        : `<a class="link" href="/app/jobs/${encodeURIComponent(item.id)}/">${escape(change.result)} #${index + 1}</a><span class="nowrap">${formatBytes(item.bytes)}</span>`;
     let fields = item.currentExpiresAt
       ? deadline(
           t("cleanupBefore"),
@@ -68,9 +77,9 @@ export function retentionReview(
     } else {
       removal = `<strong>${escape(change.remove)}</strong>`;
     }
-    return `<li><code>${escape(item.id)}</code><span>${info}</span>
+    return `<li>${target}
       <dl class="kv">${fields}</dl>${removal}</li>`;
   });
-  return `<p><strong>${escape(t("cleanupApplyBy", { date: formatDate(review.expiresAt, lang) }))}</strong></p>
+  return `<p data-dated><strong>${dateHtml(formatDate(review.expiresAt, lang), (date) => t("cleanupApplyBy", { date }))}</strong></p>
     <ul class="attributes small retention-review">${items.join("")}</ul>`;
 }

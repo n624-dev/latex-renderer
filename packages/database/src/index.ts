@@ -1,5 +1,12 @@
+export {
+  readFontLookup,
+  readFontFamilyLookup,
+  recordFontLookup,
+  matchesFontLookup,
+} from "./font-lookup.js";
+export { FontGenerationRetention } from "./font-generation-retention.js";
+export type { OfflineActivity } from "./font-retirement-exclusion.js";
 export { claimFontPreparation } from "./font-preparation-claims.js";
-export { storedFontReviews } from "./font-catalogue-reviews.js";
 export {
   catalogueKey,
   fontDestination,
@@ -17,6 +24,22 @@ export {
   validateFontSelection,
 } from "./font-selection.js";
 export { fontRetirementStatus } from "./font-retirement-deferral.js";
+export {
+  assertFamilyFileCount,
+  checkCollectionNames,
+  fontFamilyGroups,
+  familyItemId,
+  isFamilyItem,
+  familyPin,
+  familyDetails,
+  maxFamilyMembers,
+} from "./font-family.js";
+export {
+  fontFetchAccess,
+  fontFetchPolicyKey,
+  readFontFetchPolicy,
+  type FontFetchGrant,
+} from "./font-fetch-policy.js";
 export { FontUpdates } from "./font-updates.js";
 export {
   reconcileFontUpdate,
@@ -398,6 +421,22 @@ export class RendererDatabase {
         JSON.stringify(input.metadata ?? {}),
         event?.at ?? nowIso(),
       );
+  }
+
+  /** Record journal events that are new and still within the retention period. */
+  replayAudit<T extends { id: string; at: string }>(
+    events: T[],
+    record: (event: T) => void,
+  ): void {
+    const cutoff = this.settings.auditLogCutoff();
+    const isNew = ({ id, at }: T) =>
+      Date.parse(at) >= cutoff && this.auditLogs.canReplay("audit_" + id, at);
+    const pending = events.filter(isNew);
+    if (!pending.length) return;
+    // Cleanup can commit after the check above. Check again under the write lock.
+    this.transaction(() => {
+      for (const event of pending) if (isNew(event)) record(event);
+    });
   }
 
   transitionJob(

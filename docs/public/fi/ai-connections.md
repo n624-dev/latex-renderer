@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Oma palvelin)
 description: Yhdistä ChatGPT tai Claude omaan Rendereriin ja hallitse käyttöoikeuksia.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.9.0"
-revision: "b325f888d577"
-translatedFrom: "bad5ca51c41a"
+revision: "a8ab12e8f9b1"
+translatedFrom: "dfd0754ec736"
 ---
 
 Tämä ohje on sinulle, jos muodostat yhteyden omaan palvelimeesi julkisen yhdyskäytävän kautta. [Tekoäly-yhteydet (Tämä sivusto)](/fi/docs/mcp/)
@@ -71,7 +71,7 @@ Kun käytät vanhempaa Rendereriä HTTPS-yhteydellä, yhdyskäytävä näyttää
 
 Jos sinua pyydetään valitsemaan käyttöoikeus, palaa takaisin ja valitse yksi. Kun muodostat koodiyhteyden vanhan agentin kautta, Renderer näyttää peruutuksen valintaruudun vain sovelluksen pyynnöstä. Ruutu on aluksi tyhjä. Poistamista ei voi sallia tällä tavalla.
 
-Tarkista yhdyskäytävässä **Palvelin**, **Tili** ja **Käyttöoikeudet**. Valitse **Vahvista yhteys**.
+Tarkista yhdyskäytävässä **Palvelin**, **Tili** ja **Käyttöoikeudet**. Jos osoite tai tilin nimi puuttuu, avaa kohta ja tarkista tunniste. Jos tiedot täsmäävät, valitse **Salli yhteys**.
 
 **Ensimmäinen viesti yhteyden tarkistamiseen**
 

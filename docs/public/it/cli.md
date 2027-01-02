@@ -4,10 +4,10 @@ category: CLI
 title: Convertire documenti e scaricare i risultati con la CLI
 description: Compila TeX nel terminale e scarica PDF, log e anteprime.
 navOrder: 30
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "ad0085baefa5"
-translatedFrom: "969e5244dcf3"
+revision: "78557aa16e81"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 Nella cartella che contiene `main.tex`, esegui `n624-latex main.tex` per salvare il PDF nella stessa cartella. Al primo utilizzo, [installa la CLI](/it/docs/client/) e configura la connessione.
@@ -19,6 +19,8 @@ Nel terminale esegui `n624-latex` senza argomenti oppure usa `n624-latex menu` (
 Nel terminale puoi omettere l’ID in `n624-latex jobs download` o `n624-latex admin api-keys rotate`. Sposta `>` con le frecce e premi Invio o digita un numero. Controlla il nome prima di eliminare o sostituire.
 
 Nella CLI di amministrazione, `api-keys get` mostra tutte le chiavi, `revoke` include quelle scadute ma non revocate e `rotate` mostra solo quelle attive. Se elenco e dettagli restituiscono 403, verifica l’ID inserito prima di confermare la modifica. Prima di approvare l’accesso, verifica nome, email e fornitore. Se non è possibile identificare il richiedente, l’approvazione si blocca. Se colleghi un account esistente, verificane anche nome ed email.
+
+Prima di approvare o rifiutare, la CLI confronta i dettagli della richiesta selezionata con l’elenco. Verifica il gestore di accesso e l’ID presso il gestore. Per approvare, controlla se l’account verrà creato o collegato, verifica il ruolo e digita y minuscola.
 
 Scegli un Project, una revisione, un Job o una Source dall’elenco. **Altri** apre la pagina successiva. Filtra per stato i processi dell’account, inclusi quelli singoli. Le anteprime delle bozze sono escluse. Seleziona una Source per vederne i file. L’ultimo elemento scelto o creato compare per primo finché non cambi connessione.
 
@@ -167,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Il percorso predefinito è la cartella corrente e il valore predefinito di `--entrypoint` è `main.tex`. La CLI prepara un input di massimo 500 file e attende il completamento. Il punto di ingresso può essere un percorso relativo a un file `.tex`. Il server verifica che il percorso sia sicuro e che il file esista.
-- Con `--svg` vengono estratti come SVG distinti anche le espressioni matematiche più esterne e i diagrammi TikZ di primo livello.
+- Con `--svg` vengono estratti come SVG distinti anche le espressioni matematiche più esterne e i diagrammi TikZ di primo livello. Se non ci sono formule o diagrammi da estrarre, la conversione riesce e il risultato SVG contiene solo `manifest.json`.
 
 ### Riutilizzare l’input per più documenti {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -315,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+Nel terminale puoi omettere `--plan-hash` per `cleanup` e `set-retention`. Controlla il nuovo piano e digita y per applicarlo. Con `--plan-hash` indica gli ID del progetto e di tutti i destinatari. Dal menu scegli una pulizia richiesta in questa sessione. Altrimenti indica il `planHash` originale.
+
 - **`storage`** mostra i byte di sorgenti, risultati e prenotazioni, le revisioni, le bozze e i processi che usano ogni sorgente e il limite del tuo account. Non misura l’uso effettivo del disco.
 - **`plan-cleanup`** controlla soltanto le revisioni selezionate e non rimuove nulla. Una revisione con `reasons` vuoto si può rimuovere. `estimatedSourceBytes` è lo spazio liberabile in seguito. `sharedSourceBytes` resta occupato perché altre revisioni, bozze o processi usano gli stessi sorgenti.
 - **Revisioni conservate.** Non si possono rimuovere l’ultima revisione, quella adottata, quelle protette con `protect`, quelle con una verifica del PDF registrata, la revisione iniziale di una bozza e quelle ancora collegate alla cronologia dei processi.
@@ -397,8 +401,6 @@ Consulta il [formato JSON della CLI](/it/docs/reference/#cliのjson形式) per g
 ## Font aggiuntivi {#追加フォント}
 
 I font caricati sono privati. Solo gli amministratori possono condividere i propri font. Gli altri utenti possono leggere l’originale tramite TeX. Condividi solo se la ridistribuzione è consentita.
-
-Per nuove condivisioni devono risultare registrati, tra gli altri, i diritti di condivisione e distribuzione dell’originale. Il caricamento e l’importazione di pacchetti non firmati non consentono ancora di registrarli. I font già condivisi restano disponibili.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

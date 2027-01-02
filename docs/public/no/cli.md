@@ -4,10 +4,10 @@ category: CLI
 title: Konverter dokumenter og last ned resultater med CLI
 description: Kompiler TeX i terminalen og hent PDF-filer, logger og forhåndsvisninger.
 navOrder: 30
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "84e558f08f13"
-translatedFrom: "969e5244dcf3"
+revision: "fe7ac2999a25"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 I mappen med `main.tex` kjører du `n624-latex main.tex` for å lagre PDF-filen i samme mappe. Ved første gangs bruk, [installer CLI](/no/docs/client/) og sett opp tilkoblingen.
@@ -19,6 +19,8 @@ Kjør `n624-latex` uten argumenter eller bruk `n624-latex menu` (`latex-render m
 I terminalen kan du utelate ID for `n624-latex jobs download` og `n624-latex admin api-keys rotate`. Flytt `>` med piltastene og trykk Enter eller skriv inn et nummer. Kontroller navnet før sletting eller bytte.
 
 I administratorens CLI viser `api-keys get` alle nøkler, `revoke` også utløpte nøkler som ikke er tilbakekalt, og `rotate` bare aktive nøkler. Hvis både listen og detaljene gir 403, må du kontrollere angitt ID før du bekrefter endringen. Kontroller navn, e-post og leverandør før du godkjenner innlogging. Hvis søkeren ikke kan identifiseres, kan forespørselen ikke godkjennes. Kontroller også navn og e-post for en eksisterende konto som skal kobles til.
+
+Før du godkjenner eller avslår, sammenligner CLI detaljene i den valgte forespørselen med listen. Kontroller innloggingsleverandøren og ID-en hos leverandøren. Sjekk om kontoen opprettes eller kobles til, og hvilken rolle den har. Skriv liten y for å godkjenne.
 
 Velg Project, versjon, Job eller Source fra listen. **Vis flere** åpner neste side. Filtrer kontoens jobber etter status, inkludert engangsjobber. Forhåndsvisninger av utkast er utelatt. Velg en Source for å se filene. Det du sist valgte eller opprettet, vises først til du bytter tilkobling.
 
@@ -167,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Standard sti er gjeldende mappe, og standardverdien for `--entrypoint` er `main.tex`. CLI klargjør inndata med høyst 500 filer og venter på fullføring. Startfilen kan angis med en relativ sti til en `.tex`. Serveren kontrollerer at stien er trygg, og at filen finnes.
-- Med `--svg` hentes også de ytterste matematiske uttrykkene og TikZ-figurer på øverste nivå ut som separate SVG-filer.
+- Med `--svg` hentes også de ytterste matematiske uttrykkene og TikZ-figurer på øverste nivå ut som separate SVG-filer. Hvis det ikke er noen formler eller diagrammer å hente ut, lykkes konverteringen, og SVG-resultatet inneholder bare `manifest.json`.
 
 ### Gjenbruk inndata for flere dokumenter {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -315,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+I terminalen kan du utelate `--plan-hash` for `cleanup` og `set-retention`. Kontroller den nye planen og skriv y for å bruke den. Oppgi prosjektets ID og alle mål-ID-er med `--plan-hash`. Velg en opprydding du ba om i denne økten fra menyen. Ellers må du oppgi opprinnelig `planHash`.
+
 - **`storage`** viser størrelsen på kilder, resultater og reservasjoner, versjonene, utkastene og jobbene som bruker hver kilde, og grensen for kontoen din. Faktisk diskbruk måles ikke.
 - **`plan-cleanup`** kontrollerer bare de valgte versjonene og fjerner ingenting. En versjon med tom `reasons` kan fjernes. `estimatedSourceBytes` er plassen som kan frigjøres senere. `sharedSourceBytes` blir værende fordi andre versjoner, utkast eller jobber bruker de samme kildene.
 - **Versjoner som beholdes.** Den nyeste og den godkjente versjonen, versjoner beskyttet med `protect`, versjoner med registrert PDF-kontroll, startversjonen til et utkast og versjoner som jobbhistorikken fortsatt viser til, kan ikke fjernes.
@@ -397,8 +401,6 @@ Se [JSON-formatet for CLI](/no/docs/reference/#cliのjson形式) for skjemaene f
 ## Ekstra skrifter {#追加フォント}
 
 Opplastede skrifter er private. Bare administratorer kan dele sine egne skrifter. Andre kan lese originalen via TeX. Del bare hvis videre distribusjon er tillatt.
-
-Ny deling krever registrerte rettigheter til blant annet å dele og distribuere originalen. Opplasting og import av usignerte pakker kan foreløpig ikke registrere disse rettighetene. Skrifter som allerede er delt, er fortsatt tilgjengelige.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

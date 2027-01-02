@@ -1,3 +1,4 @@
+import { AppError } from "@latex-renderer/shared";
 import { createHash } from "node:crypto";
 import type { FontBlob } from "@latex-renderer/contracts/font-supply";
 import { sourcePathIssue } from "@latex-renderer/shared/source-path";
@@ -170,22 +171,18 @@ function* paragraphs(input: DebianIndex, pin: FontBlob) {
     throw invalid();
 }
 
-// Walk the whole index, even after finding every review.
-// A second version, architecture or alias for a chosen path is ambiguous.
-export function checkDebianPackages(
+function* scanPackages(
   input: DebianIndex,
   index: FontBlob,
   architecture: DebianTarget["architecture"],
-  approved: ReadonlyMap<string, DebianPackage>,
 ) {
-  const missing = new Set(approved.keys());
-  const paths = new Set(Array.from(approved.values(), (p) => p.filename));
   let count = 0;
   for (const bytes of paragraphs(input, index)) {
     if (++count > 100_000) throw invalid();
     const { field, fields, hashes } = paragraph(bytes, "package");
     const name = field("package");
     const arch = field("architecture");
+    if (arch !== "all" && arch !== "amd64" && arch !== "arm64") throw invalid();
     const filename = field("filename");
     const version = field("version");
     const size = field("size");
@@ -202,25 +199,144 @@ export function checkDebianPackages(
       hashes.length
     )
       throw invalid();
+    function checkSource() {
+      const source = fields.has("source") ? field("source") : name;
+      const sourceName =
+        /^([a-z0-9][a-z0-9+.-]{1,254})(?: \([0-9][a-zA-Z0-9.+:~-]*\))?$/.exec(
+          source,
+        )?.[1];
+      if (!sourceName || field("section") !== "fonts") throw invalid();
+      const prefix = sourceName.slice(0, sourceName.startsWith("lib") ? 4 : 1);
+      const fileVersion = version.replace(/^[0-9]+:/, "");
+      if (
+        !/^(?:[1-9][0-9]*:)?[0-9][a-zA-Z0-9.+~-]{0,126}$/.test(version) ||
+        filename !==
+          `pool/main/${prefix}/${sourceName}/${name}_${fileVersion}_${arch}.deb`
+      )
+        throw invalid();
+    }
+    yield {
+      fonts: fields.get("section") === "fonts",
+      name,
+      arch,
+      filename,
+      version,
+      size,
+      digest,
+      checkSource,
+    } as const;
+  }
+}
+
+// Keep names only after exhausting the same digest-checked stream as acquisition.
+export function debianFontNames(
+  input: DebianIndex,
+  index: FontBlob,
+  architecture: DebianTarget["architecture"],
+  check: () => void,
+) {
+  const names = new Set<string>();
+  const seen = new Set<string>();
+  const ambiguous = new Set<string>();
+
+  let count = 0;
+  for (const row of scanPackages(input, index, architecture)) {
+    if (++count % 256 === 0) check();
+    // Detach small ASCII keys so slices cannot retain entire paragraphs.
+    const name = Buffer.from(row.name, "ascii").toString("ascii");
+    const basename = row.filename.slice(row.filename.lastIndexOf("/") + 1);
+    const separator = basename.indexOf("_");
+    if (separator > 0 && !basename.startsWith(name + "_"))
+      ambiguous.add(
+        Buffer.from(basename.slice(0, separator), "ascii").toString("ascii"),
+      );
+    if (name.length > 127) continue;
+    if (seen.has(name)) ambiguous.add(name);
+    seen.add(name);
+    if (!row.fonts) continue;
+    row.checkSource();
+    names.add(name);
+  }
+  check();
+
+  const result = Array.from(names)
+    .filter((name) => !ambiguous.has(name))
+    .sort();
+  if (result.length > 10000) throw invalid();
+  return result;
+}
+
+// No package or path escapes before the complete signed stream has matched.
+export function findDebianFont(
+  input: DebianIndex,
+  index: FontBlob,
+  architecture: DebianTarget["architecture"],
+  packageName: string,
+  check: () => void,
+): DebianPackage {
+  let found: DebianPackage | undefined;
+  const paths = new Set<string>();
+  let count = 0;
+  for (const row of scanPackages(input, index, architecture)) {
+    if (++count % 256 === 0) check();
+    const { name, filename, arch, version, size, digest } = row;
+    // Include aliases even if the binary belongs to a differently named source.
+    if (
+      !filename
+        .slice(filename.lastIndexOf("/") + 1)
+        .startsWith(packageName + "_") &&
+      name !== packageName
+    )
+      continue;
+    if (paths.has(filename)) throw invalid();
+    paths.add(filename);
+    if (name !== packageName) continue;
+    row.checkSource();
+    if (found) throw invalid();
+    found = {
+      architecture: arch,
+      version,
+      filename,
+      artifact: { size: Number(size), sha256: digest },
+    };
+  }
+  check();
+  if (!found) throw new AppError("FONT_FETCH_MISSING", "Font not found", 404);
+  return found;
+}
+
+// Walk the whole index, even after finding every review.
+// A second version, architecture or alias for a chosen path is ambiguous.
+export function checkDebianPackages(
+  input: DebianIndex,
+  index: FontBlob,
+  architecture: DebianTarget["architecture"],
+  approved: ReadonlyMap<string, DebianPackage>,
+) {
+  const missing = new Set(approved.keys());
+  const paths = new Set(Array.from(approved.values(), (p) => p.filename));
+  for (const {
+    name,
+    arch,
+    filename,
+    version,
+    size,
+    digest,
+    checkSource,
+  } of scanPackages(input, index, architecture)) {
     const pin = approved.get(name);
     if (!pin) {
       if (paths.has(filename)) throw invalid();
       continue;
     }
-    const source = fields.has("source") ? field("source") : name;
-    const sourceName =
-      /^([a-z0-9][a-z0-9+.-]{1,254})(?: \([0-9][a-zA-Z0-9.+:~-]*\))?$/.exec(
-        source,
-      )?.[1];
+    checkSource();
     if (
       !missing.delete(name) ||
       arch !== pin.architecture ||
       version !== pin.version ||
       filename !== pin.filename ||
-      sourceName !== filename.split("/")[3] ||
       size !== String(pin.artifact.size) ||
-      digest !== pin.artifact.sha256 ||
-      field("section") !== "fonts"
+      digest !== pin.artifact.sha256
     )
       throw invalid();
   }

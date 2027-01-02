@@ -7,6 +7,7 @@ import {
 } from "../../../deploy/scripts/http-idle-server.mjs";
 import { ApiKeyService } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
+import { fontPeerUid } from "@latex-renderer/database/font-handoff";
 import { loadSigningKeyRing, TicketService } from "@latex-renderer/ticket";
 import {
   loadResourceLimits,
@@ -38,6 +39,7 @@ const signingKeys = loadSigningKeyRing(
 );
 const sourceLimits = loadResourceLimits(process.env);
 const app = createInternalApp({
+  fontInspection: { workerUid: fontPeerUid("api") },
   database,
   apiKeys: new ApiKeyService(database, new Map([[pepperId, pepper]]), pepperId),
   tickets: new TicketService(

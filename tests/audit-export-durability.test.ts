@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 import { RendererDatabase } from "@latex-renderer/database";
 import { afterEach, expect, it } from "vitest";
 import { createHash } from "node:crypto";
+import { recordOperations } from "../apps/admin-api/src/services/audit-operations.js";
 import { readAuditCheckpoint } from "../deploy/scripts/audit-checkpoint.mjs";
 
 const execute = promisify(execFile);
@@ -74,6 +75,52 @@ it("GC retains a late unexported row even when its time and ID precede the check
   expect(await readAuditCheckpoint(f.checkpointPath)).toMatchObject({
     sequence: "3",
   });
+});
+
+it("does not recreate pruned operations after the retention period is extended", async () => {
+  const f = await createFixture();
+  const at = (days: number) =>
+    new Date(Date.now() - days * 86_400_000).toISOString();
+  const keepFor = (days: number) => {
+    const db = new RendererDatabase(f.databasePath);
+    db.settings.upsert("audit_log_retention_days", days, "owner", at(0));
+    db.close();
+  };
+  const replay = () => {
+    const db = new RendererDatabase(f.databasePath);
+    try {
+      recordOperations(db, "application_update", {
+        auditOperations: [1, 60].map((days) => ({
+          id: `updop_${days}`,
+          type: "apply",
+          status: "succeeded",
+          startedAt: at(days),
+          finishedAt: at(days),
+        })),
+      });
+    } finally {
+      db.close();
+    }
+  };
+  const ids = () =>
+    f.query("SELECT id FROM audit_logs ORDER BY id").map((row) => row.id);
+  const recent = ["audit_end_audit_manager_updop_1", "audit_manager_updop_1"];
+  replay();
+  expect(ids()).toHaveLength(4);
+  await f.export();
+  keepFor(30);
+  expect(JSON.parse((await f.cleanup()).stdout)).toMatchObject({
+    auditLogsDeleted: 2,
+  });
+  replay();
+  expect(ids()).toEqual(recent);
+  keepFor(365);
+  replay();
+  expect(ids()).toEqual(recent);
+  // A cleanup with the longer period keeps the earlier cutoff.
+  await f.cleanup();
+  replay();
+  expect(ids()).toEqual(recent);
 });
 
 it.each([1, 2])(

@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections (Your own server)
 description: Connect ChatGPT or Claude to your own Renderer and manage access.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.9.0"
-revision: "751eceeac909"
-translatedFrom: "bad5ca51c41a"
+revision: "dd4081f6445c"
+translatedFrom: "dfd0754ec736"
 ---
 
 Use this guide to connect to your own server through the public gateway. [AI connections (This site)](/en/docs/mcp/)
@@ -71,7 +71,7 @@ With older HTTPS Renderers, the gateway shows an unchecked cancellation box only
 
 If asked to select a permission, go back and choose one. When you connect by code through an older agent, Renderer shows an unchecked cancellation box only if the app requested it. You can’t grant deletion this way.
 
-At the gateway, check **Server**, **Account** and **Permissions**. Choose **Confirm connection**.
+At the gateway, check **Server**, **Account** and **Permissions**. If the address or account name is missing, expand the entry to check its ID. Choose **Allow connection** if the details match.
 
 **First message to check the connection**
 

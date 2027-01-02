@@ -399,11 +399,19 @@
   "a string matching the pattern in tools/list": "řetězec podle vzoru v tools/list",
   "the format shown in tools/list": "formát uvedený v tools/list",
   "Use letters, digits, spaces and . _ + - without a leading or trailing space": "Použijte písmena, číslice, mezery a znaky . _ + - bez mezer na začátku a na konci.",
+  "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:": "Povolená složka nebyla nalezena. Vytvořte ji nebo připojte její disk a zkuste to znovu. Složka:",
   "The operation failed.": "Operace selhala.",
   "Check the status before retrying.": "Před opakováním ověřte stav.",
   "If acceptance is uncertain, repeat the same request with the same key within 24 hours.": "Pokud není přijetí jisté, zopakujte stejný požadavek se stejným klíčem do 24 hodin.",
   "The client did not cancel this job.": "Klient tuto úlohu nezrušil.",
   "This resource is invalid or unavailable.": "Zdroj je neplatný nebo nedostupný.",
   "Use the protected download link.": "Použijte chráněný odkaz ke stažení.",
-  "The files changed or expired. Request a new link with {tool}.": "Soubory se změnily nebo vypršely. Získejte nový odkaz pomocí {tool}."
+  "The files changed or expired. Request a new link with {tool}.": "Soubory se změnily nebo vypršely. Získejte nový odkaz pomocí {tool}.",
+  "Cannot reach the font provider. Try again later.": "Nedaří se připojit k poskytovateli. Zkuste to později.",
+  "Font downloads are busy. Try again later.": "Příliš mnoho požadavků. Zkuste to později.",
+  "Font not found. Choose another font.": "Písmo nebylo nalezeno. Vyberte jiné.",
+  "The font download is too large.": "Ke stažení je příliš mnoho dat. Vyberte menší písmo.",
+  "The font failed safety checks.": "Písmo neprošlo bezpečnostní kontrolou. Vyberte jiné.",
+  "Font downloads are not allowed.": "Tento účet nemá povoleno stahování písem.",
+  "Two files have the same name. Choose files with different names.": "Dva soubory mají stejný název. Vyberte soubory s různými názvy."
 }

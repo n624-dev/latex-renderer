@@ -77,7 +77,7 @@ Remote 側の接続 ID は供給側で確認した値を維持する。
 ## 個人用確認と登録の結合試験
 
 [直接・公開両経路](../tests/remote-font-preparation-grant.test.ts)と
-[公開中継](../tests/public-mcp-font-relay-wire.test.ts)では、固定審査資料と使い捨ての
+[公開中継](../tests/public-mcp-font-relay-wire.test.ts)では、固定の配布元資料と使い捨ての
 Renderer DB を使う。直接接続では元の公開オリジンを内部 binding に記録する。
 公開応答の形式と許可経路は変更しない。元 API が同じ操作と起動世代を確認し、
 `readRemotePreparationCommit` が完全に一致する確定記録を返す場合だけ登録済みとする。

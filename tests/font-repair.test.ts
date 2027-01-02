@@ -43,7 +43,10 @@ import {
   unpackedRegistration,
 } from "./helpers/font-evidence.js";
 
-function fixture(provider: FontSource["source"] = "fontsource") {
+function fixture(
+  provider: FontSource["source"] = "fontsource",
+  collection = false,
+) {
   const root = mkdtempSync(join(tmpdir(), "font-repair-"));
   const database = join(root, "test.db");
   const db = new RendererDatabase(database);
@@ -70,6 +73,10 @@ function fixture(provider: FontSource["source"] = "fontsource") {
   const file = (text: string) => join(root, "fonts", blob(text).sha256);
   const output = file("output");
   const { row, record, contents } = unpackedRegistration();
+  if (collection) {
+    row.filename = "Test.ttc";
+    record.originalFilename = "Test.OTC";
+  }
   const woff = provider === "fontsource";
   const archive = provider === "debian-main" || provider === "github-releases";
   const artifact = archive ? "remote archive" : woff ? "woff bytes" : "output";
@@ -107,7 +114,7 @@ function fixture(provider: FontSource["source"] = "fontsource") {
   };
   const review = reviewedFontRecordSchema.parse({
     path: paths[provider],
-    member: archive ? "fonts/Test.ttf" : null,
+    member: archive ? (collection ? "fonts/Test.OTC" : "fonts/Test.ttf") : null,
     releaseAssetPath:
       provider === "github-releases"
         ? "github-production-release-asset/123/ab-cd"
@@ -115,7 +122,7 @@ function fixture(provider: FontSource["source"] = "fontsource") {
     chargedBytes: 4096,
     output: record.output,
     entry: {
-      filename: woff ? "Test.woff2" : row.filename,
+      filename: woff ? "Test.woff2" : (record.originalFilename ?? row.filename),
       version: row.version,
       source,
       original: record.original,
@@ -154,7 +161,11 @@ function fixture(provider: FontSource["source"] = "fontsource") {
     output: Buffer.from("output"),
     unpack: record.unpack,
     frame: Buffer.from(
-      inspectionFrame("ttf", record.output, JSON.parse(row.faces) as unknown[]),
+      inspectionFrame(
+        collection ? "ttc" : "ttf",
+        record.output,
+        JSON.parse(row.faces) as unknown[],
+      ),
     ),
   };
   const inspect = vi.fn<FontRepair["worker"]["inspect"]>(() =>
@@ -939,4 +950,17 @@ it("loads every compatible registration separately and keeps the saved pins", as
   expect(f.store.list("alice")).toEqual(before);
   expect(pinnedFontIds(f.other, "job")).toEqual([second]);
   expect(revisionFontIds(f.other, "rev")).toEqual([f.row.id]);
+});
+
+it("repairs a collection only under the exact original OTC name and its TeX filename", async () => {
+  const f = fixture("github-releases", true);
+  writeFileSync(f.output, "broken");
+  expect((await f.run(await f.plan())).repaired).toEqual([f.row.id]);
+  expect(f.inspect.mock.calls[0]?.[1]).toMatchObject({
+    filename: "Test.ttc",
+    originalFilename: "Test.OTC",
+  });
+  expect(f.db.fonts.rights("alice", f.row.id).record?.originalFilename).toBe(
+    "Test.OTC",
+  );
 });

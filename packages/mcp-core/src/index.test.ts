@@ -500,6 +500,59 @@ describe("MCP core", () => {
   );
 
   it.each([false, true])(
+    "blocks only the missing allowed folder until it appears (alias: %s)",
+    async (aliased) => {
+      const base = await pathFixture(aliased);
+      const present = join(base, "present"),
+        later = join(base, "later"),
+        outside = join(base, "outside");
+      await mkdir(present);
+      await mkdir(outside);
+      const reached = new Error("Renderer request reached");
+      const operations = createMcpOperations({
+        allowedRoots: [present, later],
+        clientFactory: () => Promise.reject(reached),
+      });
+      const settle = (call: Promise<unknown>) =>
+        call.catch((error: unknown) => error);
+      const calls = (root: string) =>
+        Promise.all(
+          [
+            operations.uploadSource(root),
+            operations.downloadRenderArtifacts(
+              `job_${"a".repeat(32)}`,
+              join(root, "out"),
+            ),
+            operations.downloadSource({
+              sourceId: `source_${"a".repeat(32)}`,
+              outputDirectory: join(root, "source"),
+            }),
+          ].map(settle),
+        );
+      const missing = expect.objectContaining({
+        code: "ALLOWED_ROOT_UNAVAILABLE",
+        details: { allowedRoot: later },
+      }) as unknown;
+      const denied = expect.objectContaining({
+        code: "OUTSIDE_ALLOWED_ROOT",
+      }) as unknown;
+
+      expect(await calls(later)).toEqual([missing, missing, missing]);
+      expect(await calls(present)).toEqual([reached, reached, reached]);
+      expect(await calls(outside)).toEqual([denied, denied, denied]);
+
+      await mkdir(later);
+      await symlink(outside, join(later, "escape"), "junction");
+      expect(await calls(later)).toEqual([reached, reached, reached]);
+      expect((await calls(join(later, "escape"))).slice(0, 2)).toEqual([
+        denied,
+        denied,
+      ]);
+      expect(await calls(outside)).toEqual([denied, denied, denied]);
+    },
+  );
+
+  it.each([false, true])(
     "accepts dot-heavy path components but rejects real parent traversal (alias: %s)",
     async (aliased) => {
       const base = await pathFixture(aliased);

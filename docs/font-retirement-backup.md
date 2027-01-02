@@ -1,13 +1,21 @@
 # B19 backup exclusion before retirement
 
-**Keep retirement disabled pending a safety report and owner approval.**
+Retirement requires [backup and deployment checks](font-fetch.md#retirement-and-rollback).
 See the [offline procedure](font-supply-contract.md#offline-retirement-procedure) for lock order and evidence requirements.
 The [shared flock](../deploy/scripts/backup-run-lock.mjs) covers managed
 creation on the coordination directory itself, separately from `snapshot.lock`.
 A successful exclusive attempt alone cannot establish safe retirement. The
 [grace-period observer](font-supply-contract.md#b19-final-reference-accounting)
 can still measure references. Its result cannot authorize a final transaction.
-This investigation adds no writer, permission token or production caller.
+The [API maintenance pass](../apps/admin-api/src/services/font-runtime.ts)
+uses the existing backup coordination directory. It reads the update manager
+state and compares the current deployment with the managed run.
+After 30 continuous days without references, the observer
+repeats the decision under the creation, host, verification and snapshot
+locks. A restart, restore or lost witness
+restarts the observation period. Compact mode may end a period early.
+A successful decision seals the generation for the existing cleanup pass.
+It preserves lookup records, observed hashes and Debian release history.
 
 ## Follow one managed invocation
 
@@ -32,10 +40,11 @@ All three entry points reach [the same oneshot](../deploy/systemd/latex-renderer
 | --- | --- |
 | WAL reader dependency, then `ExecStartPre` | The reader finishes its query and holds a connection. The service attempts an audit start marker. Marker failures are ignored. |
 | `ExecStart` with `--create-only` | After any resource wait, `coordinateBackup` acquires the shared flock before attempting to save `running`. It retries contention before reading the current preflight profile and live data. Staging recovery, live size estimate, initial capacity check and work directory creation can run before `snapshot.lock`. |
-| Snapshot and copy | The guard covers the second capacity check, SQLite snapshot and lease registration. The ID lease protects validation, copies and pack checks. The writer releases it in a `finally` before hashing the snapshot for the manifest. |
-| After the copy | Manifest, tar, archive validation, encryption, sync, publication by hard link, directory sync, staging close, optional upload, completion log and work directory cleanup precede the attempt to save `finished`. The coordinator also attempts `finished` on failure, then closes its run descriptor on either outcome. |
-| Successful creation, then `ExecStartPost` | A separate privileged `--retention-only` invocation bypasses `coordinateBackup`. Its verification directory lock starts after the creation process has exited. |
-| `ExecStopPost` | The service attempts the result marker, including on failure. A missing marker or an incomplete pair cannot establish idleness. |
+| Snapshot and copy | The guard covers the second capacity check, SQLite snapshot and lease registration. The ID lease protects validation and copies of the registration files. The writer releases it in a `finally` before hashing the snapshot for the manifest. |
+| After the copy | Creation finishes the manifest, tar inspection, encryption, publication, sync and staging cleanup. The coordinator checks the creation children and saves `archiveReady` while holding the shared descriptor. |
+| Optional external upload | The coordinator releases creation before passing the encrypted archive to the sender. The work record stays running. The final `finished` attempt preserves publication on success or failure. |
+| Successful creation, then `ExecStartPost` | A separate privileged `--retention-only` invocation bypasses `coordinateBackup`. Its verification directory lock starts after the creation process has exited. After a failed upload, creation takes that lock and runs retention inline before it exits with the failure. |
+| `ExecStopPost` | The service attempts the result marker, including on failure. After service exit the result must match the invocation. During upload the live invocation identifies its start. |
 
 The [legacy override](../deploy/scripts/host-mutation-policy.mjs) also
 separates creation and retention. The [runtime](../deploy/scripts/privileged-runtime.py)
@@ -55,11 +64,12 @@ inline and has a different lifetime from the installed service.
    `backup` slot. A failed save returns false and creation proceeds. A missing,
    invalid or unreadable record, a waiting owner, a PID/start mismatch or
    unreadable process metadata can all yield `backupIsRunning() === false`.
-   Even a valid old completion can survive a failed replacement. Another
-   writer can overwrite a live owner. The single unit normally serializes its
-   own invocations, but the file itself provides no such exclusion.
+   Even a valid old completion can survive a failed replacement. A new
+   creation can claim the record during an upload. The old coordinator
+   then leaves that record alone. The work file lock covers each update
+   only, so a snapshot scan still needs independent creation exclusion.
 3. Once copying ends, a fresh guarded scan can find no leases while an
-   unrecorded backup encrypts, publishes or uploads. The
+   unrecorded backup encrypts or publishes. The
    [destination lock](../deploy/scripts/backup-staging.mjs) covers staging
    registration and sweeping. The private staging lock reaches the encryption
    child and publication, then closes before upload. A parent can die while
@@ -78,35 +88,46 @@ stops timers and checks `ActiveState` and `Job` together during quiescence.
 That observation cannot prevent another start after the read. Polling twice
 or imposing a freshness interval leaves the same race.
 
-## Conditions for a future retirement transaction
+## Conditions for a retirement transaction
+
+The [startup adapter](../apps/admin-api/src/services/font-startup.ts) uses
+the [installed host checks](../apps/admin-api/src/services/font-backup.ts).
+It takes exclusive creation access and opens a fresh control request.
+The control service holds the host mutation and verification locks, checks
+restore state and reads the latest audit markers. The API matches the
+creation start and live invocation or completed pair with `archiveReady`.
+Verification must have succeeded for this exact published file. A failed
+upload still has a failed service result. A changed release, updater slot,
+maintenance generation or directory requires new creation and verification. The [lock order](backup-run-lock.md#offline-transaction)
+keeps the control request outside SQLite. All lock attempts are nonblocking.
 
 - Queued requests, timer resource waits and audit hooks are outside creation.
-  A waiting record alone does not block retirement. A woken writer waits for
+  A waiting record cannot confirm completion. A woken writer waits for
   shared ownership before reading fresh inputs. Never fail a backup to let
   retirement proceed. Separate retention currently reads policy, verification
   state and backup archives. Require shared ownership there only if it reads
-  files subject to retirement. Inline retention runs inside creation.
+  files subject to retirement. Inline retention runs after publication.
 - Confirm that all writers participate, older invocations have exited and
   the trusted coordination directory remains pinned to the same inode.
-  Creation passes the shared descriptor to children, including encryption
-  and upload. Rely on the kernel releasing ownership at the last close.
-  Never forcibly unlock or expire it. An external uploader can close extra
-  descriptors or delegate work that survives its parent. Require evidence
-  of inheritance through completion, including after parent death.
+  Creation passes the shared descriptor to the snapshot, tar and encryption
+  children. Ownership ends on last close. Before starting any sender the
+  coordinator confirms that only it remains in the creation service cgroup.
+  The sender takes configured arguments and the encrypted archive path.
+  It inherits storage and database settings but has no contract to read
+  registered fonts. Its children do not inherit the creation descriptor.
 - Defer by default on mixed versions, uncoordinated writers, unknown child
   behavior or missing evidence. Elapsed time and idle status cannot clear
-  those conditions. A future caller must record a fixed reason category
+  those conditions. The retirement check records a fixed reason category
   visible to the user for each deferral, including contention, uncertain
-  rollout, unverified inheritance and failed checks. No caller or reporting
-  path is enabled here.
+  rollout, incomplete reader checks and failed verification.
 - Try exclusive ownership **without waiting**. Under it, reread the work
   record and scan leases with [withBackupLeaseState](../deploy/scripts/backup-source-protection.mjs)
   under the snapshot guard. If the guard is already held, never wait for
-  the run lock since a shared owner may need the guard. Require a known
-  non-running state and `hasActiveLease === false`. A locked empty or unrelated
+  the run lock since a shared owner may need the guard. Require a confirmed
+  publication and `hasActiveLease === false`. A locked empty or unrelated
   lease blocks retirement. Defer on contention, skipped callbacks, errors,
   changed identity or uncertain state, even when `backupIsRunning()` is false.
-- Hold both locks through the independent SQLite write transaction and its
+- Hold all four locks through the independent SQLite write transaction and its
   commit or rollback. Repeat both clocks, update state, current, staged and
   last-good bindings, all project and saved selections, holds, dependencies
   and render checks there. Revalidate directory identity before commit.
@@ -117,24 +138,35 @@ or imposing a freshness interval leaves the same race.
 
 The [retirement session](../tests/font-retirement-session.test.ts) replaces
 a finished record and checks that a retry still needs independent confirmation
-of that publication. After commit, a new lease on a detached proof protects
+of that publication. After commit, a new lease on a supporting document protects
 the registration during the separate cleanup scan. The session never carries
 the transaction's lease set into cleanup.
 
 The [Linux boundary tests](../tests/backup-retirement-boundary.test.ts)
 use disposable data and local encryption and upload substitutes. During
 preflight, copy, encryption, publication, upload and cleanup, separate
-`flock` processes open the directory under the snapshot guard. A shared
-attempt must succeed and an immediate exclusive attempt must report
-contention even with a missing or stale record. Exclusive acquisition must
-succeed after success or preflight failure and during separate retention
+`flock` processes open the directory under the snapshot guard. Shared access
+must succeed throughout. Exclusive access must fail through publication,
+even with a missing or stale record. It must succeed during upload and
+cleanup, after success or preflight failure and during separate retention
 while the verification directory is locked. The tests also cover record
 overwrite and a live empty lease with no run lock.
 
 The [creation lock tests](../tests/backup-run-lock.test.ts) cover waiting,
-fresh inputs, directory identity, parent death and a surviving uploader
-that keeps or closes its descriptor. These fixtures cannot certify actual
-host rollout or external programs.
+fresh inputs, directory identity and parent death. An encryption child
+keeps creation locked after its parent dies. A surviving sender has no
+creation descriptor. The tests also check late success and failure against
+a newer running or finished backup. These fixtures cannot certify actual host rollout
+or external programs.
+
+The [compact transition](../deploy/ci/test-hosts/transition.mjs) checks
+the candidate after systemd creates and automatically verifies a backup.
+The installed Admin API client runs as the application account. It matches
+the receipt to the live database generation and the selected slot while a
+separate process tries to take each of the four locks. The host check
+reads the database without retiring any version. The
+[startup regression](../tests/font-retirement.test.ts) exercises the
+30-day observation, refusal, rollback and successful seal in a test database.
 
 For the installed hooks and overrides, see the
 [host policy cases](../tests/host-mutation-policy.test.ts). The

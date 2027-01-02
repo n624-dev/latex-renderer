@@ -39,6 +39,7 @@ export function chooseTerminal(
   aliases?: readonly string[],
   backFirst?: boolean,
 ): Promise<number | null | undefined>;
+export function actionQuestion(label: string, locale: string): string;
 export function confirmTerminal(
   io: MenuTerminal,
   question: string,
@@ -49,13 +50,19 @@ export type TargetRow = {
   id: string;
   name: string;
   date?: string;
+  person?: boolean;
   context?: string;
   before?: string[];
+  annotation?: string;
   details?: string[];
 };
 export function targetRows(
   entries: TargetRow[],
   locale: string,
-): { labels: string[]; targets: string[] };
+): { labels: string[]; targets: string[]; titles: string[] };
+export function writeReviewFields(
+  io: Pick<MenuTerminal, "write" | "columns">,
+  rows: string[][],
+): void;
 export function localDate(value: string, locale: string): string;
 export function alignColumns(rows: string[][]): string[];

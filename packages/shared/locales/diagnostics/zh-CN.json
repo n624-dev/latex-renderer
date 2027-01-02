@@ -399,11 +399,19 @@
   "a string matching the pattern in tools/list": "符合 tools/list 中所示模式的字符串",
   "the format shown in tools/list": "tools/list 中所示的格式",
   "Use letters, digits, spaces and . _ + - without a leading or trailing space": "请使用字母、数字、空格和符号 . _ + -，开头和结尾不能有空格。",
+  "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:": "找不到允许的文件夹。请创建该文件夹或连接其所在的驱动器，然后重试。文件夹：",
   "The operation failed.": "操作失败。",
   "Check the status before retrying.": "重试前请检查状态。",
   "If acceptance is uncertain, repeat the same request with the same key within 24 hours.": "如果无法确定是否已受理，请在 24 小时内用相同密钥重新发送相同请求。",
   "The client did not cancel this job.": "此客户端未取消任务。",
   "This resource is invalid or unavailable.": "资源无效或不可用。",
   "Use the protected download link.": "请使用受保护的下载链接。",
-  "The files changed or expired. Request a new link with {tool}.": "文件已更改或过期。请用 {tool} 获取新链接。"
+  "The files changed or expired. Request a new link with {tool}.": "文件已更改或过期。请用 {tool} 获取新链接。",
+  "Cannot reach the font provider. Try again later.": "无法连接字体提供方。请稍后重试。",
+  "Font downloads are busy. Try again later.": "当前请求较多。请稍后重试。",
+  "Font not found. Choose another font.": "找不到该字体。请选择其他字体。",
+  "The font download is too large.": "下载内容过大。请选择较小的字体。",
+  "The font failed safety checks.": "字体未通过安全检查。请选择其他字体。",
+  "Font downloads are not allowed.": "此账户无权下载字体。",
+  "Two files have the same name. Choose files with different names.": "两个文件同名。请选择名称不同的文件。"
 }

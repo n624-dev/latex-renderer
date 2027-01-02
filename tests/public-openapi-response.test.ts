@@ -1,4 +1,3 @@
-import { allowNextFontShare } from "./helpers/font-evidence.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sha256Hex } from "@latex-renderer/shared";
@@ -928,7 +927,6 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
     202,
   );
   f.database.raw.exec("UPDATE users SET role='admin' WHERE id='pipeline_user'");
-  allowNextFontShare(f.database, "pipeline_user");
   await checkFontResponses(
     gatewayResponse,
     "/api/v1",

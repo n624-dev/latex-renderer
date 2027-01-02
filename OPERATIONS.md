@@ -231,10 +231,11 @@ It accepts both current `sources/<source_id>/source.zip` and migration-3 legacy
 one Source share one archive entry. Arbitrary database-supplied paths are refused.
 The independent Updater's full DB/storage recovery points remain a separate system.
 
-Each successful backup applies the local retention policy from its database
-snapshot after any configured upload. All local archives are kept until an
-administrator confirms the policy. Retention protects the newest archive and the
-latest successfully verified archive. Uploaded copies are outside its scope.
+Each completed local backup applies the retention policy from its database
+snapshot after any configured upload, including a failed one. All local archives
+are kept until an administrator confirms the policy. Retention protects the
+newest archive and the latest successfully verified archive. Uploaded copies are
+outside its scope.
 
 Before staging a backup, the runner counts committed SQLite pages including
 the WAL, excluding freelist pages that `VACUUM INTO` drops. It adds Sources,

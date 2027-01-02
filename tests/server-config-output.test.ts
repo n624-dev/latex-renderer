@@ -784,6 +784,7 @@ describe("server config help and output", () => {
       "--format=text",
     ];
     const preview = await run(previewArgs, context);
+    expect(preview.text).not.toContain("Apply the reviewed settings?");
     expect(preview.result.diff).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -907,6 +908,11 @@ describe("server config help and output", () => {
     );
     if (!unattended) {
       await vi.waitFor(() => expect(prompts).toContain("[y/N]"));
+      const review = String(output.mock.calls[0]?.[1]);
+      expect(review).not.toMatch(/[ \t]+$/m);
+      expect(review).toMatch(/ {2}Apply the reviewed\nsettings\?\n$/);
+      expect(review.match(/Apply the reviewed/g)).toHaveLength(1);
+      expect(prompts.match(/\[y\/N\]/g)).toHaveLength(1);
       expect(output.mock.calls[0]?.[0]).toMatchObject({
         status: "previewed",
         diff: expect.any(Array) as unknown,
@@ -1322,6 +1328,12 @@ it.each(["y", "Y", "json", "stale"])(
     if (answer !== "json") {
       await vi.waitFor(() => expect(prompt).toContain("[y/N]"));
       expect(output.mock.calls[0]?.[1]).toContain("old.tar.age");
+      expect(
+        String(output.mock.calls[0]?.[1]).match(
+          /Confirm retention and allow cleanup\?/g,
+        ),
+      ).toHaveLength(1);
+      expect(prompt.match(/\[y\/N\]/g)).toHaveLength(1);
       expect(JSON.stringify(output.mock.calls)).not.toContain(previewToken);
       expect(save).not.toHaveBeenCalled();
       input.write((answer === "stale" ? "y" : answer) + "\r");

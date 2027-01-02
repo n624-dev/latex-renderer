@@ -1,5 +1,18 @@
 import type { AdminMessage } from "../../admin-messages.js";
 
+export function archiveVerificationLabel(
+  state: string | undefined,
+  outcome: unknown,
+): AdminMessage {
+  if (state === "waiting") return "backupVerificationWaiting";
+  if (state === "running") return "backupChecking";
+  if (state === "failed" && outcome === "failed")
+    return "backupVerificationFailed";
+  if (state === "unknown" || state === "failed" || state === undefined)
+    return "unknown";
+  return "backupUnverified";
+}
+
 export interface BackupDetails {
   backupFailure?: unknown;
   nextBackupAt?: unknown;

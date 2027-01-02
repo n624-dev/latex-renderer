@@ -58,7 +58,9 @@ export function archiveFonts(
   input: Buffer,
   paths: typeof import("@latex-renderer/shared/source-path"),
 ) {
-  const manual = mode === "zip";
+  const fetched = mode === "fetched-zip" || mode === "fetched-deb";
+  const manual = mode === "zip" || fetched;
+  const debian = mode === "debian-main" || mode === "fetched-deb";
   check(
     input.length <= maxFontBytes &&
       pin.length === (manual ? 32 : 100) &&
@@ -74,21 +76,21 @@ export function archiveFonts(
         names.add(name) === undefined,
     );
     if (name.endsWith("/")) return;
-    if (mode === "debian-main" && isDebianChangelog(name, bytes)) return;
+    if (debian && isDebianChangelog(name, bytes)) return;
     const format = fontFormat(name, bytes);
     if (!format || (!manual && !digest(name).equals(pin.subarray(32, 64))))
       return;
     const sha256 = digest(bytes);
     check(
       manual
-        ? files.length < 16
+        ? files.length < (fetched ? 64 : 16)
         : !files.length &&
             sha256.equals(pin.subarray(64, 96)) &&
             bytes.length === pin.readUInt32BE(96),
     );
     files.push({ name, format, bytes, sha256 });
   };
-  if (mode === "debian-main") readDebianFonts(input, visit);
+  if (debian) readDebianFonts(input, visit);
   else {
     check(manual || mode === "reviewed-zip");
     readFontZip(input, paths.zipEntryTypeIssue, visit);
@@ -103,6 +105,7 @@ export function writeArchive(
     format: string,
     bytes: Buffer,
   ) => { frame: Buffer; payload?: Buffer },
+  artifactDigest?: Buffer,
 ) {
   let remaining = 64 * 1024 ** 2;
   const records: Buffer[] = [Buffer.from([files.length])];
@@ -120,5 +123,6 @@ export function writeArchive(
     if (payload) records.push(payload);
   }
   // A bad final font must not release even the first member.
+  if (artifactDigest) process.stdout.write(artifactDigest);
   for (const record of records) process.stdout.write(record);
 }

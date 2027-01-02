@@ -20,7 +20,6 @@ function checkRecord(
   const { entry, output, member, chargedBytes } = row;
   const { source, original, license } = entry;
   const { artifact } = source;
-  if (license?.basis !== "review") return false;
   const extension = entry.filename
     .slice(entry.filename.lastIndexOf("."))
     .toLowerCase();
@@ -35,9 +34,13 @@ function checkRecord(
     artifact,
     original,
     output,
-    license.licenseText,
-    license.evidence,
-    ...license.documents.map((d) => d.blob),
+    ...(license
+      ? [
+          license.licenseText,
+          license.evidence,
+          ...license.documents.map((d) => d.blob),
+        ]
+      : []),
   ]) {
     if (sizes.has(blob.sha256) && sizes.get(blob.sha256) !== blob.size)
       return false;

@@ -16,7 +16,7 @@ dialog button.danger.solid:enabled { background: var(--danger); border-color: va
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 
 
-.actions > #select-all, .ops li > .actions > .quiet:first-child, #render-selection + .quiet { margin-inline-start:-.875rem; }
+.actions > #select-all, .ops li > .actions > .quiet:first-child { margin-inline-start:-.875rem; }
 .actions-group { display:flex; flex-wrap:wrap; gap:var(--space-2); align-items:center; }
 .actions > details:not(.menu) { flex:1 1 100%; }
 `;

@@ -1,4 +1,8 @@
+import type { Locator } from "playwright";
 import { it, expect } from "vitest";
+import { displayLocales } from "../../packages/shared/src/locale.js";
+import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
+import { checkTextReflow } from "../helpers/browser-layout.js";
 import {
   useScreenFixture,
   widths,
@@ -6,6 +10,339 @@ import {
 } from "../helpers/browser-screens.js";
 import { requestAnswers } from "../fixtures/accessibility-answers.js";
 const open = useScreenFixture();
+const detailPath = "/admin/api/v1/users/requests/request_fixture";
+const longIssuer = "https://id.example.test/" + "a".repeat(160);
+const shortIssuer = requestAnswers[detailPath].issuer;
+const mixedSubject = "אבג\nRole\u202e\\u{a}<x>" + "b".repeat(160);
+const visibleSubject = "אבג\\u{a}Role\\u{202e}\\\\u{a}<x>" + "b".repeat(160);
+
+// Resolve the named control once. Firefox crashed when allTextContents
+// repeated a role query for descendants of the open dialog.
+function childTexts(parent: Locator, selector: string) {
+  return parent.evaluate(
+    (node, css) =>
+      Array.from(node.querySelectorAll(css), (child) => child.textContent),
+    selector,
+  );
+}
+const candidateTexts = (select: Locator) =>
+  childTexts(select, 'option:not([value=""])');
+
+async function checkLinkSearch(dialog: Locator) {
+  const layout = await dialog.evaluate((panel) => {
+    const input = panel
+      .querySelector("[data-link-query]")
+      ?.getBoundingClientRect();
+    const button = panel
+      .querySelector("[data-link-search]")
+      ?.getBoundingClientRect();
+    if (!input || !button) throw new Error("Missing link search");
+    const bounds = panel.getBoundingClientRect();
+    return {
+      gap: button.left - input.right,
+      offset: Math.abs(button.bottom - input.bottom),
+      inputWidth: input.width,
+      buttonWidth: button.width,
+      inside: input.left >= bounds.left && button.right <= bounds.right,
+      overflow: panel.scrollWidth - panel.clientWidth,
+    };
+  });
+  expect(layout.gap).toBeGreaterThanOrEqual(8);
+  expect(layout.offset).toBeLessThan(1);
+  expect(layout.inputWidth).toBeGreaterThanOrEqual(80);
+  expect(layout.buttonWidth).toBeGreaterThanOrEqual(44);
+  expect(layout.inside).toBe(true);
+  expect(layout.overflow).toBeLessThanOrEqual(1);
+}
+
+it.each(displayLocales)(
+  "reviews the full sign-in identity and destination in %s",
+  async (locale) => {
+    const t = adminCatalog(locale);
+    const { page, origin, errors } = await open(
+      {
+        ...requestAnswers,
+        [detailPath]: {
+          ...requestAnswers[detailPath],
+          issuer: longIssuer,
+          subject: mixedSubject,
+        },
+      },
+      locale,
+    );
+    let stage = "loading users";
+    let crashStage: string | undefined;
+    page.once("crash", () => {
+      crashStage = stage;
+    });
+    try {
+      await page.route(
+        (url) =>
+          url.pathname === "/admin/api/v1/users" &&
+          url.searchParams.has("pageSize"),
+        (route) =>
+          route.fulfill({
+            json: {
+              items: ["one", "two", "three"].map((id) => ({
+                id,
+                display_name: "Sam",
+                email:
+                  id === "three" ? "other@example.test" : "same@example.test",
+                role: id === "two" ? "admin" : "user",
+                status: "active",
+              })),
+            },
+          }),
+      );
+      await page.setViewportSize({ width: 320, height: 620 });
+      await page.goto(origin + "/admin/users/?locale=" + locale);
+      const trigger = page.locator("[data-review]");
+      if (locale === "ja" || locale === "en") {
+        for (const width of [1280, 390]) {
+          await page.setViewportSize({ width, height: 844 });
+          await trigger.waitFor();
+          const offset = await trigger.evaluate((button) => {
+            const target =
+              innerWidth > 720
+                ? button.closest("table")?.querySelector("thead th:last-child")
+                : button.closest("td");
+            if (!target) throw new Error("Missing request actions column");
+            return (
+              button.getBoundingClientRect().left -
+              target.getBoundingClientRect().left -
+              parseFloat(getComputedStyle(target).paddingLeft)
+            );
+          });
+          expect(Math.abs(offset)).toBeLessThan(1);
+        }
+        await page.setViewportSize({ width: 320, height: 620 });
+      }
+      const reject = page.getByRole("button", {
+        name: t.declineRequest,
+        exact: true,
+      });
+      await reject.press("Enter");
+      const rejection = page.getByRole("dialog", {
+        name: t.declineRequestTitle,
+        exact: true,
+      });
+      await rejection
+        .getByRole("button", { name: t.declineRequest, exact: true })
+        .waitFor();
+      await checkTextReflow(rejection);
+      await page.keyboard.press("Escape");
+      await rejection.waitFor({ state: "detached" });
+      const gap = await page
+        .locator('[aria-labelledby="pending-title"]')
+        .evaluate((section) => {
+          const form = document.getElementById("users-filter");
+          if (!form) throw new Error("Missing search");
+          return (
+            form.getBoundingClientRect().top -
+            section.getBoundingClientRect().bottom
+          );
+        });
+      expect(gap).toBeGreaterThanOrEqual(16);
+      stage = "opening the review dialog";
+      await trigger.press("Enter");
+      const dialog = page.getByRole("dialog", {
+        name: t.approveRequestTitle,
+        exact: true,
+      });
+      await dialog.waitFor();
+      stage = "measuring the open dialog";
+      if (locale === "ja") {
+        const lastLineWidth = await dialog
+          .locator("h2")
+          .first()
+          .evaluate((node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const last = Array.from(range.getClientRects()).at(-1);
+            return (
+              (last?.width ?? 0) /
+              Number.parseFloat(getComputedStyle(node).fontSize)
+            );
+          });
+        expect(lastLineWidth).toBeGreaterThan(2);
+      }
+      const panel = dialog.locator(".request-info");
+      await checkTextReflow(panel);
+      const labels = [
+        t.requestApplicant,
+        t.email,
+        t.signInSource,
+        t.signInSourceId,
+        t.requestTime,
+      ];
+      stage = "reading terms in the named dialog";
+      expect(await childTexts(dialog, ".request-info dt")).toEqual(labels);
+      stage = "checking identity and focus";
+      const values = dialog.locator(".request-info dd");
+      expect(await dialog.locator(".dialog-close:focus").count()).toBe(1);
+      expect(await dialog.evaluate((node) => node.scrollTop)).toBe(0);
+      await checkTextReflow(dialog);
+      expect(await values.nth(3).locator("bdi").getAttribute("dir")).toBe(
+        "ltr",
+      );
+      expect(await values.nth(2).locator("bdi").last().textContent()).toBe(
+        longIssuer,
+      );
+      expect(await values.nth(3).locator("bdi").textContent()).toBe(
+        visibleSubject,
+      );
+      for (const index of [2, 3]) {
+        expect(await values.nth(index).locator("wbr").count()).toBeGreaterThan(
+          0,
+        );
+        const lines = await values
+          .nth(index)
+          .locator("bdi")
+          .last()
+          .evaluate((node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return new Set(
+              Array.from(range.getClientRects(), (rect) =>
+                Math.round(rect.top),
+              ),
+            ).size;
+          });
+        expect(lines).toBeGreaterThan(1);
+      }
+      stage = "checking approval and linking controls";
+      await dialog.getByText(t.duplicateEmail, { exact: true }).waitFor();
+      await dialog.getByText(t.approvalCreatesAccount).waitFor();
+      const role = dialog.getByRole("combobox", { name: t.role, exact: true });
+      await role.selectOption("owner");
+      await dialog
+        .getByText(t.ownersCanPerformAllAdministrativeActions)
+        .waitFor();
+      await checkTextReflow(dialog);
+      const link = dialog.getByRole("checkbox", { name: t.linkExisting });
+      await link.press("Space");
+      await checkLinkSearch(dialog);
+      expect(await dialog.locator("[data-owner-warning]").isHidden()).toBe(
+        true,
+      );
+      expect(await dialog.locator("[data-new-account]").isHidden()).toBe(true);
+      const target = dialog.getByRole("combobox", {
+        name: t.linkTarget,
+        exact: true,
+      });
+      await target.selectOption("two");
+      stage = "reading link candidates";
+      expect(await candidateTexts(target)).toEqual([
+        "Sam (same@example.test) [one]",
+        "Sam (same@example.test) [two]",
+        "Sam (other@example.test)",
+      ]);
+      stage = "checking linked permissions and confirmation";
+      expect(await dialog.locator("[data-link-role] dd").innerText()).toBe(
+        t.administrator,
+      );
+      const confirm = dialog.getByRole("checkbox", {
+        name: /same@example\.test.*\[two\]/,
+      });
+      await confirm.press("Space");
+      await target.selectOption("one");
+      expect(await dialog.locator("[name=confirmLink]").isChecked()).toBe(
+        false,
+      );
+      expect(await dialog.locator("[data-link-role] dd").innerText()).toBe(
+        t.user,
+      );
+      await checkTextReflow(dialog);
+      await link.press("Space");
+      expect(await role.inputValue()).toBe("owner");
+      await dialog.locator("[data-owner-warning]").waitFor();
+      await page.keyboard.press("Escape");
+      await page
+        .locator('dialog[aria-labelledby^="discard-title-"] .danger')
+        .press("Enter");
+      await dialog.waitFor({ state: "detached" });
+      await expect
+        .poll(() => trigger.evaluate((node) => node === document.activeElement))
+        .toBe(true);
+      expect(errors).toEqual([]);
+    } catch (error) {
+      if (crashStage)
+        throw new Error("Page crashed while " + crashStage, { cause: error });
+      throw error;
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+it.each([
+  ["long Latin", "a".repeat(180), "a".repeat(180), 320, shortIssuer],
+  ["short mixed direction", "אבג user", "אבג user", 320, shortIssuer],
+  ["long mixed direction", mixedSubject, visibleSubject, 320, shortIssuer],
+  ["long issuer", "P2", "P2", 320, longIssuer],
+  ["both long values", mixedSubject, visibleSubject, 1280, longIssuer],
+  ["both long values", mixedSubject, visibleSubject, 320, longIssuer],
+] as const)(
+  "opens and closes a %s identity by keyboard (case %#)",
+  async (_, subject, expected, width, issuer) => {
+    const { page, origin, errors } = await open({
+      ...requestAnswers,
+      [detailPath]: { ...requestAnswers[detailPath], issuer, subject },
+    });
+    try {
+      await page.setViewportSize({ width, height: 620 });
+      await page.goto(origin + "/admin/users/?locale=en");
+      const trigger = page.locator("[data-review]");
+      await trigger.press("Enter");
+      const dialog = page.getByRole("dialog", {
+        name: adminCatalog("en").approveRequestTitle,
+        exact: true,
+      });
+      await dialog.waitFor();
+      expect(
+        await dialog.locator(".request-info dd").nth(3).textContent(),
+      ).toBe(expected);
+      expect(
+        await dialog
+          .locator(".request-info dd")
+          .nth(2)
+          .locator("bdi")
+          .last()
+          .textContent(),
+      ).toBe(issuer);
+      await checkTextReflow(dialog);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      await expect
+        .poll(() => trigger.evaluate((el) => el === document.activeElement))
+        .toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+it.each([{ id: "different" }, { issuer: "" }, { subject: null }])(
+  "does not offer approval for inconsistent details %j",
+  async (change) => {
+    const { page, origin } = await open({
+      ...requestAnswers,
+      [detailPath]: { ...requestAnswers[detailPath], ...change },
+    });
+    try {
+      await page.goto(origin + "/admin/users/");
+      await page.locator("[data-review]").press("Enter");
+      await expect
+        .poll(() => page.locator("#error").innerText())
+        .toContain(adminCatalog("en").theServerReturnedAnInvalidResponse);
+      expect(await page.locator("dialog[open]").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  },
+);
+
 it.each(Object.values(widths))(
   "requests and reviews access at %i px",
   async (width) => {
@@ -56,7 +393,7 @@ it.each(Object.values(widths))(
       ).toEqual([
         "Display name",
         "Email",
-        "Provider",
+        "Sign-in provider",
         "Requested at",
         "Actions",
       ]);
@@ -80,9 +417,12 @@ it.each(Object.values(widths))(
       await page.locator("[data-review]").press("Enter");
       await page.getByText("Another user has this email.").waitFor();
       const dialog = page.locator("dialog[open]");
-      expect(await dialog.locator("dl dd").allTextContents()).toEqual(
-        cells.slice(0, 3),
-      );
+      expect(await childTexts(dialog, ".request-info dd")).toEqual([
+        ...cells.slice(0, 2),
+        "Example (https://id.example.test)",
+        "P2",
+        cells[3],
+      ]);
       expect(await dialog.innerText()).not.toContain(" · ");
       await dialog.locator('[name="role"]').selectOption("admin");
       const sent = page.waitForRequest(url);
@@ -126,6 +466,24 @@ it("shows Cloudflare Access by name and uses labelled rows in every request dial
       await page.locator(`[data-${action}]`).press("Enter");
       const dialog = page.locator("dialog[open]");
       await dialog.waitFor();
+      if (action === "technical")
+        expect(await dialog.locator("h2").innerText()).toBe(
+          "Access request details",
+        );
+      if (action === "reject") {
+        await page
+          .getByRole("dialog", {
+            name: adminCatalog("en").declineRequestTitle,
+            exact: true,
+          })
+          .waitFor();
+        await dialog
+          .getByRole("button", {
+            name: adminCatalog("en").declineRequest,
+            exact: true,
+          })
+          .waitFor();
+      }
       for (const value of [
         "New applicant",
         "person@example.test",
@@ -167,6 +525,11 @@ it("requires an explicit eligible account and fresh confirmation across searches
         : [],
     });
     const queries: string[] = [];
+    await page.route(origin + "/admin/api/v1/users/second", (route) =>
+      route.fulfill({
+        json: candidate("second", "Robin", "cloudflare-access"),
+      }),
+    );
     await page.route(
       (url) =>
         url.pathname === "/admin/api/v1/users" &&
@@ -175,7 +538,7 @@ it("requires an explicit eligible account and fresh confirmation across searches
         const params = new URL(route.request().url()).searchParams;
         queries.push(params.get("query") ?? "");
         const next = params.get("cursor") === "more";
-        const searching = params.has("query");
+        const searching = params.get("query") === "Robin";
         return route.fulfill({
           json: {
             items: [
@@ -198,9 +561,8 @@ it("requires an explicit eligible account and fresh confirmation across searches
     await dialog.locator('[name="existing"]').press("Space");
     const query = dialog.locator("[data-link-query]");
     const select = dialog.locator('select[name="userId"]');
-    const options = select.locator('option:not([value=""])');
     await expect
-      .poll(() => options.allTextContents())
+      .poll(() => candidateTexts(select))
       .toEqual(["Taylor (person@example.test)"]);
     expect(await select.inputValue()).toBe("");
     expect(await dialog.locator('[name="role"]').isDisabled()).toBe(true);
@@ -208,6 +570,9 @@ it("requires an explicit eligible account and fresh confirmation across searches
     await submit.press("Enter");
     expect(sent).toEqual([]);
     await select.selectOption("same");
+    expect(await dialog.locator("[data-link-role] dd").innerText()).toBe(
+      adminCatalog("en").user,
+    );
     const confirm = dialog.locator('[name="confirmLink"]');
     expect(
       await confirm.evaluate((el) => {
@@ -220,33 +585,29 @@ it("requires an explicit eligible account and fresh confirmation across searches
         );
       }),
     ).toBe(true);
-    expect(
-      await query.evaluate((el) => {
-        const search = document.querySelector("[data-link-search]");
-        return (
-          !!search &&
-          search.getBoundingClientRect().top -
-            el.getBoundingClientRect().bottom >=
-            7
-        );
-      }),
-    ).toBe(true);
+    for (const width of [widths.wide, widths.narrow, 320]) {
+      await page.setViewportSize({ width, height: 620 });
+      await checkLinkSearch(dialog);
+      await checkTextReflow(dialog);
+    }
     await confirm.press("Space");
     await query.fill("Robin");
     await query.press("Enter");
     await dialog.getByText("No eligible users on this page.").waitFor();
     expect(await select.inputValue()).toBe("");
     expect(await confirm.isChecked()).toBe(false);
+    expect(await dialog.locator("[data-link-role]").isHidden()).toBe(true);
     await dialog.locator("[data-link-next]").press("Enter");
     await expect
-      .poll(() => options.allTextContents())
+      .poll(() => candidateTexts(select))
       .toEqual(["Robin (second@example.test)"]);
-    expect(queries).toEqual(["", "Robin", "Robin"]);
+    expect(queries).toEqual(["person@example.test", "Robin", "Robin"]);
+    expect(await dialog.locator("[data-link-next]").isHidden()).toBe(true);
     expect(await select.inputValue()).toBe("");
     await select.selectOption("second");
     await dialog
       .getByText(
-        "Link this sign-in to Robin (second@example.test) and grant it all the rights of that account.",
+        "If you approve, this person can sign in as Robin (second@example.test).",
       )
       .waitFor();
     expect(
@@ -263,6 +624,66 @@ it("requires an explicit eligible account and fresh confirmation across searches
   }
 });
 
+it.each(["role", "subject"] as const)(
+  "blocks a link when the %s changes during review",
+  async (field) => {
+    const { page, origin, errors } = await open(requestAnswers);
+    try {
+      const applicant = requestAnswers[detailPath];
+      const account = {
+        id: "matched",
+        display_name: "Taylor",
+        email: applicant.email,
+        role: "user",
+        status: "active",
+      };
+      let submitted = false;
+      await page.route(origin + detailPath + "/approve", (route) => {
+        submitted = true;
+        return route.fulfill({ json: { id: "matched" } });
+      });
+      await page.route(
+        (url) =>
+          url.pathname === "/admin/api/v1/users" &&
+          url.searchParams.has("pageSize"),
+        (route) => route.fulfill({ json: { items: [account] } }),
+      );
+      await page.route(origin + "/admin/api/v1/users/matched", (route) =>
+        route.fulfill({
+          json: { ...account, role: field === "role" ? "owner" : "user" },
+        }),
+      );
+      await page.goto(origin + "/admin/users/?locale=en");
+      await page.locator("[data-review]").press("Enter");
+      const dialog = page.getByRole("dialog", {
+        name: adminCatalog("en").approveRequestTitle,
+      });
+      await dialog.locator("[name=existing]").press("Space");
+      const select = dialog.locator("[name=userId]");
+      await expect
+        .poll(() => candidateTexts(select))
+        .toEqual(["Taylor (person@example.test)"]);
+      expect(await select.inputValue()).toBe("");
+      expect(await dialog.locator("[data-link-next]").isHidden()).toBe(true);
+      await select.selectOption("matched");
+      await dialog.locator("[name=confirmLink]").press("Space");
+      if (field === "subject")
+        await page.route(origin + detailPath, (route) =>
+          route.fulfill({ json: { ...applicant, subject: "changed" } }),
+        );
+      await dialog.locator("button[type=submit]").press("Enter");
+      await dialog.getByText(adminCatalog("en").dailyChanged).waitFor();
+      expect(await dialog.locator("[name=confirmLink]").isChecked()).toBe(
+        false,
+      );
+      expect(submitted).toBe(false);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  },
+);
+
 it("only offers account linking to owners", async () => {
   const { page, origin } = await open({
     ...requestAnswers,
@@ -275,6 +696,9 @@ it("only offers account linking to owners", async () => {
     await page.goto(origin + "/admin/users/");
     await page.locator("[data-review]").click();
     await page.locator('dialog [name="role"]').waitFor();
+    expect(
+      await page.locator('dialog [name="role"] option[value=owner]').count(),
+    ).toBe(0);
     expect(
       await page
         .locator('dialog [name="existing"], dialog [name="userId"]')

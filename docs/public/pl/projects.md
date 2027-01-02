@@ -4,10 +4,10 @@ category: Projekty
 title: Przygotowanie plików TeX i ZIP
 description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony oraz bibliografię dla każdego silnika.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "21231974348a"
-translatedFrom: "e33ba17897df"
+revision: "795253cfa883"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Struktura projektu {#構成}
@@ -63,7 +63,7 @@ Sposób przetwarzania bibliografii określa dokument. Tradycyjna bibliografia u�
 
 ## Zapisane projekty i rewizje {#保存projectと改訂}
 
-Przed ponowną konwersją sprawdź w menu rewizji zapisane nazwy plików, wersje i identyfikatory czcionek. Rozwiń dodatkowe czcionki w historii konwersji lub podczas sprawdzania czcionek. Jeśli ten sam wpis jest dostępny, zobaczysz też rodzinę i styl. Bieżące wersje nie zastępują niezweryfikowanych.
+Przed ponowną konwersją sprawdź w menu rewizji zapisane nazwy plików i wersje czcionek. Rozwiń dodatkowe czcionki w historii konwersji lub podczas sprawdzania czcionek. Jeśli ten sam wpis jest dostępny, zobaczysz też rodzinę i styl. Bieżące wersje nie zastępują niezweryfikowanych.
 
 Dokumenty konwertowane w aplikacji internetowej (`/app/`) są zapisywane w projektach.
 

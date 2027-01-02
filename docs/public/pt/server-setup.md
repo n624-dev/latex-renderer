@@ -4,10 +4,10 @@ category: Hospedagem própria
 title: Assistente de configuração do servidor
 description: Configure autenticação, HTTPS e limites de execução em um servidor preparado usando um navegador ou terminal.
 navOrder: 64
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "d5882d35cc09"
-translatedFrom: "1984f47ddbe9"
+revision: "bb034b8a2439"
+translatedFrom: "8f4209d9a7de"
 ---
 
 ## Escolher o procedimento {#どの手順を使うか}
@@ -268,17 +268,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Recuperação pendente — `sudo n624-latex server config recover`
 
-## Estado das atualizações de fontes {#font-status}
+## Definições e requisitos dos tipos de letra {#font-status}
 
-Num servidor já instalado, a vista geral no navegador e o menu do terminal mostram as regras comuns desta versão.
+Num servidor já instalado, a opção **Definições e requisitos dos tipos de letra** no menu do terminal indica como consultar as atualizações.
 
-Não há origens configuradas. Transferências, atualizações, ativação e reparação automática estão desativadas. Não se sabe se as fontes estão prontas ou se há atualizações.
+**Inicie sessão como administrador → [Tipos de letra](/admin/fonts/) → Transferência de tipos de letra externos**
 
-O assistente não pode confirmar a sua identidade de administrador, pelo que não consulta os seus alvos, quota ou histórico.
+As transferências e o acesso dos utilizadores comuns estão desativados por predefinição. Apenas o Google Fonts está pré-selecionado. Pode adicionar ficheiros mesmo com as transferências desativadas.
 
-- **Inicie sessão como administrador → [Sistema](/admin/system/) → Verificar as suas atualizações de fontes**
-- Use a CLI com a sua chave de administrador (`admin:system:read`)
-  `n624-latex admin system font-updates --format text`
+Escolha as origens, permita as transferências e guarde as definições. Autorize separadamente o acesso dos utilizadores comuns.
+
+Um administrador permite transferências da origem. O proprietário ativa o destino e as atualizações normais semanais. As verificações de segurança são automáticas. Mantêm-se as versões fixas e as pausas após o restauro.
+
+As versões antigas ficam protegidas até decorrerem 30 dias sem referências. O servidor confirma que a criação, a inspeção e a publicação do arquivo terminaram e que o processo de cópia de segurança acabou de ler os tipos de letra. O mesmo arquivo tem de passar na verificação da geração atual.
+
+A remoção não aguarda o fim do envio. As falhas de envio continuam a ser notificadas.
+
+Para consultar os seus alvos de atualização e o respetivo histórico, execute este comando com a sua chave de administrador. A chave precisa de permissão para ler informações do sistema `admin:system:read`. O valor fixo da remoção de versões antigas não indica se está em curso.
+
+`n624-latex admin system font-updates --format text`
 
 ## Envio de notificações {#notification-delivery}
 

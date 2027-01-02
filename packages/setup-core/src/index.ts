@@ -30,6 +30,7 @@ import {
   manageWindowsLaunchers,
   windowsLauncherContents,
 } from "./windows-launchers.js";
+import { windowsCommand } from "./windows-command.js";
 import { runWindowsCredential } from "./windows-credential.js";
 import {
   deleteCredentialFile,
@@ -413,8 +414,8 @@ async function readResponseBytes(
 export async function installDistribution({
   manifest,
   archive,
-  skillTarget = "both",
-  mcpTarget = "both",
+  skillTarget,
+  mcpTarget,
   ...options
 }: CoreOptions & {
   manifest: ClientManifest;
@@ -422,8 +423,6 @@ export async function installDistribution({
   skillTarget?: SkillTarget;
   mcpTarget?: McpTarget;
 }): Promise<SetupResult> {
-  validateTarget(skillTarget, "skillTarget");
-  validateTarget(mcpTarget, "mcpTarget");
   const checkedManifest = validateManifest(manifest);
   const bytes = Buffer.from(archive);
   verifyArchive(checkedManifest, bytes);
@@ -438,6 +437,12 @@ export async function installDistribution({
       `Refusing to replace installation directory without valid managed state: ${paths.installDirectory}`,
       409,
     );
+  const previous =
+    existingState.kind === "managed" ? existingState.state : undefined;
+  skillTarget ??= previous?.skillTarget ?? "both";
+  mcpTarget ??= previous?.mcpTarget ?? "both";
+  validateTarget(skillTarget, "skillTarget");
+  validateTarget(mcpTarget, "mcpTarget");
 
   if (
     existingState.kind === "managed" &&
@@ -474,8 +479,6 @@ export async function installDistribution({
     await rm(staging, { recursive: true, force: true });
     await cp(payload, staging, { recursive: true, errorOnExist: true });
     const now = new Date().toISOString();
-    const previous =
-      existingState.kind === "managed" ? existingState.state : undefined;
     const backupDirectory = `${paths.installDirectory}.backup-${timestamp()}`;
     const recorded = previous ? launcherPaths(paths, previous) : paths;
     const baseState: ManagedSetupState = {
@@ -723,11 +726,9 @@ export async function configurePackageIntegrations({
   ...options
 }: CoreOptions & {
   systemPackage: SystemClientPackage;
-  skillTarget: SkillTarget;
-  mcpTarget: McpTarget;
+  skillTarget?: SkillTarget;
+  mcpTarget?: McpTarget;
 }): Promise<RepairResult> {
-  validateTarget(skillTarget, "skillTarget");
-  validateTarget(mcpTarget, "mcpTarget");
   const paths = packageSetupPaths(
     resolveSetupPaths(options),
     options.systemPackage,
@@ -737,6 +738,11 @@ export async function configurePackageIntegrations({
   delete env.LATEX_RENDER_BIN_DIRECTORY;
   const legacyOptions = { platform: paths.platform, home: paths.home, env };
   const legacy = await readManagedState(resolveSetupPaths(legacyOptions));
+  const saved = legacy.kind === "managed" ? legacy.state : undefined;
+  skillTarget ??= saved?.skillTarget ?? "both";
+  mcpTarget ??= saved?.mcpTarget ?? "both";
+  validateTarget(skillTarget, "skillTarget");
+  validateTarget(mcpTarget, "mcpTarget");
   const legacyPaths =
     legacy.kind === "managed"
       ? resolveSetupPaths({
@@ -1161,9 +1167,25 @@ export async function extractClientArchive(
     throw new Error("Client archive central directory size is invalid");
 }
 
-export const defaultCommandRunner: CommandRunner = (command, args, env) => {
-  const result = spawnSync(command, [...args], {
-    env,
+export const defaultCommandRunner: CommandRunner = (
+  command,
+  args,
+  env = process.env,
+) => {
+  const resolved =
+    process.platform === "win32"
+      ? windowsCommand(command, args, env)
+      : { file: command, args, env, verbatim: false };
+  if (!resolved)
+    return {
+      status: null,
+      stdout: "",
+      stderr: "",
+      error: `${command} could not be started`,
+    };
+  const result = spawnSync(resolved.file, [...resolved.args], {
+    env: resolved.env,
+    windowsVerbatimArguments: resolved.verbatim,
     encoding: "utf8",
     windowsHide: true,
     timeout: 15_000,
@@ -1916,12 +1938,34 @@ function mcpCommand(paths: SetupPaths): { command: string; args: string[] } {
     : { command: launcher, args: [] };
 }
 
+// Registry access keeps %variables% and the value type, which
+// SetEnvironmentVariable would replace with their current text.
+function windowsUserPathScript(directory: string, change: string): string {
+  // PowerShell also accepts typographic quotes as single quotes.
+  const entry = `'${directory.replace(/['‘’‚‛]/g, "$&$&")}'`;
+  return (
+    "$ErrorActionPreference='Stop';" +
+    "$k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true);" +
+    "$t='String';if($k.GetValueNames() -contains 'Path'){$t=[string]$k.GetValueKind('Path')};" +
+    "$p=[string]$k.GetValue('Path','','DoNotExpandEnvironmentNames');" +
+    `$d=${entry};$own={$_.TrimEnd('\\') -ieq ${entry}.TrimEnd('\\') -or ($t -eq 'ExpandString' -and ` +
+    "[Environment]::ExpandEnvironmentVariables($_).TrimEnd('\\') -ieq $d.TrimEnd('\\'))};" +
+    "$e=@($p -split ';');$found=@($e|Where-Object $own).Count -gt 0;" +
+    change +
+    "$k.SetValue('Path',$n,$t);$k.Close();" +
+    // Removing an unused variable tells other programs to read the values again.
+    "[Environment]::SetEnvironmentVariable('LATEX_RENDERER_PATH_CHANGED',$null,'User');exit 10"
+  );
+}
+
 function ensureWindowsUserPath(
   directory: string,
   runner: CommandRunner,
 ): "current" | "added" | "failed" {
-  const escaped = directory.replaceAll("'", "''");
-  const script = `$p=[Environment]::GetEnvironmentVariable('Path','User');$e=@($p -split ';'|?{$_});if($e|?{$_.TrimEnd('\\') -ieq '${escaped}'.TrimEnd('\\')}){exit 0};[Environment]::SetEnvironmentVariable('Path',(@($e)+'${escaped}') -join ';','User');exit 10`;
+  const script = windowsUserPathScript(
+    directory,
+    "if($found){exit 0};$n=$p+$(if($p -and !$p.EndsWith(';')){';'})+$d;",
+  );
   const result = runner("powershell.exe", [
     "-NoProfile",
     "-NonInteractive",
@@ -1936,8 +1980,10 @@ function ensureWindowsUserPath(
 }
 
 function removeWindowsUserPath(directory: string, runner: CommandRunner): void {
-  const escaped = directory.replaceAll("'", "''");
-  const script = `$p=[Environment]::GetEnvironmentVariable('Path','User');$e=@($p -split ';'|?{$_ -and $_.TrimEnd('\\') -ine '${escaped}'.TrimEnd('\\')});[Environment]::SetEnvironmentVariable('Path',$e -join ';','User')`;
+  const script = windowsUserPathScript(
+    directory,
+    "if(!$found){exit 0};$n=@($e|Where-Object {!(&$own)}) -join ';';",
+  );
   runner("powershell.exe", [
     "-NoProfile",
     "-NonInteractive",

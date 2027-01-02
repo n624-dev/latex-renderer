@@ -4,17 +4,17 @@ category: Problemen oplossen en beveiliging
 title: Problemen oplossen
 description: Achterhaal de oorzaak van problemen met inloggen, installeren, converteren en downloaden.
 navOrder: 60
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "18c33e194624"
-translatedFrom: "f40fa9b80af6"
+revision: "2e59672c82f4"
+translatedFrom: "ff0af188ed88"
 ---
 
 ## Waar begin je? {#確認する順序}
 
 1. **Controleer de [servicestatus](/status/)** op een algemene storing of onderhoud.
 2. **Controleer de bestaande taak.** Als de conversie al gestart is, open dan dezelfde taak onder **Geschiedenis** of voer `n624-latex jobs get <jobId>` uit in de CLI.
-3. **Bekijk diagnostische informatie en logboeken.** Open op het web de diagnostiek op de resultatenpagina. Bekijk in de CLI `.render/errors.json` en het gedetailleerde logbestand `.render/compile.log`.
+3. **Bekijk diagnostische informatie en logboeken.** Open op het web de diagnostiek op de resultatenpagina. Bekijk in de CLI `.render/errors.json` en het gedetailleerde logbestand `.render/compile.log`. Bij fouten in gegenereerde bestanden corrigeer je het bronbestand dat in de diagnose staat.
 
 Open [Meldingen](/admin/notifications/) in het beheermenu voor openstaande problemen en de geschiedenis. Het getal geeft aan hoeveel openstaande meldingen ongelezen zijn. Volg de link in de melding om het probleem te onderzoeken. Als u de melding voor iedereen als gelezen markeert, blijft het probleem open.
 
@@ -95,6 +95,8 @@ Controleer bij de openbare MCP-gateway en de agent ook of `GATEWAY_MAX_*` of `RE
 
 Een taak die op serverbronnen wacht, blijft in de wachtrij en start automatisch zodra aan de voorwaarden is voldaan. Door het wachten alleen mislukt de taak niet. Je kunt de taak annuleren als je die niet meer nodig hebt.
 
+Als de Worker in rust is en er geen taken wachten, is een oudere meting normaal. Voor de volgende conversie worden de beschikbare middelen opnieuw gemeten.
+
 Beheerders zien de voorwaarden waaraan niet is voldaan, de gemeten en vereiste waarden en het tijdstip van de meting onder **Startvoorwaarde** op de [pagina Systeem](/admin/system/) of in `rendering.admission` van `n624-latex admin system status --json`. Onderzoek de host met deze opdrachten.
 
 ```sh
@@ -106,7 +108,7 @@ df -i
 
 - **Er is weinig vrij RAM.** Stop services die je niet nodig hebt of voeg RAM toe. Als het vereiste vrije RAM groter is dan het RAM van de host, kan geen enkele taak starten. Je ziet dan een waarschuwing en kunt de instelling het beste herzien.
 - **De druk is hoog.** Zoek met `vmstat 5` naar back-ups, grote kopieeracties en swapgebruik. Zoek eerst de oorzaak voordat je een limiet verhoogt.
-- **Een meting mislukt.** Als PSI niet kan worden gelezen, wachten taken maximaal 30 seconden en starten ze daarna zonder die controle. De pagina toont **niet gecontroleerd**.
+- **Een meting mislukt.** Als PSI niet kan worden gelezen, wachten taken maximaal 30 seconden en starten ze daarna zonder die controle. De pagina toont **Geen meting**.
 
 ## Hulp vragen {#問い合わせ}
 

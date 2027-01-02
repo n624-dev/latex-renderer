@@ -39,7 +39,7 @@ it("imports each system policy change once across repeated readers and restarts"
     (cause, index) => ({
       cause,
       id: String(index).repeat(32),
-      at: `2026-12-24T10:0${index}:00.000Z`,
+      at: new Date(Date.now() - (3 - index) * 60_000).toISOString(),
       oldMode: index === 1 ? "notify" : "automatic",
       newMode: index === 1 ? "automatic" : "notify",
     }),

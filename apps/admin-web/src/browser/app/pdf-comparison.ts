@@ -34,7 +34,7 @@ function report(value: Comparison) {
     <dt>${m("pdfText")}</dt><dd>${observed(value.extractedText)}</dd>
     <dt>${m("pdfFontInfo")}</dt><dd>${observed(value.fontInventory)}</dd>
     <dt>${m("pdfPageInfo")}</dt><dd>${observed(value.pageInfo)}</dd>
-    <dt>${m("pdfVisual")}</dt><dd>${observed(value.visual)}<br>${m("pagesCount", { count: comparedPages })} (${escape(maxPageSidePixels)} px)</dd>
+    <dt>${m("pdfVisual")}</dt><dd>${observed(value.visual)}<br>${m("pagesCount", { count: comparedPages })} <span class="nowrap">(${escape(maxPageSidePixels)} px)</span></dd>
     </dl>${fontComparison(value.fontDiff)}${
       changedPreviewPages.length
         ? `<h3>${m("changedPages")}</h3><ul class="files">${changedPreviewPages
@@ -87,6 +87,7 @@ export function installComparison(
   let cursor: string | null = null,
     appended = false,
     pending = false;
+  let lastNumber = 0;
   const options = new Map<string, HTMLOptionElement>();
   function describeSelection() {
     selection.textContent =
@@ -108,9 +109,11 @@ export function installComparison(
         continue;
       }
       const option = options.get(item.id) ?? new Option("", item.id);
+      option.dataset.dated = "";
+      option.dataset.number ??= String(++lastNumber);
       option.textContent = [
-        item.id.slice(-8),
-        formatDate(item.createdAt, appLanguage(), "list"),
+        "#" + option.dataset.number,
+        formatDate(item.createdAt, appLanguage()),
       ].join(", ");
       option.dataset.description = [
         item.documentName ?? item.entrypoint,

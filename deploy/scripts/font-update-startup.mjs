@@ -11,7 +11,7 @@ export async function reconcileFontUpdateOnStartup(db, storageRoot) {
       .get();
     if (!pending) return { status: "idle" };
 
-    // No independent review source is connected. Unknown is not a denial.
+    // Only the API maintenance pass can consult a live retry review.
     return await reconcileFontUpdate(db, storageRoot, () => undefined);
   } catch {
     // A failed probe must leave the operation intact and allow startup.

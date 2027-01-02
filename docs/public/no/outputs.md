@@ -4,10 +4,10 @@ category: Nettapp og CLI
 title: Hent PDF, PNG og SVG
 description: Lagre PDF-filen, last ned sidebilder og eksporter formler og TikZ-figurer som SVG eller gjenta uthentingen.
 navOrder: 55
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.5.0"
-revision: "011563abfce3"
-translatedFrom: "5274f6fc75d9"
+revision: "9a1a2303d8a2"
+translatedFrom: "f1ff3601a6e2"
 ---
 
 ## Åpne og lagre en PDF {#pdf-を開く-保存する}
@@ -50,7 +50,7 @@ Standardgrensene er 1200 DPI, 8192 px per side og 16 millioner piksler per bilde
 
 ## Lagre formler og TikZ som SVG {#数式と-tikz-を-svg-で保存する}
 
-Du kan hente ut de ytterste matematiske uttrykkene og TikZ-figurene på øverste nivå som separate vektorbilder.
+Du kan hente ut de ytterste matematiske uttrykkene og TikZ-figurene på øverste nivå som separate vektorbilder. Hvis det ikke er noen formler eller diagrammer å hente ut, lykkes konverteringen, og SVG-resultatet inneholder bare `manifest.json`.
 
 - **Nettapp.** Åpne **Mål og utdatavalg** før konvertering og velg **Eksporter også formler og TikZ som SVG**. Last ned SVG-filene fra resultatsiden når uthentingen er ferdig.
 - **CLI.** Konverter med `--svg`. SVG-filene lagres i `.render/svg/objects/`. I tillegg finner du linjene fra den opprinnelige `.tex`-filen og tilsvarende PDF-koordinater i `.render/svg/manifest.json`.

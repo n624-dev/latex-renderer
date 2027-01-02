@@ -18,7 +18,6 @@ import { bindPersonalFontPreparation } from "../packages/renderer-core/src/perso
 import { RendererFontStore } from "../packages/renderer-core/src/font-store.js";
 import { RendererSourceStore } from "../packages/renderer-core/src/source-store.js";
 import { defined } from "./helpers/assert-defined.js";
-import { allowNextFontShare } from "./helpers/font-evidence.js";
 import { fontDeclaration, testFont } from "./helpers/fonts.js";
 import { sourcePipelineFixture } from "./helpers/source-pipeline.js";
 
@@ -242,10 +241,8 @@ it("leaves foreign and shared registrations, bytes, normal diagnosis, saved pins
   );
   const regular = await upload("Regular");
   const foreign = await upload("Bold", other);
-  allowNextFontShare(db, other);
   const shared = await upload("Bold", other);
   store.change(other, shared.id, "share");
-  allowNextFontShare(db, userId);
   const ownShared = await upload("Bold");
   store.change(userId, ownShared.id, "share");
   const saved = save([shared.id]);

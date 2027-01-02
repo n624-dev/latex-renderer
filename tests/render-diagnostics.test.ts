@@ -1,5 +1,6 @@
 import { it, expect, vi } from "vitest";
 import { parseCompileLog } from "../packages/log-parser/src/index.js";
+import { structuredErrorsSchema } from "../packages/contracts/src/index.js";
 import {
   compactDiagnostics,
   renderDiagnosticsSchema,
@@ -16,6 +17,49 @@ const options = {
   limit: undefined,
   errorsJson: undefined,
 } as const;
+
+it.each([
+  "xdvipdfmx:fatal: Embedding of this font is not allowed due to license restrictions.",
+  "dvipdfmx:warning: Font embedding not permitted.\ndvipdfmx:fatal: Cannot embed font Example.",
+  "! LuaTeX error: font Example may not be embedded.",
+  "main.tex:21: Font Example license prohibits embedding.",
+])(
+  "keeps an explicit embedding refusal in the stored and remote diagnostics for %s",
+  async (log) => {
+    const stored = structuredErrorsSchema.parse(parseCompileLog(log, 1));
+    const report = await renderDiagnostics({
+      ...options,
+      errorsJson: JSON.stringify(stored),
+    });
+    expect(report.diagnostics[0]).toMatchObject({
+      severity: "error",
+      type: "font-embedding-restricted",
+      logLine: log.split("\n").length,
+      message: stored.errors[0]?.message,
+    });
+    expect(report.missingFonts).toBeUndefined();
+    expect(report.retryable).toBe(false);
+  },
+);
+
+it("never infers an embedding refusal from generic errors, warnings alone or successful output", () => {
+  for (const [log, status] of [
+    ["! Cannot embed font: file missing.", 1],
+    ["! Embedding an image is not permitted.", 1],
+    [
+      "xdvipdfmx:warning: Font embedding not permitted.\nxdvipdfmx:fatal: Font file not found.",
+      1,
+    ],
+    [
+      "xdvipdfmx:warning: Embedding not permitted.\n! Undefined control sequence.",
+      1,
+    ],
+    ["xdvipdfmx:warning: Embedding not permitted.", 1],
+    ["! Font embedding restricted", 0],
+    ["! Font embedding restricted", null],
+  ] as const)
+    expect(parseCompileLog(log, status).errors[0]).not.toHaveProperty("type");
+});
 
 it.each([
   ["LATEX_COMPILE_FAILED", "! Undefined control sequence.\nl.3 \\tyop", false],

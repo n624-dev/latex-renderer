@@ -17,6 +17,7 @@ import {
   vi,
 } from "vitest";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
+import { siteCatalog } from "../../apps/admin-web/src/site-messages.js";
 import { loginPage } from "../../apps/admin-web/src/templates-pages.js";
 import { adminPage } from "../../apps/admin-web/src/templates-admin.js";
 import { checkOrDivider, cssPixels } from "../helpers/browser-layout.js";
@@ -177,7 +178,7 @@ async function fixture(options: FixtureOptions = {}) {
         body: options.admin ? adminPage("users") : loginPage(options.locale),
       });
     } else if (
-      url.pathname === "/assets/login.js" ||
+      /^\/assets\/[a-f0-9]{24}\/login\.js$/.test(url.pathname) ||
       url.pathname === "/admin/assets/admin.js"
     ) {
       await route.fulfill({
@@ -192,7 +193,11 @@ async function fixture(options: FixtureOptions = {}) {
         contentType: url.pathname.endsWith(".css")
           ? "text/css"
           : "application/javascript",
-        body: url.pathname.endsWith(".css") ? shippedStyles : "",
+        body: url.pathname.endsWith(".css")
+          ? shippedStyles
+          : options.admin
+            ? readBrowserAsset("site")
+            : "",
       });
     } else if (
       url.pathname === "/auth/oidc/start" ||
@@ -213,7 +218,10 @@ async function fixture(options: FixtureOptions = {}) {
     origin +
       (options.admin ? "/admin/users/" : "/login/") +
       (options.query ?? ""),
-    { waitUntil: "domcontentloaded" },
+    // The async admin scripts can still be starting at DOMContentLoaded.
+    // Finish navigation before resizing the Firefox viewport. API reads
+    // still run independently and are checked by the individual tests.
+    { waitUntil: options.admin ? "load" : "domcontentloaded" },
   );
   return {
     page,
@@ -523,11 +531,14 @@ describe("shipped login UI", () => {
             () => document.documentElement.scrollWidth <= innerWidth,
           ),
         ).toBe(true);
-        for (const button of await f.page
+        const buttons = await f.page
           .locator("button:visible, a.button:visible")
-          .all()) {
+          .all();
+        expect(buttons.length).toBeGreaterThan(0);
+        for (const button of buttons) {
           const box = await button.boundingBox();
-          expect(box?.height).toBeGreaterThanOrEqual(
+          if (box === null) throw new Error("Control has no visible bounds");
+          expect(cssPixels(box.height)).toBeGreaterThanOrEqual(
             width <= 720 || browserSettings().hasTouch ? 44 : 36,
           );
         }
@@ -647,6 +658,43 @@ describe("shipped login UI", () => {
         "/app/history/",
       );
     }
+  });
+
+  it.each([
+    ["incomplete", "signInIncomplete"],
+    ["timeout", "signInTimeout"],
+    ["unavailable", "signInUnavailable"],
+    ["contact", "signInContact"],
+  ] as const)(
+    "explains why an external login returned (%s) and lets the user retry",
+    async (reason, key) => {
+      for (const locale of ["ja", "de"] as const) {
+        const { page, errors } = await fixture({
+          locale,
+          config: dual,
+          query: `?reason=${reason}&return_to=%2Fapp%2Fhistory%2F`,
+        });
+        await ready(page);
+        const message = page.locator("#login-message[role=alert]");
+        expect(await message.textContent()).toBe(siteCatalog(locale)[key]);
+        expect(await message.isVisible()).toBe(true);
+        await page.locator("#external-login").click();
+        await page.waitForURL((url) => url.pathname === "/auth/oidc/start");
+        expect(new URL(page.url()).searchParams.get("return_to")).toBe(
+          "/app/history/",
+        );
+        expect(errors).toEqual([]);
+      }
+    },
+  );
+
+  it("ignores an unknown login reason", async () => {
+    const { page } = await fixture({
+      query: "?reason=" + encodeURIComponent("<b>Call this number</b>"),
+    });
+    await ready(page);
+    expect(await page.locator("#login-message").textContent()).toBe("");
+    expect(await page.locator("body").textContent()).not.toContain("number");
   });
 
   it.each(["ja", "de"] as const)(
@@ -866,9 +914,9 @@ describe("shipped admin authentication controls", () => {
       expect(await page.locator("[data-u-password]").count()).toBe(
         Number(canReset),
       );
-      expect(await page.locator('td[data-label="認証"]').textContent()).toBe(
-        "パスワード, OpenID Connect",
-      );
+      expect(
+        await page.locator('td[data-label="ログイン方法"]').textContent(),
+      ).toBe("パスワード, OpenID Connect");
       await page.locator("#user-create").click();
       expect(await page.locator('dialog [name="password"]').count()).toBe(
         Number(hasPassword),

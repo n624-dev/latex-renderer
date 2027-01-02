@@ -1,11 +1,11 @@
 # Debian main font intake
 
 [debianFontSource](../packages/renderer-core/src/font-debian-source.ts) is
-internal and offline. It requires explicit enablement. No process constructs
-a production source, and the adapter has no network, installation or storage
-step. Never expose a policy, archive, internal path or raw error to a client.
+an offline adapter that requires explicit enablement. It has no network,
+installation or storage step. The [production fetcher](font-fetch.md#debian)
+requires [host trust and index inputs](font-fetch.md#debian-inputs). Never expose a policy, archive, internal path or raw error to a client.
 
-## Independent review and trust refresh
+## Independent verification and trust refresh
 
 Supply one immutable policy per suite, codename and binary index architecture.
 Obtain the single public key from an independently verified archive keyring.
@@ -16,10 +16,10 @@ clock or review from the release being checked. Set `trustExpiresAt` no later
 than the next required trust check or either key's expiry. All policy times
 are Unix milliseconds. Offline verification cannot discover a new revocation.
 
-Review up to 64 B6 records. Each item identifies one exact member under
+Check up to 64 supplied B6 records. Each item identifies one exact member under
 `usr/share/fonts/`. Pin the binary name, package architecture, complete
 Debian version in `entry.source.version`, pool path relative to
-`pool/main/`, artifact, member, original, output, faces, rights, evidence
+`pool/main/`, artifact, member, original, output, faces, optional licence metadata
 and charge. Keep the font version in `entry.version`. Only the package
 filename omits a version epoch. Use separate item IDs for members sharing
 one package. The index cannot grant rights or add items.
@@ -46,7 +46,7 @@ one package. The index cannot grant rights or add items.
    Enforce the trusted `minimumReleaseDate`, signature time between release
    and verification, and the earliest of signed expiry, seven days from
    release, signature expiry and trust expiry. Reject older releases and
-   different bytes at the same date within the source. A rejected refresh
+   different payloads at the same date. A rejected refresh
    leaves the previous snapshot subject to its original deadline.
 3. The [index reader](../packages/renderer-core/src/font-debian-index.ts)
    requires one signed SHA-256 and length for the exact plain
@@ -126,13 +126,30 @@ even if the same files were submitted again.
 ## Outstanding evidence
 
 Before activation, the owner must approve the targets, pins, refresh interval,
-reviewed versions, licence material and limits. Persist the highest accepted
-date and Release digest across restarts and trust rotation. Bind the returned
+pinned versions and limits. Bind the returned
 receipt to its reviews and retained evidence. Preserve item and version
-bindings across replacements. Stage an independently reviewed replacement,
+bindings across replacements. Stage an independently verified replacement,
 reverify it and invalidate old authorizations on rotation or revocation.
-The current in-memory state alone cannot enforce rollback protection after
-restart.
+
+## Release history
+
+Configure the same durable application database for every resolver.
+The download resolver requires it. For the offline adapter pass it as
+`database` in the trusted policy. An isolated offline fixture without a
+database retains history only for its lifetime.
+
+The verifier checks the saved date and payload digest by codename before
+reading Packages. After validating the complete index, it advances the row
+in one conditional write outside the registration transaction. A competing
+newer date wins. Equal dates require identical payloads. Previously issued
+handles check the current row again before use. Cancelling registration,
+changing keys or switching architectures cannot lower the stored date.
+
+Back up and restore the complete database. The later of the restored date
+and the independent `minimumReleaseDate` is the lower bound. The digest
+check still applies at the stored date. When no row exists the configured
+date applies. A backup cannot recover newer observations. Set a trusted
+floor before resuming, as described in the [migration guide](../MIGRATIONS.md#migration-072-debian-font-releases).
 
 The [offline cases](../tests/font-debian-source.test.ts) simulate verifier
 claims and the [index tests](../tests/font-debian-index.test.ts) use synthetic
@@ -142,5 +159,5 @@ suite supplies one compatible signature, the required `Valid-Until`, matching
 label and plain index entry, or that the host retained those exact bytes.
 Multiple signatures, absent or expired deadlines and compressed input remain
 unsupported. Confirm formats, index size and scan time, keyring refresh,
-package layouts and restricted inspection on both architectures. Live B6
-acquisition, durable evidence storage and production admission remain pending.
+package layouts and restricted inspection on both architectures. These offline
+cases do not establish that the target host can download a package.

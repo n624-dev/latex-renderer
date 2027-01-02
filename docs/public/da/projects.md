@@ -4,10 +4,10 @@ category: Projekter
 title: Klargør TeX- og ZIP-filer
 description: Vælg de filer, der skal sendes, kontroller grænserne, og konfigurer skabeloner og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "b958e25aa72a"
-translatedFrom: "e33ba17897df"
+revision: "b1b7d7041501"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Projektstruktur {#構成}
@@ -63,7 +63,7 @@ Dokumentet bestemmer, hvordan litteraturlisten behandles. En traditionel littera
 
 ## Gemte projekter og versioner {#保存projectと改訂}
 
-Åbn revisionens menu før ny konvertering for at se de gemte filnavne, versioner og ID’er for skrifttyper. Udvid ekstra skrifttyper i konverteringshistorikken eller skrifttypekontrollen. Du ser også familie og stil, hvis samme registrering er tilgængelig. Ubekræftede versioner erstattes ikke med aktuelle.
+Åbn revisionens menu før ny konvertering for at se de gemte filnavne og versioner for skrifttyper. Udvid ekstra skrifttyper i konverteringshistorikken eller skrifttypekontrollen. Du ser også familie og stil, hvis samme registrering er tilgængelig. Ubekræftede versioner erstattes ikke med aktuelle.
 
 Dokumenter, der konverteres i webappen (`/app/`), gemmes i projekter.
 

@@ -1,3 +1,4 @@
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   link,
@@ -9,11 +10,12 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, win32 } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { Writable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   completeLauncherUpdate,
+  defaultCommandRunner,
   doctorSetup,
   inspectSetup,
   installDistribution,
@@ -352,5 +354,276 @@ describe.runIf(process.platform === "win32")(
         await readFile(join(binDirectory, "latex-render.cmd"), "utf8"),
       ).toBe("user command");
     });
+  },
+);
+
+describe.runIf(process.platform === "win32")("Windows AI tool commands", () => {
+  // The same lines as a command file that npm writes for a global package.
+  const npmCommand = [
+    "@ECHO off",
+    "GOTO start",
+    ":find_dp0",
+    "SET dp0=%~dp0",
+    "EXIT /b",
+    ":start",
+    "SETLOCAL",
+    "CALL :find_dp0",
+    'IF EXIST "%dp0%\\node.exe" (',
+    '  SET "_prog=%dp0%\\node.exe"',
+    ") ELSE (",
+    '  SET "_prog=node"',
+    "  SET PATHEXT=%PATHEXT:;.JS;=;%",
+    ")",
+    'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\record.cjs" %*',
+    "",
+  ].join("\r\n");
+
+  it("registers with tools that npm installed as command files", async () => {
+    const f = await fixture();
+    // npm's own file cannot handle "&" or "^" in its folder.
+    const tools = join(f.root, "tools (x) %USERNAME% ! '");
+    const symbols = "a & b (c) ^ %USERNAME% ! ' =,";
+    const current = join(f.root, "current");
+    const log = join(f.root, "log.jsonl");
+    await mkdir(tools);
+    await mkdir(current);
+    for (const client of ["codex", "claude"]) {
+      await writeFile(join(tools, `${client}.cmd`), npmCommand);
+      // npm also writes a shell script without an extension.
+      await writeFile(join(tools, client), "#!/bin/sh\n");
+    }
+    await writeFile(
+      join(tools, "record.cjs"),
+      `const args = process.argv.slice(2);
+require("node:fs").appendFileSync(process.env.LR_TEST_LOG, JSON.stringify(args) + "\\n");
+if (args[1] === "get") { console.error("not found"); process.exitCode = 1; }
+`,
+    );
+    for (const name of ["codex", "claude", "node", "cmd"])
+      await writeFile(
+        join(current, `${name}.cmd`),
+        '@echo "wrong program">>"%LR_TEST_LOG%"\r\n',
+      );
+    vi.stubEnv("LR_TEST_LOG", log);
+    vi.stubEnv(
+      "PATH",
+      `${tools};${dirname(process.execPath)};${process.env.PATH ?? ""}`,
+    );
+    const original = process.cwd();
+    process.chdir(current);
+    try {
+      const installed = await installDistribution({
+        ...f.options,
+        ...f.distribution,
+        installDirectory: join(f.root, `install ${symbols}`),
+        binDirectory: join(f.root, `commands ${symbols}`),
+        runner: (command, args, env) =>
+          command === "powershell.exe"
+            ? { status: 0, stdout: "", stderr: "" }
+            : defaultCommandRunner(command, args, env),
+        skillTarget: "none",
+        mcpTarget: "both",
+      });
+      const launcher = installed.status.paths.mcpLauncher;
+      expect(installed.status.state?.managedMcpClients).toEqual([
+        "codex",
+        "claude",
+      ]);
+      const calls = (await readFile(log, "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as unknown);
+      expect(calls.slice(0, 6)).toEqual([
+        ["--version"],
+        ["mcp", "get", "latex-renderer", "--json"],
+        ["mcp", "add", "latex-renderer", "--", "cmd", "/c", launcher],
+        ["--version"],
+        ["mcp", "get", "latex-renderer"],
+        [
+          "mcp",
+          "add",
+          "--scope",
+          "user",
+          "latex-renderer",
+          "--",
+          "cmd",
+          "/c",
+          launcher,
+        ],
+      ]);
+    } finally {
+      process.chdir(original);
+    }
+  }, 60_000);
+
+  it("does not run a tool that exists only in the current folder", async () => {
+    const { root } = await fixture();
+    const marker = join(root, "ran");
+    await writeFile(join(root, "codex.cmd"), '@echo ran>"%LR_TEST_LOG%"\r\n');
+    vi.stubEnv("LR_TEST_LOG", marker);
+    vi.stubEnv("PATH", `;.;${dirname(process.execPath)}`);
+    const original = process.cwd();
+    process.chdir(root);
+    try {
+      expect(defaultCommandRunner("codex", ["--version"]).status).not.toBe(0);
+      await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      process.chdir(original);
+    }
+  });
+
+  it("passes only complete arguments to command files", async () => {
+    const root = join((await fixture()).root, "a & b (c) ^ %USERNAME% !");
+    const log = join(root, "log");
+    await mkdir(root);
+    await writeFile(join(root, "codex.cmd"), '@node "%~dp0record.cjs" %*\r\n');
+    await writeFile(
+      join(root, "record.cjs"),
+      "process.stdout.write(JSON.stringify(process.argv.slice(2)));process.exitCode=7;",
+    );
+    vi.stubEnv("PATH", `${root};${dirname(process.execPath)}`);
+    const args = ["", "two words", "C:\\end\\", "%PATH%", "a|b>c", "日本語"];
+    const result = defaultCommandRunner("codex", args);
+    expect(result.status).toBe(7);
+    expect(JSON.parse(result.stdout)).toEqual(args);
+    for (const value of [`x" & echo bad>"${log}`, "x\r\necho bad"])
+      expect(defaultCommandRunner("codex", [value])).toMatchObject({
+        status: null,
+        stdout: "",
+      });
+    await expect(readFile(log)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});
+
+// Changes the real user PATH and restores it, so only disposable CI machines.
+describe.runIf(process.platform === "win32" && process.env.CI)(
+  "Windows user PATH",
+  () => {
+    function powershell(script: string, env: NodeJS.ProcessEnv = {}) {
+      const result = spawnSync(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          `$ErrorActionPreference='Stop';$k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true);${script}`,
+        ],
+        { encoding: "utf8", timeout: 30_000, env: { ...process.env, ...env } },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      return result.stdout;
+    }
+    const read = () =>
+      JSON.parse(
+        powershell(
+          "if($k.GetValueNames() -contains 'Path'){@{kind=[string]$k.GetValueKind('Path');value=$k.GetValue('Path','','DoNotExpandEnvironmentNames')}|ConvertTo-Json -Compress}else{'null'}",
+        ),
+      ) as { kind: string; value: string } | null;
+    const write = (path: ReturnType<typeof read>) =>
+      path
+        ? powershell(
+            "$k.SetValue('Path',$env:LR_TEST_VALUE,$env:LR_TEST_KIND)",
+            { LR_TEST_VALUE: path.value, LR_TEST_KIND: path.kind },
+          )
+        : powershell("$k.DeleteValue('Path',$false)");
+
+    // Counts the messages that tell other programs about a changed variable.
+    async function listen() {
+      const script = `Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition 'using System;using System.Runtime.InteropServices;using System.Windows.Forms;public class Listener:Form{protected override void WndProc(ref Message m){if(m.Msg==0x1A&&Marshal.PtrToStringAuto(m.LParam)=="Environment")Console.WriteLine("changed");base.WndProc(ref m);}}'
+$f=New-Object Listener;[void]$f.Handle;[Console]::WriteLine('ready')
+while($true){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 20}`;
+      const child = spawn(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-EncodedCommand",
+          Buffer.from(script, "utf16le").toString("base64"),
+        ],
+        { stdio: ["ignore", "pipe", "ignore"] },
+      );
+      let output = "";
+      child.stdout.on("data", (chunk: Buffer) => (output += String(chunk)));
+      const count = () => output.split("changed").length - 1;
+      await vi.waitFor(() => expect(output).toContain("ready"), 30_000);
+      return {
+        count,
+        more: (than: number) =>
+          vi.waitFor(() => expect(count()).toBeGreaterThan(than), 5_000),
+        stop: () => child.kill(),
+      };
+    }
+
+    it.each(["ExpandString", "String"])(
+      "changes only its own entry in a %s value and tells other programs",
+      async (kind) => {
+        const f = await fixture();
+        const binDirectory = join(f.root, "it's commands");
+        const options = {
+          ...f.options,
+          binDirectory,
+          runner: defaultCommandRunner,
+        };
+        const value = "%LR_TEST_HOME%\\tools;;C:\\plain folder\\";
+        vi.stubEnv("LR_TEST_HOME", f.root);
+        const original = read();
+        const listener = await listen();
+        try {
+          write({ kind, value });
+          const installed = await installDistribution({
+            ...options,
+            ...f.distribution,
+            skillTarget: "none",
+            mcpTarget: "none",
+          });
+          expect(read()).toEqual({ kind, value: `${value};${binDirectory}` });
+          expect(installed.status.state?.windowsUserPathAdded).toBe(true);
+          await listener.more(0);
+          const count = listener.count();
+          await removeSetup({
+            ...options,
+            keepCredential: true,
+            keepSkills: true,
+          });
+          expect(read()).toEqual({ kind, value });
+          await listener.more(count);
+        } finally {
+          listener.stop();
+          write(original);
+        }
+      },
+      120_000,
+    );
+
+    it("recognises its folder through a variable and adds it to an unset PATH", async () => {
+      const f = await fixture();
+      const options = {
+        ...f.options,
+        ...f.distribution,
+        binDirectory: join(f.root, "commands"),
+        runner: defaultCommandRunner,
+        skillTarget: "none" as const,
+        mcpTarget: "none" as const,
+      };
+      const existing = {
+        kind: "ExpandString",
+        value: "%LR_TEST_HOME%\\commands;C:\\other",
+      };
+      vi.stubEnv("LR_TEST_HOME", f.root);
+      const original = read();
+      try {
+        write(existing);
+        const { status } = await installDistribution(options);
+        expect(status.state?.windowsUserPathAdded).toBe(false);
+        expect(read()).toEqual(existing);
+        write(null);
+        expect((await repairSetup(options)).repaired).toContain(
+          "path.windows_user",
+        );
+        expect(read()?.value).toBe(options.binDirectory);
+      } finally {
+        write(original);
+      }
+    }, 120_000);
   },
 );

@@ -24,7 +24,6 @@ const fonts = ["fonts", "/app/fonts/"] as const;
 const destinations = {
   delivery_failed: ["delivery", "/admin/notifications/#delivery"],
   font_update_available: fonts,
-  font_pack_update_available: fonts,
   font_license_changed: fonts,
   font_security_issue: fonts,
   font_original_damaged: fonts,
@@ -40,6 +39,7 @@ const destinations = {
   security_fix_missing: tex,
   security_check_failed: tex,
   backup_failed: backups,
+  backup_verification_failed: backups,
   backup_stale: backups,
   storage_low: ["resourceFreeStorage", "/admin/system/#storage"],
   worker_unavailable: ["system", "/admin/system/"],
@@ -49,6 +49,7 @@ const destinations = {
 interface Entry extends BackupDetails {
   id: string;
   cause: keyof typeof destinations;
+  fontScope?: "private" | "shared";
   severity: "critical" | "warning" | "info";
   openedAt: string;
   closedAt: string | null;
@@ -60,6 +61,9 @@ function isEntry(value: unknown): value is Entry {
     hasText(value, "id", "cause", "severity", "openedAt") &&
     !!value.id &&
     Object.hasOwn(destinations, value.cause) &&
+    (value.fontScope === undefined ||
+      value.fontScope === "shared" ||
+      value.fontScope === "private") &&
     (value.severity === "critical" ||
       value.severity === "warning" ||
       value.severity === "info") &&
@@ -107,14 +111,14 @@ export function createNotifications(view: AdminView) {
       return `<section id="delivery"><h2>${label("delivery")}</h2><ul class="ops" role="list">${lines.join("")}</ul>
         <details id="delivery-setup"><summary>${label("deliverySetup")}</summary>
           <p>${esc(t("deliverySetupHelp", { delivery: t("delivery") }))}</p>
-          <div class="actions"><code>sudo n624-latex server setup --web</code>
+          <div class="actions"><code tabindex="0">sudo n624-latex server setup --web</code>
             <button type="button" data-copy-delivery>${label("copyCredential")}</button></div>
         </details></section>`;
     }
     const pending = new Set<string>();
     const invalid = t("theServerReturnedAnInvalidResponse");
     const time = (key: AdminMessage, value: string) =>
-      `<span>${label(key)} <time datetime="${esc(value)}">${esc(fmt(value))}</time></span>`;
+      `<span><span>${label(key)}</span> <time datetime="${esc(value)}">${esc(fmt(value))}</time></span>`;
     function backupSummary(item: Entry) {
       if (
         me.role !== "owner" ||
@@ -124,16 +128,19 @@ export function createNotifications(view: AdminView) {
         return "";
       const reason = backupReason(item.backupFailure);
       const next = backupTime(item.nextBackupAt);
-      return (
-        (reason ? `<div>${label(reason)}</div>` : "") +
-        (next
-          ? `<div class="meta">${time("nextAutomaticBackup", next)}</div>`
-          : "")
-      );
+      if (!reason && !next) return "";
+      return `<div class="notification-backup">${reason ? `<span>${label(reason)}</span>` : ""}${next ? time("nextAutomaticBackup", next) : ""}</div>`;
     }
     let inspected: Entry | undefined;
     function row(item: Entry) {
-      const [page, href] = destinations[item.cause];
+      const [page, destination] = destinations[item.cause];
+      const href =
+        page === "fonts" &&
+        (item.fontScope === "shared" ||
+          (item.cause === "font_auto_update_failed" &&
+            item.fontScope === undefined))
+          ? "/admin/fonts/"
+          : destination;
       const id = esc(item.id);
       const critical = item.severity === "critical";
       const severity = statusBadge(
@@ -150,15 +157,19 @@ export function createNotifications(view: AdminView) {
         ? time("notificationSeen", item.seenAt)
         : `<strong>${label("notificationUnseen")}</strong>`;
       return `<li id="entry-${id}" data-row="${id}">
-        <div><strong id="cause-${id}">${label(item.cause)}</strong>
-        ${backupSummary(item)}
-        <div class="meta">${severity}${seen}</div>
-        <div class="meta">${time("started", item.openedAt)}${item.closedAt ? time("finished", item.closedAt) : ""}</div></div>
+        <strong id="cause-${id}">${label(item.cause)}</strong>
+        ${severity}
+        <div class="notification-dates">${seen}${time("started", item.openedAt)}${item.closedAt ? time("finished", item.closedAt) : ""}</div>
         <div class="actions"><a class="btn quiet" href="${href}">${label(page)}</a>
-        <button type="button" id="details-${id}" data-notification-details="${id}" aria-describedby="cause-${id}">${label("details")}</button>${writable && !item.seenAt ? `<button type="button" data-seen="${id}" aria-describedby="cause-${id}"${pending.has(item.id) ? " disabled" : ""}>${label("notificationMark")}</button>` : ""}</div></li>`;
+        <button type="button" id="details-${id}" data-notification-details="${id}" aria-describedby="cause-${id}">${label("details")}</button>${writable && !item.seenAt ? `<button type="button" data-seen="${id}" aria-describedby="cause-${id}"${pending.has(item.id) ? " disabled" : ""}>${label("notificationMark")}</button>` : ""}</div>
+        ${backupSummary(item)}</li>`;
     }
     function group(key: AdminMessage, entries: Entry[]) {
-      return `<section aria-labelledby="${key}"><h2 id="${key}">${label(key)} <span class="muted num">(${entries.length})</span></h2>${entries.length ? `<ul class="ops" role="list">${entries.map(row).join("")}</ul>` : `<p class="empty">${label("none")}</p>`}</section>`;
+      if (!entries.length)
+        return key === "notificationOpen"
+          ? `<p id="notificationOpen" class="empty gap">${label("noOpenNotifications")}</p>`
+          : "";
+      return `<section aria-labelledby="${key}"><h2 id="${key}">${label(key)} <span class="muted num">(${entries.length})</span></h2><ul class="ops notification-entries" role="list">${entries.map(row).join("")}</ul></section>`;
     }
     function display() {
       showNotificationCount(items);

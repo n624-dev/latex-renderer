@@ -1,12 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-} from "node:fs";
-import { fontBackupRows } from "../deploy/scripts/backup-boundary.mjs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import {
   chmod,
   cp,
@@ -28,31 +21,8 @@ import {
   withFontUpdateOwner,
 } from "@latex-renderer/database";
 import { withBufferedIntake } from "@latex-renderer/zip-validation";
-import {
-  dispatchFontSelectionSwitch,
-  dispatchFontSwitch,
-} from "../packages/renderer-core/src/font-dispatch.js";
-import {
-  fontUpdateWorker,
-  unpackedRegistration,
-} from "./helpers/font-evidence.js";
-import {
-  packSwitchVerifier,
-  preparePackEvidence,
-} from "../packages/renderer-core/src/font-pack-evidence.js";
-import { packGeneration } from "./fixtures/font-pack-generation.js";
-import { admitScheduledFontUpdate } from "../packages/renderer-core/src/font-update-admission.js";
-import {
-  idle,
-  operationId,
-  policy,
-  tick,
-} from "./fixtures/scheduled-font-update.js";
-import {
-  describeBlob,
-  file as reviewedFile,
-  verifyFixture,
-} from "./fixtures/official-font-pack.js";
+import { dispatchFontSwitch } from "../packages/renderer-core/src/font-dispatch.js";
+import { unpackedRegistration } from "./helpers/font-evidence.js";
 import {
   AppError,
   DEFAULT_RESOURCE_LIMITS,
@@ -83,6 +53,7 @@ import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
 import { defined } from "./helpers/assert-defined.js";
 import { fontDeclaration } from "./helpers/fonts.js";
 
+import { dispatchServerIcon } from "../packages/renderer-core/src/server-icon.js";
 const { fontLeaseId, recoverFontLease, withFontLease } = recovery;
 const uid = defined(process.geteuid?.());
 const content = Buffer.from("opaque test payload");
@@ -123,9 +94,18 @@ const inspected = {
     unpack: null,
   }),
 };
-const files = ["1", "2"].map((version) => ({
+function inspectAs(report: typeof inspected) {
+  return (_config: unknown, filename: string) =>
+    Promise.resolve({
+      ...report,
+      inspection: { ...report.inspection, filename },
+    });
+}
+// Different declarations of the same bytes must agree on the inspected faces.
+const files = ["Regular.ttf", "Copy.ttf"].map((filename, index) => ({
   ...fontDeclaration,
-  version,
+  filename,
+  version: String(index + 1),
   ...blob,
 }));
 const pack = Buffer.concat([packHeader(files), content, content]);
@@ -174,7 +154,7 @@ function fixture(workerUid = uid) {
   });
   const inspect = vi
     .spyOn(reader, "inspectFontIsolated")
-    .mockResolvedValue(inspected);
+    .mockImplementation(inspectAs(inspected));
   const config: WorkerConfig = {
     ...DEFAULT_RESOURCE_LIMITS,
     databasePath,
@@ -247,6 +227,75 @@ function fixture(workerUid = uid) {
   };
 }
 
+it("uses the locked intake for icons without enabling font uploads", async () => {
+  const f = fixture();
+  delete f.config.fontInspection;
+  f.config.iconApiUid = uid;
+  const ready = gate();
+  f.wake.mockImplementationOnce(() => {
+    ready.open();
+    return Promise.resolve(true);
+  });
+  const inspect = vi
+    .spyOn(reader, "inspectServerIcon")
+    .mockResolvedValue(Buffer.alloc(3 * (32 ** 2 + 180 ** 2)));
+  const result = dispatchServerIcon(
+    f.storage,
+    "owner",
+    uid,
+    0,
+    content,
+    f.abort.signal,
+  );
+  await Promise.race([ready.wait, result]);
+  const candidate = defined(await nextFontRequest(f.storage, uid, true));
+  expect(
+    await processFontRequest(f.db, f.config, candidate, f.abort.signal),
+  ).toBe(true);
+  expect((await result).touch).toMatch(/^iVBOR/);
+  expect(inspect.mock.calls[0]?.[1]).toEqual(content);
+  expect(f.inspect).not.toHaveBeenCalled();
+  expect(
+    existsSync(join(f.storage, ".zip-intake", candidate.slot, "work")),
+  ).toBe(false);
+});
+
+it("does not fall back to host parsing when the service identity is missing", async () => {
+  const f = fixture(0);
+  await expect(
+    f.store.upload("owner", fontDeclaration, content),
+  ).rejects.toMatchObject({ code: "FONT_UNAVAILABLE" });
+  expect(f.host).not.toHaveBeenCalled();
+  expect(f.inspect).not.toHaveBeenCalled();
+  expect(f.db.jobs.storageUsageForUser("owner")).toBe(0);
+});
+
+it("stores verified optional face fields separately from the user's declaration", async () => {
+  const f = fixture();
+  const report = {
+    ...inspected,
+    inspection: structuredClone(inspected.inspection),
+  };
+  const metadata = {
+    version: "",
+    licenseName: "Example License",
+    licenseText: "Terms\n",
+    fsType: 514,
+  };
+  Object.assign(defined(report.inspection.faces[0]), metadata);
+  f.inspect.mockResolvedValueOnce(report);
+  const { run, result } = await f.start();
+  expect(await run()).toBe(true);
+  const font = await result;
+  if ("fontIds" in font) throw new Error("Unexpected pack");
+  expect(f.store.inspect("owner", font.id)).toMatchObject({
+    ...fontDeclaration,
+    faces: [metadata],
+  });
+  expect(f.host).not.toHaveBeenCalled();
+  expect(f.db.fonts.rights("owner", font.id).record).toBeNull();
+});
+
 it.each(["upload", "direct", "pack"] as const)(
   "publishes %s from verified frames only and preserves declarations and charges",
   async (mode) => {
@@ -264,8 +313,7 @@ it.each(["upload", "direct", "pack"] as const)(
     expect(new Set(ids).size).toBe(count);
     for (const [index, id] of ids.entries()) {
       expect(f.store.inspect("owner", id)).toMatchObject({
-        ...fontDeclaration,
-        version: mode === "pack" ? String(index + 1) : fontDeclaration.version,
+        ...(mode === "pack" ? defined(files[index]) : fontDeclaration),
         ...blob,
         scope: "private",
         origin: mode === "pack" ? "offline-pack" : "manual",
@@ -284,10 +332,30 @@ it.each(["upload", "direct", "pack"] as const)(
   },
 );
 
+it("keeps the same nonzero fsType on both registrations of one original", async () => {
+  const f = fixture();
+  const report = {
+    ...inspected,
+    inspection: structuredClone(inspected.inspection),
+  };
+  defined(report.inspection.faces[0]).fsType = 2;
+  f.inspect.mockImplementation(inspectAs(report));
+  const { run, result } = await f.start("pack");
+  expect(await run()).toBe(true);
+  const response = await result;
+  if (!("fontIds" in response)) throw new Error("Missing registrations");
+  expect(response.fontIds).toHaveLength(2);
+  for (const id of response.fontIds)
+    expect(f.store.inspect("owner", id).faces[0]?.fsType).toBe(2);
+  expect(f.host).not.toHaveBeenCalled();
+});
+
 it.each([
   "wrong owner",
   "digest",
   "face",
+  "different restriction",
+  "invalid restriction",
   "trailing",
   "oversize",
   "link",
@@ -310,8 +378,13 @@ it.each([
       expect(f.inspect).not.toHaveBeenCalled();
     } else {
       const digest = fault === "digest" ? "0".repeat(64) : candidate.digest;
-      const last =
-        fault === "face" ? frame.replace('"fsType":0', '"fsType":2') : frame;
+      let last = frame;
+      if (fault === "face")
+        last = frame.replace("Proof-Regular", "Other-Regular");
+      if (fault === "different restriction")
+        last = frame.replace('"fsType":0', '"fsType":2');
+      if (fault === "invalid restriction")
+        last = frame.replace('"fsType":0', '"fsType":65536');
       const data =
         digest +
         "\n" +
@@ -507,6 +580,21 @@ it("ends a whole upload at the original deadline without accepting a late reply"
   expect(await zipIntakeWorkspaces(f.storage)).toEqual([]);
 });
 
+it("rejects duplicate final filenames before waking the Worker even for different versions", async () => {
+  const f = fixture();
+  const duplicate = files.map((file, index) => ({
+    ...file,
+    filename: index ? "regular.ttf" : "Regular.ttf",
+  }));
+  const upload = Buffer.concat([packHeader(duplicate), content, content]);
+  await expect(
+    f.store.importPack("owner", f.request(upload)),
+  ).rejects.toMatchObject({ code: "FONT_FILENAME_CONFLICT" });
+  expect(f.wake).not.toHaveBeenCalled();
+  expect(f.db.fonts.pendingBytes()).toBe(0);
+  expect(f.store.list("owner")).toEqual([]);
+});
+
 it("rejects invalid framing and manifest digests before dispatch", async () => {
   const f = fixture();
   const corrupted = Buffer.from(pack);
@@ -594,7 +682,6 @@ async function stageForWorker(
       type: "apply",
       pin: request.pin,
       reviewSha256,
-      packFilesSha256: null,
     },
     (id, at, _grantId, directoryId) => {
       updates.start(targetId, revision, { ...request, id, directoryId }, at);
@@ -979,7 +1066,7 @@ it.each([
   },
 );
 
-it("keeps v1 byte exact and binds each v2 ID and scope once in order", () => {
+it("keeps v1 byte exact and refuses removed batch headers", () => {
   const common = {
     id: "updop_pack",
     revision: 2,
@@ -1005,676 +1092,6 @@ it("keeps v1 byte exact and binds each v2 ID and scope once in order", () => {
       common.runtimeDigest,
     ]) + "\n",
   );
-  const header = (
-    registrations: { fontId: string; scope: "private" | "shared" }[],
-  ) => fontSwitchHeader({ ...common, registrations });
-  expect(header([one, two])).not.toEqual(header([two, one]));
-  expect(header([one, two])).not.toEqual(
-    fontSwitchHeader({
-      ...common,
-      registrations: [one, { ...two, scope: "private" }],
-    }),
-  );
-  for (const invalid of [
-    [],
-    [one],
-    [one, one],
-    Array.from({ length: 17 }, (_, i) => ({
-      ...one,
-      fontId: "font_" + i.toString(16).padStart(32, "0"),
-    })),
-  ])
-    expect(() => header(invalid)).toThrow();
+  const obsolete = { ...common, ...one, registrations: [one, two] };
+  expect(() => fontSwitchHeader(obsolete)).toThrow();
 });
-
-type Generation = ReturnType<typeof packGeneration>;
-
-// Use the scheduled grant and the independently verified B14 plan for the
-// pack sent to the Worker. Existing successes can predate this admission.
-async function scheduledPack(
-  { db, storage }: ReturnType<typeof fixture>,
-  { prepare, target, updates, revision }: Generation,
-  ...args: Parameters<Generation["prepare"]>
-) {
-  updates.configure(target, revision(), policy);
-  const plan = prepare(...args);
-  const { evidence } = await preparePackEvidence(
-    plan.source,
-    plan.read,
-    () => {},
-  );
-  const observedAt = Date.now();
-  const state = {
-    ...idle,
-    refreshEvents: [{ ...tick, at: new Date(observedAt).toISOString() }],
-  };
-  const candidate = {
-    targetId: target,
-    revision: revision(),
-    ownerId: "owner",
-    securityVersion: 1,
-    priority: plan.request.priority,
-    pin: plan.request.pin,
-    operationId,
-    reviewSha256: sha256Hex(JSON.stringify(evidence)),
-    packFilesSha256: evidence.filesSha256,
-  };
-  const lost = new Error("owner stopped after staging");
-  let prepared:
-    { op: ReturnType<Generation["start"]>; ids: string[] } | undefined;
-  await expect(
-    admitScheduledFontUpdate(
-      {
-        database: db,
-        root: storage,
-        updateManager: { state: () => Promise.resolve(state) },
-      },
-      candidate,
-      () => ({
-        ...candidate,
-        observedAt,
-        expiresAt: observedAt + fontUploadTimeoutMs,
-        revoked: false,
-        evidence,
-        files: [...plan.request.files],
-      }),
-      async (id) => {
-        const op = plan.bind(id);
-        prepared = { op, ids: await op.stage() };
-        throw lost;
-      },
-    ),
-  ).rejects.toBe(lost);
-  return defined(prepared);
-}
-
-async function stageSelection(
-  start:
-    | Generation["start"]
-    | { f: ReturnType<typeof fixture>; generation: Generation },
-  version: number,
-  count = 2,
-  singleFaces = false,
-  isCurrent?: () => boolean,
-) {
-  // The dependency contributes one face. Fill the 16-file case to exactly
-  // 32 faces, with a different review for the shareable root collections.
-  const members = Array.from({ length: count - 1 }, (_, i) => {
-    const bytes = Buffer.from(`content-${version}-${i}`);
-    const original = describeBlob(bytes);
-    const entry: typeof reviewedFile = {
-      ...reviewedFile,
-      original,
-      filename: `File${i}.${singleFaces ? "ttf" : "ttc"}`,
-      source: {
-        ...reviewedFile.source,
-        itemId: `item${i}`,
-        artifact: original,
-      },
-      license: {
-        ...reviewedFile.license,
-        rights: {
-          ...reviewedFile.license.rights,
-          thirdPartyRender: "allow",
-          sharedUse: "allow",
-          distributeOriginal: "allow",
-        },
-      },
-      faces: Array.from(
-        { length: singleFaces ? 1 : count === 16 && i === 0 ? 3 : 2 },
-        (_, index) => {
-          const family = `Test${i}Face${index}`;
-          return {
-            ...defined(reviewedFile.faces[0]),
-            index,
-            family,
-            postScriptName: family + "-Regular",
-          };
-        },
-      ),
-    };
-    const inspection = fontInspectionSchema.parse({
-      original,
-      output: original,
-      unpack: null,
-      filename: entry.filename,
-      faces: entry.faces.map((face) => ({ ...faces[0], ...face })),
-    });
-    return { entry, inspection, bytes };
-  });
-  const stage = async () => {
-    if (typeof start !== "function")
-      return scheduledPack(start.f, start.generation, version, members);
-    const op = start(version, members);
-    return { op, ids: await op.stage(isCurrent) };
-  };
-  const { op, ids } = await stage();
-  const inputs = op.inspections.map((inspection) => ({
-    inspection,
-    bytes: op.read(inspection.output.sha256),
-  }));
-  return { ...op, ids, inputs };
-}
-
-it("exposes a whole pack only at commit to readers and collectors unaware of update roles", async () => {
-  const { db, storage, config } = fixture();
-  const { updates, revision, start } = packGeneration(db, storage, "owner");
-  const prior = await stageSelection(start, 1);
-  await updates.switchSelection(
-    storage,
-    {
-      action: "activate",
-      id: prior.id,
-      revision: revision(),
-      expectedActive: null,
-    },
-    fontUpdateWorker(),
-    packSwitchVerifier(prior.source),
-  );
-  const inventory = fontBackupRows(db.raw);
-
-  // Reopen at each boundary. Use the old owner list, direct Job admission
-  // and GC predicates without selectableFont or knowledge of update tables.
-  function observe(path: string, published: string[] = []) {
-    const reader = new RendererDatabase(path);
-    try {
-      const expected = [...prior.ids, ...published].sort();
-      const rows = reader.raw
-        .prepare(
-          `SELECT id FROM font_versions
-        WHERE (owner_user_id=? OR (scope='shared' AND (state='ready'
-          OR EXISTS (SELECT 1 FROM users WHERE id=? AND role<>'user'))))
-        AND state IN ('ready','disabled') ORDER BY id`,
-        )
-        .all("owner", "owner");
-      expect(rows.map((row) => row.id)).toEqual(expected);
-      const direct = reader.raw.prepare(`SELECT sha256 FROM font_versions
-        WHERE id=? AND state IN ('ready','disabled') AND (owner_user_id=? OR scope='shared')`);
-      const expired =
-        "(state='deleting' OR (state='staging' AND expires_at<=?))";
-      const future = "2199-01-01T00:00:00.000Z";
-      expect(
-        reader.raw
-          .prepare(
-            `SELECT id FROM font_versions WHERE ${expired} ORDER BY created_at LIMIT 1`,
-          )
-          .all(future),
-      ).toEqual([]);
-      const remove = reader.raw.prepare(
-        `DELETE FROM font_versions WHERE id=? AND sha256=? AND ${expired}`,
-      );
-      const all = reader.raw
-        .prepare("SELECT id,sha256 FROM font_versions")
-        .all();
-      expect(all).toHaveLength(4);
-      for (const { id, sha256 } of all) {
-        expect(remove.run(String(id), String(sha256), future).changes).toBe(0);
-        if (expected.includes(String(id))) {
-          expect(direct.get(String(id), "owner")).toEqual({ sha256 });
-          expect(
-            sha256Hex(readFileSync(join(storage, "fonts", String(sha256)))),
-          ).toBe(sha256);
-        } else expect(direct.get(String(id), "owner")).toBeUndefined();
-      }
-      expect(reader.fonts.list("owner").map((row) => row.id)).toEqual(
-        published.length ? [...published].sort() : [...prior.ids].sort(),
-      );
-      return fontBackupRows(reader.raw);
-    } finally {
-      reader.close();
-    }
-  }
-
-  const partial = join(storage, "partial.db");
-  let captured = false;
-  const next = await stageSelection(start, 2, 2, false, () => {
-    if (
-      !captured &&
-      !db.raw.isTransaction &&
-      db.raw.prepare("SELECT 1 FROM font_update_staging").get() &&
-      readdirSync(join(storage, "fonts")).some(
-        (name) =>
-          /^[a-f0-9]{64}$/.test(name) &&
-          !inventory.some((item) => item.sha256 === name),
-      )
-    ) {
-      db.raw.prepare("VACUUM INTO ?").run(partial);
-      captured = true;
-    }
-    return true;
-  });
-  expect(captured).toBe(true);
-  expect(observe(partial)).toEqual(inventory);
-  const request = {
-    action: "activate",
-    id: next.id,
-    revision: revision(),
-    expectedActive: prior.id,
-  } as const;
-  const verify = packSwitchVerifier(next.source);
-  // Even with all bytes now present in the same store, an earlier snapshot
-  // cannot infer preparation from hashes or obtain a Worker challenge.
-  const incomplete = new RendererDatabase(partial);
-  try {
-    const worker = fontUpdateWorker();
-    const load = vi.spyOn(worker, "loadAndVerify");
-    await expect(
-      new FontUpdates(incomplete.raw).switchSelection(
-        storage,
-        request,
-        worker,
-        verify,
-      ),
-    ).rejects.toThrow();
-    expect(load).not.toHaveBeenCalled();
-  } finally {
-    incomplete.close();
-  }
-  const persisted = observe(config.databasePath);
-  expect(persisted.length).toBeGreaterThan(inventory.length);
-  expect(() => db.fonts.finish(defined(next.ids[0]), "ready")).toThrow(
-    /still staged/,
-  );
-  const afterLoad = vi.fn(() => {
-    expect(observe(config.databasePath)).toEqual(persisted);
-    return Promise.reject(new Error("stop after load"));
-  });
-  await expect(
-    updates.switchSelection(
-      storage,
-      request,
-      {
-        ...fontUpdateWorker(),
-        recheckHandoff: afterLoad,
-      },
-      verify,
-    ),
-  ).rejects.toThrow(/stop after load/);
-  expect(afterLoad).toHaveBeenCalledOnce();
-  for (const remaining of [1, 0]) {
-    db.raw
-      .exec(`CREATE TEMP TRIGGER stop_publication AFTER UPDATE OF state ON font_versions
-      WHEN NEW.state='ready' AND (SELECT count(*) FROM font_versions WHERE state='staging')=${remaining}
-      BEGIN SELECT RAISE(ABORT,'stop before commit'); END`);
-    await expect(
-      updates.switchSelection(storage, request, fontUpdateWorker(), verify),
-    ).rejects.toThrow(/stop before commit/);
-    db.raw.exec("DROP TRIGGER stop_publication");
-    expect(observe(config.databasePath)).toEqual(persisted);
-  }
-  // Both row updates have succeeded on the writer. Stop immediately before
-  // SQLite commits and check the view from a separate connection.
-  const exec = db.raw.exec.bind(db.raw);
-  const stop = vi.spyOn(db.raw, "exec").mockImplementation((sql) => {
-    if (
-      sql === "COMMIT" &&
-      db.raw
-        .prepare(
-          "SELECT 1 FROM font_update_operations WHERE id=? AND status='succeeded'",
-        )
-        .get(next.id)
-    ) {
-      const reader = new RendererDatabase(config.databasePath, {
-        readonly: true,
-      });
-      try {
-        const query =
-          "SELECT id FROM font_versions WHERE owner_user_id='owner' AND state IN ('ready','disabled') ORDER BY id";
-        expect(db.raw.prepare(query).all()).toHaveLength(4);
-        expect(
-          reader.raw
-            .prepare(query)
-            .all()
-            .map((row) => row.id),
-        ).toEqual([...prior.ids].sort());
-      } finally {
-        reader.close();
-      }
-      throw new Error("stop at commit");
-    }
-    exec(sql);
-  });
-  await expect(
-    updates.switchSelection(storage, request, fontUpdateWorker(), verify),
-  ).rejects.toThrow(/stop at commit/);
-  stop.mockRestore();
-  expect(observe(config.databasePath)).toEqual(persisted);
-  await updates.switchSelection(storage, request, fontUpdateWorker(), verify);
-  expect(observe(config.databasePath, next.ids)).toEqual(persisted);
-  await expect(
-    updates.switchSelection(storage, request, fontUpdateWorker(), verify),
-  ).rejects.toThrow();
-});
-
-it.each([
-  "activate",
-  "rollback",
-  "sixteen",
-  "xe activate",
-  "xe rollback",
-  "xe no verifier",
-  "no verifier",
-  "missing proof",
-  "invalid proof",
-  "wrong pins",
-  "rollback wrong pins",
-  "rollback busy",
-  "rollback raced",
-  "missing dependency",
-  "rejected dependency",
-  "wrong proof runtime",
-  "revoked during proof",
-  "cancel during proof",
-  "proof changed after verification",
-  "prefix",
-  "wrong order",
-  "changed admission",
-  "wrong scope",
-  "substitute",
-  "partial result",
-  "reordered result",
-  "wrong output",
-  "wrong face",
-  "cache",
-  "revoked",
-  "owner changed",
-  "runtime",
-  "shutdown",
-  "restart",
-  "damaged last file",
-])(
-  "checks one complete ordered selection before rotating the active pack (%s)",
-  async (fault) => {
-    const f = fixture();
-    const { db, config, storage } = f;
-    const generation = packGeneration(db, storage, "owner");
-    const { updates, target, store, revision, start } = generation;
-    const activate = (
-      op: Awaited<ReturnType<typeof stageSelection>>,
-      expectedActive: string | null,
-    ) =>
-      updates.switchSelection(
-        storage,
-        { id: op.id, expectedActive, revision: revision(), action: "activate" },
-        fontUpdateWorker(),
-        packSwitchVerifier(op.source),
-      );
-    const xe = fault.startsWith("xe ");
-    const prior = await stageSelection(start, 1, 2, xe);
-    await activate(prior, null);
-    const rollback = fault.startsWith("rollback") || fault === "xe rollback";
-    if (rollback) store.change("owner", defined(prior.ids[1]), "share");
-    const next = await stageSelection(
-      rollback ? start : { f, generation },
-      2,
-      fault === "sixteen" ? 16 : 2,
-      xe,
-    );
-    if (rollback) await activate(next, prior.id);
-    const peer = new RendererDatabase(config.databasePath);
-    onTestFinished(() => peer.close());
-    let competing: { target: number; id: string } | undefined;
-    const startOther = async () => {
-      const target = updates.create("owner", "google-fonts", "sample");
-      updates.configure(target, 0, {
-        enabled: true,
-        normal: false,
-        security: false,
-        pin: null,
-      });
-      const { record } = unpackedRegistration("owner");
-      const { id, stopOwner } = await stageForWorker(
-        f,
-        target,
-        { priority: "normal", type: "apply", pin: defined(record.source) },
-        sha256Hex(JSON.stringify(record)),
-        () => Promise.resolve([]),
-      );
-      await stopOwner();
-      competing = { target, id };
-    };
-    if (fault === "rollback busy") await startOther();
-    const active = rollback ? next : prior;
-    const candidate = rollback ? prior : next;
-    const proof = join(storage, "fonts", candidate.current.pin.bundle.sha256);
-    if (fault === "missing proof") await unlink(proof);
-    if (fault === "invalid proof")
-      await writeFile(proof, Buffer.alloc(candidate.current.pin.bundle.size));
-    if (fault === "wrong proof runtime")
-      config.image = "sha256:" + "d".repeat(64);
-    const visible = () =>
-      store
-        .list("owner")
-        .map((row) => row.id)
-        .sort();
-    const registrations = candidate.ids.map((fontId, i) => ({
-      fontId,
-      scope:
-        (rollback || fault === "wrong scope") && i === 1
-          ? ("shared" as const)
-          : ("private" as const),
-    }));
-    const outputs = candidate.inputs.map(({ inspection, bytes }) => ({
-      filename: inspection.filename,
-      bytes,
-    }));
-    const common = {
-      owner: "owner",
-      id: candidate.id,
-      revision: revision(),
-      expectedActive: active.id,
-      action: rollback ? ("rollback" as const) : ("activate" as const),
-      engine: xe ? ("xelatex" as const) : ("lualatex" as const),
-      runtimeDigest: config.image,
-    };
-    if (fault === "wrong order") {
-      registrations.reverse();
-      outputs.reverse();
-    }
-    if (fault === "prefix") outputs.pop();
-    if (fault === "substitute")
-      defined(outputs[1]).bytes = defined(outputs[0]).bytes;
-    const selection: FontSwitchSelection =
-      fault === "prefix"
-        ? { ...common, ...defined(registrations[0]) }
-        : { ...common, registrations };
-    const { state } = await setupRuntime(f);
-    const shutdown = new AbortController();
-    let allowed = true;
-    const pins = structuredClone(
-      fault.endsWith("wrong pins") ? active.source.pins : candidate.source.pins,
-    );
-    const verify = vi.fn(async (...args: Parameters<typeof verifyFixture>) => {
-      const claims = await verifyFixture(...args);
-      if (sha256Hex(args[1]) === pins[1]?.bundle.sha256) {
-        if (fault === "activate" || fault === "rollback")
-          expect(
-            await reconcileFontUpdate(
-              db,
-              storage,
-              () => "denied",
-              candidate.id,
-            ),
-          ).toEqual({ status: "busy" });
-        if (fault === "rejected dependency")
-          throw new Error("Dependency no longer trusted");
-        if (fault === "revoked during proof") allowed = false;
-        if (fault === "cancel during proof") shutdown.abort();
-      }
-      return claims;
-    });
-    const verifyPack = vi.fn(
-      packSwitchVerifier({
-        pins: fault === "missing dependency" ? pins.slice(0, 1) : pins,
-        verify,
-      }),
-    );
-    const challenged = vi.fn();
-    const single = vi
-      .spyOn(reader, "loadFontIsolated")
-      .mockRejectedValue(new Error("unexpected single load"));
-    const load = vi
-      .spyOn(reader, "loadFontsIsolated")
-      .mockImplementation(async (...args) => {
-        const [settings, files, signal, lease, challenge, engine] = args;
-        expect(engine).toBe(selection.engine);
-        expect(settings).toBe(config);
-        expect(fontLeaseId(config, lease)).toBeDefined();
-        expect(
-          files.map(({ filename, bytes }) => ({ filename, bytes })),
-        ).toEqual(outputs);
-        const cache = Buffer.from("one prepared cache");
-        const token = await challenge(cache);
-        challenged(token);
-        expect(token).toHaveLength(32);
-        expect(verify).toHaveBeenCalledTimes(2);
-        expect(signal.aborted).toBe(false);
-        expect(visible()).toEqual([...active.ids].sort());
-        const results = candidate.inputs.map(({ inspection }) => ({
-          inspection: structuredClone(inspection),
-          engines: inspected.engines,
-        }));
-        if (fault === "partial result") results.pop();
-        if (fault === "reordered result") results.reverse();
-        if (fault === "wrong output")
-          defined(results[1]).inspection.output = defined(
-            results[0],
-          ).inspection.output;
-        if (fault === "wrong face")
-          defined(defined(results[1]).inspection.faces[0]).version = "changed";
-        if (fault === "cache") cache.fill(0);
-        if (fault === "revoked") allowed = false;
-        if (fault === "owner changed")
-          db.raw.exec("UPDATE users SET security_version=security_version+1");
-        if (fault === "runtime") await writeFile(state, "{}");
-        if (fault === "shutdown") shutdown.abort();
-        if (fault === "rollback raced") await startOther();
-        if (fault === "proof changed after verification")
-          await writeFile(proof, "damage");
-        if (fault === "damaged last file")
-          await writeFile(
-            join(
-              storage,
-              "fonts",
-              defined(results[1]).inspection.output.sha256,
-            ),
-            "damage",
-          );
-        return results;
-      });
-    const success = [
-      "activate",
-      "sixteen",
-      "rollback",
-      "xe activate",
-      "xe rollback",
-    ].includes(fault);
-    const ready = gate();
-    f.wake.mockImplementationOnce(() => {
-      ready.open();
-      return Promise.resolve(true);
-    });
-    await withBufferedIntake(
-      storage,
-      "owner",
-      { bytes: 1024 * 1024, inodes: 4 },
-      async (workspace) => {
-        const directory = await openFontWorkspace(
-          storage,
-          basename(dirname(workspace)),
-          uid,
-        );
-        try {
-          const reply = dispatchFontSelectionSwitch(
-            directory,
-            uid,
-            selection,
-            outputs,
-            f.abort.signal,
-            () => {},
-          ).then(
-            () => true,
-            () => false,
-          );
-          await Promise.race([ready.wait, reply]);
-          const request = defined(await nextFontRequest(storage, uid));
-          if (fault === "changed admission") registrations.reverse();
-          if (fault === "restart")
-            await writeFile(join(workspace, "font-running"), "partial", {
-              mode: 0o640,
-            });
-          const processed = await processFontRequest(
-            peer,
-            config,
-            request,
-            shutdown.signal,
-            {
-              selection,
-              ...(fault.endsWith("no verifier") ? {} : { verifyPack }),
-              authorized: (current) =>
-                allowed &&
-                Object.isFrozen(current.registrations) &&
-                Object.isFrozen(current.registrations?.[1]),
-            },
-          );
-          if (!processed) f.abort.abort();
-          expect(await reply).toBe(success);
-        } finally {
-          await directory.close();
-        }
-      },
-    );
-    expect(visible()).toEqual([...(success ? candidate : active).ids].sort());
-    if (fault === "rollback busy" || fault === "rollback raced") {
-      const other = defined(competing);
-      expect(updates.history(other.target)[0]).toMatchObject({
-        id: other.id,
-        status: "running",
-        role: null,
-      });
-    }
-    expect(
-      updates
-        .history(target)
-        .filter((row) => row.role === "active")
-        .map((row) => row.id),
-    ).toEqual([success ? candidate.id : active.id]);
-    const warmed = ![
-      "rollback busy",
-      "prefix",
-      "wrong order",
-      "changed admission",
-      "wrong scope",
-      "substitute",
-      "restart",
-    ].includes(fault);
-    const checked =
-      warmed &&
-      !["no verifier", "xe no verifier", "wrong proof runtime"].includes(fault);
-    const examined =
-      checked &&
-      ![
-        "missing proof",
-        "invalid proof",
-        "wrong pins",
-        "rollback wrong pins",
-        "missing dependency",
-      ].includes(fault);
-    expect(load).toHaveBeenCalledTimes(Number(warmed));
-    expect(verifyPack).toHaveBeenCalledTimes(Number(checked));
-    expect(verify.mock.calls.map(([, proof]) => sha256Hex(proof))).toEqual(
-      examined ? candidate.source.pins.map((pin) => pin.bundle.sha256) : [],
-    );
-    const issued =
-      examined &&
-      ![
-        "rejected dependency",
-        "revoked during proof",
-        "cancel during proof",
-      ].includes(fault);
-    expect(challenged).toHaveBeenCalledTimes(Number(issued));
-    expect(single).not.toHaveBeenCalled();
-    expect(f.inspect).not.toHaveBeenCalled();
-    expect(f.host).not.toHaveBeenCalled();
-  },
-);

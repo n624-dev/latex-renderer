@@ -95,6 +95,7 @@ svg.i * { vector-effect: non-scaling-stroke; }
 main, section, article, fieldset, .card, .stack, .form-grid > *, .grid > *, label { min-inline-size:0; }
 img, svg, video, button, .button, pre { max-inline-size:100%; }
 time, td { font-variant-numeric: tabular-nums; }
+time { white-space:nowrap; }
 pre { overflow:auto; padding:var(--space-3); border-radius:var(--radius); background:var(--bg-subtle); }
 .job-technical code { white-space: pre-wrap; display:block; }
 .touch { display: none; }

@@ -6,6 +6,7 @@ import {
 } from "./public-routing.mjs";
 import {
   publicHealthNginx,
+  legacyStaticNginx,
   publicStaticNginx,
 } from "./public-static-nginx.mjs";
 
@@ -34,7 +35,10 @@ limit_req_zone $latex_renderer_api_client_key zone=latex_renderer_api_client${su
 limit_req_zone $latex_renderer_api_probe_key zone=latex_renderer_api_probe${suffix}:1m rate=120r/m;`;
 }
 
-export function renderPublicLocations(versioned = false) {
+export function renderPublicLocations(
+  versioned = false,
+  versionedAssets = versioned,
+) {
   const suffix = zoneSuffix(versioned);
   const rateLimits = {
     gateway: `limit_req zone=latex_renderer_api_client${suffix} burst=20 nodelay; limit_req zone=latex_renderer_api_probe${suffix} burst=20 nodelay; `,
@@ -74,7 +78,7 @@ export function renderPublicLocations(versioned = false) {
     } else if (rule.standalone) {
       locations.push(
         publicHealthNginx,
-        publicStaticNginx,
+        versionedAssets ? publicStaticNginx : legacyStaticNginx,
         proxyLocation("/", rule.standalone),
       );
     }

@@ -1,8 +1,5 @@
 import { FontUpdates } from "@latex-renderer/database";
-import {
-  allowNextFontShare,
-  unpackedRegistration,
-} from "./helpers/font-evidence.js";
+import { unpackedRegistration } from "./helpers/font-evidence.js";
 import {
   fontCheckResponseSchema,
   fontReportSchema,
@@ -214,7 +211,6 @@ it("checks owned includes, versions and saved pins over HTTP and MCP", async () 
       })
     ).items.map((item) => item.status),
   ).toEqual(["available", "available", "missing"]);
-  allowNextFontShare(f.database, actor.userId);
   const a = await client.uploadFont(declaration, await openAsBlob(file));
   const b = await client.uploadFont(
     { ...declaration, version: "second" },

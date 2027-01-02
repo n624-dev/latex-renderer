@@ -1,14 +1,16 @@
 import { browserFetch } from "./request-error.js";
-import { installSessionHistory, finishSignOut } from "./login-link.js";
+import { installSessionHistory } from "./login-link.js";
+import { installSignOut } from "./sign-out.js";
 import { installPublicStatus } from "./public-status.js";
 import { installMenus } from "./menus.js";
 import { loadAdminAccount } from "./account.js";
-import { protectCachedPage } from "./session-gate.js";
+import { protectCachedPage, watchPendingScripts } from "./session-gate.js";
 import {
   matchDisplayLocale,
   resolveDisplayLocale,
 } from "@latex-renderer/shared/locale";
 import { siteCopy } from "./site-copy.js";
+import { watchDateLegend } from "./date-legend.js";
 import { localizeStatusTimes } from "../status-time.js";
 
 type SiteCopy = ReturnType<typeof siteCopy>;
@@ -130,50 +132,17 @@ function revealFragment(): void {
 }
 
 function installLogout(text: SiteCopy): void {
-  const defaults = {
-    credentials: "same-origin",
-    cache: "no-store",
-    redirect: "error",
-  } as const;
+  const output = document.querySelector<HTMLElement>("#session-error");
   for (const button of document.querySelectorAll<HTMLButtonElement>(
     "[data-session-logout]",
-  )) {
-    button.addEventListener("click", () => {
-      if (button.disabled) return;
-      button.disabled = true;
-      void (async () => {
-        const session = await browserFetch("/auth/session", defaults);
-        if (session.status === 401) {
-          finishSignOut();
-          return;
-        }
-        if (!session.ok)
-          throw new Error(text("sessionError", "セッションを確認できません。"));
-        const value = (await session.json()) as { csrfToken?: unknown } | null;
-        if (typeof value?.csrfToken !== "string" || !value.csrfToken)
-          throw new Error(
-            text("sessionReload", "セッションを再読み込みしてください。"),
-          );
-        const response = await browserFetch("/auth/logout", {
-          ...defaults,
-          method: "POST",
-          headers: { "X-CSRF-Token": value.csrfToken },
-        });
-        if (!response.ok)
-          throw new Error(text("signOutError", "ログアウトできませんでした。"));
-        finishSignOut();
-      })().catch((error: unknown) => {
-        const message = document.querySelector("#session-error");
-        if (message) {
-          message.textContent =
-            error instanceof Error
-              ? error.message
-              : text("signOutError", "ログアウトできませんでした。");
-        }
-        button.disabled = false;
-      });
+  ))
+    installSignOut(button, output, (error) => {
+      if (output)
+        output.textContent =
+          error instanceof Error
+            ? error.message
+            : text("signOutError", "ログアウトできませんでした。");
     });
-  }
 }
 
 function installCodeCopy(text: SiteCopy): void {
@@ -209,12 +178,28 @@ function installCodeCopy(text: SiteCopy): void {
     table.setAttribute("role", "region");
     table.setAttribute("aria-label", text("table", "表"));
   }
+  // Recheck after font loading, resizing or opening a collapsed guide section.
+  const inlineCode = document.querySelectorAll<HTMLElement>(
+    ".docs-main :not(pre) > code",
+  );
+  if (inlineCode.length) {
+    const observer = new ResizeObserver((entries) => {
+      for (const { target } of entries) {
+        if (target.scrollWidth > target.clientWidth)
+          target.setAttribute("tabindex", "0");
+        else target.removeAttribute("tabindex");
+      }
+    });
+    for (const code of inlineCode) observer.observe(code);
+  }
   for (const pre of document.querySelectorAll<HTMLElement>(
     ".docs-content pre",
   )) {
-    pre.tabIndex = 0;
-    pre.setAttribute("role", "region");
-    pre.setAttribute("aria-label", text("codeExample", "コード例"));
+    if (!pre.hasAttribute("tabindex")) {
+      pre.tabIndex = 0;
+      pre.setAttribute("role", "region");
+      pre.setAttribute("aria-label", text("codeExample", "コード例"));
+    }
     const block = document.createElement("div");
     block.className = "code-block";
     const toolbar = document.createElement("div");
@@ -312,6 +297,48 @@ interface SearchArticle {
   text: string;
 }
 
+// Some browsers discard fetch responses on navigation. Keep just the last
+// immutable public index in this tab, never the query or the search results.
+async function loadSearchArticles(path: string): Promise<SearchArticle[]> {
+  const versioned =
+    /^\/(?:[a-zA-Z-]+\/)?assets\/[a-f0-9]{24}\/docs-search\.json$/.test(path);
+  const key = "latex-renderer.docs-index";
+  const prefix = path + "\n";
+  if (versioned) {
+    try {
+      const saved = sessionStorage.getItem(key);
+      if (saved?.startsWith(prefix)) {
+        const articles: unknown = JSON.parse(saved.slice(prefix.length));
+        if (Array.isArray(articles)) return articles as SearchArticle[];
+      }
+    } catch {
+      // Storage may be disabled or the previous entry unreadable.
+    }
+  }
+  const response = await browserFetch(
+    path,
+    versioned ? { cache: "force-cache" } : undefined,
+  );
+  if (!response.ok) throw new Error("Search index unavailable");
+  const body = await response.text();
+  const articles = JSON.parse(body) as SearchArticle[];
+  if (
+    versioned &&
+    response.status === 200 &&
+    !response.redirected &&
+    response.headers.get("Cache-Control") ===
+      "public, max-age=31536000, immutable" &&
+    Array.isArray(articles)
+  ) {
+    try {
+      sessionStorage.setItem(key, prefix + body);
+    } catch {
+      // The HTTP cache still works when tab storage is unavailable or full.
+    }
+  }
+  return articles;
+}
+
 function installDocsSearch(text: SiteCopy): void {
   const search = document.querySelector<HTMLInputElement>("#docs-search");
   const results = document.querySelector("#docs-search-results");
@@ -332,12 +359,11 @@ function installDocsSearch(text: SiteCopy): void {
   let searchGeneration = 0;
   let timer: number | undefined;
   const loadIndex = () =>
-    (indexPromise ??= browserFetch(
+    (indexPromise ??= loadSearchArticles(
       search.dataset.indexUrl || "/assets/docs-search.json",
     )
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Search index unavailable");
-        return ((await response.json()) as SearchArticle[])
+      .then((articles) => {
+        return articles
           .filter(
             ({ url }) =>
               url.startsWith("/") &&
@@ -422,7 +448,13 @@ if (!navigateToPreferredLocale()) {
   installSessionHistory();
   const theme = preferredTheme();
   applyTheme(theme);
-  document.addEventListener("DOMContentLoaded", () => {
+  if (document.readyState === "loading")
+    document.addEventListener("DOMContentLoaded", initialize);
+  else initialize();
+
+  function initialize() {
+    const pending = document.querySelector<HTMLElement>("#session-pending");
+    if (pending && !pending.dataset.sessionState) watchPendingScripts(pending);
     const text = siteCopy();
     for (const link of document.querySelectorAll<HTMLAnchorElement>(
       ".language-picker a[lang]",
@@ -446,6 +478,10 @@ if (!navigateToPreferredLocale()) {
       },
       document.documentElement.lang || "en",
     );
+    const datedPage = document.querySelector<HTMLElement>(
+      'body[data-page] main, body[data-app-page]:not([data-app-page="editor"]) main, main:has([data-local-time]), .login-panel',
+    );
+    if (datedPage) watchDateLegend(datedPage);
     revealFragment();
     window.addEventListener("hashchange", revealFragment);
     const docsMenu = document.querySelector<HTMLDetailsElement>(".docs-menu");
@@ -466,18 +502,36 @@ if (!navigateToPreferredLocale()) {
     }
     installMenus();
     installPublicStatus();
-    const guide = document.querySelector<HTMLElement>("[data-admin-session]");
-    if (guide) {
-      protectCachedPage();
-      // The guide does not require a session. On failure use the guest menu.
-      void loadAdminAccount().finally(() => {
-        guide.dataset.adminSession = "ready";
-      });
-    }
     installTheme(theme, text);
     installLogout(text);
     installCodeCopy(text);
     installDocsSearch(text);
     installOperationSearch();
-  });
+  }
+  if (document.currentScript?.hasAttribute("data-admin-guide")) {
+    document.addEventListener("DOMContentLoaded", () => {
+      const guide = document.querySelector<HTMLElement>("[data-admin-session]");
+      protectCachedPage();
+      // The guide does not require a session. On failure use the guest menu.
+      void loadAdminAccount().finally(() => {
+        if (guide) guide.dataset.adminSession = "ready";
+        delete document.documentElement.dataset.guidePending;
+      });
+    });
+    // Only a running script may hide the public navigation.
+    document.documentElement.dataset.guidePending = "";
+  }
+  if (document.currentScript?.hasAttribute("data-session-site")) {
+    document.currentScript.removeAttribute("data-session-site");
+    // A missing or rejected module cannot report its own startup failure.
+    window.addEventListener(
+      "load",
+      () => {
+        const pending = document.querySelector<HTMLElement>("#session-pending");
+        if (pending && !pending.dataset.sessionState)
+          pending.dataset.sessionState = "failed";
+      },
+      { once: true },
+    );
+  }
 }

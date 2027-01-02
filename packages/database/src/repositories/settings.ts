@@ -58,6 +58,17 @@ export class SettingsRepository {
     return row === undefined ? fallback : (JSON.parse(row.value_json) as T);
   }
 
+  /** The same effective period as cleanup, in milliseconds since the epoch. */
+  auditLogCutoff(): number {
+    const key = "audit_log_retention_days";
+    const { value } = resolveSettingDefinition(
+      key,
+      retentionSettingDefinitions(process.env)[key],
+      this.get(key),
+    );
+    return Date.now() - value * 86_400_000;
+  }
+
   activeJobLimit(userId: string) {
     return this.userLimit(
       userId,

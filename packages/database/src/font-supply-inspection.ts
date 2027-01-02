@@ -2,12 +2,13 @@ import { maxFontFilenameBytes } from "@latex-renderer/contracts";
 import {
   fontCatalogueEntrySchema,
   fontInspectionSchema,
+  texFontFilename,
   fontLicenseEvidenceSchema,
   fontRegistrationEvidenceSchema,
   reviewedFontRecordSchema,
   type FontBlob,
   type FontLicenseEvidence,
-  type ReviewedFontRecord,
+  type FontSupplyReview,
 } from "@latex-renderer/contracts/font-supply";
 import { AppError, sha256Hex } from "@latex-renderer/shared";
 import {
@@ -20,7 +21,7 @@ const manual = fontCatalogueEntrySchema
   .pick({ filename: true, original: true })
   .extend({
     version: fontRegistrationEvidenceSchema.shape.version,
-    license: fontLicenseEvidenceSchema,
+    license: fontLicenseEvidenceSchema.nullable(),
   });
 const reviewed = reviewedFontRecordSchema.pick({
   entry: true,
@@ -41,9 +42,9 @@ export type FontSupplyInput =
       filename: string;
       original: FontBlob;
       version: string;
-      license: FontLicenseEvidence;
+      license: FontLicenseEvidence | null;
     }
-  | Pick<ReviewedFontRecord, "entry" | "output" | "member">;
+  | FontSupplyReview["supply"];
 
 const headerLimit = 4096;
 const maxOutput = 32 * 1024 ** 2;
@@ -137,10 +138,12 @@ export function verifyArchiveFile(
     if (!parsed.success) throw invalid();
     provenance = parsed.data;
   }
-  const { filename } = "entry" in provenance ? provenance.entry : provenance;
+  const { filename, original } =
+    "entry" in provenance ? provenance.entry : provenance;
   if (/\.(woff2?|otc)$/i.test(filename))
     return prepareExtended(provenance, bytes).verify(bytes, response);
   const result = verifyFontInspection(filename, bytes, response);
+  if (!matches(result.inspection.original, original)) throw invalid();
   if (
     "entry" in provenance &&
     (!matches(result.inspection.output, provenance.output) ||
@@ -163,22 +166,62 @@ export function verifyArchiveFile(
 
 function prepareExtended(provenance: FontSupplyInput, data: Buffer) {
   const review = "entry" in provenance ? provenance : undefined;
-  const { filename, original, license } =
+  const { filename, original } =
     "entry" in provenance ? provenance.entry : provenance;
   const format = filename.slice(filename.lastIndexOf(".") + 1).toLowerCase();
   if (
     (format !== "woff" && format !== "woff2" && format !== "otc") ||
     data.length !== original.size ||
-    !license ||
-    license.basis !== (review ? "review" : "declaration") ||
     (review &&
       (format === "otc"
         ? !matches(review.output, original)
         : review.output.sha256 === original.sha256))
   )
     throw invalid();
-  if (format !== "otc" && license.rights.unpack !== "allow")
-    throw new AppError("FORBIDDEN", "Font use is not permitted", 403);
+  return extendedPlan(provenance, review, { filename, original }, format);
+}
+
+// Internal transport evidence has no user declaration or rights assertion.
+// This path only verifies the restricted reader's response, never registers.
+export interface FetchedFile {
+  filename: string;
+  original: FontBlob;
+}
+
+export function fetchedFilePlan(file: FetchedFile) {
+  const { filename, original } = file;
+  if (!manual.shape.filename.safeParse(filename).success) throw invalid();
+  const format = filename.slice(filename.lastIndexOf(".") + 1).toLowerCase();
+  if (format === "woff" || format === "woff2" || format === "otc")
+    return extendedPlan(file, undefined, file, format);
+  if (!["ttf", "otf", "ttc"].includes(format)) throw invalid();
+  return {
+    format,
+    limit: maxInspectionResponseBytes,
+    checkInput(bytes: Buffer) {
+      if (!matches(blob(bytes), original)) throw invalid();
+    },
+    verify(bytes: Buffer, response: Buffer) {
+      const result = verifyFontInspection(filename, bytes, response);
+      if (!matches(result.inspection.original, original)) throw invalid();
+      return {
+        provenance: file,
+        originalBytes: bytes,
+        bytes,
+        optionsBytes: null,
+        glyphs: null,
+        ...result,
+      };
+    },
+  };
+}
+
+function extendedPlan<T extends FontSupplyInput | FetchedFile>(
+  provenance: T,
+  review: FontSupplyReview["supply"] | undefined,
+  { filename, original }: FetchedFile,
+  format: "woff" | "woff2" | "otc",
+) {
   const codec =
     format === "woff"
       ? process.versions.zlib
@@ -188,13 +231,17 @@ function prepareExtended(provenance: FontSupplyInput, data: Buffer) {
   if (!codec)
     throw new AppError("FONT_UNAVAILABLE", "Font inspection unavailable", 503);
   const outputLimit = format === "otc" ? 0 : (review?.output.size ?? maxOutput);
+  function checkInput(bytes: Buffer) {
+    if (bytes.length !== original.size || sha256Hex(bytes) !== original.sha256)
+      throw invalid();
+  }
   return {
     format,
     limit: maxSupplyMetadata + outputLimit,
-    checkInput(bytes: Buffer) {
-      if (!matches(blob(bytes), original)) throw invalid();
-    },
+    checkInput,
     verify(originalBytes: Buffer, response: Buffer) {
+      // Verify the buffer returned to storage even after checking it before dispatch.
+      checkInput(originalBytes);
       // An ASCII receipt, a legacy inspection frame and exactly one raw
       // output for web fonts. Never inspect a font signature on the host.
       const first = response.indexOf(10);
@@ -266,7 +313,10 @@ function prepareExtended(provenance: FontSupplyInput, data: Buffer) {
         format === "otc"
           ? originalBytes
           : Buffer.from(response.subarray(second + 1));
-      const texName = filename.slice(0, filename.lastIndexOf(".") + 1) + ext;
+      const texName =
+        format === "otc"
+          ? texFontFilename(filename)
+          : filename.slice(0, filename.lastIndexOf(".") + 1) + ext;
       const { inspection: result, engines } = verifyFontInspection(
         texName,
         bytes,
@@ -286,6 +336,7 @@ function prepareExtended(provenance: FontSupplyInput, data: Buffer) {
         throw invalid();
       const inspection = fontInspectionSchema.parse({
         ...result,
+        ...(format === "otc" && { originalFilename: filename }),
         original,
         unpack,
       });

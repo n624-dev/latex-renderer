@@ -1,8 +1,4 @@
-export {
-  adminDocsPage,
-  adminPage,
-  adminRenderPage,
-} from "./templates-admin.js";
+export { adminDocsPage, adminPage } from "./templates-admin.js";
 export {
   appEnvironmentPage,
   appHistoryPage,

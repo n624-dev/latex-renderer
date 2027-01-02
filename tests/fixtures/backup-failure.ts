@@ -114,6 +114,7 @@ export function watchBackup(
     webhook: [],
     smtp: [],
   };
+  const verifyLatest = vi.fn<() => Promise<object>>().mockResolvedValue({});
   const restart = () => {
     const delivery = new NotificationDelivery(
       db,
@@ -133,6 +134,7 @@ export function watchBackup(
       readFreeStorageBytes: () => 500,
       backupControls: {
         status: readStatus,
+        verifyLatest,
         retention: () =>
           Promise.resolve({
             schedule: "daily",
@@ -140,10 +142,10 @@ export function watchBackup(
           }),
       },
     } as unknown as AdminDependencies);
-    return async () => {
+    return async (catchUp = false) => {
       vi.setSystemTime(Date.now() + 60_000);
       readStatus.mockClear();
-      await monitor.refresh();
+      await monitor.refresh(catchUp);
       expect(readStatus).toHaveBeenCalledTimes(1);
       await delivery.tick();
       expect(delivery.status().map((target) => target.pending)).toEqual([0, 0]);
@@ -151,5 +153,5 @@ export function watchBackup(
   };
   const store = new Notifications(db);
 
-  return { db, owner, sent, restart, store };
+  return { db, owner, sent, restart, store, verifyLatest };
 }

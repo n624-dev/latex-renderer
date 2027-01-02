@@ -403,15 +403,20 @@ describe("public HTTPS relay setup", () => {
       lines.push(text);
     };
     const approval = String((await f.run({ action: "disable" })).approval);
-    await relayMenu(
-      { print, ask: () => Promise.resolve("") },
-      () => Promise.resolve(0),
-      f.run,
-    );
-    // writeMenuLine keeps the space at a word boundary when wrapping.
-    const terminal = lines.map((text) => text.replaceAll("\n", "")).join(" ");
+    const ask = vi.fn(() => Promise.resolve(""));
+    await relayMenu({ print, ask }, () => Promise.resolve(0), f.run);
+    expect(ask.mock.calls).toEqual([["[y/N] "]]);
+    expect(f.host.runOwnerUnit).not.toHaveBeenCalled();
+    const plan = lines.at(-1) ?? "";
+    expect(plan).not.toMatch(/[ \t]+$/m);
+    expect(plan).toContain(terminalSetupText("relayDisable") + "?");
+    // Unwrap only indented continuations. Compare the entire action,
+    // including the retained key and the next start.
+    const terminal = plan.replace(/\n +/g, " ");
     expect(terminal).toContain(terminalSetupText("relayOffline"));
-    expect(terminal).not.toContain(terminalSetupText("relayKeep"));
+    expect(lines.join("\n").replace(/\n +/g, " ")).not.toContain(
+      terminalSetupText("relayKeep"),
+    );
     expect(
       await relayCommand(
         ["disable", "--approval", approval, "--json"],

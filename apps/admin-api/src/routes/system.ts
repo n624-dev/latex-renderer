@@ -1,13 +1,18 @@
-import { fontPreferencesSchema } from "@latex-renderer/contracts/font-supply";
+import { brandingInput, regenerateIcon } from "../services/server-brand.js";
+import {
+  fontPreferencesSchema,
+  saveFontFetchPolicySchema,
+} from "@latex-renderer/contracts/font-supply";
 import { Hono } from "hono";
 import { z } from "zod";
 import {
   adminMutationReasonSchema,
   adminRetentionCleanupSchema,
   maintenanceModeSchema,
+  utcTimestampSchema,
   type MaintenanceMode,
 } from "@latex-renderer/contracts";
-import { AppError } from "@latex-renderer/shared";
+import { AppError, brandingKey } from "@latex-renderer/shared";
 import {
   fontsourceContinuity,
   pinningKey,
@@ -65,7 +70,7 @@ export const enableMaintenanceRequestSchema = z.strictObject({
 });
 export const revokeTicketKeyRequestSchema = z.object({
   reason: z.string().min(1).max(500),
-  expiresAt: z.iso.datetime(),
+  expiresAt: utcTimestampSchema,
 });
 
 function checkFontActor(expected: string | undefined, actor: AdminActor) {
@@ -103,6 +108,30 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
         : {}),
     });
   });
+  r.get("/font-fetch-policy", async (c) => {
+    const actor = await requireActor(deps, c, "admin:system:read");
+    checkFontActor(c.req.header("X-Expected-Admin-Actor"), actor);
+    parse(z.strictObject({}), c.req.query());
+    return c.json(service.fontFetchPolicy());
+  });
+  r.patch("/font-fetch-policy", async (c) => {
+    const operation = await fontWriteOperation(deps, c);
+    const { actor, db, signal } = operation;
+    checkFontActor(c.req.header("X-Expected-Admin-Actor"), actor);
+    parse(z.strictObject({}), c.req.query());
+    const version = db.users.get(actor.userId)?.security_version;
+    const input = parse(saveFontFetchPolicySchema, await readJson(c));
+    return c.json(
+      service.saveFontFetchPolicy(
+        actor,
+        input,
+        () =>
+          !signal.aborted &&
+          version !== undefined &&
+          operation.current()?.securityVersion === version,
+      ),
+    );
+  });
   r.get("/font-updates", async (c) => {
     const actor = await requireActor(deps, c, "admin:system:read");
     // A later /me can see a different session. Only the authenticated actor
@@ -136,6 +165,21 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
         { ...input, role: actor.role },
         deps.storageRoot,
       ),
+    );
+  });
+  r.post("/branding", async (c) => {
+    let actor = await requireActor(deps, c, "admin:system:write");
+    const input = parse(brandingInput, await readJson(c));
+    const expected = deps.database.settings.get(brandingKey);
+    if ("reset" in input)
+      return c.json(service.setBrand(actor, input.reason, expected));
+    const images =
+      typeof input.icon === "string"
+        ? await regenerateIcon(deps, actor.userId, input.icon, c.req.raw.signal)
+        : input.icon;
+    if (input.icon) actor = await requireActor(deps, c, "admin:system:write");
+    return c.json(
+      service.setBrand(actor, input.reason, expected, input.name, images),
     );
   });
   r.get("/config", async (c) => {
@@ -225,8 +269,8 @@ export function createAuditRouter(deps: AdminDependencies): Hono {
     outcome: z
       .enum(["succeeded", "failed", "in_progress", "no_result"])
       .optional(),
-    from: z.iso.datetime().optional(),
-    to: z.iso.datetime().optional(),
+    from: utcTimestampSchema.optional(),
+    to: utcTimestampSchema.optional(),
   });
   const r = new Hono(),
     service = new AdminSystemService(deps);

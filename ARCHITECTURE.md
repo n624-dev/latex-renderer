@@ -67,14 +67,35 @@ match its ID and role. The menu uses the verified profile for the name and
 owner-only backup links. Counts have reserved space so they can load later.
 API authorization remains server-side.
 
-The static guide at `/admin/docs/` is readable immediately. Only its navigation
-waits for the optional admin profile, with a guest menu on failure. It makes
-no session request on startup.
+The static guide at `/admin/docs/` includes guest navigation in its HTML.
+Only a running site script hides that navigation during the optional profile
+lookup. The guide makes no session request on startup.
 
-On history navigation, the page hides the document before caching. A changed
-or unreadable logout generation forces a fresh load. Otherwise the app and
-batch renderer retain their state, and the administration controller repeats
-its existing session check before showing the cached view.
+Before history caching, protected pages hide the entire body, including
+dialogs. A persisted return requires a new session and a profile matching the
+original user ID and role. The app, editor and batch renderer use the same
+one-time check as session recovery. Administration reuses its normal load.
+The editor keeps its account-scoped recovery copy and pauses autosave until
+verification succeeds. Failure returns to sign-in with the original URL.
+
+Protected pages load the site and controller scripts asynchronously so
+neither download delays DOMContentLoaded or blocks the pending screen.
+The controller waits for site initialization before checking the session.
+If the browser pauses animations before window load, the available script
+advances the loading message after half a second. If its companion script
+is still missing after ten seconds, it stops the incomplete document load
+so the browser can paint and accept clicks on the reload link. Once both
+scripts have started, the deadline leaves session and data requests running.
+App and admin scripts carry a version and a SHA-256 integrity value derived
+from the same bytes. A web process rejects a mismatched script version with
+an uncached 404. Browser integrity checks also cover older processes that
+still answer with their current script during deployment or rollback. The
+initial HTML contains a reload link styled as a button so it preserves the
+current path and query without scripts. CSS shows nothing for the first half
+second, then a loading message. After ten seconds it replaces that message
+with the reload instructions. Detected startup failures and disabled scripting
+show the instructions immediately. Late errors in page data or editor imports
+cannot determine the outcome of a history check.
 
 The [HTTP API route map](docs/http-api-routes.md) links each client-facing
 contract to its service and lists the browser and operational routes.

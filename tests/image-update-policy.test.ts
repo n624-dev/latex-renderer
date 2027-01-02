@@ -128,6 +128,7 @@ const declarations = [
     "resolveManagedBase",
     "debianPins",
     "isOlderBase",
+    "keepNewerBase",
     "applyRuntime",
     "prepareRuntimeCandidate",
     "activateAndPersistState",
@@ -863,7 +864,7 @@ describe("Image Manager update policy", () => {
   );
 
   it("keeps a midweek Latest installation when the Weekly snapshot is older", async () => {
-    const { manager, fixture, published, pulls, validated, saved } =
+    const { manager, fixture, published, pulls, log, validated, saved } =
       await managerFixture({
         desired: { ...policy.freshImageUpdatePolicy },
         securityCatalog: {
@@ -879,7 +880,13 @@ describe("Image Manager update policy", () => {
     const mondayDigest = `sha256:${createHash("sha256").update(mondayManifest).digest("hex")}`;
     const mondayRef = `${imageRepository}@${mondayDigest}`;
     fixture.allowApply = true;
-    fixture.repoDigests = [digestRef, mondayRef];
+    const tuesdayManifest = JSON.stringify({
+      schemaVersion: 2,
+      mediaType,
+      annotations: { day: "Tuesday" },
+    });
+    const tuesdayRef = `${imageRepository}@sha256:${createHash("sha256").update(tuesdayManifest).digest("hex")}`;
+    fixture.repoDigests = [digestRef, mondayRef, tuesdayRef, differentRef];
     fixture.snapshotDates.set(mondayRef, "2026-11-30");
     fixture.registryManifests.set("weekly-2026-W49", mondayManifest);
     published.add("weekly-2026-W49");
@@ -897,6 +904,33 @@ describe("Image Manager update policy", () => {
     expect(pulls).toEqual([mondayRef]);
     expect(validated).toHaveLength(1);
     expect(saved().current).toEqual(beforeRefresh);
+
+    // Cleanup removes the unused Base, so another pull would download it again.
+    await manager.refresh();
+    expect(pulls).toEqual([mondayRef]);
+    expect(log.at(-1)).toContain("Keeping the active Base (2026-12-03)");
+    expect(saved().current).toEqual(beforeRefresh);
+
+    fixture.snapshotDates.set(tuesdayRef, "2026-12-01");
+    fixture.registryManifests.set("weekly-2026-W49", tuesdayManifest);
+    await manager.refresh();
+    await manager.refresh();
+    expect(pulls).toEqual([mondayRef, tuesdayRef]);
+    expect(saved().current).toEqual(beforeRefresh);
+
+    // The same Weekly Base is newer than an older Base selected by the owner.
+    fixture.snapshotDates.set(differentRef, "2026-11-20");
+    await manager.apply({
+      selector: { mode: "digest", value: differentDigest },
+      languages,
+    });
+    await manager.setPolicy({ normalAutoUpdateMode: "weekly" });
+    await manager.refresh();
+    expect(pulls).toEqual([mondayRef, tuesdayRef, tuesdayRef]);
+    expect(saved().current).toMatchObject({
+      baseRef: tuesdayRef,
+      snapshotDate: "2026-12-01",
+    });
   });
 
   it("keeps newer Debian packages when a period Base has the same TeX Live date", async () => {
@@ -927,6 +961,9 @@ describe("Image Manager update policy", () => {
     const older = await start("20261101T235959Z");
     expect(older.manager.state.current?.baseDigest).toBe(differentDigest);
     expect(older.log.at(-1)).toContain("Keeping the active Base");
+    const pulled = older.pulls.length;
+    await older.manager.refresh();
+    expect(older.pulls).toHaveLength(pulled);
     const newer = await start("20261204T235959Z");
     expect(newer.manager.state.current?.baseDigest).toBe(digest);
   });

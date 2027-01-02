@@ -1400,6 +1400,22 @@ async function quiescedFixture() {
     },
   };
 }
+it("creates a recovery point while the verifier waits for the updater lock", async () => {
+  const f = await quiescedFixture();
+  const verify = "latex-renderer-backup-verify.service";
+  const action = vi.fn(() => Promise.resolve());
+  await withQuiescedRecovery(
+    {
+      ...f.options,
+      inspect: (name: string) => name === verify || f.options.inspect(name),
+    },
+    action,
+  );
+  expect(f.options.create).toHaveBeenCalledBefore(action);
+  expect(action).toHaveBeenCalledOnce();
+  expect(f.calls.flat()).not.toContain(verify);
+  expect([...f.enabled].sort()).toEqual(f.original.sort());
+});
 it("explains how to end the wait of a scheduled backup", async () => {
   const f = await quiescedFixture();
   const action = vi.fn();

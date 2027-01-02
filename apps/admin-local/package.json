@@ -1,6 +1,6 @@
 {
   "name": "@latex-renderer/admin-local",
-  "version": "1.13.0-rc.916",
+  "version": "1.13.0-rc.917",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@latex-renderer/auth": "workspace:*",
+    "@latex-renderer/contracts": "workspace:*",
     "@latex-renderer/database": "workspace:*",
     "@latex-renderer/shared": "workspace:*",
     "commander": "^15.1.0"

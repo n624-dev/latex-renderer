@@ -4,10 +4,10 @@ category: Web et CLI
 title: Obtenir les PDF, PNG et SVG
 description: Enregistrez le PDF, téléchargez des images des pages et exportez ou réextrayez les équations et schémas TikZ au format SVG.
 navOrder: 55
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.5.0"
-revision: "78f23c4febf3"
-translatedFrom: "5274f6fc75d9"
+revision: "f4d099021249"
+translatedFrom: "f1ff3601a6e2"
 ---
 
 ## Ouvrir et enregistrer un PDF {#pdf-を開く-保存する}
@@ -50,7 +50,7 @@ Les limites par défaut sont de 1 200 DPI, 8 192 px par côté et 16 millions de
 
 ## Enregistrer les équations et TikZ en SVG {#数式と-tikz-を-svg-で保存する}
 
-Les expressions mathématiques les plus externes et les schémas TikZ de premier niveau peuvent être extraits sous forme d’images vectorielles indépendantes.
+Les expressions mathématiques les plus externes et les schémas TikZ de premier niveau peuvent être extraits sous forme d’images vectorielles indépendantes. En l’absence de formules ou de diagrammes à extraire, la conversion réussit et la sortie SVG contient uniquement `manifest.json`.
 
 - **Application web.** Avant de convertir le document, ouvrez **Destination et options de sortie** et sélectionnez **Exporter aussi les formules et TikZ en SVG**. Une fois l’extraction terminée, téléchargez les fichiers SVG sur la page de résultats.
 - **CLI.** Convertissez le document avec `--svg`. Les SVG sont enregistrés dans `.render/svg/objects/`. Les correspondances entre les lignes du fichier `.tex` d’origine et les coordonnées dans le PDF figurent dans `.render/svg/manifest.json`.

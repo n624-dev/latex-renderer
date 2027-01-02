@@ -1,4 +1,7 @@
-import { compareReleaseVersions } from "../../../../../deploy/scripts/release-version.mjs";
+import {
+  compareReleaseVersions,
+  validReleaseVersion,
+} from "../../../../../deploy/scripts/release-version.mjs";
 import { statusBadge } from "../status.js";
 import {
   managementRefresh,
@@ -190,6 +193,17 @@ export function createUpdates(view: AdminView) {
       syncUpdateActions();
     }
   }
+  function rollbackVersion(id: string | null | undefined) {
+    if (!id) return t("noPreviousWorkingVersion");
+    // The manager appends the first 12 commit digits to the version tag.
+    try {
+      return updateVersion(
+        validReleaseVersion(id.replace(/^v/, "").replace(/-[a-f0-9]{12}$/, "")),
+      );
+    } catch {
+      return t("unknown");
+    }
+  }
   function updateVersion(value: string | null | undefined) {
     return value ? "v" + value : "—";
   }
@@ -242,9 +256,9 @@ export function createUpdates(view: AdminView) {
         : "";
     const update = toolchain.update;
     const result = update
-      ? `<p>${esc(adminMessage(update.status === "applied" ? "completedSuccessfully" : "failed"))}</p><p class="small muted"><time datetime="${esc(update.checkedAt)}">${esc(view.fmt(update.checkedAt))}</time></p>`
+      ? `<dl class="kv after-block"><dt>${label("result")}</dt><dd>${statusBadge(update.status === "applied" ? "success" : "failed", t(update.status === "applied" ? "completedSuccessfully" : "failed"))}</dd><dt>${label("checkedAt")}</dt><dd><time datetime="${esc(update.checkedAt)}">${esc(view.fmt(update.checkedAt))}</time></dd></dl>`
       : "";
-    return `<details${incompatible || update?.status === "failed" ? " open" : ""}><summary>Node.js / Corepack</summary><h3>${esc(adminMessage("currentVersion"))}</h3>${versions(toolchain.node.version, toolchain.corepack?.version)}${candidate}${incompatible}${result}</details>`;
+    return `<details${incompatible || update?.status === "failed" ? " open" : ""}><summary>Node.js, Corepack</summary><h3>${esc(adminMessage("currentVersion"))}</h3>${versions(toolchain.node.version, toolchain.corepack?.version)}${candidate}${incompatible}${result}</details>`;
   }
   function updateOperationPending(operation: UpdateOperation) {
     return (
@@ -312,14 +326,14 @@ export function createUpdates(view: AdminView) {
     <section><h2>${label("version")}</h2><dl class="kv">
     <dt>${label("currentVersion")}</dt><dd><strong>${esc(current)}</strong></dd>
     <dt>${label("updateCandidate")}</dt><dd>${candidate ? esc(version) : label("none")}</dd>
-    <dt>${label("recoveryTarget")}</dt><dd><code>${esc(state.previousReleaseId || t("noPreviousWorkingVersion"))}</code>${state.previousReleaseId && !state.previousRollbackCompatible ? warning(t("cannotReturnToVersion")) : ""}</dd>
+    <dt>${label("recoveryTarget")}</dt><dd>${esc(rollbackVersion(state.previousReleaseId))}${state.previousReleaseId && !state.previousRollbackCompatible ? warning(t("cannotReturnToVersion")) : ""}</dd>
     <dt>${label("updateService")}</dt><dd>${statusBadge(ready ? "success" : switching ? "running" : "warning", t(ready ? "running" : switching ? "switchInProgressNotComplete" : "couldNotVerifyStatus"))}${!ready && !switching && owner ? `<p class="small">${label("updateServiceHint")}</p>` : ""}</dd></dl>
-    ${owner ? `<div class="actions after-block">${button("check", t("checkForUpdates"))}${button("apply", t("specifyVersion"))}${button("rollback", t("rollBackToPrevious"))}</div><details id="update-candidates"><summary>${label("updateCandidate")}</summary>${button("refresh", t("updateFetchList"))}</details>` : ""}</section>
+    ${owner ? `<div class="actions after-block">${button("check", t("checkForUpdates"))}${button("apply", t("specifyVersion"))}${button("rollback", t("rollBackToPrevious"))}</div><details id="update-candidates"><summary>${label("updateCandidate")}</summary>${button("refresh", t("updateFetchList"))}</details>` : ""}
+    <details id="update-version-details"><summary>${label("versionDetails")}</summary>
+    <dl class="kv"><dt>${label("currentReleaseId")}</dt><dd><code>${esc(state.installed?.releaseId ?? "—")}</code></dd>${state.previousReleaseId ? `<dt>${label("recoveryTarget")}</dt><dd><code>${esc(state.previousReleaseId)}</code></dd>` : ""}<dt>${label("updateService")}</dt><dd>${esc(updateVersion(updater?.running?.version))}</dd></dl></details></section>
     <section><h2>${label("updatePolicy")}</h2><dl class="kv"><dt>${label("stableUpdates")}</dt><dd>${label(!state.policy ? "unknown" : automatic(state) ? "automaticallyUpdateToTheLatestVersion" : "checkAndNotifyOnlyDefault")}</dd><dt>${label("updateChannel")}</dt><dd>${label("stableChannel")}</dd></dl>
     ${policyReason ? `<p class="notice">${label(policyReason)}</p>` : ""}
     ${owner ? `<div class="actions after-block">${button("policy", t("changeUpdatePolicy"))}</div>` : ""}</section></div>
-    <details id="update-version-details"><summary>${label("versionDetails")}</summary>
-    <dl class="kv"><dt>${label("currentReleaseId")}</dt><dd><code>${esc(state.installed?.releaseId ?? "—")}</code></dd><dt>${label("updateService")}</dt><dd>${esc(updateVersion(updater?.running?.version))}</dd></dl></details>
     ${toolchainDetails(state.toolchain)}`;
   }
 

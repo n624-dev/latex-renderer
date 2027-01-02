@@ -35,18 +35,22 @@ export function createJobsRouter(deps: AdminDependencies): Hono {
   const r = new Hono(),
     service = new AdminJobsService(deps);
   r.get("/", async (c) => {
-    await requireActor(deps, c, "admin:jobs:read");
+    const actor = await requireActor(deps, c, "admin:jobs:read");
     const status = c.req.query("status"),
       query = c.req.query("query"),
       sourceId = c.req.query("sourceId");
     return c.json(
-      service.list({
-        ...(status === undefined ? {} : { status }),
-        ...(query === undefined ? {} : { query }),
-        ...(sourceId === undefined ? {} : { sourceId }),
-        cursor: c.req.query("cursor"),
-        limit: pageSize(c.req.query("pageSize")),
-      }),
+      service.list(
+        {
+          ...(status === undefined ? {} : { status }),
+          ...(query === undefined ? {} : { query }),
+          ...(sourceId === undefined ? {} : { sourceId }),
+          cursor: c.req.query("cursor"),
+          limit: pageSize(c.req.query("pageSize")),
+        },
+        c.req.query("includeAvailability") === "true",
+        actor.type === "user",
+      ),
     );
   });
   r.get("/render-targets", async (c) => {
@@ -149,6 +153,8 @@ export function createJobsRouter(deps: AdminDependencies): Hono {
     const detail = service.get(c.req.param("id"));
     return c.json({
       ...detail,
+      ...(actor.type === "user" &&
+        deps.database.jobs.adminJobUsers([detail.id]).get(detail.id)),
       contentAccess: !!contentAccess(deps, actor, detail.user_id),
     });
   });

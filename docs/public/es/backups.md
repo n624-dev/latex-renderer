@@ -4,10 +4,10 @@ category: Alojamiento propio
 title: Crear, verificar y restaurar copias de seguridad
 description: Compara copias periódicas y puntos de recuperación de actualizaciones, verifica un archivo y restaura datos.
 navOrder: 69
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.3.6"
-revision: "087b28a64f7b"
-translatedFrom: "55bbddd07aed"
+revision: "7f9d84175610"
+translatedFrom: "264d62cac203"
 ---
 
 ## Qué se guarda {#何が保存されるか}
@@ -28,8 +28,8 @@ Las copias programadas incluyen los PDF y SVG originales conservados a largo pla
 
 1. Inicia sesión como propietario y abre **[Administración → Copias de seguridad](/admin/backups/)**.
 2. Selecciona **Crear copia de seguridad** y confirma. En **Última copia**, comprueba la hora y el tamaño.
-3. Selecciona **Verificar última copia**. El servidor necesita la clave de descifrado. En **Última verificación correcta**, comprueba la hora y si se verificó la última copia.
-4. En **Próxima limpieza**, revisa las fechas de las copias que se eliminarán. Para restaurar una copia en el servidor, abre **Nombre del archivo** en su fila y copia el nombre.
+3. Por defecto, el servidor verifica automáticamente cada copia nueva si tiene la clave de descifrado. Para volver a verificar, selecciona **Verificar última copia**. Consulta la hora en **Última verificación correcta**. En **Copias guardadas**, comprueba la fecha de creación de la copia marcada como **Verificada**.
+4. En **Próxima limpieza**, revisa las fechas de las copias que se eliminarán. Antes de guardar los límites, revisa las fechas en **Copias que se eliminarán** y **Copias que se conservarán**.
 
 ### Crear y verificar desde la línea de comandos {#コマンドで作成-検証する}
 
@@ -40,7 +40,7 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-La página de administración y el terminal muestran cuándo ha programado systemd la próxima copia, verificación y limpieza del sistema. La verificación es manual por defecto. [Cambios de permisos desde v1.12.2 Stable](/es/docs/updates/#permission-changes)
+La página de administración y el terminal muestran cuándo ha programado systemd la próxima copia, verificación y limpieza del sistema. [Cambios de permisos desde v1.12.2 Stable](/es/docs/updates/#permission-changes)
 
 Los propietarios ven el motivo en la página de copias y en los avisos abiertos. El fallo sigue visible mientras la siguiente copia espera o se ejecuta y desaparece cuando se completa con éxito. La hora del próximo inicio automático solo aparece si se conoce.
 
@@ -54,7 +54,7 @@ Los propietarios ven el motivo en la página de copias y en los avisos abiertos.
 | `data_growth` | El volumen de datos aumentó durante la copia de seguridad. |
 | `other` | La copia de seguridad falló por otro motivo. |
 
-Cuando termine, ejecuta `n624-latex admin backup verify`. Con `n624-latex admin backup status` puedes comprobar el nombre del archivo y la hora en `latestVerification`. El servidor guarda la copia en `BACKUP_DIRECTORY`, que por defecto es `/var/lib/latex-renderer/backups`. En clientes antiguos sin el comando `backup`, usa la página de administración anterior.
+Para volver a verificar, ejecuta `n624-latex admin backup verify`. Con `n624-latex admin backup status` puedes comprobar el nombre del archivo y la hora en `latestVerification`. El servidor guarda la copia en `BACKUP_DIRECTORY`, que por defecto es `/var/lib/latex-renderer/backups`. En clientes antiguos sin el comando `backup`, usa la página de administración anterior.
 
 En la sección **Capacidad y plazos** de la configuración del servidor puedes elegir cada día a las 02:15 (predeterminado), cada 12 horas a las 02:15 y 14:15 o cada domingo a las 02:15. Todas las horas usan la zona horaria del servidor.
 
@@ -142,7 +142,7 @@ Si el resultado muestra `fontsourcePaused: true`, pueden faltar registros de la 
 
 Pueden faltar registros posteriores a la copia de seguridad. Si no queda ningún registro de una versión de un archivo, la próxima descarga que supere la inspección contará como la primera. Todos los hashes conservados deben seguir coincidiendo.
 
-En Administración, abre Sistema y verifica los archivos guardados o ejecuta `n624-latex admin system preview-fontsource`. Tras una verificación correcta, confirma una sola vez en la misma interfaz. En la CLI, usa `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` con el token recibido. Si hay discrepancias, no podrás confirmar.
+En Administración, abre [Fuentes](/admin/fonts/) y verifica los archivos guardados o ejecuta `n624-latex admin system preview-fontsource`. Tras una verificación correcta, confirma una sola vez en la misma interfaz. En la CLI, usa `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` con el token recibido. Si hay discrepancias, no podrás confirmar.
 
 `BACKUP_INPUT_UNAVAILABLE` — Se canceló el trabajo porque la copia de seguridad no incluía los datos de entrada.
 

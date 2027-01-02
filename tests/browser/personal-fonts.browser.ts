@@ -118,6 +118,10 @@ async function review(locale: "en" | "de") {
             picker,
             options: null,
             fonts: {
+              restrictToShared(value: boolean) {
+                if (value)
+                  throw new Error("Personal font selection was restricted");
+              },
               selection: () =>
                 choice.checked ? { fontIds: ["font_" + "2".repeat(32)] } : {},
               prepareSelection: () => Promise.resolve(true),
@@ -324,6 +328,7 @@ async function review(locale: "en" | "de") {
     expect(state.overflow).toBe(false);
     expect(state.missing).toEqual([]);
     expect(state.planText).toContain("Example.ttc");
+    expect(state.planText).not.toMatch(/UTC|GMT|\d{2}:\d{2}:\d{2}/);
     expect(state.planText).not.toMatch(/secret|source_|font_|R{43}|a{64}/);
     expect(state.unknown).toContain(m.unknown);
     expect(state.committed).toContain(m.committed);

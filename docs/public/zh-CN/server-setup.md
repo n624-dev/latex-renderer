@@ -4,10 +4,10 @@ category: 自托管
 title: 服务器设置向导
 description: 从浏览器或终端为已准备好的服务器配置身份验证、HTTPS 和运行限制。
 navOrder: 64
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "65f6b6245c3d"
-translatedFrom: "1984f47ddbe9"
+revision: "f26aa19339ac"
+translatedFrom: "8f4209d9a7de"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -268,17 +268,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 等待恢复：`sudo n624-latex server config recover`
 
-## 字体更新状态 {#font-status}
+## 字体设置和运行条件 {#font-status}
 
-对于已安装的服务器，可在浏览器概览页面或终端菜单中查看此版本的通用策略。
+在已安装的服务器上，终端菜单中的“**字体设置和运行条件**”会说明如何查看更新。
 
-尚未配置来源。下载、更新、启用和自动修复均已禁用。尚未确认字体是否可用或是否有更新。
+**以管理员身份登录 → [字体](/admin/fonts/) → 从外部下载字体**
 
-设置向导无法验证管理员身份，因此不会获取个人更新目标、配额或历史记录。
+即使是现有服务器，外部下载和普通用户访问也默认关闭。初始只选中 Google Fonts。保存不会启动下载或自动更新。即使关闭下载，也能从文件添加字体。
 
-- **以管理员身份登录 → [系统](/admin/system/) → 查看自己的字体更新**
-- 在 CLI 中使用自己的管理员密钥查看 (`admin:system:read`)
-  `n624-latex admin system font-updates --format text`
+选择来源，允许下载并保存。普通用户的下载权限需单独开启。
+
+管理员允许从指定来源下载，所有者启用目标和每周常规更新。系统自动进行安全检查。固定版本和恢复后的暂停状态保持不变。
+
+仍被引用的旧版本会受到保护。连续 30 天没有引用后才可移除。服务器会确认备份归档已创建、检查并发布，且创建备份的进程已读完字体数据。同一归档还必须在当前代中通过验证。
+
+移除旧版本无需等待外部传输完成。传输失败时仍会发送通知。
+
+要查看自己的更新目标和历史记录，请使用自己的管理员密钥执行以下命令。密钥需要读取系统信息的权限 `admin:system:read`。返回的回收设置是固定值，不能说明回收功能是否正在运行。
+
+`n624-latex admin system font-updates --format text`
 
 ## 通知发送 {#notification-delivery}
 

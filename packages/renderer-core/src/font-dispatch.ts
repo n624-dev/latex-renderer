@@ -5,17 +5,20 @@ import {
   maxFontHeaderBytes,
 } from "@latex-renderer/contracts/font-upload";
 import { setTimeout as delay } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
+import type { FontInspection } from "@latex-renderer/contracts/font-supply";
 import {
   directoryPath,
   dispatchBytes,
   fontInputFormat,
   fontSwitchHeader,
+  fontSwitchRegistrations,
   maxFontTransferBytes,
   type FontSwitchSelection,
   parseDispatch,
   readOwnedFile,
   replyLimit,
-  requestLimit,
+  familyRequestLimit,
   unavailable,
   verifyFontInspection,
 } from "@latex-renderer/database/font-handoff";
@@ -30,12 +33,15 @@ type Input = { declaration: { filename: string }; bytes: Buffer };
 
 // One exact request digest followed by one B2 frame per file, in order.
 // Do not split an untrusted response into an unbounded number of lines.
-function verifyReply(reply: Buffer, digest: string, inputs: Input[]) {
+export function verifyReply(reply: Buffer, digest: string, inputs: Input[]) {
   if (!reply.subarray(0, 65).equals(Buffer.from(digest + "\n")))
     throw unavailable();
   if (reply.subarray(65).equals(Buffer.from("INVALID_FONT")))
     throw new AppError("INVALID_FONT", "Invalid or unsupported font", 400);
   let offset = 65;
+  // Declarations may differ between registrations. One reader must report
+  // the same ordered faces for identical originals in this batch.
+  const seen = new Map<string, FontInspection["faces"]>();
   const frames = inputs.map(({ declaration, bytes }) => {
     const end = reply.indexOf(10, offset);
     if (end < 0) throw unavailable();
@@ -46,6 +52,11 @@ function verifyReply(reply: Buffer, digest: string, inputs: Input[]) {
       bytes,
       frame,
     );
+    const hash = inspection.original.sha256;
+    const previous = seen.get(hash);
+    if (previous && !isDeepStrictEqual(previous, inspection.faces))
+      throw unavailable();
+    seen.set(hash, inspection.faces);
     return { inspection, frame };
   });
   if (offset !== reply.length) throw unavailable();
@@ -88,26 +99,8 @@ export async function dispatchFontSwitch(
   directory: FileHandle,
   workerUid: number,
   selection: FontSwitchSelection,
-  filename: string,
-  output: Buffer,
-  caller: AbortSignal,
-  authorize: () => void,
-) {
-  return dispatchFontSelectionSwitch(
-    directory,
-    workerUid,
-    selection,
-    [{ filename, bytes: output }],
-    caller,
-    authorize,
-  );
-}
-
-export async function dispatchFontSelectionSwitch(
-  directory: FileHandle,
-  workerUid: number,
-  selection: FontSwitchSelection,
-  outputs: readonly { filename: string; bytes: Buffer }[],
+  filename: string | readonly string[],
+  output: Buffer | readonly Buffer[],
   caller: AbortSignal,
   authorize: () => void,
 ) {
@@ -123,25 +116,24 @@ export async function dispatchFontSelectionSwitch(
   };
   check();
   const header = fontSwitchHeader(selection);
+  if (header.length > maxFontHeaderBytes + 1) throw unavailable();
+  const names = typeof filename === "string" ? [filename] : filename;
+  const files = Buffer.isBuffer(output) ? [output] : output;
   if (
-    outputs.length !== (selection.registrations?.length ?? 1) ||
-    header.length > maxFontHeaderBytes + 1
+    files.length !== fontSwitchRegistrations(selection).length ||
+    names.length !== files.length ||
+    files.reduce((total, file) => total + file.length, 0) >
+      (files.length === 1 ? 1 : 2) * maxFontTransferBytes
   )
     throw unavailable();
-  let size = 0;
-  const inputs = outputs.map(({ filename, bytes }) => {
-    fontInputFormat(filename, bytes);
-    size += bytes.length;
-    if (size > maxFontTransferBytes) throw unavailable();
-    return { declaration: { filename }, bytes };
+  const inputs = files.map((bytes, i) => {
+    const name = names[i];
+    if (!name || !Buffer.isBuffer(bytes) || bytes.length > maxFontTransferBytes)
+      throw unavailable();
+    fontInputFormat(name, bytes);
+    return { declaration: { filename: name }, bytes: Buffer.from(bytes) };
   });
-  const data = Buffer.concat([header, ...inputs.map(({ bytes }) => bytes)]);
-  // Dispatch the same snapshot even if the caller reuses its buffers.
-  let offset = header.length;
-  for (const input of inputs) {
-    input.bytes = data.subarray(offset, offset + input.bytes.length);
-    offset += input.bytes.length;
-  }
+  const data = Buffer.concat([header, ...inputs.map((input) => input.bytes)]);
   await writeFile(directoryPath(directory) + "upload", data, {
     flag: "wx",
     mode: 0o640,
@@ -159,6 +151,7 @@ export async function dispatchFontSelectionSwitch(
       if (!reply.equals(Buffer.from(digest + "\nFONT_SWITCHED")))
         throw unavailable();
     },
+    inputs.length > 1,
   );
 }
 
@@ -171,6 +164,7 @@ async function dispatch<T>(
   signal: AbortSignal,
   check: () => void,
   accept: (reply: Buffer, digest: string, inputs: Input[]) => T,
+  family = false,
 ) {
   const files = inputs.map(({ declaration: { filename }, bytes }) => {
     fontInputFormat(filename, bytes);
@@ -181,12 +175,13 @@ async function dispatch<T>(
     expires,
     transfer,
     files,
+    ...(family && { kind: "font-family-v1" }),
   });
   return exchangeFontRequest(
     directory,
     workerUid,
     data,
-    replyLimit(inputs.length),
+    family ? 128 : replyLimit(inputs.length),
     signal,
     check,
     (reply, digest) => accept(reply, digest, inputs),
@@ -201,7 +196,8 @@ export async function exchangeFontRequest<T>(
   limit: number,
   signal: AbortSignal,
   check: () => void,
-  accept: (reply: Buffer, digest: string) => T,
+  accept: (reply: Buffer, digest: string) => T | Promise<T>,
+  ready?: () => Promise<T | undefined>,
 ) {
   parseDispatch(data);
   const path = directoryPath(directory);
@@ -221,6 +217,8 @@ export async function exchangeFontRequest<T>(
         wakeAt = performance.now() + 5000;
         void notifyWorker();
       }
+      const warmed = await ready?.();
+      if (warmed !== undefined) return warmed;
       const result = await readOwnedFile(
         directory,
         "font-result",
@@ -235,11 +233,11 @@ export async function exchangeFontRequest<T>(
           directory,
           "font-request",
           process.geteuid?.() ?? 0,
-          requestLimit,
+          familyRequestLimit,
         );
         if (!data.equals(current)) throw unavailable();
         check();
-        return accept(result, sha256Hex(data));
+        return await accept(result, sha256Hex(data));
       }
       await delay(100, undefined, { signal });
     }

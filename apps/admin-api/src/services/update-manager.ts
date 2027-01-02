@@ -226,15 +226,16 @@ const policyEvent = z.object({
 export function recordPolicyEvents(database: RendererDatabase, state: unknown) {
   const events = (state as { policyEvents?: unknown } | null)?.policyEvents;
   if (!Array.isArray(events) || events.length > 16) return;
-  for (const entry of events) {
+  const switched = events.flatMap((entry) => {
     const parsed = policyEvent.safeParse(entry);
-    if (!parsed.success) continue;
-    const { id, at, cause, oldMode, newMode } = parsed.data;
-    if (
-      oldMode === newMode ||
+    if (!parsed.success) return [];
+    const { cause, oldMode, newMode } = parsed.data;
+    return oldMode === newMode ||
       (cause === "restore") !== (newMode === "automatic")
-    )
-      continue;
+      ? []
+      : [parsed.data];
+  });
+  database.replayAudit(switched, ({ id, at, cause, oldMode, newMode }) =>
     database.audit(
       {
         actorType: "system",
@@ -246,6 +247,6 @@ export function recordPolicyEvents(database: RendererDatabase, state: unknown) {
         metadata: { cause, oldMode, newMode },
       },
       { id, at },
-    );
-  }
+    ),
+  );
 }

@@ -4,10 +4,10 @@ category: Proyectos
 title: Preparar archivos TeX y ZIP
 description: Elige los archivos que vas a enviar, comprueba los límites y configura plantillas y bibliografías para cada motor.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "8e0635ea872c"
-translatedFrom: "e33ba17897df"
+revision: "123a40c52354"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Estructura del proyecto {#構成}
@@ -63,7 +63,7 @@ El documento determina cómo se procesa la bibliografía. Una bibliografía trad
 
 ## Proyectos y revisiones guardados {#保存projectと改訂}
 
-Antes de volver a convertir, comprueba en el menú de la revisión los nombres de archivo, las versiones y los ID de las fuentes guardadas. Despliega las fuentes adicionales en el historial de conversiones o en la comprobación de fuentes. Si puedes consultar el mismo registro, verás también la familia y el estilo. Las versiones sin verificar no se sustituyen por las actuales.
+Antes de volver a convertir, comprueba en el menú de la revisión los nombres de archivo y las versiones de las fuentes guardadas. Despliega las fuentes adicionales en el historial de conversiones o en la comprobación de fuentes. Si puedes consultar el mismo registro, verás también la familia y el estilo. Las versiones sin verificar no se sustituyen por las actuales.
 
 Los documentos convertidos en la aplicación web (`/app/`) se guardan en proyectos.
 

@@ -4,9 +4,9 @@ category: インストール
 title: CLI のインストール
 description: Windows、macOS、LinuxにCLIを導入し、ターミナルから最初のPDFを作ります。
 navOrder: 15
-updated: "2026-12-27"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "9936c39fd7c9"
+revision: "40e5ed11e42d"
 ---
 
 ## 対応環境
@@ -135,6 +135,8 @@ brew upgrade n624-dev/tap/n624-latex
 4. `brew uninstall n624-dev/tap/n624-latex` で Homebrew 版をアンインストールします。保存済みの API キーは引き継がれます。
 
 ### 配布インストーラー版の更新
+
+更新後も Skill と MCP の選択は維持されます。変更するには、`--skill-target` と `--mcp-target` を指定します。
 
 次のコマンドを実行するか、初回と同じインストールコマンドを再実行します。
 

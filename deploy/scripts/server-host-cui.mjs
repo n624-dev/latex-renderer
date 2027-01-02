@@ -1,11 +1,14 @@
+import { terminalMessages } from "../../packages/server-setup-core/src/terminal-messages.mjs";
 import { httpsOrigin } from "./server-host-commands.mjs";
 import { URL } from "node:url";
 import {
   terminalText,
   textView,
+  terminalWidth,
 } from "../../packages/server-setup-core/src/text-view.mjs";
 import {
   chooseTerminal,
+  writeReviewFields,
   menuBack,
   interrupted,
   terminalIO,
@@ -104,7 +107,7 @@ function ready(value) {
 
 function printPair(io, label, value) {
   const line = terminalText(label) + " " + terminalText(value);
-  if (line.length > (io.columns ?? 80)) {
+  if (terminalWidth(line) > (io.columns ?? 80)) {
     io.print(terminalText(label));
     io.print("  " + terminalText(value));
   } else io.print(line);
@@ -133,10 +136,13 @@ function reviewValue(value) {
 
 async function approved(io, label, targets = []) {
   io.print(t(label));
-  for (const value of targets) {
+  for (const [, value] of targets) {
     if (terminalText(value) !== value) throw new Error("Unsafe target");
-    io.print(value);
   }
+  writeReviewFields(
+    { columns: io.columns, write: (line) => io.print(line) },
+    targets,
+  );
   return (await io.ask(t("typeApplyToApplyAnythingElse") + " ")) === "APPLY";
 }
 
@@ -186,7 +192,10 @@ async function agentAction(io, operations, action) {
     if (!origin) return;
     httpsOrigin(origin);
   }
-  if (!(await approved(io, action, connect ? [origin] : []))) return;
+  if (
+    !(await approved(io, action, connect ? [[t("gatewayOrigin"), origin]] : []))
+  )
+    return;
   await operations.agent(
     {
       agentRegister: "register",
@@ -278,28 +287,21 @@ async function localAction(io, operations) {
   if (action === "bootstrap" || action === "provisionOwner") {
     input = await ownerInput(io, action);
     if (!input) return;
-    if (
-      !(await approved(io, action, [
-        input.ownerId ?? input.displayName,
-        input.authMode,
-        input.loginName ?? input.issuer,
-        ...(input.email
-          ? [
-              t("ownerEmailOptionalNeverUsedTo") +
-                " " +
-                reviewValue(input.email),
-            ]
-          : []),
-        ...(input.subject
-          ? [
-              t("exactProviderSubjectNotEmail") +
-                " " +
-                reviewValue(input.subject),
-            ]
-          : []),
-      ]))
-    )
-      return;
+    const words = terminalMessages(terminalSetupLocale());
+    const details = [
+      input.ownerId
+        ? [t("userId"), input.ownerId]
+        : [t("displayName"), input.displayName],
+      ...(input.email ? [[words.email, reviewValue(input.email)]] : []),
+      [t("signInMethod"), input.authMode],
+      ...(input.loginName
+        ? [[t("ownerLoginName"), input.loginName]]
+        : [
+            [words.signInSource, input.issuer],
+            [words.signInSourceId, reviewValue(input.subject)],
+          ]),
+    ];
+    if (!(await approved(io, action, details))) return;
   } else if (action !== "listUsers" && action !== "diagnose") {
     const values = [];
     const prompts = targets()[action] ?? [];
@@ -312,12 +314,10 @@ async function localAction(io, operations) {
       !(await approved(
         io,
         localLabel(action),
-        values.map(
-          (value, i) =>
-            prompts[i] +
-            " " +
-            (action === "revokeTicket" && i === 2 ? reviewValue(value) : value),
-        ),
+        values.map((value, i) => [
+          prompts[i],
+          action === "revokeTicket" && i === 2 ? reviewValue(value) : value,
+        ]),
       ))
     )
       return;
@@ -459,6 +459,13 @@ async function hostChoice(io, operations, index) {
         ),
       );
       io.print("sudo n624-latex server recovery status");
-    } else io.print(t("hostFailure"));
+    } else
+      io.print(
+        t(
+          error.code === "INVALID_EXPIRY"
+            ? "ticketExpiryInvalid"
+            : "hostFailure",
+        ),
+      );
   }
 }

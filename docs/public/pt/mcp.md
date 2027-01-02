@@ -4,10 +4,10 @@ category: IA e MCP
 title: Ligações a serviços de IA (Este site)
 description: Conecte o Remote MCP por OAuth ou use o Local MCP para trabalhar diretamente com arquivos locais.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "3913f5a99783"
-translatedFrom: "14adf7f5886f"
+revision: "f931147c09b5"
+translatedFrom: "6881d0cf72fe"
 ---
 
 Siga estes passos se tiver uma conta neste site. [Ligações a serviços de IA (O seu servidor)](/pt/docs/ai-connections/)
@@ -187,7 +187,7 @@ Passe `idempotencyKey` a `create_project`. Se não receber resposta, tente novam
 
 Consulte as ferramentas e `get_renderer_capabilities`. Em modo local, qualquer chave de renderização ativa mostra a disponibilidade e alternativas. Sem relatório não há confirmação. O ambiente e os limites ZIP exigem `render:create`. Confira as permissões abaixo.
 
-`render:fonts:prepare` — O Local MCP só poderá obter e registrar fontes privadas do titular da chave. Sem essa opção, a ferramenta não aparece na lista. Ela ainda não está disponível. O administrador deve selecionar a permissão ao emitir uma nova chave de API de renderização. A ferramenta também exige `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. A rotação, a atualização e a reconexão não adicionam a permissão às chaves existentes. [Alterações de permissões desde a v1.12.2 Stable](/pt/docs/updates/#permission-changes)
+`render:fonts:prepare` — O Local MCP só poderá obter e registrar fontes privadas do titular da chave. Sem essa opção, a ferramenta não aparece na lista. Até que a ferramenta esteja disponível, esta permissão não aparecerá no formulário web de emissão de chaves. A ferramenta também exige `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. A rotação, a atualização e a reconexão não adicionam a permissão às chaves existentes. [Alterações de permissões desde a v1.12.2 Stable](/pt/docs/updates/#permission-changes)
 
 ## Trabalhar com arquivos locais {#ローカルファイルを直接扱う}
 

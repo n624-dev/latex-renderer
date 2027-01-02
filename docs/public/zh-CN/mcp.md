@@ -4,10 +4,10 @@ category: AI 和 MCP
 title: AI 连接（本站）
 description: 通过 OAuth 连接 Remote MCP，或通过 Local MCP 直接处理本地文件。
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "8b7c9456a82c"
-translatedFrom: "14adf7f5886f"
+revision: "96048ce5d7c8"
+translatedFrom: "6881d0cf72fe"
 ---
 
 如果你使用本站账号，请按以下步骤连接。 [AI 连接（自己的服务器）](/zh-CN/docs/ai-connections/)
@@ -187,7 +187,7 @@ translatedFrom: "14adf7f5886f"
 
 检查工具列表和 `get_renderer_capabilities`。在本地，任何有效渲染密钥都可查看工具可用性和替代方案。没有报告时无法确认支持情况。查看环境和 ZIP 限制需要 `render:create`。各操作所需权限见下表。
 
-`render:fonts:prepare`：Local MCP 仅获取并注册密钥所有者的个人字体。不勾选时，工具不会出现在列表中。该工具尚未推出。管理员须在签发新的渲染 API 密钥时明确选择此权限。该工具还需要 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`。轮换密钥、更新或重新连接不会为现有密钥添加此权限。 [自 v1.12.2 Stable 以来的权限变更](/zh-CN/docs/updates/#permission-changes)
+`render:fonts:prepare`：Local MCP 仅获取并注册密钥所有者的个人字体。不勾选时，工具不会出现在列表中。该工具推出前，管理网页的密钥签发表单中不会显示此权限。该工具还需要 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`。轮换密钥、更新或重新连接不会为现有密钥添加此权限。 [自 v1.12.2 Stable 以来的权限变更](/zh-CN/docs/updates/#permission-changes)
 
 ## 直接处理本地文件 {#ローカルファイルを直接扱う}
 

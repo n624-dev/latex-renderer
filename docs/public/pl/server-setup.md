@@ -4,10 +4,10 @@ category: Własny serwer
 title: Kreator konfiguracji serwera
 description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotowanym serwerze w przeglądarce lub terminalu.
 navOrder: 64
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "80bca0d2864a"
-translatedFrom: "1984f47ddbe9"
+revision: "b56e13b9c117"
+translatedFrom: "8f4209d9a7de"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -268,17 +268,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Oczekujące odzyskiwanie — `sudo n624-latex server config recover`
 
-## Stan aktualizacji czcionek {#font-status}
+## Ustawienia i wymagania dotyczące czcionek {#font-status}
 
-Na zainstalowanym serwerze przegląd w przeglądarce i menu terminala pokazują wspólne zasady dla tej wersji.
+Na zainstalowanym serwerze opcja **Ustawienia i wymagania dotyczące czcionek** w menu terminala wyjaśnia, jak sprawdzić aktualizacje.
 
-Nie skonfigurowano źródeł. Pobieranie, aktualizacje, aktywacja i automatyczna naprawa są wyłączone. Nie sprawdzono gotowości czcionek ani dostępności aktualizacji.
+**Zaloguj się jako administrator → [Czcionki](/admin/fonts/) → Pobieranie czcionek z zewnątrz**
 
-Kreator nie może potwierdzić tożsamości administratora, więc nie pobiera Twoich celów, limitu ani historii.
+Pobieranie i dostęp dla zwykłych użytkowników są domyślnie wyłączone także na istniejących serwerach. Początkowo wybrana jest tylko usługa Google Fonts. Zapisanie ustawień nie uruchamia pobierania ani automatycznych aktualizacji. Pliki można dodawać nawet przy wyłączonym pobieraniu.
 
-- **Zaloguj się jako administrator → [System](/admin/system/) → Sprawdź aktualizacje swoich czcionek**
-- Użyj CLI z własnym kluczem administratora (`admin:system:read`)
-  `n624-latex admin system font-updates --format text`
+Wybierz źródła, zezwól na pobieranie i zapisz ustawienia. Dostęp dla zwykłych użytkowników włącz osobno.
+
+Administrator zezwala na pobieranie ze źródła. Właściciel włącza cel i zwykłe cotygodniowe aktualizacje. Kontrole bezpieczeństwa są automatyczne. Przypięte wersje i wstrzymanie po przywróceniu pozostają w mocy.
+
+Starsze wersje pozostają chronione, dopóki nie minie 30 dni bez odwołań. Serwer sprawdza, czy zakończono tworzenie, kontrolę i publikację archiwum oraz czy proces tworzenia kopii zakończył odczyt czcionek. To samo archiwum musi pomyślnie przejść weryfikację w bieżącej generacji.
+
+Usuwanie nie czeka na zakończenie wysyłania. Nadal otrzymasz powiadomienie o błędzie wysyłania.
+
+Aby sprawdzić własne cele aktualizacji i ich historię, wykonaj to polecenie. Użyj własnego klucza administratora z uprawnieniem do odczytu informacji o systemie `admin:system:read`. Stała wartość usuwania starych wersji nie wskazuje, czy usuwanie jest aktywne.
+
+`n624-latex admin system font-updates --format text`
 
 ## Wysyłanie powiadomień {#notification-delivery}
 

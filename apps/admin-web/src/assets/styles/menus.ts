@@ -1,3 +1,5 @@
+import { chevronBackground } from "./symbols.js";
+
 export const menus = `
 /* Menus: overlays, so they never push the page down. */
 .menu { position: relative; }
@@ -7,7 +9,7 @@ export const menus = `
 .menu > div { position: absolute; z-index: 30; inset-inline-end: 0; inset-block-start: calc(100% + 0.25rem); min-inline-size: 13rem; max-inline-size: calc(100vw - 2rem); max-block-size: calc(100dvh - 5rem); overflow: auto; padding: var(--space-1); border: var(--border); border-radius: var(--radius-lg); background: var(--bg); box-shadow: var(--shadow-overlay); text-align: start; }
 /* A long menu fades out at the bottom and shows an arrow until its end is reached. */
 .menu > .more-below { scroll-padding-block-end: 3rem; }
-.menu > .more-below::after { content: ""; position: sticky; inset-block-end: -0.25rem; display: block; block-size: 3rem; margin: -3rem -0.25rem -0.25rem; pointer-events: none; background: url("/assets/icons/chevron.svg") center calc(100% - 0.5rem) / 1.125rem no-repeat, linear-gradient(transparent, var(--bg) 60%); }
+.menu > .more-below::after { content: ""; position: sticky; inset-block-end: -0.25rem; display: block; block-size: 3rem; margin: -3rem -0.25rem -0.25rem; pointer-events: none; background: ${chevronBackground} center calc(100% - 0.5rem) / 1.125rem no-repeat, linear-gradient(transparent, var(--bg) 60%); }
 .menu:has(.seg) > div { min-inline-size: 16.5rem; }
 .menu.start > div { inset-inline-end: auto; inset-inline-start: 0; }
 .menu.up > div { inset-block: auto calc(100% + 0.25rem); }

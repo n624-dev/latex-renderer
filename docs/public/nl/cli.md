@@ -4,10 +4,10 @@ category: CLI
 title: Converteren en resultaten downloaden met de CLI
 description: Compileer TeX vanuit de terminal en download PDF's, logboeken en voorbeelden.
 navOrder: 30
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "502f38e1efdf"
-translatedFrom: "969e5244dcf3"
+revision: "c6b579482d5a"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 Voer in de map met `main.tex` de opdracht `n624-latex main.tex` uit om de PDF in diezelfde map op te slaan. [Installeer bij het eerste gebruik de CLI](/nl/docs/client/) en stel de verbinding in.
@@ -19,6 +19,8 @@ Voer in een terminal `n624-latex` zonder argumenten of `n624-latex menu` (`latex
 In de terminal kunt u de ID weglaten bij `n624-latex jobs download` en `n624-latex admin api-keys rotate`. Verplaats `>` met de pijltjestoetsen en druk op Enter of typ een nummer. Controleer de naam voordat u iets verwijdert of vervangt.
 
 In de beheer-CLI toont `api-keys get` alle sleutels, `revoke` ook verlopen sleutels die nog niet zijn ingetrokken en `rotate` alleen actieve sleutels. Als de lijst en de details beide 403 teruggeven, controleer dan de ingevoerde ID voordat u de wijziging bevestigt. Controleer vóór goedkeuring van een aanmelding de naam, het e-mailadres en de aanbieder. Zonder identificatie van de aanvrager is goedkeuring onmogelijk. Controleer bij koppeling ook de naam en het e-mailadres van het bestaande account.
+
+Voor goedkeuring of afwijzing vergelijkt de CLI de details van de gekozen aanvraag met de lijst. Controleer de aanmeldprovider en de ID bij die provider. Controleer of er een account wordt gemaakt of gekoppeld en welke rol het krijgt. Typ een kleine y om goed te keuren.
 
 Kies een Project, revisie, Job of Source uit de lijst. **Meer** opent de volgende pagina. Filter de taken van het account op status, inclusief eenmalige taken. Voorbeelden van concepten zijn uitgesloten. Selecteer een Source om de bestanden te zien. Het laatst gekozen of gemaakte item staat bovenaan tot je van verbinding wisselt.
 
@@ -167,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Het standaardpad is de huidige map en de standaardwaarde van `--entrypoint` is `main.tex`. De CLI bereidt invoer van maximaal 500 bestanden voor en wacht op voltooiing. Je kunt een relatief pad naar een `.tex` als invoerbestand opgeven. De server controleert of het pad veilig is en het bestand bestaat.
-- Met `--svg` worden ook de buitenste wiskundige uitdrukkingen en TikZ-tekeningen op het hoogste niveau als afzonderlijke SVG's geëxtraheerd.
+- Met `--svg` worden ook de buitenste wiskundige uitdrukkingen en TikZ-tekeningen op het hoogste niveau als afzonderlijke SVG's geëxtraheerd. Als er geen formules of diagrammen zijn om te extraheren, lukt de conversie en bevat de SVG-uitvoer alleen `manifest.json`.
 
 ### Invoer hergebruiken voor meerdere documenten {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -315,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+Laat in de terminal `--plan-hash` weg bij `cleanup` of `set-retention`. Controleer het nieuwe plan en typ y om het toe te passen. Geef bij `--plan-hash` de ID’s van het project en alle doelen op. Kies in het menu een opruimactie uit deze sessie. Geef anders de oorspronkelijke `planHash` op.
+
 - **`storage`** toont de grootte van bronnen, uitvoer en reserveringen, de revisies, concepten en taken die elke bron gebruiken en de limiet van je account. Het werkelijke schijfgebruik wordt niet gemeten.
 - **`plan-cleanup`** controleert de gekozen revisies alleen en verwijdert niets. Een revisie met lege `reasons` kan worden verwijderd. `estimatedSourceBytes` is de ruimte die later kan vrijkomen. `sharedSourceBytes` blijft in gebruik omdat andere revisies, concepten of taken dezelfde bronnen gebruiken.
 - **Revisies die blijven.** De nieuwste en de overgenomen revisie, revisies die met `protect` zijn beschermd, revisies met een vastgelegde PDF-controle, de beginrevisie van een concept en revisies die nog aan de taakgeschiedenis zijn gekoppeld, kunnen niet worden verwijderd.
@@ -397,8 +401,6 @@ Zie het [JSON-formaat van de CLI](/nl/docs/reference/#cliのjson形式) voor suc
 ## Extra lettertypen {#追加フォント}
 
 Uploads zijn privé. Alleen beheerders kunnen hun eigen lettertypen delen. Anderen kunnen het origineel via TeX lezen. Deel alleen als herdistributie is toegestaan.
-
-Voor nieuwe deelacties moeten onder meer de rechten om het lettertype te delen en het origineel te verspreiden vastliggen. Bij het uploaden en importeren van niet-ondertekende pakketten kan dat nog niet. Eerder gedeelde lettertypen blijven beschikbaar.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

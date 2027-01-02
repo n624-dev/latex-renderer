@@ -4,10 +4,10 @@ category: Aplicativo web
 title: Converter documentos no navegador
 description: Crie um PDF a partir de um arquivo TeX ou ZIP e consulte resultados atuais e anteriores.
 navOrder: 12
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "2d1b02c9b6a3"
-translatedFrom: "ef14368d1581"
+revision: "975166317546"
+translatedFrom: "a0f49b052cc2"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}
@@ -28,17 +28,23 @@ Escolha uma pasta ou ZIP e selecione **Enviar sem converter** para salvar um Sou
 
 As tarefas com estado desconhecido contam para o limite de três. Se houver documentos em espera, clique em **Reenviar** quando a ligação for restabelecida. O navegador retoma a verificação das tarefas aceites.
 
+Se converter vários documentos separadamente no celular, abra **Mais ações** na linha da conversão que falhou e selecione **Escolher arquivos corrigidos**.
+
 Para usar outro mecanismo além do LuaLaTeX, abra **Destino e opções de saída** e selecione **Motor**. O [ambiente de renderização](/app/environment/) mostra os mecanismos disponíveis e a verificação de PDF e SVG. O pLaTeX e o upLaTeX exigem a coleção de japonês no servidor.
 
-**Verificar fontes** Abra o original enviado ou o menu de uma revisão salva. A verificação usa o mecanismo e as fontes selecionados. Nenhuma fonte é baixada ou substituída. Salve as alterações em uma nova revisão. **Texto de exemplo (opcional, até 32 unidades UTF-16)** — Só são verificados caracteres isolados quando há uma única variante identificada no Runtime. Caracteres não verificados podem estar disponíveis. O cadastro por si só não confirma o carregamento, a composição dos glifos ou a incorporação no PDF. Confira o log e o PDF.
+**Verificar fontes** Abra o original enviado ou o menu de uma revisão salva. A verificação usa o mecanismo e as fontes selecionados. Nenhuma fonte é baixada ou substituída. Salve as alterações em uma nova revisão. **Texto de exemplo (opcional)** Use até 32 caracteres. Alguns, como emojis, contam como dois. O cadastro por si só não confirma o carregamento, a composição dos glifos ou a incorporação no PDF. Confira o log e o PDF.
 
-**[Fontes adicionais](/app/fonts/)** — Informe a versão, o nome e o texto completo da licença ao enviar. Escolha as fontes nas opções de conversão ou ao salvar uma revisão no editor. Só administradores podem compartilhá-las. Requer LuaLaTeX ou XeLaTeX. Fontes variáveis exigem LuaLaTeX. Até 16 arquivos e 64 MiB no total. Salve a revisão para usar as fontes na próxima prévia. Os trabalhos existentes mantêm esta versão. Desativá-la impede novas conversões. Não é possível excluir se um trabalho ou revisão a utiliza.
+**[Tipos de letra](/app/fonts/)** Veja o espaço usado. Selecione um nome para ver os estilos, a data de adição e a licença. Antes de partilhar, verifique as restrições de incorporação de cada estilo.
 
-Antes de converter novamente, confira no menu da revisão os nomes dos arquivos, as versões e os IDs das fontes salvas.
+Escolha uma origem permitida. Pesquise pelo nome no Google Fonts e no Fontsource ou digite parte do nome do pacote Debian. No Fontsource, selecione um subconjunto. Será usada a versão mais recente em WOFF2. No GitHub Releases, digite `owner/repository` e escolha um arquivo. A versão estável mais recente vem selecionada. O envio de arquivos tem permissão separada.
 
-Antes de converter novamente, confira os nomes dos arquivos, as versões e os IDs das fontes fixadas no resultado ou no menu do histórico. O PDF original permanece intacto. As versões atuais não substituem as que não podem ser verificadas. Os detalhes da conversão também mostram a família e o estilo da fonte quando disponíveis. Veja as fontes usadas no PDF nos detalhes da produção.
+Todos os estilos e famílias vinculadas são adicionados juntos. Escolha as fontes nas opções de conversão ou ao salvar uma revisão no editor. Requer LuaLaTeX ou XeLaTeX. Fontes variáveis exigem LuaLaTeX. Escolha até 16 grupos. O limite total para todos os estilos é de 64 arquivos e 64 MiB. Salve a revisão para usar as fontes na próxima prévia. Os trabalhos existentes mantêm esta versão. Desativá-la impede novas conversões. Não é possível excluir se um trabalho ou revisão a utiliza. Após a exclusão de um projeto, suas revisões não impedem mais a exclusão da fonte.
 
-Para novos compartilhamentos, é preciso registrar, entre outras, as permissões de compartilhamento e distribuição do original. O envio de arquivos e a importação de pacotes sem assinatura ainda não permitem esse registro. As fontes já compartilhadas continuam disponíveis.
+Antes de converter novamente, confira os nomes dos arquivos e as versões das fontes fixadas no resultado ou no menu do histórico. O PDF original permanece intacto. As versões atuais não substituem as que não podem ser verificadas. Os detalhes da conversão também mostram a família e o estilo da fonte quando disponíveis. Veja as fontes usadas no PDF nos detalhes da produção.
+
+As fontes enviadas são privadas. Só administradores podem compartilhar as próprias fontes. Outros usuários podem ler o original pelo TeX. Compartilhe apenas se a redistribuição for permitida.
+
+Confira os termos de cada arquivo antes de compartilhar. Uma proibição exibida não bloqueia a ação. Cabe ao administrador determinar se o compartilhamento é permitido.
 
 ## Editar no navegador {#ブラウザーで文書を編集する}
 
@@ -64,6 +70,8 @@ O editor usa UTF-8. Para arquivos Shift_JIS ou EUC-JP, abra-os em um editor de t
 Inicialmente só é gerada a prévia PNG da primeira página. As seguintes são geradas quando você as abre. O PDF final pode ser baixado enquanto as prévias estão sendo preparadas. Consulte [Obter PDF, PNG e SVG](/pt/docs/outputs/).
 
 ## Abrir documentos e resultados anteriores {#以前の文書や結果を開く}
+
+As horas seguem o fuso horário do navegador. Se houver mudança de hora, compare o símbolo ① ou ② junto à hora com os valores abaixo do título.
 
 - **[Histórico](/app/history/)** mostra o andamento e os arquivos gerados. É possível reabrir a mesma página de resultados depois de fechar o navegador.
 - **[Projetos](/app/projects/)** lista documentos e revisões salvos. Para converter com uma entrada anterior, abra a revisão e selecione **Converter novamente**.

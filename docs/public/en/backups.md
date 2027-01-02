@@ -4,10 +4,10 @@ category: Self-hosting
 title: Create, verify, and restore backups
 description: Compare scheduled backups with update recovery points, verify an archive, and restore data.
 navOrder: 69
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.3.6"
-revision: "033d6797fb83"
-translatedFrom: "55bbddd07aed"
+revision: "d2810c4eba7c"
+translatedFrom: "264d62cac203"
 ---
 
 ## What each backup contains {#何が保存されるか}
@@ -28,8 +28,8 @@ Scheduled backups include the original PDF and SVG files kept long term. Deletin
 
 1. Sign in as an owner and open **[Administration → Backups](/admin/backups/)**.
 2. Select **Create backup** and confirm. Check the time and size under **Latest backup**.
-3. Select **Verify latest backup**. The server needs the decryption key. Under **Last successful check**, check the time and whether the check covered the latest backup.
-4. Review the dates under **Next cleanup**. To restore on the host, open **File name** in the backup’s row and copy the name.
+3. By default, the server verifies each new backup automatically if it has the decryption key. To verify again, select **Verify latest backup**. **Last successful check** shows when verification succeeded. Under **Stored backups**, check the creation date of the row marked **Verified**.
+4. Review the dates under **Next cleanup**. Before saving new limits, check the dates under **Backups to delete** and **Backups to keep**.
 
 ### Create and verify a backup from the command line {#コマンドで作成-検証する}
 
@@ -40,7 +40,7 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-The administration page and terminal show the next backup, verification and system cleanup times from systemd. Verification is manual by default. [Permission changes since v1.12.2 Stable](/en/docs/updates/#permission-changes)
+The administration page and terminal show the next backup, verification and system cleanup times from systemd. [Permission changes since v1.12.2 Stable](/en/docs/updates/#permission-changes)
 
 Owners can check the reason on the Backups page and in open notifications. The previous failure stays visible while the next run waits or runs. It clears after success. The next automatic start appears only when known.
 
@@ -54,7 +54,7 @@ Owners can check the reason on the Backups page and in open notifications. The p
 | `data_growth` | The data grew during the backup. |
 | `other` | The backup failed for another reason. |
 
-When creation finishes, run `n624-latex admin backup verify`. Use `n624-latex admin backup status` to check the file name and time in `latestVerification`. The server saves the backup in `BACKUP_DIRECTORY`, which defaults to `/var/lib/latex-renderer/backups`. On older clients that lack the `backup` command, use the administration page above.
+To verify again, run `n624-latex admin backup verify`. Use `n624-latex admin backup status` to check the file name and time in `latestVerification`. The server saves the backup in `BACKUP_DIRECTORY`, which defaults to `/var/lib/latex-renderer/backups`. On older clients that lack the `backup` command, use the administration page above.
 
 In the Runtime section of server setup, choose daily at 02:15 (the default), every 12 hours at 02:15 and 14:15, or weekly on Sunday at 02:15. All times use the server time zone.
 
@@ -142,7 +142,7 @@ If the restore result shows `fontsourcePaused: true`, some first inspection reco
 
 Records made after the backup may be missing. If a versioned file has no remaining record, its next successfully inspected download counts as its first. All remaining hashes still apply.
 
-In Admin, open System and check the stored files. Alternatively, run `n624-latex admin system preview-fontsource`. After the check succeeds, confirm once in the same interface. In the CLI, use `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` with the returned token. A mismatch blocks confirmation.
+In Admin, open [Fonts](/admin/fonts/) and check the stored files. Alternatively, run `n624-latex admin system preview-fontsource`. After the check succeeds, confirm once in the same interface. In the CLI, use `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` with the returned token. A mismatch blocks confirmation.
 
 `BACKUP_INPUT_UNAVAILABLE` — The Job was canceled because the backup did not include its input.
 

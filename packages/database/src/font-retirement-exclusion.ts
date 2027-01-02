@@ -7,14 +7,17 @@ import {
 } from "../../../deploy/scripts/management-work.mjs";
 import type { FontRetirementDeferralReason as Reason } from "./font-retirement-deferral.js";
 
-// The fixture knows all writers and observes publication independently.
-// Never manufacture this evidence by opening the current paths on demand.
+// Keep the original pin and check publication independently of the work file.
 export interface OfflineBackupEvidence {
   trusted: Parameters<typeof withExclusiveBackupRun>[1];
   backupUid: number;
   legacyWritersExited(): boolean | undefined;
   allWritersParticipate(): boolean | undefined;
-  uploadProtected(): boolean | undefined;
+  creationReadersExited(): boolean | undefined;
+  // Read the control socket only after excluding creation, before taking
+  // the snapshot guard or starting the synchronous write transaction.
+  confirmCompletion?(): Promise<true | Reason>;
+  releaseCompletion?(): void;
   latestFinished(): BigIntStats | undefined;
 }
 
@@ -46,7 +49,9 @@ function requireProof(reason: Reason, check: () => boolean | undefined) {
 function checkCoverage(evidence: OfflineBackupEvidence) {
   requireProof("legacy_writers_unknown", () => evidence.legacyWritersExited());
   requireProof("writers_unknown", () => evidence.allWritersParticipate());
-  requireProof("upload_protection_unknown", () => evidence.uploadProtected());
+  requireProof("upload_protection_unknown", () =>
+    evidence.creationReadersExited(),
+  );
 }
 
 function checkLeases(active: unknown, ids: ReadonlySet<string>) {
@@ -87,10 +92,19 @@ function checkRecord(
     const before = lstatSync(path, { bigint: true });
     const record = readWorkRecords(path, uid).backup;
     const after = lstatSync(path, { bigint: true });
-    if (!sameRecord(before, after)) throw new Deferred("run_record_unknown");
-    if (record?.state === "running") throw new Deferred("backup_running");
+    if (!record || !sameRecord(before, after))
+      throw new Deferred("run_record_unknown");
+    // The existing running flag covers upload and cleanup as well. Only
+    // the matching verified publication may qualify before service exit.
     if (
-      record?.state === "finished" &&
+      record.state === "running" &&
+      (!evidence.confirmCompletion ||
+        !record.archiveReady?.readersExited ||
+        !sameRecord(after, expected))
+    )
+      throw new Deferred("backup_running");
+    if (
+      (record.state === "finished" || record.state === "running") &&
       record.process &&
       Number.isSafeInteger(record.process.pid) &&
       record.process.pid > 0 &&
@@ -137,46 +151,57 @@ export async function withRetirementExclusion<T extends string>(
       directory,
       evidence.trusted,
       async (current) => {
-        const version = directoryVersion(directory);
-        const checked = await withBackupLeaseState(
-          directory,
-          (state, guardCurrent) => {
-            let record: BigIntStats | undefined;
-            function recheck() {
-              checkCoverage(evidence);
-              requireProof(
-                "exclusion_unavailable",
-                () => current() && guardCurrent(),
-              );
-              record = checkRecord(directory, evidence, record);
-              checkLeases(state.hasActiveLease, state.protectedIds);
-              if (!current() || !guardCurrent())
-                throw new Deferred("exclusion_unavailable");
-              // The guard excludes registration. Also refuse directory changes
-              // during the scan or transaction, including unexpected new names.
-              if (directoryVersion(directory) !== version)
-                throw new Deferred("lease_unknown");
-            }
-            recheck();
-            return work(state.protectedIds, () => {
-              if (activity.activeBackups) {
-                const count = activity.activeBackups(directory);
-                if (count !== 0)
-                  throw new Deferred(
-                    count !== undefined && count > 0
-                      ? "backup_running"
-                      : "unknown",
-                  );
+        try {
+          const version = directoryVersion(directory);
+          if (evidence.confirmCompletion) {
+            const result = await evidence
+              .confirmCompletion()
+              .catch(() => undefined);
+            if (result !== true)
+              throw new Deferred(result ?? "exclusion_unavailable");
+          }
+          const checked = await withBackupLeaseState(
+            directory,
+            (state, guardCurrent) => {
+              let record: BigIntStats | undefined;
+              function recheck() {
+                checkCoverage(evidence);
+                requireProof(
+                  "exclusion_unavailable",
+                  () => current() && guardCurrent(),
+                );
+                record = checkRecord(directory, evidence, record);
+                checkLeases(state.hasActiveLease, state.protectedIds);
+                if (!current() || !guardCurrent())
+                  throw new Deferred("exclusion_unavailable");
+                // The guard excludes registration. Also refuse directory changes
+                // during the scan or transaction, including unexpected new names.
+                if (directoryVersion(directory) !== version)
+                  throw new Deferred("lease_unknown");
               }
               recheck();
-            });
-          },
-          () => {
-            throw new Deferred("exclusion_unavailable");
-          },
-        );
-        if (checked === undefined) throw new Deferred("lease_unknown");
-        return checked;
+              return work(state.protectedIds, () => {
+                if (activity.activeBackups) {
+                  const count = activity.activeBackups(directory);
+                  if (count !== 0)
+                    throw new Deferred(
+                      count !== undefined && count > 0
+                        ? "backup_running"
+                        : "unknown",
+                    );
+                }
+                recheck();
+              });
+            },
+            () => {
+              throw new Deferred("exclusion_unavailable");
+            },
+          );
+          if (checked === undefined) throw new Deferred("lease_unknown");
+          return checked;
+        } finally {
+          evidence.releaseCompletion?.();
+        }
       },
     );
     if (result === undefined) throw new Deferred("exclusion_unavailable");

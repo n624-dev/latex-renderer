@@ -1,7 +1,7 @@
 import {
   readMenuAnswer,
   interrupted,
-  alignColumns,
+  writeReviewFields,
   writeMenuLine,
 } from "../../packages/server-setup-core/src/terminal-picker.mjs";
 import {
@@ -17,7 +17,7 @@ export function reviewTerminal(input = process.stdin, output = process.stdout) {
     const t = terminalMessages(terminalSetupLocale());
     const question =
       archive === undefined
-        ? t.applyQuestion + " [y/N]"
+        ? "[y/N]"
         : formatTerminal(t.confirmSetup, { word: archive });
     return (
       (await readMenuAnswer(
@@ -36,7 +36,7 @@ export function reviewText(title, rows, columns = process.stdout.columns) {
   const lines = [];
   const io = { columns, write: (line) => lines.push(line) };
   writeMenuLine(io, title);
-  for (const row of alignColumns(rows)) writeMenuLine(io, "  " + row);
+  writeReviewFields(io, rows);
   return lines.join("\n");
 }
 export function reviewContent(title, content, columns) {
@@ -50,5 +50,5 @@ export function reviewContent(title, content, columns) {
   );
 }
 export function applyPrompt() {
-  return terminalMessages(terminalSetupLocale()).applyQuestion + " [y/N] ";
+  return "[y/N] ";
 }

@@ -2,8 +2,9 @@ import type { FontEvidence, FontDiff } from "@latex-renderer/contracts";
 import type { rendererMcpToolDefinitions } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import type { AppMessage } from "../../app-messages.js";
 import { required } from "../admin/view.js";
-import { formatBytes, formatDate, formatEngine } from "../format.js";
+import { dateHtml, formatBytes, formatDate, formatEngine } from "../format.js";
 import { type Fetcher, json } from "./api.js";
+import type { pinnedNames } from "./pinned-fonts.js";
 import { showError } from "./errors.js";
 import { escape, messageHtml as m } from "./html.js";
 import { appLanguage, appMessage } from "./messages.js";
@@ -31,47 +32,89 @@ export async function readManifest(
 }
 
 function field(label: string, value?: string | number | null) {
-  return `<dt>${escape(label)}</dt><dd>${value == null || value === "" ? m("unknownValue") : escape(value)}</dd>`;
+  if (value == null || value === "") return "";
+  return `<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`;
 }
-const date = (value?: string | null) =>
-  value ? formatDate(value, appLanguage()) : null;
+function hashDetails(value: string | null | undefined, label = "SHA-256") {
+  return value
+    ? `<details><summary>${escape(label)}</summary><code>${escape(value)}</code></details>`
+    : "";
+}
+const dateField = (label: string, value?: string | null) =>
+  value
+    ? `<dt>${escape(label)}</dt><dd>${dateHtml(formatDate(value, appLanguage()))}</dd>`
+    : "";
 function profile(label: AppMessage, value?: Manifest["reproducibility"]) {
-  if (!value) return field(appMessage(label));
+  if (!value) return "";
   const time = new Date(value.epochSeconds * 1000);
-  if (!Number.isFinite(time.getTime())) return field(appMessage(label));
-  return `<dt>${m(label)}</dt><dd>${m(value.mode === "latest" ? "latestDate" : "fixedDate")}<p class="small muted"><time>${time.toISOString()}</time></p></dd>`;
+  if (!Number.isFinite(time.getTime())) return "";
+  return `<dt>${m(label)}</dt><dd>${m(value.mode === "latest" ? "latestDate" : "fixedDate")}<p class="small muted"><time>${escape(formatDate(time, appLanguage()))}</time></p></dd>`;
 }
 
+function languageAndZone(locale?: string | null, zone?: string | null) {
+  const lang = appLanguage();
+  const code = locale?.split(/[_.@-]/)[0];
+  const name =
+    code && /^[a-z]{2,3}$/i.test(code)
+      ? new Intl.DisplayNames(lang, { type: "language", fallback: "none" }).of(
+          code,
+        )
+      : undefined;
+  return [name ?? locale, zone]
+    .filter(Boolean)
+    .join(lang === "ja" || lang === "zh-CN" ? "、" : ", ");
+}
 function timings(stage: Stage) {
   const sample = stage.containerSample;
-  const measure = (value: number | null | undefined, unit: string) =>
-    value == null ? null : String(value) + " " + unit;
+  const measure = (
+    value: number | null | undefined,
+    unit: "ms" | "s" | "µs" | "B",
+  ) => {
+    if (!value) return null;
+    if (unit === "B") return formatBytes(value);
+    const language = appLanguage();
+    const duration = new Intl.NumberFormat(language, {
+      style: "unit",
+      unit: unit === "s" ? "second" : "millisecond",
+      unitDisplay: "long",
+      maximumSignificantDigits: 12,
+    }).format(unit === "µs" ? value / 1000 : value);
+    return language === "ja" ? duration.replace(/\s/g, "") : duration;
+  };
   const phases: Record<string, string> = {
     setup: appMessage("preparing"),
     compile: appMessage("compile"),
-    pdfinfo: "pdfinfo",
+    pdfinfo: appMessage("pdfMetadata"),
     preview: appMessage("preview"),
     svg_capture: appMessage("svgCapture"),
     svg_export: appMessage("svgExport"),
   };
-  return `<section><h3>${escape(stage.stage.toUpperCase())} <span class="small muted">#${escape(stage.generation)}</span></h3>
-    <dl class="details num">
+  const rows = `
     ${profile("appliedDate", stage.appliedReproducibility)}
-    ${field("TeX", stage.evidence?.conditions?.runtimeDigest)}
-    ${field("LC / TZ", [stage.evidence?.conditions?.locale, stage.evidence?.conditions?.timeZone].map((v) => v ?? appMessage("unknownValue")).join(" / "))}
+    ${field(appMessage("languageTimeZone"), languageAndZone(stage.evidence?.conditions?.locale, stage.evidence?.conditions?.timeZone))}
     ${field(appMessage("queueTime"), measure(stage.queueWaitMs, "ms"))}
     ${field(appMessage("inputs"), measure(stage.sourcePrepareMs, "ms"))}
     ${field(appMessage("validating"), measure(stage.validationMs, "ms"))}
     ${field(appMessage("converting"), measure(stage.rendererMs, "ms"))}
     ${field(appMessage("publicationTime"), measure(stage.publicationMs, "ms"))}
     ${Object.entries(stage.runtimePhaseSeconds ?? {})
-      .map(([name, value]) => field(phases[name] ?? name, measure(value, "s")))
+      .map(([name, value]) => {
+        const label = phases[name];
+        return label ? field(label, measure(value, "s")) : "";
+      })
       .join("")}
     ${field("CPU", measure(sample?.cpuUsageUs, "µs"))}
-    ${field(appMessage("peakMemory"), sample?.memoryPeakBytes == null ? null : formatBytes(sample.memoryPeakBytes))}
-    ${field("I/O ↓", measure(sample?.ioReadBytes, "B"))}
-    ${field("I/O ↑", measure(sample?.ioWriteBytes, "B"))}
-    </dl>${stage.evidence?.telemetryTruncated ? `<p class="muted small">${m("recordTruncated")}</p>` : ""}</section>`;
+    ${field(appMessage("peakMemory"), measure(sample?.memoryPeakBytes, "B"))}
+    ${field(appMessage("dataRead"), measure(sample?.ioReadBytes, "B"))}
+    ${field(appMessage("dataWritten"), measure(sample?.ioWriteBytes, "B"))}
+    `.trim();
+  const digest = hashDetails(
+    stage.evidence?.conditions?.runtimeDigest,
+    "TeX SHA-256",
+  );
+  if (!rows && !digest && !stage.evidence?.telemetryTruncated) return "";
+  return `<section><h3>${escape(stage.stage.toUpperCase())} <span class="small muted">#${escape(stage.generation)}</span></h3>
+    ${rows ? `<dl class="details num">${rows}</dl>` : ""}${digest}${stage.evidence?.telemetryTruncated ? `<p class="muted small">${m("recordTruncated")}</p>` : ""}</section>`;
 }
 
 function pdfInspection(value: Manifest) {
@@ -108,47 +151,35 @@ function pdfInspection(value: Manifest) {
 
 function overview(value: Manifest) {
   const timing = value.recordedTiming;
+  const technical = [
+    dateField(appMessage("queuedTime"), timing.queuedAt),
+    dateField(appMessage("startedTime"), timing.startedAt),
+  ].join("");
   return `<div class="grid">
   <section><h3>${m("inputs")}</h3><dl class="details">
   ${field(appMessage("document"), value.entrypoint)}
   ${field(appMessage("kind"), value.inputKind === "source_zip" ? "ZIP" : value.inputKind === "draft_manifest" ? appMessage("draftInput") : null)}
-  ${field("SHA-256", value.inputSha256)}
-  ${field(appMessage("sourceId"), value.sourceId)}
-  ${field(appMessage("projectRevisions"), value.projectRevisionId)}
   ${field(appMessage("outputFormat"), value.outputs.join(" + ").toUpperCase())}
-  </dl></section>
+  </dl>${hashDetails(value.inputSha256)}</section>
   <section><h3>${m("renderingEnvironment")}</h3><dl class="details">
   ${field(appMessage("engine"), formatEngine(value.engine))}
-  ${field("TeX", value.runtimeDigest)}
   ${field(appMessage("currentEnvironment"), value.production?.runtimeSelection === "configured" ? appMessage("pdfSame") : value.production?.runtimeSelection === "different_runtime" ? appMessage("pdfChanged") : null)}
   ${field(appMessage("rendererVersion"), value.production?.rendererVersion)}
-  ${field("PDF SHA-256", value.canonicalPdf?.sha256 ?? value.pdfSha256)}
-  </dl></section>
-  <section><h3>${m("date")}</h3><dl class="details">
-  ${field(appMessage("createdTime"), date(timing.createdAt))}
-  ${field(appMessage("queuedTime"), date(timing.queuedAt))}
-  ${field(appMessage("startedTime"), date(timing.startedAt))}
-  ${field(appMessage("finishedTime"), date(timing.finishedAt))}
+  </dl>${hashDetails(value.runtimeDigest, "TeX SHA-256")}${hashDetails(value.canonicalPdf?.sha256 ?? value.pdfSha256, "PDF SHA-256")}</section>
+  <section data-dated><h3>${m("date")}</h3><dl class="details">
+  ${dateField(appMessage("createdTime"), timing.createdAt)}
+  ${dateField(appMessage("finishedTime"), timing.finishedAt)}
   ${profile("requestedDate", value.reproducibility)}
   </dl></section></div>
   <div class="grid">${value.workerObservations.map(timings).join("")}
-  ${value.outputs
-    .filter((name) => !value.workerObservations.some((s) => s.stage === name))
-    .map(
-      (name) =>
-        `<section><h3>${escape(name.toUpperCase())}</h3><p>${m("unknownValue")}</p></section>`,
-    )
-    .join("")}</div>`;
+  </div>${technical ? `<details><summary>${m("technicalInfo")}</summary><dl class="details">${technical}</dl></details>` : ""}`;
 }
 
 type FontItem = FontEvidence[keyof FontEvidence]["items"][number];
 function fontRow(font: FontItem) {
   const info =
     "id" in font
-      ? [
-          font.version ? escape(font.version) : m("notRecorded"),
-          escape(font.id),
-        ]
+      ? [font.version ? escape(font.version) : m("notRecorded")]
       : [
           m(font.embedded ? "fontEmbedded" : "fontExternal"),
           ...(font.subset
@@ -216,8 +247,7 @@ function collections(value: Manifest) {
       supplied: false,
       truncated: value.inputFiles?.truncated,
       rows: value.inputFiles?.files.map(
-        (file) =>
-          `<bdi>${escape(file.path)}</bdi><code>${escape(file.sha256)}</code>`,
+        (file) => `<bdi>${escape(file.path)}</bdi>${hashDetails(file.sha256)}`,
       ),
     },
     ...value.workerObservations.map((stage) => ({
@@ -232,7 +262,7 @@ function collections(value: Manifest) {
             ? `<span>${m("inputs")}</span>`
             : inventory?.state === "installed"
               ? `<span>${escape(inventory.packageId)}</span><span>TeX Live r${escape(inventory.texLiveRevision)}</span>`
-              : `<span>${m("unknownValue")}</span>`;
+              : "";
         return `<bdi>${escape(item.path)}</bdi>${source}`;
       }),
     })),
@@ -270,16 +300,20 @@ function collections(value: Manifest) {
       supplied: false,
       rows: value.artifacts.map(
         (file) =>
-          `<bdi>${escape(file.relativePath)}</bdi><span class="num r">${formatBytes(file.size)}</span><code>${escape(file.sha256)}</code>`,
+          `<bdi>${escape(file.relativePath)}</bdi><span class="num r">${formatBytes(file.size)}</span>${hashDetails(file.sha256)}`,
       ),
     },
   ];
   return groups;
 }
 
-export function productionDetails(fetcher: Fetcher, id: string) {
+export function productionDetails(
+  fetcher: Fetcher,
+  id: string,
+  names?: ReturnType<typeof pinnedNames>,
+) {
   const details = document.createElement("details");
-  const title = `${m("productionDetails")} / ${m("pdfStructureCheck")}`;
+  const title = m("productionDetails");
   details.className = "production";
   details.innerHTML = `<summary>${title}</summary>
     <div class="stack"><div class="actions"><a class="btn" download="${escape(id)}-manifest.json" href="/app/api/v1/jobs/${encodeURIComponent(id)}/manifest">${m("saveJson")}</a></div>
@@ -333,16 +367,28 @@ export function productionDetails(fetcher: Fetcher, id: string) {
       let firstNew: HTMLElement | null = null;
       for (const [index, group] of groups.entries()) {
         const list = required(lists[index], "list");
-        const rows = group.rows?.length
-          ? group.rows
-          : offset
-            ? []
-            : [m(group.rows ? "noMatchingItems" : "unknownValue")];
+        const rows = group.rows ?? [];
+        if (!offset || rows.length)
+          required(list.parentElement, "record group").hidden =
+            !rows.length && !group.truncated;
         const start = list.children.length;
         list.insertAdjacentHTML(
           "beforeend",
           rows.map((row) => `<li>${row}</li>`).join(""),
         );
+        if (
+          names &&
+          group.title === "pinnedFonts" &&
+          value.fontEvidence?.pinned.status === "recorded"
+        ) {
+          for (const [
+            index,
+            font,
+          ] of value.fontEvidence.pinned.items.entries()) {
+            const label = list.children[start + index]?.querySelector("bdi");
+            if (label) names.bind(label, font);
+          }
+        }
         if (offset && !firstNew && rows.length)
           firstNew = list.querySelector<HTMLElement>(
             `li:nth-child(${start + 1})`,

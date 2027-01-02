@@ -4,10 +4,10 @@ category: IA e MCP
 title: Connessioni ai servizi di IA (Il tuo server)
 description: Collega ChatGPT o Claude al tuo Renderer e gestisci gli accessi.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.9.0"
-revision: "ed40932fe05c"
-translatedFrom: "bad5ca51c41a"
+revision: "3a53bc093576"
+translatedFrom: "dfd0754ec736"
 ---
 
 Usa questa guida per connetterti al tuo server tramite il gateway pubblico. [Connessioni ai servizi di IA (Questo sito)](/it/docs/mcp/)
@@ -71,7 +71,7 @@ Con le versioni precedenti di Renderer via HTTPS, il gateway mostra la casella d
 
 Se ti viene chiesto di scegliere un permesso, torna indietro e selezionane uno. Se usi un codice con un agente meno recente, Renderer mostra la casella di annullamento solo se l’app lo richiede. La casella è deselezionata. Non puoi autorizzare l’eliminazione in questo modo.
 
-Sul gateway verifica **Server**, **Account** e **Autorizzazioni**. Scegli **Conferma la connessione**.
+Sul gateway verifica **Server**, **Account** e **Autorizzazioni**. Se manca l’indirizzo o il nome dell’account, espandi la voce per vedere l’identificativo. Se tutto corrisponde, scegli **Consenti la connessione**.
 
 **Primo messaggio per verificare la connessione**
 

@@ -1,13 +1,19 @@
 import { retentionLabel } from "@latex-renderer/shared/retention-labels";
-import { showJobPins } from "./pinned-fonts.js";
+import { pinnedNames, showJobPins } from "./pinned-fonts.js";
 import type { AppBrowserPage } from "../../browser-pages.js";
 import { required } from "../admin/view.js";
-import { installRetention, outputState } from "./output-retention.js";
+import {
+  installRetention,
+  outputState,
+  outputDeadline,
+  outputStateHtml,
+} from "./output-retention.js";
 import { productionDetails } from "./production.js";
 import { installComparison } from "./pdf-comparison.js";
 import type { DetailRefresh } from "./detail-refresh.js";
 import {
   type RefreshOptions,
+  type RefreshSource,
   patchReadout,
 } from "@latex-renderer/client-core/browser-refresh";
 import { type Fetcher, json, parseRender } from "./api.js";
@@ -24,7 +30,7 @@ import {
   TERMINAL_JOB_STATUSES,
 } from "../render/job-status.js";
 import { escape, messageHtml as m } from "./html.js";
-import { formatDate, formatEngine, formatBytes } from "../format.js";
+import { dateHtml, formatDate, formatEngine, formatBytes } from "../format.js";
 import {
   type Conversion,
   active,
@@ -60,7 +66,7 @@ function expiryNotice(
   date: string,
   reason: string,
 ) {
-  const notice = appMessage(key, { date: formatDate(date, appLanguage()) });
+  const notice = appMessage(key, { date });
   return reason ? notice + "\n" + reason : notice;
 }
 
@@ -219,11 +225,10 @@ function technicalText(node: HTMLElement, text: string) {
 }
 function technical(root: HTMLElement, job: Job) {
   const dl = required(root.querySelector("dl"), "dl");
-  for (const [name, value] of [
-    ["ID", job.id],
-    [appMessage("engine"), job.engine],
-    ["TeX", job.runtimeDigest],
-    [appMessage("thisRerunUsedADifferentTex"), job.previousRuntimeDigest],
+  for (const [name, value, copy] of [
+    [appMessage("engine"), job.engine && formatEngine(job.engine), false],
+    ["TeX SHA-256", job.runtimeDigest, true],
+    [appMessage("thisRerunUsedADifferentTex"), job.previousRuntimeDigest, true],
   ] as const) {
     if (
       !value ||
@@ -237,12 +242,48 @@ function technical(root: HTMLElement, job: Job) {
     code.title = value;
     code.textContent = value.length > 22 ? value.slice(0, 14) + "…" : value;
     dd.className = "id";
-    dd.append(
-      code,
-      ...copyControl(code, appMessage("copy") + " " + name, value),
-    );
+    dd.append(code);
+    if (copy)
+      dd.append(...copyControl(code, appMessage("copy") + " " + name, value));
     dl.append(dt, dd);
   }
+}
+
+function partialResult(stages: Job["stages"]) {
+  return (
+    stages?.pdf.status === "succeeded" &&
+    ["failed", "timeout", "canceled", "skipped"].includes(stages.svg.status)
+  );
+}
+function stageText(stages: NonNullable<Job["stages"]>) {
+  return (
+    "PDF: " +
+    statusLabel(stages.pdf.status) +
+    "\nSVG: " +
+    statusLabel(stages.svg.status)
+  );
+}
+function svgRun(stages: Job["stages"]) {
+  return stages && `${stages.svg.attempt} ${stages.svg.status}`;
+}
+function selected(node: Node) {
+  const selection = document.getSelection();
+  return (
+    !!selection && !selection.isCollapsed && selection.containsNode(node, true)
+  );
+}
+// Not every browser anchors the scroll position when content above it changes.
+function keepPosition(root: HTMLElement, update: () => void) {
+  const header =
+    document.querySelector("header.top")?.getBoundingClientRect().bottom ?? 0;
+  const reading = [...root.querySelectorAll(".head,.result,.sec > *")].find(
+    (node) => node.getBoundingClientRect().bottom > Math.max(0, header),
+  );
+  const top = reading?.getBoundingClientRect().top;
+  update();
+  if (top === undefined || !reading?.getClientRects().length) return;
+  const moved = reading.getBoundingClientRect().top - top;
+  if (moved) window.scrollBy({ top: moved, behavior: "instant" });
 }
 
 function svgControls(
@@ -254,11 +295,7 @@ function svgControls(
   runtimeChanged: (actions: HTMLElement, trigger?: HTMLButtonElement) => void,
   again: (ticket: ReturnType<typeof parseRender>) => void,
 ) {
-  const partial =
-    job.stages?.pdf.status === "succeeded" &&
-    ["failed", "timeout", "canceled", "skipped"].includes(
-      job.stages.svg.status,
-    );
+  const partial = partialResult(job.stages);
   const notice = required(
     root.querySelector<HTMLElement>(".svg-notice"),
     ".svg-notice",
@@ -277,6 +314,7 @@ function svgControls(
         count: items.filter((i) => i.type === "svg").length,
       });
     const list = required(section.querySelector("ul"), "ul");
+    list.replaceChildren();
     for (const item of items) {
       const b = artifactButton(
         fetcher,
@@ -294,6 +332,8 @@ function svgControls(
   const changed =
     job.errorCode === "SVG_RUNTIME_CHANGED" ||
     job.stages?.svg.errorCode === "SVG_RUNTIME_CHANGED";
+  notice.hidden = true;
+  notice.replaceChildren();
   if (
     !changed &&
     !partial &&
@@ -374,7 +414,7 @@ function frame(
  ${meta.projectId ? `<a class="link" href="/app/projects/${encodeURIComponent(meta.projectId)}/">${escape(meta.projectName)}</a>` : ""}
  ${meta.createdAt ? `<time>${escape(formatDate(meta.createdAt, appLanguage()))}</time>` : ""}
  <span class="engine">${escape(formatEngine(meta.engine ?? ""))}</span>
- ${meta.retryOfJobId && /^job_[a-f0-9]{32}$/.test(meta.retryOfJobId) ? `<span>${escape(retriedFrom)} <a href="/app/jobs/${meta.retryOfJobId}/">${meta.retryOfJobId}</a></span>` : ""}
+ ${meta.retryOfJobId && /^job_[a-f0-9]{32}$/.test(meta.retryOfJobId) ? `<span>${escape(retriedFrom)} <a href="/app/jobs/${meta.retryOfJobId}/">${m("conversionResult")}</a></span>` : ""}
  </div></div><div class="actions fill"><span class="primary-actions actions"></span><details hidden class="menu"><summary class="btn">${m("more")}<span data-icon="expand"></span></summary><div class="options"></div></details></div></div>
  <p class="notice gap runtime" role="status" data-icon="warning" hidden>${m("thisRerunUsedADifferentTex")}</p>
  <div class="notice gap svg-notice" data-icon="warning" hidden></div>
@@ -396,6 +436,8 @@ export function followJob(
   initial?: { jobTicket: string; expiresAt: string },
   detail?: Conversion,
   retriedFrom = "",
+  changed?: (job: Job) => void,
+  extraFonts?: boolean,
 ) {
   const path = "/app/api/v1/jobs/" + id,
     tracker = jobTracker(fetcher, id, initial);
@@ -411,18 +453,60 @@ export function followJob(
   frame(root, meta, !!detail, retriedFrom);
   const get = (selector: string) =>
     required(root.querySelector<HTMLElement>(selector), selector);
+  const compact = !!root.closest(".document-row");
+  if (compact) {
+    get(".wait .muted").textContent = "";
+    const more = document.createElement("details");
+    more.className = "row-details";
+    more.innerHTML = `<summary class="btn">${m("more")}<span data-icon="expand"></span></summary>`;
+    const result = get(".result");
+    const technical = get(".sec");
+    root.append(more);
+    more.append(result, technical);
+    get(".head .meta").after(get(".issues"));
+    root.insertBefore(get(".reason"), more);
+    root.insertBefore(get(".explanation"), more);
+    more.append(get(".pinned-fonts"));
+  }
   const pins = get(".pinned-fonts");
+  const names = detail ? pinnedNames() : undefined;
   let shownPins: string | undefined;
   function updatePins(owner?: Conversion) {
     const key = JSON.stringify([
       owner?.id,
+      owner?.status,
       owner?.fontIds,
       owner?.fontEvidence?.pinned,
     ]);
     if (key === shownPins) return;
     shownPins = key;
+    names?.reset();
+    const ids = owner?.fontIds;
+    const evidence = owner?.fontEvidence?.pinned;
+    if (
+      // Older completed job summaries can omit both fields. The manifest
+      // still has its own recorded pins, so do not infer a version failure.
+      (detail &&
+        owner?.id === id &&
+        owner.status === "succeeded" &&
+        ids === undefined &&
+        evidence === undefined) ||
+      (((!detail && extraFonts === false) ||
+        (owner?.id === id &&
+          Array.isArray(ids) &&
+          !ids.length &&
+          !evidence &&
+          extraFonts !== true)) &&
+        (ids === undefined || (Array.isArray(ids) && !ids.length)) &&
+        (!evidence ||
+          (Array.isArray(evidence.items) && !evidence.items.length)))
+    ) {
+      pins.replaceChildren();
+      pins.hidden = true;
+      return;
+    }
     pins.hidden = false;
-    showJobPins(pins, id, owner, detail ? fetcher : undefined);
+    showJobPins(pins, id, owner, detail ? fetcher : undefined, names);
   }
   if (detail) updatePins(detail);
   const primary = get(".primary-actions"),
@@ -528,13 +612,15 @@ export function followJob(
       logReason = expiryReason(meta.logRetention);
     const together = log === preview && previewReason === logReason;
     if (preview) {
+      const stamp = formatDate(preview, appLanguage());
       patchReadout(
         get(".explanation"),
         expiryNotice(
           together ? "auxiliaryExpired" : "previewExpired",
-          preview,
+          stamp,
           previewReason,
         ),
+        stamp,
       );
       if (!held(get(".preview")))
         for (const control of root.querySelectorAll<
@@ -543,9 +629,11 @@ export function followJob(
           control.disabled = true;
     }
     if (log) {
+      const stamp = formatDate(log, appLanguage());
       patchReadout(
         get(".log-expiry"),
-        together ? "" : expiryNotice("logExpired", log, logReason),
+        together ? "" : expiryNotice("logExpired", stamp, logReason),
+        stamp,
       );
       for (const save of root.querySelectorAll<HTMLButtonElement>(
         "[data-save-log]",
@@ -565,9 +653,12 @@ export function followJob(
   }
   function showExpired() {
     removeOutputs();
-    get(".explanation").textContent = meta.expiredAt
-      ? expiryNotice("pdfExpired", meta.expiredAt, expiryReason(meta.retention))
-      : appMessage("thisConversionResultHasExpiredAnd");
+    const expired = meta.expiredAt;
+    get(".explanation").innerHTML = expired
+      ? dateHtml(formatDate(expired, appLanguage()), (stamp) =>
+          expiryNotice("pdfExpired", stamp, expiryReason(meta.retention)),
+        )
+      : m("thisConversionResultHasExpiredAnd");
   }
   function showDeleted() {
     pins.replaceChildren();
@@ -587,9 +678,119 @@ export function followJob(
       "couldNotLoadConversionResult",
     );
   }
+  function showSvg(job: Job, owner: Conversion) {
+    svgControls(
+      root,
+      fetcher,
+      tracker,
+      job,
+      !!owner.canRetry && !owner.isFinal,
+      runtimeChanged,
+      (ticket) => {
+        ownerRead?.stop();
+        delete root.dataset.run;
+        void followJob(
+          fetcher,
+          id,
+          root,
+          title,
+          ticket,
+          detail ? { ...meta, status: "queued" } : undefined,
+          retriedFrom,
+          changed,
+          extraFonts,
+        );
+      },
+    );
+  }
+  function updateSvg(job: Job, owner: Conversion) {
+    const notice = get(".svg-notice"),
+      section = get(".svg-artifacts"),
+      focused = document.activeElement;
+    hasSvg = job.artifacts.some((item) => item.relativePath.startsWith("svg/"));
+    technicalText(
+      get(".diagnostic"),
+      [job.errorCode, job.errorMessage].filter(Boolean).join("\n"),
+    );
+    if (runtimeActions) {
+      runtimeActions = undefined;
+      offerRerun();
+    }
+    const inside = notice.contains(focused) || section.contains(focused);
+    showSvg(job, owner);
+    if (!inside || focused?.isConnected) return;
+    const same = [
+      ...root.querySelectorAll<HTMLElement>(
+        ".svg-notice button,.svg-artifacts button",
+      ),
+    ].find((button) => button.textContent === focused?.textContent);
+    (
+      same ??
+      (section.hidden
+        ? primary.querySelector<HTMLElement>("[data-pdf]")
+        : section.querySelector("summary"))
+    )?.focus({ preventScroll: true });
+  }
+  function showStatus(owner: Conversion) {
+    if (!held(get(".meta"))) {
+      patchReadout(
+        get(".meta .state span"),
+        jobStatusLabel(owner.status, owner.stages),
+      );
+      get(".meta .state").dataset.icon = statusIcon(
+        TERMINAL_JOB_STATUSES.has(owner.status) &&
+          owner.status !== "expired" &&
+          partialResult(owner.stages)
+          ? "partial"
+          : owner.status,
+      );
+    }
+    if (owner.stages) technicalText(get(".stage"), stageText(owner.stages));
+    const notice = get(".svg-notice");
+    if (
+      active(owner.status) &&
+      !notice.contains(document.activeElement) &&
+      !selected(notice)
+    )
+      notice.hidden = true;
+  }
   // After the worker stops, keep the owner's access and retention in sync.
   // The preview, diagnostics and log are local reads and stay in place.
   function observeResult(job: Job) {
+    let latest = meta,
+      shownSvg = svgRun(job.stages);
+    // SVG can be retried on the same Job from another tab, the admin page or MCP.
+    const svgResult: RefreshSource = {
+      url: "/api/v1/jobs/" + id,
+      ready: () =>
+        !!latest.stages &&
+        TERMINAL_JOB_STATUSES.has(latest.status) &&
+        latest.status !== "expired" &&
+        svgRun(latest.stages) !== shownSvg,
+      async read(url, init) {
+        const response = await tracker.read(url, init);
+        // The owner's read tells an expired result from a deleted Job.
+        if (response.status !== 404 && response.status !== 410) return response;
+        await response.body?.cancel();
+        return Response.json(null);
+      },
+      change(raw) {
+        if (raw === null) return;
+        const next = parseJobStatus(raw, id);
+        if (
+          !next.stages ||
+          !TERMINAL_JOB_STATUSES.has(next.status) ||
+          next.status === "expired"
+        )
+          return;
+        if (selected(get(".svg-notice")) || selected(get(".svg-artifacts")))
+          return false;
+        shownSvg = svgRun(next.stages);
+        keepPosition(root, () => {
+          updateSvg(next, latest);
+        });
+      },
+    };
     const observation = {
       mode: "list",
       sources: [
@@ -612,6 +813,7 @@ export function followJob(
             const owner = raw as Conversion;
             updatePins(owner);
             const next = { ...owner, id };
+            latest = next;
             if (
               next.status === meta.status &&
               next.canRetry === meta.canRetry &&
@@ -622,10 +824,14 @@ export function followJob(
               next.retentionExpiresAt === meta.retentionExpiresAt &&
               next.hasOutputs === meta.hasOutputs &&
               next.projectName === meta.projectName &&
-              next.projectId === meta.projectId
+              next.projectId === meta.projectId &&
+              (!next.stages || svgRun(next.stages) === svgRun(meta.stages))
             )
               return;
             invalidateConfirmation(id);
+            keepPosition(root, () => {
+              showStatus(next);
+            });
             if (
               held(menu) ||
               held(primary) ||
@@ -637,12 +843,6 @@ export function followJob(
               return false;
             const prior = meta;
             meta = next;
-            const state = get(".meta .state");
-            patchReadout(
-              get(".meta .state span"),
-              jobStatusLabel(meta.status, meta.stages),
-            );
-            state.dataset.icon = statusIcon(meta.status);
             const project = root.querySelector<HTMLElement>(".meta .link");
             if (project) {
               project.hidden = !meta.projectId;
@@ -666,23 +866,36 @@ export function followJob(
               meta.retentionExpiresAt !== prior.retentionExpiresAt ||
               meta.status !== prior.status
             ) {
-              patchReadout(get(".outputs p"), outputState(meta));
+              const stamp = outputDeadline(meta);
+              patchReadout(get(".outputs p"), outputState(meta, stamp), stamp);
               retention?.changed();
             }
             for (const node of root.querySelectorAll(
               '[data-mutation="retry"],[data-mutation="final"],[data-mutation="svg"]',
             ))
               node.remove();
-            if (!meta.canRetry || meta.isFinal || meta.status === "expired")
+            if (
+              !active(meta.status) &&
+              (!meta.canRetry || meta.isFinal || meta.status === "expired")
+            )
               root.querySelector('[data-mutation="retry-svg"]')?.remove();
             if (meta.status === "expired" && meta.canRetry) {
               primary.querySelector(".primary")?.classList.remove("primary");
               add(meta, primary, "retry", true);
             }
-            if (!active(meta.status)) terminalActions();
-            else menu.hidden = true;
+            keepPosition(root, () => {
+              const cancel = primary.querySelector('[data-mutation="cancel"]');
+              if (!active(meta.status)) {
+                cancel?.remove();
+                terminalActions();
+              } else {
+                menu.hidden = true;
+                if (!cancel) add(meta, primary, "cancel");
+              }
+            });
           },
         },
+        svgResult,
       ],
       event(e) {
         if (e.status === 401 || e.status === 403) updatePins();
@@ -699,7 +912,7 @@ export function followJob(
       refresh: () => ownerRead?.refresh(),
     };
     const section = get(".sec");
-    section.append(productionDetails(fetcher, id));
+    section.append(productionDetails(fetcher, id, names));
     const compare =
       meta.projectId && primary.querySelector("[data-pdf]")
         ? installComparison(page, section, meta.projectId, id)
@@ -769,6 +982,7 @@ export function followJob(
           __APP_BROWSER_PAGE__ === "history")
       )
         observeResult(job);
+      if (success && job) changed?.(job);
       resolve(success);
     };
     // The PDF button stays in place when the SVG stage finishes.
@@ -779,12 +993,7 @@ export function followJob(
     function render(job: Job) {
       const terminal = TERMINAL_JOB_STATUSES.has(job.status);
       const state = get(".meta .state");
-      const partial =
-        job.stages?.pdf.status === "succeeded" &&
-        ["failed", "timeout", "canceled", "skipped"].includes(
-          job.stages.svg.status,
-        ) &&
-        job.status !== "expired";
+      const partial = partialResult(job.stages) && job.status !== "expired";
       const failed =
         !partial && ["failed", "timeout", "rejected"].includes(job.status);
       if (root.dataset.run !== job.status) invalidateConfirmation(id);
@@ -817,14 +1026,7 @@ export function followJob(
           add(meta, primary, "cancel");
       }
       if (terminal) patchReadout(get(".reason"), "");
-      if (job.stages)
-        technicalText(
-          get(".stage"),
-          "PDF: " +
-            statusLabel(job.stages.pdf.status) +
-            " / SVG: " +
-            statusLabel(job.stages.svg.status),
-        );
+      if (job.stages) technicalText(get(".stage"), stageText(job.stages));
       const runtimeDigest = job.runtimeDigest ?? meta.runtimeDigest;
       const previousRuntimeDigest =
         job.previousRuntimeDigest ?? meta.previousRuntimeDigest;
@@ -882,7 +1084,7 @@ export function followJob(
           )
             link.focus();
         }
-        required(out.querySelector("p"), "p").textContent = outputState({
+        required(out.querySelector("p"), "p").innerHTML = outputStateHtml({
           ...meta,
           retentionExpiresAt: meta.retentionExpiresAt ?? job.retentionExpiresAt,
         });
@@ -891,8 +1093,17 @@ export function followJob(
         !meta.previewExpiresAt ||
         Date.parse(meta.previewExpiresAt) > Date.now() ||
         job.previews.length
-      )
-        pager(fetcher, tracker, job, root);
+      ) {
+        const more = root.querySelector<HTMLDetailsElement>(".row-details");
+        if (more && !more.open) {
+          more.ontoggle = () => {
+            if (more.open) {
+              more.ontoggle = null;
+              pager(fetcher, tracker, job, root);
+            }
+          };
+        } else pager(fetcher, tracker, job, root);
+      }
       if (!terminal) return;
       primary.querySelector('[data-mutation="cancel"]')?.remove();
       hasSvg = job.artifacts.some((item) =>
@@ -916,37 +1127,17 @@ export function followJob(
           `<a class="btn ${fixIsPrimary ? "primary" : ""}" data-edit href="${escape(edit)}">${m("editTex")}</a>`,
         );
       if (failed) {
-        primary.insertAdjacentHTML(
-          "beforeend",
-          `<a class="btn ${fixIsPrimary && !edit ? "primary" : ""}" href="/app/">${m(edit ? "reselect" : "chooseFixed")}</a>`,
-        );
-        get(".oneoff").hidden = !!edit;
+        const fix = `<a class="btn ${fixIsPrimary && !edit ? "primary" : ""}" data-choose-fixed href="/app/">${m("chooseFixed")}</a>`;
+        primary.insertAdjacentHTML("beforeend", fix);
+        if (compact)
+          get(".row-details > summary").insertAdjacentHTML("afterend", fix);
+        get(".oneoff").hidden = !!edit || !detail;
       }
       if (detail) {
         if (job.stages) meta.stages = job.stages;
         terminalActions();
       }
-      svgControls(
-        root,
-        fetcher,
-        tracker,
-        job,
-        !!meta.canRetry && !meta.isFinal,
-        runtimeChanged,
-        (ticket) => {
-          ownerRead?.stop();
-          delete root.dataset.run;
-          void followJob(
-            fetcher,
-            id,
-            root,
-            title,
-            ticket,
-            detail ? { ...meta, status: "queued" } : undefined,
-            retriedFrom,
-          );
-        },
-      );
+      showSvg(job, meta);
       void showDiagnostics(fetcher, tracker, job, meta, root, failed).catch(
         showError,
       );
@@ -1028,7 +1219,10 @@ export function followJob(
           change(raw) {
             const owner = ownerOnly ? (raw as Conversion) : undefined;
             const job = owner ? expiredJob : parseJobStatus(raw, id);
-            if (!TERMINAL_JOB_STATUSES.has(job.status)) return render(job);
+            if (!TERMINAL_JOB_STATUSES.has(job.status)) {
+              changed?.(job);
+              return render(job);
+            }
             invalidateConfirmation(id);
             if (
               cancelHeld() ||

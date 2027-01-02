@@ -4,10 +4,10 @@ category: AI a MCP
 title: Připojení k AI (Vlastní server)
 description: Připojte ChatGPT nebo Claude k vlastnímu serveru Renderer a spravujte přístup.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.9.0"
-revision: "4e911f1b5d64"
-translatedFrom: "bad5ca51c41a"
+revision: "e4021d13e079"
+translatedFrom: "dfd0754ec736"
 ---
 
 Tento návod je pro připojení k vlastnímu serveru přes veřejnou bránu. [Připojení k AI (Tento web)](/cs/docs/mcp/)
@@ -71,7 +71,7 @@ Při připojení ke staršímu Rendereru přes HTTPS zobrazí brána nezaškrtnu
 
 Pokud se zobrazí výzva k výběru oprávnění, vraťte se a jedno vyberte. Při připojení kódem přes staršího agenta zobrazí Renderer nezaškrtnuté políčko pro rušení pouze na žádost aplikace. Mazání takto povolit nelze.
 
-Na bráně zkontrolujte **Server**, **Účet** a **Oprávnění**. Zvolte **Potvrdit připojení**.
+Na bráně zkontrolujte **Server**, **Účet** a **Oprávnění**. Pokud chybí adresa nebo název účtu, rozbalte položku a ověřte identifikátor. Pokud vše souhlasí, zvolte **Povolit připojení**.
 
 **První zpráva pro ověření připojení**
 

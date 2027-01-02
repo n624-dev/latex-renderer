@@ -1382,6 +1382,8 @@ and skips activation when the resolved digest and local Runtime are current.
 An explicit normal mode keeps the active Base during application reconciliation.
 A period image with the same TeX Live date is also skipped when its Debian
 snapshot is older, so changing to Weekly does not undo a newer revision.
+The manager saves the digest and dates of a skipped period image. Later checks
+pull it again only if the tag moves or the active Base changes.
 
 Select a revision with `{"mode":"revision","value":"2026-12-03-r2"}`,
 `n624-latex admin tex apply --image 2026-12-03-r2`, or the date field in Admin.

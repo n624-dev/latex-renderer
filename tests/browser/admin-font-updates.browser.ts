@@ -1,7 +1,8 @@
-import { checkTextReflow } from "../helpers/browser-layout.js";
+import { familyFixture } from "../fixtures/fonts.js";
+import { checkSingleLine, checkTextReflow } from "../helpers/browser-layout.js";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import {
   afterAll,
   afterEach,
@@ -10,14 +11,17 @@ import {
   it,
   onTestFinished,
 } from "vitest";
-import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
-import { openAdminPage } from "../helpers/admin-page.js";
 import {
-  holdResponse,
-  launchTestBrowser,
-  triggerRefreshAndWaitForBody,
-} from "../helpers/browser-engine.js";
-import { fontUpdateFixture } from "../helpers/font-update-view.js";
+  adminCatalog,
+  createAdminMessage,
+} from "../../apps/admin-web/src/admin-messages.js";
+import { fontUpdateViewLimit } from "../../packages/contracts/src/font-supply.js";
+import { openAdminPage } from "../helpers/admin-page.js";
+import { launchTestBrowser } from "../helpers/browser-engine.js";
+import {
+  fontUpdateFixture,
+  initialFontPolicy,
+} from "../helpers/font-update-view.js";
 
 let browser: Browser;
 let page: Page;
@@ -86,6 +90,8 @@ async function open(locale: "en" | "ja" | "de", value = fontUpdateFixture()) {
     (route, url) => {
       const request = route.request();
       expect(request.method()).toBe("GET");
+      if (url.endsWith("/system/font-fetch-policy"))
+        return route.fulfill({ json: initialFontPolicy });
       if (url.endsWith("/system/font-updates")) {
         expect(request.headers()["x-expected-admin-actor"]).toBe(
           "owner:user_owner",
@@ -104,10 +110,6 @@ async function open(locale: "en" | "ja" | "de", value = fontUpdateFixture()) {
             fontsourcePaused: true,
           },
         });
-      if (url.endsWith("/system/ticket-keys"))
-        return route.fulfill({
-          json: { activeKid: "active", verificationKids: [] },
-        });
       return route.fulfill({ json: { items: [] } });
     },
     {
@@ -121,10 +123,27 @@ async function open(locale: "en" | "ja" | "de", value = fontUpdateFixture()) {
       json: { role: "owner", userId: state.userId, displayLocale: locale },
     });
   });
-  await page.goto(baseURL + "/admin/system/?locale=" + locale);
-  const panel = page.locator("#font-updates");
+  await page.route("**/app/api/v1/fonts/families**", (route) =>
+    route.fulfill({ json: familyFixture("shared") }),
+  );
+  await page.goto(baseURL + "/admin/fonts/?locale=" + locale);
+  await page.locator("#font-shared .row-options > summary").waitFor();
+  await page.locator("#font-log > summary").click();
+  const panel = page.locator("#font-log > div");
   await panel.locator("h3").waitFor();
   return { state, reads, unchangedTags, panel };
+}
+
+function historyValues(history: Locator, label: string) {
+  return history
+    .locator("dt")
+    .evaluateAll(
+      (nodes, name) =>
+        nodes
+          .filter((node) => node.textContent === name)
+          .map((node) => node.nextElementSibling?.textContent),
+      label,
+    );
 }
 
 async function refresh() {
@@ -134,7 +153,7 @@ async function refresh() {
 }
 
 for (const locale of ["en", "ja", "de"] as const)
-  it(`shows saved preferences, quota and bounded history in ${locale}`, async ({
+  it(`shows bounded diagnostic history without quota or inactive controls in ${locale}`, async ({
     annotate,
   }) => {
     const value = fontUpdateFixture();
@@ -158,18 +177,11 @@ for (const locale of ["en", "ja", "de"] as const)
     if (locale === "de")
       await page.setViewportSize({ width: 320, height: 844 });
     const t = adminCatalog(locale);
-    expect(
-      await panel
-        .locator("button:not([data-font-edit]),input,form,select")
-        .count(),
-    ).toBe(0);
-    expect(await panel.locator("button[data-font-edit]").count()).toBe(1);
-    expect(await panel.locator("button[data-font-edit]").innerText()).toBe(
-      t.edit,
-    );
-    expect(await panel.locator("a").getAttribute("href")).toBe(
-      "/admin/notifications/",
-    );
+    expect(await panel.locator("button,input,form,select").count()).toBe(0);
+    expect(await panel.innerText()).not.toContain(t.fontSaved);
+    expect(await panel.innerText()).not.toContain("KiB");
+    expect(await page.locator("h1").innerText()).toBe(t.fonts);
+    expect(await panel.innerText()).not.toContain(t.fontUpdatesOff);
     expect(
       await page.getByText(t.fontsourcePaused, { exact: false }).count(),
     ).toBe(1);
@@ -177,24 +189,38 @@ for (const locale of ["en", "ja", "de"] as const)
       t.fontCollection,
       t.fontLastDeferral,
       t.fontBackupRunning,
-      t.fontCheckedAt,
-      checkedAt,
+      t.checkedAt,
     ]) {
       const field = panel.getByText(text, { exact: true });
       expect(await field.count()).toBe(1);
       expect(await field.isVisible()).toBe(true);
     }
+    expect(await panel.locator("h4").allTextContents()).toEqual([
+      t.fontCollection,
+    ]);
+    expect(await historyValues(panel, t.fontLastDeferral)).toEqual([
+      t.fontBackupRunning,
+    ]);
+    expect(await panel.getByText(t.disabled, { exact: true }).count()).toBe(0);
     expect(
-      await panel
-        .getByText(t.fontCollection, { exact: true })
-        .evaluate((node) => node.nextElementSibling?.textContent),
-    ).toBe(t.disabled);
+      await panel.getByText(t.fontFixedCollection, { exact: true }).count(),
+    ).toBe(0);
+    expect(
+      await panel.locator(".font-settings > div > dl dt").allTextContents(),
+    ).toEqual([t.fontLastDeferral, t.checkedAt]);
+    const checked = panel.locator("time");
+    expect(await checked.getAttribute("datetime")).toBe(checkedAt);
+    expect(await checked.innerText()).toContain("2026");
+    expect(await checked.innerText()).not.toMatch(/UTC|\d{2}:\d{2}:\d{2}/);
+    expect(await page.locator("main .tz").count()).toBe(1);
     expect(await panel.textContent()).not.toContain("backup_running");
-    await panel.locator("summary").click();
-    const rows = panel.locator("details dl");
+    await panel.locator("#font-target-42 summary").click();
+    await panel.locator("#font-history-42 summary").click();
+    const rows = panel.locator("#font-history-42 dl");
     expect(await rows.nth(1).innerText()).not.toContain(t.fontRetired);
     const retired = await rows.last().innerText();
     expect(retired).toContain(t.succeeded);
+    expect(retired).toMatch(/\d{2}:\d{2}:00/);
     expect(retired).toContain(t.fontRetired);
     expect(retired).not.toContain(t.fontRetained);
     expect(
@@ -203,47 +229,161 @@ for (const locale of ["en", "ja", "de"] as const)
         .count(),
     ).toBe(0);
     const text = await panel.innerText();
+    expect(text).not.toMatch(/#42|debian-main/);
     for (const item of [
-      t.fontUpdatesOff,
-      t.fontSaved,
-      t.fontHolds,
-      "2 KiB / 8 KiB / 6 KiB",
-      "#42",
-      "official-pack",
+      "Debian",
       "r18",
       t.fontActive,
       "r4",
       t.fontLastGood,
       "r2",
-      t.fontPinned,
-      t.enabled,
-      t.disabled,
       t.fontValidation,
       t.fontRetained,
       t.succeeded,
       t.failed,
     ])
       expect(text).toContain(item);
-    expect(await panel.getByText(t.fontRecent, { exact: false }).count()).toBe(
-      2,
+    const message = createAdminMessage(t);
+    const limit = { count: fontUpdateViewLimit };
+    expect(await panel.locator("p").allTextContents()).toEqual([
+      message("fontRecentTargets", limit),
+    ]);
+    expect(await panel.locator("#font-history-42 summary").innerText()).toBe(
+      `${t.texHistory} (${message("fontHistoryLimit", limit)})`,
     );
+    expect(text).not.toContain(t.fontRecent);
+    expect(await rows.locator("dt").allTextContents()).not.toContain(t.role);
+    expect(await rows.first().locator("dt").allTextContents()).not.toContain(
+      t.fontVersionState,
+    );
+    expect(await historyValues(rows.first(), t.reason)).toEqual([
+      t.fontValidation,
+    ]);
+    expect(await historyValues(rows, t.fontVersionState)).toEqual([
+      t.fontRetained,
+      t.fontRetired,
+    ]);
     if (locale === "de") {
       await checkTextReflow(panel, { stackedValues: true });
-      await panel.locator("[data-font-edit]").click();
-      const dialog = page.locator("dialog[open]");
-      await dialog.getByRole("checkbox", { name: t.fontWeekly }).waitFor();
-      expect(await dialog.innerText()).toContain(t.fontPinned);
-      await checkTextReflow(dialog);
-      await page.keyboard.press("Escape");
     }
     if (process.env.CI)
       await annotate(
-        "System font updates with past deferral and retired version " + locale,
+        "Font updates with past deferral and retired version " + locale,
         {
           body: await page.screenshot({ fullPage: true }),
           contentType: "image/png",
         },
       );
+  });
+
+for (const locale of ["ja", "en"] as const)
+  it(`aligns font history values and keeps short endings together in ${locale}`, async () => {
+    const value = fontUpdateFixture();
+    const target = value.targets[0];
+    const success = target?.history[1];
+    if (!target || !success) throw new Error("Missing successful operation");
+    success.retired = true;
+    target.retirement = {
+      collection: "disabled",
+      lastDeferral: {
+        reason: "upload_protection_unknown",
+        checkedAt: "2026-12-29T01:02:03.004Z",
+      },
+    };
+    const { panel } = await open(locale, value);
+    const t = adminCatalog(locale);
+    expect(await historyValues(panel, t.fontLastDeferral)).toEqual([
+      t.fontUploadProtection,
+    ]);
+    expect(t.fontUploadProtection).toMatch(
+      locale === "ja" ? /読み取り/ : /reading the fonts/,
+    );
+    expect(t.fontUploadProtection).not.toMatch(/送信|upload/i);
+    expect(await panel.getByText(t.disabled, { exact: true }).count()).toBe(0);
+    const history = panel.locator("#font-history-42");
+    const summary = history.locator("summary");
+    await summary.click();
+    const retired = history.getByText(adminCatalog(locale).fontRetired, {
+      exact: true,
+    });
+    await retired.waitFor();
+    for (const width of [1280, 320, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await checkTextReflow(panel, { stackedValues: width < 481 });
+      await checkSingleLine(panel.locator("time"));
+      const dates = history.locator(".nowrap");
+      expect(await dates.count()).toBe(4);
+      for (const date of await dates.all()) await checkSingleLine(date);
+      if (width === 1280) {
+        const left = await history
+          .locator("dd")
+          .evaluateAll((nodes) =>
+            nodes.map((node) => node.getBoundingClientRect().left),
+          );
+        expect(new Set(left).size).toBe(1);
+      } else if (locale === "ja") {
+        await checkSingleLine(panel.locator("p"));
+      } else {
+        for (const field of [summary, retired]) {
+          const lastLine = await field.evaluate((node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const rects = Array.from(range.getClientRects());
+            const last = rects.at(-1);
+            if (!last) throw new Error("Missing text");
+            return (
+              rects
+                .filter(
+                  (rect) => rect.bottom > last.top && rect.top < last.bottom,
+                )
+                .reduce((width, rect) => width + rect.width, 0) /
+              parseFloat(getComputedStyle(node).fontSize)
+            );
+          });
+          expect(lastLine, field.toString()).toBeGreaterThan(4);
+        }
+      }
+    }
+  });
+
+for (const truncated of [false, true])
+  it(`keeps each history limit independent when target truncation is ${truncated}`, async () => {
+    const value = fontUpdateFixture();
+    const target = value.targets[0];
+    const success = target?.history[1];
+    const failure = target?.history[0];
+    if (!target || !success || !failure) throw new Error("Missing history");
+    value.truncated = truncated;
+    target.historyTruncated = !truncated;
+    target.history = [
+      { ...success, role: "staged", status: "running", finishedAt: null },
+      { ...failure, failure: "preparation" },
+      { ...success, role: "active" },
+      { ...success, role: "last_good" },
+    ];
+    const { panel } = await open("ja", value);
+    await page.setViewportSize({ width: 320, height: 844 });
+    const t = adminCatalog("ja");
+    const message = createAdminMessage(t);
+    const limit = { count: fontUpdateViewLimit };
+    expect(await panel.locator("p").allTextContents()).toEqual(
+      truncated ? [message("fontRecentTargets", limit)] : [],
+    );
+    const history = panel.locator("#font-history-42");
+    const summary = history.locator("summary");
+    expect(await summary.innerText()).toBe(
+      `${t.texHistory} (${truncated ? "4" : message("fontHistoryLimit", limit)})`,
+    );
+    await summary.click();
+    expect(await historyValues(history, t.fontVersionState)).toEqual([
+      t.fontStaged,
+      t.fontActive,
+      t.fontLastGood,
+    ]);
+    expect(await historyValues(history.locator("dl").nth(1), t.reason)).toEqual(
+      [t.fontPreparation],
+    );
+    await checkTextReflow(panel, { stackedValues: true });
   });
 
 it("refreshes a past check without changing target revision or duplicating rows", async () => {
@@ -262,6 +402,11 @@ it("refreshes a past check without changing target revision or duplicating rows"
   await refresh();
   await field(t.fontExclusion).waitFor();
   expect(await field(t.fontBackupRunning).count()).toBe(0);
+  target.retirement.lastDeferral = { reason: "run_record_unknown", checkedAt };
+  state.tag = '"incomplete"';
+  await refresh();
+  await field(t.fontRunRecord).waitFor();
+  expect(await field(t.fontExclusion).count()).toBe(0);
   await refresh();
   await expect.poll(() => unchangedTags.at(-1)).toBe(state.tag);
   expect(await field(t.fontLastDeferral).count()).toBe(1);
@@ -270,19 +415,27 @@ it("refreshes a past check without changing target revision or duplicating rows"
   await refresh();
   await field(t.fontUnknownReason).waitFor();
   expect(await field(t.fontExclusion).count()).toBe(0);
-  expect(await field(checkedAt).count()).toBe(1);
+  expect(await panel.locator(`time[datetime="${checkedAt}"]`).count()).toBe(1);
   target.retirement.lastDeferral = null;
   state.tag = '"empty"';
   await refresh();
   await field(t.fontLastDeferral).waitFor({ state: "detached" });
-  expect(await field(t.fontCollection).count()).toBe(1);
-  expect(await field(checkedAt).count()).toBe(0);
+  expect(await field(t.fontCollection).count()).toBe(0);
+  expect(await field(t.disabled).count()).toBe(0);
+  expect(await panel.locator(".font-settings > div > dl").count()).toBe(0);
+  expect(await panel.locator(`time[datetime="${checkedAt}"]`).count()).toBe(0);
   expect(await field(t.fontUnknownReason).count()).toBe(0);
+  target.retirement.lastDeferral = { reason: "backup_running", checkedAt };
+  state.tag = '"recorded"';
+  await refresh();
+  await field(t.fontBackupRunning).waitFor();
+  expect(await field(t.fontCollection).count()).toBe(1);
   delete target.retirement;
   state.tag = '"legacy"';
   await refresh();
   await field(t.fontCollection).waitFor({ state: "detached" });
-  expect(await panel.locator("[data-font-edit]").count()).toBe(1);
+  expect(await field(t.fontLastDeferral).count()).toBe(0);
+  expect(await panel.locator("[data-font-edit]").count()).toBe(0);
 });
 
 it("explains only the cancellation with a recorded storage change", async () => {
@@ -296,9 +449,9 @@ it("explains only the cancellation with a recorded storage change", async () => 
     cancelled,
   ];
   const { panel } = await open("ja", value);
-  await panel.locator("summary").click();
+  await panel.locator("#font-history-42 summary").click();
   const t = adminCatalog("ja");
-  const rows = panel.locator("details dl");
+  const rows = panel.locator("#font-history-42 dl");
   const changed = await rows.first().innerText();
   expect(changed).toContain(t.failed);
   expect(changed).toContain(t.fontCancelled);
@@ -311,57 +464,69 @@ it("explains only the cancellation with a recorded storage change", async () => 
 
 it("revalidates without losing focus, selection or open history and clears on an actor switch", async () => {
   const { panel, state, reads, unchangedTags } = await open("en");
-  const summary = panel.locator("summary");
+  const summary = panel.locator("#font-history-42 summary");
   await summary.click();
   await summary.focus();
-  const heading = panel.locator("h3");
+  await panel.locator("#font-target-42 summary").click();
+  await summary.focus();
+  const heading = panel.locator("#font-target-42 dl");
 
   state.value = fontUpdateFixture(19);
   state.tag = '"second"';
-  const recheck = page.waitForResponse("**/admin/api/v1/me");
+  const recheck = page.waitForResponse("**/admin/api/v1/system/font-updates");
   await refresh();
-  await recheck;
+  await (await recheck).finished();
+
   expect(reads.at(-1)).toBe('"first"');
   expect(
     await summary.evaluate((node) => node === document.activeElement),
   ).toBe(true);
   expect(await heading.textContent()).toContain("r18");
-  await panel.locator("a").focus();
+  await page.locator("#font-log > summary").focus();
   await heading.evaluate((node) =>
     document.getSelection()?.selectAllChildren(node),
   );
   const before = unchangedTags.length;
-  const checked = page.waitForResponse("**/admin/api/v1/me");
+  const checked = page.waitForResponse("**/admin/api/v1/system/font-updates");
   await refresh();
-  await checked;
+  await (await checked).finished();
   expect(unchangedTags.slice(before)).toEqual(['"second"']);
   expect(
     await page.evaluate(() => document.getSelection()?.toString()),
   ).toContain("r18");
   await page.evaluate(() => document.getSelection()?.removeAllRanges());
-  await panel.locator("a").focus();
+  await page.locator("#font-log > summary").focus();
   await refresh();
   await expect.poll(() => heading.textContent()).toContain("r19");
-  expect(await panel.locator("details[open]").count()).toBe(1);
-  state.userId = "another_owner";
+  expect(await panel.locator("details[open]").count()).toBe(2);
   await summary.focus();
+  expect(
+    await summary.evaluate((node) => node === document.activeElement),
+  ).toBe(true);
+  state.userId = "another_owner";
   await refresh();
-  await panel
+  await page
+    .locator("#font-updates")
     .getByText(adminCatalog("en").unavailable, { exact: true })
     .waitFor();
   expect(reads.at(-1)).toBe('"second"');
-  expect(await panel.textContent()).not.toContain("official-pack");
+  expect(await page.locator("#font-updates").textContent()).not.toContain(
+    "Debian",
+  );
+  expect(await page.locator("#font-updates").textContent()).not.toContain(
+    "debian-main",
+  );
 });
 
 it("rejects B's conditional snapshot even when the session switches back to A before /me", async () => {
-  const { panel, state } = await open("en");
+  const { state } = await open("en");
   const other = fontUpdateFixture(99);
-  state.userId = "another_owner";
+  const changedActor = "another_owner";
   await page.route(
     "**/admin/api/v1/system/font-updates",
     (route) => {
       const headers = route.request().headers();
-      const actor = `owner:${state.userId}`;
+      const actor = `owner:${changedActor}`;
       state.userId = "user_owner";
       const expected = headers["x-expected-admin-actor"];
       // An unbound caller would receive B's data, then read A from /me.
@@ -380,13 +545,16 @@ it("rejects B's conditional snapshot even when the session switches back to A be
   });
   expect(result.status()).toBe(403);
   expect(state.userId).toBe("user_owner");
-  await panel
+  await page
+    .locator("#font-updates")
     .getByText(adminCatalog("en").unavailable, { exact: true })
     .waitFor();
-  expect(await panel.textContent()).not.toMatch(/r18|r99|official-pack|KiB/);
+  expect(await page.locator("#font-updates").textContent()).not.toMatch(
+    /r18|r99|Debian|debian-main|KiB/,
+  );
 });
 
-it("withholds stale, malformed and failed reads without disabling System", async ({
+it("withholds stale, malformed and failed reads without disabling restore checks", async ({
   annotate,
 }) => {
   const { panel, state } = await open("en");
@@ -407,7 +575,9 @@ it("withholds stale, malformed and failed reads without disabling System", async
     if (failure === "offline") state.status = 503;
     await refresh();
     await panel.getByText(t.unavailable, { exact: true }).waitFor();
-    expect(await panel.textContent()).not.toMatch(/official-pack|private|KiB/);
+    expect(await panel.textContent()).not.toMatch(
+      /Debian|debian-main|private|KiB/,
+    );
     expect(await page.locator("#fontsource-preview").isEnabled()).toBe(true);
     if (process.env.CI && failure === "offline")
       await annotate("Font status unavailable", {
@@ -431,300 +601,16 @@ it("distinguishes an empty account from a denied read and hides private data on 
   await panel.getByText(t.none, { exact: true }).waitFor();
   expect(await panel.locator("button,input,form,select").count()).toBe(0);
   expect(await panel.textContent()).not.toContain(t.fontRecent);
-  expect(await panel.textContent()).toContain("2 KiB");
+  expect(await panel.locator("p,details").count()).toBe(0);
+  expect(await panel.textContent()).not.toContain("KiB");
   state.status = 403;
   await refresh();
-  await panel.getByText(t.unavailable, { exact: true }).waitFor();
-  expect(await panel.textContent()).not.toContain("2 KiB");
+  await page
+    .locator("#font-updates")
+    .getByText(t.unavailable, { exact: true })
+    .waitFor();
+  expect(await page.locator("#font-updates").textContent()).not.toContain(
+    "2 KiB",
+  );
   expect(await panel.getByText(t.none, { exact: true }).count()).toBe(0);
-});
-
-const endpoint = "**/admin/api/v1/system/font-updates";
-const changed = {
-  enabled: false,
-  normalUpdates: true,
-  securityUpdates: false,
-  pinned: true,
-};
-function savedReply() {
-  const { sources, effective, fontsourcePaused } = fontUpdateFixture();
-  return {
-    sources,
-    effective,
-    fontsourcePaused,
-    id: 42,
-    revision: 19,
-    configured: changed,
-  };
-}
-
-async function beginEdit(locale: "ja" | "en" = "en") {
-  const context = await open(locale);
-  const { panel } = context;
-  await panel.locator("[data-font-edit]").click();
-  const dialog = page.locator("dialog[open]");
-  expect(await dialog.locator("input").count()).toBe(4);
-  expect(await dialog.innerText()).toContain(adminCatalog(locale).fontPinned);
-  expect(await dialog.innerText()).toContain(
-    adminCatalog(locale).fontUpdatesOff,
-  );
-  const enabled = dialog.locator("[name=enabled]");
-  const weekly = dialog.locator("[name=normalUpdates]");
-  const security = dialog.locator("[name=securityUpdates]");
-  expect(await enabled.isChecked()).toBe(true);
-  expect(await weekly.isChecked()).toBe(false);
-  expect(await security.isChecked()).toBe(true);
-  await enabled.uncheck();
-  expect(await security.isChecked()).toBe(true);
-  await weekly.check();
-  await security.uncheck();
-  const reason = dialog.locator("[name=reason]");
-  const submit = dialog.locator("button[type=submit]");
-  await reason.fill("  Review  ");
-  return { ...context, reason, dialog, submit };
-}
-
-for (const locale of ["ja", "en"] as const)
-  it(`saves independent choices once and reloads the guarded snapshot in ${locale}`, async ({
-    annotate,
-  }) => {
-    const { panel, state, reason, dialog, submit, reads } =
-      await beginEdit(locale);
-    const t = adminCatalog(locale);
-    const gate = holdResponse();
-    const writes: unknown[] = [];
-    await page.route(endpoint, async (route) => {
-      const request = route.request();
-      if (request.method() !== "PATCH") return route.fallback();
-      writes.push(request.postDataJSON());
-      expect(request.headers()).toMatchObject({
-        "x-expected-admin-actor": "owner:user_owner",
-        "x-csrf-token": "fixture-csrf",
-        "content-type": "application/json",
-      });
-      await gate.wait;
-      return route.fulfill({ json: savedReply() });
-    });
-    onTestFinished(() => gate.release());
-    await reason.fill("   ");
-    await submit.click();
-    expect(
-      await reason.evaluate((input: HTMLInputElement) => input.validity.valid),
-    ).toBe(false);
-    expect(writes).toEqual([]);
-    expect(await reason.getAttribute("maxlength")).toBe("500");
-    await reason.fill("  Review  ");
-    await reason.focus();
-    await reason.selectText();
-    state.tag = '"capacity"';
-    state.value.capacity = {
-      usedBytes: 4096,
-      limitBytes: 8192,
-      remainingBytes: 4096,
-    };
-    await triggerRefreshAndWaitForBody(
-      page,
-      "/admin/api/v1/me",
-      "visibilitychange",
-    );
-    expect(
-      await reason.evaluate((input: HTMLInputElement) => [
-        document.activeElement === input,
-        input.selectionStart,
-        input.selectionEnd,
-      ]),
-    ).toEqual([true, 0, 10]);
-    expect(
-      await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth),
-    ).toBe(true);
-    if (process.env.CI)
-      await annotate("Font preferences " + locale, {
-        body: await page.screenshot(),
-        contentType: "image/png",
-      });
-    await submit.click();
-    await expect.poll(() => writes.length).toBe(1);
-    expect(await submit.isDisabled()).toBe(true);
-    await dialog
-      .locator("form")
-      .evaluate((form: HTMLFormElement) => form.requestSubmit());
-    state.value = fontUpdateFixture(19);
-    const row = state.value.targets[0];
-    if (!row) throw new Error("Missing target");
-    row.configured = changed;
-    state.tag = '"saved"';
-    gate.release();
-    await panel.getByText(t.fontStored).waitFor();
-    expect(writes).toEqual([
-      {
-        id: 42,
-        expectedRevision: 18,
-        enabled: false,
-        normalUpdates: true,
-        securityUpdates: false,
-        reason: "Review",
-      },
-    ]);
-    expect(reads.at(-1)).toBeUndefined();
-    expect(await panel.locator("h3").innerText()).toContain("r19");
-    expect(await panel.locator("h4 + dl dd").allTextContents()).toEqual([
-      t.disabled,
-      t.enabled,
-      t.disabled,
-      t.enabled,
-    ]);
-    expect(
-      await panel.evaluate((node) => node.scrollWidth <= node.clientWidth),
-    ).toBe(true);
-    expect(await panel.innerText()).toContain("2 KiB / 8 KiB / 6 KiB");
-    expect(
-      await page.getByText(t.fontsourcePaused, { exact: false }).count(),
-    ).toBe(1);
-    expect(await page.locator("#fontsource-preview").isEnabled()).toBe(true);
-    if (process.env.CI)
-      await annotate("Saved font preferences " + locale, {
-        body: await panel.screenshot(),
-        contentType: "image/png",
-      });
-  });
-
-for (const failure of [
-  "conflict",
-  "mismatch",
-  "lost",
-  "denied",
-  "missing",
-] as const)
-  it(`discards edits after ${failure} without replaying or claiming success`, async ({
-    annotate,
-  }) => {
-    const { panel, state, submit, reads } = await beginEdit();
-    const t = adminCatalog("en");
-    let attempts = 0;
-    const before = reads.length;
-    await page.route(endpoint, (route) => {
-      if (route.request().method() !== "PATCH") return route.fallback();
-      attempts++;
-      state.tag = '"new"';
-      state.value = fontUpdateFixture(20);
-      if (failure === "lost") return route.abort();
-      if (failure === "denied") return route.fulfill({ status: 403, json: {} });
-      if (failure === "conflict")
-        return route.fulfill({
-          status: 409,
-          json: { error: { code: "FONT_PREFERENCES_CONFLICT" } },
-        });
-      if (failure === "missing") state.value.targets = [];
-      return route.fulfill({
-        json: { ...savedReply(), id: failure === "missing" ? 42 : 41 },
-      });
-    });
-    await submit.click();
-    await panel
-      .getByText(
-        failure === "denied"
-          ? t.unavailable
-          : failure === "conflict"
-            ? t.fontConflict
-            : t.fontUnconfirmed,
-        { exact: true },
-      )
-      .waitFor();
-    if (failure === "denied" || failure === "missing")
-      expect(await panel.locator("button,h3").count()).toBe(0);
-    else expect(await panel.locator("h3").innerText()).toContain("r20");
-    if (failure !== "denied") expect(reads.length).toBeGreaterThan(before);
-    expect(await panel.innerText()).not.toContain(t.fontStored);
-    expect(await page.locator("dialog[open]").count()).toBe(0);
-    expect(attempts).toBe(1);
-    if (process.env.CI && failure === "conflict")
-      await annotate("Font preference conflict", {
-        body: await panel.screenshot(),
-        contentType: "image/png",
-      });
-  });
-
-it("blocks a changed target without overwriting the draft and clears it on identity loss", async () => {
-  const { state, dialog, submit, reason, panel } = await beginEdit();
-  state.value = fontUpdateFixture(19);
-  state.tag = '"other"';
-  await refresh();
-  await dialog.getByText(adminCatalog("en").fontConflict).waitFor();
-  expect(await submit.isDisabled()).toBe(true);
-  expect(await reason.inputValue()).toBe("  Review  ");
-  state.userId = "other";
-  await refresh();
-  await panel.getByText(adminCatalog("en").unavailable).waitFor();
-  expect(await dialog.count()).toBe(0);
-  expect(await panel.innerText()).not.toContain("official-pack");
-});
-
-it("ignores a delayed save after another account takes over", async () => {
-  const { state, submit, panel } = await beginEdit();
-  const gate = holdResponse();
-  onTestFinished(() => gate.release());
-  const sent = holdResponse();
-  await page.route(endpoint, async (route) => {
-    if (route.request().method() !== "PATCH") return route.fallback();
-    sent.release();
-    await gate.wait;
-    return route.fulfill({ json: savedReply() });
-  });
-  await submit.click();
-  await sent.wait;
-  state.userId = "another";
-  await refresh();
-  const t = adminCatalog("en");
-  await panel.getByText(t.unavailable).waitFor();
-  const reply = page.waitForResponse((r) => r.request().method() === "PATCH");
-  gate.release();
-  await (await reply).finished();
-  await triggerRefreshAndWaitForBody(
-    page,
-    "/admin/api/v1/system/status",
-    "visibilitychange",
-  );
-  expect(await panel.innerText()).not.toContain(t.fontStored);
-  expect(await panel.locator("button,h3").count()).toBe(0);
-});
-
-it("disables saving when System switches to read-only and restores editing only after a fresh status", async () => {
-  const { state, panel, submit } = await beginEdit();
-  state.writeEnabled = false;
-  await triggerRefreshAndWaitForBody(
-    page,
-    "/admin/api/v1/system/status",
-    "visibilitychange",
-  );
-  expect(await submit.isDisabled()).toBe(true);
-  expect(await panel.locator("[data-font-edit]").isDisabled()).toBe(true);
-  state.writeEnabled = true;
-  await triggerRefreshAndWaitForBody(
-    page,
-    "/admin/api/v1/system/status",
-    "visibilitychange",
-  );
-  expect(await panel.locator("[data-font-edit]").isEnabled()).toBe(true);
-  expect(await submit.isDisabled()).toBe(true);
-});
-
-it("withholds a matching receipt when the subsequent GET falls behind", async () => {
-  const { state, panel, submit } = await beginEdit();
-  const t = adminCatalog("en");
-  await page.route(endpoint, (route) =>
-    route.request().method() === "PATCH"
-      ? route.fulfill({ json: savedReply() })
-      : route.fallback(),
-  );
-  await submit.click();
-  await panel.getByText(t.unavailable, { exact: true }).waitFor();
-  expect(await panel.innerText()).not.toContain(t.fontStored);
-  expect(await panel.locator("button,h3").count()).toBe(0);
-  state.value = fontUpdateFixture(19);
-  const target = state.value.targets[0];
-  if (!target) throw new Error("Missing target");
-  target.configured = changed;
-  state.tag = '"caught-up"';
-  await refresh();
-  await panel.getByText(t.fontStored).waitFor();
 });

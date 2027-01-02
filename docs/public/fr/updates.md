@@ -4,20 +4,22 @@ category: Auto-hébergement
 title: Mettre à jour le serveur ou revenir à la version précédente
 description: Appliquez une version stable, vérifiez le résultat et choisissez une procédure de récupération en cas d’échec.
 navOrder: 68
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "f55673e86688"
-translatedFrom: "0197dee4d0f3"
+revision: "6918bb6068f1"
+translatedFrom: "ca25b516d907"
 ---
 
 ## Changements d’autorisations depuis v1.12.2 Stable {#permission-changes}
 
 Deux autorisations facultatives concernent uniquement le téléchargement et l’enregistrement de vos polices privées. Les polices partagées et celles d’autrui sont exclues. Désactivées par défaut, elles ne s’ajoutent pas automatiquement aux consentements existants, aux anciens droits `mcp` ni aux clés lors d’une mise à jour, reconnexion ou rotation de clé.
 
-- Pour Remote MCP et le MCP public, reconnectez-vous, cochez `mcp:fonts:prepare` sur la page de consentement de Renderer, confirmez et actualisez la liste des outils.
-- Pour Local MCP, demandez à l’administrateur une nouvelle clé API de rendu avec `render:fonts:prepare` et les quatre droits existants (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`), puis configurez la connexion avec cette clé.
+- Pour Remote MCP et le MCP public, reconnectez-vous, cochez **Autoriser le téléchargement et l’enregistrement de polices personnelles** (`mcp:fonts:prepare`) sur la page de consentement de Renderer, confirmez et actualisez la liste des outils.
+- `render:fonts:prepare` — Local MCP pourra récupérer et enregistrer uniquement les polices privées du titulaire de la clé. Si la case reste décochée, l’outil sera masqué dans la liste. Tant que l’outil est indisponible, cette autorisation reste masquée dans le formulaire web de création de clés. L’outil exige aussi `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotation, les mises à jour et la reconnexion ne l’ajoutent pas aux clés existantes.
 
-Sans ce choix, l’outil restera masqué même après sa publication. Seul le choix est enregistré. En production, le téléchargement, l’enregistrement, la suppression des anciennes versions et la publication de l’outil restent désactivés.
+Sans ce choix, l’outil restera masqué même après sa publication. Seul le choix est enregistré.
+
+Les administrateurs peuvent enregistrer tous les réglages des polices externes en une seule requête à l’API d’administration. Les téléchargements et l’accès des utilisateurs ordinaires sont désactivés par défaut, même sur les serveurs existants. Seul Google Fonts est présélectionné. L’enregistrement ne lance aucun téléchargement ni aucune mise à jour automatique.
 
 Pour l’administration du serveur, seul `backup request` peut désormais lire quatre propriétés de `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) pour afficher la prochaine sauvegarde automatique. Il ne peut ni modifier les minuteries, ni en consulter d’autres, ni lister les tâches. Les anciennes règles peuvent masquer l’horaire.
 
@@ -25,27 +27,31 @@ Après le démarrage, `latex-renderer-ingress-completion.service` vérifie la r�
 
 ## Avant la mise à jour {#更新する前に}
 
-Les administrateurs peuvent consulter leurs paramètres de mise à jour des polices, leur espace de stockage et leurs opérations récentes.
+Dans [Administration](/admin/fonts/), choisissez les sources et consultez les polices partagées et le résultat de la dernière mise à jour. Consultez votre espace utilisé dans [Polices](/app/fonts/).
 
-**[Système](/admin/system/) → Consulter vos mises à jour de polices**
+Ouvrez le menu en fin de ligne pour désactiver ou supprimer une police partagée. Dépliez son nom pour voir pourquoi les mises à jour automatiques sont désactivées. Les polices ajoutées manuellement ne sont pas mises à jour automatiquement.
 
-Choisissez Modifier pour la cible. Réglez les trois options séparément. Désactiver la cible conserve les deux choix de mise à jour. La version épinglée est en lecture seule. Saisissez un motif pour le journal (500 caractères maximum) et enregistrez. En cas de conflit ou de doute, vérifiez les réglages après rechargement.
+Vous pouvez ajouter des fichiers même si les téléchargements sont désactivés. L’espace utilisé par le compte inclut les réservations en cours. Le quota restant ne garantit pas d’espace libre sur le disque.
 
-Aucune source configurée. Téléchargements, mises à jour, activation et réparation automatique sont désactivés. La disponibilité des polices et des mises à jour reste à vérifier. L’espace utilisé par le compte inclut les réservations en cours. Le quota restant ne garantit pas d’espace libre sur le disque.
+Un administrateur autorise les téléchargements depuis la source. Le propriétaire active la cible et les mises à jour normales hebdomadaires. Les contrôles de sécurité sont automatiques. Les versions épinglées et les pauses après restauration sont conservées.
 
 Si une mise à jour a été annulée en raison d’un changement d’emplacement de stockage, ce motif figure dans l’historique.
 
 La mise à jour réussie reste dans l’historique. Si la version a été supprimée, l’historique indique que vous ne pouvez plus y revenir.
 
-Le retrait des anciennes versions est désactivé. Même si l’historique est abrégé, chaque cible peut afficher le dernier motif de report enregistré et l’heure du contrôle (UTC). L’état actuel des sauvegardes reste inconnu. Sans enregistrement, on ne peut conclure ni à un report ni à la sécurité du retrait.
+Les anciennes versions restent protégées tant que 30 jours consécutifs ne se sont pas écoulés sans référence. Le serveur vérifie que la création, le contrôle et la publication de l’archive sont terminés et que la sauvegarde a fini de lire les polices. La même archive doit avoir été vérifiée avec succès dans la génération actuelle.
+
+La suppression n’attend pas la fin du transfert. Les échecs de transfert sont toujours signalés.
+
+Même si l’historique est abrégé, chaque cible peut afficher le dernier motif de report enregistré et l’heure du contrôle. L’état actuel des sauvegardes reste inconnu. Sans enregistrement, on ne peut conclure ni à un report ni à la sécurité du retrait.
+
+La commande affiche jusqu’à 10 cibles et les 10 dernières opérations de chacune. La valeur fixe du retrait des anciennes versions ne renseigne pas sur son fonctionnement réel.
 
 `n624-latex admin system font-updates --format text`
 
-Choisissez une cible existante qui vous appartient. Cet exemple active la cible et les mises à jour de sécurité et désactive les mises à jour ordinaires hebdomadaires. Les trois options sont désactivées par défaut. Remplacez l’identifiant, la révision et le motif. En cas de conflit, relisez les paramètres. L’enregistrement ne lance aucune mise à jour.
+Choisissez une cible existante qui vous appartient. Cet exemple active la cible et les mises à jour normales hebdomadaires et désactive les mises à jour de sécurité. Les trois options sont désactivées par défaut. Remplacez l’identifiant, la révision et le motif. En cas de conflit, relisez les paramètres. L’enregistrement ne lance aucune mise à jour. Seules les mises à jour ordinaires hebdomadaires peuvent se lancer automatiquement. Pour enregistrer, vous devez disposer de `admin:system:write`.
 
-`admin:system:write`
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Élément à modifier | Où intervenir |
 | --- | --- |

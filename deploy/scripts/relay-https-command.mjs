@@ -1,3 +1,4 @@
+import { actionQuestion } from "../../packages/server-setup-core/src/terminal-picker.mjs";
 import {
   reviewTerminal,
   reviewText,
@@ -49,7 +50,10 @@ function describe(result, words) {
 function relayPlan(result) {
   const words = terminalMessages(terminalSetupLocale());
   return reviewText(
-    t(result.action === "enable" ? "relayEnable" : "relayDisable"),
+    actionQuestion(
+      t(result.action === "enable" ? "relayEnable" : "relayDisable"),
+      terminalSetupLocale(),
+    ),
     [
       ...(result.origin ? [[words.publicAddress, result.origin]] : []),
       [

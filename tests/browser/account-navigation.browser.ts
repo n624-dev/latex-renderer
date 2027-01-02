@@ -1,5 +1,6 @@
 import type { Browser, Page } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { displayLocales } from "../../packages/shared/src/locale.js";
 import { openAdminPage, origin } from "../helpers/admin-page.js";
 import { holdResponse, launchTestBrowser } from "../helpers/browser-engine.js";
 
@@ -12,7 +13,7 @@ afterAll(async () => {
 });
 
 const name = "Alex Example";
-const adminPages = ["/admin/users/", "/admin/render/", "/admin/notifications/"];
+const adminPages = ["/admin/users/", "/admin/notifications/"];
 
 async function observeMenu(page: Page) {
   await page.addInitScript(() => {
@@ -71,7 +72,38 @@ async function positions(page: Page) {
   });
 }
 
-for (const path of [...adminPages, "/admin/docs/", "/app/projects/"]) {
+async function checkAccountSpacing(page: Page) {
+  const gaps = await page.locator(".top [data-name]").evaluate((label) => {
+    const icon = label.previousElementSibling;
+    const arrow = label.nextElementSibling;
+    const group = label.parentElement;
+    if (!icon || !arrow || !group) throw new Error("Missing account controls");
+    const box = label.getBoundingClientRect();
+    const end = arrow.getBoundingClientRect();
+    return [
+      box.left - icon.getBoundingClientRect().right,
+      end.left - box.right,
+      group.getBoundingClientRect().right - end.right,
+    ].map(Math.round);
+  });
+  expect(gaps).toEqual([8, 8, 0]);
+}
+
+async function checkCountSpacing(
+  page: Page,
+  selector = "[data-notification-count]:visible strong",
+) {
+  const gap = await page.locator(selector).evaluate((number) => {
+    const label = number.closest(".menu-count")?.previousElementSibling;
+    if (!label) throw new Error("Missing notification label");
+    return (
+      number.getBoundingClientRect().left - label.getBoundingClientRect().right
+    );
+  });
+  expect(Math.round(gap)).toBe(4);
+}
+
+for (const path of [...adminPages, "/admin/docs/", "/app/", "/app/projects/"]) {
   const app = path.startsWith("/app/");
   const guide = path === "/admin/docs/";
   const history = path === "/admin/notifications/";
@@ -103,6 +135,12 @@ for (const path of [...adminPages, "/admin/docs/", "/app/projects/"]) {
           await page.route("**/auth/config", (route) =>
             route.fulfill({ json: { mode: "password" } }),
           );
+          if (path === "/app/")
+            await page.route("**/app/api/v1/jobs*", (route) =>
+              route.fulfill({
+                json: { items: [], nextCursor: null, hasMore: false },
+              }),
+            );
           await page.route("**/app/api/v1/environment", (route) =>
             route.fulfill({ json: { engines: ["lualatex"] } }),
           );
@@ -117,6 +155,7 @@ for (const path of [...adminPages, "/admin/docs/", "/app/projects/"]) {
                 userId: "first",
                 role,
                 displayName: name,
+                ...(history ? { requestCount: 1 } : {}),
                 ...(app ? { isAdmin: role !== "user" } : {}),
               },
             });
@@ -168,6 +207,7 @@ for (const path of [...adminPages, "/admin/docs/", "/app/projects/"]) {
           const phone = width === 360;
           if (phone) await page.locator(".top .menu > summary").click();
           await page.locator(phone ? "#identity" : "[data-name]").waitFor();
+          if (!phone) await checkAccountSpacing(page);
           const nav = page.locator(phone ? ".top .phone" : ".side-nav");
           if (app) {
             expect(
@@ -187,7 +227,9 @@ for (const path of [...adminPages, "/admin/docs/", "/app/projects/"]) {
           }
           const before = await positions(page);
           content.release();
-          if (app)
+          if (path === "/app/")
+            await page.locator("#app-recent-jobs").waitFor();
+          else if (app)
             await page.locator("#projects-list").waitFor({ state: "attached" });
           else
             await expect
@@ -196,6 +238,9 @@ for (const path of [...adminPages, "/admin/docs/", "/app/projects/"]) {
               )
               .toBe("100");
           expect(await positions(page)).toEqual(before);
+          if (!app) await checkCountSpacing(page);
+          if (history)
+            await checkCountSpacing(page, "[data-request-count]:visible");
           if (role !== "owner")
             expect(await page.locator("html[data-exposed-owner]").count()).toBe(
               0,
@@ -216,7 +261,102 @@ for (const path of [...adminPages, "/admin/docs/", "/app/projects/"]) {
   }
 }
 
-it.each(adminPages)(
+it.each(displayLocales)(
+  "keeps the account slot stable when there are no unseen notifications in %s",
+  async (locale) => {
+    const page = await openAdminPage(
+      browser,
+      locale,
+      (route) => route.fulfill({ json: { items: [], nextCursor: null } }),
+      { viewport: { width: 1280, height: 850 } },
+    );
+    const notifications = holdResponse();
+    const longName = "Alexandra".repeat(12);
+    try {
+      await observeMenu(page);
+      await page.route("**/admin/api/v1/me", (route) =>
+        route.fulfill({
+          json: { userId: "first", role: "owner", displayName: longName },
+        }),
+      );
+      await page.route("**/admin/api/v1/notifications*", async (route) => {
+        await notifications.wait;
+        await route.fulfill({ json: { items: [], nextCursor: null } });
+      });
+      await page.goto(origin + "/admin/users/?locale=" + locale);
+      const html = page.locator("html[data-first-menu]");
+      await html.waitFor({ state: "attached" });
+      expect(await html.getAttribute("lang")).toBe(locale);
+      expect(await html.getAttribute("data-first-menu")).toBe(
+        JSON.stringify({ name: longName, backups: 2, admin: 0 }),
+      );
+      const before = await positions(page);
+      await checkAccountSpacing(page);
+      const label = page.locator(".top [data-name]");
+      expect(
+        await label.evaluate((node) => node.scrollWidth > node.clientWidth),
+      ).toBe(true);
+      notifications.release();
+      await expect
+        .poll(() =>
+          page
+            .locator(".side-nav [data-notification-count] strong")
+            .textContent(),
+        )
+        .toBe("0");
+      expect(
+        await page.locator(".side-nav [data-notification-count]").isHidden(),
+      ).toBe(true);
+      expect(await positions(page)).toEqual(before);
+      // Compare the same controls with a short name in the same font.
+      const summary = page.locator(".top .menu > summary");
+      const slot = await summary.boundingBox();
+      await label.evaluate((node) => {
+        node.textContent = "Li";
+      });
+      await checkAccountSpacing(page);
+      expect(
+        await label.evaluate((node) => {
+          const text = document.createRange();
+          text.selectNodeContents(node);
+          return Math.abs(
+            node.getBoundingClientRect().width -
+              text.getBoundingClientRect().width,
+          );
+        }),
+      ).toBeLessThan(1);
+      expect(await summary.boundingBox()).toEqual(slot);
+      await label.evaluate((node, full) => {
+        node.textContent = full;
+      }, longName);
+      await page.setViewportSize({ width: 320, height: 800 });
+      await summary.click();
+      expect(
+        await page.locator(".phone [data-notification-count]").isHidden(),
+      ).toBe(true);
+      const identity = page.locator("#identity");
+      expect(await identity.innerText()).toBe(longName);
+      expect(
+        await identity.evaluate((node) => node.scrollWidth <= node.clientWidth),
+      ).toBe(true);
+      expect(
+        await page.locator(".top .menu > div").evaluate((menu) => {
+          const box = menu.getBoundingClientRect();
+          return (
+            box.left >= 0 &&
+            box.right <= innerWidth &&
+            menu.scrollWidth <= menu.clientWidth
+          );
+        }),
+      ).toBe(true);
+    } finally {
+      notifications.release();
+      await page.close();
+    }
+  },
+);
+
+it.each([...adminPages, "/app/"])(
   "rejects a role change between session and profile on %s",
   async (path) => {
     const page = await openAdminPage(browser, "en", () => undefined);
@@ -231,6 +371,12 @@ it.each(adminPages)(
           },
         }),
       );
+      if (path === "/app/")
+        await page.route("**/app/api/v1/me", (route) =>
+          route.fulfill({
+            json: { role: "owner", userId: "user_owner", isAdmin: true },
+          }),
+        );
       await page.goto(origin + path);
       await page.locator("#session-pending [role=alert]:not(:empty)").waitFor();
       expect(await page.locator(".top").isVisible()).toBe(false);
@@ -252,6 +398,7 @@ it.each(["disabled", "blocked", "offline"])(
   async (failure) => {
     const page = await openAdminPage(browser, "en", () => undefined, {
       javaScriptEnabled: failure !== "disabled",
+      viewport: { width: 1440, height: 900 },
     });
     const reads: string[] = [];
     try {
@@ -265,8 +412,16 @@ it.each(["disabled", "blocked", "offline"])(
       await page.route("**/admin/api/v1/me", (route) => route.abort());
       await page.goto(origin + "/admin/docs/?locale=en");
       await page.locator("main.api-docs h1").waitFor();
-      if (failure === "offline")
-        await page.locator(".top .menu > summary").waitFor();
+      await page.locator(".top .menu > summary").waitFor();
+      await page.locator('.side-nav a[href="/admin/docs/"]').waitFor();
+      expect(await page.locator("[data-account]").isVisible()).toBe(false);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator(".top .menu > summary").click();
+      await page.locator('.phone a[href="/admin/docs/"]').waitFor();
+      if (failure !== "offline")
+        expect(await page.locator("[data-session-logout]").isVisible()).toBe(
+          false,
+        );
       expect(
         await page.locator("[data-owner-only]:not([hidden])").count(),
       ).toBe(0);

@@ -2,6 +2,18 @@ export const header = `
 /* Header */
 .top { position: sticky; inset-block-start: 0; z-index: 20; display: flex; align-items: center; gap: var(--space-5); min-block-size: var(--header); padding-inline: max(var(--gutter), 50% - var(--shell) / 2 + var(--gutter)); border-block-end: var(--border); background: var(--bg); }
 .brand { display: inline-flex; align-items: center; min-block-size: var(--control); gap: 0.5rem; color: var(--text); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.brand:has(bdi) { min-inline-size:0; flex-shrink:1; padding-block:var(--space-1); }
+.brand img, .brand-preview img { flex:none; }
+.brand-preview bdi, .brand-reason { display:block; min-inline-size:0; overflow-wrap:anywhere; text-wrap:balance; }
+.actions.brand-preview { margin-block:var(--space-3); flex-wrap:nowrap; }
+.stack.brand-file { gap:0; grid-template-columns:minmax(0,1fr); }
+.brand-file input { min-inline-size:0; }
+#brand-icon-error:not(:empty) { margin-block-start:var(--space-2); padding:var(--space-2); background:var(--danger-soft); border:var(--border); border-radius:var(--radius); overflow-wrap:anywhere; }
+.brand bdi { min-inline-size:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.top:has(.brand bdi) .top-end, .brand small { flex-shrink:0; }
+#brand-name-error:empty { display:none; }
+.top .brand:has(bdi) { max-inline-size:100%; }
+@media(max-width:480px){ .top .brand:has(bdi){grid-template-columns:auto minmax(0,1fr); max-inline-size:calc(100% - 7rem); } }
 .brand:hover { color: var(--text); }
 .brand small { color: var(--text-muted); font-size: var(--font-sm); font-weight: 400; }
 .tabs { display: flex; align-items: center; gap: 0.25rem; min-inline-size: 0; }
@@ -15,15 +27,18 @@ export const header = `
 .tabs, .brand, .top-end > .btn { flex-shrink: 0; }
 .top-end, .top-end > .menu, .top-end > .menu > summary { min-inline-size: 0; max-inline-size: 100%; }
 .name { max-inline-size: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.top-end [data-name] { inline-size: 10rem; text-align: start; }
+/* Reserve the name, both icons and their gaps as a single unit. */
+.top-end .not-phone:has(> [data-name]) {
+  inline-size: calc(10rem + 2 * (1.125rem + var(--space-2)));
+  justify-content: flex-end;
+}
 html:has(#session-content > .top, [data-admin-session]) { scrollbar-gutter: stable; }
 .only-phone { display: none; }
 
 /* Admin */
 /* The API guide stays readable while the optional account lookup runs. */
-@media (scripting: enabled) {
-  [data-admin-session=""], [data-admin-session=""] + .admin > .side-nav { visibility: hidden; }
-}
+html[data-guide-pending] [data-admin-session], html[data-guide-pending] [data-admin-session] + .admin > .side-nav { visibility: hidden; }
+[data-admin-session=""] [data-session-logout] { display: none; }
 .admin { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); }
 .side-nav { position: sticky; inset-block-start: var(--header); align-self: start; block-size: calc(100dvh - var(--header)); overflow: auto; padding: 1rem 0.625rem; border-inline-end: var(--border); background: var(--bg-subtle); }
 /* A heading is a small label. A link is larger, starts with its icon and is set in from the heading. */
@@ -33,8 +48,11 @@ html:has(#session-content > .top, [data-admin-session]) { scrollbar-gutter: stab
 .group a svg { color: var(--text-muted); }
 .group a:hover svg { color: var(--text); }
 .group a[aria-current] svg { color: inherit; }
-.group .menu-count { flex: none; inline-size: 3ch; block-size: 1lh; font-weight: 500; text-align: end; white-space: nowrap; }
-.side-nav .notification-link:lang(de) { container: notification / inline-size; gap: var(--space-1); padding-inline-end: var(--space-1); }
+.group a:has(> .menu-count) { gap: var(--space-1); }
+.group a:has(> .menu-count) > svg { margin-inline-end: 0.375rem; }
+.group .menu-count { flex: none; inline-size: 3ch; block-size: 1lh; font-weight: 500; text-align: start; white-space: nowrap; }
+.side-nav .notification-link:lang(de) { container: notification / inline-size; padding-inline-end: var(--space-1); }
+.side-nav .notification-link:lang(de) > svg { margin-inline-end: 0; }
 .side-nav .notification-link:lang(de) .menu-count { font-size: var(--font-xs); }
 /* A non-overlay sidebar scrollbar can take another digit or two of space. */
 @container notification (max-width: 12rem) { .notification-link > span { font-size: var(--font-xs); } }

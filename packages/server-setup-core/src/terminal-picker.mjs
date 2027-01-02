@@ -15,6 +15,16 @@ export function terminalText(value) {
 // Count wide glyphs conservatively. Keep long paths and IDs intact when
 // possible, and never discard the end of a confirmation target.
 export function writeMenuLine(io, value) {
+  // Isolate RTL runs only after stripping input controls and splitting lines.
+  const emit = (line) =>
+    io.write(
+      line
+        .trimEnd()
+        .replace(
+          /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]+/gu,
+          "\u2067$&\u2069",
+        ),
+    );
   const width = Math.max(2, io.columns || 80);
   let line = "";
   let used = 0;
@@ -23,19 +33,20 @@ export function writeMenuLine(io, value) {
   for (const char of terminalText(value)) {
     const cells = terminalWidth(char);
     while (used + cells > width) {
-      io.write(line.slice(0, boundary || line.length));
+      emit(line.slice(0, boundary || line.length));
       line = boundary ? line.slice(boundary) : "";
       used = boundary ? used - before : 0;
       boundary = 0;
     }
     line += char;
     used += cells;
-    if (char === " ") {
+    // Break Japanese clauses at the comma before splitting a long run.
+    if (char === " " || char === "、") {
       boundary = line.length;
       before = used;
     }
   }
-  io.write(line);
+  emit(line);
 }
 
 // Release raw mode between questions, particularly while a command owns SIGINT.
@@ -76,8 +87,21 @@ export function terminalIO(
     },
   };
 }
+export function actionQuestion(label, locale) {
+  const action = terminalText(label)
+    .trim()
+    .replace(/[.。]$/u, "");
+  if (/[?？]$/u.test(action)) return action;
+  if (locale === "ja") {
+    if (action.endsWith("紐付ける")) return action.slice(0, -1) + "ますか？";
+    return action.replace(/(?:する|します)$/u, "") + "しますか？";
+  }
+  if (locale === "zh-CN") return action + "吗？";
+  if (locale === "es") return "¿" + action + "?";
+  return action + (locale === "fr" ? " ?" : "?");
+}
 export async function confirmTerminal(io, question, navigate = false) {
-  writeMenuLine(io, question + " [y/N]");
+  writeMenuLine(io, question ? question + " [y/N]" : "[y/N]");
   const answer = await io.ask();
   if (navigate && answer === undefined) throw menuBack;
   return answer === "y";
@@ -168,6 +192,9 @@ export function localDate(value, locale) {
   if (!value || !Number.isFinite(Date.parse(value))) return value;
   const date = new Date(value);
   const day = date.toLocaleDateString(locale, {
+    ...(date.getFullYear() === new Date().getFullYear()
+      ? {}
+      : { year: "numeric" }),
     month: "short",
     day: "numeric",
   });
@@ -191,46 +218,126 @@ export function alignColumns(rows) {
       return text;
     }),
   );
+  // Preserve the primary name, even when only the other cells distinguish it.
+  const columns = widths
+    .map((_, i) => i)
+    .filter(
+      (i) =>
+        i === 0 ||
+        safe.length === 1 ||
+        safe.some((row) => row[i] !== safe[0][i]),
+    );
   return safe.map((row) =>
-    row
-      .map((text, i) => text + " ".repeat(widths[i] - terminalWidth(text)))
+    columns
+      .map((i) => {
+        const text = row[i] ?? "";
+        return text + " ".repeat(widths[i] - terminalWidth(text));
+      })
       .join("  ")
       .trimEnd(),
   );
+}
+
+// Empty rows separate groups without changing the shared label width.
+export function writeReviewFields(io, rows) {
+  const width = Math.max(2, io.columns || 80);
+  const labelWidth = Math.max(
+    0,
+    ...rows.map(([label]) => terminalWidth(label ?? "")),
+  );
+  const stacked = width <= 40 || labelWidth + 8 >= width;
+  for (const [label, value] of rows) {
+    if (label === undefined) {
+      io.write("");
+      continue;
+    }
+    if (value === undefined) {
+      writeMenuLine(io, "  " + label);
+      continue;
+    }
+    const prefix = "  " + terminalText(label);
+    if (stacked) writeMenuLine(io, prefix);
+    const offset = stacked ? Math.min(4, width - 2) : labelWidth + 4;
+    const indent = " ".repeat(Math.max(0, offset));
+    let start = stacked
+      ? indent
+      : prefix + " ".repeat(labelWidth - terminalWidth(label) + 2);
+    writeMenuLine(
+      {
+        columns: width - offset,
+        write(line) {
+          io.write((start + line).trimEnd());
+          start = indent;
+        },
+      },
+      value,
+    );
+  }
 }
 
 // Compare what the reader can see, including minute precision and sanitization.
 export function targetRows(entries, locale) {
   const groups = new Map();
   const data = entries.map(
-    ({ id, name, date = "", context = "", before = [], details = [] }) => {
+    ({
+      id,
+      name,
+      date = "",
+      person = false,
+      context = "",
+      before = [],
+      annotation = "",
+      details = [],
+    }) => {
       const title =
         terminalText(name).trim() || terminalMessages(locale).untitled;
       const when = terminalText(localDate(date, locale));
       const key = JSON.stringify([
         title.normalize("NFKC").replace(/\s+/gu, " "),
-        when,
+        person
+          ? terminalText(context)
+              .trim()
+              .normalize("NFKC")
+              .toLowerCase()
+              .replace(/\s+/gu, " ")
+          : when,
       ]);
       if (!groups.has(key)) groups.set(key, new Set());
       const ids = groups.get(key);
       ids.add(id);
       return {
         title,
+        annotation: terminalText(annotation),
         when,
         context: terminalText(context),
         ids,
+        person,
         id,
         before,
         details,
       };
     },
   );
+  // Pad missing fields before comparing column values across the page.
+  const leading = Math.max(0, ...data.map((row) => row.before.length));
+  const trailing = Math.max(0, ...data.map((row) => row.details.length));
   const targets = [];
+  const titles = [];
   const rows = data.map(
-    ({ title, when, context, ids, id, before, details }) => {
+    ({
+      title,
+      when,
+      context,
+      ids,
+      person,
+      id,
+      before,
+      details,
+      annotation,
+    }) => {
       let suffix = "";
       if (ids.size > 1) {
-        let size = 6;
+        let size = person ? id.length : 6;
         while (
           size < id.length &&
           [...ids].some(
@@ -249,10 +356,20 @@ export function targetRows(entries, locale) {
           ? "（" + info + "）"
           : " (" + info + ")";
       targets.push(title + stamp + suffix);
-      return [title, ...before, when, ...details, suffix.trim()];
+      titles.push(title + suffix);
+      // Revision numbers and access warnings matter even on a one-item page.
+      const label = annotation ? title + "  " + annotation : title;
+      if (data.length === 1) return [label, when];
+      return [
+        label,
+        ...Array.from({ length: leading }, (_, i) => before[i] ?? ""),
+        when,
+        ...Array.from({ length: trailing }, (_, i) => details[i] ?? ""),
+        suffix.trim(),
+      ];
     },
   );
-  return { labels: alignColumns(rows), targets };
+  return { labels: alignColumns(rows), targets, titles };
 }
 
 function wrap(value, columns) {

@@ -179,7 +179,7 @@ paths:
       x-admin-cli: [users update]
       x-admin-docs: { group: users, purpose: editUser, permission: admin:users:write, owner: docsRoleChange }
       summary: Update optional email, display name, or role
-      description: Requires an administrator session with CSRF protection or an admin API key with `admin:users:write`. Changing a role requires the owner role.
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:users:write`. Changing a role requires the owner role. A role change is recorded in the audit log as `user.role_changed`, and an email or display name change as `user.updated`. Changing both records both entries.
       requestBody:
         required: true
         content:
@@ -438,8 +438,9 @@ paths:
       x-admin-cli: [jobs list]
       x-admin-docs: { group: jobs, purpose: viewJobs, permission: admin:jobs:read }
       summary: List render jobs
-      description: Requires an administrator session or an admin API key with `admin:jobs:read`.
+      description: Requires an administrator session or an admin API key with `admin:jobs:read`. For administrator sessions only, a job may include job_user_name (the user display name, render key name or service account name, nullable) and job_user_deleted (true only for a missing referenced user).
       parameters:
+        - { in: query, name: includeAvailability, description: "Include artifacts_available (any downloadable result) and pdf_available (result.pdf) booleans on each item for interactive selection.", schema: { type: boolean, default: false } }
         - { $ref: "#/components/parameters/IfNoneMatch" }
         - { $ref: "#/components/parameters/BackgroundRefresh" }
         - $ref: "#/components/parameters/Cursor"
@@ -731,7 +732,7 @@ paths:
       x-admin-cli: [jobs get]
       x-admin-docs: { group: jobs, purpose: jobDetails, permission: admin:jobs:read }
       summary: Get a render job
-      description: Requires an administrator session or an admin API key with `admin:jobs:read`.
+      description: Requires an administrator session or an admin API key with `admin:jobs:read`. For administrator sessions only, a job may include job_user_name (the user display name, render key name or service account name, nullable) and job_user_deleted (true only for a missing referenced user).
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
         "304": { $ref: "#/components/responses/NotModified" }
@@ -745,6 +746,8 @@ paths:
                   - $ref: "#/components/schemas/AdminResourceSummary"
                   - required: [artifacts, previews]
                     properties:
+                      job_user_name: { type: [string, "null"] }
+                      job_user_deleted: { type: boolean }
                       observedAt: { type: string, format: date-time, description: Time of this status read. }
                       error_message: { type: [string, "null"] }
                       engine: { $ref: "#/components/schemas/AdminRenderEngine" }
@@ -1467,7 +1470,11 @@ paths:
         A ready inspection retry is aged from its retry time. oldestWaitMs is null
         when the queue has no enqueue timestamp to measure. rendering.admission
         is the last Worker measurement for starting work, or null before the first
-        one. Unknown values are null and never zero. rendering.shortageLimit is the
+        one. When rendering.state and health.renderStart.state are idle and
+        no work is waiting, fresh=false is expected. The Worker measures again
+        before the next render. The start_memory_below_render_limit finding
+        is setup advice and remains in findings for compatibility.
+        Unknown values are null and never zero. rendering.shortageLimit is the
         automatic limit for new Jobs. It is independent of maintenance. health keeps the operating
         states apart, or is null when they could not be read. reverseProxyWarning is
         REVERSE_PROXY_OUTDATED when the configured Standalone HTTPS origin routes
@@ -1490,6 +1497,69 @@ paths:
              count], properties: { status: { type: string }, count: { type: integer, minimum: 0 } } } }, cleanupBacklog: { type: object },
              httpServices: { type: object }, health: { oneOf: [{ $ref: "#/components/schemas/HealthComponents" }, { type: "null" }] }, managementWork: { type: array, items: { $ref: "#/components/schemas/WaitingManagementWork" } }, revokedTicketKids: { type: array, description: "Recorded ticket key revocations. Owners only.", items: { type: string } }, httpsManagement: { $ref: "#/components/schemas/HttpsManagement" }, reverseProxyWarning: { $ref: "#/components/schemas/ReverseProxyWarning" } } } } }
         default: { $ref: "#/components/responses/Error" }
+  /system/font-fetch-policy:
+    get:
+      x-admin-cli: { reason: Web administration of external font providers }
+      summary: Read the server's external font settings
+      description: >-
+        Requires an administrator session or an admin API key with admin:system:read.
+        Without a saved policy, revision is zero, both switches are off and only
+        Google Fonts is selected. A Fontsource pause overrides its selection.
+        Local uploads are independent. Check the browser family list for available sources.
+      parameters:
+        - { $ref: "#/components/parameters/IfNoneMatch" }
+        - { $ref: "#/components/parameters/BackgroundRefresh" }
+        - name: X-Expected-Admin-Actor
+          in: header
+          schema: { type: string }
+          description: Optional role and encoded user ID as for GET /system/font-updates.
+      responses:
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
+          description: Saved policy and current restore status
+          content: { application/json: { schema: { $ref: "#/components/schemas/FontFetchPolicyView" } } }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      x-admin-cli: { reason: Web administration of external font providers }
+      summary: Save all external font settings together
+      description: >-
+        Requires an administrator session with CSRF protection or an admin API key with admin:system:write.
+        Send the last read revision as expectedRevision. Select at least one provider when enabled.
+        Turning off external access overrides all selections and allowUsers.
+        Each save advances the revision and records one audit entry atomically.
+        Reload after a conflict or an uncertain response. The scheduler rechecks this policy
+        through publication. Saving does not download files or lift a restore pause.
+      parameters:
+        - name: X-Expected-Admin-Actor
+          in: header
+          schema: { type: string }
+          description: Same optional identity guard as GET.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedRevision, enabled, providers, allowUsers]
+              properties:
+                expectedRevision: { type: integer, minimum: 0, maximum: 9007199254740990 }
+                enabled: { type: boolean }
+                providers: { $ref: "#/components/schemas/FontFetchProviders" }
+                allowUsers: { type: boolean }
+              if: { properties: { enabled: { const: true } } }
+              then: { properties: { providers: { minItems: 1 } } }
+      responses:
+        "200":
+          description: Saved policy and current restore status
+          content: { application/json: { schema: { $ref: "#/components/schemas/FontFetchPolicyView" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /system/font-updates:
     get:
       x-admin-cli: [system font-updates]
@@ -1502,7 +1572,10 @@ paths:
         Account usage includes active holds. Remaining quota does not guarantee disk space.
         Returns the ten highest target IDs and ten latest operations by revision per target.
         Each list reports truncation independently. Active and last-good revisions can
-        predate the history window. Configured preferences cannot enable production operations.
+        predate the history window. The sources and effective fields have fixed compatibility
+        values. Check GET /system/font-fetch-policy for current download settings.
+        The browser family list reports scheduler status through automaticActive.
+        Saving preferences with PATCH does not start a download.
         Selection and past success do not establish Worker readiness or update availability.
         See GET /notifications for notices visible to the caller.
       parameters:
@@ -1534,7 +1607,9 @@ paths:
         Use the target ID and revision from the latest snapshot. All three preferences
         default to false and are stored independently. Normal updates are weekly.
         A successful save advances the revision once, even for unchanged preferences.
-        This never starts work, changes a pin or selection, or lifts a Fontsource pause.
+        Enabling the target and normal updates authorizes weekly checks for an eligible
+        family while the server allows downloads from its provider. No separate authorization
+        is needed. Saving does not change pins or selections or lift a Fontsource pause.
         Missing, foreign, stale and running targets all return 409 FONT_PREFERENCES_CONFLICT.
         Admin Web sends X-Expected-Admin-Actor on both requests. After success, conflict
         or an uncertain reply, reload the same account with GET. Never replay automatically.
@@ -1636,6 +1711,45 @@ paths:
                   fontsourcePaused: { type: boolean, const: false }
         "409": { $ref: "#/components/responses/Error", description: "Review failed or state changed. Check status before a new preview." }
         "503": { $ref: "#/components/responses/Error", description: "Writes disabled, read-only mode or lockdown" }
+        default: { $ref: "#/components/responses/Error" }
+  /system/branding:
+    post:
+      x-admin-cli: { reason: Web settings include a live image preview }
+      x-admin-docs: { group: settings, purpose: serverBrand, permission: admin:system:write }
+      summary: Change or reset the server display name and icon
+      description: Requires admin:system:write and a reason. Browser sessions require CSRF protection. Omit icon to keep it or send null to clear it. Supply a square 16 to 1024 pixel non-interlaced 8-bit RGB or RGBA PNG up to 44 KiB. Names allow up to 48 Unicode code points without controls, format characters or line separators.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [name, reason]
+                  properties:
+                    name: { type: string, minLength: 1, maxLength: 48 }
+                    icon: { type: [string, "null"], contentEncoding: base64, maxLength: 60076 }
+                    reason: { type: string, minLength: 1, maxLength: 500 }
+                - type: object
+                  additionalProperties: false
+                  required: [reset, reason]
+                  properties:
+                    reset: { const: true }
+                    reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "200":
+          description: Public display name and optional PNG paths
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name]
+                properties:
+                  name: { type: string }
+                  icon: { type: string }
+                  touch: { type: string }
+        "409": { $ref: "#/components/responses/Error", description: "BRANDING_CONFLICT means the server name or icon changed during inspection. Reload before saving again." }
         default: { $ref: "#/components/responses/Error" }
   /system/config:
     get:
@@ -2281,7 +2395,25 @@ components:
               id: { type: string }
               retryOfJobId: { type: string }
   schemas:
+    FontFetchProviders:
+      type: array
+      maxItems: 4
+      uniqueItems: true
+      items: { type: string, enum: [google-fonts, debian-main, github-releases, fontsource] }
+    FontFetchPolicyView:
+      type: object
+      additionalProperties: false
+      required: [revision, enabled, providers, allowUsers, fontsourcePaused]
+      properties:
+        revision: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        enabled: { type: boolean }
+        providers: { $ref: "#/components/schemas/FontFetchProviders" }
+        allowUsers: { type: boolean }
+        fontsourcePaused: { type: boolean }
+      if: { properties: { enabled: { const: true } } }
+      then: { properties: { providers: { minItems: 1 } } }
     FontEffective:
+      description: Fixed compatibility values on both reads and preference saves. These do not report runtime state.
       type: object
       additionalProperties: false
       required: [acquisition, normalUpdates, securityUpdates, automaticRepair, activation]
@@ -2329,14 +2461,21 @@ components:
             required: [id, provider, revision, configured, activeRevision, lastGoodRevision, historyTruncated, history]
             properties:
               id: { type: integer, minimum: 1 }
-              provider: { type: string, enum: [google-fonts, debian-main, github-releases, fontsource, official-pack] }
+              provider: { type: string, enum: [google-fonts, debian-main, github-releases, fontsource] }
               revision: { type: integer, minimum: 0 }
               activeRevision: { type: [integer, "null"], minimum: 1 }
               lastGoodRevision: { type: [integer, "null"], minimum: 1 }
               configured: { $ref: "#/components/schemas/FontConfigured" }
               retirement:
                 type: object
-                description: Current policy for this target, independent of the history window. Older responses or unavailable reads may omit this field.
+                description: >-
+                  The collection value is fixed for compatibility and does not report host activity.
+                  Retirement requires 30 continuous days without references. In the current
+                  generation the backup creator must finish reading fonts and complete archive
+                  creation, inspection and publication. The same archive must pass verification.
+                  Retirement does not wait for external upload. Upload failures still trigger notifications.
+                  Deferral records are independent of the history window. Older responses or
+                  unavailable reads may omit this field.
                 additionalProperties: false
                 required: [collection, lastDeferral]
                 properties:
@@ -2349,6 +2488,7 @@ components:
                     properties:
                       reason:
                         type: string
+                        description: The existing upload_protection_unknown code indicates that the backup could not confirm it had finished reading fonts before external delivery.
                         enum: [legacy_writers_unknown, writers_unknown, upload_protection_unknown, exclusion_unavailable, run_record_unknown, lease_unknown, backup_running, unknown]
                       checkedAt:
                         type: string
@@ -2728,7 +2868,11 @@ components:
         cause:
           type: string
           description: Output failures keep worker_unavailable open. An active storage_low alert suppresses a new worker alert for the same failure.
-          enum: [update_failed, update_withheld, image_failed, image_withheld, security_fix_missing, security_check_failed, backup_failed, backup_stale, storage_low, worker_unavailable, updater_unavailable, sign_in_pending, delivery_failed, font_unavailable, font_update_available, font_pack_update_available, font_license_changed, font_security_issue, font_original_damaged, font_compatibility_changed, font_auto_update_failed, font_auto_repair_failed]
+          enum: [update_failed, update_withheld, image_failed, image_withheld, security_fix_missing, security_check_failed, backup_failed, backup_verification_failed, backup_stale, storage_low, worker_unavailable, updater_unavailable, sign_in_pending, delivery_failed, font_unavailable, font_update_available, font_license_changed, font_security_issue, font_original_damaged, font_compatibility_changed, font_auto_update_failed, font_auto_repair_failed]
+        fontScope:
+          type: string
+          enum: [shared, private]
+          description: Scope of the observed font registration, when known. Older notices may omit it.
         severity: { type: string, enum: [warning, critical, info] }
         openedAt: { type: string, format: date-time }
         seenAt: { type: [string, "null"], format: date-time }
@@ -2747,6 +2891,14 @@ components:
       properties:
         backup: { $ref: "#/components/schemas/BackupUnitStatus" }
         verification: { $ref: "#/components/schemas/BackupUnitStatus" }
+        automaticVerification:
+          type: string
+          enum: [after_backup, waiting, no_key, disabled, unknown]
+          description: Verification follows creation, is pending, lacks a local key, is disabled or cannot be determined. Independent of any calendar timer. An unknown status gives no evidence of success or failure.
+        verificationOutcome:
+          type: string
+          enum: [succeeded, failed]
+          description: Confirmed outcome for the newest completed archive, including a failed start for that request. Omitted while pending, when unknown or when the server has no key.
         backupFailure: { $ref: "#/components/schemas/BackupFailure" }
         nextBackupAt: { $ref: "#/components/schemas/NextBackupAt" }
         nextRuns:
@@ -2951,6 +3103,7 @@ components:
             Render and admin scopes cannot be mixed. Admin key issuance is owner-only.
             Explicitly select render:fonts:prepare only for future Local MCP retrieval and
             registration of the key owner's private fonts. The tool is unavailable in this release.
+            The web form omits this permission until the tool is available.
             It will also require render:create, render:project:read, render:fonts:read and
             render:fonts:write. Rotation preserves the exact scopes.
           oneOf:

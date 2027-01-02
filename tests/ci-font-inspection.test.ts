@@ -444,13 +444,13 @@ function passing(
 it("fails on skips, duplicates or missing hostile cases even if the reporter says success", () => {
   const assertions = [
     "measures the packaged Node under the reader limits",
-    "rejects transformed stream bombs, invalid directories, substreams and restricted output",
+    "rejects transformed stream bombs, invalid directories and substreams while preserving embedding flags",
     "repeats transformed WOFF2 inspection with identical evidence for outlines",
     "repeats transformed WOFF2 inspection with identical evidence for both",
     "rejects hostile inputs inside the container and releases the slot after each failure",
     "keeps both CFF faces and the exact OTC original, checking later faces too",
-    "rejects hostile lengths, expansion, truncation and restricted woff",
-    "rejects hostile lengths, expansion, truncation and restricted woff2",
+    "rejects hostile lengths, expansion and truncation while preserving embedding flags in woff",
+    "rejects hostile lengths, expansion and truncation while preserving embedding flags in woff2",
     "reads every face of Pair.ttc under effective sandbox limits",
     ...["Axis.ttf", "Features.otf", "Colour.ttf"].flatMap((file) => [
       "reads every face of " + file + " under effective sandbox limits",
@@ -484,7 +484,7 @@ it("requires every positive and hostile archive case from the right file", () =>
     ([, title]) => ({ title: title ?? "", status: "passed" }),
   );
   const report = passing(suite, assertions);
-  expect(passedTests(report, suite)).toHaveLength(11);
+  expect(passedTests(report, suite)).toHaveLength(12);
   for (const test of assertions) {
     for (const replacement of [
       { ...test, status: "skipped" },
@@ -508,7 +508,7 @@ it("requires every positive and hostile archive case from the right file", () =>
     { ...report, numTodoTests: 1 },
     { ...report, numPendingTests: 1 },
     { ...report, numFailedTestSuites: 1 },
-    { ...report, numPassedTests: 10 },
+    { ...report, numPassedTests: 11 },
     { ...report, testResults: [] },
     { ...report, testResults: [...report.testResults, ...report.testResults] },
   ])

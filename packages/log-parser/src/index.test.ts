@@ -184,6 +184,129 @@ describe("compile log parser", () => {
     ]);
   });
 
+  it.each([
+    [
+      "main.bbl",
+      15,
+      "Misplaced alignment tab character &.",
+      "l.15 \\newblock Research &",
+      "refs.bib",
+    ],
+    [
+      "main.toc",
+      3,
+      "Missing $ inserted.",
+      "l.3 ...ntents line {section}{a_",
+      "the TeX files",
+    ],
+    [
+      "main.aux",
+      8,
+      "Undefined control sequence.",
+      "l.8 \\newlabel{x}{{\\broken",
+      "the TeX files",
+      " \\broken",
+    ],
+    [
+      "chapters/one.aux",
+      2,
+      "Extra }, or forgotten \\endgroup.",
+      "l.2 }",
+      "chapters/one.tex",
+    ],
+  ])(
+    "reports an error in the generated %s with its origin",
+    (file, line, message, context, origin, command = "") => {
+      const log = [
+        "Run number 1 of rule 'bibtex main'",
+        "Database file #1: refs.bib",
+        "Run number 2 of rule 'lualatex'",
+        "(/work/input/main.tex (./chapters/one.tex)",
+        `(/work/output/${file}`,
+        `/work/output/${file}:${line}: ${message}`,
+        context,
+        "",
+        `/work/output/${file}:${line}:  ==> Fatal error occurred, no output PDF file produced!`,
+        "Latexmk: Errors, so I did not complete making targets",
+      ].join("\n");
+      expect(parseCompileLog(log, 12).errors).toEqual([
+        {
+          file,
+          line,
+          logLine: 6,
+          texPass: { number: 2, isFinal: true },
+          message: `${message}${command} This file is generated from ${origin}. Correct the text there.`,
+        },
+      ]);
+    },
+  );
+
+  it("names Biber's data source, and no file when none is logged", () => {
+    const error = [
+      "Run number 2 of rule 'pdflatex'",
+      "/work/output/main.bbl:9: Missing $ inserted.",
+    ];
+    const biber =
+      "INFO - Found BibTeX data source '/work/input/bib/all works.bib'";
+    expect(
+      parseCompileLog([biber, ...error].join("\n"), 12).errors[0]?.message,
+    ).toContain("generated from bib/all works.bib.");
+    expect(parseCompileLog(error.join("\n"), 12).errors[0]?.message).toContain(
+      "generated from the .bib files.",
+    );
+  });
+
+  it("reports errors in supplied and TeX distribution files of any type", () => {
+    const log = [
+      "Run number 1 of rule 'pdflatex'",
+      "/work/input/main.bbl:4: Missing $ inserted.",
+      "./figures/my plot.tikz:7: Missing number, treated as zero.",
+      "data/table.dat:2: Misplaced \\cr.",
+      "/usr/share/texmf-dist/tex/latex/base/t1enc.def:30: LaTeX Error: Too late.",
+      "/usr/share/texmf-dist/tex/latex/demo/demo.cfg:5: Missing } inserted.",
+    ].join("\n");
+    expect(
+      parseCompileLog(log, 1).errors.map(({ file, line, message }) => [
+        file,
+        line,
+        message,
+      ]),
+    ).toEqual([
+      ["main.bbl", 4, "Missing $ inserted."],
+      ["./figures/my plot.tikz", 7, "Missing number, treated as zero."],
+      ["data/table.dat", 2, "Misplaced \\cr."],
+      [
+        "/usr/share/texmf-dist/tex/latex/base/t1enc.def",
+        30,
+        "LaTeX Error: Too late.",
+      ],
+      [
+        "/usr/share/texmf-dist/tex/latex/demo/demo.cfg",
+        5,
+        "Missing } inserted.",
+      ],
+    ]);
+  });
+
+  it("does not take other positions in the log for TeX errors", () => {
+    const result = parseCompileLog(
+      [
+        "/usr/share/perl5/Tool.pm:12: notice",
+        "Run number 1 of rule 'lualatex'",
+        "/usr/share/texmf-dist/tex/luatex/demo.lua:12: in function 'load'",
+        "\t/work/input/demo.lua:3: in main chunk",
+        "(./notes.dat:3: text",
+        "Checked at 12:30: done",
+        "see main.bbl:3: text",
+        "https://example.com:443: text",
+        "LaTeX Warning: Citation `main.bbl:3: key' undefined on input line 4.",
+      ].join("\n"),
+      0,
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toMatchObject([{ line: 4 }]);
+  });
+
   it("uses the actual entrypoint for a fallback error", () => {
     expect(
       parseCompileLog("No structured error", 1, "docs/thesis.tex").errors,

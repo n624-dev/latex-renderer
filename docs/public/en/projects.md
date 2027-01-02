@@ -4,10 +4,10 @@ category: Projects
 title: Prepare TeX files and ZIP archives
 description: Choose files to upload, check limits, and set up templates and bibliographies for each engine.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "0656c4156a70"
-translatedFrom: "e33ba17897df"
+revision: "675c7ecd9f6a"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Project layout {#構成}
@@ -63,7 +63,7 @@ The document chooses how its bibliography is processed. A traditional bibliograp
 
 ## Saved projects and revisions {#保存projectと改訂}
 
-Open a revision’s menu to check the pinned filenames, versions and IDs before converting again. Expand additional fonts in conversion history or the font check to see the family and style when the same registration is accessible. Unverified versions are never replaced with current ones.
+Open a revision’s menu to check the pinned filenames and versions before converting again. Expand additional fonts in conversion history or the font check to see the family and style when the same registration is accessible. Unverified versions are never replaced with current ones.
 
 The web app (`/app/`) saves converted documents in projects.
 

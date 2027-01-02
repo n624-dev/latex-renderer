@@ -4,15 +4,17 @@ import { DatabaseSync } from "node:sqlite";
 import { idleFontUpdateState } from "@latex-renderer/contracts/font-supply";
 import { withBackupProtection } from "../../../deploy/scripts/backup-source-protection.mjs";
 import { registrationBlobs } from "./font-evidence.js";
-import { retirementSnapshot } from "./font-retirement.js";
 import { beginFontRetirementCheck } from "./font-retirement-deferral.js";
 import {
   withRetirementExclusion,
   type OfflineActivity,
 } from "./font-retirement-exclusion.js";
-import { brokenFontReferences } from "./font-selection.js";
 import {
-  retainedBinding,
+  brokenFontReferences,
+  releaseDeletedProjectFonts,
+} from "./font-selection.js";
+import {
+  sealFontMembers,
   runningFontUpdate,
   validateFontUpdates,
 } from "./font-updates.js";
@@ -36,7 +38,6 @@ const triggers = [
   "bind",
   "unbind",
   "rebind",
-  "pack",
   "copy",
   "seal",
   "freeze",
@@ -66,7 +67,6 @@ export function validateFontRetention(db: DatabaseSync) {
     objects.get("font_generation_retirements") !== "table" ||
     objects.get("font_retired_registrations") !== "table" ||
     objects.get("font_retention_declarations") !== "view" ||
-    objects.get("font_retention_dependencies") !== "view" ||
     triggers.some(
       (name) => objects.get("font_retention_" + name) !== "trigger",
     ) ||
@@ -76,7 +76,7 @@ export function validateFontRetention(db: DatabaseSync) {
        FROM pragma_table_info('font_generation_retirements')`,
       )
       .get()?.columns !==
-      "operation_id,retired_at,original_sha256,pack_json,snapshot_sha256" ||
+      "operation_id,retired_at,original_sha256,snapshot_sha256" ||
     db
       .prepare(
         `SELECT group_concat(name,',' ORDER BY cid) AS columns
@@ -118,20 +118,12 @@ function unreferenced(db: DatabaseSync, id: string) {
         AND NOT EXISTS (SELECT 1 FROM font_update_registrations r
           WHERE r.operation_id=o.id AND (
             EXISTS (SELECT 1 FROM job_fonts WHERE font_id=r.font_id) OR
-            EXISTS (SELECT 1 FROM revision_fonts WHERE font_id=r.font_id)))`,
+            EXISTS (SELECT 1 FROM revision_fonts rf WHERE rf.font_id=r.font_id
+              AND NOT EXISTS (SELECT 1 FROM project_revisions v JOIN projects p ON p.id=v.project_id
+                WHERE v.id=rf.revision_id AND p.deleted_at IS NOT NULL))))`,
     )
     .get(id);
-  if (!candidate) return;
-  // validateFontUpdates has required a complete binding for every pack.
-  if (
-    candidate.provider !== "official-pack" ||
-    !db
-      .prepare(
-        "SELECT 1 FROM font_retention_dependencies WHERE subject=? LIMIT 1",
-      )
-      .get(String(candidate.pin_json))
-  )
-    return candidate;
+  return candidate;
 }
 
 function referenceState(
@@ -179,44 +171,10 @@ function rendering(db: DatabaseSync) {
   );
 }
 
-function requireOne(changes: number | bigint) {
-  if (changes !== 1) throw new Error("Incomplete font retirement");
-}
-
-// Only called by the final check, with both locks held. The deferred key
-// lets us save all declarations before detaching even the first member.
 function sealRetirement(db: DatabaseSync, id: string, at: string) {
-  const { ids, original } = retainedBinding(db, id);
-  const pack = db
-    .prepare("SELECT record_json FROM font_pack_evidence WHERE operation_id=?")
-    .get(id);
-  const json = pack ? String(pack.record_json) : null;
-  const copy = db.prepare(
-    `INSERT INTO font_retired_registrations
-     SELECT ?,?,d.* FROM font_retention_declarations d WHERE d.font_id=?`,
-  );
-  for (const [position, font] of ids.entries())
-    requireOne(copy.run(id, position, font).changes);
-  const { digest } = retirementSnapshot(db, id, at, original, json);
-  const detach = db.prepare(
-    "DELETE FROM font_update_registrations WHERE operation_id=? AND font_id=?",
-  );
-  const mark = db.prepare(
-    "UPDATE font_versions SET state='deleting' WHERE id=? AND state IN ('ready','disabled')",
-  );
-  for (const font of ids) {
-    // The unbind trigger also invalidates the observation.
-    requireOne(detach.run(id, font).changes);
-    requireOne(mark.run(font).changes);
-  }
-  requireOne(
-    db
-      .prepare(
-        `INSERT INTO font_generation_retirements(operation_id,retired_at,original_sha256,pack_json,snapshot_sha256)
-     VALUES (?,?,?,?,?)`,
-      )
-      .run(id, at, original, json, digest).changes,
-  );
+  // Older deletions may still have revision rows. Jobs retain their own pins.
+  releaseDeletedProjectFonts(db);
+  const ids = sealFontMembers(db, id, at);
   validateReferences(db);
   if (
     !unreferenced(db, id) ||

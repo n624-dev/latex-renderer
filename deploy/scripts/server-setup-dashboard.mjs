@@ -21,8 +21,7 @@ import {
   requireSetupIdle,
 } from "./server-setup-operations.mjs";
 import { setupDatabasePath, readSetupDatabase } from "./server-setup-state.mjs";
-import { handleBackupRequest } from "./backup-control.mjs";
-import { readBackupRetentionPolicy } from "./backup-retention.mjs";
+import { backupSummary } from "./backup-control.mjs";
 import { withHostMutationLock } from "./mutation-lock.mjs";
 import { pendingUpdatePoint } from "./update-recovery-host.mjs";
 
@@ -173,23 +172,6 @@ function certificateExpiry(origin) {
   });
 }
 
-async function backupSummary() {
-  const { latestBackup, latestVerification } = await handleBackupRequest(
-    "retention\n",
-    {
-      directory: "/var/lib/latex-renderer/backups",
-      databasePath: setupDatabasePath,
-      readPolicy: (path) => readSetupDatabase(path, readBackupRetentionPolicy),
-    },
-  );
-  return {
-    latest: latestBackup,
-    verified: Boolean(
-      latestBackup && latestBackup.archive === latestVerification?.archive,
-    ),
-  };
-}
-
 export async function proxyState(origin) {
   const { createReverseProxyStatus } =
     await import("../../apps/admin-api/dist/services/reverse-proxy-status.js");
@@ -201,7 +183,7 @@ export async function setupOverview(review) {
   const [diagnostics, backup, expiresAt, proxy, agent, pending, operation] =
     await Promise.all([
       optional(setupDiagnostics),
-      optional(backupSummary),
+      optional(() => backupSummary("/var/lib/latex-renderer/backups")),
       optional(() => certificateExpiry(publicOrigin)),
       mode === "standalone"
         ? optional(() => proxyState(publicOrigin))

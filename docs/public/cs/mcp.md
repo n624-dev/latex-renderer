@@ -4,10 +4,10 @@ category: AI a MCP
 title: Připojení k AI (Tento web)
 description: Připojte Remote MCP přes OAuth nebo pomocí Local MCP pracujte přímo s místními soubory.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "6ada04a7a90d"
-translatedFrom: "14adf7f5886f"
+revision: "37e248d0d1fa"
+translatedFrom: "6881d0cf72fe"
 ---
 
 Pokud máte účet na tomto webu, postupujte podle následujících kroků. [Připojení k AI (Vlastní server)](/cs/docs/ai-connections/)
@@ -187,7 +187,7 @@ Předejte `idempotencyKey` volání `create_project`. Pokud odpověď nedorazí,
 
 Ověřte nástroje a `get_renderer_capabilities`. Místně lze s každým aktivním klíčem pro vykreslování zobrazit dostupnost a alternativy. Bez zprávy není podpora ověřena. Prostředí a limity ZIP vyžadují `render:create`. Viz oprávnění níže.
 
-`render:fonts:prepare` — Local MCP bude stahovat a registrovat pouze soukromá písma vlastníka klíče. Bez této volby se nástroj v seznamu nezobrazí. Zatím není dostupný. Správce musí oprávnění vybrat při vydání nového klíče API pro vykreslování. Nástroj vyžaduje také `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Výměna klíče, aktualizace ani opětovné připojení toto oprávnění ke stávajícím klíčům nepřidá. [Změny oprávnění od v1.12.2 Stable](/cs/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP bude stahovat a registrovat pouze soukromá písma vlastníka klíče. Bez této volby se nástroj v seznamu nezobrazí. Dokud nebude nástroj dostupný, toto oprávnění se ve webovém formuláři pro vydání klíče nezobrazí. Nástroj vyžaduje také `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Výměna klíče, aktualizace ani opětovné připojení toto oprávnění ke stávajícím klíčům nepřidá. [Změny oprávnění od v1.12.2 Stable](/cs/docs/updates/#permission-changes)
 
 ## Práce s místními soubory {#ローカルファイルを直接扱う}
 

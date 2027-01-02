@@ -4,10 +4,10 @@ category: API
 title: API pubblica
 description: Invia uno ZIP via HTTP, consulta lo stato della conversione e scarica il PDF.
 navOrder: 70
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "313c68e48d9c"
-translatedFrom: "a7644271da94"
+revision: "810ba988d36a"
+translatedFrom: "109ae973fc29"
 ---
 
 ## Flusso di lavoro {#利用の流れ}
@@ -35,7 +35,7 @@ Invia tutte le credenziali nell’intestazione HTTP `Authorization: Bearer <TOKE
   - `render:draft:read` — Leggere metadati e file della bozza condivisa.
   - `render:draft:write` — Aprire, modificare e salvare bozze condivise.
   - `render:pdf:inspect` — Richiedere e leggere le ispezioni dei PDF per i processi di quella chiave.
-  - `render:fonts:prepare` — Local MCP potrà scaricare e registrare solo i font privati del titolare della chiave. Senza questa opzione lo strumento non compare nell’elenco. Non è ancora disponibile. Un amministratore deve selezionare il permesso quando emette una nuova chiave API di rendering. Servono anche `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Rotazione, aggiornamenti e riconnessione non aggiungono il permesso alle chiavi esistenti. [Modifiche ai permessi da v1.12.2 Stable](/it/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP potrà scaricare e registrare solo i font privati del titolare della chiave. Senza questa opzione lo strumento non compare nell’elenco. Finché lo strumento non sarà disponibile, questa autorizzazione non apparirà nel modulo web per il rilascio delle chiavi. Servono anche `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Rotazione, aggiornamenti e riconnessione non aggiungono il permesso alle chiavi esistenti. [Modifiche ai permessi da v1.12.2 Stable](/it/docs/updates/#permission-changes)
 - **Token di breve durata (`uploadTicket` e `jobTicket`).** Usati per caricare lo ZIP, consultare lo stato, annullare, scaricare file o eliminare un processo. Per annullare o eliminare con un ticket rinnovato, la chiave richiede anche `render:create`.
 
 Quando emetti la chiave, seleziona esplicitamente i permessi per leggere o modificare lo stato del documento e per eseguire la pulizia delle revisioni.
@@ -282,7 +282,7 @@ Per le istruzioni relative a web e CLI, consulta [Ottenere PDF, PNG e SVG](/it/d
 
 > [!DETAILS] Coordinate e schema di svg/manifest.json (schemaVersion 2)
 >
-> Gli SVG vengono salvati come `svg/objects/math-NNNNNN.svg` o `tikz-NNNNNN.svg` con `Content-Type: image/svg+xml` e `Content-Disposition: attachment`. Se il numero di oggetti non corrisponde o viene rilevato contenuto attivo (riferimenti esterni, script o attributi di evento), fallisce l’intero processo. `svg/manifest.json` registra le corrispondenze. I nuovi output usano sempre `schemaVersion: 2` e resta supportata la lettura della versione `1`.
+> Gli SVG vengono salvati come `svg/objects/math-NNNNNN.svg` o `tikz-NNNNNN.svg` con `Content-Type: image/svg+xml` e `Content-Disposition: attachment`. Se il numero di oggetti non corrisponde o viene rilevato contenuto attivo (riferimenti esterni, script o attributi di evento), fallisce l’intero processo. `svg/manifest.json` registra le corrispondenze. I nuovi output usano sempre `schemaVersion: 2` e resta supportata la lettura della versione `1`. Se non viene estratto nulla, `objects` è un array vuoto.
 >
 > - **Coordinate (`coordinateSystem`).** `id` e `page` iniziano da 1. L’unità è il punto PDF (1/72 di pollice), con origine nell’angolo in alto a sinistra, asse x verso destra e asse y verso il basso.
 > - **Posizione nota (`placementStatus: "known"`)**
@@ -504,11 +504,9 @@ Se dopo 60 interrogazioni il processo è ancora in sospeso, usa il `jobId` mostr
 
 I font caricati sono privati. Solo gli amministratori possono condividere i propri font. Gli altri utenti possono leggere l’originale tramite TeX. Condividi solo se la ridistribuzione è consentita.
 
-Per nuove condivisioni devono risultare registrati, tra gli altri, i diritti di condivisione e distribuzione dell’originale. Il caricamento e l’importazione di pacchetti non firmati non consentono ancora di registrarli. I font già condivisi restano disponibili.
-
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Invia un file TTF/OTF/TTC di massimo 32 MiB a `POST /api/v1/fonts` come `application/octet-stream`. Il limite di `licenseText` è 64 KiB.
+Invia un file TTF, OTF, TTC o OTC di massimo 32 MiB a `POST /api/v1/fonts` come `application/octet-stream`. Il limite di `licenseText` è 64 KiB. Il server registra il nome originale `.otc` e salva il file come `.ttc`. Un conflitto di nomi interrompe l’intera importazione. Per tutti i formati, i nomi finali dei file vengono confrontati senza distinguere tra maiuscole e minuscole.
 
 Usa un nome di file ASCII di massimo 128 byte, estensione inclusa.
 Invia una riga JSON in UTF-8, LF e i byte del font. Indica la dimensione totale in Content-Length.
@@ -536,3 +534,5 @@ Il salvataggio verifica anche la compatibilità dei caratteri ereditati con il m
 Verifica che la licenza consenta uso sul server, incorporamento e condivisione. Carica un file alla volta senza archivio.
 
 Usa LuaLaTeX per i font variabili. I font a colori non sono supportati. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+In `faces[]`, `version` indica la versione nel file o una stringa vuota se sconosciuta. `licenseName` e `licenseText` compaiono solo se leggibili. Puoi registrare un font anche se `fsType` è diverso da zero. Se l’incorporamento viene negato durante la conversione, la diagnostica può riportare `font-embedding-restricted`.

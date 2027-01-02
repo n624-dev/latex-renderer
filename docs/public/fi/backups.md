@@ -4,10 +4,10 @@ category: Oma palvelin
 title: Varmuuskopioiden luominen, tarkistaminen ja palauttaminen
 description: Vertaile ajastettuja varmuuskopioita ja päivitysten palautuspisteitä, tarkista arkisto ja palauta tiedot.
 navOrder: 69
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.3.6"
-revision: "fc7ed32c588e"
-translatedFrom: "55bbddd07aed"
+revision: "24f93054744b"
+translatedFrom: "264d62cac203"
 ---
 
 ## Varmuuskopion sisältö {#何が保存されるか}
@@ -28,8 +28,8 @@ Ajastetut varmuuskopiot sisältävät pitkäaikaissäilytyksessä olevat alkuper
 
 1. Kirjaudu omistajana ja avaa **[Hallinta → Varmuuskopiot](/admin/backups/)**.
 2. Valitse **Luo varmuuskopio** ja vahvista. Tarkista aika ja koko kohdasta **Uusin varmuuskopio**.
-3. Valitse **Tarkista uusin varmuuskopio**. Palvelimella on oltava salauksen purkuavain. Kohdasta **Viimeisin onnistunut tarkistus** näet ajan ja sen, tarkistettiinko uusin varmuuskopio.
-4. Tarkista poistettavien kopioiden päivämäärät kohdasta **Seuraava siivous**. Avaa kopion riviltä **Tiedostonimi** ja kopioi nimi palvelimella tehtävää palautusta varten.
+3. Palvelin tarkistaa oletuksena jokaisen uuden varmuuskopion automaattisesti, jos sillä on salauksen purkuavain. Jos haluat tarkistaa uudelleen, valitse **Tarkista uusin varmuuskopio**. Katso tarkistusaika kohdasta **Viimeisin onnistunut tarkistus**. Tarkista luontiaika osion **Tallennetut varmuuskopiot** riviltä, jonka tila on **Tarkistettu**.
+4. Tarkista poistettavien kopioiden päivämäärät kohdasta **Seuraava siivous**. Tarkista ennen rajojen tallentamista päivämäärät kohdista **Poistettavat varmuuskopiot** ja **Säilytettävät varmuuskopiot**.
 
 ### Luominen ja tarkistaminen komentoriviltä {#コマンドで作成-検証する}
 
@@ -40,7 +40,7 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-Hallintasivu ja pääte näyttävät systemd:n ajastamat seuraavan varmuuskopioinnin, tarkistuksen ja järjestelmän siivouksen ajankohdat. Oletuksena tarkistus käynnistetään käsin. [Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen](/fi/docs/updates/#permission-changes)
+Hallintasivu ja pääte näyttävät systemd:n ajastamat seuraavan varmuuskopioinnin, tarkistuksen ja järjestelmän siivouksen ajankohdat. [Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen](/fi/docs/updates/#permission-changes)
 
 Omistajat näkevät syyn varmuuskopiosivulla ja avoimissa ilmoituksissa. Virhe näkyy seuraavan ajon odotuksen ja suorituksen ajan. Se poistuu onnistuneen ajon jälkeen. Seuraava automaattinen aloitusaika näkyy vain, jos se tiedetään.
 
@@ -54,7 +54,7 @@ Omistajat näkevät syyn varmuuskopiosivulla ja avoimissa ilmoituksissa. Virhe n
 | `data_growth` | Tietomäärä kasvoi varmuuskopioinnin aikana. |
 | `other` | Varmuuskopiointi epäonnistui muusta syystä. |
 
-Kun kopio on valmis, suorita `n624-latex admin backup verify`. Tarkista komennolla `n624-latex admin backup status` tiedostonimi ja ajankohta kohdasta `latestVerification`. Palvelin tallentaa kopion hakemistoon `BACKUP_DIRECTORY`, joka on oletuksena `/var/lib/latex-renderer/backups`. Jos vanhassa asiakasohjelmassa ei ole komentoa `backup`, käytä yllä mainittua hallintasivua.
+Voit tarkistaa uudelleen komennolla `n624-latex admin backup verify`. Tarkista komennolla `n624-latex admin backup status` tiedostonimi ja ajankohta kohdasta `latestVerification`. Palvelin tallentaa kopion hakemistoon `BACKUP_DIRECTORY`, joka on oletuksena `/var/lib/latex-renderer/backups`. Jos vanhassa asiakasohjelmassa ei ole komentoa `backup`, käytä yllä mainittua hallintasivua.
 
 Valitse palvelimen määrityksen osiossa **Kapasiteetti ja määräajat** ajankohdaksi joka päivä klo 02:15 (oletus), 12 tunnin välein klo 02:15 ja 14:15 tai joka sunnuntai klo 02:15. Ajat ovat palvelimen aikavyöhykkeellä.
 
@@ -142,7 +142,7 @@ Jos tuloksessa näkyy `fontsourcePaused: true`, ensimmäisen tarkistuksen tietoj
 
 Varmuuskopioinnin jälkeen luotuja tietueita voi puuttua. Jos tiedostoversiosta ei ole säilynyt tietuetta, seuraava tarkastuksen läpäisevä lataus lasketaan ensimmäiseksi. Kaikkien säilyneiden tiivisteiden on edelleen täsmättävä.
 
-Avaa hallinnassa Järjestelmä ja tarkista tallennetut tiedostot tai suorita `n624-latex admin system preview-fontsource`. Vahvista kerran samassa käyttöliittymässä, kun tarkistus onnistuu. Käytä komentorivillä komentoa `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` ja saamaasi tunnistetta. Poikkeama estää vahvistuksen.
+Avaa hallinnassa [Fontit](/admin/fonts/) ja tarkista tallennetut tiedostot tai suorita `n624-latex admin system preview-fontsource`. Vahvista kerran samassa käyttöliittymässä, kun tarkistus onnistuu. Käytä komentorivillä komentoa `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` ja saamaasi tunnistetta. Poikkeama estää vahvistuksen.
 
 `BACKUP_INPUT_UNAVAILABLE` — Työ peruttiin, koska sen syöte puuttui varmuuskopiosta.
 

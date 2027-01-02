@@ -12,13 +12,19 @@ import {
   selectableFont,
 } from "../font-selection.js";
 import { withWriteTransaction } from "../write-transaction.js";
+import { familyGeneration, FontUpdates } from "../font-updates.js";
+import { familyDetails } from "../font-family.js";
 import type { UserRow } from "./users.js";
 export interface FontFace {
   index: number;
   family: string;
   style: string;
   postScriptName: string;
+  // Embedded metadata, independent of the registration declaration.
+  // Empty preserves the legacy string field when ID 5 is unavailable.
   version: string;
+  licenseName?: string;
+  licenseText?: string;
   weight: number;
   // Older registrations predate these fields.
   legacyFamily?: string;
@@ -73,7 +79,14 @@ function version(row: unknown): FontVersion {
   const { faces_json, ...record } = row as Omit<FontVersion, "faces"> & {
     faces_json: string;
   };
-  return { ...record, faces: JSON.parse(faces_json) as FontFace[] };
+  const stored = JSON.parse(faces_json) as (Omit<FontFace, "version"> & {
+    version?: string;
+  })[];
+  // Normalize only the returned copy. Leave the pinned JSON untouched.
+  return {
+    ...record,
+    faces: stored.map((face) => ({ ...face, version: face.version ?? "" })),
+  };
 }
 
 export class FontsRepository {
@@ -102,14 +115,14 @@ export class FontsRepository {
         );
       return this.insert(row);
     }
-    const { json, extraBytes } = prepareFontEvidence(row, evidence);
+    const { json, digest, extraBytes } = prepareFontEvidence(row, evidence);
     withWriteTransaction(this.db, () => {
       this.insert({ ...row, charge: row.charge + extraBytes });
       this.db
         .prepare(
-          "INSERT INTO font_registration_evidence(font_id,record_json) VALUES (?,?)",
+          "INSERT INTO font_registration_evidence(font_id,record_json,record_sha256) VALUES (?,?,?)",
         )
-        .run(row.id, json);
+        .run(row.id, json, digest);
     });
   }
 
@@ -296,18 +309,54 @@ export class FontsRepository {
         "Selected font is missing or unavailable",
         422,
       );
-    return this.db
+    const selected = this.db
       .prepare(
-        `SELECT f.filename,f.faces_json,f.sha256,f.size FROM job_fonts jf
+        `SELECT jf.font_id,f.origin,f.filename,f.faces_json,f.sha256,f.size FROM job_fonts jf
     JOIN jobs j ON j.id=jf.job_id LEFT JOIN font_versions f ON f.id=jf.font_id
       AND f.state IN ('ready','disabled') AND (f.owner_user_id=j.user_id OR f.scope='shared')
     WHERE jf.job_id=? ORDER BY jf.font_id`,
       )
       .all(jobId);
+    if (selected.length > 16)
+      throw new AppError("FONT_LIMIT", "Select at most 16 fonts", 422);
+    const member = this.db
+      .prepare(`SELECT f.filename,f.faces_json,f.sha256,f.size FROM jobs j
+      JOIN font_versions f ON f.id=? AND f.state IN ('ready','disabled')
+        AND (f.owner_user_id=j.user_id OR f.scope='shared') WHERE j.id=?`);
+    return selected.flatMap(({ font_id, origin, ...row }) => {
+      // Published manual and offline rows also work before evidence migration.
+      if (
+        !origin ||
+        ((origin === "manual" || origin === "offline-pack") &&
+          !this.db
+            .prepare(
+              "SELECT 1 FROM pragma_table_info('font_update_targets') WHERE name='removed_revision'",
+            )
+            .get())
+      )
+        return [row];
+      const generation = familyGeneration(this.db, String(font_id));
+      if (!generation) return [row];
+      return generation.ids.map((id) => {
+        const file = member.get(id, jobId);
+        if (!file)
+          throw new AppError(
+            "FONT_UNAVAILABLE",
+            "Selected font is missing or unavailable",
+            422,
+          );
+        return file;
+      });
+    });
   }
   // A pinned shared font can be disabled and no longer visible in the list.
   // Return only the engine constraints, without exposing registration details.
   revisionEngines(revisionId: string) {
+    const grouped = this.db
+      .prepare(
+        "SELECT 1 FROM pragma_table_info('font_update_targets') WHERE name='removed_revision'",
+      )
+      .get();
     return Object.fromEntries(
       this.db
         .prepare(
@@ -315,10 +364,19 @@ export class FontsRepository {
        WHERE r.revision_id=?`,
         )
         .all(revisionId)
-        .map((row) => [
-          String(row.id),
-          fontEngines(JSON.parse(String(row.faces_json)) as FontFace[]),
-        ]),
+        .map((row) => {
+          const id = String(row.id);
+          const generation = grouped && familyGeneration(this.db, id);
+          const faces = generation
+            ? generation.ids.flatMap((member) => {
+                const file = this.db
+                  .prepare("SELECT faces_json FROM font_versions WHERE id=?")
+                  .get(member);
+                return JSON.parse(String(file?.faces_json)) as FontFace[];
+              })
+            : (JSON.parse(String(row.faces_json)) as FontFace[]);
+          return [id, fontEngines(faces)];
+        }),
     );
   }
   list(userId: string, after = "", limit = 50) {
@@ -328,6 +386,140 @@ export class FontsRepository {
       )
       .all(userId, userId, after, limit)
       .map(version);
+  }
+
+  bindLocalFamily(ids: string[]) {
+    if (!this.db.isTransaction)
+      throw new Error("Missing publication transaction");
+    const insert = this.db.prepare(
+      "INSERT INTO font_local_members(font_id,position,ids_json) VALUES (?,?,?)",
+    );
+    const json = JSON.stringify(ids);
+    for (const [index, id] of ids.entries()) insert.run(id, index, json);
+  }
+
+  requireLocalFamily(first: string) {
+    const group = familyGeneration(this.db, first);
+    if (!group || group.op || group.ids[0] !== first)
+      throw new Error("Incomplete local family");
+  }
+
+  private registered(id: string) {
+    return !!this.db
+      .prepare("SELECT 1 FROM font_update_registrations WHERE font_id=?")
+      .get(id);
+  }
+  private referenced(id: string) {
+    return !!this.db
+      .prepare(
+        "SELECT 1 FROM job_fonts WHERE font_id=? UNION ALL SELECT 1 FROM revision_fonts WHERE font_id=? LIMIT 1",
+      )
+      .get(id, id);
+  }
+
+  // Page over complete generations. An unrelated upload with the same
+  // display name must never acquire this family's selection or delete rights.
+  families(
+    userId: string,
+    scope: FontVersion["scope"],
+    after: string,
+    limit: number,
+  ) {
+    return this.db
+      .prepare(
+        `SELECT ${fields} FROM font_versions WHERE ${visible}
+      AND scope=? AND id>? AND NOT EXISTS (
+        SELECT 1 FROM font_update_registrations r WHERE r.font_id=font_versions.id AND r.position>0)
+      AND NOT EXISTS (SELECT 1 FROM font_local_members m WHERE m.font_id=font_versions.id AND m.position>0)
+      ORDER BY id LIMIT ?`,
+      )
+      .all(userId, userId, scope, after, limit)
+      .map(version)
+      .map((first) => {
+        const generation = familyGeneration(this.db, first.id);
+        const files = generation
+          ? generation.ids.map((id) => this.inspect(userId, id))
+          : [first];
+        const faces = files.flatMap((file) => file.faces);
+        const name = faces[0]?.family ?? first.filename;
+        const names = [
+          ...new Set(faces.map((face) => face.family || first.filename)),
+        ];
+        const families = names.map((name) => familyDetails(name, faces));
+        const licenses = [
+          ...new Set(faces.map((f) => f.licenseName).filter(Boolean)),
+        ];
+        const inUse = generation?.target
+          ? generation.target.pin_json ||
+            new FontUpdates(this.db).familyInUse(generation.target.id)
+          : files.some(
+              (file) => this.referenced(file.id) || this.registered(file.id),
+            );
+        const owned = generation?.target?.owner_user_id === userId;
+        const latest =
+          generation?.target && owned
+            ? new FontUpdates(this.db).history(generation.target.id)[0]
+            : undefined;
+        return {
+          id: first.id,
+          ...(inUse && { deleteBlocked: "in-use" as const }),
+          ...(families[0] ?? familyDetails(name, faces)),
+          names,
+          families,
+          fileCount: files.length,
+          faceCount: faces.length,
+          scope: first.scope,
+          state: first.state,
+          source: first.origin,
+          version:
+            first.version || faces.find((face) => face.version)?.version || "",
+          createdAt: first.createdAt,
+          licenseName:
+            first.licenseName || (licenses.length === 1 ? licenses[0] : null),
+          size: files.reduce((sum, file) => sum + file.size, 0),
+          engines: fontEngines(faces),
+          ...(generation?.target &&
+            owned && {
+              update: {
+                targetId: generation.target.id,
+                revision: generation.target.revision,
+                automatic: Boolean(
+                  generation.target.enabled &&
+                  !generation.target.pin_json &&
+                  generation.target.normal_updates,
+                ),
+                last: latest
+                  ? {
+                      status: latest.status,
+                      version: latest.requestedVersion,
+                      at: latest.finishedAt ?? latest.startedAt,
+                      error: latest.error,
+                    }
+                  : null,
+              },
+            }),
+        };
+      });
+  }
+
+  // Resolve only after the caller has read the current row or a visible
+  // revision pin in the same snapshot. Recheck each member's visibility.
+  selectionFiles(userId: string, first: FontVersion, saved: boolean) {
+    const generation = familyGeneration(this.db, first.id);
+    if (!generation) return [first];
+    const read = this.db.prepare(
+      `SELECT ${fields} FROM font_versions WHERE ${saved ? pinned : visible} AND id=?`,
+    );
+    return generation.ids.map((id) => {
+      const row = read.get(userId, userId, id);
+      if (!row)
+        throw new AppError(
+          "FONT_NOT_FOUND",
+          "Font is missing or unavailable",
+          404,
+        );
+      return version(row);
+    });
   }
 
   inspect(userId: string, id: string) {
@@ -344,6 +536,27 @@ export class FontsRepository {
   }
 
   change(user: UserRow, id: string, action: "share" | "disable" | "delete") {
+    return withWriteTransaction(this.db, () => {
+      this.inspect(user.id, id);
+      const generation = familyGeneration(this.db, id);
+      if (!generation) {
+        this.changeOne(user, id, action);
+        return [id];
+      }
+      for (const member of generation.ids)
+        this.changeOne(user, member, action, !!generation.op);
+      if (generation.op && action === "delete")
+        new FontUpdates(this.db).removeFamily(id, user);
+      return generation.ids;
+    });
+  }
+
+  private changeOne(
+    user: UserRow,
+    id: string,
+    action: "share" | "disable" | "delete",
+    family = false,
+  ) {
     const administrator = user.role !== "user";
     const row = this.db
       .prepare(
@@ -361,27 +574,12 @@ export class FontsRepository {
       throw new AppError("FORBIDDEN", "Administrator required", 403);
     if (action === "share" && row.state !== "ready")
       throw new AppError("FONT_DISABLED", "Font is disabled", 409);
-    if (
-      action === "share" &&
-      row.scope === "private" &&
-      this.rights(user.id, id).share !== "allow"
-    )
-      throw new AppError("FORBIDDEN", "Font use is not permitted", 403);
-    if (
-      action === "delete" &&
-      this.db
-        .prepare("SELECT 1 FROM font_update_registrations WHERE font_id=?")
-        .get(id)
-    )
+    if (family && action === "delete") return;
+    // Validate any stored evidence before publication. Licence metadata is informational.
+    if (action === "share" && row.scope === "private") this.rights(user.id, id);
+    if (action === "delete" && this.registered(id))
       throw new AppError("FONT_IN_USE", "A font update uses this font", 409);
-    if (
-      action === "delete" &&
-      this.db
-        .prepare(
-          "SELECT 1 FROM job_fonts WHERE font_id=? UNION ALL SELECT 1 FROM revision_fonts WHERE font_id=? LIMIT 1",
-        )
-        .get(id, id)
-    )
+    if (action === "delete" && this.referenced(id))
       throw new AppError(
         "FONT_IN_USE",
         "A job or revision uses this font",

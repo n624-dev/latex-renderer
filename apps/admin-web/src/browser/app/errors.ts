@@ -1,3 +1,4 @@
+import { fontTransferMessages } from "../../font-transfer-messages.js";
 import { connectionMessage } from "../request-error.js";
 import { displayError } from "../errors.js";
 import { matchDisplayLocale } from "@latex-renderer/shared/locale";
@@ -11,6 +12,7 @@ export function friendly(error: unknown): { message: string; detail: string } {
       ENVIRONMENT_INVENTORY_UNAVAILABLE: appMessage("inventoryUnavailable"),
       FONT_ENGINE: appMessage("fontRequirement"),
       FONT_LIMIT: appMessage("fontLimit"),
+      ...fontTransferMessages(appMessage),
       FONT_CONFLICT: appMessage("fontConflict"),
       FONT_NOT_FOUND: appMessage("fontUnavailable"),
       FONT_DISABLED: appMessage("fontUnavailable"),
@@ -41,6 +43,16 @@ export function friendly(error: unknown): { message: string; detail: string } {
       UNEXPECTED_ENDPOINT: "unexpectedServerEndpoint",
       ARTIFACT_MISMATCH: "downloadedFileDoesNotMatch",
       SESSION_UNCONFIRMED: "sessionNotConfirmedAfterSignIn",
+    };
+  if (
+    typeof value.code === "string" &&
+    (value.code.startsWith("FONT_FETCH_") ||
+      value.code === "FONT_FILENAME_CONFLICT" ||
+      value.code === "INVALID_FONT")
+  )
+    return {
+      message: messages[value.code] ?? appMessage("fontFetchUnsafe"),
+      detail: "",
     };
   if (error instanceof TypeError)
     return {

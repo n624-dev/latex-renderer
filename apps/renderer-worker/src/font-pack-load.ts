@@ -5,17 +5,17 @@ import {
   fontBlobSchema,
   fontInspectionSchema,
   type FontInspection,
-  type FontPackOperation,
 } from "@latex-renderer/contracts/font-supply";
 import { assertDistinctFontFaces } from "@latex-renderer/database";
 import {
   maxFontTransferBytes,
+  matchesStoredFaces,
   unavailable,
 } from "@latex-renderer/database/font-handoff";
 import { sha256Hex } from "@latex-renderer/shared";
 import { rendererRuntimeDigest, type WorkerConfig } from "./config.js";
 import { loadFontsIsolated } from "./font-inspection.js";
-import { fontLeaseId, withFontLease } from "./font-recovery.js";
+import { fontLeaseId } from "./font-recovery.js";
 import {
   requireCommittedFontRuntime,
   runtimeGeneration,
@@ -28,7 +28,7 @@ interface Target {
   challenge?: string;
 }
 
-// Structural match for FontPackPreparation.generateAndLoad. The Worker has
+// Structural match for FontLoadAdapter.generateAndLoad. The Worker has
 // no dependency on renderer-core and receives no registration identifiers.
 interface Input extends Target {
   inputSha256: string;
@@ -141,62 +141,6 @@ export function fontPackLoadUnderLease(
     );
     return { ...result, inputSha256 };
   };
-}
-
-// Offline only. B3 owns the storage lock during inspection. Acquire a new
-// lease for the checked batch and release it before returning any cache.
-export function officialPackLoader(
-  config: WorkerConfig,
-  approved: FontPackOperation,
-  current: () => FontPackOperation | undefined,
-  revoked: AbortSignal,
-) {
-  const grant = structuredClone(approved);
-  const { challenge } = grant;
-  requireLoad(
-    typeof challenge === "string" &&
-      challenge.length > 0 &&
-      challenge.length <= 256,
-  );
-  const approval = loadApproval(config, grant, current, revoked);
-  const signal = approval.active;
-  const live = () => approval.check(signal);
-  let used = false;
-  async function load(
-    operation: FontPackOperation,
-    inspections: readonly FontInspection[],
-    input: Input,
-    caller: AbortSignal,
-    check: () => void,
-  ) {
-    requireLoad(!used && isDeepStrictEqual(operation, grant));
-    used = true;
-    check();
-    const batch = structuredClone(inspections);
-    let result:
-      | Awaited<ReturnType<ReturnType<typeof fontPackLoadUnderLease>>>
-      | undefined;
-    await withFontLease(config, async (journal) => {
-      const leaseId = fontLeaseId(config, journal);
-      requireLoad(leaseId);
-      const claim = { ...grant, leaseId, inspections: batch };
-      const generate = fontPackLoadUnderLease(
-        config,
-        journal,
-        claim,
-        () => {
-          check();
-          return { ...live(), leaseId, inspections: batch };
-        },
-        signal,
-      );
-      result = await generate(input, caller);
-    });
-    check();
-    requireLoad(result);
-    return result;
-  }
-  return { storageRoot: config.storageRoot, signal, current: live, load };
 }
 
 type Output = Pick<FontInspection, "filename" | "output" | "faces">;
@@ -372,11 +316,14 @@ export function bindFontLoad<T extends LoadLease>(
       const observed = results[index]?.inspection;
       requireLoad(
         observed &&
+          matchesStoredFaces(observed.faces, expected.faces) &&
           (domain === "font-pack-load-v1"
-            ? isDeepStrictEqual(observed, expected)
+            ? isDeepStrictEqual(
+                { ...observed, faces: expected.faces },
+                expected,
+              )
             : observed.filename === expected.filename &&
-              isDeepStrictEqual(observed.output, expected.output) &&
-              isDeepStrictEqual(observed.faces, expected.faces)),
+              isDeepStrictEqual(observed.output, expected.output)),
       );
       return observed.faces.map(({ index: faceIndex }) => ({
         sha256: observed.output.sha256,

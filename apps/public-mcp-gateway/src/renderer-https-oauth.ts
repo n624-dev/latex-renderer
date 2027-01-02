@@ -263,7 +263,7 @@ export class RendererHttpsOAuth {
       scopes: [...new Set(approved)],
       expiresAt,
     };
-    // A switch must also retire a token if subsequent verification fails.
+    // The caller must also retire a token if subsequent verification fails.
     await received?.(credentials);
     if (approved.some((scope) => !scopes.includes(scope)))
       throw new RendererScopeMismatch(

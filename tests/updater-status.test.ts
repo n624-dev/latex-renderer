@@ -177,6 +177,8 @@ async function exerciseUpdateReconnect(
   vi.useFakeTimers();
   class ElementFixture {
     readonly dataset: Record<string, string> = {};
+    private readonly attributes = new Map<string, string>();
+    hidden = false;
     className = "";
     open = false;
     innerHTML = "";
@@ -186,6 +188,9 @@ async function exerciseUpdateReconnect(
     constructor(readonly tag: string) {}
     get firstElementChild() {
       return this.children[0];
+    }
+    get childNodes() {
+      return this.children;
     }
     append(...children: ElementFixture[]) {
       this.children.push(...children);
@@ -202,28 +207,41 @@ async function exerciseUpdateReconnect(
       }
       return null;
     }
-    classList = { toggle: vi.fn() };
-    after() {}
-    remove() {}
+    classList = { toggle: vi.fn(), remove: vi.fn() };
+    before = vi.fn<(bar: ElementFixture) => void>();
+    remove = vi.fn();
     addEventListener() {}
-    setAttribute() {}
-    removeAttribute() {}
+    hasAttribute(name: string) {
+      return this.attributes.has(name);
+    }
+    setAttribute(name: string, value: string) {
+      this.attributes.set(name, value);
+    }
+    removeAttribute(name: string) {
+      this.attributes.delete(name);
+    }
+    toggleAttribute(name: string, force = !this.hasAttribute(name)) {
+      if (!force) this.removeAttribute(name);
+      else if (!this.hasAttribute(name)) this.setAttribute(name, "");
+      return force;
+    }
   }
+  const content = new ElementFixture("#content");
+  const target = new ElementFixture("#update-operation");
+  const info = new ElementFixture("#update-info");
+  content.append(target, info);
+  const template = { innerHTML: "", content: { childNodes: [] } };
   const elements = new Map(
     [
-      "#content",
-      "#error",
-      "#success",
-      "#identity",
-      "#updated",
-      "#update-operation",
-      "#update-info",
-      "#update-check",
-      "#update-apply",
-      "#update-rollback",
-    ].map((selector) => [selector, new ElementFixture(selector)]),
+      content,
+      target,
+      info,
+      new ElementFixture("#error"),
+      new ElementFixture("#success"),
+      new ElementFixture("#identity"),
+      new ElementFixture("#updated"),
+    ].map((element) => [element.tag, element]),
   );
-  const target = elements.get("#update-operation");
   const catalog = adminCatalog("en");
   const operation = { id: "op-fixture", status: "running", log: "Installing" };
   const interrupted = result === "interrupted";
@@ -252,6 +270,12 @@ async function exerciseUpdateReconnect(
       };
   const polls: AbortSignal[] = [];
   let finished = false;
+  // Separate the end of progress polling from the subsequent state read.
+  let releaseState = () => {};
+  const finalState = new Promise<void>((resolve) => {
+    releaseState = resolve;
+  });
+  let stateReads = 0;
   const startPage = () => {
     const events = new EventTarget();
     vi.stubGlobal("addEventListener", events.addEventListener.bind(events));
@@ -267,11 +291,9 @@ async function exerciseUpdateReconnect(
       removeEventListener: () => {},
       addEventListener: () => {},
       querySelectorAll: () => [],
-      querySelector: (selector: string) =>
-        selector === "#update-operation > article"
-          ? target?.firstElementChild
-          : elements.get(selector),
-      createElement: (tag: string) => new ElementFixture(tag),
+      querySelector: (selector: string) => elements.get(selector) ?? null,
+      createElement: (tag: string) =>
+        tag === "template" ? template : new ElementFixture(tag),
     });
     vi.stubGlobal("location", {
       href: "https://renderer.invalid/admin/updates/",
@@ -283,25 +305,26 @@ async function exerciseUpdateReconnect(
         return Promise.resolve(
           Response.json({ role: "owner", userId: "user_owner" }),
         );
-      if (path === "/admin/api/v1/updates/state")
+      if (path === "/admin/api/v1/updates/state") {
+        stateReads++;
+        if (finished)
+          return finalState.then(() =>
+            Response.json({
+              activeOperationId: null,
+              lastOperationId: operation.id,
+              lastOperationOutcome: interrupted ? "interrupted" : "succeeded",
+              lastError: interrupted ? interruption : null,
+              installed: { version: "9.0.0" },
+            }),
+          );
         return Promise.resolve(
-          Response.json(
-            finished
-              ? {
-                  activeOperationId: null,
-                  lastOperationId: operation.id,
-                  lastOperationOutcome: interrupted
-                    ? "interrupted"
-                    : "succeeded",
-                  lastError: interrupted ? interruption : null,
-                }
-              : {
-                  activeOperationId: operation.id,
-                  policy: { channel: "stable", mode: "notify" },
-                  policyReason: interrupted ? "rollback" : "preflight",
-                },
-          ),
+          Response.json({
+            activeOperationId: operation.id,
+            policy: { channel: "stable", mode: "notify" },
+            policyReason: interrupted ? "rollback" : "preflight",
+          }),
         );
+      }
       if (
         path !== "/admin/api/v1/updates/operations/op-fixture" ||
         !options.signal
@@ -323,48 +346,65 @@ async function exerciseUpdateReconnect(
 
     const first = startPage();
     await vi.advanceTimersByTimeAsync(1500);
-    expect(elements.get("#content")?.innerHTML).toContain(
+    expect(content.before).toHaveBeenCalledTimes(1);
+    expect(content.innerHTML).toContain(
       interrupted ? catalog.policyRollback : catalog.policyPreflight,
     );
     expect(polls).toHaveLength(2);
     expect(polls[0]).not.toBe(polls[1]);
     first.dispatchEvent(new Event("pagehide"));
     expect(polls[1]?.aborted).toBe(true);
+    expect(content.before.mock.calls[0]?.[0].remove).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(polls).toHaveLength(2);
+    expect(stateReads).toBe(1);
 
     startPage();
     await vi.advanceTimersByTimeAsync(1500);
+    expect(content.before).toHaveBeenCalledTimes(2);
     expect(polls).toHaveLength(4);
     expect(polls[2]).not.toBe(polls[3]);
     expect(polls[3]?.aborted).toBe(true);
-    expect(target?.querySelector("pre")?.textContent).toBe(completed.log);
-    expect(target?.querySelector("strong")?.textContent).toBe(
-      interrupted
-        ? catalog.applicationUpdateInterrupted
-        : result === "succeeded"
-          ? catalog.completedSuccessfully
-          : catalog.applicationUpdatedCheckUpdater,
-    );
-    expect(elements.get("#success")?.textContent).toBe(
-      result === "succeeded"
-        ? catalog.confirmedThatTheApplicationAndUpdater
-        : "",
-    );
+    const checkResult = () => {
+      expect(target.querySelector("pre")?.textContent).toBe(completed.log);
+      expect(target.querySelector("strong")?.textContent).toBe(
+        interrupted
+          ? catalog.applicationUpdateInterrupted
+          : result === "succeeded"
+            ? catalog.completedSuccessfully
+            : catalog.applicationUpdatedCheckUpdater,
+      );
+      expect(elements.get("#success")?.textContent).toBe(
+        result === "succeeded"
+          ? catalog.confirmedThatTheApplicationAndUpdater
+          : "",
+      );
+      expect(elements.get("#error")?.textContent).toBe(
+        interrupted || result === "succeeded"
+          ? ""
+          : catalog.theApplicationHasBeenUpdatedUpdater,
+      );
+    };
+    checkResult();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(polls).toHaveLength(4);
+    expect(stateReads).toBe(3);
+    releaseState();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(template.innerHTML).toContain("v9.0.0");
+    // Only an incomplete result requires one more check against the idle state.
+    expect(polls).toHaveLength(
+      result === "partial" || result === "contradictory" ? 5 : 4,
+    );
+    expect(stateReads).toBe(3);
+    checkResult();
     if (interrupted) {
-      const details = target?.querySelector("details");
+      const details = target.querySelector("details");
       expect(details?.open).toBe(true);
       expect(details?.querySelector(".operation-error")?.textContent).toBe(
         interruption,
       );
     }
-    expect(elements.get("#error")?.textContent).toBe(
-      interrupted || result === "succeeded"
-        ? ""
-        : catalog.theApplicationHasBeenUpdatedUpdater,
-    );
   } finally {
     vi.unstubAllGlobals();
     vi.useRealTimers();

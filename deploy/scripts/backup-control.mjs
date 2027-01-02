@@ -4,11 +4,25 @@ import { realpathSync } from "node:fs";
 import * as filesystem from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { parseEnv } from "node:util";
+import {
+  acquireMutationLock,
+  acquireMutationLockOnHandle,
+  guardHostMutation,
+  HOST_MUTATION_DIRECTORY,
+  openHostMutationLockForPath,
+} from "./mutation-lock.mjs";
 import { openBackupFile } from "./backup-boundary.mjs";
 import { readFreeFilesystemBytes } from "./disk-space.mjs";
 import { backupTimer, readBackupSchedule } from "./backup-schedule.mjs";
 import {
+  backupCoordinationDirectory,
+  cleanupIsRunning,
+  createStartCheck,
+  imageOperationIsRunning,
+  waitForStart,
   backupRecords,
+  processIdentity,
   readWorkRecords,
   requestWaitingBackup,
   waitingWork,
@@ -27,7 +41,6 @@ import {
   retentionStatePath,
   runPostBackupRetention,
   verificationReceiptPath,
-  withBackupStateLock,
   writeBackupState,
 } from "./backup-retention.mjs";
 
@@ -111,17 +124,51 @@ function nextRuns(coordinationDirectory) {
   };
 }
 
-function state(unit) {
+function state(unit, metadata) {
   let text;
   try {
-    text = systemctl([
-      "show",
-      "--property=ActiveState,Result,InvocationID",
-      unit,
-    ]);
+    text = systemctl(
+      unit === backup
+        ? [
+            "show",
+            "--property=ActiveState,Result,InvocationID,OnSuccess",
+            backup,
+          ]
+        : [
+            "show",
+            "--timestamp=us",
+            "--property=ActiveState,Result,InvocationID,InactiveExitTimestamp,LoadState",
+            verify,
+          ],
+    );
+    if (unit === backup)
+      metadata.enabled =
+        /^OnSuccess=(.*)$/m.exec(text)?.[1].split(/\s+/).includes(verify) ??
+        false;
+    else {
+      const load = /^LoadState=(.+)$/m.exec(text)?.[1];
+      if (load) metadata.loaded = load === "loaded";
+      // The unit starts before credential setup or any ExecStartPre marker.
+      const stamp =
+        /^InactiveExitTimestamp=\w+ (\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)(?:\.(\d{1,6}))? UTC$/m.exec(
+          text,
+        );
+      if (stamp)
+        metadata.started =
+          Date.parse(stamp[1] + "T" + stamp[2] + "Z") +
+          Number((stamp[3] ?? "").padEnd(6, "0")) / 1000;
+    }
   } catch {
-    // An older host accepts only the original status properties.
-    text = systemctl(["show", "--property=ActiveState,Result", unit]);
+    // Older host policies allow only the original read-only queries.
+    try {
+      text = systemctl([
+        "show",
+        "--property=ActiveState,Result,InvocationID",
+        unit,
+      ]);
+    } catch {
+      text = systemctl(["show", "--property=ActiveState,Result", unit]);
+    }
   }
   const active =
     /^ActiveState=(active|activating|deactivating|failed|inactive)$/m.exec(
@@ -136,11 +183,117 @@ function state(unit) {
   };
 }
 
+function backupUnits() {
+  const metadata = {};
+  const createState = state(backup, metadata);
+  let verifyState;
+  try {
+    verifyState = state(verify, metadata);
+  } catch {
+    verifyState = { active: "unknown", result: "unknown" };
+  }
+  return { create: createState, verify: verifyState, metadata };
+}
+
+async function latestArchive(directory, fs = filesystem) {
+  const archives = await listBackupArchives(directory, fs, {
+    publication: true,
+  });
+  return archives.sort((a, b) => b.name.localeCompare(a.name))[0];
+}
+
+async function missingKey(fs) {
+  const identity = "/etc/latex-renderer/secrets/backup-age-identity";
+  try {
+    await fs.lstat(identity);
+  } catch (error) {
+    if (error.code === "ENOENT")
+      return (
+        await fs.lstat(dirname(identity)).catch(() => null)
+      )?.isDirectory();
+  }
+  return false;
+}
+
+// Only the successful receipt and the current oneshot can establish an
+// outcome. A failed credential setup may leave no process or audit files.
+async function verificationStatus(
+  { create: creation, verify: unit, metadata },
+  latest,
+  receipt,
+  fs = filesystem,
+  retirement = false,
+) {
+  if (await missingKey(fs)) return { automaticVerification: "no_key" };
+  const unknown = { automaticVerification: "unknown" };
+  // Legacy policies can return the raw unit result, but cannot establish
+  // which archive it belongs to or whether automatic starts are enabled.
+  if (
+    metadata.enabled === undefined ||
+    metadata.loaded === undefined ||
+    creation.active === "unknown" ||
+    unit.active === "unknown"
+  )
+    return unknown;
+  const automatic = metadata.enabled && metadata.loaded;
+  const mode = {
+    automaticVerification: automatic ? "after_backup" : "disabled",
+  };
+  // The private reader already holds exclusive creation access. A live
+  // oneshot may now be sending the self-contained archive.
+  if ((!retirement && inProgress(creation)) || inProgress(unit) || !latest)
+    return mode;
+  const verified =
+    receipt?.archive === latest.name &&
+    Date.parse(receipt.verifiedAt) >= latest.modifiedAt.getTime();
+  if (
+    unit.active === "failed" ||
+    (unit.active === "inactive" && unit.result !== "success")
+  ) {
+    if (!Number.isFinite(metadata.started) || unit.result === "unknown")
+      return unknown;
+    // A matching receipt also proves earlier publication, even if a host
+    // update has since reset ownership (and ctime) on the archive.
+    if (
+      verified
+        ? metadata.started > latest.modifiedAt.getTime() &&
+          metadata.started >= Date.parse(receipt.verifiedAt)
+        : metadata.started > latest.publishedAt
+    )
+      return { ...mode, verificationOutcome: "failed" };
+  }
+  if (verified) return { ...mode, verificationOutcome: "succeeded" };
+  // ExecStartPost can fail after publication. Leave that failure on the
+  // creation unit and let the existing scheduled check pick up the archive.
+  return automatic ? { automaticVerification: "waiting" } : mode;
+}
+
+// The setup page needs the same outcome without contacting the control
+// socket, pruning audit history or opening the live database.
+export async function backupSummary(directory) {
+  const units = backupUnits();
+  const latest = await latestArchive(directory);
+  const receipt = await readVerificationReceipt(verificationReceiptPath);
+  const status = await verificationStatus(units, latest, receipt);
+  return {
+    latest: latest
+      ? { archive: latest.name, modifiedAt: latest.modifiedAt.toISOString() }
+      : null,
+    verified: status.verificationOutcome === "succeeded",
+    ...status,
+  };
+}
+
 // systemd clears a successful oneshot's InvocationID when it becomes idle.
 // Only pair receipts bearing the same ID, never infer a result from idle.
-async function backupOperations(fs, directory, current) {
+async function backupOperations(fs, directory, current, retirement) {
   const entries = await fs.readdir(directory).catch(() => []);
   const groups = new Map();
+  const parent = retirement
+    ? await fs.lstat(directory).catch(() => null)
+    : null;
+  let trusted =
+    parent?.isDirectory() && parent.uid === 0 && !(parent.mode & 0o022);
   for (const name of entries) {
     const match = /^audit-(create|verify)-([a-f0-9]{32})-([a-z-]+)$/.exec(name);
     if (!match) continue;
@@ -148,6 +301,13 @@ async function backupOperations(fs, directory, current) {
     const id = `backup_${type}_${invocation}`;
     const path = join(directory, name);
     const info = await fs.lstat(path).catch(() => null);
+    if (
+      !info?.isFile() ||
+      info.uid !== 0 ||
+      info.nlink !== 1 ||
+      info.mode & 0o022
+    )
+      trusted = false;
     if (!info?.isFile()) continue;
     const group = groups.get(id) ?? { id, type, invocation, files: [] };
     groups.set(id, group);
@@ -161,7 +321,7 @@ async function backupOperations(fs, directory, current) {
     }
   }
   const operations = [];
-  let latestCreate;
+  const last = {};
   for (const group of [...groups.values()].sort((a, b) =>
     (b.startedAt ?? "").localeCompare(a.startedAt ?? ""),
   )) {
@@ -170,10 +330,10 @@ async function backupOperations(fs, directory, current) {
     const running = active.invocationId === invocation && inProgress(active);
     // A later success, even without its start, supersedes older errors.
     // Only skip a pending start when it belongs to the live invocation.
-    if (type === "create" && (finishedAt || !running)) {
+    if (finishedAt || !running || (retirement && type === "create")) {
       const at = finishedAt ?? startedAt;
-      if (!latestCreate || latestCreate.at < at) latestCreate = { at, group };
-      else if (latestCreate.at === at) latestCreate.group = undefined;
+      if (!last[type] || last[type].at < at) last[type] = { at, group };
+      else if (last[type].at === at) last[type].group = undefined;
     }
     if (!startedAt) continue;
     if (operations.length < 50 || running)
@@ -187,12 +347,37 @@ async function backupOperations(fs, directory, current) {
       });
     else for (const path of group.files) await fs.unlink(path).catch(() => {});
   }
-  const latest = latestCreate?.group;
-  const paired =
-    latest?.startedAt &&
-    latest.finishedAt >= latest.startedAt &&
-    !latest.ambiguous;
-  return { operations, latestCreate: paired ? latest : undefined };
+  function paired(latest) {
+    if (
+      latest?.startedAt &&
+      latest.finishedAt >= latest.startedAt &&
+      !latest.ambiguous
+    )
+      return latest;
+  }
+  const creation = last.create?.group;
+  // A running service has no result marker yet. Accept its root start
+  // marker only for the live invocation. The API also requires archiveReady.
+  const latestCreate =
+    retirement &&
+    creation?.startedAt &&
+    !creation.finishedAt &&
+    inProgress(current.create) &&
+    creation.invocation === current.create.invocationId
+      ? creation
+      : paired(creation);
+  const latestVerify = paired(last.verify?.group);
+  // The display history can omit orphan markers and truncate old entries.
+  // Keep the unambiguous pair IDs on the private socket only.
+  return {
+    operations,
+    latestCreate,
+    ...(trusted &&
+      latestCreate &&
+      latestVerify && {
+        latestPairIds: { create: latestCreate.id, verify: latestVerify.id },
+      }),
+  };
 }
 
 const failureReasons = new Set([
@@ -283,6 +468,7 @@ export async function handleBackupRequest(
     readPolicy = readLiveBackupRetentionPolicy,
     startWaiting = requestWaitingBackup,
     coordinationDirectory,
+    retirement = false,
   } = {},
 ) {
   const match = /^(status|create|verify|retention|prune)(?: ([ -~]+))?\n$/.exec(
@@ -388,25 +574,36 @@ export async function handleBackupRequest(
     startWaiting();
   }
   if (action === "verify") systemctl(["--no-block", "start", verify]);
-  const createState = state(backup),
-    verifyState = state(verify);
-  const { operations: auditOperations, latestCreate } = await backupOperations(
-    fs,
-    dirname(receiptPath),
-    {
-      create: createState,
-      verify: verifyState,
-    },
-  );
+  const units = backupUnits();
+  const { create: createState, verify: verifyState } = units;
+  const {
+    operations: auditOperations,
+    latestCreate,
+    latestPairIds,
+  } = await backupOperations(fs, dirname(receiptPath), units, retirement);
   const runs = nextRuns(coordinationDirectory);
+  const latestVerification = await readVerificationReceipt(receiptPath, { fs });
+  const latest =
+    directory && (retirement || !inProgress(createState))
+      ? await latestArchive(directory, fs).catch(() => undefined)
+      : undefined;
   const status = {
+    ...(directory &&
+      (await verificationStatus(
+        units,
+        latest,
+        latestVerification,
+        fs,
+        retirement,
+      ))),
     backup: createState,
     verification: verifyState,
     nextRuns: runs,
     auditOperations,
-    latestVerification: await readVerificationReceipt(receiptPath, { fs }),
+    latestVerification,
   };
   if (action === "status") {
+    if (latestPairIds) status.latestPairIds = latestPairIds;
     const reason = await backupFailure(
       fs,
       coordinationDirectory,
@@ -421,18 +618,154 @@ export async function handleBackupRequest(
   return status;
 }
 
-async function request() {
+// Only the privileged socket process can open the mutation lock. Keep both
+// locks here until the caller closes its write side after commit or rollback.
+// The caller holds creation, so neither acquisition may wait for verification.
+export async function withRetirementStatus(
+  use,
+  {
+    admit = acquireMutationLock,
+    lock = exclusive,
+    read = () => handleBackupRequest("status\n", { retirement: true }),
+  } = {},
+) {
+  const host = await admit();
+  try {
+    const state = await lock(dirname(verificationReceiptPath));
+    try {
+      await use({ ...(await read()), holder: processIdentity() });
+    } finally {
+      await state.release();
+    }
+  } finally {
+    await host.release();
+  }
+}
+
+export async function serveBackupRequest(stream, reply, retirementOptions) {
   let message = "";
-  for await (const chunk of process.stdin) {
+  const input = stream.iterator();
+  for await (const chunk of input) {
     message += chunk.toString("utf8");
     if (Buffer.byteLength(message) > maxRequestBytes)
       throw new Error("Invalid backup request");
+    if (message === "status retirement\n") {
+      return await withRetirementStatus(async (status) => {
+        reply(status);
+        if (!(await input.next()).done)
+          throw new Error("Invalid backup request");
+      }, retirementOptions);
+    }
     if (message.includes("\n")) break;
   }
-  console.log(JSON.stringify(await handleBackupRequest(message)));
+  reply(await handleBackupRequest(message));
 }
 
-async function verifyLatest() {
+async function admission() {
+  const handle = await openHostMutationLockForPath(HOST_MUTATION_DIRECTORY, 0);
+  return guardHostMutation(
+    await acquireMutationLockOnHandle(handle, { shared: true }),
+  );
+}
+
+async function exclusive(directory) {
+  return acquireMutationLockOnHandle(await filesystem.open(directory, "r"));
+}
+
+async function resourceCheck() {
+  const environment = parseEnv(
+    await filesystem.readFile("/etc/latex-renderer/renderer.env", "utf8"),
+  );
+  const databasePath = process.env.DATABASE_PATH;
+  return createStartCheck({
+    environment,
+    databasePath,
+    storagePath: environment.STORAGE_ROOT ?? dirname(databasePath),
+    otherWork: () =>
+      imageOperationIsRunning(environment.IMAGE_MANAGER_STATE_ROOT) ||
+      cleanupIsRunning(),
+  });
+}
+
+const verificationLimitMs = 30 * 60_000;
+const verificationTimeout = "Backup verification timed out";
+
+// A start during a pre-update backup joins the same oneshot. Never sleep
+// with admission, retention or creation locked. Select after the wait.
+export async function runVerification(
+  verifyArchive,
+  {
+    directory = process.env.BACKUP_DIRECTORY,
+    admit = admission,
+    lock = exclusive,
+    resources = resourceCheck,
+    now = () => globalThis.performance.now(),
+    sleep,
+  } = {},
+) {
+  if (!directory || !isAbsolute(directory))
+    throw new Error("Backup verification is not configured");
+  let check;
+  const { outcome } = await waitForStart({
+    work: "backup_verification",
+    now,
+    sleep,
+    async check(work) {
+      let host, state, creation, deadline;
+      // Admission can already hold the host lock while checking for a restore.
+      const watchdog = globalThis.setTimeout(() => {
+        console.error(verificationTimeout);
+        process.exit(1);
+      }, verificationLimitMs);
+      try {
+        try {
+          host = await admit();
+          // Give verification its full budget once admission completes.
+          watchdog.refresh();
+          deadline = now() + verificationLimitMs;
+          check ??= await resources();
+          const load = check(work);
+          if (load.reasons.length) return load;
+          state = await lock(dirname(verificationReceiptPath));
+          creation = await lock(backupCoordinationDirectory);
+        } catch (error) {
+          if (error.code === "MUTATION_LOCK_BUSY")
+            return { reasons: ["management_work_active"] };
+          throw error;
+        }
+        const archive = await latestArchive(directory);
+        if (!archive) throw new Error("Create a completed backup first");
+        await creation.release();
+        creation = undefined;
+        await verifyArchive(archive.name, () => {
+          const ms = Math.floor(deadline - now());
+          if (ms <= 0)
+            throw Object.assign(new Error(verificationTimeout), {
+              code: "ETIMEDOUT",
+            });
+          return ms;
+        });
+        return { reasons: [] };
+      } finally {
+        await Promise.all([
+          creation?.release(),
+          state?.release(),
+          host?.release(),
+        ]).finally(() => globalThis.clearTimeout(watchdog));
+      }
+    },
+    onWait({ reasons }) {
+      console.error(
+        JSON.stringify({ event: "backup.verification_waiting", reasons }),
+      );
+      return true;
+    },
+  });
+  if (outcome !== "ready")
+    throw new Error("Backup verification admission timed out");
+}
+
+async function verifyLatest(archive, remaining) {
   const directory = process.env.BACKUP_DIRECTORY;
   const credentials = process.env.CREDENTIALS_DIRECTORY;
   if (
@@ -442,13 +775,9 @@ async function verifyLatest() {
     !isAbsolute(credentials)
   )
     throw new Error("Backup verification is not configured");
-  const names = (await listBackupArchives(directory))
-    .map(({ name }) => name)
-    .sort();
-  const archive = names.at(-1);
-  if (!archive) throw new Error("Create a completed backup first");
   const handle = await openBackupFile(directory, archive);
   let report;
+  let failure;
   try {
     report = execFileSync(
       "/proc/self/exe",
@@ -463,18 +792,30 @@ async function verifyLatest() {
         },
         stdio: ["inherit", "pipe", "inherit"],
         maxBuffer: 1024 * 1024,
+        // The JS watchdog cannot run while the checked child is synchronous.
+        timeout: remaining(),
+        killSignal: "SIGKILL",
       },
     );
-  } catch {
+  } catch (error) {
     // execFileSync errors carry stdout, even if the child failed during cleanup.
-    throw new Error("Backup verification failed");
+    failure =
+      error.code === "ETIMEDOUT"
+        ? verificationTimeout
+        : "Backup verification failed";
   } finally {
     await handle.close();
   }
-  await writeBackupState(verificationReceiptPath, {
-    archive,
-    verifiedAt: new Date().toISOString(),
-  });
+  if (failure) throw new Error(failure);
+  await writeBackupState(
+    verificationReceiptPath,
+    {
+      archive,
+      verifiedAt: new Date().toISOString(),
+    },
+    filesystem,
+    remaining,
+  );
   process.stdout.write(report);
 }
 
@@ -484,11 +825,12 @@ if (
 ) {
   if (process.geteuid() !== 0 || process.argv.length !== 3)
     throw new Error("Invalid backup control invocation");
-  if (process.argv[2] === "verify-latest")
-    await withBackupStateLock(verificationReceiptPath, verifyLatest);
+  if (process.argv[2] === "verify-latest") await runVerification(verifyLatest);
   else if (process.argv[2] === "request") {
     try {
-      await request();
+      await serveBackupRequest(process.stdin, (value) =>
+        console.log(JSON.stringify(value)),
+      );
     } catch (error) {
       console.error(error);
       console.log('{"error":"BACKUP_CONTROL_FAILED"}');

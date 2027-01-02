@@ -1,4 +1,3 @@
-import { allowNextFontShare } from "./helpers/font-evidence.js";
 import { zipSingleTex } from "@latex-renderer/shared/source-preflight";
 import { sha256Hex } from "@latex-renderer/shared";
 import { join } from "node:path";
@@ -33,6 +32,8 @@ import {
   fontFile as file,
   fontDeclaration as declaration,
   fontUpload,
+  metadataFont,
+  requiredNames,
 } from "./helpers/fonts.js";
 import { localOperationAvailability } from "../apps/internal-api/src/local-operation-availability.js";
 
@@ -338,6 +339,40 @@ it("checks the session and CSRF before upload, limits streams and hides private 
   });
 });
 
+it("returns embedded metadata in registered details without changing the declaration or exposing private fonts", async () => {
+  const f = await sourcePipelineFixture({}, { authoringScopes: scopes });
+  onTestFinished(f.close);
+  const licenseText = "Example License\nTerms for <Example>.";
+  const data = metadataFont([...requiredNames, [13, licenseText]], 2);
+  const font = await f.client.uploadFont(
+    declaration,
+    new Blob([Uint8Array.from(data)]),
+  );
+  const expected = {
+    ...declaration,
+    sha256: sha256Hex(data),
+    faces: [
+      { version: "", licenseName: "Example License", licenseText, fsType: 2 },
+    ],
+  };
+  expect(font).toMatchObject(expected);
+  expect(await f.client.showFont(font.id)).toMatchObject(expected);
+  await expect(f.outsider.showFont(font.id)).rejects.toMatchObject({
+    code: "FONT_NOT_FOUND",
+  });
+  const local = createMcpOperations({
+    clientFactory: () => Promise.resolve(f.client),
+  });
+  expect(
+    await local.runAuthoringOperation?.("search_fonts", {
+      collection: "registered",
+      fontId: font.id,
+    }),
+  ).toMatchObject({
+    search: { font: expected },
+  });
+});
+
 it("streams through the gateway and keeps cursor, administrator and owner boundaries", async () => {
   const f = await sourcePipelineFixture({}, { authoringScopes: scopes });
   onTestFinished(f.close);
@@ -361,7 +396,6 @@ it("streams through the gateway and keeps cursor, administrator and owner bounda
       });
     }),
   );
-  allowNextFontShare(database, identity.userId);
   const a = await client.uploadFont(declaration, await openAsBlob(file));
   const b = await client.uploadFont(declaration, await openAsBlob(file));
   expect((await outsider.listFonts()).items).toEqual([]);
@@ -374,9 +408,6 @@ it("streams through the gateway and keeps cursor, administrator and owner bounda
   database.raw
     .prepare("UPDATE users SET role='admin' WHERE id=?")
     .run(identity.userId);
-  await expect(client.changeFont(b.id, "share")).rejects.toMatchObject({
-    code: "FORBIDDEN",
-  });
   expect((await outsider.listFonts()).items).toEqual([]);
   await client.changeFont(a.id, "share");
   expect((await outsider.showFont(a.id)).scope).toBe("shared");

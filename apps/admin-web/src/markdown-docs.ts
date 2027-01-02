@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import {
+  displayTime,
   displayLocales,
   type DisplayLocale,
 } from "@latex-renderer/shared/locale";
@@ -189,7 +190,7 @@ function renderPage(
         ${toc}
         ${translationNotice(document, locale)}<article class="docs-content">${html}</article>
         ${pager}
-        <footer class="docs-meta"><p>${escapeHtml(t("docsUpdated"))} <time datetime="${escapeHtml(document.updated)}">${escapeHtml(document.updated)}</time></p><div class="pager"><a href="https://github.com/n624-dev/latex-renderer/blob/main/${document.sourcePath}">${escapeHtml(t("docsSource"))}</a>${footer}</div></footer>
+        <footer class="docs-meta"><p>${escapeHtml(t("docsUpdated"))} <time datetime="${escapeHtml(document.updated)}">${escapeHtml(displayTime(document.updated, locale, "UTC", "day") ?? "—")}</time></p><div class="pager"><a href="https://github.com/n624-dev/latex-renderer/blob/main/${document.sourcePath}">${escapeHtml(t("docsSource"))}</a>${footer}</div></footer>
       </div>
     </div>`,
     locale,
@@ -392,6 +393,16 @@ class DocsRenderer extends Renderer {
   ) {
     super();
     this.#headings = headings;
+  }
+
+  override code(token: Tokens.Code): string {
+    const label = escapeHtml(siteText(this.locale)("codeExample"));
+    return super
+      .code(token)
+      .replace(
+        "<pre>",
+        () => `<pre tabindex="0" role="region" aria-label="${label}">`,
+      );
   }
 
   override heading({ tokens, depth, text }: Tokens.Heading): string {

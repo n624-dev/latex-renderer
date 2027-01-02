@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { fontEngines, isFontFilename } from "@latex-renderer/contracts";
 import {
   fontBlobSchema,
@@ -49,6 +50,26 @@ export function inspectionFrame(
     faceCount: faces.length,
     faces,
   });
+}
+
+// Only for re-reading the same pinned bytes. A new reader can discover
+// metadata that was absent at registration. Never discard a recorded value.
+export function matchesStoredFaces(
+  observed: FontInspection["faces"],
+  stored: FontInspection["faces"],
+) {
+  return (
+    observed.length === stored.length &&
+    observed.every((face, i) => {
+      const expected = stored[i];
+      if (!expected) return false;
+      const current = { ...face };
+      if (expected.licenseName === undefined) delete current.licenseName;
+      if (expected.licenseText === undefined) delete current.licenseText;
+      if (expected.version === "") current.version = "";
+      return isDeepStrictEqual(current, expected);
+    })
+  );
 }
 
 export function matchesFontReview(

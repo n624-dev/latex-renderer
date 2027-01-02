@@ -590,28 +590,34 @@ export function createNativeUploads(options: {
     let used = 0;
 
     async function append() {
-      // A poll must not take the last dispatch slot from its own chunk.
-      if (watch.pending) await watch.pending;
-      signal.throwIfAborted();
-      if (!currentAuthorization(authorization))
-        throw new DispatchFailure("connection_revoked");
       // Dispatch resolves the current route and intersects its scopes with the original token.
       const base64 = chunk.subarray(0, used).toString("base64");
       buffers.resize(chunk.length + inputBytes + base64.length);
       const progress = uploadProgress(
-        await options.dispatch.call(
-          authorization,
-          {
-            method: "tools/call",
-            name: "upload_source_chunk",
-            arguments: {
-              uploadId,
-              offset,
-              base64,
-            },
-          },
+        await options.dispatch.whenAvailable(
           signal,
-          buffers,
+          async () => {
+            // A poll must not take the last dispatch slot from its own chunk.
+            if (watch.pending) await watch.pending;
+            signal.throwIfAborted();
+            if (!currentAuthorization(authorization))
+              throw new DispatchFailure("connection_revoked");
+            return options.dispatch.call(
+              authorization,
+              {
+                method: "tools/call",
+                name: "upload_source_chunk",
+                arguments: {
+                  uploadId,
+                  offset,
+                  base64,
+                },
+              },
+              signal,
+              buffers,
+            );
+          },
+          Infinity,
         ),
       );
       buffers.resize(chunk.length + inputBytes);

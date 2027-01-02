@@ -4,10 +4,10 @@ category: Egen server
 title: Veiviser for serveroppsett
 description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort server fra nettleseren eller terminalen.
 navOrder: 64
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "73bc289d4308"
-translatedFrom: "1984f47ddbe9"
+revision: "d3c737311912"
+translatedFrom: "8f4209d9a7de"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -268,17 +268,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Gjenoppretting venter — `sudo n624-latex server config recover`
 
-## Status for skriftoppdateringer {#font-status}
+## Innstillinger og krav for skrifter {#font-status}
 
-På en installert server viser oversikten i nettleseren og menyen i terminalen de felles reglene for denne versjonen.
+På en installert server viser **Innstillinger og krav for skrifter** i terminalmenyen hvordan du sjekker oppdateringer.
 
-Ingen kilder er konfigurert. Nedlasting, oppdatering, aktivering og automatisk reparasjon er slått av. Det er ukjent om skriftene kan brukes eller om oppdateringer finnes.
+**Logg inn som administrator → [Skrifter](/admin/fonts/) → Last ned eksterne skrifter**
 
-Oppsettet kan ikke bekrefte identiteten din som administrator og henter derfor ikke målene, kvoten eller historikken din.
+Nedlasting og tilgang for vanlige brukere er slått av som standard, også på eksisterende servere. Bare Google Fonts er forhåndsvalgt. Lagring starter ingen nedlastinger eller automatiske oppdateringer. Du kan legge til filer selv om nedlasting er slått av.
 
-- **Logg inn som administrator → [System](/admin/system/) → Sjekk dine skriftoppdateringer**
-- Bruk CLI med din egen administratornøkkel (`admin:system:read`)
-  `n624-latex admin system font-updates --format text`
+Velg kilder, tillat nedlasting og lagre. Gi vanlige brukere tilgang separat.
+
+En administrator tillater nedlasting fra kilden. Eieren aktiverer målet og vanlige ukentlige oppdateringer. Sikkerheten kontrolleres automatisk. Låste versjoner og pauser etter gjenoppretting beholdes.
+
+Gamle versjoner er beskyttet til det har gått 30 dager uten referanser. Serveren sjekker at arkivet er opprettet, kontrollert og publisert, og at sikkerhetskopieringen er ferdig med å lese skriftene. Det samme arkivet må være verifisert i gjeldende generasjon.
+
+Fjerning venter ikke på at opplastingen skal bli ferdig. Du får fortsatt varsel hvis opplastingen mislykkes.
+
+Se dine egne oppdateringsmål og historikk med denne kommandoen. Bruk din egen administratornøkkel med tillatelse til å lese systeminformasjon `admin:system:read`. Den faste verdien for fjerning av gamle versjoner viser ikke om fjerningen er aktiv.
+
+`n624-latex admin system font-updates --format text`
 
 ## Sending av varsler {#notification-delivery}
 

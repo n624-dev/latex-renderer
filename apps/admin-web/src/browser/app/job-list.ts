@@ -6,7 +6,7 @@ import {
 import { type Fetcher, json } from "./api.js";
 import { showError } from "./errors.js";
 import { statusBadge, statusIcon } from "../status.js";
-import { formatDate, formatEngine, timeZoneLabel } from "../format.js";
+import { dateHtml, formatDate, formatEngine } from "../format.js";
 import { escape, messageHtml as m } from "./html.js";
 import { jobStatusLabel, statusLabel } from "./job-labels.js";
 import { appLanguage, appMessage } from "./messages.js";
@@ -21,7 +21,7 @@ import {
 import { showJobPins } from "./pinned-fonts.js";
 import { positionMenu } from "../menus.js";
 import { sourceBundleLink } from "./source-downloads.js";
-import { outputState } from "./output-retention.js";
+import { outputStateHtml } from "./output-retention.js";
 import { watchConversion, held } from "./conversion-refresh.js";
 
 type HistoryItem = Conversion & {
@@ -65,20 +65,22 @@ function savePdfLink(id: string, style: string) {
   return `<a class="${style}" href="/app/api/v1/jobs/${encodeURIComponent(id)}/artifacts/result.pdf" download>${m("savePdf")}</a>`;
 }
 
-function sourceResults(item: HistoryItem) {
-  const base = "/app/api/v1/jobs/" + encodeURIComponent(item.id);
+function sourceRetention(item: HistoryItem) {
   if (item.status === "deleted" || item.status === "deleting") return "";
   if (item.status === "expired")
-    return `${m("expired")}: ${escape(formatDate(item.expiredAt, appLanguage()))}`;
+    return `${m("expired")}: ${dateHtml(formatDate(item.expiredAt, appLanguage()))}`;
+  if (item.results) return outputStateHtml(item);
+  return !active(item.status) && item.retentionExpiresAt
+    ? `${m("unavailableDeadline")}: ${dateHtml(formatDate(item.retentionExpiresAt, appLanguage()))}`
+    : "";
+}
+
+function sourceResults(item: HistoryItem) {
+  if (["deleted", "deleting", "expired"].includes(item.status)) return "";
+  const base = "/app/api/v1/jobs/" + encodeURIComponent(item.id);
   const results = item.results;
-  if (!results) {
-    if (active(item.status)) return m("filesAreNotReadyYetWait");
-    const deadline = item.retentionExpiresAt
-      ? `<div class="small muted">${m("originalDeadline")}: ${escape(formatDate(item.retentionExpiresAt, appLanguage()))}</div>`
-      : "";
-    return m("noOutputFiles") + deadline;
-  }
-  const expiry = `<div class="small muted">${escape(outputState(item))}</div>`;
+  if (!results)
+    return m(active(item.status) ? "filesAreNotReadyYetWait" : "noOutputFiles");
   const pdf = results.pdf ? savePdfLink(item.id, "btn quiet") : "";
   const svg = results.svg.length
     ? `<details><summary class="btn quiet">${m("svgArtifactsCount", { count: results.svg.length })}</summary><ul class="dl">${results.svg.map((path) => `<li><a href="${base}/artifacts/${encodeURIComponent(path)}" download>${escape(path.split("/").at(-1))}</a></li>`).join("")}</ul></details>`
@@ -86,7 +88,7 @@ function sourceResults(item: HistoryItem) {
       ? `<span class="small muted">SVG: ${escape(statusLabel(item.stages.svg.status))}</span>`
       : "";
   const bundle = results.bundleEligible === true ? sourceBundleLink(base) : "";
-  return `${expiry}<div class="actions">${pdf}${svg}${bundle}</div>`;
+  return `<div class="actions">${pdf}${svg}${bundle}</div>`;
 }
 
 export function loadJobs(
@@ -101,6 +103,7 @@ export function loadJobs(
     return Promise.resolve();
   }
   const recent = container.id === "app-recent-jobs";
+  let refreshRecent = false;
   const filter =
     recent || sourceId
       ? null
@@ -223,9 +226,16 @@ export function loadJobs(
   more.textContent = appMessage("nextPage");
   const list = document.createElement("div");
   const columns = sourceId
-    ? (["document", "status", "engine", "date", "result"] as const)
+    ? ([
+        "document",
+        "status",
+        "engine",
+        "date",
+        "storageStatus",
+        "result",
+      ] as const)
     : (["document", "status", "project", "date"] as const);
-  list.innerHTML = `<p class="tz">${m("datesIn", { zone: timeZoneLabel(appLanguage()) })}</p><table class="list stack" role="table"><thead role="rowgroup"><tr role="row">${columns.map((k) => `<th scope="col" role="columnheader">${m(k)}</th>`).join("")}${recent || sourceId ? "" : `<th scope="col" role="columnheader"><span class="sr">${m("actions")}</span></th>`}</tr></thead><tbody role="rowgroup"></tbody></table><div class="pager"><span class="muted small"></span></div>`;
+  list.innerHTML = `<table class="list stack" role="table"><thead role="rowgroup"><tr role="row">${columns.map((k) => `<th scope="col" role="columnheader">${m(k)}</th>`).join("")}${recent || sourceId ? "" : `<th scope="col" role="columnheader"><span class="sr">${m("actions")}</span></th>`}</tr></thead><tbody role="rowgroup"></tbody></table><div class="pager"><span class="muted small"></span></div>`;
   const body = required(list.querySelector("tbody"), "tbody");
   let cursor: string | null = null,
     loaded = false,
@@ -249,8 +259,8 @@ export function loadJobs(
     controller.refresh();
   });
   function menu(item: Conversion, cell: HTMLElement) {
-    const date = formatDate(item.createdAt, appLanguage(), "list");
-    cell.innerHTML = `<details class="menu"><summary class="btn quiet icon" data-icon="more" aria-label="${m("actions")}: ${escape(item.documentName ?? item.entrypoint)} (${escape(date)}, ${escape(item.id.slice(-8))})"></summary><div class="options"></div></details>`;
+    const date = formatDate(item.createdAt, appLanguage());
+    cell.innerHTML = `<details class="menu"><summary class="btn quiet icon" data-icon="more" aria-label="${m("actions")}: ${escape(item.documentName ?? item.entrypoint)} (${escape(date)})"></summary><div class="options"></div></details>`;
     const options = required(
       cell.querySelector<HTMLElement>(".options"),
       ".options",
@@ -302,7 +312,9 @@ export function loadJobs(
       actions(item, options, "remove");
     }
   }
-  function renderOutputs(item: HistoryItem, cell: HTMLElement) {
+  function renderOutputs(item: HistoryItem, tr: HTMLTableRowElement) {
+    required(tr.cells[4], "storage").innerHTML = sourceRetention(item);
+    const cell = required(tr.cells[5], "result");
     cell.innerHTML = sourceResults(item);
     for (const control of cell.querySelectorAll("a, summary"))
       control.setAttribute("aria-describedby", item.id);
@@ -316,21 +328,21 @@ export function loadJobs(
       if (rows.has(item.id)) continue;
       const tr = document.createElement("tr");
       tr.setAttribute("role", "row");
-      tr.innerHTML = `<td class="main" role="cell"><a href="/app/jobs/${encodeURIComponent(item.id)}/">${escape(item.documentName ?? item.entrypoint)}</a></td><td role="cell">${statusBadge(badge(item), label(item))}</td><td role="cell" class="sub">${escape(item.projectName)}</td><td role="cell" class="sub when"><time class="num nowrap">${escape(formatDate(item.createdAt, appLanguage(), "list"))}</time></td>`;
+      tr.innerHTML = `<td class="main" role="cell"><a href="/app/jobs/${encodeURIComponent(item.id)}/">${escape(item.documentName ?? item.entrypoint)}</a></td><td role="cell">${statusBadge(badge(item), label(item))}</td><td role="cell" class="sub">${escape(item.projectName)}</td><td role="cell" class="sub when"><time class="num nowrap">${escape(formatDate(item.createdAt, appLanguage()))}</time></td>`;
       if (sourceId) {
         const name = required(tr.querySelector("a"), "a");
         name.id = item.id;
-        name.insertAdjacentHTML(
-          "beforeend",
-          `<small class="mono">${escape(item.id.slice(-8))}</small>`,
-        );
         required(tr.cells[2], "engine").textContent = formatEngine(
           item.engine ?? "",
         );
+        const storage = tr.insertCell();
+        storage.className = "sub small muted";
+        storage.dataset.dated = "";
+        storage.setAttribute("role", "cell");
         const result = tr.insertCell();
         result.className = "outputs";
         result.setAttribute("role", "cell");
-        renderOutputs(item, result);
+        renderOutputs(item, tr);
       } else if (!recent) {
         const cell = tr.insertCell();
         cell.className = "act";
@@ -376,11 +388,16 @@ export function loadJobs(
         "date",
       );
     const view = planRows([...rows.keys()], page.items, {
-      atTop: scrollY === 0,
+      // An explicit batch refresh can arrive while the form above the list is in view.
+      atTop: scrollY === 0 || (recent && (!rows.size || refreshRecent)),
       selected: document.getSelection()?.isCollapsed === false,
       focused: held(container) || held(news),
       dialogOpen: !!document.querySelector("dialog[open]"),
     });
+    if (refreshRecent && !view.pending.length) {
+      for (const item of view.prepend) pending.delete(item.id);
+      refreshRecent = false;
+    }
     let complete = true;
     for (const { id, row } of view.existing) {
       const previous = required(rows.get(id), "rows.get(id)");
@@ -422,7 +439,7 @@ export function loadJobs(
       state.dataset.icon = statusIcon(badge(item));
       if (sourceId) {
         if (!row) tr.querySelector("a")?.removeAttribute("href");
-        renderOutputs(item, required(tr.cells[4], "result"));
+        renderOutputs(item, tr);
         previous.item = item;
         continue;
       }
@@ -532,6 +549,11 @@ export function loadJobs(
     },
     container,
   );
-  controllers.set(container, controller);
+  controllers.set(container, {
+    refresh() {
+      refreshRecent = recent;
+      controller.refresh();
+    },
+  });
   return Promise.resolve();
 }

@@ -4,10 +4,10 @@ category: Webbapp
 title: Konvertera dokument i webbläsaren
 description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från tidigare konverteringar.
 navOrder: 12
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "19171c136976"
-translatedFrom: "ef14368d1581"
+revision: "97ad89c156ce"
+translatedFrom: "a0f49b052cc2"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -28,17 +28,23 @@ Välj en mapp eller ZIP och tryck på **Ladda upp utan att konvertera** för att
 
 Jobb med okänd status räknas in i gränsen på tre. Om dokument väntar väljer du **Skicka igen** när anslutningen är tillbaka. Webbläsaren fortsätter att kontrollera de godkända jobben.
 
+När du konverterar flera dokument var för sig på mobilen öppnar du **Fler åtgärder** på raden där konverteringen misslyckades och väljer **Välj rättade filer**.
+
 Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**. I [renderingsmiljön](/app/environment/) ser du vilka motorer som finns och om PDF och SVG har verifierats. pLaTeX och upLaTeX kräver den japanska språksamlingen på servern.
 
-**Kontrollera typsnitt** Öppna den uppladdade källan eller menyn för en sparad version. Kontrollen använder vald motor och valda typsnitt. Inga typsnitt hämtas eller ersätts. Spara ändringarna som en ny version. **Exempeltext (valfritt, högst 32 UTF-16-enheter)** — Endast fristående tecken kontrolleras om en enda typsnittsvariant kan identifieras i körmiljön. Okontrollerade tecken kan ha stöd. Registreringen i sig bekräftar inte inläsning, teckenformning eller inbäddning i PDF-filen. Kontrollera loggen och PDF-filen.
+**Kontrollera typsnitt** Öppna den uppladdade källan eller menyn för en sparad version. Kontrollen använder vald motor och valda typsnitt. Inga typsnitt hämtas eller ersätts. Spara ändringarna som en ny version. **Exempeltext (valfritt)** Använd högst 32 tecken. Vissa tecken, som emojier, räknas som två. Registreringen i sig bekräftar inte inläsning, teckenformning eller inbäddning i PDF-filen. Kontrollera loggen och PDF-filen.
 
-**[Extra teckensnitt](/app/fonts/)** — Ange version, licensnamn och hela licenstexten vid uppladdning. Välj teckensnitt i konverteringsalternativen eller när du sparar en version i redigeraren. Bara administratörer kan dela dem. Kräver LuaLaTeX eller XeLaTeX. Variabla teckensnitt kräver LuaLaTeX. Högst 16 filer, totalt 64 MiB. Spara versionen för att använda teckensnitten i nästa förhandsvisning. Befintliga jobb behåller versionen. Inaktivering blockerar nya konverteringar. Det går inte att ta bort en version som används av jobb eller sparade versioner.
+**[Typsnitt](/app/fonts/)** Kontrollera lagringsutrymmet. Välj ett namn för att se stilar, tilläggsdatum och licens. Kontrollera begränsningarna för inbäddning av varje stil innan du delar.
 
-Kontrollera teckensnittens sparade filnamn, versioner och ID:n i versionsmenyn före nästa konvertering.
+Välj en tillåten källa. Sök på namn i Google Fonts och Fontsource eller ange en del av paketnamnet i Debian. Välj en delmängd i Fontsource. Den senaste versionen i WOFF2 används. Ange `owner/repository` i GitHub Releases och välj en fil. Den senaste stabila versionen är förvald. Filuppladdning kräver separat behörighet.
 
-Kontrollera filnamn, versioner och ID för låsta teckensnitt i resultatet eller historikmenyn innan du konverterar igen. Den ursprungliga PDF-filen ändras inte. Aktuella versioner ersätter inte versioner som inte kan verifieras. Konverteringsinformationen visar även teckensnittsfamilj och stil när uppgifterna är tillgängliga. Produktionsdetaljerna visar vilka teckensnitt som används i PDF-filen.
+Alla stilar och länkade familjer läggs till tillsammans. Välj teckensnitt i konverteringsalternativen eller när du sparar en version i redigeraren. Kräver LuaLaTeX eller XeLaTeX. Variabla teckensnitt kräver LuaLaTeX. Välj upp till 16 grupper. Gränsen för alla stilar tillsammans är 64 filer och 64 MiB. Spara versionen för att använda teckensnitten i nästa förhandsvisning. Befintliga jobb behåller versionen. Inaktivering blockerar nya konverteringar. Det går inte att ta bort en version som används av jobb eller sparade versioner. När du tar bort ett projekt hindrar dess versioner inte längre att du tar bort teckensnittet.
 
-Ny delning kräver registrerade rättigheter att bland annat dela och distribuera originalet. Vid uppladdning och import av osignerade paket går det ännu inte att registrera dessa rättigheter. Redan delade teckensnitt är fortfarande tillgängliga.
+Kontrollera filnamn och versioner för låsta teckensnitt i resultatet eller historikmenyn innan du konverterar igen. Den ursprungliga PDF-filen ändras inte. Aktuella versioner ersätter inte versioner som inte kan verifieras. Konverteringsinformationen visar även teckensnittsfamilj och stil när uppgifterna är tillgängliga. Produktionsdetaljerna visar vilka teckensnitt som används i PDF-filen.
+
+Uppladdade teckensnitt är privata. Endast administratörer kan dela sina egna. Andra kan läsa originalet via TeX. Dela bara om vidare spridning är tillåten.
+
+Kontrollera villkoren för varje fil innan du delar den. Ett visat förbud blockerar inte åtgärden. Administratören måste avgöra om delning är tillåten.
 
 ## Redigera ett dokument i webbläsaren {#ブラウザーで文書を編集する}
 
@@ -64,6 +70,8 @@ Redigeraren använder UTF-8. Öppna filer i Shift_JIS eller EUC-JP i en textredi
 Till en början skapas bara PNG-förhandsvisningen av första sidan. Övriga sidor skapas när du öppnar dem. Du kan ladda ned den färdiga PDF-filen medan förhandsvisningarna förbereds. Se [Hämta PDF, PNG och SVG](/sv/docs/outputs/).
 
 ## Öppna tidigare dokument och resultat {#以前の文書や結果を開く}
+
+Tiderna visas i webbläsarens tidszon. Om tidsskillnaden ändras kan du jämföra ① eller ② vid tiden med uppgifterna under rubriken.
 
 - **[Historik](/app/history/)** visar förlopp och resultatfiler. Du kan återvända till samma resultatsida även efter att du stängt webbläsaren.
 - **[Projekt](/app/projects/)** visar sparade dokument och versioner. För att konvertera ett tidigare underlag öppnar du versionen och klickar på **Konvertera igen**.

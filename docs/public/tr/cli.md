@@ -4,10 +4,10 @@ category: CLI
 title: CLI ile belge dönüştürme ve sonuçları indirme
 description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "244d79f35776"
-translatedFrom: "969e5244dcf3"
+revision: "49664a816427"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
@@ -19,6 +19,8 @@ Terminalde `n624-latex` komutunu bağımsız değişken olmadan çalıştırın 
 Terminalde `n624-latex jobs download` veya `n624-latex admin api-keys rotate` için kimliği atlayabilirsiniz. Ok tuşlarıyla `>` işaretini taşıyıp Enter tuşuna basın veya numara girin. Silmeden veya değiştirmeden önce adı kontrol edin.
 
 Yönetim CLI’sinde `api-keys get` tüm anahtarları, `revoke` süresi dolmuş olanlar dahil iptal edilmemiş anahtarları, `rotate` ise yalnızca etkin anahtarları gösterir. Liste ve ayrıntılar 403 döndürürse değişikliği onaylamadan önce girdiğiniz kimliği kontrol edin. Oturum açma isteğini onaylamadan önce adı, e-postayı ve sağlayıcıyı kontrol edin. Başvuran belirlenemezse onay verilemez. Mevcut bir hesabı bağlarken hesabın adını ve e-postasını da kontrol edin.
+
+Onay veya ret öncesinde CLI seçilen isteğin ayrıntılarını listeyle karşılaştırır. Oturum açma sağlayıcısını ve sağlayıcıdaki kimliği kontrol edin. Onaylamak için hesabın oluşturulacağını mı yoksa bağlanacağını mı kontrol edin, rolü doğrulayın ve küçük y yazın.
 
 Listeden Project, revizyon, Job veya Source seçin. **Daha fazla** ile sonraki sayfaya geçin. Tek seferlik işler dahil hesap işlerini duruma göre filtreleyin. Taslak önizlemeleri hariçtir. Dosyaları görmek için Source seçin. Bağlantıyı değiştirene kadar son seçtiğiniz veya oluşturduğunuz öğe ilk sırada yer alır.
 
@@ -167,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Varsayılan yol geçerli klasör, `--entrypoint` için varsayılan değer `main.tex` şeklindedir. CLI en fazla 500 dosyalık bir girdi hazırlayıp işin bitmesini bekler. Giriş noktası bir `.tex` dosyasına göreli yol olabilir. Sunucu yolun güvenli, dosyanın mevcut olduğunu doğrular.
-- `--svg` ile en dıştaki matematik ifadeleri ve üst düzey TikZ çizimleri ayrıca bağımsız SVG’ler olarak çıkarılır.
+- `--svg` ile en dıştaki matematik ifadeleri ve üst düzey TikZ çizimleri ayrıca bağımsız SVG’ler olarak çıkarılır. Çıkarılacak formül veya diyagram yoksa dönüştürme başarıyla tamamlanır ve SVG çıktısında yalnızca `manifest.json` bulunur.
 
 ### Birden fazla belge için girdiyi yeniden kullanma {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -315,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+Terminalde `cleanup` ve `set-retention` için `--plan-hash` seçeneğini atlayabilirsiniz. Yeni planı inceleyip uygulamak için y yazın. `--plan-hash` ile proje kimliğini ve tüm hedef kimliklerini belirtin. Menüden bu oturumda istediğiniz temizliği seçin. Aksi durumda ilk `planHash` değerini girin.
+
 - **`storage`** kaynakların, çıktıların ve ayrılmış alanın boyutunu, her kaynağı kullanan revizyonları, taslakları ve işleri ve hesap sınırınızı gösterir. Gerçek disk kullanımını ölçmez.
 - **`plan-cleanup`** seçilen revizyonları yalnızca denetler, hiçbir şeyi silmez. `reasons` alanı boş olan revizyon silinebilir. `estimatedSourceBytes` daha sonra boşaltılabilecek alandır. `sharedSourceBytes` ise aynı kaynakları başka revizyonlar, taslaklar veya işler kullandığı için kalır.
 - **Korunan revizyonlar.** En son ve benimsenen revizyon, `protect` ile korunan revizyonlar, kayıtlı PDF incelemesi olanlar, bir taslağın başlangıç revizyonu ve iş geçmişine hâlâ bağlı olanlar silinemez.
@@ -397,8 +401,6 @@ Başarı ve hata şemaları ile çıkış kodları için [CLI JSON biçimine](/t
 ## Ek yazı tipleri {#追加フォント}
 
 Yüklenen yazı tipleri özeldir. Yalnızca yöneticiler kendi yazı tiplerini paylaşabilir. Başkaları TeX ile asıl dosyayı okuyabilir. Yalnızca yeniden dağıtıma izin veriliyorsa paylaşın.
-
-Yeni paylaşımlar için paylaşma ve özgün dosyayı dağıtma izinleri de dahil olmak üzere gerekli haklar kayıtlı olmalıdır. Yükleme ve imzasız paketleri içe aktarma sırasında bu izinler henüz kaydedilemiyor. Önceden paylaşılan yazı tipleri kullanılabilir durumda kalır.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

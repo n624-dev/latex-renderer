@@ -139,7 +139,7 @@ describe.runIf(process.platform === "linux")("B19 backup coverage", () => {
   });
 
   it.each(["writable", "missing", "stale"])(
-    "shares the run lock through creation and releases it before separate retention with a %s record",
+    "shares the run lock through creation and releases it before upload and cleanup with a %s record",
     async (scenario) => {
       const databasePath = join(root, "renderer.sqlite3");
       const db = new RendererDatabase(databasePath);

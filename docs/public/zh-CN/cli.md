@@ -4,10 +4,10 @@ category: CLI
 title: 通过 CLI 转换文档并获取结果
 description: 在终端编译 TeX，下载 PDF、日志和页面预览。
 navOrder: 30
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "dad284d9010b"
-translatedFrom: "969e5244dcf3"
+revision: "d7573d2149d3"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 在 `main.tex` 所在目录运行 `n624-latex main.tex`，即可将 PDF 保存到同一目录。首次使用请参见[安装 CLI](/zh-CN/docs/client/)配置连接。
@@ -19,6 +19,8 @@ translatedFrom: "969e5244dcf3"
 在终端运行 `n624-latex jobs download` 或 `n624-latex admin api-keys rotate` 时可省略 ID。用上下键移动 `>` 后按 Enter，或输入编号。删除或轮换前请确认名称。
 
 在管理 CLI 中，`api-keys get` 显示所有密钥，`revoke` 包括已过期但未吊销的密钥，`rotate` 仅显示有效密钥。如果列表和详情均返回 403，请核对输入的 ID 后再确认更改。批准登录申请前，请核对姓名、邮箱和身份提供商。无法识别申请人时不能批准。关联已有账号时，还要核对该账号的姓名和邮箱。
+
+批准或拒绝前，CLI 会将所选申请的详情与列表核对。请核对登录提供方和该提供方的账号 ID。批准前，确认是新建账号还是关联已有账号，核对权限后输入小写 y。
 
 从列表选择 Project、保存版本、Job 或 Source。选择“更多”翻页。可按状态筛选账户任务，包括一次性渲染，不含草稿预览。选择 Source 可查看文件。上次选择或新建的项目排在首位，切换连接后清空选择。
 
@@ -167,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - 未指定路径时使用当前目录；未指定 `--entrypoint` 时使用 `main.tex`。CLI 准备最多包含 500 个文件的输入包，并等待作业完成。入口可以是任意相对 `.tex` 路径，服务器会验证该文件是否存在及路径是否安全。
-- 指定 `--svg` 可在 PDF 之外，将最外层公式和顶层 TikZ 图形分别提取为独立的 SVG。
+- 指定 `--svg` 可在 PDF 之外，将最外层公式和顶层 TikZ 图形分别提取为独立的 SVG。即使没有可提取的公式或图形，转换也会成功，SVG 输出中只会生成 `manifest.json`。
 
 ### 复用同一份输入转换多个文档 {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -315,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+在终端中，`cleanup` 和 `set-retention` 可省略 `--plan-hash`。查看新计划后输入 y 应用。 使用 `--plan-hash` 时，请指定项目和所有目标的 ID。 在菜单中选择本次会话提交的清理操作。其他情况下请提供原始 `planHash`。
+
 - **`storage`** 显示源文件、产物和预留空间的大小，使用各源文件的版本、草稿和作业，以及账户上限。它不测量实际磁盘用量。
 - **`plan-cleanup`** 只检查所选版本，不删除任何内容。`reasons` 为空的版本可以删除。`estimatedSourceBytes` 是以后可以释放的空间。`sharedSourceBytes` 会保留，因为其他版本、草稿或作业仍在使用相同的源文件。
 - **会保留的版本。** 最新版本、已采用的版本、用 `protect` 保护的版本、有 PDF 检查记录的版本、草稿的起始版本，以及作业历史仍在引用的版本，都不能删除。
@@ -397,8 +401,6 @@ n624-latex doctor --json
 ## 附加字体 {#追加フォント}
 
 上传后仅本人可用。只有管理员能共享自己的字体。其他用户可通过 TeX 读取原文件，因此只能共享允许再分发的字体。
-
-新增共享需要有共享、分发原文件等授权记录。目前上传文件或导入未签名的字体包都无法添加这些记录。已共享的字体仍可使用。
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

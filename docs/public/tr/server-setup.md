@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Sunucu kurulum sihirbazı
 description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalıştırma sınırlarını tarayıcıdan veya terminalden ayarlayın.
 navOrder: 64
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "92b3aab6918f"
-translatedFrom: "1984f47ddbe9"
+revision: "f2aff267c55a"
+translatedFrom: "8f4209d9a7de"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -268,17 +268,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Kurtarma bekliyor — `sudo n624-latex server config recover`
 
-## Yazı tipi güncelleme durumu {#font-status}
+## Yazı tipi ayarları ve gereksinimleri {#font-status}
 
-Kurulu bir sunucuda tarayıcının genel bakış ekranı ve terminal menüsü bu sürümün ortak kurallarını gösterir.
+Kurulu bir sunucuda terminal menüsündeki **Yazı tipi ayarları ve gereksinimleri** seçeneği güncellemeleri nasıl kontrol edeceğinizi açıklar.
 
-Kaynaklar yapılandırılmadı. İndirme, güncelleme, etkinleştirme ve otomatik onarım kapalı. Yazı tiplerinin hazır olup olmadığı ve yeni sürümler denetlenmedi.
+**Yönetici olarak oturum açın → [Yazı tipleri](/admin/fonts/) → Harici yazı tipi indirme**
 
-Kurulum, yönetici kimliğinizi doğrulayamadığı için hedeflerinizi, kotanızı veya geçmişinizi almaz.
+Mevcut sunucularda da indirme ve normal kullanıcı erişimi varsayılan olarak kapalıdır. Başlangıçta yalnızca Google Fonts seçilidir. Kaydetmek indirmeleri veya otomatik güncellemeleri başlatmaz. İndirmeler kapalıyken de dosya ekleyebilirsiniz.
 
-- **Yönetici olarak oturum açın → [Sistem](/admin/system/) → Yazı tipi güncellemelerinizi kontrol edin**
-- CLI’yi kendi yönetici anahtarınızla kullanın (`admin:system:read`)
-  `n624-latex admin system font-updates --format text`
+Kaynakları seçin, indirmeye izin verin ve kaydedin. Normal kullanıcılara ayrıca izin verin.
+
+Yönetici kaynaktan indirmeye izin verir. Sahibi hedefi ve haftalık normal güncellemeleri etkinleştirir. Güvenlik denetimleri otomatik yapılır. Sabitlenen sürümler ve geri yükleme sonrası duraklatmalar korunur.
+
+Eski sürümler, 30 gün boyunca hiçbir başvuru kalmayana kadar korunur. Sunucu arşivin oluşturulduğunu, denetlendiğini ve yayımlandığını, ayrıca yedekleme işleminin yazı tiplerini okumayı bitirdiğini kontrol eder. Aynı arşiv geçerli nesilde başarıyla doğrulanmış olmalıdır.
+
+Kaldırma işlemi yüklemenin bitmesini beklemez. Yükleme hataları için bildirim gönderilmeye devam eder.
+
+Kendi güncelleme hedeflerinizi ve geçmişinizi görmek için bu komutu kendi yönetici anahtarınızla çalıştırın. Anahtarda sistem bilgilerini okuma izni `admin:system:read` olmalıdır. Eski sürümleri kaldırma ayarının sabit değeri, kaldırma işleminin etkin olup olmadığını göstermez.
+
+`n624-latex admin system font-updates --format text`
 
 ## Bildirim gönderimi {#notification-delivery}
 

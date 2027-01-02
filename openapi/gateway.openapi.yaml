@@ -35,12 +35,13 @@ paths:
   /api/v1/fonts/import:
     post:
       summary: Import a private offline pack atomically
-      description: Administrator only. Requires render:fonts:write and render:fonts:share. Canonical UTF-8 JSON line (format font-pack-v1, files with filename, version, licenseName, licenseText, size and sha256 in that order), LF and concatenated raw fonts. Up to 400 KiB of JSON and 16 fonts totaling 32 MiB.
+      description: Administrator only. Requires render:fonts:write and render:fonts:share. Canonical UTF-8 JSON line (format font-pack-v1, files with filename, version, licenseName, licenseText, size and sha256 in that order), LF and concatenated raw fonts. Up to 400 KiB of JSON and 16 fonts totaling 32 MiB. Duplicate final filenames reject the entire pack, ignoring case and treating .otc as .ttc.
       security: [{ renderApiKey: [] }]
       requestBody:
         required: true
         content: { application/octet-stream: { schema: { type: string, format: binary } } }
       responses:
+        "422": { $ref: "#/components/responses/Error", description: "FONT_FILENAME_CONFLICT when two final filenames match ignoring case" }
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "201": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FontPackSelection" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -89,10 +90,11 @@ paths:
         description: >-
           Send one UTF-8 JSON line (up to 400 KiB) with filename, version,
           licenseName and licenseText (up to 64 KiB), then LF and the raw
-          TTF, OTF or TTC bytes (up to 32 MiB). The Gateway needs Content-Length.
+          TTF, OTF, TTC or OTC bytes (up to 32 MiB). An OTC upload keeps its original name on record and uses .ttc for TeX. The Gateway needs Content-Length.
+          Include all four keys. The version must be nonempty. Both licence fields accept empty strings.
           Use an ASCII filename of up to 128 bytes including the extension.
           Uploads share Source intake capacity. Transfers have a 90 second limit.
-          Send one uncompressed file. Archives, CFF2 and nonzero fsType are rejected.
+          Send one uncompressed file. Archives and CFF2 are rejected. Embedding flags are preserved.
           A successful registration records the declaration. Check engines before selection.
         content:
           application/octet-stream:
@@ -137,7 +139,7 @@ paths:
       - { in: path, name: fontId, required: true, schema: { type: string, pattern: "^font_[a-f0-9]{32}$" } }
     post:
       summary: Share your font with all users (administrator only)
-      description: Requires the render:fonts:share scope. New sharing also requires recorded rights for this registration, including shared use and distribution of the original. Uploads and unsigned imports alone cannot establish these rights.
+      description: Requires the render:fonts:share scope. The owning administrator can share a ready registration. All users can then use the font and read the original file through TeX.
       security: [{ renderApiKey: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FontChange" } } } }
@@ -1138,6 +1140,7 @@ paths:
       description: Requires the render:read:own scope and ownership of the Project.
       security: [{ renderApiKey: [] }]
       parameters:
+        - { in: query, name: includeAvailability, description: "Include current result availability for Jobs whose details this connection can read.", schema: { type: boolean, default: false } }
         - { in: query, name: cursor, schema: { type: string } }
         - {
             in: query,
@@ -1689,6 +1692,7 @@ paths:
         Only available permits opening details. Keep the same status when using nextCursor.
       security: [{ renderApiKey: [] }]
       parameters:
+        - { in: query, name: includeAvailability, description: "Include current result availability for Jobs whose details this connection can read.", schema: { type: boolean, default: false } }
         - { in: query, name: status, schema: { type: string, enum: [reserved, uploading, queued, validating, running, succeeded, failed, timeout, canceled, rejected, deleting, deleted, expired] } }
         - { in: query, name: cursor, schema: { type: string } }
         - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
@@ -2244,9 +2248,9 @@ components:
         Pinned version IDs, at most 64 MiB combined. Requires LuaLaTeX or XeLaTeX.
         Omit on Draft save to inherit, or send an empty array to clear.
         Reordering IDs does not change a Draft save request for idempotency.
-        Regular and Bold can use separate files. Filenames and PostScript names must be unique.
+        Regular and Bold can use separate files. Final filenames must be unique ignoring case. PostScript names must be unique.
         Within a family, both the style name and the weight/slant/width combination must be unique.
-        Select a variable font alone within its family with LuaLaTeX.
+        Variable fonts require LuaLaTeX. Separate upright and italic weight axes are allowed when the styles cannot overlap.
         Colour fonts cannot be selected. Incompatible selections, including inherited versions, fail with FONT_ENGINE (422).
         An ID selects the entire collection. Use the zero-based face index in the document.
       items: { type: string, pattern: "^font_[a-f0-9]{32}$" }
@@ -2285,7 +2289,9 @@ components:
                   family: { type: string }
                   style: { type: string }
                   postScriptName: { type: string }
-                  version: { type: string }
+                  version: { type: string, description: Embedded version or an empty string if unknown. }
+                  licenseName: { type: string, maxLength: 128, description: Licence title found in the file if identifiable. }
+                  licenseText: { type: string, maxLength: 12288, description: Embedded description if available. Treat as untrusted plain text. }
                   weight: { type: integer }
                   legacyFamily: { type: string }
                   width: { type: integer, minimum: 1, maximum: 9 }
@@ -2308,7 +2314,7 @@ components:
                     items: { enum: [COLR, CBDT, sbix, "SVG "] }
                   math: { type: boolean, description: Presence of the MATH table }
                   verticalMetrics: { type: boolean, description: Presence of both vhea and vmtx }
-                  fsType: { type: integer }
+                  fsType: { type: integer, minimum: 0, maximum: 65535, description: Original OS/2 embedding flags. Registration does not guarantee PDF embedding. }
                   outlines: { enum: [truetype, cff] }
     FontPage:
       type: object
@@ -2694,6 +2700,8 @@ components:
         projectName: { type: [string, "null"] }
         revisionId: { type: [string, "null"] }
         detailAccess: { enum: [available, different_connection, expired] }
+        artifactsAvailable: { type: boolean, description: "At least one result can be downloaded." }
+        pdfAvailable: { type: boolean, description: "The published result PDF can be downloaded." }
     ProjectJobsPage:
       { type: object, required: [items, nextCursor, hasMore], properties: { items: { type: array, items: { $ref: "#/components/schemas/ProjectJob" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean } } }
     AttachedRevision:
@@ -2813,7 +2821,7 @@ components:
             type: object
             required: [severity, message, file, line]
             properties:
-              type: { type: string }
+              type: { type: string, description: Includes font-embedding-restricted for an explicit refusal during compilation. }
               column: { type: [integer, "null"] }
               tool: { type: string }
               messageTruncated: { type: boolean }

@@ -6,6 +6,9 @@ on:
       cell:
         type: string
         default: all
+      stable_host:
+        type: boolean
+        default: false
       ingress_rehearsal:
         type: boolean
         default: false
@@ -56,7 +59,13 @@ jobs:
             hostname: true
         # A full run also starts twice from the latest release that needs this path.
         include: >-
-          ${{ inputs.ingress_rehearsal && inputs.https-predecessor-id != '' && inputs.https-builds-digest != '' &&
+          ${{ inputs.stable_host && !inputs.ingress_rehearsal &&
+          github.workflow_ref == 'n624-dev/latex-renderer/.github/workflows/server-update-validation.yml@refs/heads/test/v1.13-hosts' &&
+          (inputs.cell == 'debian-amd64-classic' || inputs.cell == 'ubuntu-arm64-compact') &&
+          fromJSON(inputs.cell == 'debian-amd64-classic' &&
+          '[{"architecture":"amd64","mode":"classic","image":"debian","baseline":"stable-host"}]' ||
+          '[{"architecture":"arm64","mode":"compact","image":"ubuntu","baseline":"stable-host"}]') ||
+          inputs.ingress_rehearsal && inputs.https-predecessor-id != '' && inputs.https-builds-digest != '' &&
           github.workflow_ref == 'n624-dev/latex-renderer/.github/workflows/server-update-validation.yml@refs/heads/test/v1.13-hosts' &&
           startsWith(inputs.tag, 'v1.13.0-rc.') && !endsWith(inputs.tag, '-rc.1') &&
           (inputs.cell == 'debian-amd64-classic' || inputs.cell == 'debian-arm64-classic') &&

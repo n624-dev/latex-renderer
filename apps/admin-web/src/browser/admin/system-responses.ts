@@ -23,7 +23,7 @@ import {
 } from "./response-fields.js";
 import { hasText } from "./list-responses.js";
 
-interface SystemStatus {
+export interface SystemStatus {
   fontsourcePaused?: boolean;
   revokedTicketKids?: string[];
   jobs?: { status: string; count: number }[];

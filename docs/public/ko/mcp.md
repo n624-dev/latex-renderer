@@ -4,10 +4,10 @@ category: AI 및 MCP
 title: AI 연동 (이 사이트)
 description: OAuth로 Remote MCP에 연결하거나 Local MCP로 로컬 파일을 직접 다룹니다.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "b4a9cfba4aec"
-translatedFrom: "14adf7f5886f"
+revision: "caaf1e3bf1a5"
+translatedFrom: "6881d0cf72fe"
 ---
 
 이 사이트의 계정으로 연결하려면 아래 단계를 따르세요. [AI 연동 (자체 서버)](/ko/docs/ai-connections/)
@@ -187,7 +187,7 @@ AI는 요청과 대화에서 어떤 문서인지 알 수 없을 때만 물어봅
 
 도구 목록과 `get_renderer_capabilities` 결과를 확인하세요. 로컬에서는 활성 렌더링 키로 도구 사용 가능 여부와 대안을 확인합니다. 보고서가 없으면 지원 여부를 알 수 없습니다. 환경과 ZIP 제한을 보려면 `render:create` 권한이 필요합니다. 아래 권한을 확인하세요.
 
-`render:fonts:prepare` — Local MCP에서 키 소유자의 개인용 글꼴만 가져와 등록합니다. 선택하지 않으면 도구 목록에 표시되지 않습니다. 이 도구는 아직 제공되지 않습니다. 관리자가 새 렌더링 API 키를 발급할 때 직접 선택해야 합니다. 이 도구에는 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` 권한도 필요합니다. 키 교체, 업데이트 또는 재연결로 기존 키에 이 권한이 추가되지 않습니다. [v1.12.2 Stable 이후 권한 변경](/ko/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP에서 키 소유자의 개인용 글꼴만 가져와 등록합니다. 선택하지 않으면 도구 목록에 표시되지 않습니다. 도구가 제공되기 전까지 관리 웹 화면에서 키를 발급할 때 이 권한은 표시되지 않습니다. 이 도구에는 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` 권한도 필요합니다. 키 교체, 업데이트 또는 재연결로 기존 키에 이 권한이 추가되지 않습니다. [v1.12.2 Stable 이후 권한 변경](/ko/docs/updates/#permission-changes)
 
 ## 로컬 파일 직접 다루기 {#ローカルファイルを直接扱う}
 

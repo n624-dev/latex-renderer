@@ -514,8 +514,13 @@ async function runSession(host, io, operations) {
           return { restore: true };
         if (existing && selected === fontIndex) {
           io.print(t("fontPolicy"));
-          io.print(t("fontAccount"));
           io.print(t("fontAdmin"));
+          io.print(t("fontAuthorization"));
+          io.print(t("fontSafety"));
+          io.print(t("fontRetirementCheck"));
+          io.print(t("fontArchiveCheck"));
+          io.print(t("fontDelivery"));
+          io.print(t("fontAccount"));
           io.print(t("fontCli"));
           io.print(fontStatusCommand);
           continue;

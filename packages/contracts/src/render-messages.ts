@@ -21,6 +21,43 @@ export function publicRenderMessage(
   );
 }
 
+/**
+ * Reads the `file:line: message` form TeX uses for an error. TeX, style and
+ * class files are recognized anywhere in a line. Other files, such as .bbl,
+ * .toc, .def or .tikz, must start the line. Lua tracebacks use the same form
+ * and are not TeX errors.
+ */
+export function texFileError(
+  line: string,
+): { path: string; line: number; message: string } | null {
+  const other =
+    /^(\/work\/(?:input|output)\/[^:]+|(?:\.{0,2}\/[^:]*|[^\s:([{<\\!|'"`][^\s:]*)\.[A-Za-z][^\s:./]*):(\d+):\s/.exec(
+      line,
+    );
+  const known = /\.(?:tex|sty|cls):(\d+):/i.exec(line);
+  const match = other && !/\.lua$/i.test(other[1] ?? "") ? other : known;
+  if (match === null) return null;
+  const end = match.index + match[0].trimEnd().length;
+  const number = match === other ? match[2] : match[1];
+  return {
+    path: line.slice(0, end - `:${number}:`.length),
+    line: Number(number),
+    message: line.slice(end).trimStart(),
+  };
+}
+
+/** Tells the reader which input to correct for an error in a generated file. */
+export function generatedFileNote(origin: string) {
+  return ` This file is generated from ${origin}. Correct the text there.`;
+}
+
+export function withoutGeneratedFileNote(message: string) {
+  return message.replace(
+    / This file is generated from .+\. Correct the text there\.$/,
+    "",
+  );
+}
+
 /** Unknown passes include tool warnings and results saved by older parsers. */
 export function splitWarnings<
   T extends { texPass?: { isFinal: boolean } | undefined },

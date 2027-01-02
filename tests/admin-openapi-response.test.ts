@@ -455,6 +455,26 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     201,
   );
 
+  const branding = "POST /system/branding";
+  const school = { name: "School", reason: "New term" };
+  await conform(
+    branding,
+    await call("POST", "/system/branding", admin, school),
+    403,
+  );
+  await conform(
+    branding,
+    await call("POST", "/system/branding", owner, school),
+    200,
+  );
+  await conform(
+    branding,
+    await call("POST", "/system/branding", owner, {
+      reset: true,
+      reason: "Reset",
+    }),
+    200,
+  );
   const reset = "POST /system/config/reset";
   await conform(
     reset,
@@ -471,16 +491,22 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     }),
     400,
   );
-  await conform(
-    "POST /worker/{action}",
-    await call("POST", "/worker/pause", owner),
-    200,
-  );
-  await conform(
-    "POST /worker/{action}",
-    await call("POST", "/worker/pause", admin),
-    403,
-  );
+  for (const [action, mode] of [
+    ["pause", "paused"],
+    ["drain", "draining"],
+    ["resume", "running"],
+  ] as const) {
+    const path = "/worker/" + action;
+    await expect(
+      conform("POST /worker/{action}", await call("POST", path, owner), 200),
+    ).resolves.toMatchObject({ mode });
+    expect(database.settings.value("worker_mode", null)).toBe(mode);
+    await conform(
+      "POST /worker/{action}",
+      await call("POST", path, admin),
+      403,
+    );
+  }
   await conform(
     "GET /audit-logs",
     await call("GET", "/audit-logs", owner),
@@ -641,6 +667,13 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     "/sources/source_" + "0".repeat(32),
   );
 
+  await check("GET", "/system/font-fetch-policy", 200);
+  await check("PATCH", "/system/font-fetch-policy", 200, {
+    expectedRevision: 0,
+    enabled: false,
+    providers: ["google-fonts"],
+    allowUsers: false,
+  });
   await check("GET", "/system/font-updates", 200);
   await conform(
     "GET /system/status",
@@ -978,8 +1011,8 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     storage_low: true,
     fonts: [
       {
-        cause: "font_pack_update_available",
-        target: "pack-1",
+        cause: "font_update_available",
+        target: "font-1",
         result: "available",
         at: "2026-01-01T00:00:00.000Z",
       },

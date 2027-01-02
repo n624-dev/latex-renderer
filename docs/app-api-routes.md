@@ -67,6 +67,12 @@ POST /app/api/v1/fonts/check
 POST /app/api/v1/fonts/import
 POST /app/api/v1/fonts/export
 POST /app/api/v1/fonts/diagnose
+GET /app/api/v1/fonts/families
+POST /app/api/v1/fonts/transfers
+GET /app/api/v1/fonts/transfers/:transferId
+DELETE /app/api/v1/fonts/transfers/:transferId
+POST /app/api/v1/fonts/transfers/:transferId/selection
+POST /app/api/v1/fonts/transfers/:transferId/files
 GET /app/api/v1/fonts/:id
 DELETE /app/api/v1/fonts/:id
 POST /app/api/v1/fonts/:id/share

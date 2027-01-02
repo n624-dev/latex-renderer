@@ -191,7 +191,6 @@ it("requires explicit enablement, independent current trust and exact reviewed m
     { ...record, path: record.path.replace("_1_", "_2_") },
     { ...record, path: record.path.replace("_all", "_arm64") },
     { ...record, releaseAssetPath: "unexpected" },
-    { ...record, entry: { ...record.entry, license: null } },
     {
       ...record,
       entry: {
@@ -204,7 +203,9 @@ it("requires explicit enablement, independent current trust and exact reviewed m
       debianFontSource({ ...policy, reviews: [{ ...row, record: changed }] }),
     ).toThrow();
   defined(record.entry.license).rights.unpack = "unknown";
-  expect(() => debianFontSource(policy)).toThrow();
+  expect(() => debianFontSource(policy)).not.toThrow();
+  record.entry.license = null;
+  expect(() => debianFontSource(policy)).not.toThrow();
   expect(verify).not.toHaveBeenCalled();
 });
 

@@ -5,6 +5,8 @@ import {
 } from "../../../packages/server-setup-core/src/terminal-messages.mjs";
 import {
   chooseTerminal,
+  actionQuestion,
+  writeReviewFields,
   interrupted,
   menuBack,
   targetRows,
@@ -13,7 +15,15 @@ import { AppError } from "@latex-renderer/shared";
 import { humanText } from "./messages.js";
 import { menuText as t } from "./menu-messages.js";
 import { documentHelp } from "./terminal.js";
-import { pageOf, selectable, resultLine, type Entry } from "./menu-results.js";
+import {
+  pageOf,
+  selectable,
+  resultLine,
+  finalLines,
+  planLines,
+  type Plan,
+  type Entry,
+} from "./menu-results.js";
 import { writeMenuLine, type MenuTerminal } from "./menu-terminal.js";
 export type Run = (
   command: string,
@@ -45,25 +55,42 @@ export function navigation(io: MenuTerminal, run: Run) {
   }
   async function yes(label: string) {
     write(label + " [y/N]");
-    return /^y(es)?$/i.test(await read());
+    const answer = await io.ask();
+    if (answer === null) throw exit;
+    if (answer === undefined) throw back;
+    return answer === "y";
   }
   async function confirm(label: string, ...targets: string[]) {
     const [target, ...rest] = targets;
     if (target && label === t.remove) {
       rest.forEach(write);
-      write(formatTerminal(words.deleteTarget, { target }));
-      label = words.deleteQuestion;
-    } else if (
-      target &&
-      (label === t.cancel ||
-        label === humanText("confirmRemoval") ||
-        label === humanText("confirmReplace") ||
-        label === t.replaceOutput ||
-        label === humanText("removePlannedRevisions"))
-    ) {
-      write(formatTerminal(words.irreversible, { target, action: label }));
-      rest.forEach(write);
-    } else targets.forEach(write);
+      label = formatTerminal(words.deleteTarget, { target });
+    } else {
+      const irreversible = [
+        t.cancel,
+        humanText("confirmRemoval"),
+        humanText("confirmReplace"),
+        t.replaceOutput,
+        humanText("removePlannedRevisions"),
+      ].includes(label);
+      const labels =
+        label === t.rename
+          ? [t.project, t.name]
+          : [t.mark, t.unmark, t.unprotect].includes(label)
+            ? [t.project, t.revision, t.job]
+            : label === t.cancel
+              ? [t.job]
+              : label === humanText("removePlannedRevisions")
+                ? [t.project, ...rest.map(() => t.revision)]
+                : [];
+      writeReviewFields(
+        io,
+        targets.map((value, i) => (labels[i] ? [labels[i], value] : [value])),
+      );
+      label =
+        actionQuestion(label, locale) +
+        (irreversible ? " " + words.cannotUndo : "");
+    }
     if (!(await yes(label))) throw back;
   }
   async function choose(title: string, items: readonly string[], root = false) {
@@ -136,7 +163,11 @@ export function navigation(io: MenuTerminal, run: Run) {
     retention: words.showOutputRetention,
   };
   function titleFor(kind: Kind, operation: string) {
-    if (kind === "Job" && operation === "download") return words.pickDownload;
+    if (
+      kind === "Job" &&
+      (operation === "download" || operation === "download-pdf")
+    )
+      return words.pickDownload;
     const key = operation.replace(/^source /, "");
     return [actions[key] ?? key, titles[kind], words.pickTarget]
       .filter(Boolean)
@@ -159,6 +190,7 @@ export function navigation(io: MenuTerminal, run: Run) {
   }
   async function list(command: string, args: string[] = []) {
     let cursor: string | undefined;
+    const seen = new Set<string>();
     for (;;) {
       const { heading, rows, next } = await page(command, args, cursor);
       if (heading) lines(heading);
@@ -168,6 +200,8 @@ export function navigation(io: MenuTerminal, run: Run) {
         if (id) write(id);
       }
       if (!next) return;
+      if (seen.has(next)) throw back;
+      seen.add(next);
       await choose(t.list, [t.next]);
       cursor = next;
     }
@@ -183,6 +217,7 @@ export function navigation(io: MenuTerminal, run: Run) {
     const title = titleFor(kind, operation);
     const recent = last[kind];
     let cursor: string | undefined;
+    const seen = new Set<string>();
     for (;;) {
       let rows: Entry[] = [];
       let next: string | null = null;
@@ -201,6 +236,8 @@ export function navigation(io: MenuTerminal, run: Run) {
           write(documentHelp.deniedList);
         } else throw error;
       }
+      if (next && seen.has(next)) throw back;
+      const containsRecent = rows.some((row) => row.id === recent?.id);
       rows = rows.filter(
         (row) =>
           !excluded.includes(row.id) &&
@@ -209,16 +246,15 @@ export function navigation(io: MenuTerminal, run: Run) {
             selectable(row, needsRevision ? "revision" : operation)),
       );
       if (!denied && !rows.length && !next) write(t.empty);
+      const current = rows.find((row) => row.id === recent?.id);
       if (
-        (!operation ||
-          kind === "revision" ||
-          (kind === "Project" && !needsRevision) ||
-          rows.some((row) => row.id === recent?.id) ||
-          (kind === "Project" && recent?.hasRevisions === undefined) ||
-          (recent &&
-            !recent.job &&
-            recent.ready === undefined &&
-            kind === "Source")) &&
+        (current ||
+          (!containsRecent &&
+            (!operation ||
+              kind === "revision" ||
+              (kind === "Project" &&
+                (!needsRevision || recent?.hasRevisions === undefined)) ||
+              (kind === "Source" && recent?.ready === undefined)))) &&
         !historyOptions &&
         !cursor &&
         recent &&
@@ -226,7 +262,7 @@ export function navigation(io: MenuTerminal, run: Run) {
         recent.revisionId === parents[1] &&
         !excluded.includes(recent.id)
       ) {
-        const entry = rows.find((row) => row.id === recent.id) ?? recent;
+        const entry = current ?? recent;
         rows = [entry, ...rows.filter((row) => row.id !== recent.id)];
       }
       const { labels, targets } = targetRows(
@@ -234,6 +270,7 @@ export function navigation(io: MenuTerminal, run: Run) {
           id: row.id,
           name: row.name ?? row.label,
           date: row.when ?? "",
+          annotation: row.annotation ?? "",
           details: row.details ?? [],
         })),
         locale,
@@ -257,6 +294,7 @@ export function navigation(io: MenuTerminal, run: Run) {
           parents,
         );
       if (next && index === rows.length) {
+        seen.add(next);
         cursor = next;
         continue;
       }
@@ -264,6 +302,57 @@ export function navigation(io: MenuTerminal, run: Run) {
       if (!excluded.includes(id))
         return remember(kind, { id, label: id }, parents);
     }
+  }
+  async function currentSelection(projectId: string) {
+    const current = (await run("projects final", [projectId])) as {
+      projectId: string;
+      selectionRevision: string | null;
+    };
+    if (
+      current.projectId !== projectId ||
+      (current.selectionRevision !== null && !current.selectionRevision)
+    )
+      throw Error(humanText("invalidAuthoringInput"));
+    lines(finalLines(current));
+    return current.selectionRevision;
+  }
+  async function pdfHash(id: string) {
+    const manifest = (await run("jobs manifest", [id])) as {
+      jobId: string;
+      pdfSha256: string | null;
+    };
+    if (manifest.jobId !== id) throw Error(humanText("invalidAuthoringInput"));
+    return manifest.pdfSha256;
+  }
+  async function reviewCleanup(
+    projectId: string,
+    projectLabel: string,
+    selected: Entry[],
+  ) {
+    const ids = selected.map((row) => row.id);
+    if (!ids.length || new Set(ids).size !== ids.length) throw back;
+    const plan = (await run("projects plan-cleanup", [
+      projectId,
+      ...ids,
+    ])) as Plan;
+    if (
+      plan.projectId !== projectId ||
+      !/^[a-f0-9]{64}$/.test(plan.planHash) ||
+      plan.entries.length !== ids.length ||
+      new Set(plan.entries.map((entry) => entry.revisionId)).size !==
+        ids.length ||
+      plan.entries.some((entry) => !ids.includes(entry.revisionId))
+    )
+      throw Error(humanText("invalidAuthoringInput"));
+    const summary = planLines(plan, selected);
+    lines(summary.lines);
+    if (summary.blocked) throw back;
+    await confirm(
+      humanText("removePlannedRevisions"),
+      projectLabel,
+      ...selected.map((row) => row.label),
+    );
+    return plan.planHash;
   }
   async function pickRevisions(id: string) {
     const selected: Entry[] = [];
@@ -293,5 +382,8 @@ export function navigation(io: MenuTerminal, run: Run) {
     list,
     pick,
     pickRevisions,
+    reviewCleanup,
+    currentSelection,
+    pdfHash,
   };
 }

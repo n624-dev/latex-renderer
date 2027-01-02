@@ -1,3 +1,10 @@
+import {
+  brandLinks,
+  isolatedName,
+  publicBrand,
+  storedBrand,
+  type Brand,
+} from "@latex-renderer/shared";
 import type { OfflineRemoteFonts } from "./font-relay.js";
 import { extendedFontRelay } from "@latex-renderer/contracts/font-preparation";
 import { aiMessages, permissionList } from "@latex-renderer/shared/ai-messages";
@@ -436,6 +443,8 @@ export function createRemoteMcpApp(
         csrf,
         language,
         offered,
+        publicBrand(storedBrand(deps.database)),
+        new URL(deps.publicOrigin).host,
       ),
     );
   });
@@ -1060,6 +1069,8 @@ function consentPage(
   csrf: string,
   locale: DisplayLocale,
   offered: readonly RendererMcpScope[],
+  brand: Brand,
+  host: string,
 ): string {
   const text = consentCatalog(locale);
   const fields: Record<string, string | undefined> = {
@@ -1074,10 +1085,12 @@ function consentPage(
     csrf,
   };
   const required = offered.filter((scope) => !optionalMcpScope(scope));
-  const heading = escapeHtml(
-    text.request.replace("{clientName}", () => request.clientName),
+  const heading = escapeHtml(text.request).replace(
+    /\{(clientName|serverName)\}/g,
+    (_, key) =>
+      `<bdi>${escapeHtml(key === "clientName" ? request.clientName : brand.name)}</bdi>`,
   );
-  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(text.title)} | LaTeX Renderer</title><link rel="stylesheet" href="/assets/styles.css"></head><body><header class="top full"><a class="brand" href="/"><img src="/favicon.svg" width="22" height="22" alt="" referrerpolicy="no-referrer">LaTeX Renderer</a><div class="top-end consent-account">${accountIcon}<bdi>${escapeHtml(accountName)}</bdi></div></header><main class="auth"><div class="stack"><h1>${escapeHtml(text.authorize)}</h1><p>${heading}</p><h2>${escapeHtml(text.actions)}</h2>${permissionList(required, locale, escapeHtml, "approval")}<p class="muted">${escapeHtml(text.ownership)}</p><form class="actions" method="post" action="/oauth/authorize">${Object.entries(
+  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(text.title)} | ${escapeHtml(isolatedName(brand.name))}</title>${brandLinks(brand)}<link rel="stylesheet" href="/assets/styles.css"></head><body><header class="top full"><a class="brand" href="/"><img src="${brand.icon ?? "/favicon.svg"}" width="22" height="22" alt="" referrerpolicy="no-referrer"><bdi>${escapeHtml(brand.name)}</bdi></a><div class="top-end consent-account">${accountIcon}<bdi>${escapeHtml(accountName)}</bdi></div></header><main class="auth"><div class="stack"><h1>${escapeHtml(text.authorize)}</h1><p><strong><bdi dir="ltr">${escapeHtml(host)}</bdi></strong></p><p>${heading}</p><h2>${escapeHtml(text.actions)}</h2>${permissionList(required, locale, escapeHtml, "approval")}<p class="muted">${escapeHtml(text.ownership)}</p><form class="actions" method="post" action="/oauth/authorize">${Object.entries(
     fields,
   )
     .filter((entry): entry is [string, string] => entry[1] !== undefined)

@@ -20,6 +20,7 @@ import {
   latestDatabaseMigration,
   pinnedFontIds,
   revisionFontIds,
+  verifyStorageFile,
 } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
 import { fontBackupRows } from "../deploy/scripts/backup-boundary.mjs";
@@ -181,9 +182,19 @@ function expectUpgraded(
       rights: { backup: "unknown", restore: "unknown" },
     });
   const owner = defined(db.users.get("owner"));
-  expect(() => db.fonts.change(owner, privateId, "share")).toThrow(
-    /not permitted/,
-  );
+  expect(
+    db.raw
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE name IN ('font_catalogue_reviews','font_pack_evidence')",
+      )
+      .all(),
+  ).toEqual([]);
+  expect(db.fonts.inspect("owner", privateId).faces[0]?.version).toBe("");
+  db.raw.exec("SAVEPOINT sharing");
+  db.fonts.change(owner, privateId, "share");
+  expect(db.fonts.inspect("reader", privateId).scope).toBe("shared");
+  db.raw.exec("ROLLBACK TO sharing; RELEASE sharing");
+  expect(snapshot(db)).toEqual(before);
   expect(() => db.fonts.change(owner, sharedId, "delete")).toThrow(
     /job or revision/,
   );
@@ -199,6 +210,88 @@ it("preserves the v1.12.0 registrations, rights and saved selections on startup"
   db.migrate();
   db.migrate();
   expectUpgraded(db, before);
+});
+
+it("keeps the original and unpack options without inferring a licence or a face version", () => {
+  const db = previousDatabase();
+  db.migrate();
+  const { row, record } = unpackedRegistration("owner");
+  row.licenseName = row.licenseText = "";
+  row.faces = row.faces
+    .replace('"version":"1",', "")
+    .replace('"fsType":0', '"fsType":2');
+  db.fonts.reserve(row, { ...record, license: null });
+  db.fonts.finish(row.id, "ready");
+  expect(db.fonts.inspect("owner", row.id).faces[0]).toMatchObject({
+    version: "",
+    fsType: 2,
+  });
+  expect(db.fonts.rights("owner", row.id).record?.license).toBeNull();
+  expect(
+    fontBackupRows(db.raw)
+      .map((file) => file.sha256)
+      .sort(),
+  ).toEqual(
+    [
+      digest,
+      row.sha256,
+      record.original.sha256,
+      defined(record.unpack).options.sha256,
+    ].sort(),
+  );
+  expect(
+    db.raw
+      .prepare("SELECT faces_json FROM font_versions WHERE id=?")
+      .get(row.id)?.faces_json,
+  ).toBe(row.faces);
+});
+
+it("keeps ordered memberships and their guards when widening the position range", () => {
+  const db = previousDatabase();
+  const index = migrations.findIndex((name) =>
+    name.endsWith("_font_family_members.sql"),
+  );
+  expect(index).toBeGreaterThan(previous);
+  for (const file of migrations.slice(previous, index))
+    db.raw.exec(readFileSync(join("deploy/migrations", file), "utf8"));
+  // Exercise both ends of the old SQL range independently of provider admission.
+  db.raw.exec(`
+    INSERT INTO font_update_targets(id,owner_user_id,provider,item_id,revision)
+      VALUES (1,'owner','google-fonts','sample',1);
+    INSERT INTO font_update_operations(id,target_id,revision,type,requested_version,pin_json,started_at)
+      VALUES ('op',1,1,'apply','v1','{"version":"v1"}','date');
+    INSERT INTO font_update_registrations VALUES ('op',15,'${privateId}'),('op',0,'${activeId}');
+    INSERT INTO font_generation_retention VALUES ('op',printf('%036d',1),'2026-01-01T00:00:00.000Z');
+  `);
+  const rows = () =>
+    db.raw
+      .prepare("SELECT * FROM font_update_registrations ORDER BY position")
+      .all();
+  const before = rows();
+  const move = (position: number) =>
+    db.raw
+      .prepare(
+        "UPDATE font_update_registrations SET position=? WHERE font_id=?",
+      )
+      .run(position, privateId);
+  expect(() => move(16)).toThrow();
+  db.raw.exec(
+    readFileSync(join("deploy/migrations", defined(migrations[index])), "utf8"),
+  );
+  expect(rows()).toEqual(before);
+  const retained = () =>
+    db.raw.prepare("SELECT * FROM font_generation_retention").all();
+  expect(retained()).toHaveLength(1);
+  expect(() => move(64)).toThrow();
+  expect(retained()).toHaveLength(1);
+  expect(move(63).changes).toBe(1);
+  expect(retained()).toEqual([]);
+  expect(() =>
+    db.raw
+      .prepare("UPDATE font_versions SET state='deleting' WHERE id=?")
+      .run(privateId),
+  ).toThrow(/still references/);
+  expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 });
 
 it("retries after the update schema commits and preserves every v1.12.0 selection", () => {
@@ -241,7 +334,7 @@ it.each(["job_fonts", "revision_fonts"])(
   },
 );
 
-it("returns using the pre-upgrade database and its matching storage, then upgrades the recovered copy", () => {
+it("returns using the pre-upgrade database and its matching storage, then upgrades the recovered copy", async () => {
   expect(
     JSON.parse(readFileSync("deploy/release-policy.json", "utf8")),
   ).toMatchObject({ rollbackCompatible: false });
@@ -255,6 +348,7 @@ it("returns using the pre-upgrade database and its matching storage, then upgrad
   mkdirSync(storage);
   writeFileSync(join(storage, digest), bytes);
   live.raw.prepare("VACUUM INTO ?").run(saved);
+  const savedDigest = sha256Hex(readFileSync(saved));
   for (const file of before.files)
     copyFileSync(
       join(root, file.storagePath),
@@ -276,8 +370,12 @@ it("returns using the pre-upgrade database and its matching storage, then upgrad
     before.files.length + contents.length,
   );
   live.raw.exec("UPDATE font_versions SET state='disabled'");
-  writeFileSync(join(storage, digest), "changed");
-  const restored = new RendererDatabase(saved);
+  writeFileSync(join(storage, digest), Buffer.alloc(bytes.length));
+  const recovered = join(root, "recovered");
+  mkdirSync(join(recovered, "fonts"), { recursive: true });
+  const recoveredDb = join(recovered, "renderer.sqlite3");
+  copyFileSync(saved, recoveredDb);
+  const restored = new RendererDatabase(recoveredDb);
   onTestFinished(() => restored.close());
   expect(
     restored.raw
@@ -286,9 +384,10 @@ it("returns using the pre-upgrade database and its matching storage, then upgrad
   ).toBe(previous);
   expect(ledger(restored)).toEqual(prior);
   expect(snapshot(restored)).toEqual(before);
-  const recovered = join(root, "recovered");
-  mkdirSync(join(recovered, "fonts"), { recursive: true });
   for (const file of fontBackupRows(restored.raw)) {
+    await expect(
+      verifyStorageFile(root, file.storagePath, file, "Restore"),
+    ).rejects.toThrow(/Restore file is invalid/);
     copyFileSync(
       join(root, "saved-" + file.sha256),
       join(recovered, file.storagePath),
@@ -296,6 +395,7 @@ it("returns using the pre-upgrade database and its matching storage, then upgrad
     const data = readFileSync(join(recovered, file.storagePath));
     expect(data.length).toBe(file.size);
     expect(sha256Hex(data)).toBe(file.sha256);
+    await verifyStorageFile(recovered, file.storagePath, file, "Restore");
   }
   expect(readdirSync(join(recovered, "fonts"))).toEqual([digest]);
   expect(
@@ -312,6 +412,84 @@ it("returns using the pre-upgrade database and its matching storage, then upgrad
   restored.migrate();
   expect(fontsourceContinuity(restored.raw).paused).toBe(true);
   expectUpgraded(restored, before);
+  expect(sha256Hex(readFileSync(saved))).toBe(savedDigest);
+  expect(readFileSync(join(root, "saved-" + digest))).toEqual(bytes);
+});
+
+function expectDevelopmentStop(db: RendererDatabase) {
+  const state = () => ({
+    migrations: ledger(db),
+    data: registrations(db),
+    schema: db.raw.prepare("PRAGMA schema_version").get(),
+    changes: db.raw.prepare("SELECT total_changes() AS n").get(),
+  });
+  const before = state();
+  const guidance =
+    /development build.*unchanged.*separate directory.*same verified v1\.12\.x backup.*063.*keep the services stopped/;
+  // Even the bootstrap schema must not run before the compatibility check.
+  db.raw.exec("PRAGMA query_only=ON");
+  expect(() => db.migrate()).toThrow(guidance);
+  expect(() => fontBackupRows(db.raw)).toThrow(guidance);
+  expect(db.raw.isTransaction).toBe(false);
+  expect(state()).toEqual(before);
+}
+
+// These numbers identify past development snapshots, not the target release.
+it.each([64, 65, 66, 67, 68, 69, 70])(
+  "stops before writing to a development database at schema %i",
+  (version) => {
+    const db = previousDatabase();
+    // The two-column evidence table persisted across all seven drafts.
+    for (const file of migrations.slice(previous, Math.min(version, 69)))
+      db.raw.exec(readFileSync(join("deploy/migrations", file), "utf8"));
+    db.raw.exec(
+      "ALTER TABLE font_registration_evidence DROP COLUMN record_sha256",
+    );
+    if (version === 70)
+      db.raw.exec("INSERT INTO schema_migrations VALUES (70,'development')");
+    expect(ledger(db).at(-1)?.version).toBe(version);
+    expectDevelopmentStop(db);
+  },
+);
+
+it.each([
+  "ALTER TABLE font_update_operations ADD COLUMN pack_files_sha256 TEXT",
+  "ALTER TABLE font_generation_retirements ADD COLUMN pack_json TEXT",
+  "DROP TABLE font_debian_releases; CREATE TABLE font_debian_releases (target TEXT PRIMARY KEY, released INTEGER, digest TEXT)",
+  "CREATE TABLE font_pack_evidence (font_id TEXT)",
+  "CREATE TABLE font_catalogue_reviews (id TEXT)",
+])("rejects development objects even with current markers (%s)", (sql) => {
+  const db = previousDatabase();
+  db.migrate();
+  db.raw.exec(sql);
+  expectDevelopmentStop(db);
+});
+
+it("keeps the signed release floor when upgrading to the observation table", () => {
+  const db = previousDatabase();
+  const observation = defined(
+    migrations.find((file) => file.endsWith("_font_observations.sql")),
+  );
+  for (const file of migrations.slice(
+    previous,
+    migrations.indexOf(observation),
+  ))
+    db.raw.exec(readFileSync(join("deploy/migrations", file), "utf8"));
+  const hash = sha256Hex("release");
+  db.raw
+    .prepare(
+      "INSERT INTO font_debian_releases (codename,release_date,release_sha256) VALUES ('fixture',1000,?)",
+    )
+    .run(hash);
+  db.migrate();
+  db.migrate();
+  expect(db.raw.prepare("SELECT * FROM font_debian_releases").all()).toEqual([
+    { codename: "fixture", release_date: 1000, release_sha256: hash },
+  ]);
+  expect(db.raw.prepare("SELECT * FROM font_fetch_observations").all()).toEqual(
+    [],
+  );
+  expect(() => fontBackupRows(db.raw)).not.toThrow();
 });
 
 it("runs every numbered SQL from v1.12.0 and accepts only the complete upgrade for backup", () => {
@@ -369,7 +547,7 @@ it.each(migrations.slice(previous))(
     const objects = (database: RendererDatabase) =>
       database.raw
         .prepare(
-          "SELECT name,type,sql FROM sqlite_schema WHERE name GLOB '*font*' OR name GLOB '*_catalogue_review' ORDER BY name",
+          "SELECT name,type,sql FROM sqlite_schema WHERE name GLOB '*font*' ORDER BY name",
         )
         .all();
     expect(objects(db)).toEqual(objects(prefix));
@@ -406,17 +584,21 @@ it.each([
   "font_update_targets",
   "font_update_operations",
   "font_update_registrations",
+  "font_local_members",
+  "font_collection_names",
+  "font_google_index",
+  "font_debian_releases",
+  "font_fetch_observations",
+  "font_family_lookups",
   "fontsource_pins",
   "font_preparation_claims",
   "font_preparation_epochs",
   "font_preparation_approvals",
   "font_preparation_commits",
   "font_preparation_dispatches",
-  "font_pack_evidence",
   "font_generation_retention",
   "font_generation_retirements",
   "font_retired_registrations",
-  "font_catalogue_reviews",
 ])(
   "starts with empty %s and rejects its loss even without new registrations",
   (name) => {
@@ -456,6 +638,16 @@ it("requires the claim markers, dispatch layout and live approval index in a cur
     "ALTER TABLE font_preparation_dispatches RENAME COLUMN result_id TO wrong_result",
     "ALTER TABLE font_preparation_dispatches ADD COLUMN extra TEXT",
     "DROP INDEX idx_font_preparation_dispatch_expiry",
+    "ALTER TABLE font_fetch_observations RENAME COLUMN inspection TO wrong_inspection",
+    "ALTER TABLE font_family_lookups RENAME COLUMN binding TO wrong_binding",
+    "DROP TRIGGER immutable_font_family_lookup",
+    "ALTER TABLE font_debian_releases RENAME COLUMN release_date TO wrong_date",
+    "DROP TRIGGER guard_font_debian_release",
+    "DROP TRIGGER advance_font_debian_release",
+    "DROP TRIGGER retain_font_debian_release",
+    "DROP TRIGGER keep_font_collection_name",
+    "DROP TRIGGER immutable_font_collection_name",
+    "DROP TRIGGER insert_font_collection_name",
     "DROP TRIGGER single_font_preparation_lease",
     "DROP TRIGGER expire_font_preparation_dispatches",
     "DROP TRIGGER revoke_font_preparation_dispatch",

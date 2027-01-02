@@ -1,10 +1,15 @@
+import {
+  projectRetentionSchema,
+  projectRetentionUpdateSchema,
+} from "@latex-renderer/api-client";
+import { confirmTerminal } from "../../../packages/server-setup-core/src/terminal-picker.mjs";
+import { textView } from "../../../packages/server-setup-core/src/text-view.mjs";
 import type { Command } from "commander";
 import { humanText } from "./messages.js";
 import { menuText as t } from "./menu-messages.js";
 import { documentHelp } from "./terminal.js";
-import type { MenuTerminal } from "./menu-terminal.js";
-import { finalLines } from "./menu-results.js";
-import { navigation, type Run } from "./picker.js";
+import { writeMenuLine, type MenuTerminal } from "./menu-terminal.js";
+import { back, navigation, type Run } from "./picker.js";
 
 type Resolve = (io: MenuTerminal, run: Run, warning: string) => Promise<void>;
 
@@ -30,13 +35,27 @@ export function configureTargetSelection(
         args[1]?.name() === "version"
       )
         continue;
-      leaf.addHelpText("after", "\n" + documentHelp.pick);
+      const help =
+        leaf.name() === "cleanup-status"
+          ? t.statusHelp
+          : ["cleanup", "set-retention"].includes(leaf.name())
+            ? documentHelp.pick +
+              "\n" +
+              documentHelp.planHelp +
+              "\n" +
+              t.boundPlan
+            : documentHelp.pick;
+      leaf.addHelpText("after", "\n" + help);
       if (!interactive) continue;
       for (const arg of args) arg.argOptional();
       const yes = leaf.options.find(
         (option) => option.long === "--yes" && option.mandatory,
       );
       yes?.makeOptionMandatory(false);
+      if (leaf.name() === "cleanup")
+        leaf.options
+          .find((option) => option.long === "--plan-hash")
+          ?.makeOptionMandatory(false);
       leaf.hook("preAction", async () => {
         const name = leaf.name();
         // These commands have only string operands, except the cleanup
@@ -50,7 +69,10 @@ export function configureTargetSelection(
           /^revision_[a-f0-9]{32}$/.test(values[0] ?? "");
         const shift =
           specified === 1 &&
-          ["rename", "save", "cleanup-status", "unmark-final"].includes(name) &&
+          (["rename", "save"].includes(name) ||
+            (name === "cleanup-status" &&
+              /^[a-f0-9]{64}$/.test(values[0] ?? "")) ||
+            name === "unmark-final") &&
           !String(values[0]).startsWith("project_");
         if (
           shift ||
@@ -74,7 +96,30 @@ export function configureTargetSelection(
                 ? 4
                 : 2
               : args.length;
-        if (!shift && specified >= required && values[0] !== undefined) {
+        const opts = leaf.opts<{
+          planHash?: string;
+          expectedSelectionRevision?: string;
+          cursor?: string;
+        }>();
+        const complete =
+          !shift && specified >= required && values[0] !== undefined;
+        const review = name === "cleanup" && opts.planHash === undefined;
+        // Never reuse a reviewed value while changing its target.
+        if (
+          !complete &&
+          (opts.planHash !== undefined ||
+            opts.expectedSelectionRevision !== undefined ||
+            (retention && opts.cursor !== undefined))
+        )
+          leaf.error(
+            opts.planHash !== undefined
+              ? t.boundPlan
+              : humanText("invalidAuthoringInput"),
+            { code: "commander.missingArgument" },
+          );
+        if (name === "cleanup-status" && !complete && !shift)
+          leaf.error(t.statusHelp, { code: "commander.missingArgument" });
+        if (complete && !review) {
           if (yes && !leaf.opts<{ yes?: boolean }>().yes)
             leaf.error(
               "error: required option '" + yes.flags + "' not specified",
@@ -82,13 +127,20 @@ export function configureTargetSelection(
             );
           return;
         }
-        if (retention && !values[1])
+        if ((name === "unmark-final" && shift) || (retention && !values[1]))
           leaf.error(humanText("invalidAuthoringInput"));
         await session(async (io, run, warning) => {
-          const { pick, confirm, ask, pickRevisions, write, last } = navigation(
-            io,
-            run,
-          );
+          const {
+            pick,
+            confirm,
+            ask,
+            pickRevisions,
+            reviewCleanup,
+            currentSelection,
+            pdfHash,
+            write,
+            last,
+          } = navigation(io, run);
           const targets: string[] = [];
           function add(label: string | undefined, id: string) {
             targets.push(label || id);
@@ -110,20 +162,27 @@ export function configureTargetSelection(
                   "compare",
                 ));
                 if (values[i + 1] === undefined) {
-                  const hash =
-                    hashes[i / 2] ??
-                    (
-                      (await run("jobs manifest", [jobId])) as {
-                        pdfSha256: string | null;
-                      }
-                    ).pdfSha256;
-                  if (!hash) leaf.error(humanText("invalidAuthoringInput"));
+                  const hash = await pdfHash(jobId);
+                  if (!hash || (hashes.length && hash !== hashes[i / 2]))
+                    leaf.error(humanText("invalidAuthoringInput"));
                   values[i + 1] = hash;
                 }
               }
               return;
             }
-            values[0] = await pick("Job", [], [], [], name);
+            const { pdfOnly, previewPage } = leaf.opts<{
+              pdfOnly?: boolean;
+              previewPage?: string[];
+            }>();
+            values[0] = await pick(
+              "Job",
+              [],
+              [],
+              [],
+              name === "download" && (pdfOnly || previewPage)
+                ? "download-pdf"
+                : name,
+            );
             add(last.Job?.label, values[0]);
             if (name === "delete" || name === "cancel")
               await confirm(
@@ -157,24 +216,31 @@ export function configureTargetSelection(
           ));
           add(last.Project?.label, id);
           if (cleanup) {
-            const revisions = revisionOnly
-              ? leaf.args.map((id) => ({ id, label: id }))
+            const supplied = leaf.args.slice(revisionOnly ? 0 : 1);
+            const revisions = supplied.length
+              ? supplied.map((id) => ({ id, label: id }))
               : await pickRevisions(id);
-            for (const row of revisions) add(row.label, row.id);
             leaf.processedArgs[1] = revisions.map((row) => row.id);
+            if (review) {
+              const hash = await reviewCleanup(
+                id,
+                last.Project?.label ?? id,
+                revisions,
+              );
+              leaf.setOptionValue("planHash", hash);
+              leaf.setOptionValue("yes", true);
+            }
           } else if (name === "rename" || name === "save") {
             values[1] ??= await ask(name === "rename" ? t.name : t.path);
             targets.push(values[1]);
           } else if (name === "cleanup-status") {
-            values[1] ??= await ask("--plan-hash");
+            // A receipt can only be read using its original hash.
+            return;
           } else if (name === "unmark-final") {
             if (values[1] === undefined) {
-              const current = (await run("projects final", [id])) as {
-                selectionRevision: string | null;
-              };
-              finalLines(current).forEach(write);
-              if (!current.selectionRevision) leaf.error(t.empty);
-              values[1] = current.selectionRevision;
+              const token = await currentSelection(id);
+              if (!token) leaf.error(t.empty);
+              values[1] = token;
             }
             targets.push(values[1], t.expiry);
           } else {
@@ -201,8 +267,6 @@ export function configureTargetSelection(
             }
           }
           if (name === "delete") await confirm(t.remove, ...targets, warning);
-          if (name === "cleanup")
-            await confirm(humanText("removePlannedRevisions"), ...targets);
           if (name === "unprotect") await confirm(t.unprotect, ...targets);
           if (name === "rename") await confirm(t.rename, ...targets);
           if (
@@ -210,15 +274,9 @@ export function configureTargetSelection(
             leaf.opts<{ expectedSelectionRevision?: string }>()
               .expectedSelectionRevision === undefined
           ) {
-            const current = (await run("projects final", [id])) as {
-              selectionRevision: string | null;
-            };
-            finalLines(current).forEach(write);
-            if (current.selectionRevision) {
-              leaf.setOptionValue(
-                "expectedSelectionRevision",
-                current.selectionRevision,
-              );
+            const token = await currentSelection(id);
+            if (token) {
+              leaf.setOptionValue("expectedSelectionRevision", token);
               targets.push(t.expiry);
             }
           }
@@ -227,10 +285,54 @@ export function configureTargetSelection(
               name === "unmark-final" ? t.unmark : t.mark,
               ...targets,
             );
-          if (retention && values[1])
-            await confirm(t.expiry, ...targets, values[1]);
         });
       });
     }
   }
+}
+
+// Preview and apply use the same connection, target, policy and page.
+export async function reviewRetention(
+  io: MenuTerminal,
+  projectId: string,
+  options: Record<string, unknown>,
+  send: (input: Record<string, unknown>) => Promise<unknown>,
+) {
+  const input = projectRetentionUpdateSchema.parse(options);
+  if (input.planHash !== undefined) throw back;
+  const preview = projectRetentionSchema.parse(
+    await send({ projectId, ...input }),
+  );
+  const plan = preview.plan;
+  const duration = input.change === "hours" || input.change === "inherit";
+  const reviewed = duration ? plan?.job : plan?.target;
+  if (
+    preview.projectId !== projectId ||
+    !plan ||
+    !/^[a-f0-9]{64}$/.test(plan.planHash) ||
+    plan.change !== input.change ||
+    plan.immediate !== (input.immediate ?? false) ||
+    reviewed?.jobId !== input.target?.jobId ||
+    reviewed?.revisionId !== input.target?.revisionId ||
+    (duration ? plan.target !== null : plan.job !== undefined) ||
+    (input.change === "hours" && plan.proposedHours !== input.hours) ||
+    (input.change === "release-all" && !plan.releaseAll) ||
+    (input.change === "cleanup" &&
+      (!plan.cleanup ||
+        plan.cleanup.applied ||
+        plan.cleanup.planHash !== plan.planHash))
+  )
+    throw Error(humanText("invalidAuthoringInput"));
+  const view: Record<string, unknown> = { projectId, ...plan };
+  delete view.planHash;
+  if (plan.cleanup) {
+    const cleanup: Record<string, unknown> = { ...plan.cleanup };
+    delete cleanup.planHash;
+    view.cleanup = cleanup;
+  }
+  for (const line of textView(view).trimEnd().split("\n"))
+    writeMenuLine(io, line);
+  writeMenuLine(io, t.expiry);
+  if (!(await confirmTerminal(io, documentHelp.retentionQuestion))) throw back;
+  return send({ projectId, ...input, planHash: plan.planHash });
 }

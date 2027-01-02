@@ -10,7 +10,7 @@ import {
   localFontCatalogue,
   retrieveGoogleFontDocument,
 } from "./font-catalogue.js";
-import type { FontPackPreparation } from "./font-pack-cache.js";
+import type { FontLoadAdapter } from "./font-pack-cache.js";
 import {
   checkGoogleFontReview,
   requireReview,
@@ -106,7 +106,7 @@ function actorView({
     async function prepare(
       requested: FontSource,
       signal: AbortSignal,
-      inspect: FontPackPreparation["inspect"],
+      inspect: FontLoadAdapter["inspect"],
     ) {
       const blobs = new Map<string, Buffer>();
       const { entry, bytes, pin, expected, license, check } = await retrieve(

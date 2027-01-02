@@ -88,6 +88,9 @@ const english = {
   storage: "Storage",
   protect: "Protect",
   unprotect: "Remove protection",
+  boundPlan: "When using --plan-hash, specify the project and every target ID.",
+  statusHelp:
+    "In the menu, select a cleanup submitted in this session. Otherwise supply the original planHash.",
   cleanup: "Plan cleanup",
   result: "Cleanup result",
   edit: "Edit",
@@ -217,6 +220,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "保存容量",
     protect: "保護",
     unprotect: "保護を解除",
+    boundPlan:
+      "--plan-hash を使う場合は、プロジェクトとすべての対象の ID を指定してください。",
+    statusHelp:
+      "メニューでは今回の接続で実行を依頼した整理を選びます。それ以外では元の planHash が必要です。",
     cleanup: "整理を計画",
     result: "整理の結果",
     edit: "編集",
@@ -342,6 +349,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "存储",
     protect: "保护",
     unprotect: "取消保护",
+    boundPlan: "使用 --plan-hash 时，请指定项目和所有目标的 ID。",
+    statusHelp:
+      "在菜单中选择本次会话提交的清理操作。其他情况下请提供原始 planHash。",
     cleanup: "计划清理",
     result: "清理结果",
     edit: "编辑",
@@ -467,6 +477,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "저장 공간",
     protect: "보호",
     unprotect: "보호 해제",
+    boundPlan: "--plan-hash 사용 시 프로젝트와 모든 대상의 ID를 지정하세요.",
+    statusHelp:
+      "메뉴에서 이번 세션에 요청한 정리를 선택하세요. 그 외에는 원래 planHash가 필요합니다.",
     cleanup: "정리 계획",
     result: "정리 결과",
     edit: "편집",
@@ -594,6 +607,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Almacenamiento",
     protect: "Proteger",
     unprotect: "Quitar protección",
+    boundPlan: "Con --plan-hash, indica el ID del proyecto y de cada destino.",
+    statusHelp:
+      "En el menú, elige una limpieza solicitada en esta sesión. En otro caso, indica el planHash original.",
     cleanup: "Planificar limpieza",
     result: "Resultado de limpieza",
     edit: "Editar",
@@ -722,6 +738,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Armazenamento",
     protect: "Proteger",
     unprotect: "Remover proteção",
+    boundPlan: "Com --plan-hash, informe o ID do projeto e de cada destino.",
+    statusHelp:
+      "No menu, escolha uma limpeza solicitada nesta sessão. Caso contrário, informe o planHash original.",
     cleanup: "Planejar limpeza",
     result: "Resultado da limpeza",
     edit: "Editar",
@@ -850,6 +869,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Stockage",
     protect: "Protéger",
     unprotect: "Retirer la protection",
+    boundPlan:
+      "Avec --plan-hash, indiquez les identifiants du projet et de toutes les cibles.",
+    statusHelp:
+      "Dans le menu, choisissez un nettoyage demandé pendant cette session. Sinon, indiquez le planHash initial.",
     cleanup: "Planifier le nettoyage",
     result: "Résultat du nettoyage",
     edit: "Modifier",
@@ -979,6 +1002,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Speicher",
     protect: "Schützen",
     unprotect: "Schutz entfernen",
+    boundPlan:
+      "Geben Sie mit --plan-hash die IDs des Projekts und aller Ziele an.",
+    statusHelp:
+      "Wählen Sie im Menü eine in dieser Sitzung angeforderte Bereinigung. Sonst ist der ursprüngliche planHash erforderlich.",
     cleanup: "Bereinigung planen",
     result: "Ergebnis der Bereinigung",
     edit: "Bearbeiten",
@@ -1107,6 +1134,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Spazio",
     protect: "Proteggi",
     unprotect: "Rimuovi protezione",
+    boundPlan:
+      "Con --plan-hash indica gli ID del progetto e di tutti i destinatari.",
+    statusHelp:
+      "Dal menu scegli una pulizia richiesta in questa sessione. Altrimenti indica il planHash originale.",
     cleanup: "Pianifica pulizia",
     result: "Esito pulizia",
     edit: "Modifica",
@@ -1236,6 +1267,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Хранилище",
     protect: "Защитить",
     unprotect: "Снять защиту",
+    boundPlan:
+      "С параметром --plan-hash укажите идентификаторы проекта и всех выбранных объектов.",
+    statusHelp:
+      "Выберите в меню очистку, запрошенную в этом сеансе. В остальных случаях укажите исходный planHash.",
     cleanup: "План очистки",
     result: "Результат очистки",
     edit: "Изменить",
@@ -1363,6 +1398,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Depolama",
     protect: "Koru",
     unprotect: "Korumayı kaldır",
+    boundPlan:
+      "--plan-hash ile proje kimliğini ve tüm hedef kimliklerini belirtin.",
+    statusHelp:
+      "Menüden bu oturumda istediğiniz temizliği seçin. Aksi durumda ilk planHash değerini girin.",
     cleanup: "Temizliği planla",
     result: "Temizlik sonucu",
     edit: "Düzenle",
@@ -1490,6 +1529,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Miejsce na dysku",
     protect: "Chroń",
     unprotect: "Usuń ochronę",
+    boundPlan:
+      "Z opcją --plan-hash podaj identyfikatory projektu i wszystkich celów.",
+    statusHelp:
+      "W menu wybierz czyszczenie zlecone w tej sesji. W innym przypadku podaj pierwotny planHash.",
     cleanup: "Zaplanuj czyszczenie",
     result: "Wynik czyszczenia",
     edit: "Edytuj",
@@ -1617,6 +1660,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Úložiště",
     protect: "Chránit",
     unprotect: "Zrušit ochranu",
+    boundPlan: "S volbou --plan-hash zadejte ID projektu i všech cílů.",
+    statusHelp:
+      "V nabídce vyberte čištění zadané v této relaci. Jinak uveďte původní planHash.",
     cleanup: "Naplánovat úklid",
     result: "Výsledek úklidu",
     edit: "Upravit",
@@ -1744,6 +1790,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Opslag",
     protect: "Beschermen",
     unprotect: "Bescherming opheffen",
+    boundPlan:
+      "Geef bij --plan-hash de ID’s van het project en alle doelen op.",
+    statusHelp:
+      "Kies in het menu een opruimactie uit deze sessie. Geef anders de oorspronkelijke planHash op.",
     cleanup: "Opschoning plannen",
     result: "Resultaat opschoning",
     edit: "Bewerken",
@@ -1873,6 +1923,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Lagring",
     protect: "Skydda",
     unprotect: "Ta bort skydd",
+    boundPlan: "Ange projektets och alla måls ID med --plan-hash.",
+    statusHelp:
+      "Välj i menyn en rensning som begärts under den här sessionen. Ange annars ursprungligt planHash.",
     cleanup: "Planera rensning",
     result: "Rensningsresultat",
     edit: "Redigera",
@@ -2001,6 +2054,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Lagring",
     protect: "Beskytt",
     unprotect: "Fjern beskyttelse",
+    boundPlan: "Oppgi prosjektets ID og alle mål-ID-er med --plan-hash.",
+    statusHelp:
+      "Velg en opprydding du ba om i denne økten fra menyen. Ellers må du oppgi opprinnelig planHash.",
     cleanup: "Planlegg opprydding",
     result: "Resultat av opprydding",
     edit: "Rediger",
@@ -2130,6 +2186,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Lagerplads",
     protect: "Beskyt",
     unprotect: "Fjern beskyttelse",
+    boundPlan: "Angiv projektets ID og alle mål-ID’er med --plan-hash.",
+    statusHelp:
+      "Vælg en oprydning fra denne session i menuen. Angiv ellers det oprindelige planHash.",
     cleanup: "Planlæg oprydning",
     result: "Resultat af oprydning",
     edit: "Rediger",
@@ -2258,6 +2317,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Tallennustila",
     protect: "Suojaa",
     unprotect: "Poista suojaus",
+    boundPlan:
+      "Anna valitsimen --plan-hash kanssa projektin ja kaikkien kohteiden tunnukset.",
+    statusHelp:
+      "Valitse valikosta tässä istunnossa pyydetty siivous. Muulloin tarvitaan alkuperäinen planHash.",
     cleanup: "Suunnittele siivous",
     result: "Siivouksen tulos",
     edit: "Muokkaa",

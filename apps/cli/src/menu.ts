@@ -1,3 +1,4 @@
+import { canSelectJobResult } from "@latex-renderer/shared";
 import type { RenderFontReceipt } from "@latex-renderer/api-client";
 import { operationMessages } from "@latex-renderer/shared/ai-messages";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
@@ -34,12 +35,10 @@ import {
   draftLines,
   conditionLines,
   storageLines,
-  planLines,
   cleanupLines,
   type Job,
   type DraftResult,
   type Conditions,
-  type Plan,
   type Cleanup,
 } from "./menu-results.js";
 
@@ -57,7 +56,7 @@ export async function clientMenu(
   manager?: SystemClientPackage["manager"],
 ) {
   let profile = initialProfile;
-  let lastPlan: { projectId: string; hash: string } | undefined;
+  const submitted: { projectId: string; hash: string; label: string }[] = [];
   const {
     write,
     ask,
@@ -72,6 +71,9 @@ export async function clientMenu(
     list,
     pick,
     pickRevisions,
+    reviewCleanup,
+    currentSelection,
+    pdfHash,
   } = navigation(io, run);
   function report(error: unknown) {
     for (const line of explain(error)) write(line);
@@ -213,11 +215,7 @@ export async function clientMenu(
   }
   async function changeFinal(clear: boolean) {
     const id = await project();
-    const current = await run("projects final", [id]);
-    lines(finalLines(current));
-    const { selectionRevision } = current as {
-      selectionRevision: string | null;
-    };
+    const selectionRevision = await currentSelection(id);
     if (clear && selectionRevision === null) return;
     const target: string[] = [];
     if (!clear) {
@@ -255,7 +253,12 @@ export async function clientMenu(
     );
   }
   async function download(id: string) {
-    const kind = await choose(t.download, [t.all, "PDF", t.preview]);
+    const selected = last.Job?.id === id ? last.Job.job : undefined;
+    const formats =
+      selected && !canSelectJobResult(selected, true)
+        ? [t.all]
+        : [t.all, "PDF", t.preview];
+    const kind = await choose(t.download, formats);
     const options = kind === 1 ? ["--pdf-only"] : [];
     if (kind === 2) {
       const pages = await ask(t.pages + " (1 2 3)");
@@ -297,11 +300,7 @@ export async function clientMenu(
     const { job } = (await run("jobs get", [id])) as { job: Job };
     if (last.Job?.id === id) {
       if (!last.Job.job) last.Job.label = recentJob(job);
-      last.Job.job = {
-        ...last.Job.job,
-        status: job.status,
-        stages: job.stages,
-      };
+      last.Job.job = { ...last.Job.job, ...job };
     }
     return job;
   }
@@ -321,8 +320,7 @@ export async function clientMenu(
             id,
             label: recentJob(job),
             job: {
-              status: job.status,
-              stages: job.stages,
+              ...job,
               revisionId: parents[1],
             },
           }
@@ -345,9 +343,9 @@ export async function clientMenu(
       const options: ("refresh" | "error" | "download" | "pinnedFonts")[] = [];
       if (pending) options.push("refresh");
       if (failed) options.push("error");
-      if (!failed || current.artifacts.length || current.previews.length)
-        options.push("download");
+      if (canSelectJobResult(current)) options.push("download");
       if (rerender) options.push("pinnedFonts");
+      if (!options.length) return;
       const choice =
         options[
           await choose(
@@ -394,18 +392,15 @@ export async function clientMenu(
     const id = await project();
     const selected = await pickRevisions(id);
     const args = [id, ...selected.map((item) => item.id)];
-    const plan = (await run("projects plan-cleanup", args)) as Plan;
-    lastPlan = { projectId: id, hash: plan.planHash };
-    const summary = planLines(plan, selected);
-    lines(summary.lines);
-    if (summary.blocked) return;
-    await confirm(
-      humanText("removePlannedRevisions"),
-      last.Project?.label ?? id,
-      ...selected.map((row) => row.label),
-    );
+    const hash = await reviewCleanup(id, last.Project?.label ?? id, selected);
+    // Preserve the receipt key even when the apply response is lost.
+    submitted.unshift({
+      projectId: id,
+      hash,
+      label: selected.map((row) => row.label + " [" + row.id + "]").join(", "),
+    });
     const result = (await run("projects cleanup", args, [
-      "--plan-hash=" + plan.planHash,
+      "--plan-hash=" + hash,
       "--yes",
     ])) as Cleanup;
     lines(cleanupLines(result));
@@ -438,7 +433,7 @@ export async function clientMenu(
     const next = connections[index - 1]?.name ?? initialProfile;
     if (next !== profile) {
       for (const key of Object.keys(last)) Reflect.deleteProperty(last, key);
-      lastPlan = undefined;
+      submitted.length = 0;
     }
     profile = next;
     selectProfile(profile);
@@ -505,11 +500,9 @@ export async function clientMenu(
     for (const id of [before, after]) {
       let hash = await ask(resultLine(id, "PDF SHA-256 (" + t.auto + ")"), "");
       if (!hash) {
-        const manifest = (await run("jobs manifest", [id])) as {
-          pdfSha256: string | null;
-        };
-        if (!manifest.pdfSha256) return write(resultLine("PDF", t.unavailable));
-        hash = manifest.pdfSha256;
+        const current = await pdfHash(id);
+        if (!current) return write(resultLine("PDF", t.unavailable));
+        hash = current;
       }
       operands.push(id, hash);
     }
@@ -898,10 +891,19 @@ export async function clientMenu(
           t.result,
           async () => {
             const id = await project();
-            const hash = await ask(
-              "planHash",
-              lastPlan?.projectId === id ? lastPlan.hash : undefined,
-            );
+            const receipts = submitted.filter((plan) => plan.projectId === id);
+            if (!receipts.length) return write(t.statusHelp);
+            const receipt =
+              receipts[
+                await choose(
+                  t.result,
+                  receipts.map(
+                    (item) => item.hash.slice(0, 12) + "  " + item.label,
+                  ),
+                )
+              ];
+            if (!receipt) throw back;
+            const hash = receipt.hash;
             const result = (await run("projects cleanup-status", [
               id,
               hash,

@@ -125,6 +125,7 @@ it.each([
   ["127.0.0.1", "deny", "en"],
   ["localhost", "deny", "en"],
   ["[::1]", "deny", "en"],
+  ["127.0.0.1", "approve", "ja"],
   ["[::1]", "approve", "en"],
 ] as const)(
   "delivers a consent decision to %s under the gateway form policy (%s, %s)",
@@ -155,21 +156,22 @@ it.each([
         locale,
       });
       await page.goto(fixture.authorize(callback));
-      if (locale !== "en") {
+      const t = browserMessages[locale];
+      if (locale !== "en" && decision === "deny") {
         await checkConnectionMethods(page, locale);
       }
       if (decision === "approve") {
-        const input = page.getByLabel("Your LaTeX Renderer address");
+        const input = page.getByLabel(t.httpsUrl);
         expect(await page.locator("details,summary").count()).toBe(0);
         expect(await page.locator("button[value=pair]").isVisible()).toBe(true);
         expect(
           await page.locator(".connection-methods h2").allTextContents(),
-        ).toEqual(["Connect by address", "Connect with a code"]);
+        ).toEqual([t.byAddress, t.byCode]);
         expect(
           await page.locator("button[value=deny]").getAttribute("class"),
         ).toBe("quiet");
         expect(await page.locator("form button").first().innerText()).toBe(
-          "Continue",
+          t.continue,
         );
         await checkConsentLayout(page);
         await input.fill("http://latex.example.com/app/history/");
@@ -188,14 +190,14 @@ it.each([
         await checkConsentLayout(page);
         await page.locator('button[value="pair"]').click();
         const code = await page.locator(".code").innerText();
-        expect(await page.locator(".code + p").innerText()).toMatch(
-          /AI connections.*\/oauth\/relay/,
-        );
+        expect(await page.locator(".code + p").innerText()).toBe(t.enterCode);
         expect(code).toMatch(/^\d{8}$/);
         expect(await page.locator(".code span").innerText()).toBe(
           code.slice(4),
         );
-        expect(await page.locator("time").innerText()).toBe("5 minutes");
+        expect(await page.locator("time").innerText()).toBe(
+          locale === "ja" ? "5分" : "5 minutes",
+        );
         expect(await page.locator("time").getAttribute("datetime")).toMatch(
           /Z$/,
         );
@@ -203,23 +205,34 @@ it.each([
         fixture.approve(code);
         await page.locator('button[value="status"]').click();
         expect(await page.locator("button[value=approve]").innerText()).toBe(
-          "Allow connection",
+          t.allowConnection,
         );
         expect(await page.locator("dd").allTextContents()).toContain(
-          "Signed-in account local-user",
+          t.signedInAccount + " local-user",
         );
-        expect(await page.locator("dd small bdi").innerText()).toBe(
+        const ids = page.locator("dd details");
+        expect(await ids.locator("summary").allTextContents()).toEqual([
+          t.privateRenderer,
+          t.signedInAccount,
+        ]);
+        for (const id of await ids.all()) {
+          expect(await id.locator("small").isVisible()).toBe(false);
+          await id.locator("summary").press("Enter");
+          expect(await id.locator("small").isVisible()).toBe(true);
+        }
+        expect(await ids.first().locator("bdi").innerText()).toBe("instance");
+        expect(await ids.last().locator("small bdi").innerText()).toBe(
           "local-user",
         );
         expect(await page.locator("main br").count()).toBe(0);
         const permissions = page.locator("ul.permissions");
         expect(await permissions.locator("li span").allTextContents()).toEqual([
-          aiMessages.en.readScope,
-          aiMessages.en.renderScope,
+          aiMessages[locale].readScope,
+          aiMessages[locale].renderScope,
         ]);
         expect(await permissions.locator("small").allTextContents()).toEqual([
-          aiMessages.en.readHint,
-          aiMessages.en.renderHint,
+          aiMessages[locale].readHint,
+          aiMessages[locale].renderHint,
         ]);
         expect(await page.getByRole("checkbox").count()).toBe(0);
         await checkConsentLayout(page);
@@ -249,20 +262,26 @@ it.each([
         expect(await connection.count()).toBe(1);
         const labels = await connection.locator("dt").allTextContents();
         expect(labels).toEqual(
-          expect.arrayContaining([
-            "Status",
-            "Last successful contact",
-            "Permissions",
-          ]),
+          expect.arrayContaining([t.status, t.lastContact, t.permissions]),
         );
         expect(await connection.innerText()).not.toContain(" · ");
+        expect(await connection.innerText()).not.toContain("local-user");
         expect(
-          await connection.locator(".permissions li").allTextContents(),
-        ).toEqual([aiMessages.en.readScope, aiMessages.en.renderScope]);
+          await connection.locator("dd details small").allTextContents(),
+        ).toEqual(["instance", "local-user"]);
+        expect(
+          await connection.locator(".permissions li span").allTextContents(),
+        ).toEqual([
+          aiMessages[locale].readScope,
+          aiMessages[locale].renderScope,
+        ]);
         await checkConsentLayout(page);
+        expect(
+          await connection.locator(".permissions small").allTextContents(),
+        ).toEqual([aiMessages[locale].readHint, aiMessages[locale].renderHint]);
         const disconnect = connection.locator("button[value=disconnect]");
         expect(await disconnect.isVisible()).toBe(false);
-        await connection.locator("summary").click();
+        await connection.locator("form summary").click();
         expect(await disconnect.isVisible()).toBe(true);
         await checkConsentLayout(page);
       }

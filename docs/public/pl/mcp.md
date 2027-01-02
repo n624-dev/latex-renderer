@@ -4,10 +4,10 @@ category: AI i MCP
 title: Połączenia z usługami AI (Ta strona)
 description: Połącz Remote MCP przez OAuth lub skorzystaj z Local MCP, aby pracować bezpośrednio na plikach lokalnych.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "ee72b609cc63"
-translatedFrom: "14adf7f5886f"
+revision: "ff8681c36425"
+translatedFrom: "6881d0cf72fe"
 ---
 
 Jeśli masz konto na tej stronie, wykonaj poniższe kroki. [Połączenia z usługami AI (Własny serwer)](/pl/docs/ai-connections/)
@@ -187,7 +187,7 @@ Przekaż `idempotencyKey` do `create_project`. Jeśli odpowiedź zaginie, ponów
 
 Sprawdź narzędzia i `get_renderer_capabilities`. Lokalnie każdy aktywny klucz renderowania pozwala sprawdzić dostępność i alternatywy. Bez raportu obsługa pozostaje niepotwierdzona. Środowisko i limity ZIP wymagają `render:create`. Sprawdź uprawnienia poniżej.
 
-`render:fonts:prepare` — Local MCP będzie pobierać i rejestrować tylko prywatne czcionki właściciela klucza. Bez tego uprawnienia narzędzie nie pojawi się na liście. Nie jest jeszcze dostępne. Administrator musi wybrać to uprawnienie przy wydawaniu nowego klucza API renderowania. Wymagane są też `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Zmiana klucza, aktualizacja ani ponowne połączenie nie dodają uprawnienia do istniejących kluczy. [Zmiany uprawnień od v1.12.2 Stable](/pl/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP będzie pobierać i rejestrować tylko prywatne czcionki właściciela klucza. Bez tego uprawnienia narzędzie nie pojawi się na liście. Dopóki narzędzie nie będzie dostępne, to uprawnienie nie pojawi się w formularzu wydawania kluczy w panelu administracyjnym. Wymagane są też `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Zmiana klucza, aktualizacja ani ponowne połączenie nie dodają uprawnienia do istniejących kluczy. [Zmiany uprawnień od v1.12.2 Stable](/pl/docs/updates/#permission-changes)
 
 ## Praca z plikami lokalnymi {#ローカルファイルを直接扱う}
 

@@ -232,7 +232,7 @@ const job = {
   id: "j",
   status: "succeeded",
   createdAt,
-  artifacts: [],
+  artifacts: [{ type: "pdf", relativePath: "result.pdf" }],
   previews: [],
 };
 const source = {
@@ -494,6 +494,24 @@ it("opens the download list directly and backs out before downloading", async ()
   ]);
   expect(run.mock.calls).toEqual([["jobs list", [], []]]);
 });
+it("skips jobs without downloadable results in the menu", async () => {
+  const { run, output } = await drive(
+    ["6", "4", "1", "1", "n", "out", "y", "0", "0"],
+    (name) =>
+      name === "jobs list"
+        ? page([
+            { ...job, id: "old", documentName: "empty.tex", artifacts: [] },
+            job,
+          ])
+        : replies[name],
+  );
+  expect(output).not.toContain("empty.tex");
+  expect(run.mock.calls).toContainEqual([
+    "jobs download",
+    ["j"],
+    ["--output=out"],
+  ]);
+});
 it("downloads the first recent job without the project or filter menus", async () => {
   const { run } = await drive(["6", "4", "1", "1", "n", "out", "y", "0", "0"]);
   expect(run.mock.calls).toEqual([
@@ -619,6 +637,7 @@ it("uses the displayed selection revision for final version changes", async () =
     ].flat(),
     (name) =>
       replies[name] ?? {
+        projectId: "p",
         selectionRevision: "token",
         finalVersion: {
           revisionId: "before",
@@ -842,7 +861,8 @@ it("explains a mixed cleanup selection and does not apply a partial plan", async
             { revisionId: "r", reasons: ["latest", "protected"] },
             { revisionId: "old", reasons: [] },
           ],
-          planHash: "hash",
+          projectId: "p",
+          planHash: "a".repeat(64),
         };
       return replies[name];
     },
@@ -879,8 +899,15 @@ it("fits a 40-column terminal and keeps the full confirmation target", async () 
     expect(line.replaceAll("文", "xx").length).toBeLessThanOrEqual(40);
   expect(lines.join("")).toContain("文".repeat(44) + "end");
   expect(lines).not.toContain(id);
-  expect(lines.join("")).toContain(
-    "This will delete " + "文".repeat(44) + "end",
+  expect(lines.join("\n")).not.toMatch(/[ \t]+$/m);
+  expect(lines.join("\n")).toContain(
+    "Delete\n" +
+      "文".repeat(20) +
+      "\n" +
+      "文".repeat(20) +
+      "\n" +
+      "文".repeat(4) +
+      "end",
   );
 });
 
@@ -1265,7 +1292,7 @@ it("uses the real list action for an omitted ID and never deletes after a negati
     ),
   ).rejects.toMatchObject({
     code: 130,
-    stdout: expect.stringContaining("Delete? [y/N]") as unknown,
+    stdout: expect.stringContaining("This cannot be undone. [y/N]") as unknown,
   });
 }, 35000);
 
@@ -1659,3 +1686,93 @@ it("previews integration choices and client removal and preserves keys and skill
     blocked.run.mock.calls.every(([name]) => name === "setup status"),
   ).toBe(true);
 });
+
+it("looks up the submitted cleanup even after an uncertain apply and a later cancellation", async () => {
+  const hash = "b".repeat(64);
+  let plans = 0;
+  const { run } = await drive(
+    [
+      "7",
+      "4",
+      "1",
+      "1",
+      "n",
+      "y",
+      "4",
+      "1",
+      "1",
+      "n",
+      "n",
+      "5",
+      "1",
+      "1",
+      "0",
+      "0",
+    ],
+    (name) => {
+      if (name === "projects plan-cleanup")
+        return {
+          projectId: "p",
+          planHash: plans++ ? "c".repeat(64) : hash,
+          entries: [{ revisionId: "r", reasons: [] }],
+          estimatedSourceBytes: 0,
+          sharedSourceBytes: 0,
+        };
+      if (name === "projects cleanup") throw Error("Connection lost");
+      if (name === "projects cleanup-status") return { cleanup: null };
+      return replies[name];
+    },
+  );
+  expect(run.mock.calls.filter(([cmd]) => cmd === "projects cleanup")).toEqual([
+    ["projects cleanup", ["p", "r"], ["--plan-hash=" + hash, "--yes"]],
+  ]);
+  expect(run.mock.calls.at(-1)).toEqual([
+    "projects cleanup-status",
+    ["p", hash],
+  ]);
+});
+
+it("plans explicit revision IDs in a terminal and requires new consent even with --yes", async () => {
+  const f = await sourcePipelineFixture(
+    {},
+    {
+      authoringScopes: ["render:project:read", "render:project:delete"],
+      sameOriginUploads: true,
+    },
+  );
+  onTestFinished(f.close);
+  const projectId = (await f.client.createProject("Cleanup")).id;
+  const folder = join(f.root, "cleanup");
+  await mkdir(folder);
+  const save = async (name: string) => {
+    await writeFile(join(folder, "main.tex"), pipelineDocument(1, name));
+    const { sourceId } = await uploadProjectSource(f.client, folder);
+    return (
+      await f.client.attachProjectRevision({
+        projectId,
+        sourceId,
+        entrypoint: "main.tex",
+        displayName: name,
+        originalFilename: "main.zip",
+      })
+    ).id;
+  };
+  const old = await save("old");
+  const current = await save("current");
+  const args = ["projects", "cleanup", projectId, old, "--yes"];
+  const env = {
+    LATEX_RENDER_PROFILE: undefined,
+    LATEX_RENDER_BASE_URL: f.origin,
+    LATEX_RENDER_API_KEY: f.token,
+  };
+  await expect(start(args, [true, true], ["n"], env)).rejects.toMatchObject({
+    code: 130,
+    stdout: expect.stringContaining(old) as unknown,
+  });
+  expect((await f.client.getProject(projectId)).revisions).toHaveLength(2);
+  const { stdout } = await start(args, [true, true], ["y"], env);
+  expect(stdout).toContain("planHash");
+  expect(
+    (await f.client.getProject(projectId)).revisions.map((r) => r.id),
+  ).toEqual([current]);
+}, 40000);

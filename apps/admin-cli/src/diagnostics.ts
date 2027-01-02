@@ -135,7 +135,16 @@ function readable({
   const origin = format(t.origin, {
     variable: "LATEX_RENDER_TRUSTED_ADMIN_ORIGINS",
   });
+  const keyUnreadable = format(t.keyUnreadable, {
+    command: "auth login --api-key-stdin",
+  });
   const errors: Record<string, string> = {
+    CREDENTIAL_ACCESS_FAILED: keyUnreadable,
+    CREDENTIAL_DECRYPT_FAILED: keyUnreadable,
+    CREDENTIAL_RUNTIME_FAILED: format(t.keyPowerShell, {
+      program: "powershell.exe",
+      variable: "LATEX_RENDER_ADMIN_API_KEY",
+    }),
     CREDENTIAL_MISSING: format(t.noCredential, {
       command: "auth login --api-key-stdin",
     }),

@@ -4,10 +4,10 @@ category: IA e MCP
 title: Connessioni ai servizi di IA (Questo sito)
 description: Collega Remote MCP con OAuth o usa Local MCP per lavorare direttamente con i file locali.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "afbd49a17cae"
-translatedFrom: "14adf7f5886f"
+revision: "4ecb1bc4dfa5"
+translatedFrom: "6881d0cf72fe"
 ---
 
 Segui questi passaggi se hai un account su questo sito. [Connessioni ai servizi di IA (Il tuo server)](/it/docs/ai-connections/)
@@ -187,7 +187,7 @@ Passa `idempotencyKey` a `create_project`. Se non ricevi risposta, riprova entro
 
 Controlla gli strumenti e `get_renderer_capabilities`. In locale ogni chiave di rendering attiva permette di vedere disponibilità e alternative. Senza rapporto la compatibilità resta incerta. Ambiente e limiti ZIP richiedono `render:create`. Verifica i permessi sotto indicati.
 
-`render:fonts:prepare` — Local MCP potrà scaricare e registrare solo i font privati del titolare della chiave. Senza questa opzione lo strumento non compare nell’elenco. Non è ancora disponibile. Un amministratore deve selezionare il permesso quando emette una nuova chiave API di rendering. Servono anche `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Rotazione, aggiornamenti e riconnessione non aggiungono il permesso alle chiavi esistenti. [Modifiche ai permessi da v1.12.2 Stable](/it/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP potrà scaricare e registrare solo i font privati del titolare della chiave. Senza questa opzione lo strumento non compare nell’elenco. Finché lo strumento non sarà disponibile, questa autorizzazione non apparirà nel modulo web per il rilascio delle chiavi. Servono anche `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Rotazione, aggiornamenti e riconnessione non aggiungono il permesso alle chiavi esistenti. [Modifiche ai permessi da v1.12.2 Stable](/it/docs/updates/#permission-changes)
 
 ## Lavorare con file locali {#ローカルファイルを直接扱う}
 

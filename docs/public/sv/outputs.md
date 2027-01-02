@@ -4,10 +4,10 @@ category: Webb och CLI
 title: Hämta PDF, PNG och SVG
 description: Spara PDF-filen, hämta sidbilder och exportera formler och TikZ-bilder som SVG eller gör om extraktionen.
 navOrder: 55
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.5.0"
-revision: "96615b2e18b6"
-translatedFrom: "5274f6fc75d9"
+revision: "3836d1d0330d"
+translatedFrom: "f1ff3601a6e2"
 ---
 
 ## Öppna och spara en PDF {#pdf-を開く-保存する}
@@ -50,7 +50,7 @@ Standardgränserna är 1 200 DPI, 8 192 px per sida och 16 miljoner pixlar per b
 
 ## Spara formler och TikZ som SVG {#数式と-tikz-を-svg-で保存する}
 
-Du kan extrahera de yttersta matematiska uttrycken och TikZ-bilder på översta nivån som separata vektorbilder.
+Du kan extrahera de yttersta matematiska uttrycken och TikZ-bilder på översta nivån som separata vektorbilder. Om det inte finns några formler eller diagram att extrahera lyckas konverteringen och SVG-resultatet innehåller bara `manifest.json`.
 
 - **Webbapp.** Öppna **Mål och utdataalternativ** före konverteringen och välj **Exportera även formler och TikZ som SVG**. Hämta SVG-filerna på resultatsidan när extraktionen är klar.
 - **CLI.** Konvertera med `--svg`. SVG-filerna sparas i `.render/svg/objects/`. Motsvarande rader i den ursprungliga `.tex`-filen och koordinater i PDF-filen finns i `.render/svg/manifest.json`.

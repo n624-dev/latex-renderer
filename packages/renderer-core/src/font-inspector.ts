@@ -404,16 +404,26 @@ async function inspect() {
     !format ||
     !Number.isSafeInteger(size) ||
     size < 1 ||
-    size > maxFontBytes
+    size > (format.startsWith("load-family-") ? 2 : 1) * maxFontBytes
   )
     throw new Error("Invalid inspection environment");
+  if (format === "server-icon") {
+    if (size > 45056) throw new InvalidFont();
+    try {
+      await import(new URL("./server-icon.mjs", import.meta.url).href);
+    } catch {
+      process.exitCode = 65;
+    }
+    return;
+  }
   if (format.startsWith("load-")) {
     const { probeFont } = await import("./font-load-probe.js");
     probeFont(format.slice(5), size);
     return;
   }
+  const fetched = format === "fetched-zip" || format === "fetched-deb";
   const prefix =
-    format === "zip"
+    format === "zip" || fetched
       ? 32
       : format === "reviewed-zip" || format === "debian-main"
         ? 100
@@ -438,7 +448,12 @@ async function inspect() {
       buffer.subarray(prefix, received),
       paths,
     );
-    writeArchive(files, inspectFile);
+    // Release the digest only after the last member passes inspection.
+    writeArchive(
+      files,
+      inspectFile,
+      fetched ? buffer.subarray(0, prefix) : undefined,
+    );
     return;
   }
   const bytes = buffer.subarray(0, size);

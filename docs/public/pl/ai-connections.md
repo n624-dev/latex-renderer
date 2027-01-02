@@ -4,10 +4,10 @@ category: AI i MCP
 title: Połączenia z usługami AI (Własny serwer)
 description: Połącz ChatGPT lub Claude z własnym serwerem Renderer i zarządzaj dostępem.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.9.0"
-revision: "89c426af0bf2"
-translatedFrom: "bad5ca51c41a"
+revision: "15d3d972b4fd"
+translatedFrom: "dfd0754ec736"
 ---
 
 Ten poradnik opisuje łączenie się z własnym serwerem przez publiczną bramę. [Połączenia z usługami AI (Ta strona)](/pl/docs/mcp/)
@@ -71,7 +71,7 @@ W przypadku starszych wersji Renderer przez HTTPS brama pokazuje niezaznaczone p
 
 Jeśli pojawi się prośba o wybór uprawnienia, wróć i wybierz jedno. Przy połączeniu kodem przez starszego agenta Renderer pokazuje domyślnie niezaznaczone pole anulowania tylko na prośbę aplikacji. W ten sposób nie można zezwolić na usuwanie.
 
-Na bramie sprawdź **Serwer**, **Konto** i **Uprawnienia**. Wybierz **Potwierdź połączenie**.
+Na bramie sprawdź **Serwer**, **Konto** i **Uprawnienia**. Jeśli brakuje adresu lub nazwy konta, rozwiń wpis i sprawdź identyfikator. Jeśli wszystko się zgadza, wybierz **Zezwól na połączenie**.
 
 **Pierwsza wiadomość do sprawdzenia połączenia**
 

@@ -30,13 +30,6 @@ const webAssets = [
     true,
   ],
   [
-    "admin-render",
-    "/admin/assets/render.js",
-    "render-script",
-    "renderScript",
-    true,
-  ],
-  [
     "app",
     "/app/assets/app.js?locale=ja&page=render",
     "app-script",

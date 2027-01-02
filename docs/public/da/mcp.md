@@ -4,10 +4,10 @@ category: AI og MCP
 title: AI-forbindelser (Dette websted)
 description: Forbind Remote MCP via OAuth, eller arbejd direkte med lokale filer via Local MCP.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "8893bab16fbb"
-translatedFrom: "14adf7f5886f"
+revision: "97b65d10742e"
+translatedFrom: "6881d0cf72fe"
 ---
 
 Følg disse trin, hvis du har en konto på dette websted. [AI-forbindelser (Egen server)](/da/docs/ai-connections/)
@@ -187,7 +187,7 @@ Angiv `idempotencyKey` i `create_project`. Hvis svaret udebliver, så prøv igen
 
 Tjek værktøjerne og `get_renderer_capabilities`. Lokalt viser rapporten tilgængelighed og alternativer med enhver aktiv gengivelsesnøgle. Uden rapport er understøttelsen ukendt. Miljø og ZIP-grænser kræver `render:create`. Se tilladelserne nedenfor.
 
-`render:fonts:prepare` — Local MCP må kun hente og registrere nøgleejerens private skrifttyper. Uden dette valg vises værktøjet ikke på listen. Det er endnu ikke tilgængeligt. En administrator skal vælge tilladelsen, når der udstedes en ny API-nøgle til gengivelse. Værktøjet kræver også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøgler får ikke tilladelsen ved nøgleskift, opdatering eller genoprettelse af forbindelsen. [Ændrede tilladelser siden v1.12.2 Stable](/da/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP må kun hente og registrere nøgleejerens private skrifttyper. Uden dette valg vises værktøjet ikke på listen. Indtil værktøjet er tilgængeligt, vises denne tilladelse ikke i webformularen til udstedelse af nøgler. Værktøjet kræver også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøgler får ikke tilladelsen ved nøgleskift, opdatering eller genoprettelse af forbindelsen. [Ændrede tilladelser siden v1.12.2 Stable](/da/docs/updates/#permission-changes)
 
 ## Arbejd med lokale filer {#ローカルファイルを直接扱う}
 

@@ -1,11 +1,13 @@
 import {
   fontDeferralLabels,
+  fontUpdateViewLimit,
   fontUpdateViewSchema,
   confirmedFontPreferences,
   type FontPreferences,
   type FontUpdateView,
 } from "@latex-renderer/contracts/font-supply";
 import { AppError } from "@latex-renderer/shared";
+import { formatTerminal } from "../../../packages/server-setup-core/src/terminal-messages.mjs";
 import { adminLabels, locale } from "./terminal.js";
 import { fontsourceLabels } from "./system-status.js";
 
@@ -17,21 +19,41 @@ export const fontLabels =
         fontConflict: "Cannot save. Check your font updates again.",
         fontUpdates: "Check your font updates",
         fontUpdatesOff:
-          "Sources are not configured. Downloads, updates, activation and automatic repair are disabled. Readiness and available updates are unknown.",
+          "External font downloads are off by default. You can still add local files when downloads are off.",
         fontSaved: "Saved settings",
+        fontAuthorization:
+          "An administrator allows downloads from the source. The owner enables the target and weekly normal updates.",
+        fontSafety:
+          "Safety checks run automatically. Pinned versions and pauses after restore stay in place.",
+        fontRetirementCheck:
+          "Old versions stay protected for 30 days after the last reference is removed.",
+        fontArchiveCheck:
+          "The server checks that backup creation, inspection and publication are complete and that the backup process has finished reading fonts. The same archive must pass verification in the current generation.",
+        fontDelivery:
+          "Retirement does not wait for upload to finish. Upload failures still trigger notifications.",
+        fontSaveOnly: "Saving these settings won’t start updates.",
+        details: "Details",
+        fontActive: "Active version",
+        fontLastGood: "Last good version",
+        fontUpdateTarget: "Update target",
         fontPinned: "Version pinned",
-        fontRecent: "Only the newest entries are shown.",
+        fontRecentTargets:
+          "Up to {count} update targets are shown, newest first.",
+        fontHistoryLimit: "up to {count} latest entries",
         reason: "Reason",
-        fontCollection: "Version retirement",
+        fontFixedCollection: "Version retirement (fixed value)",
         fontLastDeferral: "Reason for last deferral",
         fontCheckedAt: "Checked at (UTC)",
-        fontLegacyWriters: "Could not confirm that older writers had stopped",
-        fontWriters: "Could not confirm that all writers used the shared lock",
+        fontLegacyWriters:
+          "Could not confirm that earlier backups had finished",
+        fontWriters: "Could not confirm that all backups protect the files",
         fontUploadProtection:
-          "Could not verify protection through upload completion",
-        fontExclusion: "Could not secure the lock",
-        fontRunRecord: "Could not confirm completion from the run record",
-        fontLease: "Could not verify backup leases",
+          "Could not confirm that the backup had finished reading the fonts",
+        fontExclusion:
+          "Could not prevent other tasks from running at the same time",
+        fontRunRecord:
+          "Could not confirm that backup creation and verification succeeded",
+        fontLease: "Could not check which files backups were using",
         fontBackupRunning: "A backup was running at the time of the check",
         fontUnknownReason: "Reason unknown",
         fontRetired: "This version was removed, so you can’t roll back to it",
@@ -39,7 +61,6 @@ export const fontLabels =
         fontCapacity: "Storage used / limit / remaining",
         enabled: "Enabled",
         disabled: "Disabled",
-        normalTexUpdates: "Normal automatic updates",
         securityTexUpdates: "Security automatic updates",
         texHistory: "Operation history",
         applyAutomatically: "Apply automatically",
@@ -55,14 +76,28 @@ export const fontLabels =
       }
     : adminLabels;
 
+export const fontSaveHelp = [
+  fontLabels.fontSaveOnly,
+  fontLabels.fontAuthorization,
+];
+export const fontUpdateHelp = [
+  fontLabels.fontUpdatesOff,
+  fontLabels.fontAuthorization,
+  fontLabels.fontSafety,
+  fontLabels.fontRetirementCheck,
+  fontLabels.fontArchiveCheck,
+  fontLabels.fontDelivery,
+];
+const limit = { count: String(fontUpdateViewLimit) };
+
 function savedSettings(
   configured: FontUpdateView["targets"][number]["configured"],
 ) {
   const a = fontLabels;
   const flag = (enabled: boolean) => (enabled ? a.enabled : a.disabled);
   return {
-    [a.status]: flag(configured.enabled),
-    [a.normalTexUpdates]: flag(configured.normalUpdates),
+    [a.fontUpdateTarget]: flag(configured.enabled),
+    [a.fontWeekly]: flag(configured.normalUpdates),
     [a.securityTexUpdates]: flag(configured.securityUpdates),
     [a.fontPinned]: flag(configured.pinned),
   };
@@ -82,9 +117,9 @@ export function fontPreferencesOutput(
     );
   if (!text) return data;
   return {
-    [fontLabels.status]: fontLabels.fontUpdatesOff,
+    [fontLabels.details]: fontSaveHelp,
     ...(data.fontsourcePaused
-      ? { Fontsource: fontsourceLabels.fontsourcePaused }
+      ? { [fontLabels.status]: fontsourceLabels.fontsourcePaused }
       : {}),
     [fontLabels.target]: `#${data.id} r${data.revision}`,
     [fontLabels.fontSaved]: savedSettings(data.configured),
@@ -99,10 +134,14 @@ export function fontUpdatesOutput(input: unknown, text: boolean) {
   const view = result.data;
   if (!text) return view;
   const { usedBytes, limitBytes, remainingBytes } = view.capacity;
+  const limitedHistory = `${a.texHistory} (${formatTerminal(a.fontHistoryLimit, limit)})`;
   return {
-    [a.status]: a.fontUpdatesOff,
+    [a.details]: [
+      ...fontUpdateHelp,
+      ...(view.truncated ? [formatTerminal(a.fontRecentTargets, limit)] : []),
+    ],
     ...(view.fontsourcePaused
-      ? { Fontsource: fontsourceLabels.fontsourcePaused }
+      ? { [fontLabels.status]: fontsourceLabels.fontsourcePaused }
       : {}),
     [a.fontCapacity]: `${usedBytes} / ${limitBytes} / ${remainingBytes} B`,
     [a.target]: Object.fromEntries(
@@ -121,9 +160,9 @@ export function fontUpdatesOutput(input: unknown, text: boolean) {
           `#${id} ${provider} r${revision}`,
           {
             [a.fontSaved]: savedSettings(configured),
-            activeRevision,
-            lastGoodRevision,
-            ...(retirement ? { [a.fontCollection]: a.disabled } : {}),
+            [a.fontActive]: activeRevision,
+            [a.fontLastGood]: lastGoodRevision,
+            ...(retirement ? { [a.fontFixedCollection]: a.disabled } : {}),
             ...(retirement?.lastDeferral
               ? {
                   [a.fontLastDeferral]:
@@ -131,7 +170,7 @@ export function fontUpdatesOutput(input: unknown, text: boolean) {
                   [a.fontCheckedAt]: retirement.lastDeferral.checkedAt,
                 }
               : {}),
-            [a.texHistory]: history.map(
+            [historyTruncated ? limitedHistory : a.texHistory]: history.map(
               ({
                 type,
                 status,
@@ -154,12 +193,10 @@ export function fontUpdatesOutput(input: unknown, text: boolean) {
                   : {}),
               }),
             ),
-            ...(historyTruncated ? { "+": a.fontRecent } : {}),
           },
         ],
       ),
     ),
-    ...(view.truncated ? { "+": a.fontRecent } : {}),
     [a.notifications]: "n624-latex admin notifications list",
   };
 }

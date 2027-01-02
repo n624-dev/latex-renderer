@@ -464,6 +464,23 @@ async function openConsent(
   return { consent, submit };
 }
 
+async function reviewConnection(f: ReturnType<typeof fixture>) {
+  const { consent, submit } = await openConsent(f);
+  const { url, flowCookie } = f.callbackFor(
+    await submit("https", renderer),
+    consent,
+  );
+  expect((await f.readCallback(url, flowCookie))?.status).toBe(200);
+  return submit;
+}
+
+/** The access token sent with each revocation that the Renderer received. */
+function revocations(f: ReturnType<typeof fixture>) {
+  return f.request.mock.calls
+    .filter(([input]) => input.url.pathname === rendererRelayRevokePath)
+    .map(([input]) => input.bearer);
+}
+
 describe("starting a connection in the browser", () => {
   it.each(displayLocales)(
     "keeps consent, address errors and code expiry in %s",
@@ -513,7 +530,12 @@ describe("starting a connection in the browser", () => {
       f.advance(59_999);
       const pairing = await (await submit("pair")).text();
       expect(connectionCode(pairing)).toHaveLength(8);
-      expect(pairing).toContain(t.enterCode);
+      expect(pairing).toContain(
+        t.enterCode.replace(
+          "/oauth/relay",
+          '<span class="nowrap">/oauth/relay</span>',
+        ),
+      );
       expect(pairing).toContain(t.checkApproval);
       const deadline = new Date(startTime + 120_000).toISOString();
       const minutes = new Intl.NumberFormat(locale, {
@@ -701,7 +723,9 @@ describe("starting a connection in the browser", () => {
       );
       const overview = await list?.text();
       expect(overview).toContain(browserMessages.en.renderScope);
-      expect(overview).not.toContain(browserMessages.en.renderHint);
+      expect(overview).toContain(
+        `<span>${browserMessages.en.renderScope}</span><small>${browserMessages.en.renderHint}</small>`,
+      );
       expect(overview?.includes(browserMessages.en.deleteScope)).toBe(
         supported,
       );
@@ -816,6 +840,139 @@ describe("starting a connection in the browser", () => {
       );
     }
     expect((await submit("approve")).status).toBe(400);
+    await f.browser.cleanup(f.clock() + 120_000);
+    expect(revocations(f)).toEqual(["new-access"]);
+  });
+
+  it("revokes the Renderer approval when the review is cancelled", async () => {
+    using f = fixture(false);
+    const submit = await reviewConnection(f);
+    expect(revocations(f)).toEqual([]);
+    const denied = await submit("deny");
+    expect(denied.headers.get("Location")).toContain("error=access_denied");
+    await f.revokeHttps.mock.results[0]?.value;
+    await f.browser.cleanup(f.clock() + 120_000);
+    expect(revocations(f)).toEqual(["new-access"]);
+    expect(f.tokens.authenticate(f.token)).toEqual(f.authorization);
+  });
+
+  it.each([
+    { peer: "an unreachable Renderer", status: null },
+    { peer: "a Renderer without revocation", status: 404 },
+  ])("cancels at once and retries later with $peer", async ({ status }) => {
+    using f = fixture(false);
+    using report = vi.spyOn(console, "error").mockImplementation(() => {});
+    const submit = await reviewConnection(f);
+    f.request.mockRejectedValueOnce(
+      status === null
+        ? new HttpsUnavailableError()
+        : new HttpsResponseError(status),
+    );
+    const denied = await submit("deny");
+    expect(denied.status).toBe(303);
+    expect(denied.headers.get("Location")).toContain("error=access_denied");
+    await vi.waitFor(() => expect(report).toHaveBeenCalledOnce());
+    expect(JSON.stringify(report.mock.calls)).not.toContain("new-access");
+    await f.browser.cleanup(f.clock());
+    await f.browser.cleanup(f.clock());
+    expect(revocations(f)).toEqual(["new-access", "new-access"]);
+  });
+
+  it("revokes the Renderer approval when the page is closed and the review expires", async () => {
+    using f = fixture(false);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const submit = await reviewConnection(f);
+    f.advance(119_999);
+    await f.browser.cleanup(f.clock());
+    vi.advanceTimersByTime(119_999);
+    expect(revocations(f)).toEqual([]);
+    f.advance(1);
+    vi.advanceTimersByTime(1);
+    await f.revokeHttps.mock.results[0]?.value;
+    expect(revocations(f)).toEqual(["new-access"]);
+    expect((await submit("approve")).status).toBe(400);
+  });
+
+  it("revokes only the failed attempt after a retry is approved", async () => {
+    using f = fixture(false);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const { consent, submit } = await openConsent(f);
+    f.localKeys.mcpAccount = "another-user";
+    const first = f.callbackFor(await submit("https", renderer), consent);
+    expect((await f.readCallback(first.url, first.flowCookie))?.status).toBe(
+      400,
+    );
+    await f.revokeHttps.mock.results[0]?.value;
+    expect(revocations(f)).toEqual(["new-access"]);
+    f.localKeys.mcpAccount = null;
+    const retry = f.callbackFor(await submit("https", renderer), consent);
+    expect((await f.readCallback(retry.url, retry.flowCookie))?.status).toBe(
+      200,
+    );
+    expect((await submit("approve")).status).toBe(303);
+    f.advance(120_000);
+    vi.advanceTimersByTime(120_000);
+    await f.browser.cleanup(f.clock());
+    expect(revocations(f)).toHaveLength(1);
+  });
+
+  it("revokes the Renderer approval when its connection cannot be saved", async () => {
+    using f = fixture(false);
+    const submit = await reviewConnection(f);
+    vi.spyOn(f.store.oauth, "recordCode").mockImplementationOnce(() => {
+      throw new Error("Code write interrupted");
+    });
+    await expect(submit("approve")).rejects.toThrow("Code write interrupted");
+    await f.revokeHttps.mock.results[0]?.value;
+    await f.browser.cleanup(f.clock() + 120_000);
+    expect(revocations(f)).toEqual(["new-access"]);
+    expect((await submit("approve")).status).toBe(400);
+  });
+
+  it("does not save a connection once its revocation is due", () => {
+    using f = fixture(false);
+    const stagedId = "staged";
+    const credentials = {
+      clientId: "client",
+      accessToken: "access",
+      refreshToken: null,
+      scopes: [...scopes],
+      expiresAt: f.clock() + 600_000,
+    };
+    const create = () =>
+      f.store.createAuthorization(
+        {
+          profileId: f.profile.id,
+          transportId: f.authorization.transportId,
+          localGrantId: "new-grant",
+          scopes,
+          expiresAt: f.clock() + 600_000,
+        },
+        f.clock(),
+        (id) => f.keys.seal(id, credentials),
+        stagedId,
+      );
+    const stage = () =>
+      f.store.stageHttpsRevocation(
+        {
+          id: stagedId,
+          authorizationId: stagedId,
+          mcpUrl: resource,
+          generation: 1,
+          envelope: f.keys.seal(stagedId, credentials),
+        },
+        f.clock() + 1000,
+        f.clock(),
+      );
+    stage();
+    expect(create().localGrantId).toBe("new-grant");
+    expect(create).toThrow();
+    stage();
+    f.advance(1000);
+    expect(create).toThrow();
+    expect(f.store.dueHttpsRevocations(f.clock())).toHaveLength(1);
   });
 
   it("keeps the address on transport, relay and version errors and permits a corrected retry", async () => {
@@ -865,7 +1022,7 @@ describe("starting a connection in the browser", () => {
     )?.text();
     expect(review).toContain("<dt>Server</dt><dd>renderer.example.com</dd>");
     expect(review).toContain(
-      "<dt>Account</dt><dd>Signed-in account <small><bdi>local-user</bdi></small></dd>",
+      "<dt>Account</dt><dd><details><summary>Signed-in account</summary> <small><bdi>local-user</bdi></small></details></dd>",
     );
     expect(review).toContain(
       `<span>${browserMessages.en.readScope}</span><small>${browserMessages.en.readHint}</small>`,
@@ -927,6 +1084,8 @@ describe("renewing an HTTPS connection", () => {
           ([input]) => input.url.pathname === "/oauth/token",
         ),
       ).toHaveLength(1);
+      await f.browser.cleanup(f.clock());
+      expect(revocations(f)).toEqual(["new-access"]);
     },
   );
 
@@ -939,6 +1098,35 @@ describe("renewing an HTTPS connection", () => {
     expect((await f.readCallback(url, cookie))?.status).toBe(400);
     expect(f.store.authorization(f.authorization.id)?.scopes).toEqual(scopes);
   });
+  it.each(["ja", "en"] as const)(
+    "distinguishes an empty connection list from a missing contact time in %s",
+    async (locale) => {
+      using f = fixture();
+      const messages = browserMessages[locale];
+      const read = async (cookie: string) => {
+        const response = await f.browser.handle(
+          new Request(manage, {
+            headers: { Cookie: cookie, "Accept-Language": locale },
+          }),
+        );
+        expect(response?.status).toBe(200);
+        return response?.text();
+      };
+      for (const cookie of ["", f.manageCookie + "x"]) {
+        const empty = await read(cookie);
+        expect(empty).toContain(`<p>${messages.noConnections}</p>`);
+        expect(empty).not.toContain('class="connection"');
+        expect(empty).not.toContain('class="tz ');
+      }
+      const entry = await read(f.manageCookie);
+      expect(entry).toContain('class="connection"');
+      expect(entry).toContain(
+        `<dt>${messages.lastContact}</dt><dd>${messages.unavailable}</dd>`,
+      );
+      expect(entry).not.toContain(messages.noConnections);
+      expect(entry).not.toContain('class="tz ');
+    },
+  );
   it.each(displayLocales)(
     "renders consent and managed status in %s",
     async (locale) => {
@@ -979,14 +1167,21 @@ describe("renewing an HTTPS connection", () => {
           expect(html).toContain(browserMessages[locale].signedInAccount);
           expect(html).toContain(browserMessages[locale].readScope);
           expect(html).toContain(browserMessages[locale].renderScope);
-          expect(html).not.toContain(browserMessages[locale].readHint);
-          expect(html).not.toContain(browserMessages[locale].renderHint);
+          expect(html).toContain(
+            `<span>${browserMessages[locale].readScope}</span><small>${browserMessages[locale].readHint}</small>`,
+          );
+          expect(html).toContain(
+            `<span>${browserMessages[locale].renderScope}</span><small>${browserMessages[locale].renderHint}</small>`,
+          );
           expect(html).toContain("<small><bdi>local-user</bdi></small>");
           const contact = new Date(f.clock()).toISOString();
-          expect(html).toContain(
-            `<time datetime="${contact}" title="${contact}">`,
-          );
-          expect(html).toContain(" UTC</time>");
+          expect(html).not.toContain(browserMessages[locale].noConnections);
+          expect(html).toContain(`<time datetime="${contact}">`);
+          expect(
+            html?.match(/class="tz small muted">[^<]*UTC<\/p>/g),
+          ).toHaveLength(1);
+          expect(html).not.toContain(" UTC</time>");
+          expect(html).not.toContain(`title="${contact}"`);
         }
         if (locale !== "en") {
           expect(html).not.toMatch(
@@ -1144,6 +1339,9 @@ describe("renewing an HTTPS connection", () => {
       scopes,
     });
     expect(f.store.requireReauthentication(f.authorization.id, 1)).toBe(false);
+    f.advance(120_000);
+    await f.browser.cleanup(f.clock());
+    expect(revocations(f)).toEqual([]);
   });
 
   it.each([
@@ -1187,6 +1385,13 @@ describe("renewing an HTTPS connection", () => {
       expect(
         f.store.transport(f.authorization.transportId)?.lastContactAt,
       ).toBeNull();
+      // By then the access token has expired too, so delivery needs a refresh.
+      if (changed === "expired")
+        expect(f.store.dueHttpsRevocations(f.clock())).toHaveLength(1);
+      else {
+        await f.browser.cleanup(f.clock());
+        expect(revocations(f)).toEqual(["new-access"]);
+      }
     },
   );
 });

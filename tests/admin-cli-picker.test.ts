@@ -10,7 +10,7 @@ const row = {
   service_account_id: "account_1",
   prefix: "demo",
   kind: "render",
-  created_at: "2026-01-05T10:00:00",
+  created_at: "2001-01-05T10:00:00",
   expires_at: null,
   revoked_at: null,
 };
@@ -409,9 +409,7 @@ it.each(["y", "n"])(
       ["GET", "/api-keys"],
       ["GET", "/api-keys/key_1"],
     ]);
-    expect(f.lines).toContain(
-      "This will replace the API key key_1. This cannot be undone.",
-    );
+    expect(f.lines).toContain("Replace the API key key_1?");
     expect(f.lines.join(" ")).not.toContain("fixture-issued-once");
     expect(f.send).toHaveBeenCalledTimes(answer === "y" ? 1 : 0);
     if (answer === "y")
@@ -432,7 +430,7 @@ it("keeps mutation authorization after both reads are denied", async () => {
     ["GET", "/users"],
     ["GET", "/users/user_1"],
   ]);
-  expect(f.lines).toContain("This will disable the account user_1.");
+  expect(f.lines).toContain("Disable the account user_1? [y/N]");
   expect(f.lines.join(" ")).not.toContain("cannot be undone");
   expect(f.send).toHaveBeenCalledOnce();
 });
@@ -483,7 +481,7 @@ it("rejects invalid and repeated manual IDs before detail lookup", async () => {
 it.each([
   ["get", "revoked", ["Revoked", "Expired", "Active"]],
   ["revoke", "expired", ["Expired", "Active"]],
-  ["rotate", "key_1", ["Active"]],
+  ["rotate", "key_1", []],
 ] as const)(
   "selects eligible keys for %s through the admin menu",
   async (action, id, states) => {
@@ -511,7 +509,8 @@ it.each([
     expect(invocation).toEqual({ args: ["api-keys", action] });
     f.lines.length = 0;
     await f.run(...(invocation?.args ?? []));
-    const rows = f.lines.filter((line) => line.includes("demo"));
+    const rows = f.lines.filter((line) => /Revoked|Expired|Active/.test(line));
+    expect(f.lines.join(" ")).not.toMatch(/\bdemo\b|\brender\b/);
     expect(
       rows.map((line) => line.match(/Revoked|Expired|Active/)?.[0]),
     ).toEqual(states);
@@ -539,8 +538,8 @@ it("keeps localized states and disambiguates sanitized names in narrow confirmat
   const text = f.lines.join("");
   expect(text).toContain("期限切れ");
   expect(text).toContain("有効");
-  expect(text).toContain(
-    "Report（Editorial、1月5日 10:00） [key_1]のAPIキーを失効させます。",
+  expect(f.lines.join("\n")).toContain(
+    "Report\n[key_1]のAPIキーを失効さ\nせますか？\n元に戻せません。",
   );
   expect(text).not.toContain("\u001b");
   expect(text).not.toContain("\u202e");
@@ -556,8 +555,8 @@ it("confirms the manual user and identity separately without reading a secret", 
   await expect(
     f.run("users", "unlink-identity", "--reason", "review"),
   ).rejects.toBe(f.cancelled);
-  expect(f.lines.join(" ")).toContain("from user_1.");
-  expect(f.lines).toContain("identity_1");
+  expect(f.lines.join(" ")).toContain("from user_1?");
+  expect(f.lines.join("")).toContain("identity_1");
   expect(f.send).not.toHaveBeenCalled();
 });
 
@@ -565,12 +564,8 @@ it("can finish a manual batch and checks each job before sending it once", async
   const f = await fixture(["job_1", "2", "job_2", "1", "y"]);
   f.request.mockRejectedValue(f.httpError(403));
   await f.run("jobs", "bulk-delete");
-  expect(f.lines).toContain(
-    "This will delete the job job_1. This cannot be undone.",
-  );
-  expect(f.lines).toContain(
-    "This will delete the job job_2. This cannot be undone.",
-  );
+  expect(f.lines).toContain("  job_1");
+  expect(f.lines).toContain("  job_2");
   expect(f.send).toHaveBeenCalledOnce();
   expect(JSON.parse(f.send.mock.calls[0]?.[1].body ?? "")).toEqual({
     ids: ["job_1", "job_2"],
@@ -584,7 +579,7 @@ it("keeps an expired manual key eligible for revocation and uses its verified na
     .mockResolvedValueOnce({ ...row, expires_at: "2020-01-01" });
   await expect(f.run("api-keys", "revoke")).rejects.toBe(f.cancelled);
   expect(f.lines).toContain(
-    "This will revoke the API key Report (Editorial, Jan 5 10:00). This cannot be undone.",
+    "Revoke the API key Report? This cannot be undone.",
   );
   expect(f.send).not.toHaveBeenCalled();
 });
@@ -603,11 +598,13 @@ const pending = {
   displayName: "Demo",
   email: "one@example.test",
   provider: "oidc",
-  requestedAt: "2026-01-05T10:00:00",
+  requestedAt: "2001-01-05T10:00:00",
 };
+const verified = { ...pending, issuer: "demo", subject: "P2" };
 const destination = {
   id: "user_1",
   display_name: "Sample",
+  role: "admin",
   email: "link@example.test",
   status: "active",
 };
@@ -616,6 +613,7 @@ it.each(["ja", "en"])(
   async (language) => {
     vi.resetModules();
     const f = await fixture(["2", "n"], language);
+    f.ctx.io = { ...f.ctx.io, columns: 160 };
     f.request
       .mockResolvedValueOnce({
         items: [
@@ -624,17 +622,26 @@ it.each(["ja", "en"])(
             ...pending,
             id: "req_02",
             email: "two@example.test",
-            requestedAt: "2026-01-05T11:00:00",
+            requestedAt: "2001-01-05T11:00:00",
           },
         ],
       })
-      .mockResolvedValueOnce(destination);
+      .mockResolvedValueOnce({
+        ...verified,
+        id: "req_02",
+        email: "two@example.test",
+        requestedAt: "2001-01-05T11:00:00",
+      })
+      .mockResolvedValueOnce(destination)
+      .mockResolvedValueOnce({ items: [destination] });
     await expect(
       f.run("users", "requests", "approve", "--user", "user_1", "--yes"),
     ).rejects.toBe(f.cancelled);
     expect(f.request.mock.calls).toEqual([
       ["GET", "/users/requests"],
+      ["GET", "/users/requests/req_02"],
       ["GET", "/users/user_1"],
+      ["GET", "/users?query=link%40example.test"],
     ]);
     expect(f.send).not.toHaveBeenCalled();
     const screen = f.lines.join("\n") + "\n";
@@ -693,7 +700,7 @@ it.each([null, "one@example.test"])(
     const text = f.lines.join("");
     expect(text.split("person_req_02")).toHaveLength(3);
     expect(text).toContain("person_req_01");
-    expect(text).toContain("Role  admin");
+    expect(text).toContain("Role    Administrator");
     expect(text).not.toContain("\u202e");
     expect(f.lines.every((line) => terminalWidth(line) <= 18)).toBe(true);
     expect(f.send).not.toHaveBeenCalled();
@@ -721,7 +728,7 @@ it.each([
   ).rejects.toMatchObject({ code: "INVALID_ADMIN_RESPONSE" });
   expect(f.send).not.toHaveBeenCalled();
 });
-it("does not fall back to ID-only approval after two denials", async () => {
+it("does not fall back to ID-only approval after a list denial", async () => {
   const f = await fixture(["req_01", "y"]);
   f.request.mockRejectedValue(f.httpError(403));
   await expect(
@@ -753,6 +760,7 @@ it("checks the menu link destination again before approval", async () => {
       ],
     })
     .mockResolvedValueOnce({ items: [pending] })
+    .mockResolvedValueOnce(verified)
     .mockResolvedValueOnce({ ...destination, email: "changed@example.test" });
   const invocation = await chooseAdminInvocation(
     f.program,
@@ -807,7 +815,7 @@ it.each([
     expect(text).toContain("[user_1]");
     expect(text.split("[user_2]")).toHaveLength(3);
     if (group === "users")
-      expect(text.split(destination.email)).toHaveLength(4);
+      expect(text.split(destination.email)).toHaveLength(2);
     if (unlink) expect(text.split("id_002-subject")).toHaveLength(3);
     expect(f.send).not.toHaveBeenCalled();
   },
@@ -830,9 +838,15 @@ it("refuses identical provider identities even with different request IDs", asyn
 });
 it("submits only the reviewed request and role after a positive answer", async () => {
   const f = await fixture(["2", "y"]);
-  f.request.mockResolvedValueOnce({
-    items: [pending, { ...pending, id: "req_02", email: "two@example.test" }],
-  });
+  f.request
+    .mockResolvedValueOnce({
+      items: [pending, { ...pending, id: "req_02", email: "two@example.test" }],
+    })
+    .mockResolvedValueOnce({
+      ...verified,
+      id: "req_02",
+      email: "two@example.test",
+    });
   f.send.mockResolvedValueOnce(Response.json({ id: "req_02" }));
   await f.run("users", "requests", "approve", "--role", "user");
   expect(f.lines.join("").split("two@example.test")).toHaveLength(3);
@@ -856,6 +870,7 @@ it("shows the selected same-name menu account again at the final decision", asyn
       ],
     })
     .mockResolvedValueOnce({ items: [pending] })
+    .mockResolvedValueOnce(verified)
     .mockResolvedValueOnce(destination);
   const choice = await f.pickAdmin(f.ctx, "users", "approve");
   f.ctx.menu.link = choice;
@@ -865,7 +880,8 @@ it("shows the selected same-name menu account again at the final decision", asyn
   const text = f.lines.join("\n");
   expect(text.split("link@example.test")).toHaveLength(3);
   expect(text.split("first@example.test")).toHaveLength(2);
-  expect(text).toContain("grant it all the rights");
+  expect(text).toContain("sign in as Sample");
+  expect(text).not.toContain("[user_");
   expect(f.send).not.toHaveBeenCalled();
 });
 
@@ -876,6 +892,351 @@ it("keeps a known user ID visible if only the identity must be entered after den
     f.run("users", "unlink-identity", "user_1", "--reason", "review"),
   ).rejects.toBe(f.cancelled);
   expect(f.lines.join("")).toContain("user_1");
-  expect(f.lines).toContain("identity_1");
+  expect(f.lines.join("")).toContain("identity_1");
   expect(f.send).not.toHaveBeenCalled();
 });
+
+it.each(["approve", "decline"])(
+  "verifies even a unique email before %s",
+  async (action) => {
+    const args = [
+      "users",
+      "requests",
+      action,
+      ...(action === "approve" ? ["--role", "user"] : []),
+      "--yes",
+    ];
+    for (const detail of [
+      verified,
+      { ...verified, subject: undefined },
+      { ...verified, issuer: undefined },
+      { ...verified, email: undefined },
+      { ...verified, id: "wrong" },
+      { ...verified, requestedAt: undefined },
+      { ...verified, subject: "a\u202eb" },
+      { ...verified, provider: "changed" },
+      { ...verified, emailConflict: true },
+      403,
+      404,
+    ]) {
+      const f = await fixture(["1", "n"]);
+      f.request.mockResolvedValueOnce({
+        items: [
+          pending,
+          {
+            ...pending,
+            id: "req_03",
+            displayName: "Other",
+            email: "other@example.test",
+          },
+        ],
+      });
+      if (typeof detail === "number")
+        f.request.mockRejectedValueOnce(f.httpError(detail));
+      else f.request.mockResolvedValueOnce(detail);
+      const result = expect(f.run(...args)).rejects;
+      if (detail === verified) {
+        await result.toBe(f.cancelled);
+        expect(f.lines.join("")).toMatch(
+          /Sign-in provider +oidc \(demo\) +ID at provider +P2/,
+        );
+        expect(f.lines.join("")).toContain("Other");
+      } else {
+        await result.toMatchObject(
+          typeof detail === "number"
+            ? { status: detail }
+            : { code: "INVALID_ADMIN_RESPONSE" },
+        );
+        expect(f.lines.join("")).not.toContain("[y/N]");
+      }
+      expect(f.request.mock.calls).toEqual([
+        ["GET", "/users/requests"],
+        ["GET", "/users/requests/req_01"],
+      ]);
+      expect(f.send).not.toHaveBeenCalled();
+      vi.restoreAllMocks();
+    }
+  },
+);
+it("does not permit a blind decline", async () => {
+  const f = await fixture(["req_01", "y"]);
+  f.request.mockRejectedValue(f.httpError(403));
+  await expect(
+    f.run("users", "requests", "decline", "--yes"),
+  ).rejects.toMatchObject({ status: 403 });
+  expect(f.send).not.toHaveBeenCalled();
+});
+it("keeps the notification filter and encodes the second page cursor once", async () => {
+  const f = await fixture(["2", "1"]);
+  f.request
+    .mockResolvedValueOnce({ items: [{ id: "first" }], nextCursor: "a+&?=" })
+    .mockResolvedValueOnce({ items: [{ id: "second", seenAt: "earlier" }] });
+  expect((await f.pickAdmin(f.ctx, "notifications", "get")).id).toBe("second");
+  expect(f.request.mock.calls).toEqual([
+    ["GET", "/notifications?all=true"],
+    ["GET", "/notifications?all=true&cursor=a%2B%26%3F%3D"],
+  ]);
+});
+it.each(["download", "retry-svg"])(
+  "skips unavailable results across pages for %s",
+  async (action) => {
+    const f = await fixture(["1", "1"]);
+    const job = {
+      id: "valid",
+      status: "failed",
+      artifacts_available: true,
+      pdf_available: true,
+      stages: {
+        pdf: { status: "succeeded" },
+        svg: { status: "failed", attempt: 1 },
+      },
+    };
+    f.request
+      .mockResolvedValueOnce({
+        items: [
+          { status: "expired" },
+          { status: "deleting" },
+          { status: "deleted" },
+          { deletion_status: "deleting" },
+          { retention_expires_at: "2000-01-01" },
+          { artifacts_available: false },
+          { retention: { state: "timed", deadline: "2000-01-01" } },
+        ].map((change, i) => ({
+          ...job,
+          ...change,
+          id: "old_" + String(i),
+          name: "Unavailable",
+        })),
+        nextCursor: "page+",
+      })
+      .mockResolvedValueOnce({
+        items: [
+          { ...job, pdf_available: false, stages: undefined, id: "logs" },
+          job,
+        ],
+      });
+    expect((await f.pickAdmin(f.ctx, "jobs", action)).id).toBe(
+      action === "download" ? "logs" : "valid",
+    );
+    expect(f.lines.join("")).not.toContain("Unavailable");
+    expect(f.request.mock.calls).toEqual([
+      ["GET", "/jobs?includeAvailability=true"],
+      ["GET", "/jobs?includeAvailability=true&cursor=page%2B"],
+    ]);
+  },
+);
+
+it("does not fetch request details before a selection", async () => {
+  const f = await fixture(["0"]);
+  f.request.mockResolvedValueOnce({
+    items: [pending, { ...pending, id: "req_02" }],
+  });
+  await expect(f.run("users", "requests", "decline")).rejects.toBe(f.cancelled);
+  expect(f.request.mock.calls).toEqual([["GET", "/users/requests"]]);
+  expect(f.lines.join("")).toContain("[req_01]");
+  expect(f.lines.join("")).toContain("[req_02]");
+  expect(f.send).not.toHaveBeenCalled();
+});
+
+it("checks identity fields already present in a request summary", async () => {
+  const f = await fixture(["1", "y"]);
+  f.request
+    .mockResolvedValueOnce({ items: [verified] })
+    .mockResolvedValueOnce({ ...verified, subject: "different" });
+  await expect(
+    f.run("users", "requests", "decline", "--yes"),
+  ).rejects.toMatchObject({ code: "INVALID_ADMIN_RESPONSE" });
+  expect(f.send).not.toHaveBeenCalled();
+});
+
+it("offers a published PDF without stages but never a retired result", async () => {
+  const f = await fixture(["1"]);
+  const available = {
+    status: "failed",
+    pdf_available: true,
+    artifacts_available: true,
+  };
+  f.request.mockResolvedValueOnce({
+    items: [
+      { ...available, id: "expired", status: "expired" },
+      { ...available, id: "deleting", status: "deleting" },
+      {
+        ...available,
+        id: "missing",
+        status: "succeeded",
+        pdf_available: false,
+      },
+      { ...available, id: "valid" },
+    ],
+  });
+  expect(
+    (
+      await f.pickAdmin(
+        f.ctx,
+        "jobs",
+        "download",
+        [],
+        false,
+        "jobs download",
+        true,
+      )
+    ).id,
+  ).toBe("valid");
+});
+it("does not reuse a supplied font configuration revision on another target", async () => {
+  const f = await fixture(["1", "y"]);
+  await expect(
+    f.run(
+      "system",
+      "set-font-updates",
+      "--expected-revision",
+      "7",
+      "--enabled",
+      "on",
+      "--normal-updates",
+      "on",
+      "--security-updates",
+      "on",
+      "--reason",
+      "review",
+      "--yes",
+    ),
+  ).rejects.toMatchObject({ code: "commander.missingArgument" });
+  expect(f.request).not.toHaveBeenCalled();
+  expect(f.send).not.toHaveBeenCalled();
+});
+it.each(["n", "y"])(
+  "reviews the font files before confirming with %s",
+  async (answer) => {
+    const f = await fixture([answer]);
+    f.request.mockResolvedValueOnce({ previewToken: planHash });
+    f.send.mockResolvedValueOnce(Response.json({ fontsourcePaused: false }));
+    const result = f.run("system", "confirm-fontsource", "--yes");
+    if (answer === "y") {
+      await result;
+      expect(JSON.parse(f.send.mock.calls[0]?.[1].body ?? "")).toEqual({
+        previewToken: planHash,
+      });
+    } else {
+      await expect(result).rejects.toBe(f.cancelled);
+      expect(f.send).not.toHaveBeenCalled();
+    }
+    expect(f.request.mock.calls).toEqual([
+      ["POST", "/system/fontsource/preview", {}],
+    ]);
+    expect(f.lines.join("")).not.toContain(planHash);
+    expect(f.lines.join("")).toContain("backup");
+  },
+);
+
+it.each(["ja", "en"])(
+  "records 40-column %s creation and rejection with the full identity",
+  async (language) => {
+    const ja = language === "ja";
+    for (const action of ["approve", "decline"]) {
+      vi.resetModules();
+      const f = await fixture(["1", "n"], language);
+      f.ctx.io = { ...f.ctx.io, columns: 40 };
+      const issuer = "https://id.example.test";
+      const subject = "provider-account-1234567890-ABCDEFGH-end";
+      f.request
+        .mockResolvedValueOnce({ items: [pending] })
+        .mockResolvedValueOnce({ ...verified, issuer, subject });
+      const approve = action === "approve";
+      await expect(
+        f.run(
+          "users",
+          "requests",
+          action,
+          ...(approve ? ["--role", "owner"] : []),
+        ),
+      ).rejects.toBe(f.cancelled);
+      expect(f.send).not.toHaveBeenCalled();
+      const text = f.lines.join("\n");
+      expect(text.match(/\[y\/N\]/g)).toHaveLength(1);
+      expect(text.match(/[?？]/g)).toHaveLength(1);
+      expect(text).not.toMatch(/[ \t]+$|^[。！？、]$/mu);
+      if (ja && approve)
+        expect(text).toContain("承認すると、\n新しいアカウントが作られます。");
+      if (ja && !approve) {
+        expect(text).toContain("断るログイン申請を選んでください");
+        expect(text).toContain(
+          "このログイン申請を断りますか？\n元に戻せません。",
+        );
+        expect(text).not.toContain("却下");
+      }
+      if (!ja && !approve)
+        expect(text).toContain("Decline this sign-in? This cannot be\nundone.");
+      expect(text).toContain(
+        ja ? "  申請した人\n    Demo" : "  Requested by\n    Demo",
+      );
+      expect(text).toContain("    one@example.test");
+      expect(text).toContain(
+        ja ? "    oidc（" + issuer + "）" : "    oidc (" + issuer + ")",
+      );
+      expect(text.replaceAll("\n    ", "")).toContain(subject);
+      expect(text).toContain(ja ? "2001年1月5日 10:00" : "Jan 5, 2001 10:00");
+      expect(text).not.toMatch(/Link to|紐付け先|req_|fixture-|lra_|lrk_/u);
+      expect(text.replaceAll("\n", "")).not.toMatch(/[\p{Cf}\p{Cc}]/u);
+      expect(
+        text.includes(ja ? "  権限\n    所有者" : "  Role\n    Owner"),
+      ).toBe(approve);
+      expect(text.includes(ja ? "新しいアカウント" : "new account")).toBe(
+        approve,
+      );
+      for (const line of f.lines)
+        expect(terminalWidth(line)).toBeLessThanOrEqual(40);
+      f.output.mockRestore();
+      const name = action + "-40-" + language;
+      process.stdout.write(
+        ["CLI_PICK_BEGIN " + name, text, "CLI_PICK_END " + name, ""].join("\n"),
+      );
+      vi.restoreAllMocks();
+      vi.resetModules();
+    }
+  },
+  30000,
+);
+
+it.each(["yes", "Y", " y", "y ", "", "n", "y"])(
+  "shows a duplicate destination ID and approves only literal y (%j)",
+  async (answer) => {
+    const f = await fixture(["1", answer]);
+    f.request
+      .mockResolvedValueOnce({ items: [pending] })
+      .mockResolvedValueOnce(verified)
+      .mockResolvedValueOnce(destination)
+      .mockResolvedValueOnce({ items: [destination], nextCursor: "next" })
+      .mockResolvedValueOnce({ items: [{ ...destination, id: "user_2" }] });
+    const result = f.run(
+      "users",
+      "requests",
+      "approve",
+      "--user",
+      destination.id,
+    );
+    if (answer === "y") await result;
+    else await expect(result).rejects.toBe(f.cancelled);
+    expect(f.lines.join("\n")).toContain("Sample (link@example.test) [user_1]");
+    expect(f.send).toHaveBeenCalledTimes(answer === "y" ? 1 : 0);
+    if (answer === "y")
+      expect(JSON.parse(f.send.mock.calls[0]?.[1].body ?? "")).toEqual({
+        userId: destination.id,
+      });
+  },
+);
+it.each([undefined, "", "unknown"])(
+  "stops before granting an unverifiable role %j",
+  async (role) => {
+    const f = await fixture(["1", "y"]);
+    f.request
+      .mockResolvedValueOnce({ items: [pending] })
+      .mockResolvedValueOnce(verified)
+      .mockResolvedValueOnce({ ...destination, role });
+    await expect(
+      f.run("users", "requests", "approve", "--user", destination.id),
+    ).rejects.toMatchObject({ code: "INVALID_ADMIN_RESPONSE" });
+    expect(f.lines.join("")).not.toContain("[y/N]");
+    expect(f.send).not.toHaveBeenCalled();
+  },
+);

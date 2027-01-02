@@ -4,10 +4,10 @@ category: Установка
 title: Установка CLI
 description: Установите CLI в Windows, macOS или Linux и создайте свой первый PDF из терминала.
 navOrder: 15
-updated: "2026-12-25"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "6e26c9a53ee1"
-translatedFrom: "9936c39fd7c9"
+revision: "6b51ef1ba8bd"
+translatedFrom: "40e5ed11e42d"
 ---
 
 ## Поддерживаемые платформы {#対応環境}
@@ -136,6 +136,8 @@ brew upgrade n624-dev/tap/n624-latex
 4. Удалите пакет Homebrew командой `brew uninstall n624-dev/tap/n624-latex`. Сохранённый ключ API останется доступен.
 
 ### Обновление клиента, установленного загружаемым установщиком {#配布インストーラー版の更新}
+
+При обновлении сохраняются настройки Skill и MCP. Чтобы изменить их, укажите `--skill-target` и `--mcp-target`.
 
 Выполните эту команду или повторите команду первоначальной установки.
 

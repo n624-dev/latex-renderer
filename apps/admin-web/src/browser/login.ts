@@ -1,3 +1,4 @@
+import { dateHtml } from "./format.js";
 import { browserFetch, requestError } from "./request-error.js";
 import { formatStatusTime } from "../status-time.js";
 import { installPasswordField } from "./secret-field.js";
@@ -23,6 +24,7 @@ async function installLogin(): Promise<void> {
   const get = { credentials: "same-origin", cache: "no-store" } as const;
   const showError = (error: unknown) => {
     delete message.dataset.requestState;
+    delete message.dataset.dated;
     message.setAttribute("role", "alert");
     displayError(
       message,
@@ -62,6 +64,34 @@ async function installLogin(): Promise<void> {
     return body;
   };
 
+  // The address only selects one of these messages.
+  function externalFailure(reason: string | null) {
+    switch (reason) {
+      case "incomplete":
+        return text(
+          "signInIncomplete",
+          "ログインは完了していません。もう一度お試しください。",
+        );
+      case "timeout":
+        return text(
+          "signInTimeout",
+          "ログインの有効時間が過ぎました。もう一度お試しください。",
+        );
+      case "unavailable":
+        return text(
+          "signInUnavailable",
+          "いまはログインできません。しばらくしてからもう一度お試しください。",
+        );
+      case "contact":
+        return text(
+          "signInContact",
+          "ログインできませんでした。管理者に連絡してください。",
+        );
+      default:
+        return undefined;
+    }
+  }
+
   function externalButton(label: string): HTMLButtonElement {
     const button = document.createElement("button");
     button.id = "external-login";
@@ -86,6 +116,8 @@ async function installLogin(): Promise<void> {
       return;
     }
     message.textContent = "";
+    const failure = externalFailure(query.get("reason"));
+    if (failure) showError(new Error(failure));
     const oidc = config.methods.find((method) => method.id === "oidc");
     const oidcStart =
       "/auth/oidc/start?return_to=" + encodeURIComponent(target);
@@ -102,6 +134,7 @@ async function installLogin(): Promise<void> {
           );
         message.setAttribute("role", "status");
         message.dataset.requestState = state;
+        message.toggleAttribute("data-dated", state === "cooldown" && !!retry);
         methods.replaceChildren();
         if (state === "available") {
           message.textContent = requestIntro;
@@ -124,6 +157,8 @@ async function installLogin(): Promise<void> {
         } else if (state === "linked") {
           location.replace("/login/?return_to=" + encodeURIComponent(target));
           return;
+        } else if (state === "cooldown" && retry) {
+          message.innerHTML = `<span>${dateHtml(retry, (date) => text("requestRetryAt", "申請は承認されませんでした。{date}から再申請できます。").replace("{date}", date))}</span>`;
         } else {
           message.textContent =
             state === "waiting"
@@ -132,15 +167,10 @@ async function installLogin(): Promise<void> {
                   "申請を受け付けました。管理者の承認をお待ちください。承認されたら、もう一度ログインすると使えます。",
                 )
               : state === "cooldown"
-                ? retry
-                  ? text(
-                      "requestRetryAt",
-                      "申請は承認されませんでした。{date}から再申請できます。",
-                    ).replace("{date}", retry)
-                  : text(
-                      "requestDeclined",
-                      "申請は承認されませんでした。必要な場合は管理者に連絡してください。",
-                    )
+                ? text(
+                    "requestDeclined",
+                    "申請は承認されませんでした。必要な場合は管理者に連絡してください。",
+                  )
                 : text(
                     "requestFull",
                     "いまは申請を受け付けられません。しばらくしてからもう一度お試しください。",

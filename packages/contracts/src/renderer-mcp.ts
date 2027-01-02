@@ -27,6 +27,15 @@ export function hasRemoteMcpScope(
   );
 }
 
+export const fontToolScopes = [
+  "mcp:read",
+  "mcp:render",
+  prepareFontsScope,
+] as const;
+export function mayPrepareFonts(scopes: readonly string[]) {
+  return fontToolScopes.every((scope) => hasRemoteMcpScope(scopes, scope));
+}
+
 export const publicMcpDefaultScopes = [
   "mcp:read",
   "mcp:render",

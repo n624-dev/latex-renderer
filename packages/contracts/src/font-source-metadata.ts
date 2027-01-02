@@ -133,5 +133,4 @@ export const fontsourceGrantSchema = z.discriminatedUnion("trigger", [
     trigger: z.literal("enabled-update"),
     ownerId: z.string().min(1).max(128),
   }),
-  grant.extend({ trigger: z.literal("pack-build") }),
 ]);

@@ -709,8 +709,10 @@ export function createGatewayAgentSockets(options: {
         )
         .finally(untrack)
         .catch((error: unknown) => {
-          if (error instanceof RelayRpcError && error.code === "busy")
+          if (error instanceof RelayRpcError && error.code === "busy") {
             recordCapacity({ capacityRefusal: "transport" });
+            throw new DispatchFailure("gateway_busy");
+          }
           throw error;
         });
     },

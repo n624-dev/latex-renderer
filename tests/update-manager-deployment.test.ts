@@ -237,6 +237,9 @@ function fixture({
     driverSteps("finalize");
     return after.releaseId;
   });
+  const backupRestart = vi.fn(() =>
+    failIf("backup-restart", "Backup service did not restart"),
+  );
   const runLogged = vi.fn((command: string, args: string[]) => {
     if (command === "/bin/sh") return deployFromAssembly();
     if (command === "/usr/bin/rsync" && fails("staging-copy"))
@@ -257,7 +260,7 @@ function fixture({
           ]);
         }
       } else expect(simulatedReader).toBeDefined();
-      failIf("backup-restart", "Backup service did not restart");
+      backupRestart();
     }
   });
   const rollback = vi.fn((_request: unknown, onDeploymentStart: () => void) => {
@@ -558,6 +561,7 @@ ${privilegedController}\n${applyController}\n${operationController}
     rollbackRelease: () => rollbackRelease(operation),
     verifier,
     managerState,
+    backupRestart,
     deployFromAssembly,
     withHostRecovery,
     prepareHttpActivation,
@@ -577,6 +581,11 @@ it.each([0, 15_000, 60_000])(
     const f = fixture({ lockBusyMs });
     const entry = await f.operate();
     expect(entry.status).toBe("succeeded");
+    expect(f.backupRestart).toHaveBeenCalledOnce();
+    expect(f.backupRestart).toHaveBeenCalledBefore(f.withHostRecovery);
+    expect(f.withHostRecovery).toHaveBeenCalledOnce();
+    expect(f.withHostRecovery).toHaveBeenCalledBefore(f.deployFromAssembly);
+    expect(f.deployFromAssembly).toHaveBeenCalledOnce();
     expect(entry).not.toHaveProperty("lockWaitMs");
     expect(f.readRequest).toHaveBeenCalledTimes(2);
     expect(f.readRequest).toHaveReturnedWith(
@@ -1271,13 +1280,15 @@ it("retries explicit rollback after journal review without preparing the refused
   expect(f.rollback).toHaveBeenCalledTimes(1);
 });
 
-it("checks the root controller lock before creating the helper lock or bootstrap stage", async () => {
+function bootstrapFixture() {
   const entry = helper.slice(
     helper.indexOf("async function acquireRootControllerMutationLock()"),
     helper.indexOf("async function rollback(request)"),
   );
   const events: string[] = [];
-  let conflict = "before";
+  let conflict = "";
+  let installed = { version: "1.7.3", releaseId: "legacy" };
+  const noop = () => {};
   const run = runInNewContext(
     `let helperMutationLock; ${entry}; bootstrapPrivilegeSeparatedUpdater`,
     {
@@ -1287,8 +1298,9 @@ it("checks the root controller lock before creating the helper lock or bootstrap
       validReleaseVersion,
       compareVersions: compareReleaseVersions,
       readFile: () => JSON.stringify({ version: "1.7.4" }),
-      runCapture: () => "root",
-      installedRelease: () => ({ version: "1.7.3" }),
+      runCapture: () =>
+        installed.releaseId === "legacy" ? "root" : "latex-renderer-update",
+      installedRelease: () => installed,
       lockRootController: () => {
         events.push("lock");
         return { fd: 20, release: () => events.push("release") };
@@ -1309,19 +1321,61 @@ it("checks the root controller lock before creating the helper lock or bootstrap
       },
       createRootStage: () => {
         events.push("stage");
-        throw new Error("interrupted");
+        if (conflict === "stage") throw new Error("interrupted");
+        return "/stage";
       },
-      rm: () => events.push("remove"),
+      fetchRelease: () => ({ version: "1.7.4", name: "fixture" }),
+      downloadReleaseBundle: noop,
+      verifyAndExtractTrustedBundle: () => ({
+        source: "/verified",
+        manifest: { minimumSourceVersion: "1.7.3", commit: "a".repeat(40) },
+      }),
+      bootstrapControlFiles: ["package.json"],
+      fileDigest: () => "same",
+      deploymentIdentity: noop,
+      buildBootstrapRelease: () => "/assembly",
+      prepareDeploymentTrees: noop,
+      createUpdaterAccount: noop,
+      installHostMutationPolicy: noop,
+      runLogged: (file: string, args: string[]) => {
+        expect(file).toBe("/usr/bin/systemctl");
+        expect(args[1]).toBe("latex-renderer-update-manager.service");
+        events.push(args[0] ?? "");
+      },
+      restartBackup: () => {
+        events.push("backup");
+        if (conflict === "backup") throw new Error("backup failed");
+      },
+      deployFromAssembly: (
+        _assembly: string,
+        _trees: unknown,
+        releaseId: string,
+        options: { ownsParentMutationLock: boolean },
+      ) => {
+        expect(options.ownsParentMutationLock).toBe(true);
+        events.push("deploy");
+        installed = { version: "1.7.4", releaseId };
+      },
+      writeOutput: noop,
+      removeRootStage: () => events.push("remove"),
     },
   ) as (request: { version: string }) => Promise<void>;
-  const attempt = () => run({ version: "1.7.4" });
-  await expect(attempt()).rejects.toThrow("pending");
+  return {
+    events,
+    attempt: (failAt = "") => {
+      conflict = failAt;
+      return run({ version: "1.7.4" });
+    },
+  };
+}
+
+it("checks the root controller lock before creating the helper lock or bootstrap stage", async () => {
+  const { events, attempt } = bootstrapFixture();
+  await expect(attempt("before")).rejects.toThrow("pending");
   expect(events).toEqual([]);
-  conflict = "locked";
-  await expect(attempt()).rejects.toThrow("pending");
+  await expect(attempt("locked")).rejects.toThrow("pending");
   expect(events.splice(0)).toEqual(["lock", "inspect", "release"]);
-  conflict = "";
-  await expect(attempt()).rejects.toThrow("interrupted");
+  await expect(attempt("stage")).rejects.toThrow("interrupted");
   expect(events).toEqual([
     "lock",
     "inspect",
@@ -1330,6 +1384,16 @@ it("checks the root controller lock before creating the helper lock or bootstrap
     "close",
     "release",
   ]);
+});
+
+it("backs up once under the legacy updater locks and restarts the old manager on backup failure", async () => {
+  const { events, attempt } = bootstrapFixture();
+  const before = ["lock", "inspect", "serial", "stage", "stop", "backup"];
+  const after = ["remove", "close", "release"];
+  await expect(attempt("backup")).rejects.toThrow("backup failed");
+  expect(events.splice(0)).toEqual([...before, "start", ...after]);
+  await attempt();
+  expect(events).toEqual([...before, "deploy", ...after]);
 });
 
 it("leaves active helper stages for periodic collection on a late conflict", async () => {
@@ -1372,17 +1436,19 @@ it.each([
   ["backup", /preparation failed: .*backup$/, ["backup"]],
   ["check", /preparation failed: .*check$/, ["backup", "check"]],
   ["deploy", /^deploy$/, ["backup", "check", "deploy"]],
+  ["success", null, ["backup", "check", "deploy"]],
 ] as const)(
-  "reports a real helper rollback failure at %s by whether deployment began",
+  "orders rollback backup, recovery checks and deployment for %s",
   async (failAt, message, expected) => {
     const events: string[] = [];
+    let installed = "current";
     const step = (name: string) => () => {
       events.push(name);
       if (failAt === name) throw new Error(name);
     };
     const noop = () => {};
     const run = runInNewContext(`${applyHelper}\n${rollbackHelper}; rollback`, {
-      installedRelease: () => ({ path: "/current", releaseId: "current" }),
+      installedRelease: () => ({ path: "/current", releaseId: installed }),
       readFile: () =>
         JSON.stringify({ rollbackCompatible: failAt !== "schema" }),
       join,
@@ -1411,22 +1477,29 @@ it.each([
       recordStep: noop,
       // A failed cleanup must not replace the original error.
       rm: (path: string) =>
-        path === "/stage"
+        path === "/stage" && failAt !== "success"
           ? Promise.reject(new Error("cleanup"))
           : Promise.resolve(),
       restartBackup: step("backup"),
       deployFromAssembly: (
         _assembly: string,
         _trees: unknown,
-        _id: string,
-        options: { onDeploymentStart: () => void },
+        id: string,
+        options: {
+          applicationRollback: boolean;
+          onDeploymentStart: () => void;
+        },
       ) => {
+        expect(options.applicationRollback).toBe(true);
         step("check")();
         options.onDeploymentStart();
         step("deploy")();
+        installed = id;
       },
     }) as (request: { releaseId: string }) => Promise<void>;
-    await expect(run({ releaseId: "previous" })).rejects.toThrow(message);
+    const result = run({ releaseId: "previous" });
+    if (message === null) await expect(result).resolves.toBeUndefined();
+    else await expect(result).rejects.toThrow(message);
     expect(events).toEqual(expected);
   },
 );

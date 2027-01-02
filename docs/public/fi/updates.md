@@ -4,20 +4,22 @@ category: Oma palvelin
 title: Palvelimen päivittäminen ja edellisen version palauttaminen
 description: Ota vakaa versio käyttöön, tarkista päivityksen tulos ja valitse palautustapa, jos päivitys epäonnistuu.
 navOrder: 68
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "3cc76ef70891"
-translatedFrom: "0197dee4d0f3"
+revision: "2b1b36a24aaf"
+translatedFrom: "ca25b516d907"
 ---
 
 ## Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen {#permission-changes}
 
 Kaksi valinnaista oikeutta koskee vain omien yksityisten fonttien lataamista ja rekisteröintiä. Jaetut ja muiden käyttäjien fontit eivät kuulu niihin. Molemmat ovat oletuksena pois käytöstä. Päivitys, uudelleenyhdistäminen tai avaimen vaihto ei lisää niitä automaattisesti aiempiin suostumuksiin, vanhoihin `mcp`-valtuutuksiin tai avaimiin.
 
-- Jos käytät Remote MCP:tä tai julkista MCP:tä, muodosta yhteys uudelleen, valitse `mcp:fonts:prepare` Rendererin suostumussivulla, hyväksy ja päivitä työkaluluettelo.
-- Jos käytät Local MCP:tä, pyydä ylläpitäjältä uusi renderöinnin API-avain, jolla on `render:fonts:prepare` ja neljä nykyistä oikeutta (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Aseta avain yhteyden asetuksiin.
+- Jos käytät Remote MCP:tä tai julkista MCP:tä, muodosta yhteys uudelleen, valitse **Salli henkilökohtaisten fonttien lataus ja rekisteröinti** (`mcp:fonts:prepare`) Rendererin suostumussivulla, hyväksy ja päivitä työkaluluettelo.
+- `render:fonts:prepare` — Local MCP voi noutaa ja rekisteröidä vain avaimen omistajan yksityisiä fontteja. Ilman tätä valintaa työkalu ei näy luettelossa. Tämä oikeus ei näy avaimen myöntämiseen käytettävässä verkkolomakkeessa ennen kuin työkalu on saatavilla. Työkalu vaatii myös oikeudet `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Avaimen vaihto, päivitys tai yhteyden muodostaminen uudelleen ei lisää oikeutta nykyisiin avaimiin.
 
-Ilman oikeutta työkalu pysyy piilossa julkaisun jälkeenkin. Vain valinta tallennetaan. Lataus, rekisteröinti, vanhojen versioiden poisto ja työkalun julkaisu ovat edelleen pois käytöstä tuotannossa.
+Ilman oikeutta työkalu pysyy piilossa julkaisun jälkeenkin. Vain valinta tallennetaan.
+
+Ylläpitäjät voivat tallentaa kaikki ulkoisten fonttien asetukset yhdellä hallintarajapinnan pyynnöllä. Lataukset ja tavallisten käyttäjien käyttöoikeus ovat oletusarvoisesti pois käytöstä myös nykyisillä palvelimilla. Vain Google Fonts on valittu valmiiksi. Tallennus ei käynnistä latauksia eikä automaattisia päivityksiä.
 
 Palvelimen ylläpitäjille näytetään seuraavan automaattisen varmuuskopion aika. Vain `backup request` saa tätä varten lukuoikeuden ajastimen `latex-renderer-backup.timer` neljään ominaisuuteen (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`). Se ei voi muuttaa ajastimia, lukea muita ajastimia tai luetella töitä. Vanhoilla säännöillä aika voi puuttua.
 
@@ -25,27 +27,31 @@ Käynnistyksen jälkeen `latex-renderer-ingress-completion.service` tarkistaa HT
 
 ## Ennen päivitystä {#更新する前に}
 
-Ylläpitäjät voivat tarkistaa omat fonttipäivitysasetuksensa, tallennustilansa ja viimeisimmät toimintonsa.
+Valitse lähteet ja tarkista jaetut fontit ja viimeisimmän päivityksen tulos [hallinnassa](/admin/fonts/). Tallennustilan käytön näet [Fontit](/app/fonts/)-sivulla.
 
-**[Järjestelmä](/admin/system/) → Tarkista omat fonttipäivityksesi**
+Voit poistaa jaetun fontin käytöstä tai poistaa sen kokonaan rivin lopussa olevasta valikosta. Avaa fontin nimi nähdäksesi, miksi automaattiset päivitykset ovat poissa käytöstä. Käsin lisättyjä fontteja ei päivitetä automaattisesti.
 
-Valitse kohteen kohdalla Muokkaa. Tee kolme valintaa erikseen. Molemmat päivitysvalinnat säilyvät, kun poistat kohteen käytöstä. Lukittua versiota ei voi muuttaa. Anna lokiin syy (enintään 500 merkkiä) ja tallenna. Jos ilmenee ristiriita tai tulos jää epäselväksi, tarkista uudelleen ladatut asetukset.
+Voit lisätä tiedostoja, vaikka lataukset olisi poistettu käytöstä. Tilin käyttömäärä sisältää varaukset. Jäljellä oleva kiintiö ei takaa vapaata levytilaa.
 
-Lähteitä ei ole määritetty. Lataus, päivitys, käyttöönotto ja automaattinen korjaus ovat poissa käytöstä. Fonttien käyttövalmiutta ja päivitysten saatavuutta ei ole tarkistettu. Tilin käyttömäärä sisältää varaukset. Jäljellä oleva kiintiö ei takaa vapaata levytilaa.
+Ylläpitäjä sallii lataukset lähteestä. Omistaja ottaa kohteen ja tavalliset viikoittaiset päivitykset käyttöön. Turvallisuus tarkistetaan automaattisesti. Lukitut versiot ja palautuksen jälkeiset tauot säilyvät.
 
 Jos päivitys peruttiin tallennuspaikan muutoksen vuoksi, syy näkyy tapahtumahistoriassa.
 
 Onnistunut päivitys säilyy historiassa. Jos versio on poistettu, historiassa kerrotaan, ettei siihen voi palata.
 
-Vanhojen versioiden poisto on pois käytöstä. Vaikka historia olisi lyhennetty, kunkin kohteen viimeisin kirjattu lykkäyksen syy ja tarkistusaika (UTC) voivat näkyä. Varmuuskopioinnin nykytila ei käy ilmi. Puuttuva tieto ei osoita lykkäystä eikä poiston turvallisuutta.
+Vanhat versiot suojataan, kunnes viimeisestä viittauksesta on kulunut 30 päivää. Palvelin varmistaa, että arkisto on luotu, tarkastettu ja julkaistu ja että varmuuskopiointi on lopettanut fonttien lukemisen. Saman arkiston varmennuksen on onnistuttava nykyisessä sukupolvessa.
+
+Poisto ei odota lähetyksen päättymistä. Lähetysvirheistä ilmoitetaan edelleen.
+
+Vaikka historia olisi lyhennetty, kunkin kohteen viimeisin kirjattu lykkäyksen syy ja tarkistusaika voivat näkyä. Varmuuskopioinnin nykytila ei käy ilmi. Puuttuva tieto ei osoita lykkäystä eikä poiston turvallisuutta.
+
+Komento näyttää enintään 10 kohdetta ja kunkin kohteen 10 viimeisintä toimintoa. Vanhojen versioiden poiston kiinteä arvo ei kerro, onko poisto käytössä.
 
 `n624-latex admin system font-updates --format text`
 
-Valitse oma olemassa oleva kohde. Esimerkki ottaa kohteen ja tietoturvapäivitykset käyttöön ja poistaa tavalliset viikkopäivitykset käytöstä. Kaikki kolme ovat oletuksena pois käytöstä. Vaihda tunnus, versio (revision) ja syy. Tarkista tiedot uudelleen ristiriitatilanteessa. Tallennus ei käynnistä päivityksiä.
+Valitse oma olemassa oleva kohde. Esimerkki ottaa kohteen ja tavalliset viikoittaiset päivitykset käyttöön ja poistaa tietoturvapäivitykset käytöstä. Kaikki kolme ovat oletuksena pois käytöstä. Vaihda tunnus, versio (revision) ja syy. Tarkista tiedot uudelleen ristiriitatilanteessa. Tallennus ei käynnistä päivityksiä. Vain tavalliset viikkopäivitykset voidaan suorittaa automaattisesti. Tallentamiseen tarvitaan `admin:system:write`.
 
-`admin:system:write`
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Päivitettävä kohde | Päivityspaikka |
 | --- | --- |

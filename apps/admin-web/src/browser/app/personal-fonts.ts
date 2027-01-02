@@ -1,3 +1,4 @@
+import { dateHtml, formatDate } from "../format.js";
 import {
   reviewPersonalFonts,
   type PersonalFontClient,
@@ -12,17 +13,23 @@ export function personalFontPanel(client: PersonalFontClient): MountFontReview {
     panel.className = "stack";
     panel.tabIndex = -1;
     host.append(panel);
+    let expiry = "";
     return reviewPersonalFonts(
       client,
       appLanguage(),
       read,
       ({ lines, actions }) => {
+        panel.toggleAttribute(
+          "data-dated",
+          actions.some((item) => item.action === "confirm"),
+        );
         panel.replaceChildren();
         for (const line of lines) {
           const row = document.createElement("p");
-          row.textContent = line;
+          row.innerHTML = dateHtml(expiry, () => line);
           panel.append(row);
         }
+        expiry = "";
         if (lines.length) panel.focus({ preventScroll: true });
         if (!actions.length) return;
         const controls = document.createElement("div");
@@ -36,6 +43,10 @@ export function personalFontPanel(client: PersonalFontClient): MountFontReview {
           controls.append(button);
         }
         panel.append(controls);
+      },
+      (value) => {
+        expiry = formatDate(value, appLanguage());
+        return expiry;
       },
     );
   };

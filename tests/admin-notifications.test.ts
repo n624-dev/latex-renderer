@@ -180,6 +180,32 @@ const healthyImage = {
   updatePolicy: { lastSecurityCheckStatus: "no-applicable-advisory" },
 };
 
+it("does not notify for an idle Worker with an old resource reading and setup advice", async () => {
+  const { db, store } = fixture();
+  const at = "2026-01-01T00:00:00Z";
+  db.settings.upsert(
+    "worker_admission",
+    {
+      checkedAt: at,
+      reasons: [],
+      findings: [
+        { code: "start_memory_below_render_limit", severity: "warning" },
+      ],
+    },
+    "system",
+    at,
+  );
+  const monitor = createNotificationMonitor({
+    database: db,
+    storageRoot: "/",
+    minFreeStorageBytes: 100,
+    readFreeStorageBytes: () => 1000,
+    workerStatus: () => ({ state: "idle", operational: true }),
+  } as unknown as AdminDependencies);
+  await monitor.refresh();
+  expect(store.list(owner)).toEqual([]);
+});
+
 it("keeps output failures active through recovery without duplicating a storage warning", async () => {
   const { db, store } = fixture();
   let free = 100;
@@ -573,12 +599,6 @@ const target = "private-font-id";
 const findings: FontEvidence[] = [
   { cause: "font_update_available", target, at: firstAt, result: "available" },
   {
-    cause: "font_pack_update_available",
-    target,
-    at: firstAt,
-    result: "available",
-  },
-  {
     cause: "font_license_changed",
     target,
     at: firstAt,
@@ -723,6 +743,81 @@ it("filters list, detail and seen by admin role and scopes, including on the leg
   expect((await call("/" + fontId + "/seen", "POST")).status).toBe(503);
 });
 
+it("keeps the scope unknown for a first automatic update failure before registration", () => {
+  const { store } = fixture();
+  store.observe(store.beginPoll(), {
+    fonts: [
+      {
+        cause: "font_auto_update_failed",
+        target: 1,
+        revision: 1,
+        result: "failed",
+      },
+    ],
+  });
+  const notice = required(store.list(owner)[0]);
+  expect(notice.cause).toBe("font_auto_update_failed");
+  expect(notice).not.toHaveProperty("fontScope");
+  expect(store.get(owner, notice.id)).not.toHaveProperty("fontScope");
+  expect(store.list({ ...owner, role: "admin" })).toEqual([]);
+});
+
+it("routes registered fonts by scope without exposing the registration", () => {
+  const { db, store } = fixture();
+  db.users.insertInvitation({
+    id: "fixture",
+    role: "owner",
+    displayName: "Owner",
+    createdBy: "test",
+    timestamp: firstAt,
+  });
+  for (const scope of ["shared", "private"] as const) {
+    const id = "registration-" + scope;
+    db.raw
+      .prepare(
+        `INSERT INTO font_versions(id,owner_user_id,scope,origin,version,license_name,license_text,filename,faces_json,sha256,size,charged_bytes,state,created_at)
+      VALUES (?, 'fixture', ?, 'manual', '1', 'OFL', 'Terms', 'A.ttf', '[]', printf('%064d',0), 1, 1, 'ready', ?)`,
+      )
+      .run(id, scope, firstAt);
+    store.observe(store.beginPoll(), {
+      fonts: [
+        {
+          cause: "font_original_damaged",
+          target: id,
+          result: "missing",
+          at: firstAt,
+        },
+      ],
+    });
+    const notice = required(store.list(owner)[0]);
+    expect(notice.fontScope).toBe(scope);
+    expect(store.get(owner, notice.id).fontScope).toBe(scope);
+    expect(store.markSeen(owner, notice.id).fontScope).toBe(scope);
+    expect(JSON.stringify(notice)).not.toContain(id);
+  }
+  db.raw.exec(`
+    INSERT INTO font_update_targets(id, owner_user_id, provider, item_id) VALUES (1,'fixture','debian-main','demo');
+    INSERT INTO font_update_operations(id,target_id,revision,type,requested_version,pin_json,started_at,finished_at,status,role,registrations_sha256)
+      VALUES ('previous',1,1,'apply','1','{"version":"1"}','date','date','succeeded','active',printf('%064d',0));
+    INSERT INTO font_update_registrations VALUES ('previous',0,'registration-shared');
+  `);
+  store.observe(store.beginPoll(), {
+    fonts: [
+      {
+        cause: "font_auto_update_failed",
+        target: 1,
+        revision: 2,
+        result: "failed",
+      },
+    ],
+  });
+  expect(store.list(owner)[0]).toMatchObject({
+    cause: "font_auto_update_failed",
+    fontScope: "shared",
+  });
+  expect(store.list({ ...owner, role: "admin" })).toEqual([]);
+});
+
 it("keeps each font cause owner-only, including detail, history and shared receipts", () => {
   const { db, store } = fixture();
   const legacy = {
@@ -748,7 +843,7 @@ it("keeps each font cause owner-only, including detail, history and shared recei
     type: "admin_key",
     scopes: ["admin:system:read"],
   };
-  expect(store.list(key)).toHaveLength(9);
+  expect(store.list(key)).toHaveLength(findings.length + 1);
   for (const actor of [
     { ...key, role: "admin" as const, scopes: ["admin:*"] },
     { ...key, scopes: ["admin:system:write"] },
@@ -762,7 +857,7 @@ it("keeps each font cause owner-only, including detail, history and shared recei
   }
   for (const [index, issue] of findings.entries()) {
     const item = required(store.list(key).find((i) => i.cause === issue.cause));
-    expect(item.severity).toBe(index < 2 ? "info" : "critical");
+    expect(item.severity).toBe(index < 1 ? "info" : "critical");
     store.markSeen(owner, item.id);
   }
   const seen = store.list(owner);
@@ -802,17 +897,11 @@ it("resolves only matching evidence and rejects stale results even after explici
       result: "reviewed",
     } as unknown as FontEvidence,
   ]);
-  expect(store.list(owner)).toHaveLength(9);
+  expect(store.list(owner)).toHaveLength(findings.length + 1);
   const originals = store.list(owner).filter((i) => i.cause === other.cause);
   expect(originals).toHaveLength(2);
   observe([
     { cause: "font_update_available", target, at: nextAt, result: "applied" },
-    {
-      cause: "font_pack_update_available",
-      target,
-      at: nextAt,
-      result: "withdrawn",
-    },
     { cause: "font_license_changed", target, at: nextAt, result: "reviewed" },
     { cause: "font_security_issue", target, at: nextAt, result: "reviewed" },
     {

@@ -125,6 +125,7 @@ export async function updateFromCurrentStable({
   passwordFile,
   data,
   sentinel,
+  hostChecks,
 }) {
   const admin = await ownerUpdates({ fixture, passwordFile });
   // A reset to the default notify policy must be observable. Refresh timers
@@ -133,6 +134,7 @@ export async function updateFromCurrentStable({
   await admin.setPolicy(policy);
   const before = await verifyManagedHost(slots, baseline);
   assert.deepEqual(before.policy, policy);
+  await hostChecks?.beforeApply(before.current);
   const databaseBefore = readRecoveryDatabase(undefined, fixture.job.id);
   await applyWithInstalledController({
     run,
@@ -157,7 +159,7 @@ export async function updateFromCurrentStable({
   await assert.rejects(lstat(join(recovery.root, "operation.json")), {
     code: "ENOENT",
   });
-  await verifyUpdateRecoveryPoint({
+  const { retained } = await verifyUpdateRecoveryPoint({
     root,
     recovery,
     release: baseline,
@@ -169,6 +171,7 @@ export async function updateFromCurrentStable({
   assert.equal(await readFile(sentinel, "utf8"), data);
   await completeDeferredRuntimeRebuild();
   run("/usr/bin/env", standaloneSmokeArgs);
+  await hostChecks?.afterApply(after.current, fixture.owner.id, retained.id);
   maintenance.resume();
   const failed = run(
     "/usr/bin/systemctl",
@@ -184,7 +187,7 @@ export async function updateFromCurrentStable({
   console.log(
     JSON.stringify({
       event: "release.update_e2e.passed",
-      baseline: "current-stable",
+      baseline: hostChecks ? "stable-host" : "current-stable",
       baselineTag: baseline.tag,
       baselineCommit: baseline.commit,
       previousSlot: before.current,

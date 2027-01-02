@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { checkSingleLine, checkTextReflow } from "../helpers/browser-layout.js";
+import { siteText } from "../../apps/admin-web/src/site-messages.js";
 import type { Browser } from "playwright";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import {
@@ -259,6 +261,10 @@ it("retains selected service text and menu focus across changes, loss and recove
     await page
       .locator("[data-status-labels] time[datetime='2099-12-25T05:42:05Z']")
       .waitFor({ state: "attached" });
+    expect(await page.locator("main .tz").count()).toBe(1);
+    expect(
+      await page.locator("[data-status-labels] time").innerText(),
+    ).not.toMatch(/UTC|GMT|\d{2}:\d{2}:\d{2}/);
     await title.evaluate((el) => getSelection()?.selectAllChildren(el));
     rendering = false;
     await triggerRefreshAndWaitForBody(page, "/status/", "visibilitychange");
@@ -280,6 +286,8 @@ it("retains selected service text and menu focus across changes, loss and recove
     await expect
       .poll(() => page.locator(".livebar").textContent())
       .toContain("Connection lost");
+    await checkSingleLine(page.locator(".livebar time"));
+    await checkTextReflow(page.locator(".livebar"));
     expect(await title.textContent()).toBe("Conversion may be unavailable");
     fail = false;
     rendering = true;
@@ -299,3 +307,152 @@ it("retains selected service text and menu focus across changes, loss and recove
     await page.close();
   }
 });
+
+for (const locale of ["ja", "en"] as const) {
+  it.each([320, 390, 1280])(
+    "keeps " + locale + " public controls and guide examples usable at %ipx",
+    async (width) => {
+      const page = await openPage(locale);
+      try {
+        await page.setViewportSize({ width, height: 700 });
+        await page.route(origin + "/auth/config", (route) =>
+          route.fulfill({
+            json: {
+              backend: "native",
+              methods: [
+                { id: "password" },
+                { id: "oidc", displayName: "University".repeat(6) },
+              ],
+            },
+          }),
+        );
+        await page.goto(origin + "/login/?locale=" + locale);
+        await page.locator("#external-login").waitFor();
+        await page.locator("#password-login").waitFor();
+        await checkTextReflow(page.locator("main"));
+        await checkTextReflow(page.locator("header.top"));
+        const menu = page.locator(".top .menu > summary");
+        await menu.press("Enter");
+        expect(await page.locator(".top .menu[open]").count()).toBe(1);
+        await page.keyboard.press("Escape");
+        expect(
+          await menu.evaluate((node) => node === document.activeElement),
+        ).toBe(true);
+        await page.goto(origin + "/" + locale + "/downloads/");
+        await page.locator("main summary").press("Enter");
+        await page.locator(".direct-files").waitFor();
+        await checkTextReflow(page.locator("main"));
+        const heading = await page.locator("#install").evaluate((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return Array.from(range.getClientRects(), (rect) => rect.width);
+        });
+        expect(heading.length).toBeGreaterThan(0);
+        expect(Math.min(...heading)).toBeGreaterThan(36);
+
+        for (const slug of ["cli", "api", "updates"]) {
+          await page.goto(origin + "/" + locale + "/docs/" + slug + "/");
+          await page.evaluate(async () => {
+            await document.fonts.ready;
+          });
+          const article = page.locator(".docs-content");
+          await article.waitFor();
+          const examples = article.locator(":not(pre) > code:visible");
+          expect(await examples.count()).toBeGreaterThan(0);
+          expect(
+            await examples.evaluateAll((nodes) =>
+              nodes
+                .filter((node) => {
+                  const range = document.createRange();
+                  range.selectNodeContents(node);
+                  return (
+                    range.getClientRects().length !== 1 ||
+                    getComputedStyle(node).whiteSpace !== "pre" ||
+                    (node.scrollWidth > node.clientWidth &&
+                      getComputedStyle(node).overflowX !== "auto")
+                  );
+                })
+                .map((n) => n.textContent),
+            ),
+          ).toEqual([]);
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth,
+            ),
+          ).toBe(true);
+          if (slug === "cli" && width <= 390) {
+            const command = article
+              .locator("p > code")
+              .filter({
+                hasText: "sudo n624-latex server config --help --format text",
+              })
+              .first();
+            await expect.poll(() => command.getAttribute("tabindex")).toBe("0");
+            await command.press("ArrowRight");
+            await expect
+              .poll(() => command.evaluate((node) => node.scrollLeft))
+              .toBeGreaterThan(0);
+          }
+        }
+      } finally {
+        await page.close();
+      }
+    },
+  );
+  it.each([320, 390, 1280])(
+    "keeps " +
+      locale +
+      " loss and recovery messages below the status guide at %ipx",
+    async (width) => {
+      const page = await openPage(locale);
+      try {
+        await page.setViewportSize({ width, height: 360 });
+        let fail = true;
+        await page.route(origin + "/status/", (route) => {
+          if (route.request().headers()["x-background-refresh"] !== "1")
+            return route.fallback();
+          return fail
+            ? route.fulfill({ status: 503 })
+            : route.fulfill({
+                json: {
+                  api: true,
+                  apiIdle: false,
+                  rendering: true,
+                  downloads: true,
+                  checkedAt: "2099-12-25T05:42:05Z",
+                },
+              });
+        });
+        await page.goto(origin + "/status/?locale=" + locale);
+        const bar = page.locator("main .livebar");
+        await page
+          .locator("main .livebar.stale")
+          .waitFor({ state: "attached" });
+        const label = siteText(locale);
+        for (const key of ["disconnected", "reconnected"] as const) {
+          await page.evaluate(() =>
+            document.dispatchEvent(new Event("visibilitychange")),
+          );
+          await expect.poll(() => bar.textContent()).toContain(label(key));
+          expect(
+            await bar.evaluate((node) => {
+              const panel = node.previousElementSibling;
+              return (
+                panel &&
+                node.getBoundingClientRect().top >=
+                  panel.getBoundingClientRect().bottom &&
+                node.clientHeight >= node.scrollHeight &&
+                node.clientWidth >= node.scrollWidth
+              );
+            }),
+          ).toBe(true);
+          if (key === "disconnected")
+            expect(await bar.locator("time").count()).toBe(1);
+          fail = false;
+        }
+      } finally {
+        await page.close();
+      }
+    },
+  );
+}

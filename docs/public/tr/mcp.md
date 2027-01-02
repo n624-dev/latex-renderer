@@ -4,10 +4,10 @@ category: Yapay zekâ ve MCP
 title: Yapay zekâ bağlantıları (Bu site)
 description: Remote MCP’yi OAuth ile bağlayın veya yerel dosyalarda doğrudan çalışmak için Local MCP kullanın.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "6e308f161169"
-translatedFrom: "14adf7f5886f"
+revision: "1fa354427e83"
+translatedFrom: "6881d0cf72fe"
 ---
 
 Bu sitede hesabınız varsa aşağıdaki adımları izleyin. [Yapay zekâ bağlantıları (Kendi sunucunuz)](/tr/docs/ai-connections/)
@@ -187,7 +187,7 @@ Otomatik temizlikten sonra işler kayıt süresi dolana kadar geçmişte kalır.
 
 Araçları ve `get_renderer_capabilities` sonucunu kontrol edin. Yerel raporda her etkin oluşturma anahtarıyla kullanılabilir araçlar ve alternatifleri görülebilir. Rapor yoksa destek belirsizdir. Ortam ve ZIP sınırları `render:create` gerektirir. Aşağıdaki izinlere bakın.
 
-`render:fonts:prepare` — Local MCP yalnızca anahtar sahibinin özel yazı tiplerini alıp kaydedebilir. Seçilmezse araç listede görünmez. Araç henüz kullanıma sunulmadı. Yönetici yeni bir işleme API anahtarı verirken bu izni seçmelidir. Araç için `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` izinleri de gerekir. Anahtar değişimi, güncelleme veya yeniden bağlanma mevcut anahtarlara bu izni eklemez. [v1.12.2 Stable sonrasındaki izin değişiklikleri](/tr/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP yalnızca anahtar sahibinin özel yazı tiplerini alıp kaydedebilir. Seçilmezse araç listede görünmez. Araç kullanıma sunulana kadar bu izin web yönetim panelindeki anahtar verme formunda görünmez. Araç için `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` izinleri de gerekir. Anahtar değişimi, güncelleme veya yeniden bağlanma mevcut anahtarlara bu izni eklemez. [v1.12.2 Stable sonrasındaki izin değişiklikleri](/tr/docs/updates/#permission-changes)
 
 ## Yerel dosyalarla çalışma {#ローカルファイルを直接扱う}
 

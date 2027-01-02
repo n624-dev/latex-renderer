@@ -50,6 +50,24 @@ const currentFontObjects = {
   font_update_targets: "table",
   font_update_operations: "table",
   font_update_registrations: "table",
+  font_collection_names: "table",
+  insert_font_collection_name: "trigger",
+  immutable_font_collection_name: "trigger",
+  keep_font_collection_name: "trigger",
+  font_google_index: "table",
+  font_debian_releases: "table",
+  guard_font_debian_release: "trigger",
+  advance_font_debian_release: "trigger",
+  retain_font_debian_release: "trigger",
+  font_fetch_observations: "table",
+  font_family_lookups: "table",
+  guard_font_family_lookup: "trigger",
+  immutable_font_family_lookup: "trigger",
+  keep_font_family_lookup: "trigger",
+  font_local_members: "table",
+  insert_font_local_member: "trigger",
+  immutable_font_local_member: "trigger",
+  keep_font_local_member: "trigger",
   idx_font_update_running: "index",
   idx_font_update_slot: "index",
   idx_font_update_version: "index",
@@ -73,18 +91,10 @@ const currentFontObjects = {
   single_font_preparation_lease: "trigger",
   expire_font_preparation_dispatches: "trigger",
   revoke_font_preparation_dispatch: "trigger",
-  font_pack_evidence: "table",
   font_storage_blobs: "view",
-  insert_font_pack_evidence: "trigger",
-  immutable_font_pack_evidence: "trigger",
-  retain_font_pack_evidence: "trigger",
   font_generation_retention: "table",
   font_generation_retirements: "table",
   font_retired_registrations: "table",
-  font_catalogue_reviews: "table",
-  unique_catalogue_review: "trigger",
-  immutable_catalogue_review: "trigger",
-  retain_catalogue_review: "trigger",
 };
 
 function fontInventory(database) {
@@ -92,11 +102,24 @@ function fontInventory(database) {
     database
       .prepare(
         `SELECT name,type FROM main.sqlite_schema WHERE name='schema_migrations'
-         OR name GLOB '*font*' OR name GLOB '*_catalogue_review'`,
+         OR name GLOB '*font*'`,
       )
       .all()
       .map(({ name, type }) => [name, type]),
   );
+  // Setup imports this module before the application has been built.
+  const load = createRequire(import.meta.url);
+  if (
+    schema.has("font_debian_releases") ||
+    schema.has("font_registration_evidence") ||
+    schema.has("font_update_operations") ||
+    schema.has("font_generation_retirements") ||
+    schema.has("font_pack_evidence") ||
+    schema.has("font_catalogue_reviews")
+  )
+    load(
+      "../../packages/database/dist/migrations.js",
+    ).assertCompatibleFontSchema(database);
   const hasStore = schema.has("font_versions");
   let version = 0;
   if (schema.has("schema_migrations")) {
@@ -135,8 +158,6 @@ function fontInventory(database) {
       .iterate();
   }
 
-  // Setup imports this module before the application has been built.
-  const load = createRequire(import.meta.url);
   if (
     version !==
       load("../../packages/database/dist/migrations.js")
@@ -144,6 +165,40 @@ function fontInventory(database) {
     Object.entries(currentFontObjects).some(
       ([name, type]) => schema.get(name) !== type,
     ) ||
+    !database
+      .prepare(
+        `SELECT count(*) FROM pragma_table_xinfo('font_debian_releases','main')
+         HAVING count(*)=3 AND count(*) FILTER (WHERE hidden=0 AND (
+           (name='codename' AND type='TEXT' AND pk=1)
+           OR (name='release_date' AND type='INTEGER' AND "notnull"=1)
+           OR (name='release_sha256' AND type='TEXT' AND "notnull"=1)
+         ))=3`,
+      )
+      .get() ||
+    !database
+      .prepare(
+        `SELECT count(*) FROM pragma_table_xinfo('font_family_lookups','main')
+         HAVING count(*)=4 AND count(*) FILTER (WHERE hidden=0 AND type='TEXT' AND (
+           (name='operation_id' AND pk=1)
+           OR (name IN ('lookup_json','observations_json','binding') AND "notnull"=1)
+         ))=4`,
+      )
+      .get() ||
+    !database
+      .prepare(
+        `SELECT count(*) FROM pragma_table_xinfo('font_fetch_observations','main')
+         HAVING count(*)=3 AND count(*) FILTER (WHERE hidden=0 AND type='TEXT' AND (
+           (name='identity' AND pk=1)
+           OR (name IN ('artifact','inspection') AND "notnull"=1)
+         ))=3`,
+      )
+      .get() ||
+    database
+      .prepare(
+        `SELECT count(*) AS n FROM pragma_table_info('font_update_targets')
+          WHERE name='removed_revision' AND type='INTEGER' AND "notnull"=1 AND dflt_value='0'`,
+      )
+      .get().n !== 1 ||
     database
       .prepare(
         `SELECT count(*) AS n FROM pragma_table_info('font_update_operations')
@@ -187,9 +242,6 @@ function fontInventory(database) {
   load("../../packages/database/dist/font-updates.js").validateFontUpdates(
     database,
   );
-  load(
-    "../../packages/database/dist/font-catalogue-reviews.js",
-  ).storedFontReviews(database);
   const evidence = load("../../packages/database/dist/font-evidence.js");
   evidence.fontsourceContinuity(database);
   return evidence.registrationBlobs(database);
@@ -206,35 +258,6 @@ export function fontBackupRows(database) {
     if (!previous) files.set(sha256, { sha256, size, storagePath });
   }
   return [...files.keys()].sort().map((sha256) => files.get(sha256));
-}
-
-// Run on the private snapshot after copying, and again on extraction.
-// fontBackupRows has already checked the schema, bindings and full inventory.
-// Stream one generation at a time, without loading the renderer during setup.
-export async function verifyBackupPacks(database, root) {
-  if (
-    !database
-      .prepare("SELECT 1 FROM sqlite_schema WHERE name='font_pack_evidence'")
-      .get()
-  )
-    return;
-  const load = createRequire(import.meta.url);
-  const { fontBackupCondition } = load(
-    "../../packages/database/dist/font-evidence.js",
-  );
-  const records =
-    database.prepare(`SELECT p.record_json FROM font_pack_evidence p
-    JOIN font_versions f ON f.id=p.font_id WHERE ${fontBackupCondition}`);
-  if (!records.get()) return;
-  const { parsePackEvidence } = load(
-    "../../packages/database/dist/font-pack-evidence.js",
-  );
-  const { checkPackArchive } = load(
-    "../../packages/renderer-core/dist/font-pack-evidence.js",
-  );
-  for (const { record_json } of records.iterate()) {
-    await checkPackArchive(root, parsePackEvidence(record_json));
-  }
 }
 
 export function projectFinalArtifactRows(database) {

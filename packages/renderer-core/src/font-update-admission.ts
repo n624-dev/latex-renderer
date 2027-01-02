@@ -1,24 +1,18 @@
 import {
-  fontPackEvidenceSchema,
   fontSourceSchema,
   idleFontUpdateState,
-  officialFontPackManifestSchema,
-  officialFontPackRefSchema,
-  type FontPackEvidence,
   type FontSource,
-  type OfficialFontPackManifest,
 } from "@latex-renderer/contracts/font-supply";
 import {
   FontUpdates,
+  isFamilyItem,
   reconcileFontUpdate,
   withFontUpdateOwner,
   type FontRetryReview,
   type FontUpdateAttempt,
   type RendererDatabase,
 } from "@latex-renderer/database";
-import { sha256Hex } from "@latex-renderer/shared";
 import type { localFontCatalogue } from "./font-catalogue.js";
-import type { fontReviewStore } from "./font-review-store.js";
 
 interface Storage {
   database: RendererDatabase;
@@ -32,11 +26,7 @@ type Candidate = Omit<
   priority: "normal" | "security";
 };
 
-type Review =
-  | { catalogue: ReturnType<ReturnType<typeof localFontCatalogue>> }
-  | { store: ReturnType<ReturnType<typeof fontReviewStore>["forActor"]> }
-  | { evidence: FontPackEvidence; files: OfficialFontPackManifest["files"] };
-
+type Review = { catalogue: ReturnType<ReturnType<typeof localFontCatalogue>> };
 type Grant = Candidate &
   Review & {
     observedAt: number;
@@ -50,55 +40,19 @@ function requireAdmission(ok: unknown): asserts ok {
   if (!ok) throw new Error("Invalid or stale scheduled font update");
 }
 
-function parsePin(pin: Candidate["pin"]) {
-  return "source" in pin
-    ? fontSourceSchema.parse(pin)
-    : officialFontPackRefSchema.parse(pin);
-}
-
-function reviewedSource(grant: Grant | RetryGrant, pin: FontSource) {
-  if (pin.source === "github-releases" || pin.source === "fontsource") {
-    // The durable actor view needs its own idle connection to the same DB.
-    requireAdmission("store" in grant);
-    const reviewed = grant.store.reviewed(pin);
-    requireAdmission(reviewed?.reviewSha256 === grant.reviewSha256);
-    return reviewed;
-  }
-  requireAdmission("catalogue" in grant);
-  const reviewed = grant.catalogue.reviewed(pin);
+function checkSource(grant: Grant | RetryGrant, pin: FontSource) {
   requireAdmission(
-    grant.catalogue.repairBinding(pin)?.review === grant.reviewSha256,
+    grant.catalogue.reviewed(pin) &&
+      grant.catalogue.repairBinding(pin)?.review === grant.reviewSha256,
   );
-  return reviewed;
 }
 
-function checkReview(grant: Grant | RetryGrant, pin: Candidate["pin"]) {
-  if ("source" in pin) {
-    const reviewed = reviewedSource(grant, pin);
-    requireAdmission(
-      grant.packFilesSha256 === null &&
-        reviewed?.entry.license?.basis === "review" &&
-        reviewed.entry.license.rights.privateUse === "allow",
-    );
-    return;
-  }
-  requireAdmission("evidence" in grant);
-  const evidence = fontPackEvidenceSchema.parse(grant.evidence);
-  const files = officialFontPackManifestSchema.shape.files.parse(grant.files);
-  requireAdmission(
-    sha256Hex(JSON.stringify(evidence)) === grant.reviewSha256 &&
-      JSON.stringify(evidence.releases.at(-1)?.pin.subject) ===
-        JSON.stringify(pin) &&
-      evidence.filesSha256 === grant.packFilesSha256 &&
-      evidence.filesSha256 === sha256Hex(JSON.stringify(files)),
-  );
-  return files;
-}
-
-function scheduledCheck(state: unknown) {
-  const event = idleFontUpdateState(state)?.refreshEvents.at(-1);
-  requireAdmission(event?.result === "success");
+export function scheduledCheck(state: unknown) {
+  const idle = idleFontUpdateState(state);
+  const event = idle?.refreshEvents.at(-1);
+  requireAdmission(idle && event?.result === "success");
   return {
+    slotId: idle.updater.selectedSlotId,
     operationId: "updop_font_" + event.id,
     refreshedAt: Date.parse(event.at),
   };
@@ -106,27 +60,70 @@ function scheduledCheck(state: unknown) {
 
 // Internal only. Cutover can interrupt us even after a successful state read.
 // Work must join all local tasks, including cleanup on error, before settling.
-export async function admitScheduledFontUpdate(
-  {
-    database: db,
-    root,
-    updateManager,
-  }: Storage & {
-    updateManager?: { state(): Promise<unknown> };
-  },
+type Manager = Storage & { updateManager?: { state(): Promise<unknown> } };
+type Work = (
+  id: string,
+  checkOwner: () => void,
+  checkApplication: () => Promise<void>,
+) => Promise<void>;
+
+export function admitScheduledFontUpdate(
+  storage: Manager,
   input: Candidate,
   current: () => Grant | undefined,
-  work: (
-    id: string,
-    checkOwner: () => void,
-    checkApplication: () => Promise<void>,
-  ) => Promise<void>,
+  work: Work,
+  signal?: AbortSignal,
+) {
+  return runScheduled<Grant>(
+    storage,
+    input,
+    current,
+    checkSource,
+    work,
+    signal,
+  );
+}
+
+export type FamilyGrant = Omit<Grant, "catalogue">;
+
+// A whole group binds the ordered inspections and individual source pins.
+// Keep the legacy catalogue check mandatory for single-file admissions.
+export function admitScheduledFamily(
+  storage: Manager,
+  input: Candidate,
+  current: () => FamilyGrant | undefined,
+  verify: () => void,
+  work: Work,
+  signal: AbortSignal,
+) {
+  return runScheduled(
+    storage,
+    input,
+    current,
+    (grant, pin) => {
+      requireAdmission(
+        isFamilyItem(pin.itemId) && grant.reviewSha256 === pin.artifact.sha256,
+      );
+      verify();
+    },
+    work,
+    signal,
+  );
+}
+
+async function runScheduled<T extends FamilyGrant>(
+  { database: db, root, updateManager }: Manager,
+  input: Candidate,
+  current: () => T | undefined,
+  verify: (grant: T, pin: FontSource) => void,
+  work: Work,
   signal?: AbortSignal,
 ) {
   signal?.throwIfAborted();
   requireAdmission(updateManager && typeof work === "function");
   const candidate = structuredClone(input);
   let refreshedAt: number;
+  let slotId: string;
   const fresh = (now: number) =>
     refreshedAt <= now && now - refreshedAt < 86400000;
   return withFontUpdateOwner(
@@ -136,6 +133,7 @@ export async function admitScheduledFontUpdate(
       signal?.throwIfAborted();
       const check = scheduledCheck(await updateManager.state());
       refreshedAt = check.refreshedAt;
+      slotId = check.slotId;
       requireAdmission(
         candidate.operationId === check.operationId && fresh(Date.now()),
       );
@@ -147,7 +145,7 @@ export async function admitScheduledFontUpdate(
       requireAdmission(grant);
       const { ownerId, securityVersion, targetId, revision, reviewSha256 } =
         candidate;
-      const pin = parsePin(candidate.pin);
+      const pin = fontSourceSchema.parse(candidate.pin);
       requireAdmission(
         candidate.priority === "normal" &&
           grant.priority === "normal" &&
@@ -158,10 +156,10 @@ export async function admitScheduledFontUpdate(
           grant.targetId === targetId &&
           grant.revision === revision &&
           grant.reviewSha256 === reviewSha256 &&
-          grant.packFilesSha256 === candidate.packFilesSha256 &&
-          JSON.stringify(parsePin(grant.pin)) === JSON.stringify(pin),
+          JSON.stringify(fontSourceSchema.parse(grant.pin)) ===
+            JSON.stringify(pin),
       );
-      const files = checkReview(grant, pin);
+      verify(grant, pin);
       signal?.throwIfAborted();
       const now = Date.now();
       requireAdmission(
@@ -183,7 +181,6 @@ export async function admitScheduledFontUpdate(
           type: "automatic-apply",
           priority: "normal",
           pin,
-          ...(files ? { files } : {}),
         },
         startedAt,
       );
@@ -200,7 +197,8 @@ export async function admitScheduledFontUpdate(
         const latest = scheduledCheck(await updateManager.state());
         requireAdmission(
           latest.operationId === candidate.operationId &&
-            latest.refreshedAt === refreshedAt,
+            latest.refreshedAt === refreshedAt &&
+            latest.slotId === slotId,
         );
         check();
       });
@@ -224,7 +222,7 @@ export function reconcileScheduledFontUpdate(
       if (grant === undefined || grant === "denied") return grant;
       if (Object.is(grant.revoked, true)) return "denied";
       requireAdmission(Object.is(grant.revoked, false));
-      checkReview(grant, parsePin(grant.pin));
+      checkSource(grant, fontSourceSchema.parse(grant.pin));
       return grant;
     },
     expectedId,

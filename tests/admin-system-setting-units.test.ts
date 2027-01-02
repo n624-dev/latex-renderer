@@ -23,7 +23,20 @@ afterEach(() => vi.unstubAllGlobals());
 const mib = 1024 ** 2;
 
 async function renderSettings(database: RendererDatabase, status: object = {}) {
-  vi.stubGlobal("document", { documentElement: { lang: "en" } });
+  vi.stubGlobal("document", {
+    documentElement: { lang: "en" },
+    querySelector(selector: string) {
+      switch (selector) {
+        case 'meta[name="server-name"]':
+        case 'meta[name="standard-name"]':
+          return { content: "LaTeX Renderer" };
+        case 'link[rel="icon"]':
+          return { href: "https://example.test/favicon.svg" };
+        default:
+          return null;
+      }
+    },
+  });
   const effective = new AdminSystemService({
     database,
     maxQueueLength: 60,
@@ -45,7 +58,7 @@ async function renderSettings(database: RendererDatabase, status: object = {}) {
   const dialogs: { fields?: string }[] = [];
   const input = {
     adminMessage: createAdminMessage(adminCatalog("en")),
-    me: { role: "admin" as const },
+    me: { role: "admin" as const, userId: "user_owner" },
     out,
     err: out,
     ok: out,
@@ -121,6 +134,8 @@ describe("admin system setting units", () => {
     try {
       database.migrate();
       const { effective, html, edit } = await renderSettings(database);
+      expect(html).toContain("<h2>Server name and icon</h2>");
+      expect(html).toContain('data-brand="edit"');
       expect(effective).toHaveLength(26);
       expect(html.match(/data-config=/g)).toHaveLength(effective.length);
       for (const entry of effective.filter((e) =>
@@ -252,7 +267,7 @@ describe("admin system setting units", () => {
         return { text, fields: edit(key) };
       };
       const off = await row();
-      expect(off.text).toContain(">off<");
+      expect(off.text).toContain(">Off<");
       expect(off.fields).toContain('min="0"');
       expect(off.fields).toContain('value="0"');
       expect(off.fields).toContain("Enter 5 to 1440, or 0 to turn this off.");

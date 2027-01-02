@@ -5,6 +5,9 @@ After=latex-renderer-host-runtime-recovery.service
 ConditionPathExists=/opt/latex-renderer/current/deploy/scripts/refresh-host-runtime.mjs
 Requires=latex-renderer-sqlite-wal-reader.service
 After=latex-renderer-sqlite-wal-reader.service
+# A burst of package changes must not stop the path unit. This service never
+# writes the watched files, so it cannot trigger itself.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

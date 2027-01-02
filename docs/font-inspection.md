@@ -1,7 +1,7 @@
 # Restricted font inspection
 
 B2 provides [inspectFontIsolated](../apps/renderer-worker/src/font-inspection.ts)
-for one TTF, OTF or TTC at a time. It has no production caller yet.
+for one TTF, OTF or TTC (including OTC saved as TTC) at a time through the store and Worker handoff.
 The Worker must already have admitted the local Runtime and acquired the
 engine lease. The function accepts trusted Worker settings, a simple filename,
 a buffer and an abort signal. It takes a private copy before the first await.
@@ -30,8 +30,9 @@ at most 512 MiB of RAM with no swap and 60 seconds. Lower Worker RAM and
 time limits apply. Verified cleanup has its own existing deadline.
 
 The [same structural parser](../packages/renderer-core/src/font-structure.ts)
-checks the signature against the format and rejects embedding restrictions on
-any face. For TTF, OTF and TTC the only success output is one UTF-8 JSON object with fields
+checks the signature against the format and retains the unsigned OS/2
+`fsType` on every face. Nonzero values do not prevent registration. For TTF,
+OTF and TTC the only success output is one UTF-8 JSON object with fields
 `format`, `size`, `sha256`, `faceCount` and `faces` in that order. The Worker
 caps stdout at 512 KiB and discards up to 16 KiB of stderr. Excess output,
 failed input transfer, abnormal exit or invalid metadata rejects the result.
@@ -43,17 +44,41 @@ The returned bytes are the original snapshot. Both blob references are
 identical, `unpack` is null and `fontEngines` sees every face. No result
 confers rights, registers a font or establishes Runtime loadability.
 
+## Embedded metadata
+
+Every name record must point inside its table, even for unsupported encodings
+and ignored IDs. The 2,048-record limit, language-tag checks, required family,
+style and PostScript names and the 1,024-byte name limit still apply. The
+reader decodes only the selected Unicode records. An absent, invalid or
+oversized ID 5 yields an empty `faces[].version`. A missing version in an
+older inspection is read the same way.
+
+ID 13 supplies optional `licenseText` and, when recognizable, a literal
+`licenseName` of up to 128 UTF-16 units. A title or URL alone supplies no
+body. Ignore ID 14 and never resolve links. Descriptions are untrusted plain
+text and may be incomplete. Allow tabs, CR and LF, reject other controls and
+format characters. Omit the whole description above 24 KiB of UTF-16BE,
+12 KiB of UTF-8 or when it takes a serialized face beyond 16 KiB minus
+256 bytes. This reserves envelope space for every face in a 32-face load.
+
+The store charges the serialized faces in the existing immutable registration.
+Keep top-level declarations separate. On a fresh load or repair of identical
+pinned bytes, compare all structural fields and every recorded metadata value.
+Do not backfill missing fields in old registrations, revisions or Jobs.
+Failed builds with an explicit embedding refusal carry diagnostic type
+`font-embedding-restricted`. This is a log observation only.
+
 ## Web fonts and OTC
 
 B4 adds `inspectFontSupplyIsolated` under the same admission, lease, journal,
 mounts and deadlines. This internal path has no production caller. Supply
-a trusted declaration with original filename, version, blob and licence
+a trusted declaration with original filename, version, blob and optional licence
 evidence, or the direct B6 acquisition fields `entry`, `member: null` and
 `output` alongside the bytes. The [shared verifier](../packages/database/src/font-supply-inspection.ts)
 snapshots the record and verifies the original before Docker. For a review,
 the artifact must match that original and the output must match its pin,
 ordered faces and engine eligibility. Archive members use the B5 path below.
-Only an explicit unpack grant permits opening either web format.
+Validate the format and unpack options before opening either web format.
 
 - [WOFF](https://www.w3.org/TR/WOFF/) accepts stored and zlib tables.
   [WOFF2](https://www.w3.org/TR/WOFF2/#table_dir_format) accepts one Brotli
@@ -75,7 +100,9 @@ Only an explicit unpack grant permits opening either web format.
   byte for byte except the checksum adjustment, inspect the complete output
   like a direct TTF and retain the entire original separately.
 - OTC uses the existing TTC checks on the same bytes. Only the TeX filename
-  ends in `.ttc`. The original name stays in `provenance`. There is no
+  ends in `.ttc`. Preserve the original name in the acquisition evidence
+  and `originalFilename`. Local uploads keep it in `font_collection_names`.
+  Reject collisions before publishing any files. There is no
   second payload or unpack record.
 
 The reader sends a space-separated ASCII receipt (4 KiB maximum), LF,
@@ -92,8 +119,8 @@ The count includes unmapped glyphs. A character-map digest identifies the
 inspected subset and makes no coverage or shaping claim.
 
 Before publication, B3 must bind these results and the supporting files
-to the registration, account for every blob and recheck authorization,
-rights and quota. Do not pass the extended frame through the legacy slot.
+to the registration, account for every blob and recheck
+authorization and quota. Do not pass the extended frame through the legacy slot.
 The [restricted fixtures](../tests/font-inspection-restricted.test.ts)
 compare null-transform outputs byte for byte and repeat transformed
 decodes, checking metrics, variation, character maps and face evidence.
@@ -106,7 +133,7 @@ invocation shares the existing 60-second and 512 MiB ceilings across the archive
 and every font. This internal path has no production caller.
 
 - For manual ZIP, supply a trusted declaration with a simple `.zip` filename,
-  version, `original` for the whole ZIP and licence evidence applying to every
+  version, `original` for the whole ZIP and optional licence evidence applying to every
   font. No member selector is accepted. All font files must pass. Basenames
   must meet the usual filename rules and the resulting TeX names must be
   distinct even across directories.
@@ -115,7 +142,7 @@ and every font. This internal path has no production caller.
   Only `github-releases` selects reviewed ZIP and only `debian-main` selects
   Debian. Never construct a review from a client request. B7–9 still own
   publisher, signature, expiry and source policy checks.
-- Both require explicit unpack permission. The [shared verifier](../packages/database/src/font-archive-inspection.ts)
+- The [shared verifier](../packages/database/src/font-archive-inspection.ts)
   snapshots the declaration or review and checks the outer size and SHA-256
   before Docker. A binary stdin prefix contains that digest and, for a review,
   SHA-256 of the exact UTF-8 member spelling, original digest and four-byte
@@ -195,11 +222,12 @@ legacy slot. Publication, evidence reservation and retention remain separate.
 
 ## Store and Worker handoff
 
-B3 is wired for isolated validation. Production constructs neither side with
-`fontInspection`. There is no environment switch or client field. The
-[Admin API](../apps/admin-api/src/routes/app.ts) and
-[Internal API](../apps/internal-api/src/routes.ts) still use legacy inspection
-until cutover. A [store](../packages/renderer-core/src/font-store.ts) configured
+The [Admin API](../apps/admin-api/src/server.ts), [Internal API](../apps/internal-api/src/server.ts)
+and [Worker](../apps/renderer-worker/src/index.ts) bind `fontInspection`
+at startup using the distinct local accounts `latex-renderer` and
+`latex-render-worker` in `/etc/passwd`. An unavailable or ambiguous identity
+disables transfers. There is no environment switch or client field.
+The [store](../packages/renderer-core/src/font-store.ts) configured
 with the expected Worker UID uses the handoff for direct and streamed uploads
 and unsigned imports. No failure can select the legacy parser.
 
@@ -281,7 +309,7 @@ for direct web fonts and reviewed archive members. The [B11 preparation claim](f
 spends one preparation and holds quota for the whole plan. This approval
 spends one reader attempt for one exact file. It reserves no storage and
 cannot confirm a plan, start a download or exchange a B11 hold. Keep the
-existing B11 direct TTF and OTF batch separate.
+existing B11 direct TTF, OTF and OTC batch separate.
 
 1. At authorization, capture `fontSupplyGeneration(db)`, a fresh server
    operation ID for this inspection and a fixed absolute deadline within
@@ -292,8 +320,8 @@ existing B11 direct TTF and OTF batch separate.
    under the SQLite write lock. Withdraw the grant on cancellation or loss
    of authority. For a preparation also require the live confirmed or
    automatic B11 plan and its hold. Never run during rendering.
-2. Resolve `approved()` independently from the active server review. Verify
-   the [source evidence](font-supply-contract.md#b9-offline-source-reviews)
+2. Resolve `approved()` independently from current source data. Verify
+   the [source evidence](font-supply-contract.md#supplied-github-releases)
    and digest before returning the exact review window, digest and supply.
    Never echo a selection or derive approval from a request, slot, digest
    or receipt. Session and key checks in the adapter are additional guards.
@@ -338,14 +366,13 @@ and publication checks are in place.
 ## Reviewed archive handoff
 
 Use the same internal `dispatchFontSupply` with opaque outer bytes and
-an independent live review on each side. A non-null B6 `member` selects
+independent live verification on each side. A non-null B6 `member` selects
 one exact regular file in a GitHub Releases ZIP or a Debian main package.
 Debian names must start with `usr/share/fonts/` after package framing.
-The review must grant server use, backup, restore and unpacking. The owner
-remains responsible for publisher and package approval, expiry, intended
-use and atomic consumption of the claim across restarts. The internal
+The owner checks publisher and package identity, expiry and operation
+permissions. Consume the claim atomically across restarts. The internal
 [B11 adapter](font-supply-contract.md#supplied-github-releases) connects
-the review store and private staging for supplied GitHub Releases assets.
+the verified source snapshot to private staging for supplied GitHub Releases assets.
 The [Debian B11 adapter](font-debian-source.md#offline-b11-preparation)
 uses the same handoff after confirmation, a committed hold and B8
 verification of one recorded package. Live retrieval, public upload and
@@ -356,7 +383,7 @@ journal, cancellation and replay rules apply. Both the request kind and
 the upload header use `font-archive-v1`. The single file descriptor binds
 the outer size and digest under a fixed label (`artifact.zip` or
 `artifact.deb`). The header digest binds the whole review including the
-literal member, original, output and rights. No path or review is supplied
+literal member, original, output and optional metadata. No path or review is supplied
 by the request. Only [the restricted B5 reader](#b5-archive-inspection)
 opens the archive or parses fonts. Both services verify the outer bytes
 and check the transfer again before completing.
@@ -382,31 +409,24 @@ publish, install or activate a font.
 
 ## Single-Worker readiness (B16)
 
-This validation path covers the complete ordered set of registrations
-on one local Runtime. LuaLaTeX covers every collection face. XeLaTeX has
-the narrower family selection described below. The database
-allows up to 16 files and 64 MiB. The existing B3 transfer and restricted
-reader further limit this attempt to **32 MiB of input and 32 faces total**.
+This validation path covers one provider registration on one local Runtime.
+LuaLaTeX covers every collection face. XeLaTeX has the narrower family
+selection described below. The existing B3 transfer and restricted
+reader limit this attempt to **32 MiB of input and 32 faces total**.
 Reject larger sets without splitting them across attempts. The same limits
-apply to rollback. Production activation remains disabled.
+apply to rollback. This single-registration check alone cannot activate a font.
+For production family updates see [scheduled work](font-fetch.md#scheduled-work-and-release-requirements).
 Uploads and unsigned packs cannot request a switch.
 
-1. After staging, use [dispatchFontSelectionSwitch](../packages/renderer-core/src/font-dispatch.ts)
-   in a fresh reserved B3 workspace. The v2 header binds the operation,
-   revision, expected active operation, action, owner, ordered registration
-   ID and scope pairs, engine and Runtime. Append the verified outputs in
-   that order. One registration retains `dispatchFontSwitch` and the exact
-   v1 format. One digest, request lock and 120-second deadline cover the
+1. After staging, use [dispatchFontSwitch](../packages/renderer-core/src/font-dispatch.ts)
+   in a fresh reserved B3 workspace. The v1 header binds the operation,
+   revision, expected active operation, action, owner, registration ID,
+   scope, engine and Runtime. One digest, request lock and 120-second deadline cover the
    whole transfer. The Worker needs the exact selection and synchronous
    authorization **independently** under normal resource and
    host Runtime admission. Check the font operation, actor, target, source
    policy and cancellation through commit. Pass shutdown and cancellation
    together. Never construct authority from request bytes or a wake hint.
-   Official packs require [B19 evidence](font-supply-contract.md#durable-official-pack-evidence)
-   at staging. For both activation and rollback, the trusted caller supplies
-   `FontSwitchAdmission.verifyPack` by binding `packSwitchVerifier` to current
-   application release pins and the offline verifier. Keep those inputs
-   outside the slot and independent of archived pins.
 2. The Worker takes its own [shared lock on the fonts directory](font-update-restart.md)
    before the Runtime and inspection leases. It checks the running operation
    for activation or the last good success and an empty running slot for rollback.
@@ -436,12 +456,7 @@ Uploads and unsigned packs cannot request a switch.
    with shell escape disabled. No supplied name enters TeX source.
    For LuaLaTeX the original protocol is unchanged.
    It warms all faces and sends the private luaotfload entries as opaque
-   bytes with a four-byte big-endian length, at most 32 MiB in total.
-   For a batch, each nonempty group carries the file's 32-byte SHA-256
-   and a four-byte big-endian group length. Check all groups in order
-   before issuing the challenge. For an official pack, the database also
-   requires a matching Runtime and fresh verification of the stored release
-   graph before that challenge. A refusal ends the waiting reader.
+   Check the cache before issuing the challenge.
 4. On the same attachment the Worker sends the 32-byte SHA-256 of the
    dispatch and fresh verifier challenge, including the lease, nonce,
    ordered registration faces, Runtime, engine and cache digest. Each
@@ -455,8 +470,7 @@ Uploads and unsigned packs cannot request a switch.
    The Worker checks every frame, verified removal, durable files and live
    handoff. The existing database transaction rechecks authority, membership
    and the lease before rotating visibility once. Discard the cache and
-   load response after the attempt. B11 staging and durable B19 pack proofs
-   keep their separate lifetimes.
+   load response after the attempt.
 5. The Worker-owned result contains the request digest, LF and
    `FONT_SWITCHED` only after commit. A lost reply can follow a committed
    switch. Reconcile the operation and active pointer before retrying.
@@ -583,8 +597,7 @@ shutdown signal, verified image, daemon and sandbox throughout.
 The [guest fixture](../deploy/ci/test-hosts/font-handoff-proof.mjs) uses
 the earlier isolated observations as test pins. It issues fresh, short-lived
 reviews for the geometric fixtures only. All three sources are synthetic.
-Direct reviews allow unpacking alone. The archive reviews also grant the
-server, backup and restore rights required for acquisition. Check the outer
+Licence metadata is optional for all fixtures. Check the outer
 bytes and the literal member separately from the reviewed filename. Require
 the ZIP member to reproduce the direct transformed response and the Debian
 member to reproduce the checkout TTF and the earlier inspection frame.

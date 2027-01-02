@@ -52,6 +52,13 @@ function fixture() {
   };
 }
 
+it("previews a source without licence data without inventing a grant", async () => {
+  const f = fixture();
+  f.review.entry.license = null;
+  expect((await f.issue()).details.files[0]?.licenseName).toBe("-");
+  expect(f.review.entry.license).toBeNull();
+});
+
 const rejected = { status: "stopped", reason: "rejected" };
 it("returns only the reviewed display fields and the exact planner receipt, once", async () => {
   const f = fixture();

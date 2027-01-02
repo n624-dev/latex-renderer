@@ -287,7 +287,9 @@ export function createDownloads(options: {
 
     try {
       await watch?.check();
-      const information = await pull(0, 0);
+      const information = options.dispatch
+        ? await options.dispatch.whenAvailable(signal, () => pull(0, 0))
+        : await pull(0, 0);
       signal.throwIfAborted();
       const etag = `"sha256-${target.sha256}"`;
       const range = request.headers.get("Range"),
@@ -348,7 +350,14 @@ export function createDownloads(options: {
                 delivery?.clear();
                 output?.resize(0);
                 const length = Math.min(chunkBytes, span.to - offset + 1);
-                const chunk = await pull(offset, length);
+                // A started download waits until its link expires.
+                const chunk = options.dispatch
+                  ? await options.dispatch.whenAvailable(
+                      signal,
+                      () => pull(offset, length),
+                      Infinity,
+                    )
+                  : await pull(offset, length);
                 const bytes = Buffer.from(chunk.data, "base64");
                 if (
                   chunk.size !== information.size ||

@@ -4,10 +4,10 @@ category: Selbsthosting
 title: Einrichtungsassistent für den Server
 description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf einem vorbereiteten Server im Browser oder Terminal.
 navOrder: 64
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "103bfe3bc2b1"
-translatedFrom: "1984f47ddbe9"
+revision: "9002004667a3"
+translatedFrom: "8f4209d9a7de"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -268,17 +268,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Wiederherstellung ausstehend — `sudo n624-latex server config recover`
 
-## Status der Schriftupdates {#font-status}
+## Schriftarten und Voraussetzungen {#font-status}
 
-Bei bestehenden Installationen zeigen die Browserübersicht und das Terminalmenü die gemeinsamen Regeln dieser Version.
+Auf einem eingerichteten Server finden Sie unter **Schriftarten und Voraussetzungen** im Terminalmenü Hinweise zur Prüfung.
 
-Keine Quellen eingerichtet. Downloads, Updates, Aktivierung und automatische Reparatur sind deaktiviert. Nutzbarkeit und verfügbare Updates sind ungeprüft.
+**Als Administrator anmelden → [Schriftarten](/admin/fonts/) → Externe Schriftarten**
 
-Die Einrichtung kann Ihre Identität als Administrator nicht prüfen und ruft daher Ihre Ziele, Ihr Kontingent und Ihren Verlauf nicht ab.
+Downloads und der Zugriff für normale Benutzer sind auch auf bestehenden Servern standardmäßig deaktiviert. Nur Google Fonts ist vorausgewählt. Das Speichern startet weder Downloads noch automatische Updates. Auch bei deaktivierten Downloads können Sie Dateien hinzufügen.
 
-- **Als Administrator anmelden → [System](/admin/system/) → Eigene Schriftupdates prüfen**
-- CLI mit eigenem Administratorschlüssel verwenden (`admin:system:read`)
-  `n624-latex admin system font-updates --format text`
+Wählen Sie die Quellen aus, erlauben Sie Downloads und speichern Sie die Einstellungen. Erlauben Sie Downloads für normale Benutzer separat.
+
+Ein Administrator erlaubt Downloads von der Quelle. Der Eigentümer aktiviert das Ziel und die wöchentlichen normalen Updates. Die Sicherheitsprüfung läuft automatisch. Festgelegte Versionen und Pausen nach der Wiederherstellung bleiben erhalten.
+
+Alte Versionen bleiben geschützt, bis 30 Tage ohne Verweise vergangen sind. Der Server prüft, ob das Archiv erstellt, geprüft und bereitgestellt wurde und der Sicherungsprozess die Schriftarten vollständig gelesen hat. Dasselbe Archiv muss in der aktuellen Generation erfolgreich verifiziert worden sein.
+
+Die Entfernung wartet nicht auf das Ende des Uploads. Bei Uploadfehlern erhalten Sie weiterhin eine Benachrichtigung.
+
+Mit diesem Befehl sehen Sie Ihre eigenen Updateziele und deren Verlauf. Ihr eigener Administratorschlüssel benötigt Leserechte für Systeminformationen `admin:system:read`. Der feste Wert für das Entfernen alter Versionen gibt keine Auskunft über den laufenden Betrieb.
+
+`n624-latex admin system font-updates --format text`
 
 ## Benachrichtigungsversand {#notification-delivery}
 

@@ -1,5 +1,7 @@
 import { observeStatus } from "../services/audit-operations.js";
 import { createConnection } from "node:net";
+import { readFileSync } from "node:fs";
+import { processIdentity } from "../../../../deploy/scripts/management-work.mjs";
 import { Hono } from "hono";
 import { z } from "zod";
 import { adminMutationReasonSchema } from "@latex-renderer/contracts";
@@ -25,6 +27,14 @@ const nextRun = z.string().nullable().optional();
 const statusFields = z.object({
   backup: unitStatus,
   verification: unitStatus,
+  automaticVerification: z
+    .enum(["after_backup", "waiting", "no_key", "disabled", "unknown"])
+    .optional()
+    .catch(undefined),
+  verificationOutcome: z
+    .enum(["succeeded", "failed"])
+    .optional()
+    .catch(undefined),
   latestVerification: z
     .object({ archive: z.string(), verifiedAt: z.string() })
     .nullable(),
@@ -165,11 +175,33 @@ function requestRetention(
   return requestBackup(timeoutMs, `retention ${JSON.stringify(options)}`, true);
 }
 
+export interface RetirementGuard {
+  current(): boolean;
+  release(): void;
+}
+
+function liveHolder(pid: number, start: string) {
+  try {
+    const state = /^State:\s+(\w)/m.exec(
+      readFileSync(`/proc/${pid}/status`, "utf8"),
+    )?.[1];
+    return (
+      !!state &&
+      !["X", "Z"].includes(state) &&
+      processIdentity(pid)?.start === start
+    );
+  } catch {
+    return false;
+  }
+}
+
 function requestBackup(
   timeoutMs: number,
   action: string,
   retention = false,
+  hold?: (guard: RetirementGuard) => void,
 ): Control {
+  const started = performance.now();
   const socket = createConnection("/run/latex-renderer-backup-control.sock");
   const closed = new Promise<void>((resolve) => {
     // The service cannot run longer than this, even if the caller gave up.
@@ -186,6 +218,35 @@ function requestBackup(
     const finish = (result?: object) => {
       if (settled) return;
       settled = true;
+      if (result && hold) {
+        const parsed = z
+          .object({
+            holder: z.object({
+              pid: z.int().positive(),
+              start: z.string().regex(/^\d+$/),
+            }),
+          })
+          .safeParse(result);
+        if (parsed.success) {
+          const { pid, start } = parsed.data.holder;
+          // Leave ample time before systemd's 60-second service limit.
+          // Recheck the actual holder even while SQLite blocks event delivery.
+          hold({
+            current: () =>
+              !socket.destroyed &&
+              socket.writable &&
+              !socket.readableEnded &&
+              performance.now() - started < 30000 &&
+              liveHolder(pid, start),
+            release: () => {
+              socket.end();
+            },
+          });
+          resolve(result);
+          return;
+        }
+        result = undefined;
+      }
       if (result) resolve(result);
       else reject(unavailable());
       socket.end();
@@ -254,8 +315,15 @@ export function createBackupControls(minFreeStorageBytes: number) {
   return {
     change,
     changeQueue,
-    status: () =>
-      read("status", (timeoutMs) => requestBackup(timeoutMs, "status")),
+    verifyLatest: () =>
+      change((timeoutMs) => requestBackup(timeoutMs, "verify")),
+    // Retirement must not join a request started before exclusive admission.
+    status: (hold?: (guard: RetirementGuard) => void) =>
+      hold
+        ? readQueue((timeoutMs) =>
+            requestBackup(timeoutMs, "status retirement", false, hold),
+          )
+        : read("status", (timeoutMs) => requestBackup(timeoutMs, "status")),
     retention: (proposedPolicy?: z.infer<typeof limits>) =>
       read(`retention ${JSON.stringify(proposedPolicy)}`, (timeoutMs) =>
         requestRetention(timeoutMs, minFreeStorageBytes, proposedPolicy),

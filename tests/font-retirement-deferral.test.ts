@@ -59,15 +59,15 @@ it("keeps collection disabled and records only fixed reasons for real deferrals"
 });
 
 it("looks up the owner's retained operation beyond both history limits", async () => {
-  const { db, pack, target, first, begin, status, slot } = await fixture();
-  const other = pack.updates.create("bob", "official-pack", "collection");
-  const { request } = pack.prepare(4);
+  const { db, provider, target, first, begin, status, slot } = await fixture();
+  const other = provider.updates.create("bob", "debian-main", "collection");
+  const { request } = provider.prepare(4);
   for (let i = 0; i < 51; i++) {
     const id = `updop_retry_${i}`;
-    pack.updates.start(target, pack.revision(), { id, ...request });
-    pack.updates.fail(id, "validation");
+    provider.updates.start(target, provider.revision(), { id, ...request });
+    provider.updates.fail(id, "validation");
   }
-  expect(pack.updates.history(target).some(({ id }) => id === first)).toBe(
+  expect(provider.updates.history(target).some(({ id }) => id === first)).toBe(
     false,
   );
   begin()("exclusion_unavailable");

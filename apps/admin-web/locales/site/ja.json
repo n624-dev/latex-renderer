@@ -24,7 +24,8 @@
   "themeLabel": "表示: {theme}",
   "themeAria": "表示テーマを変更。現在は{theme}",
   "sessionError": "セッションを確認できません。",
-  "sessionReload": "セッションを再読み込みしてください。",
+  "sessionReload": "ページを再読み込みしてください。",
+  "reloadPage": "再読み込み",
   "signOutError": "ログアウトできませんでした。",
   "table": "表",
   "codeExample": "コード例",
@@ -100,6 +101,10 @@
   "notFoundInstruction": "URLを確認するか、{homeLink}。",
   "invalidResponse": "サーバーから不正な応答が返されました。",
   "signInError": "ログインできませんでした。",
+  "signInIncomplete": "ログインは完了していません。もう一度お試しください。",
+  "signInTimeout": "ログインの有効時間が過ぎました。もう一度お試しください。",
+  "signInUnavailable": "いまはログインできません。しばらくしてからもう一度お試しください。",
+  "signInContact": "ログインできませんでした。管理者に連絡してください。",
   "cloudflareLogin": "Cloudflare Accessで続行",
   "loginName": "ログイン名",
   "password": "パスワード",
@@ -136,5 +141,5 @@
   "renderStopped": "レンダリング処理が停止しているか、状態を確認できません。",
   "configError": "ログイン方式の設定を確認できません。管理者へ連絡してください。",
   "identityProvider": "IDプロバイダー",
-  "installHeading": "コマンドラインクライアントのインストール"
+  "installHeading": "コマンドライン版をインストール"
 }

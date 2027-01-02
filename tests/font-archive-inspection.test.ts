@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { planFetchedFont } from "@latex-renderer/database/font-handoff";
 import { sha256Hex } from "@latex-renderer/shared";
 import { prepareFontArchive } from "../apps/renderer-worker/src/font-archive-inspection.js";
 import { reviewAxis } from "./helpers/font-archive.js";
@@ -60,6 +61,9 @@ it("binds both snapshots, the exact spelling and review without passing a path",
     expect(plan.prefix.readUInt32BE(96)).toBe(original.length);
     plan.checkInput(artifact);
     expect(() => plan.checkInput(Buffer.alloc(artifact.length))).toThrow();
+    expect(() =>
+      plan.verify(Buffer.alloc(artifact.length), reply(record())),
+    ).toThrow();
     const result = plan.verify(artifact, reply(record()));
     expect(result).toMatchObject({
       artifactBytes: artifact,
@@ -81,13 +85,13 @@ it("binds both snapshots, the exact spelling and review without passing a path",
   }
 });
 
-it("requires a declaration for manual ZIP and rejects selection fields, mismatched sources and absent rights", () => {
+it("requires a declaration for manual ZIP and rejects selection fields and mismatched sources independently of licence metadata", () => {
   const denied = manual();
   denied.license.rights.unpack = "unknown";
+  expect(() => prepareFontArchive(denied, artifact)).not.toThrow();
   const wrong = review();
   wrong.entry.source.source = "fontsource";
   for (const input of [
-    denied,
     wrong,
     { ...manual(), filename: "Package.deb" },
     { ...manual(), member: name },
@@ -118,7 +122,7 @@ it("rejects the entire response on truncation, extra bytes, aliases, forged meta
     reply(record("Published.ttf")),
     reply(record(name, { sha256: "0".repeat(64) })),
     reply(record(name, { faces: [{ ...face, weight: 500 }] })),
-    reply(record(name, { faces: [{ ...face, fsType: 2 }] })),
+    reply(record(name, { faces: [{ ...face, fsType: 65536 }] })),
   ])
     expect(() => plan.verify(artifact, body)).toThrow();
   const wrong = review();
@@ -143,4 +147,50 @@ it("rejects the entire response on truncation, extra bytes, aliases, forged meta
       zip.verify(artifact, reply(record(), record(other))),
     ).toThrow();
   expect(() => zip.verify(artifact, Buffer.from([17]))).toThrow();
+});
+
+it("keeps reviewed member selection separate from fetched archive framing", () => {
+  const reviewed = prepareFontArchive(review(), artifact);
+  const fetched = planFetchedFont({
+    filename: "release.zip",
+    original: identity(artifact),
+  });
+  const body = reply(record());
+  const framed = Buffer.concat([Buffer.from(sha256Hex(artifact), "hex"), body]);
+  expect(reviewed.verify(artifact, body).files[0]?.inspection.filename).toBe(
+    "Published.ttf",
+  );
+  expect(fetched.verify(artifact, framed).files[0]).toMatchObject({
+    member: name,
+    inspection: { filename: "Axis.ttf", original: identity(original) },
+  });
+  expect(() => reviewed.verify(artifact, framed)).toThrow();
+  expect(() => fetched.verify(artifact, body)).toThrow();
+  expect(() => reviewed.verify(artifact, reply(record("other.ttf")))).toThrow();
+  expect(() => fetched.verify(Buffer.alloc(artifact.length), framed)).toThrow();
+});
+
+it("admits a complete fetched archive above the upload limit without accepting a prefix", () => {
+  const fetched = planFetchedFont({
+    filename: "bundle.zip",
+    original: identity(artifact),
+  });
+  const manualZip = prepareFontArchive(manual(), artifact);
+  const members = Array.from({ length: 65 }, (_, i) =>
+    record("fonts/Face" + String(i) + ".ttf"),
+  );
+  const response = (count: number) =>
+    Buffer.concat([
+      Buffer.from(sha256Hex(artifact), "hex"),
+      reply(...members.slice(0, count)),
+    ]);
+  expect(() =>
+    manualZip.verify(artifact, reply(...members.slice(0, 18))),
+  ).toThrow();
+  expect(fetched.verify(artifact, response(18)).files).toHaveLength(18);
+  expect(fetched.verify(artifact, response(64)).files).toHaveLength(64);
+  expect(() => fetched.verify(artifact, response(65))).toThrow();
+  expect(() =>
+    fetched.verify(artifact, response(18).subarray(0, -1)),
+  ).toThrow();
 });

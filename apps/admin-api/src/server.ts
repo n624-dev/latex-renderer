@@ -25,6 +25,7 @@ import {
   validPortEnvironment,
 } from "@latex-renderer/shared";
 import { createAdminApp, type AdminDependencies } from "./app.js";
+import { startFontServices } from "./services/font-startup.js";
 import { createBackupControls } from "./routes/backups.js";
 import { hostnameEvidence } from "./services/hostname-evidence.js";
 import { NotificationDelivery } from "./services/notification-delivery.js";
@@ -158,6 +159,10 @@ const deps: AdminDependencies = {
 };
 await reconcileFontUpdateOnStartup(database, deps.storageRoot);
 deps.backupControls = createBackupControls(deps.minFreeStorageBytes);
+const fonts = await startFontServices(
+  deps,
+  process.env.BACKUP_SOURCE_COORDINATION_DIR,
+);
 if (deps.deploymentMode === "standalone")
   deps.hostnameEvidence = hostnameEvidence(
     deps.browserAuth,
@@ -189,13 +194,16 @@ startHttpService(
         deps.hostnameEvidence?.busyUntil() ?? 0,
         delivery.busyUntil(),
         monitor.busyUntil(),
+        fonts?.busyUntil() ?? 0,
       ),
-    onIdle: () => {
+    onIdle: async () => {
+      await fonts?.stop();
       monitor.stop();
       clearInterval(deliveryTimer);
       database.close();
     },
     onListening: (info) => {
+      fonts?.start();
       monitor.start();
       void delivery.tick();
       deliveryTimer = setInterval(() => void delivery.tick(), 10_000).unref();

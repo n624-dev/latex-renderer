@@ -98,7 +98,10 @@ describe("public documentation CI validation", () => {
         admin.retentionLatestLocalBackup,
         admin.backupLastCheck,
         admin.backupNextCleanup,
-        admin.backupFileName,
+        admin.storedBackups,
+        admin.backupKeepVerified,
+        admin.backupToDelete,
+        admin.backupToKeep,
       ])
         expect(backups).toContain(label);
       const labels = appCatalog(locale);
@@ -107,6 +110,8 @@ describe("public documentation CI validation", () => {
         labels.cleanupReviewRemaining,
       ])
         expect(page("projects")).toContain(`**${label}**`);
+      expect(page("web")).toContain(`**${labels.more}**`);
+      expect(page("web")).toContain(`**${labels.chooseFixed}**`);
       expect(page("web")).toContain(labels.retentionHours);
       expect(page("web")).toContain(labels.inheritRetention);
       expect(page("self-hosting")).toContain("`operator.managerBuilder=true`");

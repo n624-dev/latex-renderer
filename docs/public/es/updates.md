@@ -4,20 +4,22 @@ category: Alojamiento propio
 title: Actualizar el servidor o volver a una versión anterior
 description: Aplica una versión estable, comprueba el resultado y elige una vía de recuperación si falla.
 navOrder: 68
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "dc4823f7553f"
-translatedFrom: "0197dee4d0f3"
+revision: "1ecf570a9457"
+translatedFrom: "ca25b516d907"
 ---
 
 ## Cambios de permisos desde v1.12.2 Stable {#permission-changes}
 
 Dos permisos opcionales permiten descargar y registrar solo tus fuentes privadas. Se excluyen las compartidas y las de otras personas. Ambos están desactivados por defecto. Actualizar, reconectar o rotar claves no los añade automáticamente a consentimientos existentes, permisos `mcp` antiguos ni claves.
 
-- Para Remote MCP y MCP público, vuelve a conectarte, marca `mcp:fonts:prepare` en la página de consentimiento de Renderer, aprueba y actualiza la lista de herramientas.
-- Para Local MCP, pide al administrador una nueva clave API de renderizado con `render:fonts:prepare` y los cuatro permisos existentes (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Configúrala en la conexión.
+- Para Remote MCP y MCP público, vuelve a conectarte, marca **Permitir descargar y registrar fuentes personales** (`mcp:fonts:prepare`) en la página de consentimiento de Renderer, aprueba y actualiza la lista de herramientas.
+- `render:fonts:prepare` — Local MCP solo podrá obtener y registrar las fuentes privadas del titular de la clave. Si no se marca la opción, la herramienta no aparecerá en la lista. Hasta que la herramienta esté disponible, este permiso no aparecerá en el formulario web de emisión de claves. También se requieren `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotación, las actualizaciones y la reconexión no añaden el permiso a las claves existentes.
 
-Sin ese permiso, la herramienta seguirá oculta tras su publicación. Solo se guarda tu elección. La descarga, el registro, la eliminación de versiones antiguas y la publicación de la herramienta siguen desactivados en producción.
+Sin ese permiso, la herramienta seguirá oculta tras su publicación. Solo se guarda tu elección.
+
+Los administradores pueden guardar todos los ajustes de fuentes externas en una sola solicitud a la API de administración. Las descargas y el acceso de usuarios normales están desactivados por defecto, también en servidores existentes. Solo Google Fonts está preseleccionado. Guardar no inicia descargas ni actualizaciones automáticas.
 
 Para los administradores del servidor, solo `backup request` obtiene acceso de lectura a cuatro propiedades de `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) para mostrar la hora de la próxima copia automática. No puede cambiar temporizadores, consultar otros ni listar tareas. Con políticas antiguas puede faltar la hora.
 
@@ -25,27 +27,31 @@ Tras el arranque, `latex-renderer-ingress-completion.service` comprueba la recup
 
 ## Antes de actualizar {#更新する前に}
 
-Los administradores pueden consultar sus ajustes de actualización de fuentes, almacenamiento y operaciones recientes.
+En [Administración](/admin/fonts/), elige los orígenes y revisa las fuentes compartidas y el resultado de la última actualización. Consulta el espacio usado en [Fuentes](/app/fonts/).
 
-**[Sistema](/admin/system/) → Consultar tus actualizaciones de fuentes**
+Abre el menú al final de la fila para desactivar o eliminar una fuente compartida. Despliega su nombre para ver por qué están desactivadas las actualizaciones automáticas. Las fuentes añadidas manualmente no se actualizan automáticamente.
 
-Elige Editar en el destino. Ajusta cada opción por separado. Desactivar el destino conserva ambas preferencias de actualización. La versión fijada es de solo lectura. Escribe un motivo para el registro (hasta 500 caracteres) y guarda. Si hay un conflicto o dudas, revisa la configuración tras la recarga.
+Puede añadir archivos aunque las descargas estén desactivadas. El uso de la cuenta incluye las reservas activas. La cuota restante no garantiza espacio libre en disco.
 
-No hay orígenes configurados. Las descargas, actualizaciones, activación y reparación automática están desactivadas. Se desconoce si hay fuentes listas o actualizaciones disponibles. El uso de la cuenta incluye las reservas activas. La cuota restante no garantiza espacio libre en disco.
+Un administrador permite descargar desde la fuente. El propietario activa el destino y las actualizaciones normales semanales. La seguridad se comprueba automáticamente. Se mantienen las versiones fijas y las pausas tras la restauración.
 
 Si se canceló una actualización porque cambió la ubicación de almacenamiento, el historial muestra ese motivo.
 
 La actualización correcta sigue en el historial. Si se eliminó la versión, el historial indica que ya no puedes volver a ella.
 
-La retirada de versiones antiguas está desactivada. Incluso con el historial abreviado, cada destino puede mostrar el último motivo de aplazamiento registrado y la hora de comprobación (UTC). Se desconoce el estado actual de las copias. Sin registro no se puede deducir que se aplazara la retirada ni que sea segura.
+Las versiones antiguas quedan protegidas hasta que pasen 30 días sin referencias. El servidor comprueba que se haya terminado de crear, inspeccionar y publicar el archivo y que el proceso de copia haya terminado de leer las fuentes. El mismo archivo debe superar la verificación en la generación actual.
+
+La eliminación no espera a que termine el envío. Los fallos de envío se siguen notificando.
+
+Incluso con el historial abreviado, cada destino puede mostrar el último motivo de aplazamiento registrado y la hora de comprobación. Se desconoce el estado actual de las copias. Sin registro no se puede deducir que se aplazara la retirada ni que sea segura.
+
+El comando muestra hasta 10 destinos y las 10 últimas operaciones de cada uno. El valor fijo de la retirada de versiones no indica si está en marcha.
 
 `n624-latex admin system font-updates --format text`
 
-Elige un destino propio existente. El ejemplo activa el destino y las actualizaciones de seguridad y desactiva las normales semanales. Las tres opciones están desactivadas por defecto. Sustituye el ID, la revisión y el motivo. Si hay conflicto, vuelve a consultar. Guardar no inicia actualizaciones.
+Elige un destino propio existente. El ejemplo activa el destino y las actualizaciones normales semanales y desactiva las de seguridad. Las tres opciones están desactivadas por defecto. Sustituye el ID, la revisión y el motivo. Si hay conflicto, vuelve a consultar. Guardar no inicia actualizaciones. Solo las actualizaciones normales semanales pueden ejecutarse automáticamente. Para guardar necesitas `admin:system:write`.
 
-`admin:system:write`
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Qué quieres cambiar | Dónde hacerlo |
 | --- | --- |

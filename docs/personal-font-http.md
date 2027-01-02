@@ -78,5 +78,5 @@ HTTP exchange. The reader checks the binding, operation and request hashes,
 the exact credential and security versions. The fixture allows lookup for
 120 seconds from its fixed start, including after the 60-second confirmation
 window. Expiry hides the result. It does not collect rows or set a production
-retention policy. The real ledger stays empty. Production acquisition,
-registration and recovery remain disabled.
+retention policy. This offline HTTP fixture has no production route. Browser additions use
+[family transfers](font-fetch.md#browser-handoff).

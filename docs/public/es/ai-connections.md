@@ -4,10 +4,10 @@ category: IA y MCP
 title: Conexiones con IA (Tu propio servidor)
 description: Conecta ChatGPT o Claude a tu propio Renderer y gestiona el acceso.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.9.0"
-revision: "9817be0eb583"
-translatedFrom: "bad5ca51c41a"
+revision: "7f57ba9cc7db"
+translatedFrom: "dfd0754ec736"
 ---
 
 Usa esta guía para conectarte a tu propio servidor a través de la pasarela pública. [Conexiones con IA (Este sitio)](/es/docs/mcp/)
@@ -71,7 +71,7 @@ Con versiones anteriores de Renderer por HTTPS, la pasarela muestra la casilla d
 
 Si se le pide que elija un permiso, vuelva atrás y seleccione uno. Al conectar por código con un agente antiguo, Renderer solo muestra la casilla de cancelación si la aplicación lo solicita. Está desmarcada de forma predeterminada. No puede conceder permiso para borrar por esta vía.
 
-En la pasarela, revisa **Servidor**, **Cuenta** y **Permisos**. Elige **Confirmar la conexión**.
+En la pasarela, revisa **Servidor**, **Cuenta** y **Permisos**. Si falta la dirección o el nombre de la cuenta, despliega la entrada para ver su identificador. Si todo coincide, elige **Permitir la conexión**.
 
 **Primer mensaje para comprobar la conexión**
 

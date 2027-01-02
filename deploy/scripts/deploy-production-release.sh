@@ -533,11 +533,11 @@ if [ "$runtime_restore" = gated ]; then
 fi
 prepare_output_for_release "$source_root" --install-tools
 if [ -f "$source_root/deploy/systemd/latex-renderer-backup-control.socket" ]; then
-  install -o root -g root -m 0644 \
-    "$source_root/deploy/systemd/latex-renderer-backup.service" \
-    "$source_root/deploy/systemd/latex-renderer-backup-control.socket" \
-    "$source_root/deploy/systemd/latex-renderer-backup-control@.service" \
-    "$source_root/deploy/systemd/latex-renderer-backup-verify.service" /etc/systemd/system/
+  for unit in latex-renderer-backup.service latex-renderer-backup-control.socket \
+    latex-renderer-backup-control@.service latex-renderer-backup-verify.service; do
+    if [ -L "/etc/systemd/system/$unit" ]; then continue; fi
+    install -o root -g root -m 0644 "$source_root/deploy/systemd/$unit" /etc/systemd/system/
+  done
   systemctl daemon-reload
 fi
 if [ -f "$source_root/deploy/systemd/latex-renderer-host-runtime-refresh.path" ]; then

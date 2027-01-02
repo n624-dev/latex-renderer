@@ -60,6 +60,23 @@ it.each(["en", "ja"] as const)(
           "GET /admin/api/v1/system/status",
         );
       }
+      await search.fill("Idempotency-Key");
+      const request = rows.first();
+      for (const width of [1280, 320]) {
+        await page.setViewportSize({ width, height: 760 });
+        expect(
+          await request.locator('td[data-label="HTTP"]').innerText(),
+        ).not.toContain("Idempotency-Key");
+        expect(
+          await request.locator("td").nth(3).getAttribute("data-label"),
+        ).toBe(adminCatalog(locale).httpHeaders);
+        expect(await request.locator("td").nth(3).textContent()).toContain(
+          "Idempotency-Key",
+        );
+        expect(
+          await request.evaluate((el) => el.scrollWidth <= el.clientWidth),
+        ).toBe(true);
+      }
       await search.fill("admin:tex-environment:write");
       expect(await rows.count()).toBeGreaterThan(1);
       expect(await main.locator("details[open]").count()).toBe(1);

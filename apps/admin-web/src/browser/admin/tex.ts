@@ -1,3 +1,4 @@
+import { dateHtml, formatDate } from "../format.js";
 import {
   record,
   isString,
@@ -9,6 +10,7 @@ import {
   readResponseField,
   isNumber,
 } from "./response-fields.js";
+import { statusBadge } from "../status.js";
 import { hasText, readPage } from "./list-responses.js";
 import {
   managementRefresh,
@@ -308,6 +310,20 @@ export function createTex(view: AdminView) {
   } = view;
   const t = adminMessage;
   const label = (key: Parameters<typeof t>[0]) => esc(t(key));
+  const languageSettings = (country?: string | null) =>
+    t("languageDisplaySettings") + (country ? " (" + country + ")" : "");
+  const errorText = (error: string) =>
+    error === "Verification failed" ? t("texVerificationFailed") : error;
+  const operationNames = new Map(
+    Object.entries({
+      apply: t("texApplyHistory"),
+      reconcile: t("texReconcile"),
+      refresh: t("checkForScheduledTexUpdates"),
+      rollback: t("stepTexRestore"),
+      revalidate: t("stepTexVerify"),
+      cleanup: t("cleanUpUnusedImages"),
+    }),
+  );
   const languageCodes = new Map(
     Object.entries({
       arabic: "ar",
@@ -339,7 +355,8 @@ export function createTex(view: AdminView) {
     const name = item.id.replace(/^collection-lang/, "");
     const group = languageGroups.get(name);
     if (group) return t(group);
-    const code = languageCodes.get(name);
+    const code =
+      languageCodes.get(name) ?? (/^[a-z]{2}$/i.test(name) ? name : undefined);
     if (code) {
       languageLabels ??= new Intl.DisplayNames(
         document.documentElement.lang || "en",
@@ -349,13 +366,18 @@ export function createTex(view: AdminView) {
     }
     return item.description || item.name || item.id;
   }
-  function texSelectorDisplay(selector: TexSelector | null | undefined) {
+  function texSelectorDisplay(
+    selector: TexSelector | null | undefined,
+    showDigest = false,
+  ) {
     if (!selector) return adminMessage("notSet");
     if (selector.mode === "latest") return adminMessage("latestVersion");
     if (selector.mode === "weekly")
       return `${adminMessage("weeklyBuild")} ${selector.value}`;
     if (selector.mode === "monthly")
       return `${adminMessage("texUpdateMonthly")} ${selector.value}`;
+    if (!showDigest && selector.mode === "digest")
+      return adminMessage("digestAdvanced");
     return selector.value || selector.mode;
   }
   function texRuntimeVersion(runtime: TexRuntime) {
@@ -369,12 +391,13 @@ export function createTex(view: AdminView) {
   }
   let names = new Map<string, string>();
   const languageNames = (ids: string[]) =>
-    ids.map((id) => names.get(id) ?? id).join(", ") || t("none");
+    ids.map((id) => names.get(id) ?? texLanguageLabel({ id })).join(", ") ||
+    t("none");
   function runtime(value: TexRuntime | null | undefined) {
     if (!value) return label("none");
     return `<dl class="kv"><dt>${label("version")}</dt><dd><strong>${esc(texRuntimeVersion(value))}</strong></dd>
  <dt>${label("language")}</dt><dd>${esc(languageNames(value.languages ?? []))}</dd>
- <dt>${label("appliedAt")}</dt><dd>${esc(fmt(value.appliedAt))}</dd></dl>`;
+ ${value.appliedAt ? `<dt>${label("appliedAt")}</dt><dd><time>${esc(fmt(value.appliedAt))}</time></dd>` : ""}</dl>`;
   }
   function fingerprint(value: TexRuntime | null | undefined, title: string) {
     if (!value) return "";
@@ -540,8 +563,9 @@ export function createTex(view: AdminView) {
                   ok.textContent = t("texEnvironmentOperationSucceeded");
                 else if (op.status === "failed") ok.textContent = "";
                 else
-                  err.textContent =
-                    op.error || t("texEnvironmentOperationFailed");
+                  err.textContent = op.error
+                    ? errorText(op.error)
+                    : t("texEnvironmentOperationFailed");
               }
               setBusy(started);
               watchState(started);
@@ -660,6 +684,9 @@ export function createTex(view: AdminView) {
         ? `<time datetime="${esc(checkedAt)}">${esc(fmt(checkedAt))}</time>`
         : "";
       const securityUpdate = state.current?.securityUpdate;
+      const advisories = securityUpdate
+        ? [...securityUpdate.advisoryIds, ...securityUpdate.cves].join(", ")
+        : "";
       const pause =
         state.securityDowngradePause ?? state.lastSecurityDowngradeCheck;
       const downgradeCheck = state.securityDowngradePause
@@ -667,15 +694,23 @@ export function createTex(view: AdminView) {
         : state.lastSecurityDowngradeCheck;
       const downgradeNotice = pause
         ? `<div class="notice warning wide" data-icon="warning"><div>
-    <p>${esc(pause.reason === "Signed-advisory protection and automatic TeX image refresh are paused while the recovery release is active." ? t("texRecoveryPause") : pause.reason)} <code>${esc(pause.releaseId)}</code></p><p class="small muted">${esc(fmt(pause.pausedAt))}</p>
+    <p>${esc(pause.reason === "Signed-advisory protection and automatic TeX image refresh are paused while the recovery release is active." ? t("texRecoveryPause") : pause.reason)} <code>${esc(pause.releaseId)}</code></p><p class="small muted" data-dated>${dateHtml(fmt(pause.pausedAt))}</p>
     ${
       downgradeCheck
-        ? `<dl class="kv"><dt>${label("lastVerification")}</dt><dd>${esc(fmt(downgradeCheck.checkedAt))}</dd>
+        ? `<dl class="kv"><dt>${label("lastVerification")}</dt><dd><time>${esc(fmt(downgradeCheck.checkedAt))}</time></dd>
       <dt>${label("result")}</dt><dd>${label(securityStatusLabels[downgradeCheck.status])}</dd></dl>`
         : ""
     }
   </div></div>`
         : "";
+      function fix(digest: string | null) {
+        if (!digest) return label("texNoFix");
+        // Advisory expiry and the currently selected version are not fix dates.
+        const date = [state.current, state.previous].find(
+          (runtime) => runtime?.baseDigest === digest && runtime.snapshotDate,
+        )?.snapshotDate;
+        return `<details><summary>${label("texFixCandidate")}${date ? ` <time>${esc(date)}</time>` : ""}</summary><code>${esc(digest)}</code></details>`;
+      }
       const advisoryNotices = (
         [
           [state.runningAffectedImage, "texRunningAffectedImage"],
@@ -693,34 +728,43 @@ export function createTex(view: AdminView) {
           .map(
             (
               entry,
-            ) => `<li><code>${esc([entry.id, ...entry.cves].join(", "))}</code><span>${label(severityLabels[entry.severity])}</span>
-        <span>${entry.fixedDigest ? label("texFixCandidate") + " <code>" + esc(entry.fixedDigest) + "</code>" : label("texNoFix")}</span></li>`,
+            ) => `<li><code>${esc([entry.id, ...entry.cves].join(", "))}</code><span>${label("texSeverity")} ${label(severityLabels[entry.severity])}</span>
+        <div>${fix(entry.fixedDigest)}</div></li>`,
           )
           .join("")}</ul>
-        ${warning.retryAt && !state.securityDowngradePause ? `<p>${esc(adminMessage("texSecurityRetryDue", { time: fmt(warning.retryAt) }))}</p>` : ""}
+        ${warning.retryAt && !state.securityDowngradePause ? `<p data-dated>${dateHtml(fmt(warning.retryAt), (time) => adminMessage("texSecurityRetryDue", { time }))}</p>` : ""}
       </div></div>`
             : "",
         )
         .join("");
+      const securitySetting =
+        securityEnabled === undefined && status !== "unconfigured"
+          ? "couldNotVerifyStatus"
+          : securityEnabled == null
+            ? "notSet"
+            : securityEnabled
+              ? "enabled"
+              : "disabled";
       const securityValue =
         securityEnabled == null ? "" : String(securityEnabled);
 
       const info = `${advisoryNotices}${downgradeNotice}
-    ${state.lastApplyError ? `<div class="notice warning previous-failure" data-icon="warning"><div><strong>${label("thePreviousTexEnvironmentChangeFailed")}</strong><p>${esc(state.lastApplyError)}</p></div></div>` : ""}
+    ${state.lastApplyError ? `<div class="notice warning previous-failure" data-icon="warning"><div><strong>${label("thePreviousTexEnvironmentChangeFailed")}</strong><p>${esc(errorText(state.lastApplyError))}</p></div></div>` : ""}
     <div class="pair" id="tex-environments"><section><h2>${label("currentEnvironment")}</h2>${runtime(state.current)}</section>
     <section><h2>${label("previousWorkingEnvironment")}</h2>${runtime(state.previous)}
     ${owner ? `<div class="actions after-block"><button data-tex-action type="button" id="tex-rollback" ${state.previous ? "" : "disabled"}>${label("restoreThePreviousWorkingEnvironment")}</button></div>` : ""}</section></div>
     <details class="after-block" id="tex-fingerprints"><summary>${label("environmentDetails")}</summary>${fingerprint(state.current, t("currentEnvironment"))}${fingerprint(state.previous, t("previousWorkingEnvironment"))}<p>${label("distributionSourceDetails")} <code>${esc(images.repository || "—")}</code></p></details>
     <section class="sec" id="tex-policy"><h2>${label("updatePolicy")}</h2>
-    <dl class="kv"><dt>${label("selectionMethod")}</dt><dd><code>${esc(texSelectorDisplay(desired.periodSelector ?? desired.selector))}</code></dd>
+    <dl class="kv"><dt>${label("selectionMethod")}</dt><dd>${esc(texSelectorDisplay(desired.periodSelector ?? desired.selector))}</dd>
     <dt>${label("normalTexUpdates")}</dt><dd>${label(cadenceLabels[normalMode])}</dd>
-    <dt>${label("securityTexUpdates")}</dt><dd>${label(securityEnabled == null ? "notSet" : securityEnabled ? "enabled" : "disabled")}
-    ${statusLabel ? `<p class="${status?.endsWith("-failed") ? "warnline" : "muted"}">${label(statusLabel)}</p>${checkTime && (!lastStatus || status === lastStatus) ? `<p class="muted small">${checkTime}</p>` : ""}` : ""}
-    ${lastStatusLabel && lastStatus !== status && checkTime ? `<dl class="kv"><dt>${label("lastVerification")}</dt><dd>${label(lastStatusLabel)}<p class="small muted">${checkTime}</p></dd></dl>` : ""}
-    ${securityUpdate ? `<code>${esc([...securityUpdate.advisoryIds, ...securityUpdate.cves].join(", "))}</code>` : ""}</dd></dl>
+    <dt>${label("securityTexUpdates")}</dt><dd>${label(securitySetting)}</dd>
+    ${statusLabel ? `<dt>${label("status")}</dt><dd class="${status?.endsWith("-failed") ? "warnline" : "muted"}">${label(statusLabel)}</dd>` : ""}
+    ${lastStatusLabel && lastStatus !== status && checkTime ? `<dt>${label("lastVerification")}</dt><dd>${label(lastStatusLabel)}</dd>` : ""}
+    ${checkTime && (lastStatusLabel || (statusLabel && !lastStatus)) ? `<dt>${label("checkedAt")}</dt><dd>${checkTime}</dd>` : ""}
+    ${advisories ? `<dt>${label("securityAdvisories")}</dt><dd><code>${esc(advisories)}</code></dd>` : ""}</dl>
     ${
       owner
-        ? `${refreshDisabled ? `<p id="tex-refresh-disabled">${label("normalTexRefreshDisabled")}</p>` : heavy}
+        ? `${refreshDisabled ? `<p id="tex-refresh-disabled">${label("normalTexRefreshDisabled")}</p>` : ""}
     <div class="actions"><button id="tex-policy-edit" data-tex-action>${label("changeUpdatePolicy")}</button><button id="tex-refresh" data-tex-action ${refreshDisabled ? 'disabled aria-describedby="tex-refresh-disabled"' : ""}>${esc(refreshTitle)}</button></div>`
         : ""
     }</section>`;
@@ -790,7 +834,7 @@ export function createTex(view: AdminView) {
     <div class="actions"><button id="tex-select-all" ${languages.catalogUnavailable ? "disabled" : ""}>${label("selectAll")}</button><button id="tex-clear-all">${label("deselectAll")}</button></div></div>
     <p class="small muted" id="tex-recommended-title" ${recommended.length ? "" : "hidden"}>${label("recommended")}</p><div class="checks" id="tex-recommended-languages">${languageRows(recommended)}</div>
     <p class="small muted">${label("other")}</p><div class="checks" id="tex-other-languages">${languageRows(others)}</div></fieldset>
-    <details><summary>${label("languageDisplaySettings")} (${esc(languages.effectiveCountry || "—")})</summary>
+    <details><summary>${esc(languageSettings(languages.effectiveCountry))}</summary>
     <h3>${label("languageIdentifier")}</h3><dl class="kv">${languages.items.map((item) => `<dt>${esc(texLanguageLabel(item))}</dt><dd><code>${esc(item.id)}</code></dd>`).join("")}</dl>
     <button id="tex-country" class="after-block">${label("countryForSortingTwoLetterIso")}</button></details>
     ${heavy}<div class="actions"><button id="tex-apply" data-tex-action class="primary">${label("applyChanges")}</button></div>
@@ -807,7 +851,9 @@ export function createTex(view: AdminView) {
         esc(adminMessage("fonts")) +
         "</option></select></label><label class=field>" +
         esc(adminMessage("search")) +
-        '<input name="query" placeholder="tikz / Noto ..."></label><button>' +
+        '<input name="query" placeholder="' +
+        label("texSearchExample") +
+        '"></label><button>' +
         esc(adminMessage("search")) +
         '</button></form><div id="tex-inventory-result"></div>',
     )}
@@ -838,18 +884,59 @@ export function createTex(view: AdminView) {
               invalid,
             );
             results.innerHTML = items.length
-              ? '<ul class="attributes">' +
+              ? '<ul class="tex-operations">' +
                 items
-                  .map(
-                    (
-                      op,
-                    ) => `<li><span>${esc(fmt(op.startedAt))}</span><span>${label(op.status === "succeeded" ? "completedSuccessfully" : op.status === "running" ? "processing" : "failed")}
-              </span><span>${op.updateReason ? label(reasonLabels[op.updateReason]) : ""}</span>
-              <div><code>${esc(op.type ?? "")} ${esc(op.id)}</code>${op.error ? '<p class="warnline">' + esc(op.error) + "</p>" : ""}</div></li>`,
-                  )
+                  .map((op) => {
+                    const result =
+                      op.status === "succeeded"
+                        ? "completedSuccessfully"
+                        : op.status === "running"
+                          ? "processing"
+                          : "failed";
+                    return `<li><strong>${esc(operationNames.get(op.type ?? "") ?? op.type ?? "")}</strong>
+                  ${statusBadge(result === "failed" ? "failed" : op.status, t(result))}
+                  ${op.startedAt ? `<time class="num" datetime="${esc(op.startedAt)}">${esc(formatDate(op.startedAt, document.documentElement.lang, "log"))}</time>` : `<span>${esc(formatDate(op.startedAt, document.documentElement.lang, "log"))}</span>`}
+                  ${op.updateReason ? `<span class="tex-reason">${label(reasonLabels[op.updateReason])}</span>` : ""}
+                  ${op.error ? '<p class="warnline">' + esc(errorText(op.error)) + "</p>" : ""}
+                  <details><summary>${label("detailedLog")}</summary><p>${label("operationId")} <code>${esc(op.id)}</code></p><pre class="update-log" tabindex="0" role="region" aria-label="${label("detailedLog")}"></pre></details></li>`;
+                  })
                   .join("") +
                 "</ul>"
               : label("none");
+            results.querySelectorAll("details").forEach((detail, index) => {
+              const op = required(items[index], "history operation");
+              const log = requireElement<HTMLElement>(detail, "pre");
+              let reading = false;
+              detail.ontoggle = () => {
+                if (detail.open && !reading) void readLog();
+              };
+              async function readLog() {
+                reading = true;
+                log.textContent = t("loading");
+                try {
+                  const current =
+                    op.log !== undefined
+                      ? op
+                      : readResponseField(
+                          await request(
+                            "/tex-environment/operations/" +
+                              encodeURIComponent(op.id),
+                            { signal },
+                          ),
+                          isTexOperation,
+                          invalid,
+                        );
+                  if (current.id !== op.id) throw new Error(invalid);
+                  log.textContent = current.log || t("none");
+                } catch (error) {
+                  if (!aborted())
+                    log.textContent =
+                      error instanceof Error ? error.message : t("failed");
+                } finally {
+                  reading = false;
+                }
+              }
+            });
           } catch (error) {
             if (!aborted())
               results.textContent =
@@ -975,7 +1062,7 @@ export function createTex(view: AdminView) {
               .join(
                 "",
               )}</select><small id="manual-info">${label("normalTexRefreshDisabled")}</small></label>
-          <label class="wide">${label("securityTexUpdates")}<select name="security">${securityValue ? "" : `<option value="" selected disabled>${label("notSet")}</option>`}<option value="true" ${securityEnabled === true ? "selected" : ""}>${label("enabled")}</option><option value="false" ${securityEnabled === false ? "selected" : ""}>${label("disabled")}</option></select></label>
+          <label class="wide">${label("securityTexUpdates")}<select name="security">${securityValue ? "" : `<option value="" selected disabled>${label(securitySetting)}</option>`}<option value="true" ${securityEnabled === true ? "selected" : ""}>${label("enabled")}</option><option value="false" ${securityEnabled === false ? "selected" : ""}>${label("disabled")}</option></select></label>
           <p id="tex-risk" class="wide warnline" data-icon="warning">${label("texSecurityOff")}</p>
           <label class="wide">${label("reasonForThisActionSavedIn")}<textarea name="reason" required maxlength="500"></textarea><small>${label("doNotEnterSecretsOrApi")}</small></label>`,
             submitLabel: t("savePolicy"),
@@ -1058,11 +1145,7 @@ export function createTex(view: AdminView) {
               requireElement<HTMLElement>(
                 out,
                 "#tex-image-form summary",
-              ).textContent =
-                t("languageDisplaySettings") +
-                " (" +
-                (updated.effectiveCountry || "—") +
-                ")";
+              ).textContent = languageSettings(updated.effectiveCountry);
               live.refresh();
             };
             const dialog = formDialog({
@@ -1101,7 +1184,10 @@ export function createTex(view: AdminView) {
                 ...(override ? { overrideSecurityUpdate: true } : {}),
               };
               const details: Array<[string, string]> = [
-                [adminMessage("version"), texSelectorDisplay(input.selector)],
+                [
+                  adminMessage("version"),
+                  texSelectorDisplay(input.selector, true),
+                ],
                 [adminMessage("language"), languageNames(input.languages)],
               ];
 

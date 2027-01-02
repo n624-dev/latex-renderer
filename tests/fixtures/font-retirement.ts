@@ -49,7 +49,7 @@ export function retirementDirectory(root: string) {
     backupUid: uid,
     legacyWritersExited: () => true,
     allWritersParticipate: () => true,
-    uploadProtected: () => true,
+    creationReadersExited: () => true,
     latestFinished: () => finished,
   }));
   pins.set(directory, pin);

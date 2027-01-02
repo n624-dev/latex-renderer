@@ -4,10 +4,10 @@ category: Egen server
 title: Opret, verificer og gendan sikkerhedskopier
 description: Sammenlign periodiske sikkerhedskopier og gendannelsespunkter ved opdatering, verificer et arkiv, og gendan data.
 navOrder: 69
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.3.6"
-revision: "1311518a0a73"
-translatedFrom: "55bbddd07aed"
+revision: "6222826b08db"
+translatedFrom: "264d62cac203"
 ---
 
 ## Hvad gemmes? {#何が保存されるか}
@@ -28,8 +28,8 @@ Planlagte sikkerhedskopier indeholder langtidsopbevarede PDF- og SVG-originaler.
 
 1. Log ind som ejer, og åbn **[Administration → Sikkerhedskopier](/admin/backups/)**.
 2. Vælg **Opret sikkerhedskopi**, og bekræft. Tjek tidspunkt og størrelse under **Seneste sikkerhedskopi**.
-3. Vælg **Bekræft seneste sikkerhedskopi**. Serveren skal have dekrypteringsnøglen. Under **Seneste vellykkede kontrol** kan du se tidspunktet, og om kontrollen gjaldt den seneste kopi.
-4. Se datoerne for de kopier, der skal slettes, under **Næste oprydning**. Åbn **Filnavn** på kopiens række, og kopiér navnet til gendannelse på værten.
+3. Som standard kontrollerer serveren hver ny kopi automatisk, hvis den har dekrypteringsnøglen. Vælg **Bekræft seneste sikkerhedskopi** for at kontrollere igen. Se tidspunktet under **Seneste vellykkede kontrol**. Find oprettelsesdatoen på rækken **Bekræftet** under **Gemte sikkerhedskopier**.
+4. Se datoerne for de kopier, der skal slettes, under **Næste oprydning**. Kontrollér datoerne under **Sikkerhedskopier, der slettes** og **Sikkerhedskopier, der beholdes**, før du gemmer nye grænser.
 
 ### Opret og verificer fra kommandolinjen {#コマンドで作成-検証する}
 
@@ -40,7 +40,7 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-Administrationssiden og terminalen viser tidspunkterne for næste sikkerhedskopiering, kontrol og systemoprydning fra systemd. Som standard starter du kontrollen manuelt. [Ændrede tilladelser siden v1.12.2 Stable](/da/docs/updates/#permission-changes)
+Administrationssiden og terminalen viser tidspunkterne for næste sikkerhedskopiering, kontrol og systemoprydning fra systemd. [Ændrede tilladelser siden v1.12.2 Stable](/da/docs/updates/#permission-changes)
 
 Ejere ser årsagen på siden med sikkerhedskopier og i åbne beskeder. Fejlen vises, mens næste kørsel venter eller er i gang. Den forsvinder efter en vellykket kørsel. Næste automatiske start vises kun, hvis tidspunktet er kendt.
 
@@ -54,7 +54,7 @@ Ejere ser årsagen på siden med sikkerhedskopier og i åbne beskeder. Fejlen vi
 | `data_growth` | Datamængden voksede under sikkerhedskopieringen. |
 | `other` | Sikkerhedskopieringen mislykkedes af en anden grund. |
 
-Kør `n624-latex admin backup verify`, når kopien er oprettet. Brug `n624-latex admin backup status` til at kontrollere filnavn og tidspunkt i `latestVerification`. Serveren gemmer kopien i `BACKUP_DIRECTORY`, som standard `/var/lib/latex-renderer/backups`. På ældre klienter uden kommandoen `backup` skal du bruge administrationssiden ovenfor.
+Kør `n624-latex admin backup verify` for at kontrollere igen. Brug `n624-latex admin backup status` til at kontrollere filnavn og tidspunkt i `latestVerification`. Serveren gemmer kopien i `BACKUP_DIRECTORY`, som standard `/var/lib/latex-renderer/backups`. På ældre klienter uden kommandoen `backup` skal du bruge administrationssiden ovenfor.
 
 Under **Kapacitets- og tidsbegrænsninger** i serveropsætningen kan du vælge dagligt kl. 02:15 (standard), hver 12. time kl. 02:15 og 14:15 eller ugentligt søndag kl. 02:15. Alle tider følger serverens tidszone.
 
@@ -142,7 +142,7 @@ Hvis resultatet viser `fontsourcePaused: true`, kan der mangle oplysninger fra d
 
 Poster oprettet efter sikkerhedskopieringen kan mangle. Hvis der ikke er en post tilbage for en filversion, tæller den næste download, der består kontrollen, som den første. Alle gemte hashværdier skal stadig stemme overens.
 
-Åbn System i administrationen, og kontrollér de gemte filer, eller kør `n624-latex admin system preview-fontsource`. Bekræft én gang i samme grænseflade efter en vellykket kontrol. Brug `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` med det modtagne token på kommandolinjen. Afvigelser forhindrer bekræftelse.
+Åbn [Skrifttyper](/admin/fonts/) i administrationen, og kontrollér de gemte filer, eller kør `n624-latex admin system preview-fontsource`. Bekræft én gang i samme grænseflade efter en vellykket kontrol. Brug `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` med det modtagne token på kommandolinjen. Afvigelser forhindrer bekræftelse.
 
 `BACKUP_INPUT_UNAVAILABLE` — Jobbet blev annulleret, fordi sikkerhedskopien manglede inputtet.
 

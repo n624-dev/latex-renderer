@@ -13,7 +13,9 @@ export function blob(text: string) {
 export function evidenceFor(
   row: Parameters<RendererDatabase["fonts"]["reserve"]>[0],
   rights: Partial<FontRights> = {},
-): FontRegistrationEvidence {
+): FontRegistrationEvidence & {
+  license: NonNullable<FontRegistrationEvidence["license"]>;
+} {
   const output = { sha256: row.sha256, size: row.size };
   return {
     fontId: row.id,
@@ -55,7 +57,7 @@ export function evidenceFor(
 
 // Supply an independent declaration at the repository boundary. The public
 // upload and unsigned import formats cannot provide per-use evidence.
-export function allowNextFontShare(db: RendererDatabase, ownerId: string) {
+export function attachNextFontEvidence(db: RendererDatabase, ownerId: string) {
   const reserve = db.fonts.reserve.bind(db.fonts);
   const spy = vi.spyOn(db.fonts, "reserve");
   spy.mockImplementation((row) => {

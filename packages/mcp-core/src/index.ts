@@ -596,8 +596,8 @@ export function createMcpOperations(
   options: McpOperationsOptions = {},
 ): McpOperations {
   const roots = lazyAllowedRoots(options.allowedRoots);
-  const allowedRoots = async () =>
-    (await roots()).map(({ canonical }) => canonical);
+  const allowedRoots = async (path: string) =>
+    (await roots(path)).map(({ canonical }) => canonical);
   const renderTimeoutMs =
     options.renderTimeoutMs === undefined
       ? undefined
@@ -619,7 +619,7 @@ export function createMcpOperations(
         async (signal) => {
           const localPath = await resolveAllowedMcpPath(
             path,
-            allowedRoots(),
+            await allowedRoots(path),
             true,
           );
           return {
@@ -680,7 +680,7 @@ export function createMcpOperations(
         async (signal, remainingMs) => {
           const localDirectory = await resolveAllowedMcpPath(
             directory,
-            allowedRoots(),
+            await allowedRoots(directory),
             true,
           );
           let recovery:
@@ -766,7 +766,7 @@ export function createMcpOperations(
           if (bundle) {
             const { root, output } = sourceDownloadOutput(
               outputDirectory,
-              await roots(),
+              await roots(outputDirectory),
             );
             const downloaded = await downloadJobBundle(
               await client(),
@@ -788,7 +788,7 @@ export function createMcpOperations(
           }
           const localOutput = await resolveAllowedMcpPath(
             outputDirectory,
-            allowedRoots(),
+            await allowedRoots(outputDirectory),
             false,
           );
           const downloaded = await downloadJobArtifacts(
@@ -912,7 +912,7 @@ export function createMcpOperations(
         async (signal) => {
           const { root, output } = sourceDownloadOutput(
             outputDirectory,
-            await roots(),
+            await roots(outputDirectory),
           );
           return withSourceDownloadDestination(
             source,
@@ -947,7 +947,7 @@ export function createMcpOperations(
         async (signal) => {
           const output = await resolveAllowedMcpPath(
             outputDirectory,
-            allowedRoots(),
+            await allowedRoots(outputDirectory),
             false,
           );
           const filename = `${projectRevisionIdSchema.parse(revisionId)}.zip`;
@@ -1102,6 +1102,13 @@ export function mcpFailure<
     message =
       translated === message ? diagnostic("The operation failed.") : translated;
   }
+  // The folder name stays outside the translated sentence.
+  if (
+    error instanceof AppError &&
+    error.code === "ALLOWED_ROOT_UNAVAILABLE" &&
+    typeof error.details?.allowedRoot === "string"
+  )
+    message += ` ${redactSecrets(error.details.allowedRoot)}`;
   if (isKnownConnectionCause(connectionCause)) {
     if (!diagnostic) message += ` Cause: ${connectionCause}.`;
     else if (
@@ -1240,29 +1247,59 @@ interface AllowedRoot {
   canonical: string;
 }
 
-function resolveAllowedRoots(
-  configured: readonly string[] | undefined,
-): Promise<AllowedRoot[]> {
+function configuredRoots(configured: readonly string[] | undefined): string[] {
   const roots =
     configured ??
     (process.env.LATEX_RENDER_ALLOWED_ROOTS ?? "")
       .split(delimiter)
       .map((value) => value.trim())
       .filter((value) => value !== "");
-  const selected = roots.length === 0 ? [process.cwd()] : roots;
-  return Promise.all(
-    selected.map(async (root) => {
-      const configured = resolve(root);
-      return { configured, canonical: await realpath(configured) };
-    }),
+  return (roots.length === 0 ? [process.cwd()] : roots).map((root) =>
+    resolve(root),
   );
 }
 
+const allowedRootUnavailableMessage =
+  "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:";
+
+// Each root keeps its first real path. A root that cannot be opened yet is
+// checked again on the next call and blocks only the paths inside it.
 function lazyAllowedRoots(
   configured: readonly string[] | undefined,
-): () => Promise<readonly AllowedRoot[]> {
-  let result: Promise<readonly AllowedRoot[]> | undefined;
-  return () => (result ??= resolveAllowedRoots(configured));
+): (path: string) => Promise<readonly AllowedRoot[]> {
+  let roots: string[] | undefined;
+  const opened = new Map<string, AllowedRoot>();
+  return async (path) => {
+    roots ??= configuredRoots(configured);
+    await Promise.all(
+      roots.map(async (root) => {
+        if (opened.has(root)) return;
+        const canonical = await realpath(root).catch(() => undefined);
+        if (canonical !== undefined && !opened.has(root))
+          opened.set(root, { configured: root, canonical });
+      }),
+    );
+    const available = [...opened.values()];
+    const requested = resolve(path);
+    const missing = roots.find(
+      (root) => !opened.has(root) && containsPath(root, requested),
+    );
+    if (
+      missing !== undefined &&
+      !available.some(
+        ({ configured, canonical }) =>
+          containsPath(configured, requested) ||
+          containsPath(canonical, requested),
+      )
+    )
+      throw new AppError(
+        "ALLOWED_ROOT_UNAVAILABLE",
+        allowedRootUnavailableMessage,
+        404,
+        { allowedRoot: missing },
+      );
+    return available;
+  };
 }
 
 function sourceDownloadOutput(value: string, roots: readonly AllowedRoot[]) {

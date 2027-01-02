@@ -453,6 +453,43 @@ describe("worker stop and orphan-recovery lifecycle", () => {
   );
 
   it.each([
+    ["pause", "paused", "worker.paused"],
+    ["drain", "draining", "worker.drained"],
+  ] as const)(
+    "lets the claimed job finish and blocks new claims after %s until resume",
+    (action, mode, audit) => {
+      const { database, config, enqueue, finishRender } = schedulingFixture();
+      const admin = new AdminSystemService({ database } as never);
+      const actor = {
+        type: "user",
+        id: "operator",
+        userId: "operator",
+        role: "owner",
+      } as const;
+      enqueue.render();
+      const current = queue.claimNextJob(database, config.workerId);
+      if (!current) throw new Error("Expected a claimed job");
+      enqueue.render();
+      expect(admin.worker(actor, action)).toBe(mode);
+      expect(queue.renderInterrupted(database, current.id)).toBe(false);
+      finishRender(current);
+      expect(database.settings.value("worker_mode", null)).toBe(mode);
+      expect(queue.claimNextJob(database, config.workerId)).toBeUndefined();
+      expect(
+        database.raw
+          .prepare(
+            "SELECT action FROM audit_logs WHERE target_type='system' AND target_id='worker'",
+          )
+          .all(),
+      ).toEqual([{ action: audit }]);
+      expect(admin.worker(actor, "resume")).toBe("running");
+      expect(queue.claimNextJob(database, config.workerId)?.id).toBe(
+        "job_queued_2",
+      );
+    },
+  );
+
+  it.each([
     { action: "pause", mode: "paused", next: "render" },
     { action: "pause", mode: "paused", next: "probe" },
     { action: "drain", mode: "draining", next: "render" },
@@ -909,6 +946,22 @@ describe("worker stop and orphan-recovery lifecycle", () => {
         .estimatedPeak,
     ).toBeNull();
   });
+  it.each([
+    ["OUTPUT_LIMIT", "OUTPUT_LIMIT"],
+    ["OUTPUT_FILE_LIMIT", "OUTPUT_FILE_LIMIT"],
+    ["OUTPUT_DIRECTORY_LIMIT", "OUTPUT_DIRECTORY_LIMIT"],
+    ["UNSAFE_ARTIFACT", "RENDERER_FAILED"],
+  ])("records %s from a PDF-only Job as %s", async (code, recorded) => {
+    const f = fixture();
+    f.processed.mockImplementation(() => {
+      f.abort.abort();
+      return Promise.reject(new AppError(code, "Renderer output problem"));
+    });
+    await runWorker(f.database, f.config, f.abort.signal);
+    expect(f.failed).toHaveBeenCalledOnce();
+    expect(f.failed.mock.lastCall?.[4]).toBe(recorded);
+  });
+
   it("lets a Job grow beyond its historical peak up to the configured ceiling", async () => {
     const f = fixture();
     f.config.minimumAvailableMemoryBytes = 500 * MIB;

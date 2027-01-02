@@ -2,7 +2,6 @@ import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
-import { verifyBackupPacks } from "../deploy/scripts/backup-boundary.mjs";
 import { acquireBackupRun } from "../deploy/scripts/backup-run-lock.mjs";
 import { protectBackupFiles } from "../deploy/scripts/backup-source-protection.mjs";
 import {
@@ -10,26 +9,22 @@ import {
   processIdentity,
   saveWorkRecord,
 } from "../deploy/scripts/management-work.mjs";
-import { parsePackEvidence } from "../packages/database/src/font-pack-evidence.js";
 import { validateFontUpdates } from "../packages/database/src/font-updates.js";
-import { packGeneration } from "./fixtures/font-pack-generation.js";
-import {
-  deferralFixture,
-  packActivator,
-} from "./fixtures/font-retirement-deferral.js";
+import { deferralFixture } from "./fixtures/font-retirement-deferral.js";
 import { quiet, retirementSession } from "./fixtures/font-retirement.js";
-import { file, good, original } from "./fixtures/official-font-pack.js";
+import { file, original } from "./fixtures/font-source.js";
 import { idle } from "./fixtures/scheduled-font-update.js";
 import { defined } from "./helpers/assert-defined.js";
 
 const grace = 720 * 3_600_000;
 
 function proofHash(db: RendererDatabase, id: string) {
-  const index = db.raw
-    .prepare("SELECT record_json FROM font_pack_evidence WHERE operation_id=?")
+  const row = db.raw
+    .prepare(
+      "SELECT b.sha256 FROM font_storage_blobs b JOIN font_update_registrations r ON r.font_id=b.font_id WHERE r.operation_id=? AND b.role='evidence'",
+    )
     .get(id);
-  return defined(parsePackEvidence(index?.record_json).releases.at(-1)).pin
-    .bundle.sha256;
+  return String(defined(row?.sha256));
 }
 
 it.each(["utc", "monotonic"])(
@@ -39,15 +34,8 @@ it.each(["utc", "monotonic"])(
       await deferralFixture();
     const fourth = await activate(4);
     const session = retirementSession(db, root);
-    const dependency = packActivator(
-      packGeneration(db, root, "alice", true),
-      root,
-    );
-    const required = await dependency(1);
-    await dependency(2);
-    await dependency(3);
     expect(await session.observe(first)).toBe(false);
-    for (const id of [required, active, fourth])
+    for (const id of [active, fourth])
       expect(await session.observe(id)).toBe(false);
     session.advance(1);
     expect(await session.observe(second)).toBe(false);
@@ -57,7 +45,7 @@ it.each(["utc", "monotonic"])(
     expect(await session.run(first)).toBe("blocked");
     expect(db.settings.get(slot)).toBeUndefined();
     session.advance(utcGap, monotonicGap);
-    for (const id of [required, active, fourth, second])
+    for (const id of [active, fourth, second])
       expect(await session.run(id)).toBe("blocked");
     const path = (hash: string) => join(root, "fonts", hash);
     const proof = path(proofHash(db, first));
@@ -66,12 +54,7 @@ it.each(["utc", "monotonic"])(
     expect(existsSync(proof)).toBe(false);
     session.advance(1);
     expect(await session.run(second)).toBe("retired");
-    expect(await session.run(required)).toBe("blocked");
     expect(readFileSync(path(file.original.sha256))).toEqual(original);
-    expect(readFileSync(path(good.pin.bundle.sha256))).toEqual(
-      good.detached.provenance,
-    );
-    await verifyBackupPacks(db.raw, root);
     validateFontUpdates(db.raw);
   },
 );
@@ -199,7 +182,6 @@ it("rolls back before unlink, restarts both clocks and retries a committed seal 
     expect(reopened.raw.prepare(seal).all()).toEqual(saved);
     expect(status(reopened)?.lastDeferral).toBeNull();
     validateFontUpdates(reopened.raw);
-    await verifyBackupPacks(reopened.raw, root);
   } finally {
     reopened.close();
   }

@@ -1,11 +1,23 @@
+import { familyFixture } from "../fixtures/fonts.js";
 import { createHash } from "node:crypto";
 import type { PreviewRecovery } from "../../packages/contracts/src/index.js";
 import { adminLabels } from "../../apps/admin-web/src/admin-messages.js";
 import { localizedAdminScript } from "../../apps/admin-web/src/assets/admin-script.js";
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import {
+  checkInlineNotice,
+  checkSingleLine,
+  checkValueColumn,
+  checkStatusAlignment,
+  checkTextReflow,
+  cssPixels,
+} from "../helpers/browser-layout.js";
 import { previewPng } from "../fixtures/preview-png.js";
-import { fontUpdateFixture } from "../helpers/font-update-view.js";
+import {
+  fontUpdateFixture,
+  initialFontPolicy,
+} from "../helpers/font-update-view.js";
 import {
   launchTestBrowser,
   newTestPage,
@@ -22,7 +34,10 @@ import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import { adminBrowserPages } from "../../apps/admin-web/src/browser-pages.js";
 import type { BackupRetentionRun } from "../../deploy/scripts/backup-retention.mjs";
 import { auditLabels } from "../../packages/shared/src/audit-messages.js";
-import type { DisplayLocale } from "../../packages/shared/src/locale.js";
+import {
+  displayLocales,
+  type DisplayLocale,
+} from "../../packages/shared/src/locale.js";
 import { resolveRuntimeSetting } from "../../packages/server-setup-core/src/runtime-settings.mjs";
 import { rendererOutputStatus } from "../../deploy/scripts/renderer-output-settings.mjs";
 
@@ -100,6 +115,10 @@ type JobFixture = Omit<typeof job, "artifacts" | "previews"> & {
   contentAccess?: boolean;
   error_code?: string | null;
   error_message?: string;
+  stages?: {
+    pdf: { status: string };
+    svg: { status: string; attempt: number };
+  };
   preview_page_count?: number;
   preview_page_sizes?: ({ width: number; height: number } | null)[];
   preview_recovery?: PreviewRecovery & { retryUrl: string | null };
@@ -312,6 +331,8 @@ async function fixture(
   await page.route(/^https?:\/\//, async (route) => {
     const request = route.request(),
       url = new URL(request.url());
+    if (url.pathname === "/app/api/v1/fonts/families")
+      return route.fulfill({ json: familyFixture("shared") });
     if (url.origin !== origin) {
       errors.push(`Unexpected origin ${url.origin}`);
       await route.abort();
@@ -324,7 +345,10 @@ async function fixture(
         body: request.postData(),
       });
       if (url.pathname === "/admin/api/v1/system/retention") {
-        const input = request.postDataJSON() as { planHash?: string };
+        const input = request.postDataJSON() as {
+          kind: string;
+          planHash?: string;
+        };
         if (input.planHash && retentionConflict)
           return route.fulfill({
             status: 409,
@@ -341,7 +365,7 @@ async function fixture(
             nextCursor: retentionCursor || null,
             entries: [
               {
-                id: jobId,
+                id: input.kind === "sources" ? sourceId : jobId,
                 userId,
                 bytes: 1024,
                 reasons: [],
@@ -846,6 +870,7 @@ async function fixture(
         ],
       },
       "/system/ticket-keys": { activeKid: "fixture", verificationKids },
+      "/system/font-fetch-policy": initialFontPolicy,
       "/system/font-updates": {
         ...fontUpdateFixture(),
         fontsourcePaused: false,
@@ -937,7 +962,9 @@ it.each([false, true])(
     expect(await summary.textContent()).toContain("977 KiB");
     const backups = page.locator("#backups-content");
     expect(await backups.innerText()).not.toMatch(/待機中|\.tar\.age| · /);
-    expect(await backups.innerText()).toContain(messages("backupNotVerified"));
+    expect(await backups.innerText()).not.toContain(
+      messages("backupNotVerified"),
+    );
     expect(await backups.innerText()).toContain(
       messages("backupVerifyTimeout"),
     );
@@ -949,14 +976,25 @@ it.each([false, true])(
     expect(await backups.innerText()).not.toContain("2030-01-01T");
     expect(await backups.innerText()).toContain(messages("notScheduled"));
     expect(await backups.innerText()).toContain(messages("workWaiting"));
-    expect(await backups.innerText()).toContain("状態を確認した日時");
+    expect(await backups.innerText()).not.toContain("状態を確認した日時");
+    expect(await summary.innerText()).toContain("今の設定");
     expect(await summary.textContent()).not.toContain(".tar.age");
     expect(await summary.locator("dd").first().innerText()).toContain("2 KiB");
-    expect(await summary.locator("dd").nth(1).innerText()).toContain(
-      messages("backupOther"),
-    );
+    expect(await summary.innerText()).not.toContain("別のバックアップ");
+    expect(
+      await summary
+        .locator("dd")
+        .nth(1)
+        .locator("time")
+        .getAttribute("datetime"),
+    ).toBe("2026-11-27T03:00:00.000Z");
     expect(await summary.innerText()).toContain("バックアップを残す期間と量");
     expect(await summary.innerText()).toContain("前回の整理");
+    expect(await page.locator("main .tz").allInnerTexts()).toEqual([
+      "日時はUTC",
+    ]);
+    expect(await summary.innerText()).toContain("2026/11/27 03:00");
+    expect(await summary.innerText()).not.toMatch(/UTC|\d{2}:\d{2}:\d{2}/);
     expect(await summary.innerText()).toContain(
       "1件のバックアップを削除しました。",
     );
@@ -969,14 +1007,18 @@ it.each([false, true])(
       .getByText(messages("retentionReview"), { exact: true });
     expect(await review.isVisible()).toBe(true);
     const rows = backups.locator("#stored-backups tbody tr");
-    expect(await rows.first().innerText()).toContain(
-      messages("retentionLatestLocalBackup"),
+    expect(
+      await backups.locator("#stored-backups th").allTextContents(),
+    ).toEqual([messages("created"), messages("size"), messages("status")]);
+    expect(await rows.first().locator("td").last().textContent()).toBe(
+      messages("unknown"),
     );
+    expect(await rows.locator("details, button, code").count()).toBe(0);
     expect(await rows.nth(1).innerText()).toContain(
       messages("backupKeepVerified"),
     );
     expect(await rows.last().locator("td").nth(2).textContent()).toBe(
-      messages("backupWillKeep"),
+      messages("backupUnverified"),
     );
     await page.locator("#retention-edit").click();
     const form = page.locator("#retention-form");
@@ -995,7 +1037,8 @@ it.each([false, true])(
     await generations.fill("1");
     await bytes.fill("0");
     await previewButton.click();
-    await expect.poll(() => preview.textContent()).toContain(olderBackup);
+    await preview.waitFor();
+    expect(await preview.textContent()).not.toContain(olderBackup);
     expect(await preview.innerText()).not.toContain(".tar.age");
     expect(await preview.locator("details[open]").count()).toBe(0);
     const deletion = preview.locator("ul").first();
@@ -1003,13 +1046,18 @@ it.each([false, true])(
       "2026-11-26T02:15:00.000Z",
     );
     expect(await deletion.innerText()).toContain("2 KiB");
-    expect(await preview.locator("details code").allTextContents()).toEqual([
-      olderBackup,
-      latestBackup,
-      verifiedBackup,
+    expect(
+      await preview
+        .locator("time")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => node.getAttribute("datetime")),
+        ),
+    ).toEqual([
+      "2026-11-26T02:15:00.000Z",
+      "2026-11-28T02:15:00.000Z",
+      "2026-11-27T02:15:00.000Z",
     ]);
-    await deletion.locator("summary").click();
-    expect(await deletion.innerText()).toContain(olderBackup);
+    expect(await preview.locator("details code").count()).toBe(0);
     expect(await preview.locator(".warning li").allTextContents()).toEqual([
       messages("retentionProtectedOverGenerations"),
       messages("retentionProtectedOverBytes"),
@@ -1082,7 +1130,7 @@ it.each([false, true])(
         "BACKUP_CONTROL_UNAVAILABLE",
       );
       const state = await page.locator("#backup-state").innerText();
-      expect(state).toContain(messages("backupNotVerified"));
+      expect(state).not.toContain(messages("backupNotVerified"));
       expect(state).toContain(messages("backupVerifyTimeout"));
     } else {
       expect(await result.textContent()).not.toContain(
@@ -1120,8 +1168,12 @@ it.each([false, true])(
     );
     expect(await result.locator(".warning li").count()).toBe(failPrune ? 1 : 0);
     const record = failPrune ? limits : result;
-    expect(await record.locator("p.small span").innerText()).toMatch(
-      /^前回の整理：.+\d+:\d+.+に完了。 1件のバックアップを削除しました。$/,
+    const run = record.locator("p.small span");
+    expect(await run.locator("time").getAttribute("datetime")).toBe(
+      failPrune ? "2026-11-27T02:22:00.000Z" : "2026-11-28T09:00:00.000Z",
+    );
+    expect(await run.innerText()).toBe(
+      `前回の整理：${failPrune ? "2026/11/27 02:22" : "2026/11/28 09:00"}に完了。\n1件のバックアップを削除しました。`,
     );
     expect(
       (await backups.innerText()).match(/1件のバックアップを削除しました。/g),
@@ -1408,6 +1460,25 @@ async function expectPngValuesToFit(page: Page) {
   ).toBe(true);
 }
 
+const adminLinks = [
+  "/admin/",
+  "/admin/notifications/",
+  "/admin/jobs/",
+  "/admin/sources/",
+  "/admin/users/",
+  "/admin/service-accounts/",
+  "/admin/api-keys/",
+  "/admin/tex-environment/",
+  "/admin/fonts/",
+  "/admin/updates/",
+  "/admin/system/",
+  "/admin/settings/",
+  "/admin/backups/",
+  "/admin/audit-logs/",
+  "/admin/docs/",
+];
+const adminMenus = [".side-nav", "nav.phone"];
+
 it.each([
   "dashboard",
   "users",
@@ -1415,6 +1486,7 @@ it.each([
   "keys",
   "jobs",
   "sources",
+  "fonts",
   "system",
   "settings",
   "backups",
@@ -1429,6 +1501,8 @@ it.each([
       await page.waitForFunction(() =>
         Boolean(document.querySelector("#updated")?.textContent),
       );
+    if (kind === "fonts")
+      await page.locator("#font-shared .row-options > summary").waitFor();
     if (kind === "system") {
       expect(
         await page
@@ -1436,9 +1510,18 @@ it.each([
           .count(),
       ).toBe(1);
       expect(await page.getByText("利用不可", { exact: true }).count()).toBe(1);
-      expect(
-        await page.locator('#content a[href="/admin/backups/"]').count(),
-      ).toBe(1);
+      for (const href of ["/admin/settings/", "/admin/backups/"]) {
+        expect(await page.locator(`#content a[href="${href}"]`).count()).toBe(
+          0,
+        );
+        for (const menu of [".side-nav", ".phone"]) {
+          expect(
+            await page
+              .locator(`nav${menu} a[href="${href}"]:not([hidden])`)
+              .count(),
+          ).toBe(1);
+        }
+      }
       expect(await page.locator("#backups-content").count()).toBe(0);
     }
     for (const width of [320, 390, 768, 960, 1200]) {
@@ -1451,8 +1534,33 @@ it.each([
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
-      expect(await page.locator(".side-nav a").count()).toBe(15);
+      for (const menu of adminMenus) {
+        const links = page.locator(menu + " a");
+        expect(
+          await links.evaluateAll((nodes) =>
+            nodes.map((node) => node.getAttribute("href")),
+          ),
+        ).toEqual(adminLinks);
+        expect(
+          await page.locator(menu + " a[data-owner-only]").getAttribute("href"),
+        ).toBe("/admin/backups/");
+        if (kind !== "docs")
+          expect(await page.locator(menu + " a[hidden]").count()).toBe(0);
+      }
+      expect(await page.locator('a[href^="/admin/render"]').count()).toBe(0);
+      expect(await page.locator('.top a.not-phone[href="/app/"]').count()).toBe(
+        1,
+      );
+      expect(
+        await page.locator('.top .menu a.item[href="/app/"]').count(),
+      ).toBe(1);
       expect(await page.locator(".side-nav").isVisible()).toBe(width > 1100);
+      if (kind === "system" && width > 1100) {
+        for (const href of ["/admin/settings/", "/admin/backups/"])
+          expect(
+            await page.locator(`.side-nav a[href="${href}"]`).isVisible(),
+          ).toBe(true);
+      }
       expect(await page.locator(".top summary > .only-phone").isVisible()).toBe(
         width <= 1100,
       );
@@ -1599,7 +1707,7 @@ it("loads backup controls serially and recovers on return", async () => {
   expect(errors.filter((error) => !error.includes("503"))).toEqual([]);
 });
 
-it.each(["system", "settings", "backups"])(
+it.each(["system", "settings", "backups", "fonts"])(
   "limits %s to the signed-in administrator's permissions",
   async (kind) => {
     const { page, errors, identity, mutations } = await fixture(kind);
@@ -1620,6 +1728,23 @@ it.each(["system", "settings", "backups"])(
     expect(await page.locator("[data-owner-only]:not([hidden])").count()).toBe(
       0,
     );
+    for (const menu of adminMenus) {
+      expect(
+        await page
+          .locator(menu + " a:not([hidden])")
+          .evaluateAll((nodes) =>
+            nodes.map((node) => node.getAttribute("href")),
+          ),
+      ).toEqual(adminLinks.filter((path) => path !== "/admin/backups/"));
+      if (kind === "fonts")
+        expect(
+          await page
+            .locator(menu + ' a[aria-current="page"]')
+            .getAttribute("href"),
+        ).toBe("/admin/fonts/");
+    }
+    if (kind === "fonts")
+      await page.locator("#font-shared .row-options > summary").waitFor();
     expect(await page.locator("#backups-content").count()).toBe(0);
     if (kind === "backups")
       expect(await page.locator("#content").textContent()).toContain(
@@ -1634,6 +1759,45 @@ it.each(["system", "settings", "backups"])(
     expect(errors).toEqual([]);
   },
 );
+for (const locale of ["ja", "en"] as const) {
+  it.each(["keys", "system"])(
+    `fits the %s expiry in the ${locale} dialog`,
+    async (kind) => {
+      const { page, mutations } = await fixture(kind, {
+        locale,
+        verificationKids: ["old"],
+      });
+      await page.setViewportSize({ width: 320, height: 844 });
+      await page
+        .locator(kind === "keys" ? "#key-create" : "#ticket-revoke")
+        .click();
+      const dialog = page.locator("dialog[open]");
+      const expiry = dialog.locator('input[name="expiresAt"]');
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expiry.fill("2030-12-31T23:59");
+        await expiry.scrollIntoViewIfNeeded();
+        expect(await expiry.inputValue()).toBe("2030-12-31T23:59");
+        await checkTextReflow(dialog);
+        expect(
+          await expiry.evaluate((input) => {
+            const label = input.closest("label")?.getBoundingClientRect();
+            if (!label) return false;
+            const box = input.getBoundingClientRect();
+            return (
+              box.left >= label.left &&
+              box.right <= label.right &&
+              input.scrollWidth <= input.clientWidth
+            );
+          }),
+          String(width),
+        ).toBe(true);
+      }
+      expect(mutations).toEqual([]);
+    },
+  );
+}
+
 it.each([
   { verificationKids: [], revokedTicketKids: [], shown: false, button: false },
   {
@@ -1670,10 +1834,50 @@ it.each([
   expect(await page.locator("#ticket-revoke").count()).toBe(
     Number(options.button),
   );
+  const active = page
+    .locator("#operate dt")
+    .filter({ hasText: messages("activeSigningKey") });
+  if (options.shown) {
+    expect(
+      await active.evaluate((node) => node.nextElementSibling?.textContent),
+    ).toBe("fixture");
+    if (options.revokedTicketKids.length) {
+      expect(
+        await active.locator("..").locator("dd").allTextContents(),
+      ).toEqual(["fixture", ...options.revokedTicketKids]);
+    }
+    expect(
+      await page.locator("#operate p").allTextContents(),
+    ).not.toContainEqual(expect.stringContaining("fixture"));
+  }
+  if (options.button) {
+    expect(
+      await page
+        .locator('time[datetime="2026-11-28T00:00:00.000Z"]')
+        .textContent(),
+    ).toBe("2026/11/28 00:00");
+    await page.locator("#ticket-revoke").click();
+    expect(await page.locator("dialog[open] .tz").allInnerTexts()).toEqual([
+      "日時はUTC",
+    ]);
+    expect(
+      await page
+        .locator('dialog[open] input[type="datetime-local"]')
+        .inputValue(),
+    ).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+    expect(await page.locator("dialog[open] dd").first().textContent()).toBe(
+      "fixture",
+    );
+    expect(
+      await page.locator('dialog[open] option[value="fixture"]').count(),
+    ).toBe(0);
+    await page.keyboard.press("Escape");
+  }
   identity.role = "admin";
   await page.reload();
   await page.locator("[data-maint]").first().waitFor();
   expect(await row.count()).toBe(0);
+  expect(await active.count()).toBe(0);
 });
 it("confirms worker changes without waiting on backups", async () => {
   const { page, errors } = await fixture("system");
@@ -1871,7 +2075,7 @@ it("keeps the emergency stop separate from worker controls", async () => {
   const { page, mutations } = await fixture("system");
   const maintenance = page.locator('.ops li:has([data-maint="lockdown"])');
   await maintenance.waitFor();
-  expect(await maintenance.locator("p strong").allTextContents()).toEqual([
+  expect(await maintenance.locator("dt").allTextContents()).toEqual([
     messages("readOnly"),
     messages("emergencyLockdown"),
   ]);
@@ -1937,6 +2141,8 @@ it("holds new audit rows while a filter is being edited and keeps the raw action
     auditLabels("ja", []).actions["render.failed"] ?? "missing",
   );
   expect(await row.textContent()).not.toContain("render.failed");
+  expect(await row.locator(".when").innerText()).toBe("2026/12/25 00:00:00");
+  expect(await page.locator("main .tz").allInnerTexts()).toEqual(["日時はUTC"]);
   await row.locator("summary").click();
   await row.locator("[data-log]").click();
   await page.locator("dialog details summary").click();
@@ -2000,6 +2206,13 @@ it.each([320, 1200])(
     const json = await page.locator("dialog pre").textContent();
     expect(json).toContain(item.created_at);
     expect(json).toContain(item.completion.created_at);
+    expect(await page.locator("dialog .tz").allInnerTexts()).toEqual([
+      "日時はUTC",
+    ]);
+    expect(await page.locator("dialog time").allInnerTexts()).toEqual([
+      "2026/12/24 10:00:00",
+      "2026/12/24 10:10:00",
+    ]);
     expect(errors).toEqual([]);
   },
 );
@@ -2010,20 +2223,22 @@ it("translates audit types and escapes unknown ones", async () => {
     ["admin_key", "application_update"],
     ["local", "ticket_key"],
     ["<b>new</b>", "future_type"],
+    ["local", "system_setting", "server_branding"],
+    ["local", "system_setting", "max_queue_length"],
   ];
   await page.route("**/admin/api/v1/audit-logs?*", (route) =>
     route.fulfill({
       json: {
-        items: types.map(([actor_type, target_type], index) => ({
+        items: types.map(([actor_type, target_type, target_id], index) => ({
           id: `audit_${index}`,
           created_at: "2026-11-28T09:00:00.000Z",
           actor_type,
           action: "system.changed",
           target_type,
-          target_id: "fixture",
+          target_id: target_id ?? "fixture",
           result: "success",
         })),
-        total: 3,
+        total: types.length,
         page: 1,
         pageSize: 50,
         totalPages: 1,
@@ -2032,7 +2247,7 @@ it("translates audit types and escapes unknown ones", async () => {
   );
   await page.reload();
   const rows = page.locator("#audit-table tbody tr");
-  await expect.poll(() => rows.count()).toBe(3);
+  await expect.poll(() => rows.count()).toBe(types.length);
   const cells = await rows.evaluateAll((items) =>
     items.map((row) =>
       [...row.querySelectorAll("td")]
@@ -2044,6 +2259,8 @@ it("translates audit types and escapes unknown ones", async () => {
     ["system changed", "管理キー", "アプリケーション更新"],
     ["system changed", "ローカル操作", "署名鍵"],
     ["system changed", "<b>new</b>", "future_type"],
+    ["system changed", "ローカル操作", messages("serverBrand")],
+    ["system changed", "ローカル操作", messages("maximumQueueLength")],
   ]);
   expect(errors).toEqual([]);
 });
@@ -2146,6 +2363,177 @@ it("sends storage limits in bytes when the editor displays MiB", async () => {
   expect(errors).toEqual([]);
 });
 
+it.each(displayLocales)(
+  "fits the single-item retention review in %s",
+  async (locale) => {
+    const { page, errors, mutations } = await fixture("settings", { locale });
+    const t = adminLabels(locale);
+    await page.locator("[data-retention]").click();
+    const selection = page
+      .getByRole("dialog")
+      .filter({ has: page.locator('[name="scope"]') });
+    await selection.locator('[name="scope"]').selectOption("user");
+    const owner = selection.locator('[name="userId"]');
+    await owner.fill(userId);
+    expect(await owner.inputValue()).toBe(userId);
+    // The phone layout adds the selected scope above the preview button.
+    await checkTextReflow(selection);
+    const preview = selection.getByRole("button", {
+      name: t("preview"),
+      exact: true,
+    });
+    // A successful preview closes the selection form and opens a new dialog.
+    const dialog = page
+      .getByRole("dialog")
+      .filter({ has: page.locator(".retention-review") });
+    const response = page.waitForResponse(
+      origin + "/admin/api/v1/system/retention",
+    );
+    await Promise.all([
+      response.then(async (result) => {
+        expect(result.request().method()).toBe("POST");
+        expect(result.request().postDataJSON()).toEqual({
+          kind: "outputs",
+          userId,
+        });
+        expect(result.status()).toBe(200);
+        expect(await result.json()).toMatchObject({
+          applied: false,
+          entries: [{ id: jobId, userId }],
+        });
+      }),
+      dialog.locator(".retention-review summary").waitFor(),
+      preview.click(),
+    ]).catch(async (cause: unknown) => {
+      const dialogs = await page.locator("dialog[open]").allInnerTexts();
+      throw new Error(
+        `Retention preview in ${locale}: ${JSON.stringify({ mutations, errors, dialogs })}`,
+        { cause },
+      );
+    });
+    expect(await dialog.locator(".retention-review li").count()).toBe(1);
+    expect(await dialog.locator(".dialog-description").innerText()).toBe(
+      `${t("cleanupOutputs")} — ${t("cleanupOneUser")}`,
+    );
+    expect(await dialog.innerText()).not.toContain(userId);
+    expect(await dialog.innerText()).not.toContain(jobId);
+    const details = dialog.locator(".retention-review details");
+    expect(await details.locator("summary").innerText()).toBe(
+      t("showTargetIds"),
+    );
+    await page.setViewportSize({ width: 320, height: 844 });
+    await checkTextReflow(dialog);
+    await details.locator("summary").click();
+    await dialog.getByText(jobId, { exact: true }).waitFor();
+    await details.getByText(userId, { exact: true }).waitFor();
+    expect(await details.locator("code").allTextContents()).toEqual([
+      jobId,
+      userId,
+    ]);
+    expect(await details.innerText()).toContain(t("jobId2"));
+    expect(await details.innerText()).toContain(t("ownerId"));
+    const summary = t("cleanupImpact")
+      .replace("{count}", "1")
+      .replace("{now}", "1")
+      .replace("{size}", "1 KiB");
+    expect(await dialog.textContent()).toContain(summary);
+    const dates = dialog.locator(".dialog-summary time");
+    expect(await dates.count()).toBe(3);
+    expect(
+      await dialog.locator(".retention-target > *").allInnerTexts(),
+    ).toEqual([`${t("result")} 1`, "1 KiB"]);
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await checkTextReflow(dialog);
+      await checkSingleLine(dialog.locator(".dialog-summary > p .nowrap"));
+      for (const date of await dates.all()) await checkSingleLine(date);
+    }
+    expect(mutations).toHaveLength(1);
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each([
+  ...displayLocales.map((locale) => ({ locale, kind: "sources" })),
+  ...(["ja", "en"] as const).map((locale) => ({ locale, kind: "outputs" })),
+])(
+  "distinguishes similar $kind and owners in $locale",
+  async ({ locale, kind }) => {
+    const { page, errors } = await fixture("settings", { locale });
+    const t = adminLabels(locale);
+    const outputs = kind === "outputs";
+    const other = userId.slice(0, -1) + "b";
+    const entries = [userId, other, userId].map((owner, index) => ({
+      id: (outputs ? jobId : sourceId).slice(0, -1) + String(index),
+      userId: owner,
+      bytes: 1024,
+      currentExpiresAt: "2030-01-01T00:00:00Z",
+      proposedExpiresAt:
+        index === 2 ? "2029-01-01T00:00:00Z" : "2026-01-01T00:00:00Z",
+      reasons: [],
+    }));
+    await page.route("**/admin/api/v1/system/retention", (route) =>
+      route.fulfill({
+        json: {
+          planHash: "b".repeat(64),
+          expiresAt: "2028-12-21T09:15:00Z",
+          changed: 3,
+          expiresNow: 2,
+          estimatedReleaseBytes: 2048,
+          applied: false,
+          nextCursor: null,
+          entries,
+        },
+      }),
+    );
+    const dialog = page.getByRole("dialog");
+    await page.locator("[data-retention]").click();
+    await dialog.locator('[name="kind"]').selectOption(kind);
+    await dialog.locator('[name="scope"]').selectOption("server");
+    await dialog.locator('[type="submit"]').click();
+    const rows = dialog.locator(".retention-review li");
+    await rows.first().waitFor();
+    expect(await rows.count()).toBe(3);
+    expect(await dialog.textContent()).toContain(
+      t("cleanupImpact")
+        .replace("{count}", "3")
+        .replace("{now}", "2")
+        .replace("{size}", "2 KiB"),
+    );
+    const dates = dialog.locator(".dialog-summary time");
+    expect(await dates.count()).toBe(7);
+    await page.setViewportSize({ width: 320, height: 844 });
+    await checkTextReflow(dialog);
+    const closed = await dialog.innerText();
+    for (const [i, entry] of entries.entries()) {
+      expect(closed).not.toContain(entry.id);
+      expect(closed).not.toContain(entry.userId);
+      const row = rows.nth(i);
+      expect(
+        await row.locator(".retention-target > *").allInnerTexts(),
+      ).toEqual([
+        `${t(outputs ? "result" : "file")} ${i + 1}`,
+        `${t("user")} ${i === 1 ? 2 : 1}`,
+        "1 KiB",
+      ]);
+      await row.locator("summary").click();
+      expect(await row.locator("details code").allInnerTexts()).toEqual([
+        entry.id,
+        entry.userId,
+      ]);
+      expect(await row.locator("details").innerText()).toContain(
+        t(outputs ? "jobId2" : "sourceId"),
+      );
+    }
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await checkTextReflow(dialog);
+      for (const date of await dates.all()) await checkSingleLine(date);
+    }
+    expect(errors).toEqual([]);
+  },
+);
+
 it("reviews one user's existing deadlines before submitting the key and reason", async () => {
   const { page, errors, mutations } = await fixture("settings");
   const dialog = page.getByRole("dialog");
@@ -2165,22 +2553,20 @@ it("reviews one user's existing deadlines before submitting the key and reason",
   await scope.selectOption("user");
   await dialog.locator('[name="userId"]').fill(userId);
   await dialog.locator('[type="submit"]').click();
-  await dialog.getByText(jobId).waitFor();
+  await dialog.locator(".retention-review summary").click();
+  await dialog.getByText(jobId, { exact: true }).waitFor();
+  await dialog.getByText(userId, { exact: true }).waitFor();
   expect(await dialog.locator(".dialog-description").innerText()).toBe(
-    `変換結果 — 1人の利用者 (${userId})`,
+    "変換結果 — 1人の利用者",
   );
   await dialog
-    .getByText("この確認内容は2028/12/21 09:15:00 UTCまで適用できます。")
+    .getByText("この確認内容は2028/12/21 09:15まで適用できます。")
     .waitFor();
   expect(
     await dialog.locator(".retention-review dt").allTextContents(),
   ).toEqual([messages("cleanupBefore"), messages("cleanupAfter")]);
-  expect(await dialog.innerText()).toContain(
-    "2030/01/01 00:00:00 UTC (サーバー設定)",
-  );
-  expect(await dialog.innerText()).toContain(
-    "2026/01/01 00:00:00 UTC (利用者の設定)",
-  );
+  expect(await dialog.innerText()).toContain("2030/01/01 00:00 (サーバー設定)");
+  expect(await dialog.innerText()).toContain("2026/01/01 00:00 (利用者の設定)");
   expect(mutations).toHaveLength(1);
   await dialog.locator('[name="reason"]').fill("Space");
   await dialog.locator('[type="submit"]').click();
@@ -2227,7 +2613,10 @@ it.each([
         .getByRole("button", { name: "変更せず次のページへ" })
         .count(),
     ).toBe(stale ? 0 : 1);
-    expect(await dialog.getByText(jobId).isVisible()).toBe(true);
+    await dialog.locator(".retention-review summary").click();
+    expect(await dialog.getByText(jobId, { exact: true }).isVisible()).toBe(
+      true,
+    );
     expect(await dialog.locator('[name="reason"]').inputValue()).toBe(
       "容量制限のため",
     );
@@ -2461,9 +2850,16 @@ it.each(["server", "user"])(
     expected.push(current);
     expect(requests).toEqual(expected);
     expect(await dialog.locator(".dialog-description").innerText()).toBe(
-      individual ? `入力ファイル — 1人の利用者 (${userId})` : "変換結果 — 全員",
+      individual ? "入力ファイル — 1人の利用者" : "変換結果 — 全員",
     );
-    expect(await dialog.innerText()).toContain("2029/01/01 00:00:00 UTC");
+    const first = dialog.locator(".retention-review li").first();
+    await first.locator("summary").click();
+    expect(await first.locator("code").allInnerTexts()).toEqual([
+      entry.id,
+      userId,
+    ]);
+    expect(await dialog.innerText()).toContain("2029/01/01 00:00");
+    expect(await dialog.locator(".tz").allInnerTexts()).toEqual(["日時はUTC"]);
     expect(await dialog.innerText()).toContain("2件の期限を短縮");
     expect(await dialog.locator(".retention-review li").count()).toBe(3);
     expect(await dialog.getByText(messages("cleanupBackup")).isVisible()).toBe(
@@ -2570,9 +2966,9 @@ it("shows the full German retention selection on mobile and resumes only the sam
   await scope.selectOption("user");
   await owner.fill(userId);
   await submit.click();
-  expect(await description.innerText()).toBe(
-    `Eingabedateien — Einen Benutzer (${userId})`,
-  );
+  expect(await description.innerText()).toBe("Eingabedateien — Einen Benutzer");
+  await dialog.locator(".retention-review summary").click();
+  await dialog.getByText(userId, { exact: true }).waitFor();
   expect(mutations.map((m) => JSON.parse(m.body ?? "null") as unknown)).toEqual(
     [
       { kind: "sources" },
@@ -2678,6 +3074,42 @@ it("previews a prospective retention update and reset in Japanese before saving"
   expect(errors).toEqual([]);
 });
 
+it("reports a failed reset preview inside the open settings dialog", async () => {
+  const { page } = await fixture("settings");
+  const dialog = page.getByRole("dialog");
+  const edit = page.locator('[data-config="source_retention_hours"]');
+  await edit.click();
+  await dialog.locator('input[name="value"]').fill("336");
+  await dialog.locator('button[type="submit"]').click();
+  await dialog.getByText(messages("newJobsOnly")).waitFor();
+  await dialog.locator('textarea[name="reason"]').fill("保持期間を変更");
+  await dialog.locator('button[type="submit"]').click();
+  await page
+    .getByRole("row")
+    .filter({ has: edit })
+    .getByText("管理者による上書き")
+    .waitFor();
+  let previews = 0;
+  await page.route("**/admin/api/v1/system/config/preview?*", (route) => {
+    previews++;
+    return route.fulfill({
+      status: 503,
+      json: { error: { code: "FIXTURE", message: "Preview failed" } },
+    });
+  });
+  await edit.click();
+  await page.locator('[data-config-reset="source_retention_hours"]').click();
+  await expect.poll(() => previews).toBe(1);
+  const failure = dialog.locator(".dialog-error");
+  await expect.poll(() => failure.textContent()).toContain("Preview failed");
+  // Everything outside an open modal dialog is inert and behind its backdrop.
+  expect(await page.locator("#error").textContent()).toBe("");
+  await page.unroute("**/admin/api/v1/system/config/preview?*");
+  await page.locator('[data-config-reset="source_retention_hours"]').click();
+  await dialog.getByText(messages("newJobsOnly")).waitFor();
+  expect(await failure.textContent()).toBe("");
+});
+
 it("shows both job types' capped durations and the configured log duration", async () => {
   const { page, errors, mutations } = await fixture("settings");
   const dialog = page.getByRole("dialog");
@@ -2702,6 +3134,142 @@ it("shows both job types' capped durations and the configured log duration", asy
   expect(errors).toEqual([]);
 });
 
+it.each(["ja", "en"] as const)(
+  "distinguishes admin keys from administrator roles in %s",
+  async (locale) => {
+    const { page, errors } = await fixture("keys", {
+      locale,
+      keyGrant: { kind: "admin", scopes_json: '["admin:users:read"]' },
+    });
+    await page.locator(".row-options summary").first().click();
+    await page.locator("[data-k-detail]").first().click();
+    const details = page.locator("dialog dl.details");
+    await details.waitFor();
+    expect(await details.locator("dd").allTextContents()).toContain(
+      adminLabels(locale)("auditAdminKey"),
+    );
+    expect(await details.innerText()).toContain(
+      adminLabels(locale)("viewUsers"),
+    );
+    expect(await page.locator("dialog pre").textContent()).toContain(
+      "admin:users:read",
+    );
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["ja", "en"] as const)(
+  "aligns key permissions with the first line in %s",
+  async (locale) => {
+    const { page, errors } = await fixture("keys", {
+      locale,
+      keyGrant: {
+        kind: "render",
+        scopes_json: '["render:create","render:read:own"]',
+      },
+    });
+    await page.locator(".row-options summary").first().click();
+    await page.locator("[data-k-detail]").first().click();
+    const details = page.locator("dialog dl.details");
+    expect(await details.innerText()).not.toContain("key-fixture");
+    expect(await details.innerText()).not.toContain(accountId);
+    expect(await details.innerText()).toContain(account.name);
+    expect(await details.innerText()).toContain(
+      adminLabels(locale)("createJob"),
+    );
+    expect(await details.innerText()).not.toContain("render:create");
+    expect(await details.locator("dd").allTextContents()).toContain(
+      adminLabels(locale)("renderingKey"),
+    );
+    const permissions = details.locator(".detail-list li");
+    expect(await permissions.count()).toBe(2);
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await checkTextReflow(details);
+      expect(
+        await permissions.last().evaluate((row) => {
+          const width = parseFloat(getComputedStyle(row).gridTemplateColumns);
+          return (
+            Math.abs(width - row.clientWidth) <= 1 &&
+            row.clientWidth >= (row.parentElement?.clientWidth ?? Infinity) - 1
+          );
+        }),
+      ).toBe(true);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.locator("dialog pre").textContent()).toContain(
+      "render:create",
+    );
+    expect(await page.locator("dialog pre").textContent()).toContain(
+      "key-fixture",
+    );
+    await page.locator("dialog .dialog-close").click();
+    await page.locator("#key-create").click();
+    const fields = page.locator('[data-key-kind="render"]');
+    expect(await fields.locator('[value="render:fonts:prepare"]').count()).toBe(
+      0,
+    );
+    expect(await fields.innerText()).not.toMatch(/render:|Local MCP/);
+    expect(
+      await fields
+        .locator("input:checked")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => node.getAttribute("value")),
+        ),
+    ).toEqual(["render:create", "render:read:own"]);
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await checkTextReflow(fields);
+      await checkTextReflow(fields.locator("legend"));
+      const offsets = await fields.locator("label").evaluateAll((labels) =>
+        labels.map((label) => {
+          const input = label.querySelector("input");
+          const text = label.querySelector("span");
+          if (!input || !text) throw new Error("Missing permission label");
+          const box = input.getBoundingClientRect();
+          return Math.abs(
+            box.top +
+              box.height / 2 -
+              text.getBoundingClientRect().top -
+              parseFloat(getComputedStyle(text).lineHeight) / 2,
+          );
+        }),
+      );
+      expect(Math.max(...offsets)).toBeLessThan(2);
+    }
+    await page.locator("#dialog-key-kind").selectOption("admin");
+    const adminFields = page.locator('[data-key-kind="admin"]');
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await checkTextReflow(adminFields);
+      await checkTextReflow(adminFields.locator("legend"));
+    }
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["ja", "en"] as const)(
+  "separates cleanup time and deletion count in %s",
+  async (locale) => {
+    const { page, errors } = await fixture("backups", { locale });
+    const record = page.locator("#retention-summary p.small").filter({
+      has: page.locator('time[datetime="2026-11-27T02:22:00.000Z"]'),
+    });
+    await record.waitFor();
+    expect(await record.locator("br").count()).toBe(1);
+    expect(await record.innerText()).toContain(
+      "\n" +
+        adminLabels(locale)("retentionDeletedArchives").replace("{count}", "1"),
+    );
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await checkTextReflow(record);
+      await checkSingleLine(record.locator("time"));
+    }
+    expect(errors).toEqual([]);
+  },
+);
+
 it("selects an explicit account outside the first page and keeps scope labels aligned", async () => {
   const { page, errors, mutations, accountState } = await fixture("keys", {
     query: `?account=${requestedId}`,
@@ -2715,13 +3283,13 @@ it("selects an explicit account outside the first page and keeps scope labels al
   expect(await page.locator('[name="account"]').inputValue()).toBe(requestedId);
   expect(await page.locator('[name="scope"]:checked').count()).toBe(2);
   const prepare = page.locator('input[value="render:fonts:prepare"]');
-  expect(await prepare.isChecked()).toBe(false);
-  expect(
-    await page.getByText(messages("preparePrivateFonts")).isVisible(),
-  ).toBe(true);
-  await prepare.check();
+  expect(await prepare.count()).toBe(0);
+  expect(await page.getByText(messages("preparePrivateFonts")).count()).toBe(0);
+  const optional = page.locator('input[value="render:fonts:write"]');
+  expect(await optional.isChecked()).toBe(false);
+  await optional.check();
   expect(await page.locator('[name="scope"]:checked').count()).toBe(3);
-  await prepare.uncheck();
+  await optional.uncheck();
   expect(await page.locator('[data-key-kind="admin"]').isVisible()).toBe(false);
   const readOwn = page.locator('input[value="render:read:own"]');
   const note = page.getByText(messages("renderReadOwnNote"));
@@ -2785,6 +3353,11 @@ it("selects an explicit account outside the first page and keeps scope labels al
 
 it.each([
   ["render", '["render:create","render:read:own"]', true],
+  [
+    "render",
+    '["render:create","render:read:own","render:fonts:prepare"]',
+    true,
+  ],
   ["render", '["render:create"]', false],
   ["admin", '["render:read:own"]', false],
   ["render", undefined, false],
@@ -3986,7 +4559,12 @@ it.each(["saved selector", "active digest"])(
     );
     await page.route(origin + texApi + "/languages", (route) =>
       route.fulfill({
-        json: { items: [{ id: language, name: "Japanese" }] },
+        json: {
+          items: [
+            { id: language, name: "Japanese" },
+            { id: "fr", description: "French" },
+          ],
+        },
       }),
     );
     await page.route(origin + texApplyPath, (route) =>
@@ -3997,6 +4575,10 @@ it.each(["saved selector", "active digest"])(
     );
     await page.reload();
     await page.getByRole("checkbox", { name: "日本語" }).check();
+    await page.getByRole("checkbox", { name: "フランス語" }).waitFor();
+    await page
+      .getByText(messages("languageDisplaySettings"), { exact: true })
+      .waitFor();
     expect(await page.locator("#tex-image-mode").inputValue()).toBe(month.mode);
     expect(await page.locator("#tex-image-value").inputValue()).toBe(
       month.value,
@@ -4124,6 +4706,12 @@ it("labels an expired checkpoint's previous security check as history", async ()
       .last()
       .textContent(),
   ).toContain(messages("texSecurityNoApplicableAdvisory"));
+  expect(await form.locator("dd dl,dd p").count()).toBe(0);
+  expect(
+    await form
+      .locator("time")
+      .evaluate((el) => el.closest("dd")?.previousElementSibling?.textContent),
+  ).toBe(messages("checkedAt"));
   expect(await form.locator("time").getAttribute("datetime")).toBe(
     "2026-12-03T12:00:00.000Z",
   );
@@ -4152,6 +4740,12 @@ it("shows the signed fix and enables the security check in Manual mode", async (
     .poll(() => page.locator("#tex-policy").textContent())
     .toContain(messages("texSecurityUpdateApplied"));
   expect(await page.getByText("LR-1, CVE-2026-12345").isVisible()).toBe(true);
+  expect(messages("overrideTexSecurityUpdate")).toBe(
+    "セキュリティの問題がある環境や、修正前の環境を使うことを許可する",
+  );
+  expect(
+    await page.locator("#tex-policy dd").first().locator("code").count(),
+  ).toBe(0);
   const override = page.getByRole("checkbox", {
     name: messages("overrideTexSecurityUpdate"),
   });
@@ -4264,44 +4858,201 @@ it.each([
   },
 );
 
-it("reads retained TeX history on demand and displays escaped errors and Debian pins", async () => {
+it("keeps the Japanese local build option on one line at 390px", async () => {
   const { page, errors } = await fixture("tex");
-  const sha = "sha256:" + "a".repeat(64);
-  await page.route(origin + texApi + "/state", (route) =>
-    route.fulfill({
-      json: {
-        current: { debianImageDigest: sha, debianSnapshot: "20261201T235959Z" },
-      },
-    }),
-  );
-  await page.route(origin + texApi + "/operations", (route) =>
-    route.fulfill({
-      json: {
-        items: [
-          {
-            id: "imgop_history",
-            type: "refresh",
-            status: "failed",
-            updateReason: "security",
-            startedAt: "2026-12-02T00:00:00Z",
-            error: "<b>validation failed</b>",
-          },
-        ],
-      },
-    }),
-  );
-  await page.reload();
-  await page.locator("#tex-history summary").click();
-  const history = page.locator("#tex-history");
-  await expect
-    .poll(() => history.textContent())
-    .toContain("<b>validation failed</b>");
-  expect(await history.textContent()).toContain(messages("securityTexUpdates"));
-  const details = await page.locator("#tex-fingerprints").textContent();
-  expect(details).toContain(sha);
-  expect(details).toContain("20261201T235959Z");
+  const option = page.locator("#tex-rebuild-missing + span");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checkTextReflow(option);
+  expect(await option.textContent()).toBe(messages("buildOnThisServerIfNo"));
+  await checkSingleLine(option);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await checkTextReflow(option);
   expect(errors).toEqual([]);
 });
+
+it.each(["ja", "en"] as const)(
+  "reads retained TeX history on demand and displays escaped errors and Debian pins in %s",
+  async (locale) => {
+    const messages = adminLabels(locale);
+    const { page, errors } = await fixture("tex", { locale });
+    const sha = "sha256:" + "a".repeat(64);
+    await page.route(origin + texApi + "/state", (route) =>
+      route.fulfill({
+        json: {
+          desired: { autoUpdate: true },
+          current: {
+            debianImageDigest: sha,
+            debianSnapshot: "20261201T235959Z",
+          },
+          previous: { baseDigest: sha, snapshotDate: "2026-12-01" },
+          runningAffectedImage: {
+            advisoryIds: ["LR-1", "LR-2"],
+            cves: [],
+            retryAt: null,
+            advisories: [sha, "sha256:" + "b".repeat(64)].map(
+              (fixedDigest, i) => ({
+                id: "LR-" + String(i + 1),
+                severity: "HIGH",
+                cves: [],
+                fixedDigest,
+              }),
+            ),
+          },
+        },
+      }),
+    );
+    await page.route(origin + texApi + "/operations", (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              id: "operation",
+              type: "apply",
+              status: "failed",
+              startedAt: "2026-12-03T00:00:00Z",
+              error: "Verification failed",
+            },
+            {
+              id: "imgop_history",
+              type: "refresh",
+              status: "failed",
+              updateReason: "security",
+              startedAt: "2026-12-02T00:00:00Z",
+              error: "<b>validation failed</b>",
+            },
+          ],
+        },
+      }),
+    );
+    let logReads = 0;
+    await page.route(origin + texApi + "/operations/operation", (route) => {
+      logReads++;
+      return route.fulfill({
+        json: { id: "operation", status: "failed", log: "<b>verification</b>" },
+      });
+    });
+    await page.reload();
+    await page.locator("#tex-history summary").click();
+    const history = page.locator("#tex-history");
+    await expect
+      .poll(() => history.textContent())
+      .toContain("<b>validation failed</b>");
+    expect(await history.textContent()).toContain(
+      messages("securityTexUpdates"),
+    );
+    expect(await history.innerText()).toContain(messages("texApplyHistory"));
+    expect(await page.locator("#tex-policy").innerText()).toContain(
+      messages("couldNotVerifyStatus"),
+    );
+    const failed = history.locator("li").first();
+    expect(await failed.locator(":scope > .state").innerText()).toBe(
+      messages("failed"),
+    );
+    expect(await failed.locator(":scope > time").getAttribute("datetime")).toBe(
+      "2026-12-03T00:00:00Z",
+    );
+    expect(
+      await page
+        .getByText(messages("buildingTheEnvironmentCanTakeTens"), {
+          exact: true,
+        })
+        .count(),
+    ).toBe(1);
+    expect(await page.locator("#tex-image-form").innerText()).toContain(
+      messages("buildingTheEnvironmentCanTakeTens"),
+    );
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await checkSingleLine(failed.locator("time"));
+      await checkStatusAlignment(failed, ":scope > strong");
+      if (width === 1280) await checkStatusAlignment(failed, ":scope > time");
+      expect(
+        await failed.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      expect(
+        await failed
+          .locator(":scope > .warnline")
+          .evaluate((el) => getComputedStyle(el).gridColumnEnd),
+      ).toBe("-1");
+    }
+    const log = failed.locator("details");
+    expect(await log.locator("summary").innerText()).toBe(
+      messages("detailedLog"),
+    );
+    expect(await log.locator("code").isHidden()).toBe(true);
+    expect(logReads).toBe(0);
+    await log.locator("summary").press("Enter");
+    await expect
+      .poll(() => log.locator("pre").textContent())
+      .toBe("<b>verification</b>");
+    expect(logReads).toBe(1);
+    expect(await log.locator("b").count()).toBe(0);
+    expect(await log.locator("code").innerText()).toBe("operation");
+    expect(await history.innerText()).toContain(
+      messages("texVerificationFailed"),
+    );
+    const warning = page
+      .locator("#tex-info .notice")
+      .filter({ hasText: "LR-1" });
+    expect(await warning.innerText()).toContain(
+      messages("texSeverity") + " " + messages("texHigh"),
+    );
+    expect(await warning.innerText()).not.toContain("sha256:");
+    for (const width of [1920, 2560]) {
+      await page.setViewportSize({ width, height: 1080 });
+      await checkValueColumn(history.locator("li > :first-child"));
+      await checkValueColumn(history.locator("li > :nth-child(2)"));
+      const gap = await warning.evaluate((node) => {
+        const next = document.getElementById("tex-environments");
+        if (!next) throw new Error("Missing TeX environments");
+        return (
+          next.getBoundingClientRect().top - node.getBoundingClientRect().bottom
+        );
+      });
+      expect(gap).toBeGreaterThanOrEqual(12);
+    }
+    const fixes = warning.locator("details");
+    const kind = page.locator("#tex-inventory-form select");
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await checkSingleLine(fixes.first().locator("summary time"));
+      await checkTextReflow(warning);
+      expect(
+        await kind.evaluate((node) => {
+          const select = node as HTMLSelectElement;
+          const style = getComputedStyle(select);
+          const available =
+            select.clientWidth -
+            parseFloat(style.paddingLeft) -
+            parseFloat(style.paddingRight);
+          const context = document.createElement("canvas").getContext("2d");
+          if (!context) throw new Error("Missing text metrics");
+          context.font =
+            style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
+          return Array.from(select.options).every(
+            (option) => context.measureText(option.text).width <= available,
+          );
+        }),
+      ).toBe(true);
+    }
+    expect(await fixes.first().innerText()).toContain("2026-12-01");
+    expect(await fixes.last().innerText()).not.toContain("2026-12-01");
+    await fixes.first().locator("summary").press("Enter");
+    expect(await fixes.first().locator("code").innerText()).toBe(sha);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await checkTextReflow(warning);
+    await checkTextReflow(history);
+    expect(
+      await page
+        .locator("#tex-inventory-form input")
+        .getAttribute("placeholder"),
+    ).toBe(messages("texSearchExample"));
+    const details = await page.locator("#tex-fingerprints").textContent();
+    expect(details).toContain(sha);
+    expect(details).toContain("20261201T235959Z");
+    expect(errors).toEqual([]);
+  },
+);
 
 it("asks separately before sending a TeX rollback security override", async () => {
   const { page, errors } = await fixture("tex");
@@ -4594,6 +5345,122 @@ it("opens the newly created Job with its engine after an administrator retry", a
   expect(errors).toEqual([]);
 });
 
+it.each([
+  ["Job", "retry", "[data-j-retry]"],
+  ["SVG", "retry-svg", "[data-j-svg-retry]"],
+])(
+  "repeats an unanswered %s retry as the same request",
+  async (_, action, button) => {
+    const { page, jobState } = await fixture("jobs", {
+      query: `?job=${jobId}`,
+    });
+    await page.locator("#job-technical").waitFor({ state: "attached" });
+    const stage = { completedAt: null, errorCode: null, errorMessage: null };
+    jobState.current = {
+      ...job,
+      status: "failed",
+      artifacts_available: true,
+      stages: {
+        pdf: { ...stage, status: "succeeded", sha256: "a".repeat(64) },
+        svg: { ...stage, status: "failed", attempt: 1 },
+      },
+    } as JobFixture;
+    const keys: (string | undefined)[] = [];
+    await page.route(
+      `**/admin/api/v1/jobs/${jobId}/${action}`,
+      async (route) => {
+        keys.push(route.request().headers()["idempotency-key"]);
+        if (keys.length === 2) await route.fulfill({ json: { id: retryId } });
+        else await route.abort("connectionreset");
+      },
+    );
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
+    await page.locator(button).waitFor({ state: "attached" });
+    await page.locator("#job-actions summary").click();
+    await page.locator(button).click();
+    const submit = page.locator('dialog button[type="submit"]');
+    await submit.click();
+    await expect
+      .poll(() => page.locator("dialog .dialog-error").textContent())
+      .not.toBe("");
+    await submit.click();
+    await expect.poll(() => keys.length).toBe(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  },
+);
+
+it("repeats an unanswered input conversion and uses a new request for other choices", async () => {
+  const { page } = await fixture("sources");
+  await page.route(`**/admin/api/v1/sources/${sourceId}`, (route) =>
+    route.fulfill({
+      json: {
+        id: sourceId,
+        owner_user_id: userId,
+        status: "ready",
+        size: 100,
+        sha256: "e".repeat(64),
+        entrypoints: ["main.tex", "other.tex"],
+        jobs: [],
+        deletable: false,
+        paths: ["main.tex", "other.tex"],
+      },
+    }),
+  );
+  await page.route("**/admin/api/v1/jobs/render-targets", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            apiKeyId: "key_owner",
+            apiKeyName: "Key",
+            serviceAccountName: "Service",
+            userId,
+            userLabel: "Owner",
+          },
+        ],
+      },
+    }),
+  );
+  const sent: { key: string | undefined; entrypoint: string }[] = [];
+  await page.route(
+    `**/admin/api/v1/sources/${sourceId}/render`,
+    async (route) => {
+      const { entrypoint } = route.request().postDataJSON() as {
+        entrypoint: string;
+      };
+      sent.push({
+        key: route.request().headers()["idempotency-key"],
+        entrypoint,
+      });
+      await route.abort("connectionreset");
+    },
+  );
+  await page.goto(`${origin}/admin/sources/?source=${sourceId}`);
+  await page.locator("#source-render").click();
+  const dialog = page.locator("dialog[open]");
+  const submit = dialog.locator('button[type="submit"]');
+  const send = async (count: number) => {
+    await submit.click();
+    await expect.poll(() => sent.length).toBe(count);
+    await expect.poll(() => submit.isEnabled()).toBe(true);
+  };
+  await send(1);
+  await send(2);
+  await dialog.locator("[name=entrypoint]").selectOption("other.tex");
+  await send(3);
+  expect(sent.map(({ entrypoint }) => entrypoint)).toEqual([
+    "main.tex",
+    "main.tex",
+    "other.tex",
+  ]);
+  expect(sent[0]?.key).toBeTruthy();
+  expect(sent[1]?.key).toBe(sent[0]?.key);
+  expect(sent[2]?.key).not.toBe(sent[0]?.key);
+});
+
 it("keeps a job's chosen disclosures across a status refresh", async () => {
   const { page, errors, jobState } = await fixture("jobs", {
     query: `?job=${jobId}`,
@@ -4613,6 +5480,7 @@ it("keeps a job's chosen disclosures across a status refresh", async () => {
     .poll(() => page.locator(".error-summary").textContent())
     .toBe(messages("conversionFailed"));
   expect(await page.locator("#job-code").textContent()).toBe("fixture error");
+  expect(await page.locator("#job-reason").isHidden()).toBe(true);
   expect(
     await page.locator("#job-technical").getAttribute("open"),
   ).not.toBeNull();
@@ -4635,6 +5503,7 @@ it("checks a followed job less often while it waits for resources", async () => 
     ...job,
     status: "queued",
     error_code: "HOST_RESOURCE_WAIT",
+    error_message: "Awaiting resources",
   };
   await page.evaluate(() =>
     document.dispatchEvent(new Event("visibilitychange")),
@@ -4645,6 +5514,12 @@ it("checks a followed job less often while it waits for resources", async () => 
   expect(
     (await timers.delays()).filter((d) => d < 30_000).at(-1),
   ).toBeLessThanOrEqual(5_000);
+  expect(await page.locator("#job-code").textContent()).toBe(
+    "HOST_RESOURCE_WAIT",
+  );
+  expect(await page.locator("#job-reason").textContent()).toBe(
+    "Awaiting resources",
+  );
   jobState.current = { ...job, status: "running", error_code: null };
   await timers.setHidden(false);
   await expect
@@ -4717,6 +5592,68 @@ it("navigates ungenerated pages, retries a pending PNG and does not fetch untouc
   expect(requested.filter((p) => p === 2)).toHaveLength(2);
   expect(requested).not.toContain(3);
   expect(await page.locator("#preview-count").textContent()).toBe("2 / 3");
+  expect(errors).toEqual([]);
+});
+
+it("shows an SVG result retried elsewhere without reading the preview again", async () => {
+  const { page, errors, jobState } = await fixture("jobs", {
+    query: `?job=${jobId}`,
+  });
+  let previews = 0;
+  await page.route("**/admin/api/v1/jobs/*/previews/*", async (route) => {
+    previews++;
+    await route.fulfill({ contentType: "image/png", body: previewPng });
+  });
+  const refresh = () =>
+    page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  const file = (type: string, path: string) => ({
+    open_url: `/admin/api/v1/jobs/${jobId}/artifacts/${path}`,
+    relative_path: path,
+    type,
+    size: 5,
+    sha256: "a".repeat(64),
+  });
+  jobState.current = {
+    ...job,
+    status: "failed",
+    stages: {
+      pdf: { status: "succeeded" },
+      svg: { status: "failed", attempt: 1 },
+    },
+    artifacts: [file("pdf", "result.pdf")],
+    preview_page_count: 1,
+    previews: [
+      {
+        ...file("preview", "previews/page-1.png"),
+        open_url: `/admin/api/v1/jobs/${jobId}/previews/page-1.png`,
+      },
+    ],
+  };
+  await refresh();
+  await page.locator("#job-preview").waitFor();
+  const retry = page.locator("[data-j-svg-retry]");
+  await expect.poll(() => retry.count()).toBe(1);
+  const read = previews;
+
+  jobState.current = {
+    ...jobState.current,
+    status: "succeeded",
+    stages: {
+      pdf: { status: "succeeded" },
+      svg: { status: "succeeded", attempt: 2 },
+    },
+    artifacts: [
+      file("pdf", "result.pdf"),
+      file("svg", "svg/objects/math-000001.svg"),
+    ],
+  };
+  await refresh();
+  await expect
+    .poll(() => page.locator("#artifact-list").textContent())
+    .toContain("svg/objects/math-000001.svg");
+  expect(await page.locator("#job-state").textContent()).toBe("成功");
+  expect(await retry.count()).toBe(0);
+  expect(previews).toBe(read);
   expect(errors).toEqual([]);
 });
 
@@ -4956,6 +5893,45 @@ const linkedUser = {
   ],
 };
 
+it.each(["ja", "en"] as const)(
+  "keeps the last sign-in and user actions inside the zoomed list in %s",
+  async (locale) => {
+    const { page, errors } = await fixture("users", {
+      locale,
+      extraUsers: [{ ...linkedUser, last_login_at: "2026-12-26T12:00:00Z" }],
+    });
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = "2";
+    });
+    const row = page.locator(`[data-row="${linkedUser.id}"]`);
+    const date = row.locator(".when");
+    expect((await date.innerText()).replace(/\s/g, " ")).toBe(
+      locale === "ja" ? "2026/12/26 12:00" : "12/26/2026, 12:00 PM",
+    );
+    await checkSingleLine(date);
+    await checkTextReflow(date);
+    await checkTextReflow(row.locator(".row-options summary"));
+    const bounds = await row.evaluate((node) => {
+      const content = node.closest("#content");
+      if (!content) throw new Error("Missing user list container");
+      return {
+        row: node.getBoundingClientRect().right,
+        content: content.getBoundingClientRect().right,
+        page: document.documentElement.scrollWidth,
+        viewport: innerWidth,
+      };
+    });
+    expect(bounds.row, JSON.stringify(bounds)).toBeLessThanOrEqual(
+      bounds.content,
+    );
+    expect(bounds.page, JSON.stringify(bounds)).toBeLessThanOrEqual(
+      bounds.viewport,
+    );
+    expect(errors).toEqual([]);
+  },
+);
+
 it("warns only when the signed-in administrator disables their own account", async () => {
   const { page, errors } = await fixture("users", { extraUsers: [linkedUser] });
   const ownRow = page.locator(`[data-row="${userId}"]`);
@@ -4975,6 +5951,85 @@ it("warns only when the signed-in administrator disables their own account", asy
   );
   expect(errors).toEqual([]);
 });
+
+it.each(["ja", "en"] as const)(
+  "fits the last used time when confirming service account removal in %s",
+  async (locale) => {
+    const { page, laterKeys, errors } = await fixture("accounts", {
+      locale,
+      pagedKeys: true,
+    });
+    const active = laterKeys.find((key) => key.revoked_at === null);
+    if (!active) throw new Error("Missing active key");
+    active.last_used_at = "2026-12-26T12:00:00Z";
+    await page.locator(".row-options summary").click();
+    await page.locator("[data-a-delete]").click();
+    const dialog = page.locator("dialog[open]");
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await checkTextReflow(dialog, { stackedValues: width < 480 });
+      await checkSingleLine(dialog.locator("dd time"));
+    }
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["ja", "en"] as const)(
+  "keeps provider addresses readable in %s",
+  async (locale) => {
+    const { page, errors } = await fixture("users", {
+      locale,
+      extraUsers: [linkedUser],
+    });
+    await page.locator(`[data-row="${linkedUser.id}"] summary`).click();
+    await page.locator(`[data-u-detail="${linkedUser.id}"]`).click();
+    const details = page.locator("dialog dl.details");
+    await details.waitFor();
+    const urls = details.locator(".detail-list li > :nth-child(2)");
+    expect(await urls.allTextContents()).toEqual(
+      linkedUser.identities.map((identity) => identity.issuer),
+    );
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await checkTextReflow(details);
+      for (const url of await urls.all()) await checkSingleLine(url);
+    }
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["ja", "en"] as const)(
+  "avoids isolated account heading endings in %s",
+  async (locale) => {
+    const { page, errors } = await fixture("accounts", {
+      locale,
+      pagedKeys: true,
+    });
+    for (const action of ["detail", "delete"]) {
+      await page.locator(".row-options summary").click();
+      await page.locator(`[data-a-${action}]`).click();
+      const dialog = page.locator("dialog[open]");
+      await dialog.locator("h2").waitFor();
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        await checkTextReflow(dialog);
+        expect(
+          await dialog.locator("h2").evaluate((node) => {
+            const text = node.firstChild;
+            if (!(text instanceof Text)) return false;
+            const range = document.createRange();
+            range.setStart(text, text.length - 2);
+            range.setEnd(text, text.length);
+            return range.getClientRects().length === 1;
+          }),
+        ).toBe(true);
+      }
+      await dialog.locator(".dialog-close").click();
+      await dialog.waitFor({ state: "detached" });
+    }
+    expect(errors).toEqual([]);
+  },
+);
 
 it("counts every active key of a service account across key pages before removal", async () => {
   const { page, errors, keyRequests } = await fixture("accounts", {
@@ -5016,6 +6071,18 @@ it("shows an owner outside the first user page and every key in the account deta
   const summary = page.locator("dialog dl.details");
   await summary.waitFor();
   expect(await summary.textContent()).toContain(messages("apiKeys"));
+  expect(await summary.locator("dt").first().innerText()).toBe(
+    messages("name"),
+  );
+  expect(await summary.locator("dt").allTextContents()).not.toContain(
+    messages("identifier"),
+  );
+  expect(await summary.innerText()).not.toContain(accountId);
+  expect(await page.locator("dialog pre").textContent()).toContain(accountId);
+  expect(await summary.locator("dt").allTextContents()).not.toContain(
+    messages("ownerId"),
+  );
+  expect(await summary.innerText()).toContain("次のページの所有者");
   expect(
     await summary
       .locator(".detail-list li")
@@ -5027,8 +6094,47 @@ it("shows an owner outside the first user page and every key in the account deta
     ["二つ目のキー", "lrk_second"],
     ["失効したキー", "lrk_revoked", messages("revokedState")],
   ]);
+  await checkAttributeSpacing(page);
   expect(errors).toEqual([]);
 });
+
+async function checkAttributeSpacing(page: Page, stackOnMobile = false) {
+  const original = page.viewportSize();
+  const rows = page.locator("dialog[open] .attributes > li");
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const gaps = await rows.evaluateAll(
+      (items, stacked) =>
+        items.map((item) => {
+          const [first, second] = Array.from(item.children, (cell) =>
+            cell.getBoundingClientRect(),
+          );
+          if (stacked && first && second) {
+            if (
+              Math.abs(first.left - second.left) > 1 ||
+              second.right > item.getBoundingClientRect().right + 1
+            )
+              return 0;
+            return second.top - first.bottom;
+          }
+          if (
+            !first ||
+            !second ||
+            second.left < first.right ||
+            second.right > item.getBoundingClientRect().right + 1
+          )
+            return 0;
+          return second.left - first.right;
+        }),
+      stackOnMobile && width <= 390,
+    );
+    expect(gaps.length).toBeGreaterThan(0);
+    expect(cssPixels(Math.min(...gaps)), String(width)).toBeGreaterThanOrEqual(
+      12,
+    );
+  }
+  if (original) await page.setViewportSize(original);
+}
 
 async function measureLimitTable(grid: Element, desktop: boolean) {
   await document.fonts.ready;
@@ -5258,6 +6364,28 @@ it.each(["source_retention_hours", "allow_project_artifact_pinning"])(
   },
 );
 
+it("lists a password and external sign-in methods together", async () => {
+  const combined = { ...linkedUser, credential: { login_name: "member" } };
+  const { page, errors } = await fixture("users", {
+    locale: "en",
+    extraUsers: [combined],
+  });
+  await page.locator(`[data-row="${combined.id}"] summary`).click();
+  await page.locator(`[data-u-detail="${combined.id}"]`).click();
+  const methods = page.locator("dialog dl.details dd").nth(4).locator("li");
+  await methods.first().waitFor();
+  expect(await methods.count()).toBe(3);
+  expect(await page.locator("dialog dl.details").innerText()).toContain(
+    "member",
+  );
+  expect(await methods.nth(0).textContent()).toBe(
+    adminLabels("en")("password"),
+  );
+  expect(await methods.nth(1).textContent()).toContain("Cloudflare Access");
+  expect(await methods.nth(2).textContent()).toContain("OpenID Connect");
+  expect(errors).toEqual([]);
+});
+
 it("shows linked identities and English labels in the user details", async () => {
   const { page, errors } = await fixture("users", {
     locale: "en",
@@ -5270,16 +6398,17 @@ it("shows linked identities and English labels in the user details", async () =>
   const summary = page.locator("dialog dl.details");
   await summary.waitFor();
   expect(await summary.locator("dt").allTextContents()).toEqual([
-    english("identifier"),
-    english("email"),
     english("displayName"),
+    english("email"),
     english("role"),
     english("status"),
-    english("authentication"),
-    english("linkedExternalIdentities"),
-    english("loginName"),
+    english("loginMethods"),
     english("lastSignIn"),
   ]);
+  expect(await summary.innerText()).not.toContain(linkedUser.id);
+  expect(await page.locator("dialog .dialog-json").textContent()).toContain(
+    linkedUser.id,
+  );
   expect(
     await summary
       .locator(".detail-list li")
@@ -5287,16 +6416,47 @@ it("shows linked identities and English labels in the user details", async () =>
         rows.map((row) => Array.from(row.children, (cell) => cell.textContent)),
       ),
   ).toEqual([
-    ["Cloudflare Access", "https://team.example.test", "access-subject"],
-    ["OpenID Connect", "https://issuer.example.test", "oidc-subject"],
+    [
+      "Cloudflare Access",
+      "https://team.example.test",
+      english("signInSourceId") + " access-subject",
+    ],
+    [
+      "OpenID Connect",
+      "https://issuer.example.test",
+      english("signInSourceId") + " oidc-subject",
+    ],
   ]);
   expect(await page.locator("dialog").textContent()).not.toContain("外部認証");
-  await page.locator("[data-dialog-close]").click();
+  await checkAttributeSpacing(page, true);
+  const desktop = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 620 });
+  await checkTextReflow(summary);
+  expect(
+    await summary.locator("dt").evaluateAll((terms) =>
+      terms.every((term) => {
+        const value = term.nextElementSibling;
+        return (
+          value &&
+          value.getBoundingClientRect().top >=
+            term.getBoundingClientRect().bottom - 1
+        );
+      }),
+    ),
+  ).toBe(true);
+  if (desktop) await page.setViewportSize(desktop);
+  expect(
+    await page
+      .locator("dialog")
+      .getByRole("button", { name: english("close"), exact: true })
+      .count(),
+  ).toBe(1);
+  await page.locator("dialog .dialog-close").press("Enter");
   await summary.waitFor({ state: "detached" });
   await page.locator(`[data-row="${userId}"] summary`).click();
   await page.locator(`[data-u-detail="${userId}"]`).click();
-  expect(await page.locator("dialog dl.details dd").nth(6).textContent()).toBe(
-    english("none"),
+  expect(await page.locator("dialog dl.details dd").nth(4).textContent()).toBe(
+    english("password"),
   );
   expect(errors).toEqual([]);
 });
@@ -5316,6 +6476,8 @@ it("unlinks only the external identity the administrator selects", async () => {
   expect(
     await dialog.locator("[data-unlink-identity] dd").allTextContents(),
   ).toEqual(["OpenID Connect", "https://issuer.example.test", "oidc-subject"]);
+  expect(await dialog.innerText()).not.toMatch(/issuer）|subject）/);
+  expect(await dialog.innerText()).not.toContain(linkedUser.id);
   await dialog.locator('[name="reason"]').fill("発行者の移行");
   await dialog.locator('[name="confirm"]').check();
   await dialog.locator('button[type="submit"]').click();
@@ -5347,6 +6509,169 @@ it("keeps the source filter when refining jobs and clears every filter explicitl
   await page.locator("#job-filter").waitFor();
   await page.locator("#job-filter a.secondary").click();
   await page.waitForURL(`${origin}/admin/jobs/`);
+  expect(errors).toEqual([]);
+});
+
+it.each(["ja", "en"] as const)(
+  "keeps complete names and numbered times together by job in %s",
+  async (locale) => {
+    const { page, errors } = await fixture("jobs", { locale });
+    const longName = "Integration".repeat(12) + ".tex";
+    const items = [
+      job,
+      { ...job, id: retryId, created_at: "2026-10-19T00:00:05Z" },
+      { ...job, id: "job_" + "a".repeat(32), entrypoint: longName },
+    ];
+    await page.route("**/admin/api/v1/jobs", (route) =>
+      route.fulfill({ json: { items, nextCursor: null } }),
+    );
+    await page.reload();
+    await page.locator(`[data-select="${retryId}"]`).waitFor();
+    await page.locator("#select-all").click();
+    await page.locator("#delete-selected").click();
+    const dialog = page.locator("dialog[open]");
+    const rows = dialog.locator(".dialog-summary li");
+    await rows.last().waitFor();
+    expect(await rows.locator("bdi").allTextContents()).toEqual([
+      job.entrypoint,
+      job.entrypoint,
+      longName,
+    ]);
+    expect(await rows.locator("span").allTextContents()).toEqual([
+      expect.stringMatching(/ #1$/),
+      expect.stringMatching(/ #2$/),
+      expect.not.stringContaining("#"),
+    ]);
+    await checkAttributeSpacing(page, true);
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await checkTextReflow(dialog);
+      await checkSingleLine(rows.first().locator("bdi"));
+      for (const stamp of await rows.locator("span").all())
+        await checkSingleLine(stamp);
+      expect(
+        await rows
+          .last()
+          .locator("bdi")
+          .evaluate(
+            (node) =>
+              node.scrollHeight <= node.clientHeight + 1 &&
+              node.scrollWidth <= node.clientWidth + 1 &&
+              getComputedStyle(node).textOverflow !== "ellipsis",
+          ),
+      ).toBe(true);
+    }
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["ja", "en"] as const)(
+  "keeps the source action beside the job menu in %s",
+  async (locale) => {
+    const { page, jobState, errors } = await fixture("jobs", {
+      locale,
+      query: "?job=" + jobId,
+    });
+    jobState.current = {
+      ...job,
+      status: "failed",
+      artifacts: [
+        {
+          type: "svg",
+          relative_path: "page.svg",
+          size: 100,
+          sha256: "a".repeat(64),
+          open_url: origin + "/page.svg",
+        },
+      ],
+    };
+    await page.reload();
+    const actions = page.locator("#job-actions");
+    await actions.locator("#download-all").waitFor();
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await checkTextReflow(actions);
+      const source = await actions.locator("a.btn").boundingBox();
+      const menu = await actions.locator("summary").boundingBox();
+      expect(source).toBeTruthy();
+      expect(menu).toBeTruthy();
+      expect(source?.y).toBe(menu?.y);
+    }
+    expect(errors).toEqual([]);
+  },
+);
+
+it("shows creation times for jobs with the same document name and submits their IDs", async () => {
+  const { page, errors } = await fixture("jobs");
+  const second = { ...job, id: retryId, created_at: "2026-10-19T00:00:05Z" };
+  await page.route("**/admin/api/v1/jobs", (route) =>
+    route.fulfill({ json: { items: [job, second], nextCursor: null } }),
+  );
+  const bodies: unknown[] = [];
+  await page.route("**/admin/api/v1/jobs/bulk-delete", (route) => {
+    bodies.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: { accepted: [jobId, retryId], rejected: [] },
+    });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.locator(`[data-select="${retryId}"]`).waitFor();
+  await page.locator("#select-all").click();
+  await page.locator("#delete-selected").click();
+  const dialog = page.getByRole("dialog", {
+    name: "2件のジョブを削除しますか？",
+  });
+  await dialog.waitFor();
+  // Read the entire summary once to avoid repeated role queries in Firefox.
+  const { rows, zones, text, descriptions } = await dialog.evaluate(
+    (panel) => ({
+      rows: Array.from(
+        panel.querySelectorAll<HTMLLIElement>(".dialog-summary li"),
+        (row) => {
+          const time = row.querySelector("time");
+          return {
+            text: row.innerText,
+            document: row.querySelector("bdi")?.innerText,
+            created: time?.dateTime,
+            shown: time?.innerText,
+          };
+        },
+      ),
+      zones: Array.from(
+        panel.querySelectorAll<HTMLElement>(".tz"),
+        (zone) => zone.innerText,
+      ),
+      text: (panel as HTMLElement).innerText,
+      descriptions: panel.querySelectorAll(".dialog-description").length,
+    }),
+  );
+  expect(rows.map((row) => row.document)).toEqual([
+    job.entrypoint,
+    second.entrypoint,
+  ]);
+  expect(rows.map((row) => row.created)).toEqual([
+    job.created_at,
+    second.created_at,
+  ]);
+  for (const row of rows) expect(row.shown).toContain("2026");
+  expect(rows.map((row) => row.shown)).toEqual([
+    "2026/10/19 00:00",
+    "2026/10/19 00:00",
+  ]);
+  expect(rows.map((row) => row.text)).toEqual([
+    expect.stringContaining("#1"),
+    expect.stringContaining("#2"),
+  ]);
+  expect(zones).toEqual(["日時はUTC"]);
+  expect(text).not.toContain("job_");
+  expect(descriptions).toBe(0);
+  await checkAttributeSpacing(page, true);
+  await checkTextReflow(dialog);
+  expect(bodies).toEqual([]);
+  await dialog.locator("button[type=submit]").click();
+  await dialog.waitFor({ state: "detached" });
+  expect(bodies).toEqual([{ ids: [jobId, retryId] }]);
   expect(errors).toEqual([]);
 });
 
@@ -5392,6 +6717,19 @@ it("keeps the selected jobs and filter draft while new rows arrive", async () =>
     return route.fulfill({ json: { accepted: [jobId], rejected: [] } });
   });
   await page.locator("#delete-selected").click();
+  const dialog = page.getByRole("dialog");
+  expect(await dialog.locator("h2").innerText()).toBe(
+    "1件のジョブを削除しますか？",
+  );
+  expect(await dialog.locator(".notice").innerText()).toBe(
+    "入力ファイルと変換結果も削除します。",
+  );
+  expect(await dialog.locator("li").innerText()).toContain(job.entrypoint);
+  expect(await dialog.locator("time").getAttribute("datetime")).toBe(
+    job.created_at,
+  );
+  expect(await dialog.locator("time").innerText()).toContain("2026");
+  expect(await dialog.innerText()).not.toContain(jobId);
   expect(bodies).toEqual([]);
   await page.locator("dialog button[type=submit]").click();
   await expect.poll(() => check.isChecked()).toBe(false);
@@ -5429,35 +6767,106 @@ it("resumes an unfinished key dialog after the same administrator signs in again
   expect(errors).toEqual([]);
 });
 
-it("marks the last healthy overview as stale and recovers in place", async () => {
-  const { page, errors } = await fixture("dashboard");
-  await page.route("**/admin/api/v1/system/status", (route) =>
-    route.fulfill({
-      json: { maintenance: "normal", worker: "running", writeEnabled: true },
-    }),
-  );
-  await page.evaluate(() =>
-    document.dispatchEvent(new Event("visibilitychange")),
-  );
-  await page.getByText(messages("dailyHealthy"), { exact: true }).waitFor();
-  await page.route(
-    "**/admin/api/v1/system/status",
-    (route) => route.fulfill({ status: 503, json: {} }),
-    { times: 2 },
-  );
-  for (const state of ["stale", "offline", "recovered"]) {
+for (const locale of ["ja", "en"] as const) {
+  it(`marks the last healthy ${locale} overview as stale and recovers in place`, async () => {
+    const messages = adminLabels(locale);
+    const { page, errors } = await fixture("dashboard", { locale });
+    await page.route("**/admin/api/v1/system/status", (route) =>
+      route.fulfill({
+        json: { maintenance: "normal", worker: "running", writeEnabled: true },
+      }),
+    );
     await page.evaluate(() =>
       document.dispatchEvent(new Event("visibilitychange")),
     );
-    await page.locator(`[data-connection="${state}"]`).waitFor();
-    expect(
-      (await page.locator("#dashboard-status").innerText()).includes(
-        messages("dailyHealthy"),
-      ),
-    ).toBe(state === "recovered");
-  }
-  expect(errors).toEqual([]);
-});
+    await page.getByText(messages("dailyHealthy"), { exact: true }).waitFor();
+    await page.route(
+      "**/admin/api/v1/system/status",
+      (route) => route.fulfill({ status: 503, json: {} }),
+      { times: 2 },
+    );
+    for (const state of ["stale", "offline", "recovered"]) {
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+      const notice = page.locator(`[data-connection="${state}"]`);
+      await notice.waitFor();
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await checkInlineNotice(notice, page.locator("#content"));
+      }
+      expect(
+        (await page.locator("#dashboard-status").innerText()).includes(
+          messages("dailyHealthy"),
+        ),
+      ).toBe(state === "recovered");
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const locale of displayLocales) {
+  it(`keeps the system readings below the ${locale} connection notice`, async () => {
+    const { page, errors, mutations } = await fixture("system", {
+      locale,
+      verificationKids: ["old"],
+    });
+    await page.locator("#operate").waitFor();
+    const actions = page.locator(
+      "#operate button:is([data-maint],[data-worker],#ticket-revoke)",
+    );
+    const appearance = () =>
+      actions.evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const style = getComputedStyle(button);
+          return [style.borderTopStyle, style.cursor, style.color];
+        }),
+      );
+    const connected = await appearance();
+    expect(connected).toHaveLength(4);
+    await page.route(
+      "**/admin/api/v1/system/status",
+      (route) => route.fulfill({ status: 503, json: {} }),
+      { times: 2 },
+    );
+    const refresh = () =>
+      page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+    await refresh();
+    await page.locator("#content.outdated").waitFor();
+    await refresh();
+    const notice = page.locator("main > .livebar");
+    await notice.waitFor();
+    for (const state of ["offline", "recovered"]) {
+      if (state === "recovered") {
+        await refresh();
+        await expect
+          .poll(() => notice.textContent())
+          .toBe(adminLabels(locale)("managementRecovered"));
+      }
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await checkInlineNotice(notice, page.locator("#content"));
+        await checkTextReflow(page.locator("#operate"));
+        if (state === "offline") {
+          const blocked = await appearance();
+          expect(blocked).toHaveLength(4);
+          for (const [border, cursor] of blocked) {
+            expect(border).toBe("dashed");
+            expect(cursor).toBe("not-allowed");
+          }
+        } else expect(await appearance()).toEqual(connected);
+      }
+      if (state === "offline") {
+        await page.locator("#operate [data-worker=pause]").click();
+        expect(await page.locator("dialog[open]").count()).toBe(0);
+      }
+    }
+    expect(mutations).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
 
 it("issues a reference from a job only with one of the input owner's keys", async () => {
   const { page, errors } = await fixture("jobs", { query: `?job=${jobId}` });

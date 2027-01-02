@@ -25,7 +25,7 @@ it("keeps versions and review decisions separate across preparation", () => {
   const candidate = first.update(next.approved());
   const view = candidate.forActor(acquire, true);
   expect(view.matches("Test-Regular").entries).toEqual([replacement]);
-  expect(view.reviewed(replacement.source)).toBeUndefined();
+  expect(view.reviewed(replacement.source)?.entry).toEqual(replacement);
   expect(view.reviewed(pin)).toBeUndefined();
   expect(saved.reviewed(pin)?.entry.license?.rights.backup).toBe("allow");
   expect(() => candidate.update(old.approved())).toThrow();

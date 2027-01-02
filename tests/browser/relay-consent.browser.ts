@@ -1,3 +1,4 @@
+import { standardName } from "@latex-renderer/shared";
 import { once } from "node:events";
 import { createServer, type Server } from "node:https";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -330,7 +331,11 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
         t.prepareFontsScope,
       ]);
       expect(await permissions.locator("small").allTextContents()).toEqual([
+        t.readHint,
+        t.renderHint,
+        t.cancelHint,
         t.deleteHint,
+        t.prepareFontsHint,
       ]);
       await checkConsentLayout(page);
       expect((await submit("Disconnect", origin)).status()).toBe(303);
@@ -369,7 +374,7 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
       const icon = page.locator(
         'header.top.full .brand img[src="/favicon.svg"]',
       );
-      for (const locale of ["ja", "de"] as const) {
+      for (const locale of ["en", "ja", "de"] as const) {
         database.users.setDisplayLocale(userId, locale);
         await page.goto(authorize);
         expect(await page.locator("details, summary, main code").count()).toBe(
@@ -395,9 +400,16 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
         ).toBeGreaterThan(0);
         for (const colorScheme of ["light", "dark"] as const) {
           await page.emulateMedia({ colorScheme });
-          for (const width of [320, 1200]) {
+          for (const width of [320, 390, 1280, 1200]) {
             await page.setViewportSize({ width, height: 800 });
             await checkLayout(page);
+            const title = page.locator("header .brand bdi");
+            expect(await title.innerText()).toBe(standardName);
+            expect(
+              await title.evaluate(
+                (node) => node.scrollWidth <= node.clientWidth,
+              ),
+            ).toBe(true);
             const brand = await icon.boundingBox();
             const name = await account.boundingBox();
             if (!name || !brand) throw new Error("Missing approval header");
@@ -486,7 +498,7 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
           overflow: getComputedStyle(node).textOverflow,
           full: node.textContent,
         })),
-      ).toEqual({ truncated: true, overflow: "ellipsis", full: secondName });
+      ).toEqual({ truncated: false, overflow: "clip", full: secondName });
       expect(await account.locator("*").count()).toBe(0);
       expect(await page.locator("header").innerText()).not.toContain(
         "Relay user",

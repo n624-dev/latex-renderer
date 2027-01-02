@@ -1,5 +1,5 @@
 import { requestError } from "./request-error.js";
-import { finishSignOut } from "./login-link.js";
+import { installSignOut } from "./sign-out.js";
 import { installSessionGate } from "./session-gate.js";
 import { installDialogTriggers } from "./dialogs.js";
 import { fontCheck } from "./app/font-check.js";
@@ -9,7 +9,6 @@ import { synchronizeDisplayLocale } from "../browser-locale.js";
 import {
   clearCsrfToken,
   type Fetcher,
-  csrfToken,
   establishSession,
   recoverSession,
   json,
@@ -81,7 +80,11 @@ export function installApp(
     return response;
   };
   const gate = installSessionGate("#app-error");
-  const startup = establishSession(fetcher)
+  const startup = (
+    gate?.ready
+      ? gate.ready.then((ok) => (ok ? establishSession(fetcher) : undefined))
+      : establishSession(fetcher)
+  )
     .then(async (authenticated) => {
       if (!authenticated) return;
       const selected = synchronizeDisplayLocale(
@@ -94,7 +97,25 @@ export function installApp(
         showError,
       );
       if (selected === false) return;
-      gate?.open();
+      if (
+        authenticated.isAdmin &&
+        config.adminIcon &&
+        document.body.dataset.appPage === "render" &&
+        !document.querySelector("#admin-link")
+      ) {
+        const link = document.createElement("a");
+        link.href = "/admin/";
+        link.id = "admin-link";
+        link.className = "btn quiet not-phone";
+        link.textContent = appMessage("administration");
+        document.querySelector(".top .top-end")?.prepend(link);
+        const mobile = link.cloneNode(true) as HTMLAnchorElement;
+        mobile.id = "admin-phone";
+        mobile.className = "item";
+        mobile.insertAdjacentHTML("afterbegin", config.adminIcon);
+        document.querySelector(".top nav.phone")?.after(mobile);
+      }
+      gate?.open(recoverSession);
       const page = document.body.dataset.appPage;
       if (page === "projects" || page === "storage" || page === "fonts") {
         installDialogTriggers();
@@ -105,13 +126,18 @@ export function installApp(
           __APP_BROWSER_PAGE__ === "render") &&
         page === "render"
       ) {
-        if (config.jobDetails === undefined || config.upload === undefined)
+        if (
+          !config.batch ||
+          config.jobDetails === undefined ||
+          config.upload === undefined
+        )
           throw new Error("Missing render messages");
         installRender(
           fetcher,
           readSourceLimits(authenticated.sourceLimits),
           config.jobDetails,
           uploadMessages(config.upload, appLanguage()),
+          { me: authenticated, labels: config.batch },
         );
       }
       if (
@@ -214,12 +240,10 @@ export function installApp(
         gate?.fail();
       }
     });
-  document.querySelector("#app-logout")?.addEventListener("click", () => {
-    void fetcher("/auth/logout", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "X-CSRF-Token": csrfToken },
-    }).finally(finishSignOut);
-  });
+  installSignOut(
+    document.querySelector<HTMLButtonElement>("#app-logout"),
+    document.querySelector<HTMLElement>("#app-error"),
+    showError,
+  );
   return startup;
 }

@@ -209,7 +209,8 @@ it("blocks views, tickets, archives, previews and both MCP transports while admi
     undefined,
     async () => (await config()).headers.get("X-Renderer-Access") === "open",
   );
-  expect((await web.request("/admin/render/")).status).toBe(503);
+  for (const path of ["/admin/render", "/admin/render/"])
+    expect((await web.request(path)).status).toBe(503);
   const page = await web.request("/app/?locale=ja");
   expect(page.status).toBe(503);
   expect(await page.text()).toContain("一時停止");
@@ -729,7 +730,7 @@ it("keeps the app shell on missing or failed probes and shows the stop page only
     if (status === 503) {
       const html = await page.text();
       const href = html.match(
-        /<link rel="stylesheet" href="(\/assets\/styles\.css\?v=[a-f0-9]+)"/,
+        /<link rel="stylesheet" href="(\/assets\/[a-f0-9]{24}\/styles\.css)"/,
       )?.[1];
       if (!href) throw new Error("Missing stop page stylesheet");
       const stylesheet = await web.request(href);

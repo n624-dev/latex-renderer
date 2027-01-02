@@ -623,6 +623,31 @@ export class RendererDispatch {
     );
   }
 
+  // gateway_busy means the operation did not start, so sending it again is
+  // safe even for a write. No slot is held between attempts.
+  async whenAvailable<T>(
+    signal: AbortSignal,
+    attempt: () => Promise<T>,
+    waitMs = this.#slots.limits.waitMs,
+  ): Promise<T> {
+    const until = performance.now() + waitMs;
+    for (let delayMs = 100; ; delayMs = Math.min(delayMs * 2, 1000)) {
+      try {
+        return await attempt();
+      } catch (error) {
+        const left = until - performance.now();
+        if (
+          !(error instanceof DispatchFailure) ||
+          error.code !== "gateway_busy" ||
+          left <= 0
+        )
+          throw error;
+        recordCapacity({ capacityWait: "queued" });
+        await sleep(Math.min(delayMs, left), signal);
+      }
+    }
+  }
+
   // Only the individual pull occupies dispatch and file-channel capacity.
   download<T>(
     token: ConnectionAuthorization,

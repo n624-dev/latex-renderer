@@ -65,10 +65,11 @@ const receipt = {
 async function fixture(
   path: string,
   respond: (request: Request, url: URL) => unknown,
+  locale = "en",
 ) {
   const page = await newTestPage(browser, {
     viewport: { width: 390, height: 800 },
-    locale: "en",
+    locale,
   });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -145,7 +146,7 @@ async function fixture(
       return route.fulfill({ json: data });
     }
     const response = await web.request(url.href, {
-      headers: { "Accept-Language": "en" },
+      headers: { "Accept-Language": locale },
     });
     return route.fulfill({
       status: response.status,
@@ -168,6 +169,53 @@ function result(name: string) {
     projectName: project.displayName,
   };
 }
+
+it.each(["ja", "en"] as const)(
+  "separates input expiry and groups deletion details by document in %s",
+  async (locale) => {
+    const oneOff = {
+      ...result("a".repeat(32)),
+      entrypoint: "one.tex",
+      projectId: null,
+      projectName: null,
+      sourceExpiresAt: timestamp,
+    };
+    const saved = { ...result("b".repeat(32)), entrypoint: "two.tex" };
+    const page = await fixture(
+      "/app/storage/",
+      () => ({ items: [oneOff, saved], nextCursor: null }),
+      locale,
+    );
+    const rows = page.locator("#storage-rows tr");
+    const expiry = rows.first().locator(".source-expiry");
+    await expiry.waitFor();
+    expect(await expiry.textContent()).toBeTruthy();
+    expect(await rows.last().locator(".source-expiry").textContent()).toBe("");
+    for (const box of await rows.locator("input").all()) await box.check();
+    await page.locator(".sum button").click();
+    const dialog = page.locator("dialog[open]");
+    const item = dialog.locator("li").filter({ hasText: "two.tex" });
+    await item.waitFor();
+    expect(await item.locator(":scope > bdi").allTextContents()).toEqual([
+      project.displayName,
+      "two.tex",
+    ]);
+    expect(await item.locator("time").textContent()).toBeTruthy();
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(
+        await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      const top = await item
+        .locator(":scope > *")
+        .evaluateAll((nodes) =>
+          nodes.map((n) => n.getBoundingClientRect().top),
+        );
+      expect(top[0]).toBe(top[1]);
+      if (width === 1280) expect(top[1]).toBe(top[2]);
+    }
+  },
+);
 
 it("keeps storage order in the URL across reload, pagination and Back without losing focus or checked rows", async () => {
   const page = await fixture(
@@ -314,7 +362,15 @@ it("reviews exact results and one-off inputs, excludes final and separately kept
       }),
     );
   expect(edges[0]).toBe(edges[1]);
+  const firstRow = page.locator("#storage-rows tr").first();
+  expect(await firstRow.locator("td").nth(2).innerText()).toBe(
+    text.storageNoProject,
+  );
+  expect(await firstRow.locator(".source-expiry").innerText()).toContain(
+    "Source files available until",
+  );
   await page.setViewportSize({ width: 390, height: 800 });
+  expect(await firstRow.locator(".source-expiry").isVisible()).toBe(true);
   const boxes = page.locator("#storage-rows input");
   expect(await boxes.nth(2).isDisabled()).toBe(true);
   expect(await boxes.nth(3).isDisabled()).toBe(true);
@@ -326,6 +382,8 @@ it("reviews exact results and one-off inputs, excludes final and separately kept
   await page.locator(".sum button").click();
   const dialog = page.locator("dialog[open]");
   expect(await dialog.innerText()).toContain("2 KiB");
+  expect(await dialog.innerText()).not.toContain("(ID ");
+  expect(await page.locator(".usage .stamp").count()).toBe(0);
   expect(await dialog.innerText()).toContain(
     text.storageLoseTex.replace("{count}", "1"),
   );
@@ -367,11 +425,39 @@ it("labels each storage review list with its TeX warning and distinguishes dupli
   const review = page.locator(".sum button");
   const dialog = page.locator("dialog[open]");
   const lose = text.storageLoseTex.replace("{count}", "2");
-  const oneOff = dialog.getByRole("list", { name: lose, exact: true });
-  const projects = dialog.getByRole("list", {
-    name: text.storageKeepTex,
-    exact: true,
-  });
+  // As in sign-in-requests, resolve each named list once per dialog. Firefox
+  // crashed on a descendant count after the other list's allTextContents.
+  function reviewRows(name: string) {
+    return dialog.getByRole("list", { name, exact: true }).evaluate((list) =>
+      Array.from(list.querySelectorAll("li"), (row) => {
+        const values = (selector: string) =>
+          Array.from(
+            row.querySelectorAll(selector),
+            (node) => node.textContent,
+          );
+        return {
+          text: row.textContent,
+          names: values(":scope > bdi"),
+          dates: values(":scope > span > time"),
+          ids: values(":scope > span > bdi"),
+        };
+      }),
+    );
+  }
+  function expectedRow(id: string, project?: string) {
+    const names = project ? [project, entrypoint] : [entrypoint];
+    return {
+      text: `${names.join(" ")} ${date} ${id}`,
+      names,
+      dates: [date],
+      ids: [id],
+    };
+  }
+  const oneOff = [expectedRow("#1"), expectedRow("#3")];
+  const projects = [
+    expectedRow("#2", projectName),
+    expectedRow("#4", projectName),
+  ];
   async function cancel() {
     await page.keyboard.press("Escape");
     await page.locator("dialog").waitFor({ state: "detached" });
@@ -379,7 +465,7 @@ it("labels each storage review list with its TeX warning and distinguishes dupli
   await boxes.nth(0).check();
   await boxes.nth(2).check();
   await review.click();
-  expect(await oneOff.locator("li").count()).toBe(2);
+  expect(await reviewRows(lose)).toEqual(oneOff);
   expect(await dialog.innerText()).not.toContain(text.storageKeepTex);
   await cancel();
 
@@ -388,14 +474,8 @@ it("labels each storage review list with its TeX warning and distinguishes dupli
   await review.click();
   expect(await dialog.innerText()).toContain("4 KiB");
   expect(await dialog.locator("li").count()).toBe(4);
-  expect(await oneOff.locator("li").allTextContents()).toEqual([
-    `${entrypoint} ${date} (ID 11111111)`,
-    `${entrypoint} ${date} (ID 33333333)`,
-  ]);
-  expect(await projects.locator("li").allTextContents()).toEqual([
-    `${projectName} — ${entrypoint} ${date} (ID 22222222)`,
-    `${projectName} — ${entrypoint} ${date} (ID 44444444)`,
-  ]);
+  expect(await reviewRows(lose)).toEqual(oneOff);
+  expect(await reviewRows(text.storageKeepTex)).toEqual(projects);
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
     true,
   );
@@ -404,10 +484,10 @@ it("labels each storage review list with its TeX warning and distinguishes dupli
   await boxes.nth(0).uncheck();
   await boxes.nth(2).uncheck();
   await review.click();
-  expect(await projects.locator("li").count()).toBe(2);
+  expect(await reviewRows(text.storageKeepTex)).toEqual(projects);
   expect(await dialog.innerText()).not.toContain(lose);
 });
-it("shows full IDs when selected results share a short ID", async () => {
+it("uses matching row numbers when selected results share a name and ID suffix", async () => {
   const items = ["a", "b"].map((prefix) => ({
     ...result(prefix.repeat(24) + "12345678"),
     entrypoint: "paper.tex",
@@ -421,8 +501,15 @@ it("shows full IDs when selected results share a short ID", async () => {
   await boxes.nth(1).check();
   await page.locator(".sum button").click();
   const rows = page.locator("dialog[open] li");
-  for (const [index, item] of items.entries())
-    expect(await rows.nth(index).innerText()).toContain(item.id);
+  for (const [index, item] of items.entries()) {
+    const number = "#" + String(index + 1);
+    expect(
+      await page.locator("#storage-rows .result-number").nth(index).innerText(),
+    ).toBe(number);
+    expect(await rows.nth(index).innerText()).toContain(number);
+    expect(await rows.nth(index).innerText()).not.toContain(item.id.slice(-8));
+    expect(await boxes.nth(index).getAttribute("id")).toBe("pick-" + item.id);
+  }
 });
 it.each(["success", "changed", "lost"])(
   "reviews revisions before apply and reports %s",
@@ -478,6 +565,9 @@ it.each(["success", "changed", "lost"])(
     expect(await page.locator(".reasons").getAttribute("open")).not.toBeNull();
     await page.locator(".sum button").click();
     await page.locator("dialog[open]").waitFor();
+    expect(
+      await page.locator("dialog[open] .planlist li > time").isVisible(),
+    ).toBe(true);
     expect(calls).toEqual(["plan"]);
     await page.keyboard.press("Escape");
     await page.locator("dialog").waitFor({ state: "detached" });
@@ -572,7 +662,7 @@ it("creates once on double submit, preserves input and shows the new project", a
   await page.locator("#app-projects tbody tr").waitFor();
   expect(writes).toBe(1);
 });
-it("shows pinned IDs in revision history when a shared font is unavailable", async () => {
+it("hides pinned IDs in revision history when a shared font is unavailable", async () => {
   const id = "font_" + "a".repeat(32);
   const page = await fixture("/app/projects/" + projectId + "/", (_, url) => {
     if (url.pathname.endsWith("/final-version"))
@@ -584,7 +674,7 @@ it("shows pinned IDs in revision history when a shared font is unavailable", asy
   await page.locator("[data-history]").click();
   await page.locator("dialog details summary").click();
   await page.getByText(text.fontUnavailable, { exact: false }).waitFor();
-  expect(await page.locator("dialog").innerText()).toContain(id);
+  expect(await page.locator("dialog").innerText()).not.toContain(id);
 });
 
 it("retains per-job output formats and submits the selected SVG option", async () => {

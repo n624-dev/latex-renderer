@@ -1,8 +1,13 @@
+import { browserMessages } from "../apps/public-mcp-gateway/src/browser-messages.js";
 import { aiMessages } from "@latex-renderer/shared/ai-messages";
 import { displayLocales } from "@latex-renderer/shared/locale";
 import { appCatalog } from "../apps/admin-web/src/app-messages.js";
 import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import { serverArchive } from "../deploy/scripts/release-build-policy.mjs";
+import {
+  fontStatusCommand,
+  setupTexts,
+} from "../deploy/scripts/setup-messages.mjs";
 import { escapeHtml } from "../apps/admin-web/src/templates-shared.js";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -18,6 +23,49 @@ import {
 
 describe("Markdown public documentation", () => {
   it.each(displayLocales)(
+    "points from the terminal menu to live font settings in %s",
+    (locale) => {
+      const pages = getPublicDocs(locale);
+      const guide = pages.find(({ slug }) => slug === "server-setup");
+      const section = guide?.markdown
+        .split("{#font-status}")[1]
+        ?.split(/^## /m)[0];
+      if (!section) throw new Error("Missing font update guidance");
+      const admin = adminCatalog(locale);
+      const setup = setupTexts(locale);
+      const updates = pages.find(({ slug }) => slug === "updates")?.markdown;
+      for (const text of [updates, section]) {
+        expect(text).toContain(admin.fontAuthorization);
+        expect(text).toContain(admin.fontSafety);
+        expect(text).toContain(admin.fontRetirementCheck);
+        for (const message of [admin.fontArchiveCheck, admin.fontDelivery])
+          expect(text?.split(message)).toHaveLength(2);
+        expect(text).not.toMatch(
+          /all backup processes|子プロセスを含む|子プロセスも含めて/,
+        );
+        expect(text).toContain(fontStatusCommand);
+      }
+      expect(updates).toContain(
+        "--enabled on --normal-updates on --security-updates off",
+      );
+      expect(updates).toContain("`admin:system:write`");
+      expect(section).toContain(setup.fontStatus);
+      expect(section).toContain(
+        `[${admin.fonts}](/admin/fonts/) → ${admin.fontFetchHeading}`,
+      );
+      expect(section).toContain("Google Fonts");
+      expect(section).not.toContain(setup.fontPolicy);
+      expect(section).not.toContain(setup.fontAccount);
+      const paragraphs = section.trim().split("\n\n");
+      expect(paragraphs.at(-2)).toContain("`admin:system:read`");
+      expect(
+        paragraphs.at(-2)?.replace("`admin:system:read`", "").trim(),
+      ).toMatch(/\p{L}/u);
+      expect(paragraphs.at(-1)).toBe("`" + fontStatusCommand + "`");
+    },
+  );
+
+  it.each(displayLocales)(
     "separates host, consent and render key changes since v1.12.2 in %s",
     (locale) => {
       const pages = getPublicDocs(locale);
@@ -26,6 +74,7 @@ describe("Markdown public documentation", () => {
         .split(/^## /m)
         .find((part) => part.split("\n")[0]?.includes("{#permission-changes}"));
       expect(section).toContain("v1.12.2 Stable");
+      expect(section).toContain("Google Fonts");
       expect(section).toContain("`mcp`");
       expect(section).toContain("`latex-renderer-ingress-completion.service`");
       expect(section).toContain(
@@ -33,6 +82,7 @@ describe("Markdown public documentation", () => {
       );
       const lines = section?.split("\n") ?? [];
       const remote = lines.find((line) => line.includes("`mcp:fonts:prepare`"));
+      expect(remote).toContain(aiMessages[locale].prepareFontsScope);
       expect(remote).toContain("Remote");
       expect(remote).toContain("Renderer");
       expect(remote).not.toContain("render:");
@@ -193,6 +243,9 @@ describe("Markdown public documentation", () => {
     (locale) => {
       const guide = getPublicDocs(locale).find(
         ({ slug }) => slug === "ai-connections",
+      );
+      expect(guide?.markdown).toContain(
+        `**${browserMessages[locale].allowConnection}**`,
       );
       const step =
         guide?.markdown
@@ -579,13 +632,16 @@ describe("Markdown public documentation", () => {
     const page = docsPage();
 
     expect(page).toContain("最短でPDFを作る");
-    expect(page).toContain('<code class="language-latex">');
+    expect(page).toContain(
+      '<pre tabindex="0" role="region" aria-label="コード例"><code class="language-latex">',
+    );
     expect(renderPublicDoc("api")).toContain('<div class="table-wrap"><table>');
     expect(page).toContain('<div class="notice warning">');
     expect(page).toContain('id="最短でpdfを作る"');
     expect(page).toContain('href="#最短でpdfを作る"');
     expect(page).toContain('aria-current="page"');
     expect(page).toContain(`<time datetime="${publicDocs[0]?.updated}">`);
+    expect(page).toMatch(/<time datetime="[^"]+">\d{4}\/\d{2}\/\d{2}<\/time>/);
   });
 
   it("deduplicates heading fragments and escapes raw HTML", () => {

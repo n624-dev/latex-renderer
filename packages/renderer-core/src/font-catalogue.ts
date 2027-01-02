@@ -1,14 +1,11 @@
-import { once } from "node:events";
-import type { IncomingMessage } from "node:http";
-import { request } from "node:https";
-import { retryAfterMs, sleep } from "@latex-renderer/shared/retry";
+import {
+  beginFontTransfer,
+  openFontHttps as open,
+  pauseFontOrigin,
+} from "./font-https.js";
+import { sleep } from "@latex-renderer/shared/retry";
 import { sha256Hex } from "@latex-renderer/shared";
 import {
-  matchesPinnedHttpsPeer,
-  pinPublicHttps,
-} from "@latex-renderer/shared/public-https";
-import {
-  allowsFontAcquisition,
   fontSourceSchema,
   type FontBlob,
   type FontCatalogueEntry,
@@ -53,7 +50,7 @@ function indexSnapshot(records: readonly ReviewedFontRecord[]) {
 type Matches = { entries: FontCatalogueEntry[]; complete: boolean };
 const incomplete = (): Matches => ({ entries: [], complete: false });
 
-// Construct only from an independently reviewed local snapshot. A partial
+// Construct only from a validated local snapshot. A partial
 // refresh cannot establish absence, uniqueness or an acquisition capability.
 export function localFontCatalogue(snapshot: {
   records: readonly ReviewedFontRecord[];
@@ -110,7 +107,7 @@ export function localFontCatalogue(snapshot: {
         access(row) !== "acquire"
       )
         return;
-      return allowsFontAcquisition(row) ? row : undefined;
+      return row;
     }
     function reviewed(pin: FontSource) {
       const row = resolve(pin);
@@ -161,103 +158,7 @@ const unavailable = () => new Error("Font source unavailable");
 class TemporaryFailure extends Error {}
 const assetOrigin = "https://release-assets.githubusercontent.com";
 
-// Process-wide, including retries and redirects. Keep an abandoned DNS
-// lookup charged until the OS resolver returns.
-let busy = false;
-let pendingLookup = false;
-const starts: number[] = [];
-const pauseUntil = new Map<string, number>();
 let cached: { key: string; etag: string; bytes: Buffer } | undefined;
-
-async function open(
-  url: URL,
-  signal: AbortSignal,
-  etag: string | undefined,
-  authorized: () => boolean,
-) {
-  signal.throwIfAborted();
-  const now = performance.now();
-  while (starts.length && (starts[0] ?? now) <= now - 60_000) starts.shift();
-  if (
-    starts.length >= 24 ||
-    now < (pauseUntil.get(url.origin) ?? 0) ||
-    !authorized()
-  )
-    throw unavailable();
-  starts.push(now);
-  const endpoint = await pinPublicHttps(url, url.origin, signal, (pending) => {
-    pendingLookup = true;
-    const clear = () => {
-      pendingLookup = false;
-    };
-    void pending.then(clear, clear);
-  });
-  if (!endpoint || signal.aborted || !authorized()) throw unavailable();
-  return new Promise<{ response: IncomingMessage; finished: Promise<boolean> }>(
-    (resolve, reject) => {
-      let response: IncomingMessage | undefined;
-      let sent = false;
-      const req = request(
-        {
-          ...endpoint,
-          signal,
-          maxHeaderSize: 16384,
-          headers: {
-            Host: url.host,
-            "Accept-Encoding": "identity",
-            Connection: "close",
-            ...(etag && { "If-None-Match": etag }),
-          },
-        },
-        (incoming) => {
-          if (!sent) {
-            incoming.destroy();
-            reject(unavailable());
-            return;
-          }
-          response = incoming;
-          resolve({ response, finished });
-        },
-      );
-      req.once("error", () => {
-        response?.destroy();
-        reject(unavailable());
-      });
-      req.once("upgrade", (_, socket) => {
-        socket.destroy();
-        reject(unavailable());
-      });
-      const finished = once(req, "close", { signal }).then(
-        () => true,
-        () => false,
-      );
-      void finished.then(() => {
-        if (!response) reject(unavailable());
-      });
-      req.once("socket", (socket) => {
-        const trusted = () =>
-          "authorized" in socket && socket.authorized === true;
-        const submit = () => {
-          if (
-            signal.aborted ||
-            req.destroyed ||
-            socket.destroyed ||
-            !trusted() ||
-            !matchesPinnedHttpsPeer(endpoint, socket) ||
-            !authorized()
-          ) {
-            req.destroy(unavailable());
-            return;
-          }
-          sent = true;
-          req.end();
-        };
-        if (trusted()) submit();
-        else socket.once("secureConnect", submit);
-      });
-    },
-  );
-}
 
 function verify(bytes: Buffer, expected: FontBlob) {
   if (bytes.length !== expected.size || sha256Hex(bytes) !== expected.sha256)
@@ -316,8 +217,7 @@ async function download(
         ([502, 503, 504].includes(status ?? 0) &&
           headers["retry-after"] !== undefined)
       ) {
-        const wait = retryAfterMs(headers["retry-after"]) ?? 60_000;
-        pauseUntil.set(url.origin, performance.now() + Math.max(1000, wait));
+        pauseFontOrigin(url.origin, headers["retry-after"]);
         throw unavailable();
       }
       if (status === 502 || status === 503 || status === 504)
@@ -412,8 +312,7 @@ async function retrieveFontArtifact(
   operation?: FontsourceOperation,
 ) {
   caller.throwIfAborted();
-  if (busy || pendingLookup) throw unavailable();
-  busy = true;
+  const release = beginFontTransfer();
   try {
     const signal = AbortSignal.any([caller, AbortSignal.timeout(30_000)]);
     const session =
@@ -449,6 +348,6 @@ async function retrieveFontArtifact(
     caller.throwIfAborted();
     throw unavailable();
   } finally {
-    busy = false;
+    release();
   }
 }

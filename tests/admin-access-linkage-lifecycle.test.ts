@@ -199,7 +199,12 @@ describe("administrator external identity lifecycle", () => {
 
   it("shows explicit provider-neutral identity controls in the UI", () => {
     expect(adminScript).toContain("issuer＋subject");
-    expect(adminScript).toContain("外部認証の利用者識別子（subject）");
+    expect(adminScript).toContain(
+      '"externalUserIdentifierSubject":"ログイン元のID"',
+    );
+    expect(adminScript).toContain(
+      'adminMessage("externalUserIdentifierSubject"))}<input name="subject" required',
+    );
     expect(adminScript).toContain("メールによる自動再連携は行いません");
     expect(adminScript).toMatch(
       /me\.role\s*===\s*["']owner["']\s*&&\s*x\.identities\?\.length/,

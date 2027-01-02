@@ -1,6 +1,7 @@
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import {
   chooseTerminal,
+  actionQuestion,
   interrupted,
   menuBack,
   terminalIO,
@@ -8,10 +9,7 @@ import {
   writeMenuLine,
 } from "../../../packages/server-setup-core/src/terminal-picker.mjs";
 import { Writable, type Readable } from "node:stream";
-import {
-  terminalMessages,
-  formatTerminal,
-} from "../../../packages/server-setup-core/src/terminal-messages.mjs";
+import { terminalMessages } from "../../../packages/server-setup-core/src/terminal-messages.mjs";
 import { AppError } from "@latex-renderer/shared";
 import { humanText } from "./messages.js";
 import { clientConnections } from "@latex-renderer/setup-core";
@@ -48,12 +46,12 @@ export async function connectionMenu(
     humanText("connectionImport"),
     humanText("connectionRemove"),
   ];
-  const ask = async (prompt: string) => {
+  const ask = async (prompt: string, exact = false) => {
     const answer = await readMenuAnswer(stdin, output, undefined, prompt);
     if (answer === undefined) throw menuBack;
     if (answer === null) controller.abort();
     controller.signal.throwIfAborted();
-    return answer?.trim() ?? "";
+    return exact ? (answer ?? "") : (answer?.trim() ?? "");
   };
   try {
     for (;;) {
@@ -91,18 +89,15 @@ export async function connectionMenu(
         if (action === "2") await store.select(name);
         else if (action === "4") {
           const current = connections.find((item) => item.name === name);
+          if (current) writeMenuLine(io, current.origin);
           writeMenuLine(
             io,
-            formatTerminal(words.irreversible, {
-              target: name + "  " + (current?.origin ?? ""),
-              action: actions[3] ?? "",
-            }),
+            humanText("removeConnection", { name }) +
+              " " +
+              words.cannotUndo +
+              " [y/N]",
           );
-          if (
-            (await ask(humanText("removeConnection", { name }) + " [y/N] ")) ===
-            "y"
-          )
-            await store.remove(name);
+          if ((await ask("> ", true)) === "y") await store.remove(name);
         } else {
           const url = await ask(humanText("connectionUrl") + ": ");
           if (!url) continue;
@@ -111,18 +106,16 @@ export async function connectionMenu(
           if (connections.some((item) => item.name === name)) {
             writeMenuLine(
               io,
-              formatTerminal(words.irreversible, {
-                target: name + "  " + origin,
-                action: humanText("confirmReplace"),
-              }),
+              actionQuestion(humanText("confirmReplace"), locale) +
+                " " +
+                words.cannotUndo +
+                " [y/N]",
             );
-            if ((await ask(words.applyQuestion + " [y/N] ")) !== "y") continue;
+            if ((await ask("> ", true)) !== "y") continue;
           }
           if (action === "3") {
-            if (
-              (await ask(humanText("useSavedKey", { origin }) + " [y/N] ")) ===
-              "y"
-            )
+            writeMenuLine(io, humanText("useSavedKey", { origin }) + " [y/N]");
+            if ((await ask("> ", true)) === "y")
               await store.migrate(name, origin);
           } else {
             stdout.write(humanText("hiddenApiKey") + ": ");

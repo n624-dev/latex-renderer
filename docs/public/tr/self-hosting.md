@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: LaTeX Renderer’ı kendi sunucunuzda işletme
 description: Desteklenen bir yapılandırma seçin, ana makineyi hazırlayın ve hizmeti güncelleme ve yedeklemeleriyle birlikte kurun.
 navOrder: 63
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "926ff5fa767b"
-translatedFrom: "177a5a6c6278"
+revision: "9e31bf0a7546"
+translatedFrom: "59e725762d10"
 ---
 
 ## Kurulum seçenekleri {#現在の提供状況}
@@ -143,7 +143,7 @@ Dışarıya bağlanan aracıda dosyaları ağ geçidi alır. `GATEWAY_FILE_ORIGI
 
 - [Ek sınırları](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Aracı üzerinden aktarım (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - Çağrılar `GATEWAY_MAX_OPERATIONS` (süreç başına 256) ve `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (genellikle profil başına 32) sınırlarını paylaşır. `0` ilgili sınırı kaldırır. İki çağrıyı aşmak için eski `GATEWAY_MAX_OPERATIONS=2` ayarını artırın veya kaldırın.
-- `GATEWAY_QUEUE_WAIT_MS` genellikle 10000 ms beklemeye izin verir. `0` hemen reddeder. `GATEWAY_MAX_QUEUED` (toplam 16) ve `GATEWAY_MAX_QUEUED_PER_PROFILE` (genellikle profil başına 4) kuyruğu sınırlar. Kuyruk dolduğunda veya bekleme süresi sona erdiğinde ağ geçidi `gateway_busy` döndürür.
+- `GATEWAY_QUEUE_WAIT_MS` genellikle 10000 ms beklemeye izin verir. `0` hemen reddeder. `GATEWAY_MAX_QUEUED` (toplam 16) ve `GATEWAY_MAX_QUEUED_PER_PROFILE` (genellikle profil başına 4) kuyruğu sınırlar. Kuyruk dolduğunda veya bekleme süresi sona erdiğinde ağ geçidi `gateway_busy` döndürür. Bu sınır, indirme başlamadan önceki bekleme süresi için de geçerlidir.
 - `GATEWAY_ORDINARY_RESPONSE_BYTES` (varsayılan 160 KiB) üzerindeki yanıtların tamamı `GATEWAY_LARGE_BUDGET_BYTES` (varsayılan 48 MiB) sınırına sayılır. `GATEWAY_MAX_RESPONSE_BYTES` her yanıtı sınırlar (örnekte 24 MiB). Genel sınıra veya profil sınırına (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) ulaşıldığında yeni çağrılar ve HTTPS ile aracı dosya kanalı üzerinden yapılan okumalar bekler. İptal işlemleri devam eder. Yer veya bellek ayıran yanıtlar için boyuttan bağımsız olarak varsayılan teslim süresi, yanıt hazır olduğunda başlayan 60 saniyedir (`GATEWAY_REPLY_DELIVERY_MS`). [Hizmetlerin bellek sınırlarını](#service-memory-limits) ve [tüm ayarları](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md) inceleyin.
 
 `GATEWAY_NATIVE_UPLOADS=off` doğrudan yüklemeyi varsayılan olarak gizler. `test` listedeki profillere, `on` tüm profillere yükleme sunar. İkisi de `mcp:render` gerektirir. Tam yetkiyle varsayılan olarak 74, yükleme açıkken 77 araç sunulur. İndirmeler ve URL’den içe aktarma bağımsızdır.

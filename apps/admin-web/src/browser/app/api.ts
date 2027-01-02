@@ -23,6 +23,10 @@ export type Fetcher = (
 export let csrfToken = "";
 export let recoverSession: SessionRecovery;
 
+export function renewCsrfToken(token: string): void {
+  csrfToken = token;
+}
+
 export function clearCsrfToken(): void {
   csrfToken = "";
 }
@@ -251,7 +255,7 @@ export function parseRender(value: unknown) {
   };
 }
 
-export async function retryWholeJob(fetcher: Fetcher, id: string, key: string) {
+export async function retryTicket(fetcher: Fetcher, id: string, key: string) {
   const value = await json(
     fetcher,
     `/app/api/v1/jobs/${encodeURIComponent(id)}/retry`,
@@ -267,6 +271,10 @@ export async function retryWholeJob(fetcher: Fetcher, id: string, key: string) {
     retry.jobId === id
   )
     throw new Error(appMessage("invalidResponseWhenStartingConversion"));
+  return retry;
+}
+export async function retryWholeJob(fetcher: Fetcher, id: string, key: string) {
+  const retry = await retryTicket(fetcher, id, key);
   location.assign(`/app/jobs/${encodeURIComponent(retry.jobId)}/`);
 }
 

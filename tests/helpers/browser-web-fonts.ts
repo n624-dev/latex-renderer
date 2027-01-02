@@ -1,10 +1,10 @@
 import { publicIcons } from "../../apps/admin-web/src/assets/icons.js";
-import { favicon } from "../../apps/admin-web/src/favicon.js";
+import { favicon, faviconUrl } from "../../apps/admin-web/src/favicon.js";
 import type { Page } from "playwright";
 import { webFontAsset } from "../../apps/admin-web/src/assets/font-assets.js";
 
 export async function routeWebFonts(page: Page, origin: string): Promise<void> {
-  await page.route(origin + "/favicon.svg", (route) =>
+  await page.route(origin + faviconUrl, (route) =>
     route.fulfill({ contentType: "image/svg+xml", body: favicon }),
   );
   for (const asset of publicIcons)

@@ -37,23 +37,32 @@ To obtain an approval for a script, specify the archive in `server restore previ
 `admin:system:read`. There is no account selector. The result is the
 [Admin snapshot](font-supply-contract.md#b22-administration-snapshot).
 `truncated` and each `historyTruncated` flag mean older entries were omitted.
+Text shows the ten-target limit once if needed and the ten-operation limit
+only on each shortened history.
 JSON preserves `failure` and the optional `cancellationReason`. Text output
 explains a storage change only when the reason is `storage_changed`.
 JSON keeps `retired: true` only when present. Text keeps the success status
 and explains why you cannot roll back to the removed version.
-Each target may include `retirement`. Text shows the disabled policy once
-per target. When `lastDeferral` is present and non-null, text also shows
+Each target may include `retirement`. Text labels the fixed collection value once
+per reporting target. It cannot establish current retirement activity.
+When `lastDeferral` is present and non-null, text also shows
 the past reason and UTC time. JSON preserves the fixed reason code and
-millisecond timestamp. Missing data makes no safety claim.
+millisecond timestamp. For `upload_protection_unknown`, text explains that
+the server could not confirm the backup had finished reading fonts.
+An upload in progress or a failed upload does not block retirement.
+Missing data makes no safety claim.
 Use `--format text` for a localized summary. Check `notifications list`
 separately for visible notices. No notice is marked seen by this command.
 
-`system set-font-updates 1 --expected-revision 0 --enabled on --normal-updates off --security-updates on --reason Review --yes`
+`system set-font-updates 1 --expected-revision 0 --enabled on --normal-updates on --security-updates off --reason Review --yes`
 makes one `PATCH /system/font-updates` with `admin:system:write`. Replace
 the ID, revision and audit reason. All options are required. Use decimal
 integers and `on` or `off`. The CLI checks the returned ID, next revision,
-saved choices and disabled policy before printing. After a conflict or
-uncertain response, read again. See [target preferences](font-supply-contract.md#b15b22-target-preferences).
+saved choices and fixed compatibility fields before printing. Saving starts
+no update. [Weekly checks](font-fetch.md#update-authorization) require permission to
+download from the source and both the target and normal updates enabled by
+its owner. Security updates alone do not qualify.
+After a conflict or uncertain response, read again. See [target preferences](font-supply-contract.md#b15b22-target-preferences).
 
 ## Review a Fontsource pause after restore
 
@@ -236,6 +245,14 @@ if pruning failed. Always check the exit code before using stdout.
   received, check `tex status` or `update status` before another submission.
 - `backup create/verify` returns the current controller status. Check
   `backup status` for completion, including after a lost response.
+  Text output shows a pending check when the key returns. In JSON,
+  `verification` describes the systemd unit and can reflect an older run.
+  Use `verificationOutcome` for the newest completed archive. An omitted
+  outcome gives no evidence of success or failure. In
+  `automaticVerification`, `disabled` means the automatic trigger is off.
+  With `unknown`, check the installed Updater before relying on automatic
+  checks. Manual verification remains available if the unit is loaded and
+  the key is present.
   `worker drain` is tracked with `worker status`. For queued render, retry,
   and cancellation work, use `jobs get <id>` with the returned or affected
   Job ID. `update refresh` can start an automatic update. If its result includes

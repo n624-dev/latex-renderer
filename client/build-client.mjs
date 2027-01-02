@@ -104,6 +104,10 @@ const workspaceAliases = {
     repository,
     "packages/setup-core/src/index.ts",
   ),
+  "@latex-renderer/setup-core/windows-credential": join(
+    repository,
+    "packages/setup-core/src/windows-credential.ts",
+  ),
   "@latex-renderer/setup-web": join(
     repository,
     "packages/setup-web/src/index.ts",

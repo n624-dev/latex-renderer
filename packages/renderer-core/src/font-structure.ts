@@ -13,6 +13,64 @@ function slice(data: Buffer, start: number, length: number) {
   return data.subarray(start, start + length);
 }
 
+// Only decode the winning record once. Many records may point at the same
+// long string. Bounds checks on *all* records happen before this step.
+function decodeName(
+  bytes: Buffer | undefined,
+  limit: number,
+  multiline = false,
+) {
+  if (!bytes?.length || bytes.length > limit) return;
+  let value: string;
+  try {
+    value = new TextDecoder("utf-16be", { fatal: true }).decode(bytes);
+  } catch {
+    return;
+  }
+  const checkText = multiline ? value.replace(/[\r\n\t]/g, "") : value;
+  if (value.trim() && !/[\p{Cc}\p{Cf}]/u.test(checkText)) return value;
+}
+
+// ID 13 is a description, with no separate standard field for the title.
+// Keep literal headings and explicit licence names only. Never consult ID 14.
+function license(bytes: Buffer | undefined) {
+  const text = decodeName(bytes, 24 * 1024, true);
+  if (!text) return {};
+  const lines = text
+    .split(/[\r\n]/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const title = lines[0] ?? "";
+  const literal =
+    /\b(?:(?:SIL )?Open Font Licen[sc]e|Apache Licen[sc]e|MIT Licen[sc]e|GNU General Public Licen[sc]e|Ubuntu Font Licen[sc]e)(?:,? (?:Version )?\d+(?:\.\d+)*)?\b/i.exec(
+      text,
+    )?.[0] ??
+    (/^(?:(?:SIL )?OFL(?:[- ]1\.1)?|Apache-2\.0|MIT|[\p{L}\p{N} ._-]{1,80} Licen[sc]e(?: v?[\d.]+)?)$/iu.test(
+      title,
+    )
+      ? title
+      : undefined);
+  const name = literal && literal.length <= 128 ? literal : undefined;
+  // A reference alone is not a copy of the terms. Keep links within actual
+  // prose as inert characters, including line breaks in the original.
+  const reference =
+    /^[<("']?(?:[a-z][a-z0-9+.-]*:|\/\/|www\.|[\w.-]+\.[a-z]{2,}(?:\/|$))/i;
+  const body =
+    Buffer.byteLength(text) <= 12 * 1024 &&
+    lines.some((line) => {
+      const content = (
+        name && line.startsWith(name) ? line.slice(name.length).trim() : line
+      ).replace(/^(?:see|url|license(?: url)?)[\s:]+/i, "");
+      return (
+        content && !content.split(/\s+/).every((word) => reference.test(word))
+      );
+    });
+  return {
+    ...(name && { licenseName: name }),
+    ...(body && { licenseText: text }),
+  };
+}
+
 function names(data: Buffer) {
   slice(data, 0, 6);
   const format = data.readUInt16BE();
@@ -47,28 +105,23 @@ function names(data: Buffer) {
     );
     if (!(platform === 0 || (platform === 3 && [1, 10].includes(encoding))))
       continue;
-    if (![1, 2, 5, 6, 16, 17].includes(id)) continue;
+    if (![1, 2, 5, 6, 13, 16, 17].includes(id)) continue;
     const rank = language === 0x409 ? 2 : platform === 0 ? 1 : 0;
     if ((selected.get(id)?.rank ?? -1) < rank)
       selected.set(id, { bytes, rank });
   }
   function name(id: number, fallback = id) {
     const bytes = (selected.get(id) ?? selected.get(fallback))?.bytes;
-    check(bytes && bytes.length <= 1024, "Missing or oversized font name");
-    let value: string;
-    try {
-      value = new TextDecoder("utf-16be", { fatal: true }).decode(bytes);
-    } catch {
-      throw new InvalidFont("Invalid Unicode font name");
-    }
-    check(value.trim() && !/[\p{Cc}\p{Cf}]/u.test(value), "Invalid font name");
+    const value = decodeName(bytes, 1024);
+    check(value, "Missing, invalid or oversized font name");
     return value;
   }
   return {
     family: name(16, 1),
     ...(selected.has(16) && selected.has(1) && { legacyFamily: name(1) }),
     style: name(17, 2),
-    version: name(5),
+    version: decodeName(selected.get(5)?.bytes, 1024) ?? "",
+    ...license(selected.get(13)?.bytes),
     postScriptName: name(6),
   };
 }
@@ -306,7 +359,6 @@ function inspectFace(
     "Invalid OS/2 table",
   );
   const fsType = os2.readUInt16BE(8);
-  check(fsType === 0, "Font has embedding restrictions");
   const selection = os2.readUInt16BE(62);
   const italic = (selection & 1) !== 0 || (head.readUInt16BE(44) & 2) !== 0;
   const oblique = os2.readUInt16BE() >= 4 && (selection & 512) !== 0;
@@ -318,7 +370,7 @@ function inspectFace(
   );
   check(!oblique || !(selection & 1), "Conflicting font slant");
   observeGlyphs?.(count, cmap);
-  return {
+  const face: FontFace = {
     index,
     ...names(required("name", 6)),
     weight,
@@ -332,6 +384,14 @@ function inspectFace(
     fsType,
     outlines: cff ? "cff" : "truetype",
   };
+  // Leave room for the JSON envelope on each of 32 faces, even in a
+  // multi-file load. Never truncate terms or overflow the 512 KiB frame.
+  if (
+    face.licenseText &&
+    Buffer.byteLength(JSON.stringify(face)) > 16 * 1024 - 256
+  )
+    delete face.licenseText;
+  return face;
 }
 
 // This reads structure and names only. Glyph programs are never interpreted here.

@@ -4,20 +4,22 @@ category: Selbsthosting
 title: Server aktualisieren oder zur vorherigen Version zurückkehren
 description: Installieren Sie eine stabile Version, prüfen Sie das Ergebnis und wählen Sie bei Fehlern einen Wiederherstellungsweg.
 navOrder: 68
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "b033dd51d70b"
-translatedFrom: "0197dee4d0f3"
+revision: "e33390d57588"
+translatedFrom: "ca25b516d907"
 ---
 
 ## Geänderte Berechtigungen seit v1.12.2 Stable {#permission-changes}
 
 Zwei optionale Berechtigungen gelten nur für den Download und die Registrierung eigener privater Schriften. Freigegebene und fremde Schriften sind ausgeschlossen. Beide sind standardmäßig aus. Updates, erneute Verbindungen und Schlüsselwechsel erweitern bestehende Zustimmungen, alte `mcp`-Freigaben und Schlüssel nicht automatisch.
 
-- Für Remote MCP und öffentliches MCP erneut verbinden, auf der Zustimmungsseite von Renderer `mcp:fonts:prepare` auswählen, bestätigen und die Werkzeugliste aktualisieren.
-- Für Local MCP bei der Administration einen neuen Render-API-Schlüssel mit `render:fonts:prepare` und den vier bestehenden Berechtigungen (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`) anfordern und in der Verbindung eintragen.
+- Für Remote MCP und öffentliches MCP erneut verbinden, auf der Zustimmungsseite von Renderer **Persönliche Schriftarten herunterladen und registrieren** (`mcp:fonts:prepare`) auswählen, bestätigen und die Werkzeugliste aktualisieren.
+- `render:fonts:prepare` — Local MCP darf nur private Schriften des Schlüsselinhabers abrufen und registrieren. Ohne Auswahl bleibt das Werkzeug in der Liste ausgeblendet. Bis das Werkzeug verfügbar ist, wird diese Berechtigung im Webformular zur Schlüsselausgabe nicht angezeigt. Zusätzlich sind `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` erforderlich. Durch Schlüsselwechsel, Updates oder erneutes Verbinden erhalten bestehende Schlüssel diese Berechtigung nicht.
 
-Ohne Auswahl bleibt das Werkzeug auch nach der Freigabe verborgen. Nur die Auswahl wird gespeichert. Download, Registrierung, Bereinigung alter Versionen und Veröffentlichung des Werkzeugs bleiben im Produktivbetrieb deaktiviert.
+Ohne Auswahl bleibt das Werkzeug auch nach der Freigabe verborgen. Nur die Auswahl wird gespeichert.
+
+Über die Verwaltungs-API können Sie alle Einstellungen für externe Schriften auf einmal speichern. Downloads und der Zugriff für normale Benutzer sind auch auf bestehenden Servern standardmäßig deaktiviert. Nur Google Fonts ist vorausgewählt. Das Speichern startet weder Downloads noch automatische Updates.
 
 Für die Serververwaltung darf nur `backup request` vier Eigenschaften von `latex-renderer-backup.timer` lesen (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`), um den nächsten automatischen Sicherungstermin anzuzeigen. Timer ändern, andere Timer abfragen und Jobs auflisten ist ausgeschlossen. Bei älteren Richtlinien kann der Termin fehlen.
 
@@ -25,27 +27,31 @@ Für `latex-renderer-ingress-completion.service` zur Prüfung der HTTPS-Wiederhe
 
 ## Vor der Aktualisierung {#更新する前に}
 
-Administratoren können ihre eigenen Einstellungen für Schriftupdates, ihren Speicher und die letzten Vorgänge prüfen.
+Wählen Sie in der [Verwaltung](/admin/fonts/) die Quellen und prüfen Sie die gemeinsamen Schriften und das letzte Update. Ihren Speicherverbrauch finden Sie unter [Schriften](/app/fonts/).
 
-**[System](/admin/system/) → Eigene Schriftupdates prüfen**
+Öffnen Sie das Menü am Zeilenende, um eine freigegebene Schrift zu deaktivieren oder zu löschen. Klappen Sie den Schriftnamen auf, um zu sehen, warum automatische Updates deaktiviert sind. Manuell hinzugefügte Schriften sind davon ausgenommen.
 
-Wählen Sie beim Ziel „Bearbeiten“. Die drei Optionen sind unabhängig. Beim Deaktivieren bleiben beide Updatewünsche erhalten. Die feste Version ist schreibgeschützt. Geben Sie für das Protokoll einen Grund mit bis zu 500 Zeichen ein und speichern Sie. Prüfen Sie bei Konflikten oder unklarem Ergebnis die neu geladenen Einstellungen.
+Auch bei deaktivierten Downloads können Sie Dateien hinzufügen. Der Speicherverbrauch des Kontos umfasst Reservierungen. Das Restkontingent garantiert keinen freien Speicherplatz.
 
-Keine Quellen eingerichtet. Downloads, Updates, Aktivierung und automatische Reparatur sind deaktiviert. Nutzbarkeit und verfügbare Updates sind ungeprüft. Der Speicherverbrauch des Kontos umfasst Reservierungen. Das Restkontingent garantiert keinen freien Speicherplatz.
+Ein Administrator erlaubt Downloads von der Quelle. Der Eigentümer aktiviert das Ziel und die wöchentlichen normalen Updates. Die Sicherheitsprüfung läuft automatisch. Festgelegte Versionen und Pausen nach der Wiederherstellung bleiben erhalten.
 
 Wurde eine Aktualisierung wegen eines geänderten Speicherorts abgebrochen, erscheint dieser Grund im Verlauf.
 
 Das erfolgreiche Update bleibt im Verlauf. Wurde die Version entfernt, zeigt der Verlauf an, dass Sie nicht zu ihr zurückkehren können.
 
-Das Entfernen alter Versionen ist deaktiviert. Auch bei gekürztem Verlauf sehen Sie pro Ziel den letzten erfassten Grund für einen Aufschub und die Prüfzeit (UTC). Der aktuelle Sicherungsstatus bleibt offen. Fehlt der Eintrag, ist weder ein Aufschub noch die Sicherheit des Entfernens belegt.
+Alte Versionen bleiben geschützt, bis 30 Tage ohne Verweise vergangen sind. Der Server prüft, ob das Archiv erstellt, geprüft und bereitgestellt wurde und der Sicherungsprozess die Schriftarten vollständig gelesen hat. Dasselbe Archiv muss in der aktuellen Generation erfolgreich verifiziert worden sein.
+
+Die Entfernung wartet nicht auf das Ende des Uploads. Bei Uploadfehlern erhalten Sie weiterhin eine Benachrichtigung.
+
+Auch bei gekürztem Verlauf sehen Sie pro Ziel den letzten erfassten Grund für einen Aufschub und die Prüfzeit. Der aktuelle Sicherungsstatus bleibt offen. Fehlt der Eintrag, ist weder ein Aufschub noch die Sicherheit des Entfernens belegt.
+
+Der Befehl zeigt bis zu 10 Ziele und je Ziel die letzten 10 Vorgänge. Der feste Wert für das Entfernen alter Versionen gibt keine Auskunft über den laufenden Betrieb.
 
 `n624-latex admin system font-updates --format text`
 
-Nur eigene vorhandene Ziele sind zulässig. Das Beispiel aktiviert das Ziel und Sicherheitsupdates, aber keine wöchentlichen regulären Updates. Alle drei Optionen sind anfangs aus. ID, Revision und Grund ersetzen. Bei Konflikten erneut prüfen. Speichern startet keine Updates.
+Nur eigene vorhandene Ziele sind zulässig. Das Beispiel aktiviert das Ziel und die wöchentlichen normalen Updates und deaktiviert Sicherheitsupdates. Alle drei Optionen sind anfangs aus. ID, Revision und Grund ersetzen. Bei Konflikten erneut prüfen. Speichern startet keine Updates. Nur reguläre wöchentliche Updates können automatisch laufen. Zum Speichern benötigen Sie `admin:system:write`.
 
-`admin:system:write`
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Änderung | Zuständiger Bereich |
 | --- | --- |

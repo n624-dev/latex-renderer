@@ -35,11 +35,11 @@ if(action==="relay"){
  const keys=action==="delete"?["\r","n\r"]:["\x1b[B\x03"];
  let called=false;
  globalThis.fetch=async (url,init)=>{
-  if(called||String(url)!=="https://example.test/api/v1/job-tickets/list"||(init?.method??"GET")!=="GET")process.exit(79);
+  if(called||String(url)!=="https://example.test/api/v1/job-tickets/list?includeAvailability=true"||(init?.method??"GET")!=="GET")process.exit(79);
   called=true;
   const items=["10:30","09:15"].map((time,i)=>{
-   const createdAt="2026-12-31T"+time+":00Z";
-   return {id:"job_"+(i?"b":"a").repeat(32),createdAt,updatedAt:createdAt,status:"succeeded",documentName:i?"":process.env.LC_ALL==="ja"?"報告書.tex":"Report.tex",retryOfJobId:null,errorCode:null,outputs:["pdf"]};
+   const createdAt="2001-12-31T"+time+":00Z";
+   return {id:"job_"+(i?"b":"a").repeat(32),createdAt,updatedAt:createdAt,status:"succeeded",artifactsAvailable:true,pdfAvailable:true,documentName:i?"":process.env.LC_ALL==="ja"?"報告書.tex":"Report.tex",retryOfJobId:null,errorCode:null,outputs:["pdf"]};
   });
   return Response.json({items,hasMore:true,nextCursor:"more"});
  };
@@ -128,11 +128,11 @@ it.each(["ja", "en"] as const)(
         ),
     );
     const first = ja
-      ? "報告書.tex  12月31日 10:30  変換成功"
-      : "Report.tex  Dec 31 10:30  Succeeded";
+      ? "報告書.tex  2001年12月31日 10:30"
+      : "Report.tex  Dec 31, 2001 10:30";
     const second = ja
-      ? "無題        12月31日 09:15  変換成功"
-      : "Untitled    Dec 31 09:15  Succeeded";
+      ? "無題        2001年12月31日 09:15"
+      : "Untitled    Dec 31, 2001 09:15";
     const expected = [
       title,
       "",
@@ -150,21 +150,21 @@ it.each(["ja", "en"] as const)(
       frames[1] === expected.replace("> 1.", "  1.").replace("  2.", "> 2."),
     ).toBe(true);
     const confirm = deletion
-      .slice(deletion.lastIndexOf(ja ? "報告書.tex（" : "This will delete "))
+      .slice(deletion.lastIndexOf(ja ? "報告書.tex（" : "Delete "))
       .split("\n")
-      .slice(0, 2)
+      .slice(0, 1)
       .join("\n");
     expect(
       confirm ===
         (ja
-          ? "報告書.tex（12月31日 10:30）を削除します。元に戻せません。\n削除しますか？ [y/N]"
-          : "This will delete Report.tex (Dec 31 10:30). This cannot be undone.\nDelete? [y/N]"),
+          ? "報告書.tex（2001年12月31日 10:30）を削除しますか？ 元に戻せません。 [y/N]"
+          : "Delete Report.tex (Dec 31, 2001 10:30)? This cannot be undone. [y/N]"),
     ).toBe(true);
     const { relayEnable, relayCreate, ticketServices } = setupTexts(locale);
     if (!relayEnable || !relayCreate || !ticketServices) {
       throw new Error(`Missing relay screen text for ${locale}`);
     }
-    const prompt = w.applyQuestion + " [y/N]";
+    const prompt = "[y/N]";
     const plan = relay.slice(0, relay.indexOf(prompt) + prompt.length);
     const fields = [
       [w.publicAddress, "https://renderer.example.test"],
@@ -175,7 +175,7 @@ it.each(["ja", "en"] as const)(
     expect(
       plan ===
         [
-          relayEnable,
+          ja ? "HTTPS リレーを有効にしますか？" : "Turn on HTTPS relay?",
           ...fields.map(
             ([key, value]) =>
               "  " + key + " ".repeat(width - terminalWidth(key) + 2) + value,

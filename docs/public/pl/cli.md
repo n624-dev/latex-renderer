@@ -4,10 +4,10 @@ category: CLI
 title: Konwersja dokumentów i pobieranie wyników w CLI
 description: Kompiluj TeX w terminalu i pobieraj PDF, dzienniki i podglądy.
 navOrder: 30
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "8bfa4742ce05"
-translatedFrom: "969e5244dcf3"
+revision: "8763e9660583"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 W katalogu zawierającym `main.tex` wykonaj `n624-latex main.tex`, aby zapisać PDF w tym samym katalogu. Przy pierwszym użyciu [zainstaluj CLI](/pl/docs/client/) i skonfiguruj połączenie.
@@ -19,6 +19,8 @@ W terminalu uruchom `n624-latex` bez argumentów lub użyj `n624-latex menu` (`l
 W terminalu możesz pominąć ID w `n624-latex jobs download` i `n624-latex admin api-keys rotate`. Przesuń `>` strzałkami i naciśnij Enter lub wpisz numer. Przed usunięciem lub wymianą sprawdź nazwę.
 
 W CLI administratora `api-keys get` pokazuje wszystkie klucze, `revoke` obejmuje też wygasłe klucze, których nie unieważniono, a `rotate` pokazuje tylko aktywne klucze. Jeśli lista i szczegóły zwracają kod 403, sprawdź wpisany identyfikator przed zatwierdzeniem zmiany. Przed zatwierdzeniem logowania sprawdź nazwę, e-mail i dostawcę tożsamości. Bez identyfikacji wnioskodawcy nie można zatwierdzić wniosku. Przy łączeniu sprawdź też nazwę i e-mail istniejącego konta.
+
+Przed zatwierdzeniem lub odrzuceniem CLI porównuje szczegóły wybranego wniosku z listą. Sprawdź dostawcę logowania i identyfikator u tego dostawcy. Aby zatwierdzić, sprawdź, czy konto zostanie utworzone czy połączone, zweryfikuj rolę i wpisz małe y.
 
 Wybierz Project, wersję, Job lub Source z listy. **Więcej** otwiera następną stronę. Filtruj zadania konta według stanu, w tym zadania jednorazowe. Podglądy szkiców są pomijane. Wybierz Source, aby zobaczyć pliki. Ostatnio wybrany lub utworzony element jest pierwszy do czasu zmiany połączenia.
 
@@ -167,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Domyślna ścieżka wskazuje bieżący katalog, a domyślną wartością `--entrypoint` jest `main.tex`. CLI przygotowuje dane wejściowe obejmujące do 500 plików i czeka na ukończenie zadania. Plik główny możesz wskazać ścieżką względną do `.tex`. Serwer sprawdzi bezpieczeństwo ścieżki i istnienie pliku.
-- Opcja `--svg` pozwala dodatkowo wyodrębnić najbardziej zewnętrzne wyrażenia matematyczne i rysunki TikZ najwyższego poziomu jako osobne pliki SVG.
+- Opcja `--svg` pozwala dodatkowo wyodrębnić najbardziej zewnętrzne wyrażenia matematyczne i rysunki TikZ najwyższego poziomu jako osobne pliki SVG. Jeśli nie ma wzorów ani diagramów do wyodrębnienia, konwersja kończy się powodzeniem, a wynik SVG zawiera tylko `manifest.json`.
 
 ### Jedno źródło dla wielu dokumentów {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -315,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+W terminalu możesz pominąć `--plan-hash` dla `cleanup` i `set-retention`. Sprawdź nowy plan i wpisz y, aby go zastosować. Z opcją `--plan-hash` podaj identyfikatory projektu i wszystkich celów. W menu wybierz czyszczenie zlecone w tej sesji. W innym przypadku podaj pierwotny `planHash`.
+
 - **`storage`** pokazuje rozmiar źródeł, wyników i rezerwacji, rewizje, szkice i zadania używające każdego źródła oraz limit konta. Rzeczywiste użycie dysku nie jest mierzone.
 - **`plan-cleanup`** tylko sprawdza wybrane rewizje i niczego nie usuwa. Można usunąć rewizję z pustym polem `reasons`. `estimatedSourceBytes` to miejsce, które można później odzyskać. `sharedSourceBytes` pozostaje zajęte, ponieważ tych samych źródeł używają inne rewizje, szkice lub zadania.
 - **Zachowywane rewizje.** Nie można usunąć najnowszej i przyjętej rewizji, rewizji chronionych poleceniem `protect`, rewizji z zapisaną kontrolą PDF, rewizji początkowej szkicu ani rewizji nadal powiązanych z historią zadań.
@@ -397,8 +401,6 @@ Schematy wyników i błędów oraz kody zakończenia znajdziesz w [opisie format
 ## Dodatkowe czcionki {#追加フォント}
 
 Przesłane czcionki są prywatne. Tylko administratorzy mogą udostępniać własne czcionki. Inni użytkownicy mogą odczytać oryginał przez TeX. Udostępniaj tylko wtedy, gdy wolno rozpowszechniać plik.
-
-Nowe udostępnienie wymaga zapisania m.in. zgody na udostępnianie i rozpowszechnianie oryginału. Przesyłanie plików i import niepodpisanych pakietów jeszcze tego nie umożliwiają. Wcześniej udostępnione czcionki pozostają dostępne.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

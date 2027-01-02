@@ -8,6 +8,7 @@ import {
   type RendererDatabase,
   type RenderStorageLimits,
 } from "@latex-renderer/database";
+import { preparationRegistrations } from "@latex-renderer/database/font-handoff";
 import { sha256Hex } from "@latex-renderer/shared";
 import type { PreparationLoadCheck } from "./font-preparation-load.js";
 import { RendererFontStore } from "./font-store.js";
@@ -81,17 +82,19 @@ export function preparationAuthorization(
     accountVersion = account.security_version;
   } else if (actor.type !== "user" || actor.id !== user.id) return;
 
-  validateFontSelection(
-    db,
-    user.id,
-    s.report.engine,
-    selected.map(({ id }) => id),
-  );
-  const scopes = [];
-  for (const { id, output } of selected) {
-    const stored = db.fonts.inspect(user.id, id);
-    if (stored.sha256 !== output.sha256 || stored.size !== output.size) return;
-    scopes.push(stored.scope);
+  const ids = selected.map(({ id }) => id);
+  validateFontSelection(db, user.id, s.report.engine, ids);
+  // Use the same ordered registration snapshot as the Worker. A file
+  // digest alone does not distinguish the faces of a collection.
+  const selection = ids.length ? preparationRegistrations(db, ids) : undefined;
+  for (const [index, { output }] of selected.entries()) {
+    const stored = selection?.rows[index];
+    if (
+      !stored ||
+      stored.sha256 !== output.sha256 ||
+      stored.size !== output.size
+    )
+      return;
   }
   return sha256Hex(
     JSON.stringify({
@@ -105,7 +108,7 @@ export function preparationAuthorization(
       administrator: s.administrator,
       permissions: [...s.scopes].sort(),
       sources: [...(s.enabledSources ?? [])].sort(),
-      selectionScopes: scopes,
+      selectionDigest: selection?.registrationDigest,
       budget: s.remainingBytes,
       limit: db.settings.userLimit(
         user.id,

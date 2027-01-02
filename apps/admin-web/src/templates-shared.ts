@@ -1,9 +1,12 @@
+import { brandLinks, isolatedName, standardName } from "@latex-renderer/shared";
+import { currentBrand } from "./branding.js";
+import { faviconUrl } from "./favicon.js";
 import { icon } from "./assets/icons.js";
 import { adminLabels } from "./admin-messages.js";
 import { appLabels } from "./app-messages.js";
 import { readBrowserAsset } from "./browser-assets.js";
 import { styles } from "./assets/styles.js";
-import { publicAssetUrl } from "./asset-url.js";
+import { assetFingerprint, publicAssetUrl } from "./asset-url.js";
 import {
   displayLocales,
   type DisplayLocale,
@@ -40,6 +43,10 @@ const browserKeys = [
   "requestFull",
   "requestOtherAccount",
   "signInError",
+  "signInIncomplete",
+  "signInTimeout",
+  "signInUnavailable",
+  "signInContact",
   "cloudflareLogin",
   "loginName",
   "password",
@@ -68,8 +75,17 @@ export function siteLanguagePicker(
   return `<details class="language-picker langs"><summary class="item">${icon("expand")}<span>${escapeHtml(label)}</span><span class="muted">${escapeHtml(languageName(locale))}</span></summary>${list}</details>`;
 }
 
+export function serverTitle() {
+  return escapeHtml(isolatedName(currentBrand().name));
+}
 export function brand(home: string, suffix = "") {
-  return `<a class="brand" href="${escapeHtml(home)}"><img src="/favicon.svg" width="22" height="22" alt="">LaTeX Renderer${suffix ? `<small>${escapeHtml(suffix)}</small>` : ""}</a>`;
+  const { name, icon } = currentBrand();
+  const fullName = escapeHtml(name);
+  const label =
+    name === standardName
+      ? standardName
+      : `<bdi title="${fullName}">${fullName}</bdi>`;
+  return `<a class="brand" href="${escapeHtml(home)}"><img src="${icon ?? faviconUrl}" width="22" height="22" alt="">${label}${suffix ? `<small>${escapeHtml(suffix)}</small>` : ""}</a>`;
 }
 
 export function preferences(
@@ -105,12 +121,33 @@ export function preferences(
  ${siteLanguagePicker(locale, languageUrl, languages)}${signOut}</div></details>`;
 }
 
+export function pageScript(
+  path: string,
+  content: string,
+  attributes = 'type="module"',
+) {
+  const { version, integrity } = assetFingerprint(content);
+  const url = path + (path.includes("?") ? "&" : "?") + "v=" + version;
+  const scheduling = attributes === "data-admin-guide" ? "" : " async";
+  return `<script data-cfasync="false" integrity="${integrity}"${scheduling} ${attributes} src="${escapeHtml(url)}"></script>`;
+}
+
+export function siteScript(area: "app" | "admin", guide = false) {
+  // Parse the recovery instructions even if the site bundle never arrives.
+  return pageScript(
+    `/${area}/assets/site.js`,
+    readBrowserAsset("site"),
+    guide ? "data-admin-guide" : "data-session-site",
+  );
+}
+
 export function sessionGate(locale: DisplayLocale, content: string) {
   const site = siteText(locale);
   return `<div id="session-pending" class="page narrow">
-<p role="status">${escapeHtml(appLabels(locale)("loading"))}</p>
-<noscript>${escapeHtml(site("signInJavascript"))}</noscript>
-<p class="muted">${escapeHtml(site("sessionReload"))}</p>
+<p role="status">${escapeHtml(appLabels(locale)("loading").replace(/…$/u, ""))}</p>
+<noscript><p>${escapeHtml(site("signInJavascript"))}</p></noscript>
+<div class="session-reload"><p class="muted">${escapeHtml(site("sessionReload"))}</p>
+<a class="btn" href="">${escapeHtml(site("reloadPage"))}</a></div>
 </div><div id="session-content" hidden inert>${content}</div>`;
 }
 
@@ -166,7 +203,7 @@ export function shell(
   const script = recovery
     ? ""
     : `<script data-cfasync="false" src="${publicAssetUrl("/assets/site.js", readBrowserAsset("site"))}"></script>`;
-  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8">${recovery ? siteAssets(language) : siteMessageMetadata(language)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title>${search}<link rel="stylesheet" href="${publicAssetUrl("/assets/styles.css", styles)}">${script}</head><body><a class="skip-link" href="#main-content">${escapeHtml(t("skipContent"))}</a><header class="top ${login ? "full" : "public"}">${brand(`/${language}/`)}${login ? "" : nav("tabs")}<div class="top-end">${menu}</div></header><main id="main-content" class="${login ? "auth" : "page"}">${login ? `<div>${body}${nav("links")}</div>` : body}</main></body></html>`;
+  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8">${recovery ? siteAssets(language) : siteMessageMetadata(language)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | ${serverTitle()}</title>${search}<link rel="stylesheet" href="${publicAssetUrl("/assets/styles.css", styles)}">${script}</head><body><a class="skip-link" href="#main-content">${escapeHtml(t("skipContent"))}</a><header class="top ${login ? "full" : "public"}">${brand(`/${language}/`)}${login ? "" : nav("tabs")}<div class="top-end">${menu}</div></header><main id="main-content" class="${login ? "auth" : "page"}">${login ? `<div>${body}${nav("links")}</div>` : body}</main></body></html>`;
 }
 
 function searchMetadata(
@@ -219,7 +256,7 @@ function siteAssets(
   const switcher = liveLocale
     ? `<meta name="regional-web-fonts" content="${escapeHtml(JSON.stringify(regionalFontStylesheets))}">`
     : "";
-  return `<link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg">${metadata}<link rel="stylesheet" href="${escapeHtml(fontStylesheet)}">${regional}${switcher}`;
+  return `${brandLinks(currentBrand(), faviconUrl)}<meta name="server-name" content="${escapeHtml(currentBrand().name)}"><meta name="standard-name" content="${standardName}">${metadata}<link rel="stylesheet" href="${escapeHtml(fontStylesheet)}">${regional}${switcher}`;
 }
 
 export function escapeHtml(value: string): string {

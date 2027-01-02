@@ -256,6 +256,21 @@ async function installed(fault = "") {
         join(source, "deploy/scripts/update-manager-helper.mjs"),
         "// old helper\n",
       );
+    const mixed = fault === "mixed host preparation" && id === currentId;
+    if (mixed || (fault === "previous host preparation" && id === currentId)) {
+      // Restore only the former timeout block before sealing both copies.
+      const path = join(source, "deploy/scripts/prepare-host.sh");
+      const previous = (await readFile(path, "utf8")).replace(
+        "if ! grep -q '^RENDERER_JOB_TIMEOUT_SECONDS=",
+        () => `if grep -Eq '^RENDERER_JOB_TIMEOUT_SECONDS=(180|300)$' /etc/latex-renderer/renderer.env; then
+  sed -Ei 's/^RENDERER_JOB_TIMEOUT_SECONDS=(180|300)$/RENDERER_JOB_TIMEOUT_SECONDS=420/' /etc/latex-renderer/renderer.env
+elif ! grep -q '^RENDERER_JOB_TIMEOUT_SECONDS=`,
+      );
+      expect(createHash("sha256").update(previous).digest("hex")).toBe(
+        "20b6327d45d22c830c6b1ebbca8731d057a8b8a674c9b81d2a9a2384170f1eec",
+      );
+      await put(path, previous);
+    }
     if (fault === "changed host preparation" && id === currentId) {
       const path = join(source, "deploy/scripts/prepare-host.sh");
       await put(path, (await readFile(path, "utf8")) + "# unreviewed\n");
@@ -289,6 +304,15 @@ async function installed(fault = "") {
       JSON.stringify(updaterFiles) + "\n",
     );
     const envelope = await updaterEnvelope(source, metadata);
+    if (mixed) {
+      // A valid old slot and a valid new release must not be combined.
+      await slots.nominate(await slots.stage(source, envelope));
+      const path = "deploy/scripts/prepare-host.sh";
+      await put(
+        join(source, path),
+        await readFile(new URL("../" + path, import.meta.url)),
+      );
+    }
     await put(
       join(source, ".latex-renderer-updater.json"),
       JSON.stringify(envelope) + "\n",
@@ -305,7 +329,7 @@ async function installed(fault = "") {
       journalRoot,
       copy: (from, to) => cp(from, to, { recursive: true }),
     });
-    if (id === currentId)
+    if (id === currentId && !mixed)
       await slots.nominate(await slots.stage(release, envelope));
   }
   const retention = { releasesRoot, currentLink, statePath };
@@ -529,6 +553,11 @@ it("pins the actual current and fallback readers and detects a byte-identical re
   await expect(f.inspect()).rejects.toThrow();
 });
 
+it("accepts the previously reviewed host preparation in the selected slot and release", async () => {
+  const f = await installed("previous host preparation");
+  await expect(f.inspect()).resolves.toMatch(/^[a-f0-9]{64}$/);
+});
+
 it("rejects the interval between retention capture and a verified cutover", async () => {
   const f = await installed("disabled");
   await expect(f.inspect()).resolves.toMatch(/^[a-f0-9]{64}$/);
@@ -658,6 +687,7 @@ it.each([
   "substituted socket verifier",
   "substituted installation observer",
   "changed host preparation",
+  "mixed host preparation",
   "changed slot dispatch",
   "mixed dispatch",
   "old hostname terminal",
@@ -671,6 +701,14 @@ it.each([
   await expect(f.inspect()).rejects.toThrow(
     "Unverified installation recovery reader",
   );
+  if (
+    [
+      "changed host preparation",
+      "mixed host preparation",
+      "changed slot dispatch",
+    ].includes(fault)
+  )
+    expect(f.stages.at(-1)).toBe("reader-switch");
 });
 
 it("checks the independent packaged guard and refuses retained bootstrap work", async () => {

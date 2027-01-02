@@ -4,10 +4,10 @@ category: Oma palvelin
 title: Palvelimen ohjattu määritys
 description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla palvelimella selaimessa tai päätteessä.
 navOrder: 64
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "8bfb771477ff"
-translatedFrom: "1984f47ddbe9"
+revision: "0f36f984d45e"
+translatedFrom: "8f4209d9a7de"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -268,17 +268,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Palautus odottaa — `sudo n624-latex server config recover`
 
-## Fonttipäivitysten tila {#font-status}
+## Fonttien asetukset ja vaatimukset {#font-status}
 
-Asennetun palvelimen selainyhteenvedossa ja päätevalikossa näkyvät tämän version yhteiset käytännöt.
+Asennetun palvelimen päätevalikon kohta **Fonttien asetukset ja vaatimukset** kertoo, miten päivitykset tarkistetaan.
 
-Lähteitä ei ole määritetty. Lataus, päivitys, käyttöönotto ja automaattinen korjaus ovat poissa käytöstä. Fonttien käyttövalmiutta ja päivitysten saatavuutta ei ole tarkistettu.
+**Kirjaudu ylläpitäjänä → [Fontit](/admin/fonts/) → Ulkoisten fonttien lataaminen**
 
-Asennus ei voi vahvistaa ylläpitäjän henkilöllisyyttä, joten se ei hae päivityskohteitasi, kiintiötäsi tai historiaasi.
+Lataukset ja tavallisten käyttäjien käyttöoikeus ovat oletusarvoisesti pois käytöstä myös nykyisillä palvelimilla. Vain Google Fonts on valittu valmiiksi. Tallennus ei käynnistä latauksia eikä automaattisia päivityksiä. Voit lisätä tiedostoja, vaikka lataukset olisi poistettu käytöstä.
 
-- **Kirjaudu ylläpitäjänä → [Järjestelmä](/admin/system/) → Tarkista omat fonttipäivityksesi**
-- Käytä komentoriviä omalla ylläpitäjäavaimellasi (`admin:system:read`)
-  `n624-latex admin system font-updates --format text`
+Valitse lähteet, salli lataukset ja tallenna. Salli tavallisten käyttäjien lataukset erikseen.
+
+Ylläpitäjä sallii lataukset lähteestä. Omistaja ottaa kohteen ja tavalliset viikoittaiset päivitykset käyttöön. Turvallisuus tarkistetaan automaattisesti. Lukitut versiot ja palautuksen jälkeiset tauot säilyvät.
+
+Vanhat versiot suojataan, kunnes viimeisestä viittauksesta on kulunut 30 päivää. Palvelin varmistaa, että arkisto on luotu, tarkastettu ja julkaistu ja että varmuuskopiointi on lopettanut fonttien lukemisen. Saman arkiston varmennuksen on onnistuttava nykyisessä sukupolvessa.
+
+Poisto ei odota lähetyksen päättymistä. Lähetysvirheistä ilmoitetaan edelleen.
+
+Näet omat päivityskohteesi ja niiden historian tällä komennolla. Käytä omaa ylläpitoavaintasi, jolla on oikeus lukea järjestelmätietoja `admin:system:read`. Vanhojen versioiden poiston kiinteä arvo ei kerro, onko poisto käytössä.
+
+`n624-latex admin system font-updates --format text`
 
 ## Ilmoitusten lähetys {#notification-delivery}
 

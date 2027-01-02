@@ -4,20 +4,22 @@ category: Self-hosting
 title: Update or roll back the server
 description: Apply a stable release, verify the update, and choose a recovery or rollback procedure if it fails.
 navOrder: 68
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "1ac18f6d3702"
-translatedFrom: "0197dee4d0f3"
+revision: "d554d8907128"
+translatedFrom: "ca25b516d907"
 ---
 
 ## Permission changes since v1.12.2 Stable {#permission-changes}
 
 Two optional permissions cover downloading and registering your own private fonts only. Shared fonts and other users’ fonts are excluded. Both default to off. Updates, reconnection and key rotation never add them automatically to existing approvals, legacy `mcp` grants or keys.
 
-- For Remote and public MCP, reconnect, select `mcp:fonts:prepare` on the Renderer consent page, approve and refresh the tool list.
-- For Local MCP, ask an administrator for a new render API key with `render:fonts:prepare` and the four existing permissions (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Set that key in your connection.
+- For Remote and public MCP, reconnect, select **Allow personal font downloads and registration** (`mcp:fonts:prepare`) on the Renderer consent page, approve and refresh the tool list.
+- `render:fonts:prepare` — Local MCP will fetch and register only the key owner's private fonts. Without this permission the tool stays off the list. Until the tool is available, the admin web form for issuing keys hides this permission. The tool also requires `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Existing keys never gain this permission through rotation, updates or reconnection.
 
-If you skip the permission, the tool will stay hidden even after release. Only your choice is saved. Production downloads, registration, old version cleanup and tool publication remain disabled for this feature.
+If you skip the permission, the tool will stay hidden even after release. Only your choice is saved.
+
+Administrators can save all external font settings in one Admin API request. Downloads and access for regular users default to off, including on existing servers. Only Google Fonts is preselected. Saving does not start downloads or automatic updates.
 
 For server administrators, only `backup request` gains read access to four properties of `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) to show the next automatic backup time. It cannot change timers, query other timers or list jobs. Older policies may leave the time unavailable.
 
@@ -25,27 +27,31 @@ The only write exception for `latex-renderer-ingress-completion.service`, which 
 
 ## Before updating {#更新する前に}
 
-Administrators can check their own font update settings, storage and recent operations.
+In [Administration](/admin/fonts/), choose the sources for shared fonts and check the latest update results. Open [Fonts](/app/fonts/) in the app for your storage usage.
 
-**[System](/admin/system/) → Check your font updates**
+To disable or delete a shared font, open the menu at the end of its row. Expand the font name to see why automatic updates are off. Fonts added manually are excluded.
 
-Choose Edit on the target. Set each option independently. Disabling the target keeps both update choices. The version pin is read-only. Enter an audit reason of up to 500 characters and save. After a conflict or an uncertain result, check the reloaded settings.
+You can add files with downloads off. Account usage includes active holds. Remaining quota does not guarantee free disk space.
 
-Sources are not configured. Downloads, updates, activation and automatic repair are disabled. Readiness and available updates are unknown. Account usage includes active holds. Remaining quota does not guarantee free disk space.
+An administrator allows downloads from the source. The owner enables the target and weekly normal updates. Safety checks run automatically. Pinned versions and pauses after restore stay in place.
 
 If a change in storage location cancelled an update, the operation history shows that reason.
 
 History keeps the successful update and shows when you can no longer roll back because the version was removed.
 
-Version retirement is disabled. Even with shortened history, each target can show the last recorded reason for deferral and the check time (UTC). Current backup activity is unknown. A missing record establishes neither a deferral nor safe conditions for retirement.
+Old versions stay protected for 30 days after the last reference is removed. The server checks that backup creation, inspection and publication are complete and that the backup process has finished reading fonts. The same archive must pass verification in the current generation.
+
+Retirement does not wait for upload to finish. Upload failures still trigger notifications.
+
+Even with shortened history, each target can show the last recorded reason for deferral and the check time. Current backup activity is unknown. A missing record establishes neither a deferral nor safe conditions for retirement.
+
+The command shows up to 10 targets and the last 10 operations for each. The fixed retirement value in the reply does not show whether retirement is running.
 
 `n624-latex admin system font-updates --format text`
 
-Save preferences for an existing target of your own. This example enables the target, turns weekly normal updates off and security updates on. All three default to off. Replace the ID, revision and reason. Read again after a conflict. Saving runs no updates.
+Save preferences for an existing target of your own. This example enables the target and weekly normal updates and leaves security updates off. All three default to off. Replace the ID, revision and reason. Read again after a conflict. Saving preferences starts no updates. Only weekly normal updates can run automatically. Saving requires `admin:system:write`.
 
-`admin:system:write`
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | What you want to change | Where to change it |
 | --- | --- |

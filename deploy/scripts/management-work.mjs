@@ -23,9 +23,8 @@ import {
 import { createResourceMonitor, readHostResources } from "./host-resources.mjs";
 
 // Start conditions for heavy work that runs on a schedule. Each task checks
-// them at its own start, before it takes a lock, and records why it waits.
-// There is no shared queue or lock. Running work is never stopped, and every
-// wait has a limit after which the task starts anyway.
+// them before it starts and releases any locks before sleeping.
+// There is no shared queue. Verification fails if its wait expires.
 
 const minute = 60_000;
 const hour = 60 * minute;
@@ -34,6 +33,8 @@ const backupStartMs = 5 * minute;
 export const scheduledWork = Object.freeze({
   // A server restart ends this wait, so it stays short.
   backup: Object.freeze({ waitMs: 30 * minute, memoryBytes: 256 * 1024 ** 2 }),
+  // Use the render start memory threshold, including host overrides.
+  backup_verification: Object.freeze({ waitMs: 30 * minute }),
   // The hourly refresh checks again. Its memory need is that of a render.
   tex_update: Object.freeze({ waitMs: 24 * hour }),
   // Low storage is what cleanup solves, so it never waits for that.
@@ -57,6 +58,20 @@ export const imageManagerStateDirectory =
   "/var/lib/latex-renderer-image-manager";
 export const backupTimerStamp =
   "/var/lib/systemd/timers/stamp-latex-renderer-backup.timer";
+export const cleanupIsRunning = () => unitIsRunning("cleanup");
+export const verificationIsRunning = () => unitIsRunning("backup-verify");
+function unitIsRunning(unit) {
+  try {
+    return /^populated 1$/m.test(
+      readFileSync(
+        `/sys/fs/cgroup/system.slice/latex-renderer-${unit}.service/cgroup.events`,
+        "utf8",
+      ),
+    );
+  } catch {
+    return false;
+  }
+}
 const backupRecordName = "management-backup.json";
 export const backupRecords = (directory = backupCoordinationDirectory) =>
   join(directory, backupRecordName);
@@ -183,12 +198,12 @@ export async function waitForStart({
   const deadline = now() + scheduledWork[work].waitMs;
   for (;;) {
     if (requested?.aborted) return { outcome: "requested", reasons: [] };
-    const result = check(work);
+    const result = await check(work);
     if (result.reasons.length === 0) return { outcome: "ready", reasons: [] };
     const remaining = deadline - now();
     if (remaining <= 0) return { outcome: "limit", reasons: result.reasons };
     // Without a record nobody can see the wait or end it.
-    if (!onWait(result))
+    if (!(await onWait(result)))
       return { outcome: "unrecorded", reasons: result.reasons };
     try {
       await sleep(Math.min(pollMs, remaining), requested);
@@ -239,7 +254,7 @@ export function readWorkRecords(path, expectedUid) {
 }
 
 /** Replaces or removes one record. Returns whether it is stored. */
-export function saveWorkRecord(path, work, record) {
+export function saveWorkRecord(path, work, record, backupFailure) {
   const records = readWorkRecords(
     path,
     basename(path) === backupRecordName ? process.geteuid?.() : undefined,
@@ -247,6 +262,12 @@ export function saveWorkRecord(path, work, record) {
   if (record === null && records[work] === undefined) return true;
   if (record === null) delete records[work];
   else records[work] = record;
+  // Publish the terminal state and outcome in the same rename. Unidentified
+  // runs and intermediate writes leave the previous failure intact.
+  if (work === "backup" && backupFailure !== undefined) {
+    if (backupFailure === null) delete records.backupFailure;
+    else records.backupFailure = backupFailure;
+  }
   try {
     const temporary = `${path}.tmp`;
     rmSync(temporary, { force: true });
@@ -378,6 +399,7 @@ export function waitingWork({
   const records = {
     ...readWorkRecords(imageRecords(imageStateDirectory)),
     ...readWorkRecords(cleanupRecords(coordinationDirectory)),
+    backup_verification: undefined, // The oneshot owns its wait until it exits.
     backup: liveBackup(coordinationDirectory, "waiting"),
   };
   return Object.keys(scheduledWork).flatMap((work) => {

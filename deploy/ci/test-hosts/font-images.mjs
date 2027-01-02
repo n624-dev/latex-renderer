@@ -577,6 +577,7 @@ const archiveCases = [
   "selects exactly the reviewed member before unpacking and repeats the output check",
   "counts directories, checks all paths and enforces 16 fonts at 64 entries",
   "rejects special files, mismatched headers, overlap, truncation, corrupt streams and false expansion sizes",
+  "binds all fetched ZIP and Debian members to their validated archive",
   "skips both Debian changelogs before and after the reviewed font",
   "keeps changelogs opaque and still checks their enclosing records",
   "refuses other locations, package spellings, filenames, oversized and implausible gzip metadata",
@@ -626,7 +627,7 @@ export function passedTests(report, suite = "font-inspection") {
         "reads every face of " + name + " under effective sandbox limits",
     ),
     "rejects hostile inputs inside the container and releases the slot after each failure",
-    "rejects transformed stream bombs, invalid directories, substreams and restricted output",
+    "rejects transformed stream bombs, invalid directories and substreams while preserving embedding flags",
     "repeats transformed WOFF2 inspection with identical evidence for outlines",
     "repeats transformed WOFF2 inspection with identical evidence for both",
     ...["woff", "woff2"].flatMap((format) => [
@@ -634,7 +635,8 @@ export function passedTests(report, suite = "font-inspection") {
         (file) =>
           "preserves tables and subset evidence for " + file + " in " + format,
       ),
-      "rejects hostile lengths, expansion, truncation and restricted " + format,
+      "rejects hostile lengths, expansion and truncation while preserving embedding flags in " +
+        format,
     ]),
     "keeps both CFF faces and the exact OTC original, checking later faces too",
   ])

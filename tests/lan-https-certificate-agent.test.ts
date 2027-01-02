@@ -259,3 +259,116 @@ describe("installation certificate timer transaction", () => {
     expect(f.events.filter((e) => e === "order")).toHaveLength(1);
   });
 });
+
+// Stop an order after it was saved: before its challenge completes, or after
+// finalize while the certificate cannot be downloaded.
+async function interruptedOrderFixture(
+  options: { finalized?: boolean; expires?: boolean } = {},
+) {
+  const f = await fixture();
+  const order = (id: number, hours: number): Order => ({
+    status: "pending",
+    url: `https://acme.example.test/order/${String(id)}`,
+    finalize: `https://acme.example.test/finalize/${String(id)}`,
+    authorizations: [],
+    identifiers: f.request.hostnames.map((value) => ({ type: "dns", value })),
+    ...(options.expires === false
+      ? {}
+      : { expires: new Date(f.now() + hours * 3_600_000).toISOString() }),
+  });
+  const first = order(1, 12);
+  const second = order(2, 240);
+  const created: string[] = [];
+  f.client.createOrder = () => {
+    const next = created.length ? second : first;
+    created.push(next.url);
+    return Promise.resolve(next);
+  };
+  f.client.getOrder = (value) => Promise.resolve({ ...value, status: "ready" });
+  // The response after finalize does not repeat the expiry.
+  f.client.finalizeOrder = (value) => {
+    const finalized: Order = { ...value, status: "processing" };
+    delete finalized.expires;
+    return Promise.resolve(finalized);
+  };
+  const presentChallenge = f.authority.presentChallenge.bind(f.authority);
+  const getCertificate = f.client.getCertificate.bind(f.client);
+  if (options.finalized)
+    f.client.getCertificate = () => Promise.reject(new Error("unavailable"));
+  else
+    f.authority.presentChallenge = () =>
+      Promise.reject(new Error("unavailable"));
+  expect(await runLanHttpsCertificateAgent(f.options)).toMatchObject({
+    reason: "retry_scheduled",
+  });
+  expect(f.state.read("order.json")?.toString()).toContain(
+    options.finalized ? "processing" : "pending",
+  );
+  f.authority.presentChallenge = presentChallenge;
+  f.client.getCertificate = getCertificate;
+  // Fail only the lookup of the first order.
+  const failLookup = (error: Error) => {
+    f.client.getOrder = (value) =>
+      value.url === first.url
+        ? Promise.reject(error)
+        : Promise.resolve({ ...value, status: "ready" });
+  };
+  const attempt = async (hours: number) => {
+    f.advance(hours * 3_600_000);
+    return (await runLanHttpsCertificateAgent(f.options)).status;
+  };
+  return { ...f, first, second, created, failLookup, attempt };
+}
+
+describe("a saved order that can no longer be completed", () => {
+  it.each([false, true])(
+    "orders once more after the expiry when the lookup fails (finalized: %s)",
+    async (finalized) => {
+      const f = await interruptedOrderFixture({ finalized });
+      f.failLookup(new Error("connection failed"));
+      expect(await f.attempt(1)).toBe("deferred");
+      expect(await f.attempt(1)).toBe("deferred");
+      expect(f.state.read("order.json")?.toString()).toContain(f.first.url);
+      expect(await f.attempt(11)).toBe("deferred");
+      expect(f.created).toEqual([f.first.url]);
+      // The release itself also waits for the saved backoff.
+      expect(await f.attempt(0)).toBe("deferred");
+      expect(f.created).toEqual([f.first.url]);
+      expect(await f.attempt(1)).toBe("issued");
+      expect(f.created).toEqual([f.first.url, f.second.url]);
+    },
+  );
+  it("orders again when the CA still returns the expired order", async () => {
+    const f = await interruptedOrderFixture();
+    f.client.getOrder = (value) =>
+      Promise.resolve({
+        ...value,
+        status: value.url === f.first.url ? "invalid" : "ready",
+      });
+    expect(await f.attempt(13)).toBe("deferred");
+    expect(await f.attempt(1)).toBe("issued");
+    expect(f.created).toEqual([f.first.url, f.second.url]);
+  });
+  it("uses a finalized order that the CA still returns after its expiry", async () => {
+    const f = await interruptedOrderFixture({ finalized: true });
+    f.client.getOrder = (value) =>
+      Promise.resolve({ ...value, status: "valid" });
+    expect(await f.attempt(13)).toBe("issued");
+    expect(f.created).toEqual([f.first.url]);
+  });
+  it.each([false, true])(
+    "keeps an order without an expiry until the CA says it is gone (finalized: %s)",
+    async (finalized) => {
+      const f = await interruptedOrderFixture({ finalized, expires: false });
+      f.failLookup(new Error("connection failed"));
+      expect(await f.attempt(4)).toBe("deferred");
+      expect(f.state.read("order.json")?.toString()).toContain(f.first.url);
+      f.failLookup(
+        Object.assign(new Error("not found"), { code: "ACME_NOT_FOUND" }),
+      );
+      expect(await f.attempt(4)).toBe("deferred");
+      expect(await f.attempt(1)).toBe("issued");
+      expect(f.created).toEqual([f.first.url, f.second.url]);
+    },
+  );
+});

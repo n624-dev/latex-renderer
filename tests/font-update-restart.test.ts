@@ -15,7 +15,6 @@ import {
   openStorageDirectory,
   pinnedFontIds,
   revisionFontIds,
-  storedFontReviews,
   RendererDatabase,
 } from "@latex-renderer/database";
 import { fontInspectionSchema } from "../packages/contracts/src/font-supply.js";
@@ -44,9 +43,7 @@ import {
   tick,
   validity,
 } from "./fixtures/scheduled-font-update.js";
-import { fontReviewStore } from "../packages/renderer-core/src/font-review-store.js";
 import { RendererFontStore } from "../packages/renderer-core/src/font-store.js";
-import { decoded, good } from "./fixtures/official-font-pack.js";
 import { defined } from "./helpers/assert-defined.js";
 import {
   blob,
@@ -54,13 +51,7 @@ import {
   unpackedRegistration,
   type WorkerAdapter,
 } from "./helpers/font-evidence.js";
-import {
-  approvalFor,
-  encode,
-  fontsource,
-  insertArchivedReview,
-  release,
-} from "./helpers/font-review.js";
+import { fontsource, release } from "./helpers/font-review.js";
 import { authority } from "./helpers/fontsource.js";
 
 const week = 7 * 86400000;
@@ -101,7 +92,6 @@ function fixture() {
     type: "apply" as const,
     pin: entry.pin,
     reviewSha256: blob("current review").sha256,
-    packFilesSha256: null,
     observedAt: now - 1,
     expiresAt: now + 2 * week,
     requestedBytes: 4096,
@@ -706,15 +696,13 @@ function providerReview(
     observedAt: now,
     expiresAt: now + week,
   };
-  const approval = approvalFor(input);
-  const { pin, sha256 } = approval;
-  const peer = f.store.open();
-  onTestFinished(() => peer.close());
-  const writer = fontReviewStore(peer, {
-    now: () => Date.now(),
-    current: () => ({ complete: true, approvals: [approval] }),
-  });
-  const store = writer.forActor(() => "acquire", [source]);
+  const pin = input.record.entry.source;
+  const catalogue = localFontCatalogue({
+    records: [input.record],
+    complete: true,
+    enabledSources: [source],
+  })(() => "acquire");
+  const sha256 = defined(catalogue.repairBinding(pin)).review;
   const targetId = f.updates().create("owner", source, pin.itemId);
   f.updates().configure(targetId, 0, policy);
   const plan = {
@@ -725,145 +713,46 @@ function providerReview(
   };
   return {
     plan,
-    store,
-    save: () => writer.add(pin, encode(input)),
-    revoke: () => writer.revoke(pin, sha256),
-    reviewed: () => store.reviewed(pin),
+    catalogue,
   };
 }
 
 for (const source of ["github-releases", "fontsource"] as const) {
-  it(`requires the complete saved ${source} approval and the live actor view`, async () => {
-    const f = fixture();
-    const { plan, save, reviewed } = providerReview(f, source);
-    const attempt = { ...plan, ...scheduled };
-    const start = vi.fn(f.admit(attempt));
-    const run = (reviewSha256: string) =>
-      withFontUpdateOwner(
-        f.store.db,
-        f.root,
-        { ...attempt, reviewSha256 },
-        start,
-        () => Promise.reject(new Error("stop")),
-      );
-    expect(reviewed()).toBeUndefined();
-    await expect(run(plan.reviewSha256)).rejects.toThrow("Unconfirmed");
-    save();
-    const saved = defined(storedFontReviews(f.store.db.raw)[0]);
-    const live = defined(reviewed());
-    expect(live.reviewSha256).toBe(plan.reviewSha256);
-    expect(saved.sha256).toBe(live.reviewSha256);
-    await expect(run(sha256Hex(encode(saved.record)))).rejects.toThrow(
-      "Unconfirmed",
-    );
-    expect(start).not.toHaveBeenCalled();
-    await expect(run(live.reviewSha256)).rejects.toThrow("stop");
-    f.store.restart();
-    const result = await reconcileFontUpdate(f.store.db, f.root, () => ({
-      ...attempt,
-      revision: 2,
-      reviewSha256: defined(reviewed()).reviewSha256,
-    }));
-    expect(result.status).toBe("retry");
-    expect(start).toHaveBeenCalledOnce();
-  });
-
-  it.each(["withdrawal", "expiry", "loss"])(
-    `checks ${source} %s against a stale positive grant after restart`,
-    async (reason) => {
+  it.each(["current", "withdrawn", "expired", "changed", "unavailable"])(
+    `rechecks ${source} operation after restart (%s)`,
+    async (status) => {
       const f = fixture();
-      const { plan, save, revoke, reviewed } = providerReview(f, source);
-      save();
-      const grant = {
-        ...plan,
-        ...scheduled,
-        reviewSha256: defined(reviewed()).reviewSha256,
-      };
+      const { plan } = providerReview(f, source);
+      const grant = { ...plan, ...scheduled };
       await expect(
         f.own(grant, () => Promise.reject(new Error("stop"))),
       ).rejects.toThrow("stop");
-      if (reason === "withdrawal") revoke();
-      if (reason === "expiry") vi.setSystemTime(now + week);
-      if (reason === "loss") {
-        // Simulate an incomplete restore with intact schema and no review row.
-        const db = f.store.db.raw;
-        const trigger = db
-          .prepare(
-            "SELECT sql FROM sqlite_schema WHERE name='retain_catalogue_review'",
-          )
-          .get();
-        db.exec(
-          "DROP TRIGGER retain_catalogue_review; DELETE FROM font_catalogue_reviews",
-        );
-        db.exec(String(defined(trigger).sql));
-      }
       f.store.restart();
-      expect(reviewed()).toBeUndefined();
-      const result = await reconcileFontUpdate(f.store.db, f.root, () => ({
-        ...grant,
-        revision: 2,
-      }));
-      expect(result.status).toBe(reason === "loss" ? "blocked" : "cancelled");
-      expect(f.updates().history(plan.targetId)[0]).toMatchObject(
-        reason === "loss"
-          ? { status: "running", error: null }
-          : { status: "failed", error: "cancelled" },
+      const result = await reconcileFontUpdate(f.store.db, f.root, () =>
+        status === "withdrawn"
+          ? "denied"
+          : status === "unavailable"
+            ? undefined
+            : {
+                ...grant,
+                revision: 2,
+                expiresAt: status === "expired" ? now : grant.expiresAt,
+                reviewSha256:
+                  status === "changed"
+                    ? sha256Hex("changed")
+                    : grant.reviewSha256,
+              },
       );
-      if (reason === "loss") {
-        replaceDirectory(f.root);
-        expect(
-          await reconcileFontUpdate(f.store.db, f.root, () => "denied"),
-        ).toEqual({ status: "blocked" });
-        expect(f.updates().history(plan.targetId)[0]?.status).toBe("running");
-      }
+      expect(result.status).toBe(
+        status === "current"
+          ? "retry"
+          : status === "unavailable"
+            ? "blocked"
+            : "cancelled",
+      );
     },
   );
 }
-
-it("cancels a pack with a changed ordered plan even for the same release", async () => {
-  const { store, root, updates, candidate } = fixture();
-  const pin = good.pin.subject;
-  const targetId = updates().create("owner", "official-pack", pin.id);
-  updates().configure(targetId, 0, { ...policy, pin });
-  const grant = {
-    ...candidate(item("1")),
-    pin,
-    targetId,
-    packFilesSha256: sha256Hex(JSON.stringify(decoded.files)),
-  };
-  await expect(
-    withFontUpdateOwner(
-      store.db,
-      root,
-      grant,
-      (id, at, _grantId, directoryId) => {
-        updates().start(
-          targetId,
-          1,
-          {
-            id,
-            directoryId,
-            type: "apply",
-            priority: "normal",
-            pin,
-            files: decoded.files,
-          },
-          at,
-        );
-        return id;
-      },
-      () => Promise.reject(new Error("stop")),
-    ),
-  ).rejects.toThrow("stop");
-  store.restart();
-  expect(
-    await reconcileFontUpdate(store.db, root, () => ({
-      ...grant,
-      revision: 2,
-      packFilesSha256: blob("other files").sha256,
-    })),
-  ).toMatchObject({ status: "cancelled" });
-});
 
 it("acknowledges a superseded success without rotating it again and blocks on a broken digest", async () => {
   const { store, root, own, stage, activate, candidate, latest } = fixture();
@@ -917,10 +806,9 @@ it("rolls back a lost admission and never takes over a paused live provider", as
   expect(await reconcileFontUpdate(store.db, root, () => next)).toEqual({
     status: "idle",
   });
-  const { plan, save, reviewed } = providerReview(f, "fontsource");
-  save();
+  const { plan } = providerReview(f, "fontsource");
   const { targetId } = plan;
-  const grant = { ...plan, reviewSha256: defined(reviewed()).reviewSha256 };
+  const grant = plan;
   const peer = store.open();
   try {
     await expect(
@@ -952,7 +840,6 @@ it("keeps a live scheduled Fontsource operation after a pause and cancels only a
   const f = fixture();
   const { store, root, candidate } = f;
   const provider = providerReview(f, "fontsource");
-  provider.save();
   const plan = { ...provider.plan, ...scheduled, priority: "normal" as const };
   const peer = store.open();
   onTestFinished(() => peer.close());
@@ -973,7 +860,7 @@ it("keeps a live scheduled Fontsource operation after a pause and cancels only a
     admitScheduledFontUpdate(
       { ...deps, database: store.db },
       plan,
-      () => ({ ...plan, store: provider.store, revoked: false }),
+      () => ({ ...plan, catalogue: provider.catalogue, revoked: false }),
       async (id) => {
         peer.raw.exec("UPDATE fontsource_continuity SET paused=1");
         const state = () =>
@@ -1424,39 +1311,6 @@ it("requires both the replacement directory lock and an independent DB writer be
     peer.close();
   }
   expect(await probe()).toEqual({ status: "cancelled", id });
-});
-
-it("rejects a different intact archived review for the same pin after relocation", async () => {
-  const f = fixture();
-  const { plan, save } = providerReview(f, "github-releases");
-  save();
-  const id = await f.interrupt({ ...plan, ...scheduled });
-  const db = f.store.db.raw;
-  const trigger = defined(
-    db
-      .prepare(
-        "SELECT sql FROM sqlite_schema WHERE name='retain_catalogue_review'",
-      )
-      .get(),
-  );
-  db.exec(
-    "DROP TRIGGER retain_catalogue_review; DELETE FROM font_catalogue_reviews",
-  );
-  insertArchivedReview(db, {
-    ...release(),
-    observedAt: now,
-    expiresAt: now + week + 1,
-  });
-  db.exec(String(trigger.sql));
-  expect(storedFontReviews(db)).toHaveLength(1);
-  replaceDirectory(f.root);
-  expect(await reconcileFontUpdate(f.store.db, f.root, () => "denied")).toEqual(
-    { status: "blocked" },
-  );
-  expect(f.updates().history(plan.targetId)[0]).toMatchObject({
-    id,
-    status: "running",
-  });
 });
 
 it.each([

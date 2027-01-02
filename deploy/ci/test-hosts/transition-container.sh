@@ -107,6 +107,27 @@ if [[ $ingress == true ]]; then
 else
     [[ $ingress == false ]]
 fi
+# A separate guest keeps every historical reboot and recovery assertion intact.
+if [[ ${TRANSITION_BASELINE:-earliest} == stable-host ]]; then
+    [[ $GITHUB_WORKFLOW_REF == n624-dev/latex-renderer/.github/workflows/server-update-validation.yml@refs/heads/test/v1.13-hosts ]]
+    [[ $GITHUB_REF == refs/heads/test/v1.13-hosts && $GITHUB_SHA == "$SOURCE_COMMIT" ]]
+    [[ $ingress == false && $hostname_acceptance == false && $predecessor == false && $config_recovery == false ]]
+    cell=$label-$CI_ARCHITECTURE-$mode
+    [[ $cell == debian-amd64-classic || $cell == ubuntu-arm64-compact ]]
+    stage=apply
+    limit=$((185 * 60 + spare))
+    run_docker "${limit}s" "${driver[@]}" -e CI_UPDATE_BASELINE=stable-host \
+        -e TRANSITION_PHASE=apply -e "TRANSITION_PHASE_SECONDS=$limit" -e TRANSITION_MODE \
+        -e HOST_LABEL -e CI_ARCHITECTURE -e GITHUB_SHA -e INGRESS_REHEARSAL \
+        "$name" /usr/local/bin/node --use-system-ca deploy/ci/update-e2e.mjs \
+        "$artifact" "$RELEASE_TAG" "$SOURCE_COMMIT" "sha256:${digest%% *}" \
+        /assets/PROVENANCE.jsonl "${ref[@]}"
+    stage=evidence
+    copy_evidence
+    jq -se --arg cell "$cell" --arg sha "$SOURCE_COMMIT" --arg tag "$RELEASE_TAG" \
+        --arg digest "sha256:${digest%% *}" -f "$fixture_dir/stable-host.jq" "$evidence"
+    return
+fi
 # Only the first phase downloads published releases. The later phases resume from
 # the saved state in update-e2e.mjs before it reaches any download. Restarting
 # the container keeps the kernel boot ID that provisioning recorded.

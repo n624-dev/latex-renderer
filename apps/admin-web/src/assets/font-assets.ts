@@ -31,10 +31,10 @@ export const publicWebFontFiles = [...names].map((name) => ({
 }));
 
 export function isVersionedWebFont(path: string): boolean {
+  if (!path.startsWith(prefix)) return false;
+  const name = path.slice(prefix.length);
   return (
-    path.startsWith(prefix) &&
-    names.has(path.slice(prefix.length)) &&
-    /\.[a-f0-9]{16}\.(?:woff2|css)$/.test(path)
+    names.has(name) && /^[a-z0-9-]+\.[a-f0-9]{16}\.(?:woff2|css)$/.test(name)
   );
 }
 

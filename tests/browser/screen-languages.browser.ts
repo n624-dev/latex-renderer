@@ -97,7 +97,8 @@ it.each(routes.map(({ path }) => path))(
           nav: app.applicationNavigation,
           signInError: site.signInError,
           sessionReload: site.sessionReload,
-          sessionLoading: app.loading,
+          reloadPage: site.reloadPage,
+          sessionLoading: app.loading.replace(/…$/u, ""),
           messages,
         });
       }
@@ -111,6 +112,7 @@ it.each(routes.map(({ path }) => path))(
           nav,
           signInError,
           sessionReload,
+          reloadPage,
           sessionLoading,
           messages,
         } of variants) {
@@ -132,6 +134,8 @@ it.each(routes.map(({ path }) => path))(
               pending?.querySelector('[role="status"]')?.textContent !==
                 sessionLoading ||
               pending.querySelector(".muted")?.textContent !== sessionReload ||
+              pending.querySelector('a.btn[href=""]')?.textContent !==
+                reloadPage ||
               document.documentElement.scrollWidth > innerWidth
             )
               errors.push(locale + " incorrect session state");

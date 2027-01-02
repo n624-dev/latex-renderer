@@ -7,7 +7,7 @@ CREATE TABLE font_update_targets (
   id INTEGER PRIMARY KEY,
   owner_user_id TEXT NOT NULL REFERENCES users(id),
   provider TEXT NOT NULL CHECK(provider IN
-    ('google-fonts','debian-main','github-releases','fontsource','official-pack')),
+    ('google-fonts','debian-main','github-releases','fontsource')),
   item_id TEXT NOT NULL,
   revision INTEGER NOT NULL DEFAULT 0 CHECK(revision>=0),
   enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
@@ -27,7 +27,6 @@ CREATE TABLE font_update_operations (
   requested_version TEXT NOT NULL,
   pin_json TEXT NOT NULL CHECK(json_valid(pin_json)
     AND json_extract(pin_json,'$.version') IS requested_version),
-  pack_files_sha256 TEXT,
   started_at TEXT NOT NULL,
   -- Only the cooperating owner records the locked device/inode pair.
   directory_id TEXT,
@@ -58,7 +57,7 @@ CREATE UNIQUE INDEX idx_font_update_slot ON font_update_operations(target_id,rol
   WHERE role IN ('active','last_good','staged');
 CREATE INDEX idx_font_update_version ON font_update_operations(target_id,requested_version);
 CREATE TRIGGER immutable_font_update_request
-BEFORE UPDATE OF id,target_id,revision,type,requested_version,pin_json,pack_files_sha256,started_at,directory_id
+BEFORE UPDATE OF id,target_id,revision,type,requested_version,pin_json,started_at,directory_id
 ON font_update_operations
 BEGIN
   SELECT RAISE(ABORT,'Font update request is immutable');

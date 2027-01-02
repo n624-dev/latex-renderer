@@ -40,7 +40,11 @@ async function observe(phase) {
   const copying = phase === "copy";
   const scanned = await withBackupLeaseState(directory, async (state) => {
     checkRunLock(phase, "--shared", 0);
-    checkRunLock(phase, "--exclusive", 75);
+    checkRunLock(
+      phase,
+      "--exclusive",
+      ["upload", "cleanup"].includes(phase) ? 0 : 75,
+    );
     assert.equal(state.hasActiveLease, copying);
     assert.ok(state.protectedIds instanceof Set);
     assert.equal(state.protectedIds.size > 0, copying);

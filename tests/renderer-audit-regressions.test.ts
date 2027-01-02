@@ -308,7 +308,7 @@ const out = args.find(x => x.startsWith('-outdir=')).slice(8);
 const name = args.find(x => x.startsWith('-jobname='))?.slice(9) ?? path.basename(args.at(-1)).replace(/\\.[^.]*$/, '');
 if (process.env.LATEX_ENGINE !== process.env.TEST_ENGINE || !args.includes(process.env.TEST_LATEXMK_MODE) || !args.includes('-norc')) process.exit(94);
 if (name !== 'objects' && (process.cwd() !== process.env.TEST_PROJECT_ROOT || args.at(-1) !== process.env.TEST_ENTRYPOINT_ABSOLUTE)) process.exit(96);
-if (name === 'objects' && fs.readFileSync('renderer-entrypoint.path', 'utf8') !== process.env.TEST_ENTRYPOINT_ABSOLUTE + '\\n') process.exit(96);
+if (name === 'objects' && (process.cwd() !== process.env.TEST_PROJECT_ROOT || fs.readFileSync(path.join(out, 'renderer-entrypoint.path'), 'utf8') !== process.env.TEST_ENTRYPOINT_ABSOLUTE + '\\n')) process.exit(96);
 for (const nested of ['chapters/section space', 'cafe\\u0301']) {
   if (!fs.statSync(path.join(out, nested)).isDirectory()) process.exit(97);
 }

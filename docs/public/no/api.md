@@ -4,10 +4,10 @@ category: API
 title: Offentlig API
 description: Send et ZIP-arkiv via HTTP, kontroller konverteringsstatusen og last ned PDF-filen.
 navOrder: 70
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "a02e815cba9c"
-translatedFrom: "a7644271da94"
+revision: "0e4db6fdb64c"
+translatedFrom: "109ae973fc29"
 ---
 
 ## Arbeidsflyt {#利用の流れ}
@@ -35,7 +35,7 @@ Send alle påloggingsopplysninger i HTTP-hodet `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Lese metadata og filer i det delte utkastet.
   - `render:draft:write` — Åpne, redigere og lagre delte utkast.
   - `render:pdf:inspect` — Be om og lese PDF-kontroller for jobber som eies av nøkkelen.
-  - `render:fonts:prepare` — Local MCP kan bare hente og registrere nøkkeleierens private skrifter. Uten dette valget vises ikke verktøyet i listen. Det er ennå ikke tilgjengelig. En administrator må velge denne tillatelsen ved utstedelse av en ny API-nøkkel for gjengivelse. Verktøyet krever også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøkler får ikke tillatelsen ved nøkkelbytte, oppdatering eller ny tilkobling. [Endrede tillatelser siden v1.12.2 Stable](/no/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP kan bare hente og registrere nøkkeleierens private skrifter. Uten dette valget vises ikke verktøyet i listen. Denne tillatelsen vises ikke i nettskjemaet for utstedelse av nøkler før verktøyet er tilgjengelig. Verktøyet krever også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøkler får ikke tillatelsen ved nøkkelbytte, oppdatering eller ny tilkobling. [Endrede tillatelser siden v1.12.2 Stable](/no/docs/updates/#permission-changes)
 - **Kortlivede token (`uploadTicket` og `jobTicket`).** Brukes til å laste opp ZIP, sjekke status, avbryte, laste ned filer eller slette en jobb. For å avbryte eller slette med en fornyet billett trenger nøkkelen også `render:create`.
 
 Velg uttrykkelig tilgangene for å lese eller endre dokumenttilstand og utføre opprydding av versjoner når nøkkelen utstedes.
@@ -282,7 +282,7 @@ For nettappen og CLI, se [Hent PDF, PNG og SVG](/no/docs/outputs/).
 
 > [!DETAILS] Koordinater og skjema for svg/manifest.json (schemaVersion 2)
 >
-> SVG-filene lagres som `svg/objects/math-NNNNNN.svg` eller `tikz-NNNNNN.svg` med `Content-Type: image/svg+xml` og `Content-Disposition: attachment`. Feil antall objekter eller aktivt innhold (eksterne referanser, skript eller hendelsesattributter) gjør at hele jobben mislykkes. `svg/manifest.json` beskriver koblingene. Nye utdata bruker alltid `schemaVersion: 2`, og lesing av versjon `1` støttes fortsatt.
+> SVG-filene lagres som `svg/objects/math-NNNNNN.svg` eller `tikz-NNNNNN.svg` med `Content-Type: image/svg+xml` og `Content-Disposition: attachment`. Feil antall objekter eller aktivt innhold (eksterne referanser, skript eller hendelsesattributter) gjør at hele jobben mislykkes. `svg/manifest.json` beskriver koblingene. Nye utdata bruker alltid `schemaVersion: 2`, og lesing av versjon `1` støttes fortsatt. Hvis ingenting hentes ut, er `objects` en tom tabell.
 >
 > - **Koordinater (`coordinateSystem`).** `id` og `page` begynner på 1. Enheten er PDF-punkt (1/72 tomme), med origo øverst til venstre, x mot høyre og y nedover.
 > - **Kjent posisjon (`placementStatus: "known"`)**
@@ -504,11 +504,9 @@ Hvis jobben fortsatt pågår etter 60 forespørsler, bruk den viste `jobId` til 
 
 Opplastede skrifter er private. Bare administratorer kan dele sine egne skrifter. Andre kan lese originalen via TeX. Del bare hvis videre distribusjon er tillatt.
 
-Ny deling krever registrerte rettigheter til blant annet å dele og distribuere originalen. Opplasting og import av usignerte pakker kan foreløpig ikke registrere disse rettighetene. Skrifter som allerede er delt, er fortsatt tilgjengelige.
-
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Send en TTF/OTF/TTC-fil på opptil 32 MiB til `POST /api/v1/fonts` som `application/octet-stream`. Grensen for `licenseText` er 64 KiB.
+Send en TTF-, OTF-, TTC- eller OTC-fil på opptil 32 MiB til `POST /api/v1/fonts` som `application/octet-stream`. Grensen for `licenseText` er 64 KiB. Serveren registrerer det opprinnelige `.otc`-navnet og lagrer filen som `.ttc`. En navnekonflikt stopper hele importen. For alle formater sammenlignes de lagrede filnavnene uten å skille mellom store og små bokstaver.
 
 Bruk et ASCII-filnavn på høyst 128 byte inkludert filtypen.
 Send én JSON-linje i UTF-8, LF og skriftens byte. Oppgi total størrelse i Content-Length.
@@ -536,3 +534,5 @@ Ved lagring sjekkes også om arvede skrifter fungerer med den valgte motoren. Hv
 Sjekk at lisensen tillater bruk på serveren, innebygging og deling. Last opp én fil om gangen uten arkiv.
 
 Bruk LuaLaTeX for variable skrifter. Fargeskrifter støttes ikke. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+I `faces[]` er `version` versjonen fra filen eller en tom streng hvis versjonen er ukjent. `licenseName` og `licenseText` vises bare når de kan leses. Du kan registrere en skrift selv om `fsType` ikke er null. Hvis innbygging avvises under konverteringen, kan diagnostikken vise `font-embedding-restricted`.

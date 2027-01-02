@@ -798,6 +798,9 @@ export function modelReadableContent(
                 (item) =>
                   `Page ${numberField(item, "page")}, x=${numberField(item, "x")}, y=${numberField(item, "y")} points from unrotated top left.`,
               ),
+              ...(matches.truncated === true
+                ? ["The result is incomplete. Other matches may exist."]
+                : []),
             ]),
       ]);
     }

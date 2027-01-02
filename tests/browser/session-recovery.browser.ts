@@ -1,5 +1,6 @@
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { siteCatalog } from "../../apps/admin-web/src/site-messages.js";
 import { openAdminPage, origin } from "../helpers/admin-page.js";
 import {
   launchTestBrowser,
@@ -93,6 +94,79 @@ it("forgets a normal sign-out before the next visit", async () => {
   await page.waitForURL(origin + "/login/");
   await page.goto(origin + path);
   await expectLogin(false);
+});
+
+it.each([
+  ["/app/projects/", "#app-logout", "#app-error"],
+  ["/admin/users/", "#logout", "#error"],
+  ["/admin/docs/", "[data-session-logout]", "#session-error"],
+])("stays on %s until the sign-out succeeds", async (path, button, error) => {
+  page = await openAdminPage(browser, "en", (route) =>
+    route.fulfill({ json: { items: [], nextCursor: null } }),
+  );
+  let token = "original";
+  let sessionStatus = 200;
+  let answer: "refuse" | "disconnect" | "accept" = "refuse";
+  const sent: (string | undefined)[] = [];
+  await page.route(origin + "/app/api/v1/**", (route) =>
+    route.fulfill({
+      json: route.request().url().endsWith("/me")
+        ? { ...owner, isAdmin: false }
+        : { items: [], nextCursor: null },
+    }),
+  );
+  await page.route(origin + "/auth/session", (route) =>
+    route.fulfill({ status: sessionStatus, json: { csrfToken: token } }),
+  );
+  await page.route(origin + "/auth/logout", (route) => {
+    sent.push(route.request().headers()["x-csrf-token"]);
+    if (answer === "disconnect") return route.abort();
+    return answer === "refuse"
+      ? route.fulfill({ status: 403, json: {} })
+      : route.fulfill({ status: 204 });
+  });
+  await page.goto(origin + path + "?locale=en");
+  const menu = page.locator(".top .menu > summary");
+  const signOut = async () => {
+    await menu.click();
+    await page.locator(button).click();
+  };
+  await menu.waitFor();
+  // Another tab signed in again after this page was opened.
+  token = "renewed";
+  const text = siteCatalog("en");
+  for (const [next, status, message] of [
+    ["refuse", 200, text.signOutError],
+    ["disconnect", 200, "Could not reach the server."],
+    ["accept", 503, text.sessionError],
+  ] as const) {
+    answer = next;
+    sessionStatus = status;
+    await signOut();
+    await expect
+      .poll(() => page.locator(error).textContent())
+      .toContain(message);
+    expect(await page.locator(".top .menu[open]").count()).toBe(0);
+    expect(
+      await page.locator(error).evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight;
+      }),
+    ).toBe(true);
+    expect(new URL(page.url()).pathname).toBe(path);
+    expect(await page.locator(button).isEnabled()).toBe(true);
+  }
+  if (path === "/admin/users/") {
+    const refreshed = page.waitForRequest("**/admin/api/v1/notifications");
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
+    await refreshed;
+  }
+  sessionStatus = 200;
+  await signOut();
+  await page.waitForURL(origin + "/login/");
+  expect(sent).toEqual(["renewed", "renewed", "renewed"]);
 });
 
 it.each([

@@ -148,6 +148,30 @@ describe("real migration preflight", () => {
     },
   );
 
+  it("explains how to recover from a development font schema without changing the source", () => {
+    const f = fixture(latestDatabaseMigration);
+    const db = new DatabaseSync(f.path);
+    try {
+      db.exec(
+        "ALTER TABLE font_registration_evidence DROP COLUMN record_sha256",
+      );
+    } finally {
+      db.close();
+    }
+    const before = readFileSync(f.path);
+    const result = run(f);
+    expect(result.error).toBeUndefined();
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("development build");
+    expect(result.stderr).toContain(
+      "Keep the database and original files unchanged",
+    );
+    expect(result.stderr).toContain(
+      "same verified v1.12.x backup (schema 063)",
+    );
+    expect(readFileSync(f.path).equals(before)).toBe(true);
+  });
+
   it("preserves a saved orphan default and rejects a missing retention trigger", () => {
     const f = fixture(52);
     const source = new DatabaseSync(f.path);
@@ -177,7 +201,7 @@ describe("real migration preflight", () => {
     ],
     ["DROP VIEW font_storage_blobs", "Incomplete font backup schema"],
     [
-      "DROP TRIGGER immutable_catalogue_review",
+      "DROP TRIGGER immutable_font_registration_evidence",
       "Incomplete font backup schema",
     ],
   ] as const)(

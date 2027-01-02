@@ -1,10 +1,12 @@
-import { isOverview } from "./system-responses.js";
-import { serviceStatus } from "./health-status.js";
+import { dateHtml, formatDate } from "../format.js";
+import { incompleteReadings, resourceIssues } from "./resource-status.js";
+import { isOverview, isSystemStatus } from "./system-responses.js";
+import { fontPauseNotice, serviceStatus } from "./health-status.js";
 import type { AdminMessage } from "../../admin-messages.js";
 import { dailyHeader, watchDaily, requireElement, busyField } from "./view.js";
-import { jobTable, jobNames, isJobRow } from "./jobs.js";
+import { jobTable, legacyJobNames, isJobRow } from "./jobs.js";
 import { reverseProxyWarning } from "./reverse-proxy-warning.js";
-import { workerUnavailableLabel } from "./worker-status.js";
+import { workerModes, workerUnavailableLabel } from "./worker-status.js";
 
 type Data = Readonly<Record<string, unknown>>;
 type JobRow = Data & { id: string; status: string; created_at: string };
@@ -44,9 +46,7 @@ const maintenanceLabels: Readonly<Record<string, AdminMessage>> = {
   lockdown: "emergencyLockdown",
 };
 const workerLabels: Readonly<Record<string, AdminMessage>> = {
-  running: "running",
-  paused: "paused",
-  draining: "waitingForRunningJobsToFinish",
+  ...workerModes,
   idle: "standbyStartsOnRequest",
   starting: "starting",
   unavailable: "unavailable",
@@ -96,7 +96,7 @@ export function createDashboard(view: DashboardView) {
     const jobs = readJobs(jobsInput),
       users = read(usersInput);
     const recent = jobTable(t, jobs.items, view.locale);
-    const names = jobNames(request, out);
+    const names = legacyJobNames(request, out);
     let lastStatus = statusInput,
       stale = "";
     function health(input: unknown) {
@@ -146,12 +146,25 @@ export function createDashboard(view: DashboardView) {
           );
           if (icon === "warning") issues.push([name, value]);
         }
-      const healthy = !issues.length;
+      let partial = false;
+      if (isSystemStatus(status)) {
+        partial = incompleteReadings(status.rendering?.admission);
+        for (const issue of resourceIssues(t, status))
+          issues.push([t("resourceStatus"), issue]);
+      }
+      const fontPause = fontPauseNotice(view, status.fontsourcePaused);
+      const healthy = !issues.length && !fontPause;
       const ok = healthy && !proxy;
+      const details = issues.length
+        ? `<dl class="kv">${issues.map(([name, value]) => `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`).join("")}</dl>`
+        : "";
+      const action = issues.length
+        ? `<a class="btn" href="/admin/system/">${esc(t("viewStatusAndSettings"))}</a>`
+        : "";
       const alerts = healthy
         ? ""
-        : `<ul class="alerts"><li data-icon="warning"><div><strong>${esc(t("needsAttention"))}</strong><dl class="kv">${issues.map(([name, value]) => `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`).join("")}</dl></div><a class="btn" href="/admin/system/">${esc(t("viewStatusAndSettings"))}</a></li></ul>`;
-      return `${alerts}${proxy}<div class="counts">${ok ? `<span data-icon="${stale ? "info" : "success"}" class="state big"><span>${esc(stale ? t("dailyHealthyAt", { time: stale }) : t("dailyHealthy"))}</span></span>` : ""}<a href="/admin/jobs/?status=running">${esc(t("dailyRunning"))} ${esc(count("running"))}</a><a href="/admin/jobs/?status=queued">${esc(t("queued"))} ${esc(count("queued"))}</a><a class="less" href="/admin/jobs/">${esc(t("jobs"))} ${jobs.count}</a><a class="less" href="/admin/users/">${esc(t("users"))} ${users.count}</a><a class="last" href="/admin/system/">${esc(t("systemStatus"))}</a></div>`;
+        : `<ul class="alerts"><li data-icon="warning"><div><strong>${esc(t("needsAttention"))}</strong>${fontPause ? `<p>${fontPause}</p>` : ""}${details}</div>${action}</li></ul>`;
+      return `${alerts}${proxy}<div class="counts"${ok && stale && !partial ? " data-dated" : ""}>${ok ? `<span data-icon="${stale || partial ? "info" : "success"}" class="state big"><span>${dateHtml(stale, () => (partial ? t("resourcePartial") : stale ? t("dailyHealthyAt", { time: stale }) : t("dailyHealthy")))}</span></span>` : ""}<a href="/admin/jobs/?status=running">${esc(t("dailyRunning"))} ${esc(count("running"))}</a><a href="/admin/jobs/?status=queued">${esc(t("queued"))} ${esc(count("queued"))}</a><a class="less" href="/admin/jobs/">${esc(t("jobs"))} ${jobs.count}</a><a class="less" href="/admin/users/">${esc(t("users"))} ${users.count}</a><a class="last" href="/admin/system/">${esc(t("systemStatus"))}</a></div>`;
     }
     out.innerHTML = `<div id="dashboard-status">${health(lastStatus)}</div><section class="sec"><div class="sec-head"><h2>${esc(t("recentJobs"))}</h2><a class="small" href="/admin/jobs/">${esc(t("dailyAllJobs"))}</a></div>${recent.html}</section>`;
     if (!("ownerDocument" in out)) return;
@@ -201,9 +214,7 @@ export function createDashboard(view: DashboardView) {
         stale =
           event.state === "fresh" || event.state === "recovered"
             ? ""
-            : new Date(event.lastSuccess ?? Date.now()).toLocaleTimeString(
-                view.locale,
-              );
+            : formatDate(event.lastSuccess ?? Date.now(), view.locale);
         update();
       },
     );

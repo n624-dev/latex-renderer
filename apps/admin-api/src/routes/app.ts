@@ -79,6 +79,7 @@ import {
   pageSize,
 } from "@latex-renderer/shared";
 import { validateEntrypointPath } from "@latex-renderer/zip-validation";
+import { installFontTransfers } from "./font-transfers.js";
 import { requireAppActor } from "../auth/actor.js";
 import {
   adminArtifactResponse,
@@ -196,6 +197,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       deps.maxUploadBytes ?? DEFAULT_RESOURCE_LIMITS.maxUploadBytes,
     );
 
+  installFontTransfers(router, deps);
   router.post("/fonts/check", async (c) => {
     const owner = await requireAppActor(deps, c);
     fontStoreForRequest(deps, owner, "read");

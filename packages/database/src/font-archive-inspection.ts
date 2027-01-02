@@ -1,9 +1,20 @@
+import {
+  fontBlobSchema,
+  type FontSupplyReview,
+} from "@latex-renderer/contracts/font-supply";
+import {
+  checkCollectionNames,
+  assertFamilyFileCount,
+  maxFamilyMembers,
+} from "./font-family.js";
 import { AppError, sha256Hex } from "@latex-renderer/shared";
 import {
   SourcePathIndex,
   sourcePathIssue,
 } from "@latex-renderer/shared/source-path";
 import {
+  fetchedFilePlan,
+  type FetchedFile,
   parseArchiveSupply,
   inspectionLines,
   maxSupplyMetadata,
@@ -38,16 +49,7 @@ export function planFontArchive(input: FontSupplyInput, size?: number) {
     "entry" in provenance
       ? provenance.entry.source.artifact
       : provenance.original;
-  const license =
-    "entry" in provenance ? provenance.entry.license : provenance.license;
-  if (
-    (size !== undefined && size !== artifact.size) ||
-    !license ||
-    license.basis !== (review ? "review" : "declaration")
-  )
-    throw invalid();
-  if (license.rights.unpack !== "allow")
-    throw new AppError("FORBIDDEN", "Font use is not permitted", 403);
+  if (size !== undefined && size !== artifact.size) throw invalid();
 
   let format = "zip",
     limit = 1 + 16 * overhead + 2 * maxBatch;
@@ -77,18 +79,92 @@ export function planFontArchive(input: FontSupplyInput, size?: number) {
     prefix.writeUInt32BE(original.size, 96);
     limit = 1 + overhead + original.size + (web ? output.size : 0);
   }
+  return archivePlan(
+    provenance,
+    review,
+    artifact,
+    format,
+    limit,
+    prefix,
+    (file, bytes, frame) =>
+      verifyArchiveFile(
+        "entry" in provenance ? provenance : { ...provenance, ...file },
+        bytes,
+        frame,
+      ),
+  );
+}
+
+export function planFetchedFont(input: FetchedFile) {
+  const { filename } = input;
+  const original = fontBlobSchema.parse(input.original);
+  if (
+    typeof filename !== "string" ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,120}\.(ttf|otf|ttc|otc|woff2?|zip|deb)$/i.test(
+      filename,
+    )
+  )
+    throw invalid();
+  const file = { filename, original };
+  if (!/\.(zip|deb)$/i.test(filename)) {
+    const plan = fetchedFilePlan(file);
+    return {
+      ...plan,
+      verify(bytes: Buffer, response: Buffer) {
+        return {
+          artifactBytes: bytes,
+          files: [{ ...plan.verify(bytes, response), member: null }],
+        };
+      },
+    };
+  }
+  const prefix = Buffer.from(original.sha256, "hex");
+  const plan = archivePlan(
+    file,
+    undefined,
+    original,
+    /\.deb$/i.test(filename) ? "fetched-deb" : "fetched-zip",
+    1 + maxFamilyMembers * overhead + 2 * maxBatch,
+    prefix,
+    (member, bytes, frame) => fetchedFilePlan(member).verify(bytes, frame),
+  );
+  return {
+    ...plan,
+    limit: plan.limit + 32,
+    verify(bytes: Buffer, response: Buffer) {
+      if (response.toString("hex", 0, 32) !== original.sha256) throw badReply();
+      return plan.verify(bytes, response.subarray(32));
+    },
+  };
+}
+
+function archivePlan<
+  P extends FontSupplyInput | FetchedFile,
+  R extends {
+    inspection: { filename: string };
+    bytes: Buffer;
+    glyphs: unknown;
+  },
+>(
+  provenance: P,
+  review: FontSupplyReview["supply"] | undefined,
+  artifact: FetchedFile["original"],
+  format: string,
+  limit: number,
+  prefix: Buffer,
+  verifyMember: (file: FetchedFile, bytes: Buffer, frame: Buffer) => R,
+) {
+  function checkInput(bytes: Buffer) {
+    if (bytes.length !== artifact.size || sha256Hex(bytes) !== artifact.sha256)
+      throw invalid();
+  }
   return {
     format,
     limit,
     prefix,
-    checkInput(bytes: Buffer) {
-      if (
-        bytes.length !== artifact.size ||
-        sha256Hex(bytes) !== artifact.sha256
-      )
-        throw invalid();
-    },
+    checkInput,
     verify(artifactBytes: Buffer, response: Buffer) {
+      checkInput(artifactBytes);
       let at = 0,
         originals = 0,
         outputs = 0;
@@ -99,10 +175,17 @@ export function planFontArchive(input: FontSupplyInput, size?: number) {
         return slice;
       }
       const count = take(1).readUInt8();
-      if (response.length > limit || !count || count > (review ? 1 : 16))
+      if (format.startsWith("fetched-")) assertFamilyFileCount(count);
+      if (
+        response.length > limit ||
+        !count ||
+        count >
+          (review ? 1 : format.startsWith("fetched-") ? maxFamilyMembers : 16)
+      )
         throw badReply();
       const names = new SourcePathIndex();
-      const filenames = new Set<string>();
+      const filenames: string[] = [];
+      const originalsByName: string[] = [];
       const files = Array.from({ length: count }, () => {
         const header = take(42);
         const length = header.readUInt16BE();
@@ -133,19 +216,19 @@ export function planFontArchive(input: FontSupplyInput, size?: number) {
         const raw = take(size);
         const frame = take(report);
         if (sha256Hex(raw) !== sha256) throw badReply();
-        const declaration =
-          "entry" in provenance
-            ? provenance
-            : {
-                ...provenance,
-                filename: member.slice(member.lastIndexOf("/") + 1),
-                original: { sha256, size },
-              };
-        const result = verifyArchiveFile(declaration, Buffer.from(raw), frame);
+        if (format === "fetched-deb" && !member.startsWith("usr/share/fonts/"))
+          throw invalid();
+        const file = {
+          filename: member.slice(member.lastIndexOf("/") + 1),
+          original: { sha256, size },
+        };
+        originalsByName.push(file.filename);
+        checkCollectionNames(originalsByName);
+        const result = verifyMember(file, Buffer.from(raw), frame);
         outputs += result.bytes.length;
-        const filename = result.inspection.filename.toLowerCase();
-        if (outputs > maxBatch || filenames.has(filename)) throw invalid();
-        filenames.add(filename);
+        if (outputs > maxBatch) throw invalid();
+        filenames.push(result.inspection.filename);
+        checkCollectionNames(filenames);
         return {
           member,
           ...result,

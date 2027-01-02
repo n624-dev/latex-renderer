@@ -1,13 +1,22 @@
 Choose a request to approve
 
-> 1. Demo  one@example.test  oidc  Jan 5 10:00
-  2. Demo  two@example.test  oidc  Jan 5 11:00
+> 1. Demo  one@example.test  Jan 5, 2001 10:00
+  2. Demo  two@example.test  Jan 5, 2001 11:00
   0. Back
 
 Use ↑↓ and Enter, or type a number
 
-Email supplied by the identity provider. Verify identity separately.
-This will approve the request Demo (two@example.test, oidc, Jan 5 11:00).
-Link this sign-in to Sample (link@example.test) [user_1] and grant it all the rights of that account.
-Apply these changes? [y/N]
+Approve this sign-in?
+
+  Requested by      Demo
+  Email             two@example.test
+  Sign-in provider  oidc (demo)
+  ID at provider    P2
+  Requested at      Jan 5, 2001 11:00
+
+  Link to           Sample (link@example.test)
+  Role              Administrator
+
+After approval, this person can sign in as Sample.
+[y/N]
 >

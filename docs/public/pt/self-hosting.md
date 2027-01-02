@@ -4,10 +4,10 @@ category: Hospedagem própria
 title: Administrar o LaTeX Renderer no seu servidor
 description: Escolha uma configuração compatível, prepare o host e instale o serviço com atualizações e backups.
 navOrder: 63
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "c1e0d29aeb6c"
-translatedFrom: "177a5a6c6278"
+revision: "01a5a63241b7"
+translatedFrom: "59e725762d10"
 ---
 
 ## Opções de instalação {#現在の提供状況}
@@ -143,7 +143,7 @@ Com um agente de saída, o gateway obtém os ficheiros. Na ausência de `GATEWAY
 
 - [Limites de anexos](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Retransmissão pelo agente (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - As chamadas partilham `GATEWAY_MAX_OPERATIONS` (256 por processo) e `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (normalmente 32 por perfil). `0` elimina o limite correspondente. Aumente ou remova o antigo `GATEWAY_MAX_OPERATIONS=2` para ultrapassar as duas chamadas.
-- `GATEWAY_QUEUE_WAIT_MS` permite normalmente esperar 10000 ms. `0` implica recusa imediata. `GATEWAY_MAX_QUEUED` (16 no total) e `GATEWAY_MAX_QUEUED_PER_PROFILE` (normalmente 4 por perfil) limitam a fila. Se a fila estiver cheia ou o tempo de espera terminar, o gateway devolve `gateway_busy`.
+- `GATEWAY_QUEUE_WAIT_MS` permite normalmente esperar 10000 ms. `0` implica recusa imediata. `GATEWAY_MAX_QUEUED` (16 no total) e `GATEWAY_MAX_QUEUED_PER_PROFILE` (normalmente 4 por perfil) limitam a fila. Se a fila estiver cheia ou o tempo de espera terminar, o gateway devolve `gateway_busy`. O limite também se aplica à espera pelo início de um download.
 - As respostas acima de `GATEWAY_ORDINARY_RESPONSE_BYTES` (por predefinição 160 KiB) contam por inteiro para `GATEWAY_LARGE_BUDGET_BYTES` (por predefinição 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` limita cada resposta (24 MiB no exemplo). Ao atingir o limite global ou por perfil (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`), as novas chamadas e as leituras por HTTPS e pelo canal de ficheiros do agente aguardam. Continua a ser possível cancelar. Se a resposta ocupar uma vaga ou memória, o prazo de entrega predefinido é de 60 segundos a partir do momento em que fica pronta, seja qual for o tamanho (`GATEWAY_REPLY_DELIVERY_MS`). Consulte os [limites de memória dos serviços](#service-memory-limits) e a [tabela completa de definições](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` oculta os envios nativos por predefinição. `test` permite-os aos perfis indicados e `on` a todos. Ambos exigem `mcp:render`. Com todas as permissões tem 74 ferramentas por predefinição e 77 com envios. As descargas e a importação por URL são independentes.

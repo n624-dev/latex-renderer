@@ -4,10 +4,10 @@ category: Hosting in proprio
 title: Assistente di configurazione del server
 description: Configura autenticazione, HTTPS e limiti di esecuzione su un server preparato, dal browser o dal terminale.
 navOrder: 64
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "06ac86affc77"
-translatedFrom: "1984f47ddbe9"
+revision: "b76d18c13449"
+translatedFrom: "8f4209d9a7de"
 ---
 
 ## Scegliere una procedura {#どの手順を使うか}
@@ -268,17 +268,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Ripristino in sospeso — `sudo n624-latex server config recover`
 
-## Stato degli aggiornamenti dei font {#font-status}
+## Impostazioni e requisiti dei caratteri {#font-status}
 
-Su un server già installato, la panoramica nel browser e il menu del terminale mostrano le regole comuni di questa versione.
+Su un server già installato, la voce **Impostazioni e requisiti dei caratteri** del menu del terminale spiega come controllare gli aggiornamenti.
 
-Nessuna origine configurata. Download, aggiornamenti, attivazione e riparazione automatica sono disattivati. Usabilità dei font e disponibilità di aggiornamenti da verificare.
+**Accedi come amministratore → [Caratteri](/admin/fonts/) → Download di caratteri esterni**
 
-La procedura non può verificare la tua identità di amministratore, quindi non recupera i tuoi obiettivi, la quota o la cronologia.
+I download e l’accesso degli utenti comuni sono disattivati per impostazione predefinita anche sui server esistenti. Solo Google Fonts è preselezionato. Il salvataggio non avvia download né aggiornamenti automatici. Puoi aggiungere file anche con i download disattivati.
 
-- **Accedi come amministratore → [Sistema](/admin/system/) → Controlla gli aggiornamenti dei tuoi font**
-- Usa la CLI con la tua chiave di amministratore (`admin:system:read`)
-  `n624-latex admin system font-updates --format text`
+Seleziona le origini, consenti i download e salva. Autorizza separatamente i download per gli utenti comuni.
+
+Un amministratore consente i download dalla fonte. Il proprietario attiva la destinazione e gli aggiornamenti normali settimanali. I controlli di sicurezza sono automatici. Restano in vigore le versioni fissate e le pause dopo il ripristino.
+
+Le vecchie versioni restano protette finché non trascorrono 30 giorni senza riferimenti. Il server controlla che la creazione, il controllo e la pubblicazione dell’archivio siano terminati e che il processo di backup abbia finito di leggere i caratteri. Lo stesso archivio deve superare la verifica nella generazione corrente.
+
+La rimozione non attende la fine dell’invio. Gli errori di invio vengono ancora notificati.
+
+Per vedere i tuoi elementi da aggiornare e la relativa cronologia, esegui questo comando con la tua chiave di amministratore. Serve il permesso di leggere le informazioni di sistema `admin:system:read`. Il valore fisso per la rimozione delle vecchie versioni non indica se è in corso.
+
+`n624-latex admin system font-updates --format text`
 
 ## Invio delle notifiche {#notification-delivery}
 

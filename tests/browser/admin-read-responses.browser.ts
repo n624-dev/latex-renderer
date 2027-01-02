@@ -1,3 +1,7 @@
+import {
+  fontUpdateFixture,
+  initialFontPolicy,
+} from "../helpers/font-update-view.js";
 import { checkTextReflow } from "../helpers/browser-layout.js";
 import {
   displayLocales,
@@ -7,7 +11,10 @@ import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
 import { openAdminPage, origin } from "../helpers/admin-page.js";
-import { launchTestBrowser } from "../helpers/browser-engine.js";
+import {
+  launchTestBrowser,
+  triggerRefreshAndWaitForBody,
+} from "../helpers/browser-engine.js";
 
 let browser: Browser;
 let page: Page;
@@ -32,6 +39,8 @@ const answers: Record<string, unknown> = {
     extra: 1,
   },
   "/system/ticket-keys": { activeKid: "active", verificationKids: [] },
+  "/system/font-fetch-policy": initialFontPolicy,
+  "/system/font-updates": fontUpdateFixture(),
   "/tex-environment/state": { current: null, previous: null, extra: true },
   "/tex-environment/images": { repository: null, registryUnavailable: true },
   "/tex-environment/languages": {
@@ -238,10 +247,28 @@ it.each(displayLocales)(
     await expect
       .poll(() => policy.innerText())
       .toContain(t.texSecurityAwaitingEvidence);
-    const last = policy.locator("dl.kv dl.kv");
-    expect(await last.innerText()).toContain(t.lastVerification);
-    expect(await last.innerText()).toContain(t.texSecurityNoApplicableAdvisory);
-    expect(await last.locator("time").getAttribute("datetime")).toBe(checked);
+    const fields = policy.locator(":scope > dl.kv");
+    expect(await fields.locator("dl").count()).toBe(0);
+    const time = fields.locator(":scope > dd > time");
+    expect(await time.isVisible()).toBe(true);
+    expect(await time.getAttribute("datetime")).toBe(checked);
+    const displayed = await time.innerText();
+    expect(displayed).toMatch(/\d/);
+    const terms = await fields.locator(":scope > dt").allInnerTexts();
+    const values = await fields.locator(":scope > dd").allInnerTexts();
+    expect(terms).toHaveLength(values.length);
+    expect(terms.slice(-4)).toEqual([
+      t.securityTexUpdates,
+      t.status,
+      t.lastVerification,
+      t.checkedAt,
+    ]);
+    expect(values.slice(-4)).toEqual([
+      t.enabled,
+      t.texSecurityAwaitingEvidence,
+      t.texSecurityNoApplicableAdvisory,
+      displayed,
+    ]);
     await checkTextReflow(policy, { stackedValues: true });
     expect(errors).toEqual([]);
   },
@@ -564,6 +591,24 @@ it("retains a valid TeX view across a bad refresh and recovers on the next read"
   expect(errors).toEqual([]);
 });
 
+it("reports a failed TeX country reset inside its dialog", async () => {
+  await open("tex-environment/", {});
+  await page.route("**/admin/api/v1/tex-environment/country", (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: { code: "FIXTURE", message: "Reset failed" } },
+    }),
+  );
+  await page.locator("#tex-image-form details summary").click();
+  await page.locator("#tex-country").click();
+  const dialog = page.locator("dialog[open]");
+  await dialog.locator("#tex-country-clear").click();
+  await expect
+    .poll(() => dialog.locator(".dialog-error").textContent())
+    .toContain("Reset failed");
+  expect(await page.locator("#error").textContent()).toBe("");
+});
+
 const fontsourceStatus = {
   maintenance: "normal",
   worker: "running",
@@ -578,9 +623,9 @@ it("shows one pause and asks only after checking files, then submits the reviewe
   const changes: Record<string, unknown> = {
     "/system/status": fontsourceStatus,
   };
-  const errors = await open("system/", changes);
+  const errors = await open("fonts/", changes);
   const notice = page
-    .locator("#overview .notice")
+    .locator("#fontsource-review .notice")
     .filter({ hasText: messages.fontsourcePaused });
   const check = page.locator("#fontsource-preview");
   const dialog = page.locator("dialog[open]");
@@ -606,7 +651,7 @@ it("shows one pause and asks only after checking files, then submits the reviewe
     return route.fulfill({ json: { fontsourcePaused: false } });
   });
   if (process.env.CI)
-    await annotate("Fontsource system notice", {
+    await annotate("Fontsource restore notice", {
       body: await page.screenshot({ fullPage: true }),
       contentType: "image/png",
     });
@@ -637,7 +682,7 @@ it("shows one pause and asks only after checking files, then submits the reviewe
 });
 
 it("keeps the pause until fresh status arrives after dialog close, then removes it despite a caret", async () => {
-  const errors = await open("system/", {
+  const errors = await open("fonts/", {
     "/system/status": fontsourceStatus,
     "/system/fontsource/preview": { previewToken: fontsourceToken },
     "/system/fontsource/confirm": { fontsourcePaused: false },
@@ -680,7 +725,7 @@ it.each(["focus", "selection"])(
     const changes: Record<string, unknown> = {
       "/system/status": fontsourceStatus,
     };
-    const errors = await open("system/", changes);
+    const errors = await open("fonts/", changes);
     const check = page.locator("#fontsource-preview");
     const notice = page.locator("#fontsource-review .notice");
     await check.waitFor();
@@ -694,8 +739,11 @@ it.each(["focus", "selection"])(
       worker: "paused",
       fontsourcePaused: false,
     };
-    await refresh();
-    await page.locator("#overview [data-worker=resume]").waitFor();
+    await triggerRefreshAndWaitForBody(
+      page,
+      "/admin/api/v1/system/status",
+      "visibilitychange",
+    );
     expect(await notice.isVisible()).toBe(true);
     if (state === "focus")
       expect(
@@ -714,7 +762,7 @@ it("refuses invalid previews and requires new review after a conflict", async ()
     "/system/status": fontsourceStatus,
     "/system/fontsource/preview": { previewToken: "bad" },
   };
-  const errors = await open("system/", changes);
+  const errors = await open("fonts/", changes);
   const check = page.locator("#fontsource-preview");
   const dialog = page.locator("dialog[open]");
   await check.click();
@@ -755,12 +803,12 @@ it("keeps a single pause notice without an action while writes are blocked", asy
   const changes: Record<string, unknown> = {
     "/system/status": { ...fontsourceStatus, maintenance: "lockdown" },
   };
-  const errors = await open("system/", changes);
-  await page.locator("#overview").waitFor();
+  const errors = await open("fonts/", changes);
+  await page.locator("#fontsource-review").waitFor();
   expect(await page.locator("#fontsource-preview").count()).toBe(0);
   expect(
     await page
-      .locator("#overview .notice")
+      .locator("#fontsource-review .notice")
       .filter({ hasText: messages.fontsourcePaused })
       .count(),
   ).toBe(1);
@@ -769,7 +817,7 @@ it("keeps a single pause notice without an action while writes are blocked", asy
   await page.locator("#fontsource-preview").waitFor();
   expect(
     await page
-      .locator("#overview .notice")
+      .locator("#fontsource-review .notice")
       .filter({ hasText: messages.fontsourcePaused })
       .count(),
   ).toBe(1);

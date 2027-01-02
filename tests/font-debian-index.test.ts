@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { expect, it } from "vitest";
 import {
   checkDebianPackages,
+  findDebianFont,
+  debianFontNames,
   debianRelease,
 } from "../packages/renderer-core/src/font-debian-index.js";
 import { debianFixture } from "./helpers/debian-font.js";
@@ -124,4 +126,108 @@ it("stops before reading an oversized index and bounds chunks and incomplete par
     ),
   );
   expect(() => check([oversized], identity(oversized))).toThrow();
+});
+
+it.each(["amd64", "arm64"] as const)(
+  "only accepts all or the signed target architecture %s",
+  (target) => {
+    const read = (arch: string) => {
+      const bytes = Buffer.from(
+        stanza
+          .replace("Architecture: all", "Architecture: " + arch)
+          .replace("_all.deb", "_" + arch + ".deb"),
+      );
+      return findDebianFont(
+        { bytes },
+        identity(bytes),
+        target,
+        "fonts-axis",
+        () => {},
+      );
+    };
+    expect(read("all").architecture).toBe("all");
+    expect(read(target).architecture).toBe(target);
+    for (const other of [
+      target === "amd64" ? "arm64" : "amd64",
+      "i386",
+      "any",
+      "ALL",
+    ])
+      expect(() => read(other)).toThrow();
+  },
+);
+
+it("derives the exact pool path from the signed source, binary, version and architecture", () => {
+  const path = "pool/main/l/lmodern/fonts-lmodern_2.0-1_all.deb";
+  const fields = stanza
+    .replace(
+      "Package: fonts-axis",
+      "Package: fonts-lmodern\nSource: lmodern (2.0-1)",
+    )
+    .replace("Version: 1", "Version: 1:2.0-1")
+    .replace(file.path, path);
+  const read = (input: string) => {
+    const bytes = Buffer.from(input);
+    return findDebianFont(
+      { bytes },
+      identity(bytes),
+      "amd64",
+      "fonts-lmodern",
+      () => {},
+    );
+  };
+  expect(read(fields)).toMatchObject({ filename: path, version: "1:2.0-1" });
+  const library = fields
+    .replace("Source: lmodern (2.0-1)", "Source: libdemo")
+    .replace("/l/lmodern/", "/libd/libdemo/");
+  expect(read(library).filename).toContain("pool/main/libd/libdemo/");
+  for (const changed of [
+    fields.replace("/l/lmodern/", "/f/fonts-lmodern/"),
+    fields.replace("/l/", "/x/"),
+    fields.replace("/l/", "/l/../"),
+    fields.replace("/l/", "/l/%2e%2e/"),
+    fields.replace("/fonts-lmodern_", "/lmodern_"),
+    fields.replace("2.0-1_all", "2.0-2_all"),
+    fields.replace("_all.deb", "_amd64.deb"),
+    fields.replace("Source: lmodern", "Source: library"),
+    fields.replace("Section: fonts", "Section: games"),
+    fields + fields.replace("Package: fonts-lmodern", "Package: alias"),
+    library.replace("/libd/", "/l/"),
+  ])
+    expect(() => read(changed)).toThrow();
+});
+
+it("publishes only unique font packages after checking the complete local index", () => {
+  const other = stanza.replaceAll("fonts-axis", "fonts-extra");
+  const read = (value: string) => {
+    const bytes = Buffer.from(value);
+    return debianFontNames(
+      { chunks: [bytes.subarray(0, 20), bytes.subarray(20)] },
+      identity(bytes),
+      "amd64",
+      () => {},
+    );
+  };
+  expect(read(stanza + other)).toEqual(["fonts-axis", "fonts-extra"]);
+  expect(
+    read(stanza + other.replace("Section: fonts", "Section: utils")),
+  ).toEqual(["fonts-axis"]);
+  expect(read(stanza + stanza + other)).toEqual(["fonts-extra"]);
+  expect(
+    read(
+      stanza +
+        stanza
+          .replace("Package: fonts-axis", "Package: alias")
+          .replace("Section: fonts", "Section: utils"),
+    ),
+  ).toEqual([]);
+  expect(() => read(stanza + "broken")).toThrow();
+  expect(() =>
+    debianFontNames(
+      { bytes: packages.bytes },
+      { ...pin, sha256: "0".repeat(64) },
+      "amd64",
+      () => {},
+    ),
+  ).toThrow();
 });

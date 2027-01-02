@@ -36,7 +36,6 @@ deployment_mode=$(profile_field deploymentMode)
 public_origin=$(profile_field publicOrigin)
 
 upsert_setting CLIENT_DIST_ROOT /opt/latex-renderer/current/client-dist
-upsert_setting ADMIN_API_URL "$public_origin"
 upsert_setting RENDERER_PUBLIC_URL "$public_origin"
 
 # Secrets are supplied by systemd credentials and must not be present in the

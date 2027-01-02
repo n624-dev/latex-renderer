@@ -4,10 +4,10 @@ category: Projecten
 title: TeX- en ZIP-bestanden voorbereiden
 description: Kies de bestanden die je verstuurt, controleer de limieten en stel sjablonen en bibliografieën per engine in.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "24649d38025f"
-translatedFrom: "e33ba17897df"
+revision: "455330e301dd"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Projectstructuur {#構成}
@@ -63,7 +63,7 @@ Het document bepaalt hoe de bibliografie wordt verwerkt. Een traditionele biblio
 
 ## Opgeslagen projecten en revisies {#保存projectと改訂}
 
-Controleer vóór de volgende conversie in het revisiemenu de vastgelegde bestandsnamen, versies en ID’s van de lettertypen. Klap de extra lettertypen uit in de conversiegeschiedenis of bij de lettertypecontrole. Als dezelfde registratie toegankelijk is, ziet u ook de familie en stijl. Onbevestigde versies worden niet vervangen door huidige versies.
+Controleer vóór de volgende conversie in het revisiemenu de vastgelegde bestandsnamen en versies van de lettertypen. Klap de extra lettertypen uit in de conversiegeschiedenis of bij de lettertypecontrole. Als dezelfde registratie toegankelijk is, ziet u ook de familie en stijl. Onbevestigde versies worden niet vervangen door huidige versies.
 
 Documenten die in de webapp (`/app/`) worden geconverteerd, worden in projecten opgeslagen.
 

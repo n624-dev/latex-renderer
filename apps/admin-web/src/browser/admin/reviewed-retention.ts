@@ -76,15 +76,43 @@ export function reviewRetention(
     reason = "",
   ) => {
     if (signal.aborted) return;
+    const outputs = kind === "outputs";
+    const owners = new Map<string, number>();
+    for (const entry of plan.entries) {
+      if (!owners.has(entry.userId)) owners.set(entry.userId, owners.size + 1);
+    }
+    const ownerDetails = (id: string) =>
+      `<p>${label("ownerId")}<code>${esc(id)}</code></p>`;
+    const size = formatBytes(plan.estimatedReleaseBytes);
+    const impact = t("cleanupImpact", {
+      count: plan.changed,
+      now: plan.expiresNow,
+      size,
+    })
+      .split(size)
+      .map(esc)
+      .join(`<span class="nowrap">${esc(size)}</span>`);
     const dialog = confirmDialog({
       title: t("existingRetention"),
       description: [
-        t(kind === "outputs" ? "cleanupOutputs" : "inputFiles"),
-        userId ? `${t("cleanupOneUser")} (${userId})` : t("cleanupAllUsers"),
+        t(outputs ? "cleanupOutputs" : "inputFiles"),
+        t(userId ? "cleanupOneUser" : "cleanupAllUsers"),
       ].join(" — "),
-      summary: `<p>${esc(t("cleanupImpact", { count: plan.changed, now: plan.expiresNow, size: formatBytes(plan.estimatedReleaseBytes) }))}</p>
+      summary: `<p>${impact}</p>
+        ${userId && !owners.has(userId) ? `<details class="retention-ids"><summary>${label("showTargetIds")}</summary>${ownerDetails(userId)}</details>` : ""}
         ${retentionReview(plan, document.documentElement.lang, t, {
           after: t("cleanupAfter"),
+          target: (item, index) => {
+            const owner =
+              owners.size > 1
+                ? `<span>${label("user")} ${owners.get(item.userId)}</span>`
+                : "";
+            return `<div class="retention-target"><strong>${label(outputs ? "result" : "file")} ${index + 1}</strong>${owner}<span class="nowrap">${formatBytes(item.bytes)}</span></div>
+              <details class="retention-ids"><summary>${label("showTargetIds")}</summary>
+                <p>${label(outputs ? "jobId2" : "sourceId")}<code>${esc(item.id)}</code></p>
+                ${ownerDetails(item.userId)}
+              </details>`;
+          },
           adminReasons: {
             revision_reference: t("cleanupRevision"),
             draft_reference: t("cleanupDraft"),

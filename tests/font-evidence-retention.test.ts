@@ -86,6 +86,18 @@ it("backs up only committed files, checks each role and keeps separate decisions
   );
   expect(db.fonts.rights("alice", row.id).share).toBe("allow");
   expect(db.fonts.rights("alice", other.row.id).share).toBe("deny");
+  const app = new RendererFontStore(db, root, 2 ** 24, 0, {
+    type: "user",
+    id: "alice",
+    appRead: true,
+  });
+  expect(app.inspect("alice", other.row.id)).toMatchObject({
+    shareTerms: [{ share: "deny", filename: other.row.filename }],
+  });
+  expect(store.inspect("alice", other.row.id)).not.toHaveProperty("shareTerms");
+  app.change("alice", other.row.id, "share");
+  expect(app.inspect("alice", other.row.id)).toMatchObject({ scope: "shared" });
+  expect(app.inspect("alice", other.row.id)).not.toHaveProperty("shareTerms");
 });
 
 it.each([
@@ -146,7 +158,7 @@ it("rejects a size conflict between a document and an unrelated legacy output", 
   ).toBe(row.id);
 });
 
-it.each(["DROP VIEW font_storage_blobs", "DROP TABLE font_pack_evidence"])(
+it.each(["DROP VIEW font_storage_blobs", "DROP VIEW font_registration_blobs"])(
   "requires the combined inventory even for a single ordinary registration (%s)",
   (sql) => {
     const { db, row } = fixture();

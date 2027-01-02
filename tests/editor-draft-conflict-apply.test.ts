@@ -10,6 +10,18 @@ interface Draft {
 
 class FakeElement extends EventTarget {
   isConnected = true;
+  constructor(readonly tag = "button") {
+    super();
+  }
+  matches(selector: string) {
+    return selector === this.tag;
+  }
+  hasAttribute(name: string) {
+    return name === "hidden" && this.hidden;
+  }
+  remove() {
+    this.isConnected = false;
+  }
   closest() {
     return null;
   }
@@ -34,7 +46,13 @@ class FakeElement extends EventTarget {
 }
 
 class FakeDialog extends FakeElement {
+  constructor() {
+    super("dialog");
+  }
   open = false;
+  override hasAttribute(name: string) {
+    return name === "open" ? this.open : super.hasAttribute(name);
+  }
   querySelectorAll() {
     // The conflict dialog contains two read-only previews and action buttons.
     return [];
@@ -58,7 +76,26 @@ function conflictDialog(
   writeText: (version: number) => Promise<Draft>,
   missing?: { unsaved: string | undefined },
 ) {
+  // The comparison has no date fields. Track the legend observer until close.
+  const observed = new Set<FakeElement>();
+  vi.stubGlobal(
+    "MutationObserver",
+    class {
+      observe(target: FakeElement) {
+        observed.add(target);
+      }
+      disconnect() {
+        observed.clear();
+      }
+    },
+  );
   vi.stubGlobal("document", {
+    documentElement: new FakeElement("html"),
+    createElement: (tag: string) => {
+      const element = new FakeElement(tag);
+      element.isConnected = false;
+      return element;
+    },
     querySelector: () => null,
     querySelectorAll: () => [],
   });
@@ -109,6 +146,7 @@ function conflictDialog(
   return {
     ...parts,
     dialog,
+    observed,
     statuses,
     writes,
     readText,
@@ -163,6 +201,7 @@ describe("draft conflict dialog Apply", () => {
     await settle();
     expect(f.statuses.at(-1)).toBe("error");
     expect(f.dialog.open).toBe(true);
+    expect(f.observed.has(f.dialog)).toBe(true);
     expect(f.apply.hidden).toBe(false);
     expect(f.apply.disabled).toBe(false);
     expect(f.readText).toHaveBeenCalledTimes(1);
@@ -172,6 +211,7 @@ describe("draft conflict dialog Apply", () => {
     await settle();
     expect(f.writes).toEqual([3, 3]);
     expect(f.dialog.open).toBe(false);
+    expect(f.observed.size).toBe(0);
     expect(f.resolve).toHaveBeenCalledTimes(1);
   });
 

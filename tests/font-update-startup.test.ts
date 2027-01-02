@@ -5,11 +5,7 @@ import { FontUpdates, withFontUpdateOwner } from "@latex-renderer/database";
 import { reconcileFontUpdateOnStartup } from "../deploy/scripts/font-update-startup.mjs";
 import { day, policy, start } from "./fixtures/scheduled-font-update.js";
 import { defined } from "./helpers/assert-defined.js";
-import {
-  approvalFor,
-  insertArchivedReview,
-  release,
-} from "./helpers/font-review.js";
+import { approvalFor, release } from "./helpers/font-review.js";
 import { authority } from "./helpers/fontsource.js";
 
 afterEach(() => {
@@ -24,7 +20,6 @@ function fixture() {
   const root = dirname(store.path);
   const updates = new FontUpdates(store.db.raw);
   const review = { ...release(), observedAt: start, expiresAt: start + day };
-  insertArchivedReview(store.db.raw, review);
   const { pin, sha256 } = approvalFor(review);
   const targetId = updates.create("owner", pin.source, pin.itemId);
   const { revision } = updates.configure(targetId, 0, policy);
@@ -41,7 +36,6 @@ function fixture() {
           revision,
           type: "apply",
           pin,
-          packFilesSha256: null,
           reviewSha256: sha256,
         },
         (id, at, _grantId, directoryId) => {
@@ -107,38 +101,19 @@ it("leaves even an expired operation with its live owner", async () => {
   });
 });
 
-it("closes an expired attempt once across two starts and skips all terminal history afterwards", async () => {
+it("cannot infer cancellation from elapsed time without a live source", async () => {
   const { store, root, history, interrupt } = fixture();
   const id = await interrupt();
   store.restart();
   vi.setSystemTime(start + day);
-  const peer = store.open();
-  onTestFinished(() => peer.close());
-  const results = await Promise.all(
-    [store.db, peer].map((db) => reconcileFontUpdateOnStartup(db, root)),
-  );
-  expect(results.filter((r) => r.status === "cancelled")).toEqual([
-    { status: "cancelled", id },
-  ]);
-  expect(results.some((r) => r.status === "busy" || r.status === "idle")).toBe(
-    true,
-  );
-  const terminal = history();
-  expect(terminal).toMatchObject([
-    { id, status: "failed", error: "cancelled" },
-  ]);
-
-  const prepare = vi.spyOn(peer.raw, "prepare");
-  const exec = vi.spyOn(peer.raw, "exec");
-  expect(
-    await reconcileFontUpdateOnStartup(peer, join(root, "missing")),
-  ).toEqual({ status: "idle" });
-  expect(prepare).toHaveBeenCalledOnce();
-  expect(exec).not.toHaveBeenCalled();
-  expect(history()).toEqual(terminal);
+  for (let i = 0; i < 2; i++)
+    expect(await reconcileFontUpdateOnStartup(store.db, root)).toEqual({
+      status: "blocked",
+    });
+  expect(history()).toMatchObject([{ id, status: "running", error: null }]);
 });
 
-it("requires the original ownership binding even when the directory matches and review expired", async () => {
+it("requires the original ownership binding even when the directory matches after restart", async () => {
   const { store, root, history, interrupt } = fixture();
   const id = await interrupt();
   vi.setSystemTime(start + day);

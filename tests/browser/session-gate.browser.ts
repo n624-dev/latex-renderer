@@ -1,7 +1,11 @@
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { projectId } from "../fixtures/accessibility-answers.js";
-import { openAdminPage, origin } from "../helpers/admin-page.js";
+import {
+  openAdminPage,
+  openSlowScriptPage,
+  origin,
+} from "../helpers/admin-page.js";
 import { holdResponse, launchTestBrowser } from "../helpers/browser-engine.js";
 import { siteCatalog } from "../../apps/admin-web/src/site-messages.js";
 
@@ -20,7 +24,7 @@ afterAll(async () => {
 const pair = ["/app/projects/", "/admin/users/"];
 const entries = [
   ...pair,
-  "/admin/render/",
+  "/app/",
   `/app/projects/${projectId}/edit/`,
   "/app/fonts/",
   "/app/environment/",
@@ -29,6 +33,7 @@ const entries = [
 async function setup(javaScriptEnabled = true) {
   page = await openAdminPage(browser, "en", () => undefined, {
     javaScriptEnabled,
+    locale: "en",
   });
   const reads = { session: 0, profile: 0 };
   page.on("request", (request) => {
@@ -51,7 +56,7 @@ async function setup(javaScriptEnabled = true) {
   return reads;
 }
 
-async function expectClosed() {
+async function expectClosed(reload = false) {
   expect(await page.locator("#session-pending").isVisible()).toBe(true);
   expect(await page.locator("#session-content[hidden][inert]").count()).toBe(1);
   expect(
@@ -59,13 +64,31 @@ async function expectClosed() {
       .locator(".skip-link:visible, header:visible, main:visible")
       .count(),
   ).toBe(0);
-  expect(await page.getByRole("link").count()).toBe(0);
+  expect(await page.locator("#session-content").getByRole("link").count()).toBe(
+    0,
+  );
+  expect(await page.getByRole("link").allTextContents()).toEqual(
+    reload ? [siteCatalog("en").reloadPage] : [],
+  );
+  expect(
+    await page.locator("#session-pending .session-reload").isVisible(),
+  ).toBe(reload);
+  if (reload) {
+    expect(
+      await page.locator("#session-pending [role=status]").isVisible(),
+    ).toBe(false);
+    expect(await page.locator("#session-pending .muted").innerText()).toBe(
+      siteCatalog("en").sessionReload,
+    );
+  }
   expect(await page.getByRole("heading").count()).toBe(0);
   await page
     .locator(".skip-link")
     .evaluate((node: HTMLElement) => node.focus());
   await page.keyboard.press("Tab");
   expect(await page.locator("#session-content :focus").count()).toBe(0);
+  if (!reload)
+    expect(await page.locator("#session-pending a:focus").count()).toBe(0);
 }
 
 it.each(entries)(
@@ -125,7 +148,7 @@ async function watchReveals() {
   });
 }
 
-for (const path of [...pair, "/admin/render/"]) {
+for (const path of [...pair, "/app/"]) {
   it.each([
     [401, false],
     [403, false],
@@ -192,16 +215,18 @@ for (const path of [...pair, "/admin/render/"]) {
     );
     await page.goto(origin + path);
     await page.locator("#session-pending [role=alert]:not(:empty)").waitFor();
-    await expectClosed();
+    await expectClosed(true);
     expect(reads).toEqual({ session: 1, profile: 1 });
   });
 
-  it.each(["offline", "503", "script", "disabled"])(
+  it.each(["offline", "503", "script", "site", "disabled"])(
     `keeps guidance outside ${path} on %s`,
     async (failure) => {
       const reads = await setup(failure !== "disabled");
+      if (failure === "site")
+        await page.route("**/assets/site.js*", (route) => route.abort());
       if (failure === "script")
-        await page.route(/\/assets\/(app|admin|render)\.js\?/, (route) =>
+        await page.route(/\/assets\/(app|admin)\.js\?/, (route) =>
           route.abort(),
         );
       if (failure === "offline" || failure === "503")
@@ -219,7 +244,7 @@ for (const path of [...pair, "/admin/render/"]) {
         await page
           .locator("#session-pending [role=alert]:not(:empty)")
           .waitFor();
-      await expectClosed();
+      await expectClosed(true);
       const guidance = await page.locator("#session-pending").innerText();
       expect(guidance).toContain(siteCatalog("en").sessionReload);
       if (failure === "disabled")
@@ -227,9 +252,66 @@ for (const path of [...pair, "/admin/render/"]) {
       expect(reads).toEqual({ session: failed ? 1 : 0, profile: 0 });
     },
   );
+
+  it.each(["site", "controller"] as const)(
+    `starts ${path} once when %s finishes last`,
+    async (asset) => {
+      const delayed = await openSlowScriptPage(browser, asset, "en");
+      page = delayed.page;
+      const reads = delayed.reads;
+      try {
+        await page.goto(delayed.base + path, {
+          waitUntil: "domcontentloaded",
+          timeout: 5000,
+        });
+        await expect.poll(() => reads.held).toBe(1);
+        await page.waitForFunction(
+          (late) =>
+            late === "site"
+              ? document.querySelector<HTMLElement>("#session-pending")?.dataset
+                  .sessionState === "checking"
+              : !document.querySelector("script[data-session-site]"),
+          asset,
+          { polling: 25 },
+        );
+        await expectClosed();
+        expect(reads).toEqual({ held: 1, session: 0, profile: 0 });
+      } finally {
+        delayed.release();
+      }
+      await page.locator("#session-content").waitFor();
+      expect(reads).toEqual({ held: 1, session: 1, profile: 1 });
+    },
+  );
+
+  it.each(["site", "controller"] as const)(
+    `keeps a stalled or mismatched %s script out of ${path} until reload`,
+    async (asset) => {
+      const stalled = await openSlowScriptPage(browser, asset, "en", true);
+      page = stalled.page;
+      const reads = stalled.reads;
+      const target = stalled.base + path + "?retry=1";
+      try {
+        await page.goto(target, { waitUntil: "commit" });
+        await expect.poll(() => reads.held).toBe(1);
+        await page.locator("#session-pending [role=status]").waitFor();
+        await expectClosed();
+      } finally {
+        stalled.release();
+      }
+      await page.waitForLoadState();
+      await expectClosed(true);
+      expect(await page.locator("html[data-wrong-release]").count()).toBe(0);
+      expect(reads).toEqual({ held: 1, session: 0, profile: 0 });
+      await page.locator("#session-pending a").click();
+      await page.locator("#session-content").waitFor();
+      expect(page.url()).toBe(target);
+      expect(reads).toEqual({ held: 1, session: 1, profile: 1 });
+    },
+  );
 }
 
-it.each([...pair, "/admin/render/"])(
+it.each([...pair, "/app/"])(
   "discards the cached %s after another tab signs out",
   async (path) => {
     const reads = await setup();
@@ -288,26 +370,170 @@ it.each(pair)("keeps %s private when going back after logout", async (path) => {
   ).toBeNull();
 });
 
-it.each([...pair, "/admin/render/", "/admin/notifications/"])(
+async function restoreCachedPage() {
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new PageTransitionEvent("pagehide", { persisted: true }),
+    );
+    sessionStorage.removeItem("revealed");
+    window.dispatchEvent(
+      new PageTransitionEvent("pageshow", { persisted: true }),
+    );
+  });
+}
+
+for (const path of ["/app/", ...pair, `/app/projects/${projectId}/edit/`]) {
+  it.each([
+    "401",
+    "request access",
+    "another account",
+    "lost role",
+    "profile changed",
+  ])(
+    `keeps cached ${path} hidden on %s with an unchanged logout marker`,
+    async (failure) => {
+      const reads = await setup();
+      await watchReveals();
+      await page.goto(origin + path);
+      await page.locator("#session-content").waitFor();
+      const profile = {
+        userId: failure === "another account" ? "other" : "first",
+        role: failure === "lost role" ? "admin" : "owner",
+        isAdmin: true,
+      };
+      await page.route("**/auth/session", (route) => {
+        if (failure === "401") return route.fulfill({ status: 401, json: {} });
+        if (failure === "request access")
+          return route.fulfill({
+            status: 403,
+            json: { error: { code: "IDENTITY_NOT_PROVISIONED" } },
+          });
+        return route.fulfill({
+          json: {
+            authenticated: true,
+            csrfToken: "replacement",
+            user: { id: profile.userId, role: profile.role },
+          },
+        });
+      });
+      await page.route("**/auth/request", (route) =>
+        route.fulfill({ json: { state: "available" } }),
+      );
+      await page.route("**/api/v1/me", (route) =>
+        route.fulfill({
+          json:
+            failure === "profile changed"
+              ? { ...profile, userId: "other" }
+              : profile,
+        }),
+      );
+      await restoreCachedPage();
+      await page.waitForURL(
+        (url) =>
+          url.pathname === "/login/" &&
+          url.searchParams.get("return_to") === path,
+      );
+      expect(
+        await page.evaluate(() => sessionStorage.getItem("revealed")),
+      ).toBeNull();
+      expect(reads.session).toBe(2);
+      if (failure === "request access")
+        expect(new URL(page.url()).searchParams.get("request")).toBe("1");
+      const sessionPassed = failure !== "401" && failure !== "request access";
+      const requiresProfile =
+        path === "/admin/users/" || failure === "profile changed";
+      expect(reads.profile).toBe(1 + Number(sessionPassed && requiresProfile));
+    },
+  );
+}
+
+it("keeps a late editor import failure separate from a pending history check", async () => {
+  const reads = await setup();
+  const editor = holdResponse(),
+    session = holdResponse();
+  const path = `/app/projects/${projectId}/edit/`;
+  const importing = page.waitForRequest(/\/editor\.js$/);
+  await page.route(/\/editor\.js$/, async (route) => {
+    await editor.wait;
+    await route.abort();
+  });
+  try {
+    await page.goto(origin + path, { waitUntil: "domcontentloaded" });
+    await importing;
+    await page.locator("#session-content").waitFor();
+    await page.route("**/auth/session", async (route) => {
+      await session.wait;
+      await route.fallback();
+    });
+    await restoreCachedPage();
+    await expect.poll(() => reads.session).toBe(2);
+    editor.release();
+    await page
+      .locator("#session-content #app-error:not(:empty)")
+      .waitFor({ state: "attached" });
+    await page.locator("#session-pending [role=status]").waitFor();
+    await expectClosed();
+    session.release();
+    await page.locator("#session-content #app-error").waitFor();
+    expect(page.url()).toBe(origin + path);
+    expect(reads).toEqual({ session: 2, profile: 2 });
+  } finally {
+    editor.release();
+    session.release();
+  }
+});
+
+it.each([...entries, "/admin/notifications/"])(
   "hides cached %s and resumes its existing readers",
   async (path) => {
     const reads = await setup();
     await page.goto(origin + path);
     await page.locator("#session-content").waitFor();
-    await page.evaluate(() =>
-      window.dispatchEvent(
-        new PageTransitionEvent("pagehide", { persisted: true }),
-      ),
-    );
-    expect(await page.locator("main").isVisible()).toBe(false);
-    await page.evaluate(() =>
-      window.dispatchEvent(
-        new PageTransitionEvent("pageshow", { persisted: true }),
-      ),
-    );
-    await page.locator("#session-content").waitFor();
-    const count =
-      path.startsWith("/admin/") && path !== "/admin/render/" ? 2 : 1;
-    expect(reads.session).toBe(count);
+    if (path === "/admin/notifications/")
+      await expect.poll(() => reads.profile).toBe(2);
+    const session = holdResponse(),
+      profile = holdResponse();
+    const initialProfiles = reads.profile;
+    await page.route("**/auth/session", async (route) => {
+      await session.wait;
+      await route.fulfill({
+        json: {
+          authenticated: true,
+          csrfToken: "renewed",
+          user: { id: "first", role: "owner" },
+        },
+      });
+    });
+    await page.route("**/api/v1/me", async (route) => {
+      await profile.wait;
+      await route.fallback();
+    });
+    try {
+      await restoreCachedPage();
+      await expect.poll(() => reads.session).toBe(2);
+      await expectClosed();
+      expect(await page.locator("main").isVisible()).toBe(false);
+      expect(
+        await page
+          .locator("body[hidden] #session-content[hidden][inert]")
+          .count(),
+      ).toBe(1);
+      session.release();
+      await expect.poll(() => reads.profile).toBe(initialProfiles + 1);
+      await page.locator("#session-pending [role=status]").waitFor();
+      await expectClosed();
+      expect(await page.locator("main").isVisible()).toBe(false);
+      expect(
+        await page
+          .locator("body[hidden] #session-content[hidden][inert]")
+          .count(),
+      ).toBe(1);
+      profile.release();
+      await page.locator("#session-content").waitFor();
+      expect(reads.session).toBe(2);
+    } finally {
+      session.release();
+      profile.release();
+    }
   },
 );

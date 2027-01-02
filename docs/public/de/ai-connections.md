@@ -4,10 +4,10 @@ category: KI und MCP
 title: KI-Verbindungen (Eigener Server)
 description: ChatGPT oder Claude mit dem eigenen Renderer verbinden und Zugriffe verwalten.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.9.0"
-revision: "f5bb10826689"
-translatedFrom: "bad5ca51c41a"
+revision: "c85d90b0aa0f"
+translatedFrom: "dfd0754ec736"
 ---
 
 So verbinden Sie Ihren eigenen Server über das öffentliche Gateway. [KI-Verbindungen (Diese Website)](/de/docs/mcp/)
@@ -71,7 +71,7 @@ Bei älteren Renderern über HTTPS zeigt das Gateway das leere Kontrollkästchen
 
 Wenn Sie eine Berechtigung auswählen sollen, gehen Sie zurück und wählen Sie eine aus. Bei einer Verbindung per Code über einen älteren Agenten zeigt Renderer das leere Kästchen zum Abbrechen nur auf Anfrage der App an. Löschen können Sie so nicht erlauben.
 
-Prüfen Sie **Server**, **Konto** und **Berechtigungen** am Gateway und wählen Sie **Verbindung bestätigen**.
+Prüfen Sie am Gateway **Server**, **Konto** und **Berechtigungen**. Fehlt die Adresse oder der Kontoname, klappen Sie den Eintrag auf, um die Kennung zu prüfen. Wenn alles stimmt, wählen Sie **Verbindung zulassen**.
 
 **Erste Nachricht zum Prüfen der Verbindung**
 

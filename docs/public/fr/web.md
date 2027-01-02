@@ -4,10 +4,10 @@ category: Application web
 title: Convertir des documents dans le navigateur
 description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP et retrouvez vos conversions précédentes.
 navOrder: 12
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "efa202d755b6"
-translatedFrom: "ef14368d1581"
+revision: "4e4deae2b3c5"
+translatedFrom: "a0f49b052cc2"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}
@@ -28,17 +28,23 @@ Choisissez un dossier ou un ZIP puis **Envoyer sans convertir** pour enregistrer
 
 Les tâches dont l’état est inconnu comptent dans la limite de trois. Si des documents sont en attente, cliquez sur **Renvoyer** une fois la connexion rétablie. Le navigateur reprend le suivi des tâches acceptées.
 
+Si vous convertissez plusieurs documents séparément sur téléphone, ouvrez **Autres actions** sur la ligne de la conversion qui a échoué et sélectionnez **Choisir les fichiers corrigés**.
+
 Pour utiliser un moteur autre que LuaLaTeX, sélectionnez-le dans **Destination et options de sortie → Moteur**. L’[environnement de rendu](/app/environment/) indique les moteurs disponibles et les vérifications réalisées pour le PDF et les SVG. pLaTeX et upLaTeX nécessitent la collection japonaise sur le serveur.
 
-**Vérifier les polices** Ouvrez la source envoyée ou le menu d’une révision enregistrée. La vérification utilise le moteur et les polices sélectionnés. Elle ne télécharge ni ne remplace de police. Enregistrez les modifications dans une nouvelle révision. **Exemple de texte (facultatif, 32 unités UTF-16 maximum)** — Seuls les caractères isolés sont vérifiés si une seule variante est identifiée dans le Runtime. Les caractères non vérifiés peuvent être disponibles. L’enregistrement seul ne confirme ni le chargement, ni la composition des glyphes, ni l’incorporation dans le PDF. Vérifiez le journal et le PDF.
+**Vérifier les polices** Ouvrez la source envoyée ou le menu d’une révision enregistrée. La vérification utilise le moteur et les polices sélectionnés. Elle ne télécharge ni ne remplace de police. Enregistrez les modifications dans une nouvelle révision. **Exemple de texte (facultatif)** Limitez le texte à 32 caractères. Certains, comme les émojis, comptent double. L’enregistrement seul ne confirme ni le chargement, ni la composition des glyphes, ni l’incorporation dans le PDF. Vérifiez le journal et le PDF.
 
-**[Polices supplémentaires](/app/fonts/)** — Indiquez la version, le nom et le texte intégral de la licence à l’importation. Sélectionnez les polices dans les options de conversion ou en enregistrant une révision dans l’éditeur. Seuls les administrateurs peuvent les partager. LuaLaTeX ou XeLaTeX requis. Polices variables avec LuaLaTeX uniquement. 16 fichiers et 64 Mio au total maximum. Enregistrez la révision pour utiliser ces polices au prochain aperçu. Les tâches existantes gardent cette version. La désactivation bloque les nouvelles conversions. Toute tâche ou révision qui l’utilise empêche sa suppression.
+**[Polices](/app/fonts/)** Consultez l’espace utilisé. Sélectionnez un nom pour voir les styles, la date d’ajout et la licence. Avant le partage, vérifiez les restrictions d’incorporation de chaque style.
 
-Avant de relancer la conversion, vérifiez dans le menu de la révision les noms de fichiers, les versions et les identifiants des polices enregistrées.
+Choisissez une source autorisée. Recherchez un nom dans Google Fonts et Fontsource ou saisissez une partie du nom du paquet Debian. Dans Fontsource, choisissez un sous-ensemble. La dernière version au format WOFF2 est utilisée. Dans GitHub Releases, saisissez `owner/repository` et choisissez un fichier. La dernière version stable est présélectionnée. L’envoi de fichiers dépend d’une autorisation distincte.
 
-Avant de relancer la conversion, vérifiez les noms de fichiers, les versions et les identifiants des polices fixées dans le résultat ou le menu de l’historique. Le PDF d’origine reste intact. Les versions actuelles ne remplacent pas les versions invérifiables. Les détails de la conversion indiquent aussi la famille et le style de la police lorsque ces informations sont disponibles. Les détails de production indiquent les polices utilisées dans le PDF.
+Tous les styles et familles liés sont ajoutés ensemble. Sélectionnez les polices dans les options de conversion ou en enregistrant une révision dans l’éditeur. LuaLaTeX ou XeLaTeX requis. Polices variables avec LuaLaTeX uniquement. Choisissez jusqu’à 16 groupes. La limite pour tous les styles réunis est de 64 fichiers et 64 Mio. Enregistrez la révision pour utiliser ces polices au prochain aperçu. Les tâches existantes gardent cette version. La désactivation bloque les nouvelles conversions. Toute tâche ou révision qui l’utilise empêche sa suppression. Une fois le projet supprimé, ses révisions ne bloquent plus la suppression de la police.
 
-Tout nouveau partage exige des droits enregistrés, notamment pour le partage et la distribution de l’original. L’envoi de fichiers et l’importation de paquets non signés ne permettent pas encore de les enregistrer. Les polices déjà partagées restent disponibles.
+Avant de relancer la conversion, vérifiez les noms de fichiers et les versions des polices fixées dans le résultat ou le menu de l’historique. Le PDF d’origine reste intact. Les versions actuelles ne remplacent pas les versions invérifiables. Les détails de la conversion indiquent aussi la famille et le style de la police lorsque ces informations sont disponibles. Les détails de production indiquent les polices utilisées dans le PDF.
+
+Les polices envoyées sont privées. Seuls les administrateurs peuvent partager les leurs. Les autres utilisateurs peuvent lire l’original via TeX. Ne partagez que si la redistribution est autorisée.
+
+Vérifiez les conditions de chaque fichier avant le partage. Une interdiction affichée ne bloque pas l’action. L’administrateur doit déterminer si le partage est autorisé.
 
 ## Modifier un document dans le navigateur {#ブラウザーで文書を編集する}
 
@@ -64,6 +70,8 @@ L’éditeur utilise UTF-8. Ouvrez les fichiers Shift_JIS ou EUC-JP dans un édi
 Seul l’aperçu PNG de la première page est créé initialement. Les autres sont générés lorsque vous les ouvrez. Le PDF terminé peut être téléchargé pendant la préparation des aperçus. Consultez [Obtenir les PDF, PNG et SVG](/fr/docs/outputs/).
 
 ## Retrouver ses documents et résultats {#以前の文書や結果を開く}
+
+Les heures suivent le fuseau horaire du navigateur. En cas de changement d’heure, repérez le décalage indiqué sous le titre par ① ou ② à côté de l’heure.
 
 - **[Historique](/app/history/)** affiche l’avancement et les fichiers générés. Vous pouvez revenir à la même page de résultats après avoir fermé le navigateur.
 - **[Projets](/app/projects/)** affiche les documents et les révisions enregistrés. Pour reconvertir un jeu de sources antérieur, ouvrez la révision et cliquez sur **Convertir à nouveau**.

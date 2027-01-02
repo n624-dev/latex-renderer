@@ -107,9 +107,17 @@ sub positive_env {
 
 sub normalized_source {
   my ($path) = @_;
-  $path =~ s{^/work/input/}{};
+  # TeX reads relative names from /work/input. Source has no symbolic links.
+  $path = "/work/input/$path" unless $path =~ m{^/};
+  my @parts;
+  for my $part (split m{/+}, $path) {
+    next if $part eq '' || $part eq '.';
+    if ($part eq '..') { pop @parts; next; }
+    push @parts, $part;
+  }
+  $path = '/' . join('/', @parts);
   die "renderer: SVG source path escaped the project\n"
-    if $path eq '' || $path =~ m{(?:^|/)\.\.(?:/|$)} || $path =~ m{^/};
+    unless $path =~ s{^/work/input/(?=.)}{};
   return $path;
 }
 

@@ -97,3 +97,35 @@ export function fontCheckFixture() {
     },
   });
 }
+
+export function familyFixture(scope: "private" | "shared" = "private") {
+  const font = scope === "shared" ? shared : own;
+  const item = {
+    ...font,
+    scope,
+    automaticActive: false,
+    source: "google-fonts",
+    createdAt: "2026-01-01T01:00:00Z",
+    names: [font.family],
+    fileCount: 2,
+    faceCount: 2,
+    families: [
+      {
+        name: font.family,
+        count: 2,
+        variants: [
+          { weight: 400, style: "Regular", slant: "upright" },
+          { weight: 700, style: "Bold", slant: "upright" },
+        ],
+      },
+    ],
+    last: { status: "failed", at: "2026-01-02T00:00:00Z", error: "validation" },
+  };
+  return {
+    local: true,
+    providers: ["google-fonts", "debian-main", "github-releases", "fontsource"],
+    items: [item],
+    hasMore: false,
+    nextCursor: null,
+  };
+}

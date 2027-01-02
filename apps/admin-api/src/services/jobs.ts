@@ -139,15 +139,29 @@ export class AdminJobsService {
       cursor?: string | undefined;
       limit?: number | undefined;
     } = {},
+    includeAvailability = false,
+    includeJobUsers = false,
   ) {
     const page = this.deps.database.jobs.listAdminPage(filters);
-    const stages = this.deps.database.outputStages.publicStates(
-      page.items.map((job) => job.id),
-    );
+    const ids = page.items.map((job) => job.id);
+    const users = includeJobUsers
+      ? this.deps.database.jobs.adminJobUsers(ids)
+      : undefined;
+    const stages = this.deps.database.outputStages.publicStates(ids);
+    const results = includeAvailability
+      ? this.deps.database.artifacts.availableResults(ids, {
+          retentionHours: this.deps.artifactRetentionHours ?? 24,
+        })
+      : undefined;
     return {
       ...page,
       items: page.items.map((job) => ({
         ...job,
+        ...users?.get(job.id),
+        ...(results && {
+          artifacts_available: results.has(job.id),
+          pdf_available: results.get(job.id)?.pdf ?? false,
+        }),
         ...(stages.has(job.id) ? { stages: stages.get(job.id) } : {}),
       })),
       total: this.deps.database.jobs.countAdmin(filters),

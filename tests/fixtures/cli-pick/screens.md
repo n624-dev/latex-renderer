@@ -6,11 +6,13 @@
 | --- | --- | --- | --- | --- |
 | 選択 | 親メニューへ。最上位と単独起動は終了 | SIGINT と入力終了を区別して対話終了 | 番号・許可した別名以外は前画面と入力行を消去。全角・折返しを数え、選択中の末尾を保持 | 利用者と管理は ID と引数を使う。JSON でも選択を起動しない |
 | 入力 | 操作を取り消して呼出メニューへ | いずれも終了、途中の文字列を送信しない | 改行で確定した空欄だけ既定値の対象。文字列は項目別の検証。プロンプトは端末で折返し | 既存の引数・標準入力を維持 |
-| 確認 | 同上。肯定しない | 同上。肯定しない | 表示対象を折り返す。空欄・不一致は非承認。利用者・管理の一般質問は y/yes、管理の対象選択後と接続管理は小文字 y | 必須の --yes、プレビュー値等を維持 |
+| 確認 | 同上。肯定しない | 同上。肯定しない | 表示対象を折り返す。空欄・不一致は非承認。[y/N] は小文字の y のみ | 必須の --yes、プレビュー値等を維持 |
 | サーバー | 選択は親へ、入力と確認は実行せずメニューへ。独立処理は終了 | 中断で終了。入力終了を既定値として扱わない | 選択は共通再描画。設定は項目検証、確認は表の語句。本文は端末または共通表示で折返し | ウィザードは端末限定。単独コマンドは既存の明示引数・承認値 |
 | 専用 | その手続を中止 | 中断または入力終了で拒否 | 一致しない語句、先行入力や期限切れは承認しない。非表示入力、説明の折返しは端末依存 | 専用端末が必須 |
 
-共通実装は packages/server-setup-core/src/terminal-picker.mjs。以下の「一覧」は表示名、地域別日時、状態等を用い、同じページで無害化・正規化後の名前と表示時刻が重なれば区別できる長さの ID 末尾を選択・確認に付ける。手入力では ID を確認する。選択画面にある Enter の初期位置は確認の肯定には使わない。
+共通実装は packages/server-setup-core/src/terminal-picker.mjs。以下の「一覧」は表示名、地域別日時、状態等を用い、人は同名かつ同メールの場合のみ ID を表示する。その他は同じページで無害化・正規化後の名前と表示時刻が重なれば区別できる長さの ID 末尾を選択・確認に付ける。手入力では ID を確認する。選択画面にある Enter の初期位置は確認の肯定には使わない。
+
+利用者・管理とも、ジョブの結果取得では一覧で取得可能な成果物を照会し、期限切れ、削除中、削除済みを除く。PDF が必要な操作では PDF の有無も確認する。旧サーバーでは応答に含まれる状態と期限で判定し、最終的な可否は取得時にサーバーが検査する。利用者の履歴、保存版、プロジェクト、ソース、環境検索と管理のページ付き一覧では、次のカーソルを既存条件と併用し、同じカーソルの繰り返しで停止する。通知の現行 API は単一ページで、次ページは模擬応答で検査する。
 
 ## 利用者
 
@@ -48,8 +50,9 @@ apps/cli/src/menu.ts の group と各操作、picker.ts の navigation、targets
 | draft render | プロジェクト・版を再表示 | 試行実行 | 選択・確認 |
 | projects unprotect | プロジェクト・保存版 | 保護解除 | 選択・確認 |
 | pickRevisions | 選択済みを除き追加 | 計画のみでは削除しない | 選択・確認 |
-| cleanup | 対象版一覧・計画 | メニューでは阻害条件を検査。削除確認と計画ハッシュ | 選択・確認 |
-| targets.ts set-retention | 方針、対象プロジェクト、該当時は保存版・ジョブ | 期限変更 | 選択・確認 |
+| cleanup | 対象版一覧・計画 | メニューと対話コマンドはプロジェクトと全対象を計画と照合。残す版があれば全件中止。承認後に同じハッシュで適用。明示ハッシュは全 ID 必須 | 選択・確認 |
+| cleanup-status | 同じ接続・プロジェクトで送信した整理を選択。中止した計画は除外 | 読取のみ。接続切替で破棄。単独照会は元のハッシュ必須 | 選択 |
+| targets.ts set-retention | 方針、対象プロジェクト、該当時は保存版・ジョブ | 期限変更は同一対象と方針の計画を確認後に適用 | 選択・確認 |
 | requirements edit | プロジェクト・版・入力ファイル | 置換警告 | 選択・入力・確認 |
 | setup repair | 管理対象の設定のみ | 修復 | 確認 |
 | integrations MCP | 固定クライアント | 選択のみ | 選択 |
@@ -88,10 +91,10 @@ apps/admin-cli/src/menu.ts の select、field、chooseOption と index.ts のコ
 | users unlink-identity 利用者 | 同上。明示利用者でも詳細を照合 | 外部 ID 選択へ | 選択 |
 | identity | 認証元、発行者、subject、認証元メール、一覧 | 利用者と識別子を並べ解除警告 | 選択・確認 |
 | requests 承認方式 | 既存への紐付けか役割指定 | 方式選択だけでは送らない | 確認・入力 |
-| requests approve 申請 | 名前・メール・認証元。メール欠落等では詳細の ID と一覧項目を照合し発行者と subject も表示 | 識別不能・不一致・詳細拒否で停止 | 選択 |
-| requests approve 役割 | 同じ申請と役割 | 本人確認の注意と権限を表示 | 確認 |
+| requests approve 申請 | 名前・メール・認証元。選択後に必ず詳細を一覧と照合。区別できない候補だけ併記し、確認に issuer と subject を表示 | 識別不能・不一致・詳細拒否で停止 | 選択 |
+| requests approve 役割 | 同じ申請と役割 | 権限と新規作成の結果を表示 | 確認 |
 | requests approve --user | 選択した利用者または指定 ID。詳細の名前・メール・役割を確認 | 申請と紐付け先、全権限付与を表示 | 選択・確認 |
-| requests decline | 申請の一覧・詳細 | 却下警告 | 選択・確認 |
+| requests decline | 承認と同じ一覧・詳細照合 | issuer と subject、却下警告 | 選択・確認 |
 | service-accounts get | 名前、所有者、種別、一覧 | 参照 | 選択 |
 | service-accounts create | 所有者名とメール、新規名 | 作成 | 選択・確認 |
 | service-accounts enable | サービス一覧 | 有効化 | 選択・確認 |
@@ -102,10 +105,10 @@ apps/admin-cli/src/menu.ts の select、field、chooseOption と index.ts のコ
 | scopes 用途 | 標準・詳細・管理 | 標準権限または個別選択 | 選択 |
 | scopes 個別 | 権限文字列、選択済みは除外 | 保存まで未発行 | 選択 |
 | api-keys create 確認 | 名前・サービス・権限・期限 | 発行。値は結果のみ | 入力・確認 |
-| api-keys get | 所属、接頭辞、種類、状態、一覧 | 全状態を参照 | 選択 |
+| api-keys get | 名前、作成日時、異なる所属や状態 | 全状態を参照 | 選択 |
 | api-keys revoke | 未失効。期限切れも含む | 失効警告 | 選択・確認 |
 | api-keys rotate | 有効なキーのみ、無効な所属を除外 | 交換と旧キー失効の警告 | 選択・確認 |
-| jobs get / download | ジョブ一覧 | 詳細・取得 | 選択 |
+| jobs get / download | ジョブ一覧。取得は保存中の成果物があるもの | 詳細・取得 | 選択 |
 | jobs cancel | 実行中等の対象一覧 | 中止警告 | 選択・確認 |
 | jobs delete | 終了済み一覧 | 削除警告 | 選択・確認 |
 | jobs bulk-delete | 重複除外、手入力の追加・完了 | 全対象に削除警告 | 選択・確認 |
@@ -116,18 +119,18 @@ apps/admin-cli/src/menu.ts の select、field、chooseOption と index.ts のコ
 | sources reference | ソースと参照先キー一覧 | 一時参照の発行 | 選択・確認 |
 | sources render | ソースと描画用キー一覧 | 実行 | 選択・確認 |
 | sources delete | 削除可能な一覧 | 削除警告 | 選択・確認 |
-| notifications get | 閉じたものを含む一覧 | 参照 | 選択 |
+| notifications get | 閉じたものを含む一覧。次ページも all=true を維持 | 参照 | 選択 |
 | notifications seen | 開いている未読一覧 | 全員の既読化 | 選択・確認 |
 | ticket-keys revoke | 使用中以外の kid | 失効警告 | 選択・確認 |
 | tex operation | 操作履歴一覧 | 参照。update operation は ID 入力のみ | 選択 |
-| system set-font-updates | フォント一覧・revision | 更新停止の影響と変更確認 | 選択・確認 |
+| system set-font-updates | フォント一覧・revision | 保存と週次更新の条件を説明して変更確認 | 選択・確認 |
 | system config set / reset | キー・値・利用者またはホスト | 適用と既定復帰を区別 | 選択・入力・確認 |
 | system apply-retention | 種類・利用者・対象計画 | 適用前計画を照合。ハッシュ非表示 | 確認 |
 | backup retention set | 上限と削除計画 | 計画確認。トークン非表示 | 確認 |
-| system confirm-fontsource | 復元後の停止解除 | リスク説明後に承認。preview は参照 | 入力・確認 |
+| system confirm-fontsource | 復元後の停止解除 | 確認値省略時は再検査し、リスク説明後に承認。preview は参照 | 入力・確認 |
 | 一般実行確認 | maintenance enable/disable、worker pause/resume/drain、backup create/verify、tex country set/clear・policy・apply・rollback・revalidate・cleanup・refresh、update check・policy・refresh・apply・rollback | コマンド別に確認。引数のない固定操作は同名比較対象なし。参照専用の list/status 等は変更なし | 入力・確認 |
 
-書込専用では一覧と詳細がともに 403 の場合、申請承認以外は手入力 ID を確認し、サーバーが最終判定する。申請一覧はページ分割なし。異常な応答では一覧全体の処理を中止する。
+書込専用では一覧と詳細がともに 403 の場合、申請承認・却下以外は手入力 ID を確認し、サーバーが最終判定する。申請一覧はページ分割なし。異常な応答では一覧全体の処理を中止する。
 
 ## サーバー
 

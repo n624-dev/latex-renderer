@@ -78,8 +78,12 @@ const switchFiles = [
   "legacy-mutation-holder.mjs",
   "mutation-lock.mjs",
 ];
-const switchDigest =
-  "d361e3e76ba08b82ed7335e2a904e2958af47cf4cc0bdc78cd83f5f0fae4e6dc";
+// The previous prepare-host.sh reset 180/300 second job timeouts to 420.
+// Both generations have the same locks, journal checks and rollback guard.
+const switchDigests = [
+  "acf6ebda9fce4ecdbec104be811aba309eb0223f7c560da47e1672fab4350e90",
+  "26ac30040367d5f79cd04ae56e0ca71ea3f5d0449b65dc8ae1fd3aa807f90c93",
+];
 const dispatchFiles = [
   "privileged-runtime.py",
   "server-setup-prepare.mjs",
@@ -221,7 +225,7 @@ export async function inspectReturnReaders(
   );
   requireReader((await realpath(current)) === release);
 
-  async function reviewed(scripts, names, digest) {
+  async function reviewed(scripts, names, ...digests) {
     const sum = createHash("sha256");
     for (const name of names)
       sum.update(
@@ -230,7 +234,9 @@ export async function inspectReturnReaders(
           name +
           "\n",
       );
-    requireReader(sum.digest("hex") === digest);
+    const digest = sum.digest("hex");
+    requireReader(digests.includes(digest));
+    return digest;
   }
 
   async function inspectRelease(id) {
@@ -522,7 +528,11 @@ export async function inspectReturnReaders(
   stage("reader-switch");
   for (const name of switchFiles)
     requireReader(Object.hasOwn(slot.envelope.files, "deploy/scripts/" + name));
-  await reviewed(join(slot.root, "deploy/scripts"), switchFiles, switchDigest);
+  const switchDigest = await reviewed(
+    join(slot.root, "deploy/scripts"),
+    switchFiles,
+    ...switchDigests,
+  );
   await reviewed(join(release, "deploy/scripts"), switchFiles, switchDigest);
   // Compact boot loads bootstrap-v1 before entering the application.
   stage("reader-bootstrap");

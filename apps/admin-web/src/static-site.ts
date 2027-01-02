@@ -2,7 +2,11 @@ import { readFileSync } from "node:fs";
 import { readBrowserAsset } from "./browser-assets.js";
 import { publicIcons } from "./assets/icons.js";
 import { styles } from "./assets/styles.js";
-import { publicWebFontFiles } from "./assets/font-assets.js";
+import { publicAssetUrl } from "./asset-url.js";
+import {
+  isVersionedWebFont,
+  publicWebFontFiles,
+} from "./assets/font-assets.js";
 import type { ClientDistribution } from "./client-distribution.js";
 import { staticContentSecurityPolicy } from "./content-security-policy.js";
 import {
@@ -10,7 +14,7 @@ import {
   publicDocumentationPages,
 } from "./docs-pages.js";
 import { publicDocsSearchJson } from "./markdown-docs.js";
-import { favicon } from "./favicon.js";
+import { favicon, faviconUrl } from "./favicon.js";
 import { downloadsPage, homePage, publicPage404 } from "./templates.js";
 
 export { siteOrigin } from "./search-metadata.js";
@@ -20,7 +24,11 @@ export interface StaticAsset {
   content: string | Uint8Array;
 }
 
-function headers(archiveName: string, mcpbName?: string): string {
+function headers(
+  immutable: string[],
+  archiveName: string,
+  mcpbName?: string,
+): string {
   // Workers match paths only. Replace the HTML default for known files.
   const cache = (paths: string[], policy: string) =>
     paths
@@ -37,12 +45,14 @@ function headers(archiveName: string, mcpbName?: string): string {
 
 ${cache(["/assets/styles.css", "/assets/site.js", "/assets/login.js", "/assets/docs-search.json", "/:locale/assets/docs-search.json"], "public, max-age=60, must-revalidate")}
 
-${cache(["/client", "/client/*", "/downloads", "/assets/icons/*", "/assets/fonts/*", "/downloads/client/*", "/downloads/windows/*", "/downloads/mcpb/*", "/openapi/*"], "public, max-age=0, must-revalidate")}
+${cache(["/client", "/client/*", "/downloads", "/assets/icons/*", "/downloads/client/*", "/downloads/windows/*", "/downloads/mcpb/*", "/openapi/*"], "public, max-age=0, must-revalidate")}
+
+${cache(immutable, "public, max-age=31536000, immutable")}
 
 /favicon.svg
   Content-Type: image/svg+xml
   ! Cache-Control
-  Cache-Control: public, max-age=0, must-revalidate
+  Cache-Control: public, max-age=300, must-revalidate
 
 /downloads/windows/manifest.json
   Content-Type: application/json; charset=utf-8
@@ -117,6 +127,7 @@ export function createPublicStaticAssets(
   origin?: string,
 ): readonly StaticAsset[] {
   const assets = [
+    { path: "assets/login.js", content: readBrowserAsset("login") },
     { path: "assets/styles.css", content: styles },
     { path: "assets/site.js", content: readBrowserAsset("site") },
     { path: "assets/docs-search.json", content: publicDocsSearchJson() },
@@ -124,6 +135,21 @@ export function createPublicStaticAssets(
       path: `${locale}/assets/docs-search.json`,
       content: publicDocsSearchJson(locale),
     })),
+  ];
+  const versioned = assets.map(({ path, content }) => ({
+    path: publicAssetUrl("/" + path, content).slice(1),
+    content,
+  }));
+  versioned.push({ path: faviconUrl.slice(1), content: favicon });
+  // Locale-prefixed routes are served by the origin. Keep Worker rules
+  // exact so a missing name can never inherit a year-long lifetime.
+  const immutable = [
+    ...versioned
+      .filter(({ path }) => path.startsWith("assets/"))
+      .map(({ path }) => "/" + path),
+    ...publicWebFontFiles
+      .map(({ path }) => "/" + path)
+      .filter(isVersionedWebFont),
   ];
   const docAsset = ({
     url,
@@ -156,6 +182,7 @@ export function createPublicStaticAssets(
       },
     ]),
     ...assets,
+    ...versioned,
     {
       path: "downloads/index.html",
       content: localizedEntry(
@@ -234,7 +261,6 @@ export function createPublicStaticAssets(
     },
     { path: "404.html", content: publicPage404() },
     { path: "favicon.svg", content: favicon },
-    { path: "assets/login.js", content: readBrowserAsset("login") },
     ...publicIcons,
     ...publicWebFontFiles.map(({ path, source }) => ({
       path,
@@ -244,7 +270,11 @@ export function createPublicStaticAssets(
     })),
     {
       path: "_headers",
-      content: headers(distribution.archiveName, distribution.mcpbName),
+      content: headers(
+        immutable,
+        distribution.archiveName,
+        distribution.mcpbName,
+      ),
     },
     { path: "_redirects", content: redirects(distribution.archiveName) },
   ];

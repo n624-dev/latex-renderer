@@ -22,7 +22,11 @@ import {
   inspectDocumentFonts,
 } from "./font-check.js";
 import type { FontPreparationSnapshot } from "./font-preparation.js";
-import { fontReviewStore } from "./font-review-store.js";
+import {
+  releaseSnapshot,
+  type ReleaseAccess,
+  type ReleaseSource,
+} from "./font-release-snapshot.js";
 import { localFontDiagnosis } from "./local-font-diagnosis.js";
 import type { RendererSourceStore } from "./source-store.js";
 
@@ -50,11 +54,10 @@ interface Owner {
   database: RendererDatabase;
   environmentRoot: string;
   rendererVersion: string;
-  reviews: RendererDatabase;
-  register: Parameters<typeof fontReviewStore>[1];
+  source: ReleaseSource;
   // All three callbacks belong to the same authenticated local operation.
   current(): Context | undefined;
-  authorize: Parameters<ReturnType<typeof fontReviewStore>["forActor"]>[0];
+  authorize: ReleaseAccess;
   availability(
     actor: Snapshot["actor"],
     candidate: Snapshot["report"]["candidates"][number],
@@ -137,8 +140,7 @@ export async function buildPreparationObservations(
 ): Promise<{ current: () => Snapshot | undefined } | undefined> {
   const {
     database: db,
-    reviews,
-    register,
+    source: provider,
     rendererVersion,
     environmentRoot,
   } = owner;
@@ -154,17 +156,11 @@ export async function buildPreparationObservations(
       enabledSources[0] !== "github-releases" ||
       !Number.isSafeInteger(context.deadline) ||
       !db.raw.location() ||
-      reviews === db ||
-      reviews.raw.location() !== db.raw.location() ||
       db.raw.isTransaction
     )
       return;
     const { actor, runtimeDigest, deadline } = context;
     const input = fontCheckRequestSchema.parse(context.input);
-    const view = fontReviewStore(reviews, register).forActor(
-      (pin) => owner.authorize(pin),
-      ["github-releases"],
-    );
     function binding() {
       const { source, engine, entrypoint, paths } = fontDocument(
         db,
@@ -241,8 +237,7 @@ export async function buildPreparationObservations(
     function refresh(): Snapshot | undefined {
       if (
         owner.database !== db ||
-        owner.reviews !== reviews ||
-        owner.register !== register ||
+        owner.source !== provider ||
         owner.rendererVersion !== rendererVersion ||
         owner.environmentRoot !== environmentRoot ||
         !isDeepStrictEqual(context, owner.current()) ||
@@ -272,10 +267,11 @@ export async function buildPreparationObservations(
         readiness.set(index, ready);
       }
       // Match all names and resolve full pins within one fresh review snapshot.
-      const catalogue = view.releaseCatalogue(
-        report.items.map((item) => item.name ?? ""),
+      const catalogue = releaseSnapshot(
+        provider,
+        (pin) => owner.authorize(pin),
         deadline,
-      );
+      )?.catalogue(report.items.map((item) => item.name ?? ""));
       if (
         !catalogue ||
         catalogue.pages.length !== report.items.length ||
@@ -297,7 +293,7 @@ export async function buildPreparationObservations(
         if (guidance?.action !== "acquire" || !reviewed(guidance.entry.source))
           return;
       }
-      const now = register.now();
+      const now = provider.now();
       if (
         !Number.isSafeInteger(now) ||
         now >= deadline ||

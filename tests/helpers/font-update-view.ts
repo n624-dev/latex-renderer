@@ -1,5 +1,13 @@
 import type { FontUpdateView } from "@latex-renderer/contracts/font-supply";
 
+export const initialFontPolicy = {
+  enabled: false,
+  providers: ["google-fonts"],
+  allowUsers: false,
+  revision: 0,
+  fontsourcePaused: false,
+};
+
 export function fontUpdateFixture(revision = 18): FontUpdateView {
   return {
     sources: "unconfigured",
@@ -18,7 +26,7 @@ export function fontUpdateFixture(revision = 18): FontUpdateView {
     targets: [
       {
         id: 42,
-        provider: "official-pack",
+        provider: "debian-main",
         revision,
         configured: {
           enabled: true,

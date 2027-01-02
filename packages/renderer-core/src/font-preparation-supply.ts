@@ -3,11 +3,7 @@ import {
   fontInspectionSchema,
   type FontSource,
 } from "@latex-renderer/contracts/font-supply";
-import {
-  assertUserStorageQuota,
-  catalogueKey,
-  type RendererDatabase,
-} from "@latex-renderer/database";
+import { assertUserStorageQuota, catalogueKey } from "@latex-renderer/database";
 import {
   fontSupplyAdmission,
   fontSupplyIdentity,
@@ -29,7 +25,7 @@ import {
   type DebianReviewOwner,
   type ReadDebianPackage,
 } from "./font-debian-review.js";
-import { fontContentBudget } from "./font-pack-inventory.js";
+import { fontContentBudget, licenseBlobs } from "./font-content.js";
 import { matchesSupplyInspection } from "./font-preparation-staging.js";
 import {
   fontPreparationDigest,
@@ -37,15 +33,19 @@ import {
   type FontPreparationPlan,
   type FontPreparationSnapshot,
 } from "./font-preparation.js";
-import { bundledFontReviews } from "./font-review-ledger.js";
 import {
-  fontReviewStore,
-  type ExpectedInspection,
-} from "./font-review-store.js";
+  releaseSnapshot,
+  type ReleaseAccess,
+  type ReleaseSource,
+} from "./font-release-snapshot.js";
+import type { FontInspection } from "@latex-renderer/contracts/font-supply";
 import { dispatchApprovedFontSupply } from "./font-supply-dispatch.js";
 
 type Grant = NonNullable<ReturnType<FontSupplyOwner["current"]>>;
-type ReviewStore = ReturnType<typeof fontReviewStore>;
+type ExpectedInspection = (
+  pin: FontSource,
+  digest: string,
+) => { inspection: FontInspection; frameSha256: string } | undefined;
 
 // Each service has its own authenticated operation and protected review
 // inputs. None of these fields can be read from a slot or a receipt.
@@ -60,18 +60,9 @@ interface SupplyPreparation extends PreparationStorage {
   current(): Omit<Observations, "reviewed" | "credentialDigest"> | undefined;
 }
 
-interface ReleaseOperation extends SupplyPreparation {
-  reviews: RendererDatabase;
-  authorize: Parameters<ReviewStore["forActor"]>[0];
-}
-
-export interface ReleasePreparation extends ReleaseOperation {
-  register?: never;
-  expected?: never;
-}
-
-export interface DirectReleasePreparation extends ReleaseOperation {
-  register: Parameters<typeof fontReviewStore>[1];
+export interface ReleasePreparation extends SupplyPreparation {
+  source: ReleaseSource;
+  authorize: ReleaseAccess;
   expected: ExpectedInspection;
 }
 
@@ -97,47 +88,21 @@ export type WebReview = Omit<ReleasePreparation, "grant"> & {
 };
 type OfflineReview = RemoteReview | WebReview;
 
-function bundledReleaseReviews(owner: ReleasePreparation | OfflineReview) {
-  if ("register" in owner || "expected" in owner) return;
-  const pair = bundledFontReviews(owner.grant.deadline);
-  if (pair) return releaseReviews(owner, pair);
-}
-
-function releaseReviews(
-  owner: ReleaseOperation | OfflineReview,
-  proof: Pick<DirectReleasePreparation, "register" | "expected">,
-) {
-  const { reviews, db } = owner;
-  const { register } = proof;
-  const { ledger } = register;
-  const view = fontReviewStore(reviews, register).forActor(
-    (pin) => owner.authorize(pin),
-    ["github-releases"],
-  );
+function releaseReviews(owner: ReleasePreparation | OfflineReview) {
+  const { source } = owner;
+  const snapshot = () =>
+    owner.source === source
+      ? releaseSnapshot(
+          source,
+          (pin) => owner.authorize(pin),
+          owner.grant.deadline,
+        )
+      : undefined;
   return {
     source: "github-releases" as const,
-    expected: (pin: FontSource, digest: string) =>
-      ledger ? ledger.expected(pin, digest) : proof.expected(pin, digest),
-    resolve: view.release,
-    catalogue(names: readonly string[], deadline: number) {
-      if (
-        owner.reviews !== reviews ||
-        proof.register !== register ||
-        reviews.raw.location() !== db.raw.location()
-      )
-        return;
-      if (
-        ledger &&
-        ("register" in owner ||
-          "expected" in owner ||
-          ledger.deadline !== deadline ||
-          ledger.expected !== proof.expected)
-      )
-        return;
-      const snapshot = view.releaseCatalogue(names, deadline);
-      if (!snapshot || !ledger) return snapshot;
-      return { ...snapshot, sourceAuthorizationDigest: ledger.sha256 };
-    },
+    expected: (pin: FontSource, digest: string) => owner.expected(pin, digest),
+    resolve: (pin: FontSource) => snapshot()?.resolve(pin),
+    catalogue: (names: readonly string[]) => snapshot()?.catalogue(names),
   };
 }
 
@@ -209,7 +174,6 @@ function reviewContext(
     }
     const catalogueSnapshot = view.catalogue(
       s.report.items.map((item) => item.name ?? ""),
-      grant.deadline,
     );
     if (!catalogueSnapshot) return;
     const requests = new Map(s.local.requests);
@@ -306,13 +270,11 @@ function supplyContext(owner: SupplyPreparation, view: Reviews) {
   return { current, inspectionOwner };
 }
 
-// Both services open their own ledger instance. This projection stays valid
-// across the staging-to-ready transition. Only the store owns the quota hold.
+// Only the store owns the quota hold.
 export function offlineReleaseReview(
   owner: ReleasePreparation | OfflineReview,
 ) {
-  const view = bundledReleaseReviews(owner);
-  if (!view) throw unavailable();
+  const view = releaseReviews(owner);
   const context = reviewContext(owner, view);
   return {
     current: context.current,
@@ -343,31 +305,7 @@ export function releasePreparationAdmission(
   claimId: string,
   signal: AbortSignal,
 ): ReturnType<typeof fontSupplyAdmission> {
-  const view = bundledReleaseReviews(owner);
-  if (!view)
-    return fontSupplyAdmission(
-      owner.db,
-      { current: () => undefined, approved: () => undefined },
-      claimId,
-      signal,
-    );
-  return supplyAdmission(owner, view, index, claimId, signal);
-}
-
-// Direct fixtures only. Never fall back to caller approvals on ledger failure.
-export function directReleasePreparationAdmission(
-  owner: DirectReleasePreparation,
-  index: number,
-  claimId: string,
-  signal: AbortSignal,
-): ReturnType<typeof fontSupplyAdmission> {
-  return supplyAdmission(
-    owner,
-    releaseReviews(owner, owner),
-    index,
-    claimId,
-    signal,
-  );
+  return supplyAdmission(owner, releaseReviews(owner), index, claimId, signal);
 }
 
 export function debianPreparationAdmission(
@@ -429,11 +367,10 @@ function suppliedBatch(
       .map((file) => file.entry.source.artifact.sha256),
   );
   for (const { entry, inspection, output, chargedBytes } of plan.files) {
-    if (!entry.license || !inspection) throw unavailable();
-    const { licenseText, evidence, documents: docs } = entry.license;
+    if (!inspection) throw unavailable();
     count(entry.source.artifact);
     if (!acquire) required.add(entry.source.artifact.sha256);
-    const proof = [licenseText, evidence, ...docs.map((d) => d.blob)];
+    const proof = licenseBlobs(entry.license);
     const registration = fontContentBudget();
     for (const blob of [
       entry.original,
@@ -488,18 +425,7 @@ export async function prepareReleaseFonts(
   signal: AbortSignal,
 ): ReturnType<typeof prepareDurableFonts> {
   if (signal.aborted) return "cancelled";
-  const view = bundledReleaseReviews(owner);
-  if (!view) return "blocked";
-  return prepareSupply(owner, view, supply, signal);
-}
-
-// Direct fixtures only, paired with directReleasePreparationAdmission.
-export function prepareDirectReleaseFonts(
-  owner: DirectReleasePreparation,
-  supply: Supply,
-  signal: AbortSignal,
-): ReturnType<typeof prepareDurableFonts> {
-  return prepareSupply(owner, releaseReviews(owner, owner), supply, signal);
+  return prepareSupply(owner, releaseReviews(owner), supply, signal);
 }
 
 export async function prepareDebianFonts(

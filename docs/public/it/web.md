@@ -4,10 +4,10 @@ category: Applicazione web
 title: Convertire documenti nel browser
 description: Crea un PDF da un file TeX o ZIP e consulta i risultati delle conversioni precedenti.
 navOrder: 12
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "1605ae2138b0"
-translatedFrom: "ef14368d1581"
+revision: "b41807e9f5b8"
+translatedFrom: "a0f49b052cc2"
 ---
 
 ## Creare un PDF nel browser {#ブラウザでpdfへ変換}
@@ -28,17 +28,23 @@ Scegli una cartella o uno ZIP e premi **Carica senza convertire** per salvare un
 
 Il limite di tre processi include quelli con stato sconosciuto. Se ci sono documenti in attesa, scegli **Invia di nuovo** al ripristino della connessione. Il browser riprende a controllare i processi accettati.
 
+Se converti più documenti separatamente sul telefono, apri **Altre azioni** nella riga della conversione non riuscita e seleziona **Scegli file corretti**.
+
 Per usare un motore diverso da LuaLaTeX, selezionalo in **Destinazione e opzioni di output → Motore**. L’[ambiente di rendering](/app/environment/) mostra i motori disponibili e le verifiche di PDF e SVG. pLaTeX e upLaTeX richiedono la collezione giapponese sul server.
 
-**Verifica font** Apri il sorgente caricato o il menu di una revisione salvata. La verifica usa il motore e i font selezionati. Non scarica né sostituisce font. Salva le modifiche in una nuova revisione. **Testo di esempio (facoltativo, fino a 32 unità UTF-16)** — Si verificano solo caratteri isolati se il Runtime identifica una sola variante. Anche i caratteri non verificati potrebbero essere disponibili. La sola registrazione non conferma il caricamento, la composizione dei glifi o l’incorporamento nel PDF. Controlla il log e il PDF.
+**Verifica font** Apri il sorgente caricato o il menu di una revisione salvata. La verifica usa il motore e i font selezionati. Non scarica né sostituisce font. Salva le modifiche in una nuova revisione. **Testo di esempio (facoltativo)** Usa al massimo 32 caratteri. Alcuni, come le emoji, contano doppio. La sola registrazione non conferma il caricamento, la composizione dei glifi o l’incorporamento nel PDF. Controlla il log e il PDF.
 
-**[Font aggiuntivi](/app/fonts/)** — Indica versione, nome e testo completo della licenza al caricamento. Scegli i font nelle opzioni di conversione o al salvataggio di una revisione nell’editor. Solo gli amministratori possono condividerli. Serve LuaLaTeX o XeLaTeX. I font variabili richiedono LuaLaTeX. Fino a 16 file e 64 MiB in totale. Salva la revisione per usare i font nella prossima anteprima. I lavori esistenti mantengono questa versione. Disattivarla blocca le nuove conversioni. Non si può eliminare se un lavoro o una revisione la usa.
+**[Caratteri](/app/fonts/)** Controlla lo spazio usato. Seleziona un nome per vedere gli stili, la data di aggiunta e la licenza. Prima di condividere, verifica le restrizioni di incorporamento di ogni stile.
 
-Prima di ripetere la conversione, controlla nel menu della revisione i nomi dei file, le versioni e gli ID dei font salvati.
+Scegli un’origine consentita. Cerca per nome in Google Fonts e Fontsource o inserisci parte del nome del pacchetto Debian. Per Fontsource scegli un sottoinsieme. Si usa la versione più recente in WOFF2. Per GitHub Releases inserisci `owner/repository` e scegli un file. È preselezionata la versione stabile più recente. Il caricamento di file ha un’autorizzazione separata.
 
-Prima di ripetere la conversione, controlla i nomi dei file, le versioni e gli ID dei caratteri fissati nel risultato o nel menu della cronologia. Il PDF originale resta invariato. Le versioni correnti non sostituiscono quelle non verificabili. I dettagli della conversione mostrano anche la famiglia e lo stile del carattere, se disponibili. Per i caratteri usati nel PDF, consulta i dettagli di produzione.
+Tutti gli stili e le famiglie collegate vengono aggiunti insieme. Scegli i font nelle opzioni di conversione o al salvataggio di una revisione nell’editor. Serve LuaLaTeX o XeLaTeX. I font variabili richiedono LuaLaTeX. Scegli fino a 16 gruppi. Il limite complessivo per tutti gli stili è di 64 file e 64 MiB. Salva la revisione per usare i font nella prossima anteprima. I lavori esistenti mantengono questa versione. Disattivarla blocca le nuove conversioni. Non si può eliminare se un lavoro o una revisione la usa. Dopo aver eliminato un progetto, le sue revisioni non impediscono più di eliminare il font.
 
-Per nuove condivisioni devono risultare registrati, tra gli altri, i diritti di condivisione e distribuzione dell’originale. Il caricamento e l’importazione di pacchetti non firmati non consentono ancora di registrarli. I font già condivisi restano disponibili.
+Prima di ripetere la conversione, controlla i nomi dei file e le versioni dei caratteri fissati nel risultato o nel menu della cronologia. Il PDF originale resta invariato. Le versioni correnti non sostituiscono quelle non verificabili. I dettagli della conversione mostrano anche la famiglia e lo stile del carattere, se disponibili. Per i caratteri usati nel PDF, consulta i dettagli di produzione.
+
+I font caricati sono privati. Solo gli amministratori possono condividere i propri font. Gli altri utenti possono leggere l’originale tramite TeX. Condividi solo se la ridistribuzione è consentita.
+
+Controlla le condizioni di ogni file prima di condividerlo. Un divieto visualizzato non blocca l’azione. Spetta all’amministratore stabilire se la condivisione è consentita.
 
 ## Modificare un documento nel browser {#ブラウザーで文書を編集する}
 
@@ -64,6 +70,8 @@ L’editor usa UTF-8. Apri i file Shift_JIS o EUC-JP in un editor di testo con l
 All’inizio viene generata solo l’anteprima PNG della prima pagina. Le altre vengono generate quando le apri. Il PDF completato può essere scaricato mentre le anteprime sono in preparazione. Consulta [Ottenere PDF, PNG e SVG](/it/docs/outputs/).
 
 ## Aprire documenti e risultati precedenti {#以前の文書や結果を開く}
+
+Gli orari seguono il fuso orario del browser. Se cambia l’ora, confronta il simbolo ① o ② accanto all’orario con i valori sotto il titolo.
 
 - La **[Cronologia](/app/history/)** mostra l’avanzamento e i file prodotti. Puoi riaprire la stessa pagina dei risultati dopo aver chiuso il browser.
 - In **[Progetti](/app/projects/)** trovi documenti e revisioni salvati. Per convertire sorgenti precedenti, apri la revisione e fai clic su **Converti di nuovo**.

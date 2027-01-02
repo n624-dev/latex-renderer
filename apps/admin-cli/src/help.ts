@@ -1,7 +1,7 @@
 import { pickFields } from "./picker.js";
 import { keyWords } from "./terminal.js";
 import { formatTerminal } from "../../../packages/server-setup-core/src/terminal-messages.mjs";
-import { fontLabels } from "./font-updates.js";
+import { fontLabels, fontSaveHelp, fontUpdateHelp } from "./font-updates.js";
 import { fontsourceLabels } from "./system-status.js";
 import { commandLabels, optionLabels, conditionLabels } from "./labels.js";
 import { adminLabels, locale, words } from "./terminal.js";
@@ -82,7 +82,7 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   system: ["Inspect status and runtime settings", "system status"],
   "system status": ["Read system status, including the effective output mode and output protection", "system status --json"],
   "system font-updates": [fontLabels.fontUpdates, "system font-updates --json"],
-  "system set-font-updates": [fontLabels.fontPreferences, "system set-font-updates 1 --expected-revision 0 --enabled on --normal-updates off --security-updates on --reason Review --yes"],
+  "system set-font-updates": [fontLabels.fontPreferences, "system set-font-updates 1 --expected-revision 0 --enabled on --normal-updates on --security-updates off --reason Review --yes"],
   "system preview-fontsource": [fontsourceLabels.fontsourcePreview, "system preview-fontsource"],
   "system confirm-fontsource": [fontsourceLabels.fontsourceConfirm, "system confirm-fontsource --preview-token <preview-token> --yes"],
   "system config": ["Read current runtime settings and their effective sources", "system config --json"],
@@ -157,7 +157,6 @@ const optionDescriptions: Readonly<Record<string, string>> = {
 };
 
 const conditions: Readonly<Record<string, string>> = {
-  "users requests approve": humanText("providerEmail"),
   "users get":
     "system config set max_user_active_jobs 3 --user <id> --reason Capacity --yes\nsystem config reset max_user_storage_bytes --user <id> --reason Capacity --yes",
   "maintenance enable": humanText("emergencyStop"),
@@ -211,24 +210,28 @@ export function configureAdminHelp(command: Command, path = ""): void {
       path === "api-keys create"
         ? words.pickHelp + "\n" + formatTerminal(words.pickKeys, { keys: "▲▼" })
         : undefined,
-      path === "api-keys rotate" ? keyWords.theOldKeyWillBeRevoked : undefined,
+      path === "api-keys rotate" ? humanText("rotationEffect") : undefined,
       path === "api-keys create"
         ? [
             keyWords.renderingKey + " (render:create, render:read:own)",
             keyWords.advancedActions + " (--scope)",
           ].join("\n")
         : undefined,
-      path === "system apply-retention" || path === "backup retention set"
+      path === "system apply-retention" ||
+      path === "backup retention set" ||
+      path === "system confirm-fontsource"
         ? formatTerminal(words.planHelp, {
             option:
-              path === "backup retention set"
+              path !== "system apply-retention"
                 ? "--preview-token"
                 : "--plan-hash",
           })
         : undefined,
-      path === "system set-font-updates"
-        ? fontLabels.fontUpdatesOff
-        : undefined,
+      path === "system font-updates"
+        ? fontUpdateHelp.join("\n")
+        : path === "system set-font-updates"
+          ? fontSaveHelp.join("\n")
+          : undefined,
       path === "system confirm-fontsource"
         ? fontsourceLabels.fontsourceRisk
         : undefined,

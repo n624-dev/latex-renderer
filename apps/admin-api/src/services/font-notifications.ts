@@ -10,7 +10,7 @@ const observation = z.object({
 });
 const evidence = z.union([
   observation.extend({
-    cause: z.enum(["font_update_available", "font_pack_update_available"]),
+    cause: z.literal("font_update_available"),
     result: z.enum(["available", "applied", "withdrawn"]),
   }),
   observation.extend({
@@ -94,9 +94,34 @@ export function fontSignal(input: FontEvidence) {
   return {
     cause: item.cause,
     fingerprint: fontFingerprint(item.cause, item.target),
+    target: item.target,
     order,
     active: activeResult[item.result],
   };
+}
+
+// An automatic failure refers to an update target. Check the current
+// registrations, since a failed attempt may have produced no files.
+export function fontNotificationScope(
+  database: RendererDatabase,
+  target: string | number,
+): "shared" | "private" | undefined {
+  const row =
+    typeof target === "string"
+      ? database.raw
+          .prepare("SELECT scope FROM font_versions WHERE id=?")
+          .get(target)
+      : database.raw
+          .prepare(
+            `SELECT f.scope FROM font_update_operations o
+        JOIN font_update_registrations r ON r.operation_id=o.id
+        JOIN font_versions f ON f.id=r.font_id
+        WHERE o.target_id=? AND o.role='active'
+        ORDER BY f.scope='shared' DESC LIMIT 1`,
+          )
+          .get(target);
+  const scope = row?.scope;
+  return scope === "shared" || scope === "private" ? scope : undefined;
 }
 
 // A staged or running generation is not a successful switch. Ignore manual

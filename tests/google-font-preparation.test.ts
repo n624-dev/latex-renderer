@@ -12,7 +12,7 @@ import * as dispatch from "../packages/renderer-core/src/font-dispatch.js";
 import { prepareGoogleFonts } from "../packages/renderer-core/src/google-font-preparation.js";
 import { googleFontFamily } from "../packages/renderer-core/src/google-fonts.js";
 import { fixture } from "./fixtures/google-fonts.js";
-import { runtime } from "./fixtures/official-font-pack.js";
+import { runtime } from "./fixtures/font-source.js";
 import { blob } from "./helpers/font-evidence.js";
 import { defined } from "./helpers/assert-defined.js";
 

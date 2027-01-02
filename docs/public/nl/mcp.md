@@ -4,10 +4,10 @@ category: AI en MCP
 title: AI-verbindingen (Deze site)
 description: Verbind Remote MCP via OAuth of werk rechtstreeks met lokale bestanden via Local MCP.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "5359643c3b98"
-translatedFrom: "14adf7f5886f"
+revision: "3701b63dca8f"
+translatedFrom: "6881d0cf72fe"
 ---
 
 Volg deze stappen als je een account op deze site hebt. [AI-verbindingen (Je eigen server)](/nl/docs/ai-connections/)
@@ -187,7 +187,7 @@ Geef `idempotencyKey` door aan `create_project`. Blijft het antwoord uit, probee
 
 Controleer de tools en `get_renderer_capabilities`. Lokaal toont het rapport beschikbaarheid en alternatieven met elke actieve rendersleutel. Zonder rapport is ondersteuning onzeker. Omgeving en ziplimieten vereisen `render:create`. Controleer onderstaande rechten.
 
-`render:fonts:prepare` — Local MCP mag alleen privélettertypen van de sleuteleigenaar ophalen en registreren. Zonder deze optie verschijnt het hulpmiddel niet in de lijst. Het is nog niet beschikbaar. Een beheerder moet dit recht selecteren bij de uitgifte van een nieuwe API-sleutel voor rendering. Ook `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` zijn vereist. Bestaande sleutels krijgen dit recht niet bij vervanging, updates of opnieuw verbinden. [Gewijzigde rechten sinds v1.12.2 Stable](/nl/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP mag alleen privélettertypen van de sleuteleigenaar ophalen en registreren. Zonder deze optie verschijnt het hulpmiddel niet in de lijst. Totdat het hulpmiddel beschikbaar is, verschijnt dit recht niet in het webformulier voor het uitgeven van sleutels. Ook `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` zijn vereist. Bestaande sleutels krijgen dit recht niet bij vervanging, updates of opnieuw verbinden. [Gewijzigde rechten sinds v1.12.2 Stable](/nl/docs/updates/#permission-changes)
 
 ## Werken met lokale bestanden {#ローカルファイルを直接扱う}
 

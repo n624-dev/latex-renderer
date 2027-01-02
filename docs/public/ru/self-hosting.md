@@ -4,10 +4,10 @@ category: Самостоятельное размещение
 title: Эксплуатация LaTeX Renderer на своём сервере
 description: Выберите поддерживаемую конфигурацию, подготовьте хост и установите сервис с обновлениями и резервным копированием.
 navOrder: 63
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "538776cb3d38"
-translatedFrom: "177a5a6c6278"
+revision: "65b5fd1093d5"
+translatedFrom: "59e725762d10"
 ---
 
 ## Варианты установки {#現在の提供状況}
@@ -143,7 +143,7 @@ OpenAI не указывает хосты доставки. Если они из
 
 - [Ограничения для вложений](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Передача через агент (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - Общие лимиты вызовов задают `GATEWAY_MAX_OPERATIONS` (256 на процесс) и `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (обычно 32 на профиль). `0` снимает соответствующее ограничение. Чтобы разрешить больше двух вызовов, увеличьте или удалите старое значение `GATEWAY_MAX_OPERATIONS=2`.
-- `GATEWAY_QUEUE_WAIT_MS` обычно позволяет ждать 10000 мс. `0` означает немедленный отказ. Очередь ограничивают `GATEWAY_MAX_QUEUED` (16 всего) и `GATEWAY_MAX_QUEUED_PER_PROFILE` (обычно 4 на профиль). Если очередь заполнена или время ожидания истекло, шлюз возвращает `gateway_busy`.
+- `GATEWAY_QUEUE_WAIT_MS` обычно позволяет ждать 10000 мс. `0` означает немедленный отказ. Очередь ограничивают `GATEWAY_MAX_QUEUED` (16 всего) и `GATEWAY_MAX_QUEUED_PER_PROFILE` (обычно 4 на профиль). Если очередь заполнена или время ожидания истекло, шлюз возвращает `gateway_busy`. Ограничение также действует при ожидании начала скачивания.
 - Ответы больше `GATEWAY_ORDINARY_RESPONSE_BYTES` (по умолчанию 160 KiB) целиком учитываются в `GATEWAY_LARGE_BUDGET_BYTES` (по умолчанию 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` ограничивает каждый ответ (в примере 24 MiB). При достижении общего лимита или лимита профиля (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) новые вызовы и чтение по HTTPS и файловому каналу агента приостанавливаются. Отмена остаётся доступной. Если ответ занимает слот или память, на доставку по умолчанию отводится 60 секунд с момента готовности независимо от размера ответа (`GATEWAY_REPLY_DELIVERY_MS`). См. [ограничения памяти служб](#service-memory-limits) и [полную таблицу настроек](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` по умолчанию скрывает прямую загрузку. `test` открывает её указанным профилям, `on` всем профилям. Оба режима требуют `mcp:render`. С полными правами по умолчанию доступны 74 инструмента, с загрузкой 77. Скачивание и импорт по URL работают независимо.

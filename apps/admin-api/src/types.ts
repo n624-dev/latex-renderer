@@ -41,8 +41,29 @@ export interface AdminDependencies extends RenderStorageLimits {
   hostnameEvidence?: ReturnType<
     typeof import("./services/hostname-evidence.js").hostnameEvidence
   >;
+  // Trusted service wiring only. Saving a policy never activates intake.
+  fontFamilyIntake?: {
+    service?: ReturnType<
+      typeof import("./services/font-fetch-service.js").fontFetchService
+    >;
+    hold?: () => () => void;
+    current?: () => boolean;
+    debian?:
+      import("@latex-renderer/renderer-core").DebianFetchPolicy | undefined;
+  };
   fontInspection?: { workerUid: number };
   backupControls?: ReturnType<typeof createBackupControls>;
+  // Read-only scheduler observation for this exact target and policy.
+  // No reader means no scheduler. A reader without a current answer returns null.
+  fontUpdateActivity?: (target: {
+    ownerId: string;
+    targetId: number;
+    revision: number;
+    fontId: string;
+    provider: import("@latex-renderer/contracts/font-supply").FontProvider;
+    scope: "shared" | "private";
+    policyRevision: number;
+  }) => boolean | null;
   fontNotificationEvidence?: () => readonly import("./services/font-notifications.js").FontEvidence[];
   notificationDelivery?: import("./services/notification-delivery.js").NotificationDelivery;
   refreshNotifications?: () => Promise<void>;

@@ -4,10 +4,10 @@ category: Webapp
 title: Documenten omzetten in de browser
 description: Maak een PDF van een TeX-bestand of ZIP-archief en bekijk de resultaten van eerdere conversies.
 navOrder: 12
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "44bfba35f55b"
-translatedFrom: "ef14368d1581"
+revision: "c926e1dd04a6"
+translatedFrom: "a0f49b052cc2"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}
@@ -28,17 +28,23 @@ Kies een map of ZIP en klik op **Uploaden zonder conversie** om een tijdelijke S
 
 Taken met een onbekende status tellen mee voor de limiet van drie. Staan er documenten in de wacht, kies dan **Opnieuw verzenden** zodra de verbinding is hersteld. De browser volgt de geaccepteerde taken weer.
 
+Als je op je telefoon meerdere documenten afzonderlijk converteert, open je **Meer acties** op de rij van de mislukte conversie en kies je **Gecorrigeerde bestanden kiezen**.
+
 Wil je een andere engine dan LuaLaTeX gebruiken, kies die dan onder **Bestemming en uitvoeropties → Engine**. In de [renderomgeving](/app/environment/) zie je welke engines beschikbaar zijn en of PDF en SVG zijn gecontroleerd. Voor pLaTeX en upLaTeX moet de Japanse taalcollectie op de server aanwezig zijn.
 
-**Lettertypen controleren** Open de geüploade bron of het menu van een opgeslagen revisie. De controle gebruikt de gekozen engine en lettertypen. Er worden geen lettertypen gedownload of vervangen. Sla wijzigingen op als een nieuwe revisie. **Voorbeeldtekst (optioneel, maximaal 32 UTF-16-eenheden)** — Alleen losse tekens worden gecontroleerd als de Runtime één lettertypevariant herkent. Ongecontroleerde tekens kunnen beschikbaar zijn. Registratie alleen bevestigt het laden, de vormgeving van tekens of de insluiting in de PDF niet. Controleer het logboek en de PDF.
+**Lettertypen controleren** Open de geüploade bron of het menu van een opgeslagen revisie. De controle gebruikt de gekozen engine en lettertypen. Er worden geen lettertypen gedownload of vervangen. Sla wijzigingen op als een nieuwe revisie. **Voorbeeldtekst (optioneel)** Gebruik maximaal 32 tekens. Sommige tekens, zoals emoji, tellen dubbel. Registratie alleen bevestigt het laden, de vormgeving van tekens of de insluiting in de PDF niet. Controleer het logboek en de PDF.
 
-**[Extra lettertypen](/app/fonts/)** — Geef bij het uploaden de versie, licentienaam en volledige tekst op. Kies lettertypen in de conversieopties of bij het opslaan van een revisie in de editor. Alleen beheerders kunnen ze delen. Vereist LuaLaTeX of XeLaTeX. Variabele lettertypen vereisen LuaLaTeX. Maximaal 16 bestanden en 64 MiB in totaal. Sla de revisie op om de lettertypen in het volgende voorbeeld te gebruiken. Bestaande taken behouden deze versie. Uitschakelen blokkeert nieuwe conversies. Verwijderen kan alleen als geen taak of revisie deze versie gebruikt.
+**[Lettertypen](/app/fonts/)** Bekijk het opslaggebruik. Selecteer een naam om de stijlen, de datum van toevoeging en de licentie te bekijken. Controleer vóór het delen per stijl de beperkingen voor insluiten.
 
-Controleer vóór de volgende conversie in het revisiemenu de vastgelegde bestandsnamen, versies en ID’s van de lettertypen.
+Kies een toegestane bron. Zoek op naam in Google Fonts en Fontsource of voer een deel van de Debian-pakketnaam in. Kies bij Fontsource een subset. De nieuwste versie in WOFF2 wordt gebruikt. Voer bij GitHub Releases `owner/repository` in en kies een bestand. De nieuwste stabiele versie is voorgeselecteerd. Voor uploads geldt een aparte toestemming.
 
-Controleer vóór de nieuwe conversie de bestandsnamen, versies en ID’s van de vastgezette lettertypen in het resultaat of het geschiedenismenu. De oorspronkelijke PDF blijft ongewijzigd. De huidige versies vervangen geen onverifieerbare versies. De conversiedetails tonen ook de lettertypefamilie en stijl als deze beschikbaar zijn. Bekijk de productiedetails voor de lettertypen in de PDF.
+Alle stijlen en gekoppelde families worden samen toegevoegd. Kies lettertypen in de conversieopties of bij het opslaan van een revisie in de editor. Vereist LuaLaTeX of XeLaTeX. Variabele lettertypen vereisen LuaLaTeX. Kies maximaal 16 groepen. Alle stijlen samen mogen hoogstens 64 bestanden en 64 MiB omvatten. Sla de revisie op om de lettertypen in het volgende voorbeeld te gebruiken. Bestaande taken behouden deze versie. Uitschakelen blokkeert nieuwe conversies. Verwijderen kan alleen als geen taak of revisie deze versie gebruikt. Na verwijdering van een project blokkeren de revisies ervan het verwijderen van het lettertype niet meer.
 
-Voor nieuwe deelacties moeten onder meer de rechten om het lettertype te delen en het origineel te verspreiden vastliggen. Bij het uploaden en importeren van niet-ondertekende pakketten kan dat nog niet. Eerder gedeelde lettertypen blijven beschikbaar.
+Controleer vóór de nieuwe conversie de bestandsnamen en versies van de vastgezette lettertypen in het resultaat of het geschiedenismenu. De oorspronkelijke PDF blijft ongewijzigd. De huidige versies vervangen geen onverifieerbare versies. De conversiedetails tonen ook de lettertypefamilie en stijl als deze beschikbaar zijn. Bekijk de productiedetails voor de lettertypen in de PDF.
+
+Uploads zijn privé. Alleen beheerders kunnen hun eigen lettertypen delen. Anderen kunnen het origineel via TeX lezen. Deel alleen als herdistributie is toegestaan.
+
+Controleer de voorwaarden van elk bestand voordat u het deelt. Een weergegeven verbod blokkeert de actie niet. De beheerder moet bepalen of delen is toegestaan.
 
 ## Een document bewerken in de browser {#ブラウザーで文書を編集する}
 
@@ -64,6 +70,8 @@ De editor gebruikt UTF-8. Open bestanden in Shift_JIS of EUC-JP in een tekstedit
 Aanvankelijk wordt alleen het PNG-voorbeeld van de eerste pagina gemaakt. Andere pagina's worden gemaakt wanneer je ze opent. Je kunt de voltooide PDF downloaden terwijl de voorbeelden worden voorbereid. Zie [PDF, PNG en SVG downloaden](/nl/docs/outputs/).
 
 ## Eerdere documenten en resultaten openen {#以前の文書や結果を開く}
+
+Tijden volgen de tijdzone van uw browser. Als het tijdsverschil verandert, vergelijk dan ① of ② naast de tijd met de waarden onder de titel.
 
 - **[Geschiedenis](/app/history/)** toont de voortgang en de uitvoerbestanden. Ook na het sluiten van de browser kun je naar dezelfde resultatenpagina terugkeren.
 - **[Projecten](/app/projects/)** toont de opgeslagen documenten en revisies. Open een revisie en klik op **Opnieuw converteren** om eerdere invoer opnieuw te gebruiken.

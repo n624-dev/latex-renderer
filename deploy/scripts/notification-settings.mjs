@@ -24,7 +24,6 @@ export const kinds = [
   "updater_unavailable",
   "font_unavailable",
   "font_update_available",
-  "font_pack_update_available",
   "font_license_changed",
   "font_security_issue",
   "font_original_damaged",

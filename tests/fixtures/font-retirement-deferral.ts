@@ -7,8 +7,7 @@ import {
   beginFontRetirementCheck,
   fontRetirementStatus,
 } from "../../packages/database/src/font-retirement-deferral.js";
-import { packSwitchVerifier } from "../../packages/renderer-core/src/font-pack-evidence.js";
-import { packGeneration } from "./font-pack-generation.js";
+import { fontGeneration } from "./font-generation.js";
 import { fontUpdateWorker } from "../helpers/font-evidence.js";
 
 export async function deferralFixture() {
@@ -29,9 +28,9 @@ export async function deferralFixture() {
       createdBy: "test",
       timestamp: "date",
     });
-  const pack = packGeneration(db, root);
-  const { target } = pack;
-  const activate = packActivator(pack, root);
+  const provider = fontGeneration(db, root);
+  const { target } = provider;
+  const activate = generationActivator(provider, root);
   const first = await activate(1);
   const second = await activate(2);
   const active = await activate(3);
@@ -44,7 +43,7 @@ export async function deferralFixture() {
     db,
     path,
     root,
-    pack,
+    provider,
     target,
     first,
     second,
@@ -56,25 +55,24 @@ export async function deferralFixture() {
   };
 }
 
-export function packActivator(
-  pack: ReturnType<typeof packGeneration>,
+export function generationActivator(
+  provider: ReturnType<typeof fontGeneration>,
   root: string,
 ) {
-  const { updates } = pack;
+  const { updates } = provider;
   let expectedActive: string | null = null;
   async function activate(version: number) {
-    const op = pack.start(version);
+    const op = provider.start(version);
     await op.stage();
     await updates.switchSelection(
       root,
       {
         id: op.id,
-        revision: pack.revision(),
+        revision: provider.revision(),
         expectedActive,
         action: "activate",
       },
       fontUpdateWorker(),
-      packSwitchVerifier(op.source),
     );
     expectedActive = op.id;
     return op.id;

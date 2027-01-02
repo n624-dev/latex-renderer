@@ -1,11 +1,15 @@
 Choose an API key to replace
 
-> 1. Report  Editorial  demo  render  Jan 5 10:00  Active
+> 1. Report  Jan 5, 2001 10:00
   0. Back
 
 Use ↑↓ and Enter, or type a number
 
-This will replace the API key Report (Editorial, Jan 5 10:00). This cannot be undone.
-The old key will be revoked and a new key issued. The old value will stop working immediately.
-Apply these changes? [y/N]
+Replace the API key Report?
+
+  Service account  Editorial
+  Created          Jan 5, 2001 10:00
+
+The current key will stop working immediately.
+[y/N]
 >

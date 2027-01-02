@@ -2794,7 +2794,7 @@ describe("Remote MCP HTTP server", () => {
       // Only the shared local brand icon and stylesheet may load on this form.
       const html = await consent.text();
       expect(html).toContain(
-        '<header class="top full"><a class="brand" href="/"><img src="/favicon.svg" width="22" height="22" alt="" referrerpolicy="no-referrer">LaTeX Renderer</a>',
+        '<header class="top full"><a class="brand" href="/"><img src="/favicon.svg" width="22" height="22" alt="" referrerpolicy="no-referrer"><bdi>LaTeX Renderer</bdi></a>',
       );
       expect(html).toContain('method="post" action="/oauth/authorize"');
       expect(html.match(/<img\b[^>]*>/gi)).toEqual([
@@ -2807,7 +2807,10 @@ describe("Remote MCP HTTP server", () => {
         `<div class="top-end consent-account">${icon("account")}<bdi>Remote User</bdi></div></header>`,
       );
       expect(html).not.toMatch(/access-jwt|access-subject|user@example.test/);
+      expect(html).toContain('<bdi dir="ltr">latex.example.com</bdi>');
       expect(html.match(/<link\b[^>]*>/gi)).toEqual([
+        '<link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg">',
+        '<link rel="apple-touch-icon" href="/favicon.svg">',
         '<link rel="stylesheet" href="/assets/styles.css">',
       ]);
       expect(html).not.toMatch(/<script|<style|<base|style="/);

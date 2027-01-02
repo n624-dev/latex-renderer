@@ -4,9 +4,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Writable } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
+import { planFetchedFont } from "@latex-renderer/database/font-handoff";
 import { sha256Hex } from "@latex-renderer/shared";
 import * as docker from "../apps/renderer-worker/src/docker.js";
 import {
+  inspectServerIcon,
+  inspectFetchedFontIsolated,
   inspectFontArchiveIsolated,
   inspectFontIsolated,
   inspectFontSupplyIsolated,
@@ -89,6 +92,10 @@ it("binds every face to the same unchanged input and computes eligibility across
     second = defined(faces[1]);
   const variable = {
     ...second,
+    fsType: 0xffff,
+    version: "",
+    licenseName: "Example License",
+    licenseText: "Example License\nConditions",
     legacyFamily: "別名",
     variable: true,
     axes: [{ tag: "wght", min: 100, default: 400, max: 900 }],
@@ -132,8 +139,19 @@ it("rejects forged, incomplete, ambiguous or excessively large replies", () => {
     { path: "/work/name" },
     ...[
       { index: 0 },
-      { fsType: 2 },
+      { fsType: 65536 },
+      { fsType: 1.25 },
+      { fsType: -1 },
       { fsType: undefined },
+      { version: "a".repeat(513) },
+      { licenseName: "https://example.invalid/" },
+      { licenseName: "x".repeat(129) },
+      { licenseText: "file:///unsafe" },
+      { licenseText: "条件".repeat(2049) },
+      { licenseText: "untrusted\u202e" },
+      { licenseText: "bad\0" },
+      { licenseText: "\ud800" },
+      { licenseUrl: "https://example.invalid/" },
       { family: "bad\nname" },
       { colorTables: undefined },
       { variable: true },
@@ -274,6 +292,56 @@ it.each(["zip", "reviewed-zip", "debian-main"])(
     const wire = Buffer.concat(f.received);
     expect(wire.subarray(0, 32).toString("hex")).toBe(sha256Hex(input));
     expect(wire.subarray(mode === "zip" ? 32 : 100)).toEqual(input);
+    expect(f.cleanup).toHaveBeenCalledWith(id, true);
+  },
+);
+
+it("binds the icon reader to a private sandbox and refuses short pixel output", async () => {
+  const f = fixture();
+  f.stdin.once("finish", () => {
+    f.stdout.emit("data", Buffer.alloc(32));
+    f.close(0);
+  });
+  const journal = {
+    record: vi.fn().mockResolvedValue(undefined),
+    clear: vi.fn().mockResolvedValue(undefined),
+  };
+  await expect(
+    inspectServerIcon(config, Buffer.from("png"), f.controller.signal, journal),
+  ).rejects.toMatchObject({ status: 503 });
+  const args = defined(f.command.mock.calls[1])[0];
+  expect(args).toContain(
+    "type=bind,src=" +
+      resolve("deploy/scripts/server-icon.mjs") +
+      ",dst=/work/server-icon.mjs,readonly",
+  );
+  expect(args[args.indexOf("--network") + 1]).toBe("none");
+  expect(args).toContain("--read-only");
+  expect(args).toContain("seccomp=" + config.seccompProfile);
+  expect(args.slice(-2)).toEqual(["server-icon", "3"]);
+  expect(f.cleanup).toHaveBeenCalledBefore(journal.clear);
+});
+it.each(["zip", "deb"])(
+  "isolates fetched %s without a declaration or caller member path",
+  async (ext) => {
+    const f = fixture();
+    const input = Buffer.from("opaque");
+    const file = { filename: "asset." + ext, original: identity(input) };
+    const reply = Buffer.from("opaque reader response");
+    f.stdin.once("finish", () => {
+      f.stdout.emit("data", reply);
+      f.close(0);
+    });
+    await expect(
+      inspectFetchedFontIsolated(config, file, input, f.controller.signal),
+    ).resolves.toEqual(reply);
+    const args = defined(f.command.mock.calls[1])[0];
+    expect(args.slice(-2)).toEqual(["fetched-" + ext, String(input.length)]);
+    expect(args.filter((arg) => arg === "--mount")).toHaveLength(7);
+    expect(args[args.indexOf("--network") + 1]).toBe("none");
+    expect(Buffer.concat(f.received)).toEqual(
+      Buffer.concat([Buffer.from(file.original.sha256, "hex"), input]),
+    );
     expect(f.cleanup).toHaveBeenCalledWith(id, true);
   },
 );
@@ -595,6 +663,27 @@ function webReply() {
   return { review, compressed, output, reply, prefix, glyph, face };
 }
 
+it("keeps the WOFF output pin specific to the reviewed input", () => {
+  const { review, compressed, output, reply } = webReply();
+  const { filename, original } = review.entry;
+  const file = { filename, original };
+  const fetched = planFetchedFont(file);
+  const reviewed = prepareFontSupply(review, compressed);
+  const frame = reply();
+  const legacy = reviewed.verify(compressed, frame);
+  expect(legacy.provenance).toEqual(review);
+  expect(fetched.verify(compressed, frame).files).toEqual([
+    { ...legacy, provenance: file, member: null },
+  ]);
+  expect(reviewed.limit).toBeLessThan(fetched.limit);
+  const changed = { ...review, output: identity(Buffer.alloc(output.length)) };
+  const other = prepareFontSupply(changed, compressed);
+  expect(() => other.verify(compressed, frame)).toThrow();
+  const replaced = Buffer.alloc(compressed.length);
+  expect(() => reviewed.verify(replaced, frame)).toThrow();
+  expect(() => fetched.verify(replaced, frame)).toThrow();
+});
+
 it("keeps the exact reviewed pin, rights, original, output and decoder options through cleanup", async () => {
   const f = fixture();
   const { review, compressed, output, reply } = webReply();
@@ -646,7 +735,7 @@ it("keeps the exact reviewed pin, rights, original, output and decoder options t
   ]);
 });
 
-it("rejects missing unpack permission, archive claims and changed originals before starting the reader", async () => {
+it("rejects archive claims and changed originals before starting the reader", async () => {
   const f = fixture();
   const { review, compressed } = webReply();
   const run = (value: Parameters<typeof inspectFontSupplyIsolated>[1]) =>
@@ -656,7 +745,7 @@ it("rejects missing unpack permission, archive claims and changed originals befo
       const claim = declaration("Demo." + format, compressed);
       claim.license.rights.unpack = right;
       claim.license.rights.convert = "allow";
-      await expect(run(claim)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(() => prepareFontSupply(claim, compressed)).not.toThrow();
     }
   }
   await expect(run({ ...review, member: "font.woff" })).rejects.toMatchObject({
@@ -668,9 +757,12 @@ it("rejects missing unpack permission, archive claims and changed originals befo
   await expect(
     run(declaration("../Demo.otc", compressed)),
   ).rejects.toMatchObject({ code: "INVALID_FONT" });
-  await expect(
-    run({ ...review, entry: { ...review.entry, license: null } }),
-  ).rejects.toMatchObject({ code: "INVALID_FONT" });
+  expect(() =>
+    prepareFontSupply(
+      { ...review, entry: { ...review.entry, license: null } },
+      compressed,
+    ),
+  ).not.toThrow();
   const other = structuredClone(review);
   other.entry.source.artifact.sha256 = "0".repeat(64);
   await expect(run(other)).rejects.toMatchObject({ code: "INVALID_FONT" });
@@ -683,6 +775,12 @@ it("rejects unbound receipts, substituted outputs, missing glyph evidence and ca
   const { review, compressed, reply, prefix, glyph, face, output } = webReply();
   const plan = prepareFontSupply(review, compressed);
   const other = Buffer.alloc(output.length);
+  plan.checkInput(compressed);
+  expect(() => plan.verify(Buffer.alloc(compressed.length), reply())).toThrow();
+  expect(
+    plan.verify(compressed, reply(prefix, { faces: [{ ...face, fsType: 2 }] }))
+      .inspection.faces[0]?.fsType,
+  ).toBe(2);
   for (const frame of [
     reply(prefix.replace("1 woff", "2 woff")),
     reply(prefix.replace(review.entry.original.sha256, "0".repeat(64))),
@@ -691,7 +789,7 @@ it("rejects unbound receipts, substituted outputs, missing glyph evidence and ca
     reply(prefix.replace(glyph, "")),
     reply(prefix + " " + glyph),
     reply(prefix.replace("7:", "65536:")),
-    reply(prefix, { faces: [{ ...face, fsType: 2 }] }),
+    reply(prefix, { faces: [{ ...face, fsType: 65536 }] }),
     reply(prefix, { faces: [{ ...face, family: "Other" }] }),
     reply(prefix, { faces: [{ ...face, colorTables: ["COLR"] }] }),
     reply(prefix, identity(other), other),
@@ -747,6 +845,7 @@ it("accepts OTC only as unchanged TTC bytes with one glyph record per face", () 
     bytes,
     optionsBytes: null,
     ...verify(wire()),
+    inspection: { ...verify(wire()).inspection, originalFilename: "Pair.OTC" },
     glyphs: [0, 1].map((index) => ({
       index,
       count: 7,
@@ -760,7 +859,7 @@ it("accepts OTC only as unchanged TTC bytes with one glyph record per face", () 
       bytes,
       frame(
         [glyph, glyph],
-        wire({ faces: [faces[0], { ...faces[1], fsType: 4 }] }),
+        wire({ faces: [faces[0], { ...faces[1], fsType: -1 }] }),
       ),
     ),
   ).toThrow();
@@ -838,7 +937,7 @@ it("binds the transformed recipe to the signed snapshot, review and exact output
     reply(receipt, identity(other), other),
     reply(receipt, { faces: [{ ...face, family: "Other" }] }),
     reply(receipt, { faces: [{ ...face, variable: true }] }),
-    reply(receipt, { faces: [{ ...face, fsType: 2 }] }),
+    reply(receipt, { faces: [{ ...face, fsType: 65536 }] }),
   ])
     expect(() => plan.verify(compressed, frame)).toThrow();
 });

@@ -9,6 +9,7 @@ import {
   fontBlobSchema,
   fontCatalogueEntrySchema,
   fontInspectionSchema,
+  texFontFilename,
   type FontBlob,
   type FontInspection,
   type FontSource,
@@ -24,17 +25,18 @@ import {
   type FontUpdateWorker,
   type RendererDatabase,
 } from "@latex-renderer/database";
-import { verifyFontInspection } from "@latex-renderer/database/font-handoff";
+import {
+  matchesStoredFaces,
+  verifyFontInspection,
+} from "@latex-renderer/database/font-handoff";
 import { newId, sha256Hex } from "@latex-renderer/shared";
 import { withBackupProtection } from "../../../deploy/scripts/backup-source-protection.mjs";
 import { acquireMutationLockOnHandle } from "../../../deploy/scripts/mutation-lock.mjs";
 import type { localFontCatalogue } from "./font-catalogue.js";
 import {
   generateVerifiedCache,
-  type FontPackPreparation,
+  type FontLoadAdapter,
 } from "./font-pack-cache.js";
-import { packSwitchVerifier } from "./font-pack-evidence.js";
-import type { FontPackSource } from "./font-pack-retrieval.js";
 import {
   observeFiles,
   repairStorage,
@@ -77,7 +79,7 @@ export interface FontRepair {
       unpack: FontInspection["unpack"];
       frame: Buffer;
     }>;
-    generateAndLoad: FontPackPreparation["generateAndLoad"];
+    generateAndLoad: FontLoadAdapter["generateAndLoad"];
   };
 }
 
@@ -94,18 +96,13 @@ function checked(bytes: Buffer, blob: FontBlob) {
 
 function registration(db: RendererDatabase, owner: string, id: string) {
   const font = db.fonts.inspect(owner, id);
-  const { record, rights, share, persist } = db.fonts.rights(owner, id);
-  requireRepair(
-    font.state === "ready" &&
-      record?.source &&
-      rights.server === "allow" &&
-      persist === "allow" &&
-      (font.scope === "shared"
-        ? share === "allow"
-        : rights.privateUse === "allow"),
-  );
+  const { record } = db.fonts.rights(owner, id);
+  requireRepair(font.state === "ready" && record?.source);
   const inspection = fontInspectionSchema.parse({
     filename: font.filename,
+    ...(record.originalFilename && {
+      originalFilename: record.originalFilename,
+    }),
     faces: font.faces,
     original: record.original,
     output: record.output,
@@ -169,6 +166,8 @@ function snapshot(db: RendererDatabase, owner: string, request: FontRepair) {
   const entry = fontCatalogueEntrySchema.parse(review.entry);
   requireRepair(
     same(source, entry.source) &&
+      (!inspection.originalFilename ||
+        inspection.originalFilename === entry.filename) &&
       same(license, entry.license) &&
       same(original, entry.original) &&
       same(output, review.output) &&
@@ -186,10 +185,8 @@ function snapshot(db: RendererDatabase, owner: string, request: FontRepair) {
       ) &&
       (unpack
         ? entry.filename.toLowerCase().endsWith("." + unpack.format)
-        : entry.filename.replace(/\.otc$/i, ".ttc") === filename) &&
-      (review.archive
-        ? license.rights.unpack === "allow"
-        : same(source.artifact, original)),
+        : texFontFilename(entry.filename) === filename) &&
+      (review.archive || same(source.artifact, original)),
   );
 
   // Every reference counts, including staging, retained and other owners'
@@ -296,7 +293,7 @@ async function recover(
     result.frame,
   );
   requireRepair(
-    same(verified.inspection.faces, inspection.faces) &&
+    matchesStoredFaces(verified.inspection.faces, inspection.faces) &&
       same(result.unpack, inspection.unpack),
   );
   const { engine, runtimeDigest } = lease;
@@ -350,13 +347,6 @@ export interface FontRecheck {
   signal: AbortSignal;
   expiresAt: number;
   authorizationRevision(owner: string, id: string): number | undefined;
-  // Independent, live approval for this registration and generation only.
-  currentPack?: (
-    owner: string,
-    id: string,
-  ) =>
-    | (Pick<FontPackSource, "pins" | "verify"> & { operationId: string })
-    | undefined;
   observe(result: "missing" | "damaged" | "verified", startedAt: number): void;
 }
 
@@ -370,12 +360,6 @@ function recheckSnapshot(
   requireRepair(
     revision !== undefined && Number.isSafeInteger(revision) && revision >= 0,
   );
-  const approval = request.currentPack?.(owner, id);
-  const trust = approval && {
-    operationId: approval.operationId,
-    pins: structuredClone(approval.pins),
-    verify: approval.verify,
-  };
   const user = db.users.get(owner);
   const generation = lockdownGeneration(db);
   const font = db.fonts.inspect(owner, id);
@@ -388,18 +372,8 @@ function recheckSnapshot(
       font.state === "ready" &&
       font.id === id,
   );
-  const binding = new FontUpdates(db.raw).recheckBinding(owner, id);
-  if (binding?.pack)
-    requireRepair(
-      trust &&
-        trust.operationId === binding.op.id &&
-        typeof trust.verify === "function" &&
-        Array.isArray(trust.pins),
-    );
-  else requireRepair(!trust);
-  const members = (binding?.ids ?? [id]).map((member) =>
-    member === id ? font : db.fonts.inspect(owner, member),
-  );
+  const binding = new FontUpdates(db.raw).repairBinding(id);
+  const members = [font];
   const roles = members.flatMap((member) => {
     const blobs = [...registrationBlobs(db.raw, member.id)];
     requireRepair(
@@ -412,10 +386,6 @@ function recheckSnapshot(
     );
     return blobs;
   });
-  requireRepair(
-    roles.filter((blob) => blob.role === "pack").length ===
-      (binding?.pack?.blobs.length ?? 0),
-  );
   return {
     owner,
     font,
@@ -427,7 +397,6 @@ function recheckSnapshot(
     role: user.role,
     binding,
     members,
-    trust,
   };
 }
 
@@ -466,20 +435,9 @@ export async function diagnoseRegistration(
     blobs.set(sha256, { sha256, size });
   }
   const inventory = [...blobs.values()];
-  const pack = initial?.binding?.pack;
-  // B19 bounds the content and detached files separately. Require the
-  // complete role inventory to match that bounded index before reading.
-  if (pack)
-    requireRepair(
-      blobs.size === pack.blobs.length &&
-        pack.blobs.every(
-          ({ sha256, size }) => blobs.get(sha256)?.size === size,
-        ),
-    );
-  else
-    requireRepair(
-      inventory.reduce((sum, blob) => sum + blob.size, 0) <= 64 * 1024 ** 2,
-    );
+  requireRepair(
+    inventory.reduce((sum, blob) => sum + blob.size, 0) <= 64 * 1024 ** 2,
+  );
   const directory = await openStorageDirectory(root, ["fonts"]).catch(
     (error: unknown) => {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
@@ -496,10 +454,7 @@ export async function diagnoseRegistration(
     const confirm = () => {
       authorize();
       const current = recheckSnapshot(db, owner, fontId, recheck);
-      requireRepair(
-        initial?.trust?.verify === current.trust?.verify &&
-          same(initial, current),
-      );
+      requireRepair(same(initial, current));
       verifyFiles();
       const now = Date.now();
       requireRepair(
@@ -574,20 +529,6 @@ export async function diagnoseRegistration(
             ({ sha256, size }) => verified.get(sha256) === size,
           ),
         );
-        if (pack) {
-          const trust = initial.trust;
-          requireRepair(trust);
-          const verify = packSwitchVerifier({
-            pins: trust.pins,
-            verify: async (manifest, proof) => {
-              signal.throwIfAborted();
-              const claims = await trust.verify(manifest, proof, signal);
-              signal.throwIfAborted();
-              return claims;
-            },
-          });
-          requireRepair(Object.is(await verify(root, pack, signal), true));
-        }
       }
       publish(
         issue ? (issue.kind === "missing" ? "missing" : "damaged") : "verified",

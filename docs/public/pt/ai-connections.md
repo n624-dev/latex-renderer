@@ -4,10 +4,10 @@ category: IA e MCP
 title: Ligações a serviços de IA (O seu servidor)
 description: Ligue o ChatGPT ou o Claude ao seu Renderer e faça a gestão dos acessos.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.9.0"
-revision: "d6b6b144802e"
-translatedFrom: "bad5ca51c41a"
+revision: "e1dc559758b2"
+translatedFrom: "dfd0754ec736"
 ---
 
 Use este guia para se ligar ao seu servidor através do gateway público. [Ligações a serviços de IA (Este site)](/pt/docs/mcp/)
@@ -71,7 +71,7 @@ Com versões anteriores do Renderer por HTTPS, o gateway só mostra a caixa de c
 
 Se lhe for pedido que escolha uma permissão, volte atrás e selecione uma. Ao ligar por código com um agente antigo, o Renderer só mostra a caixa de cancelamento se a aplicação o pedir. A caixa começa desmarcada. Não pode permitir a eliminação por esta via.
 
-No gateway, confira **Servidor**, **Conta** e **Permissões**. Escolha **Confirmar a ligação**.
+No gateway, verifique **Servidor**, **Conta** e **Permissões**. Se faltar o endereço ou o nome da conta, expanda a entrada para ver o identificador. Se estiver tudo correto, escolha **Permitir a ligação**.
 
 **Primeira mensagem para verificar a ligação**
 

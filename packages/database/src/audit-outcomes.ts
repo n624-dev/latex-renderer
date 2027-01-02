@@ -4,6 +4,9 @@ import type { DatabaseSync } from "node:sqlite";
 // on the latest event for a target (an SVG retry can reuse the same Job).
 export const auditResultPrefix = "audit_end_";
 export const backupFailurePrefix = "audit_backup_failure:";
+// Cleanup saves its cutoff with each prune. Manager journals outlive pruned
+// entries, and a longer retention period must not bring those entries back.
+export const auditPrunedKey = "audit_pruned_before";
 const retries =
   "'render.retried','remote_mcp.render.retried','render.svg.retried'";
 const deletions =

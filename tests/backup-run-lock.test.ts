@@ -19,11 +19,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RendererDatabase } from "@latex-renderer/database";
+import { UpdaterSlots } from "../deploy/scripts/updater-slots.mjs";
 import { withRetirementExclusion } from "../packages/database/src/font-retirement-exclusion.js";
 import {
   acquireBackupRun,
+  saveBackupProgress,
   withExclusiveBackupRun,
 } from "../deploy/scripts/backup-run-lock.mjs";
+import { acquireMutationLockOnHandle } from "../deploy/scripts/mutation-lock.mjs";
 import {
   protectBackupSources,
   withBackupProtection,
@@ -31,6 +34,7 @@ import {
 import {
   backupRecords,
   readWorkRecords,
+  saveWorkRecord,
 } from "../deploy/scripts/management-work.mjs";
 import { readableBackupPath } from "./fixtures/readable-backup.js";
 
@@ -41,6 +45,7 @@ describe.runIf(process.platform === "linux")("backup creation flock", () => {
   let root: string;
   let directory: string;
   let handle: FileHandle;
+  let commandPath: string;
   const file = (name: string) => join(root, name);
   const trusted = () => ({
     handle,
@@ -53,6 +58,7 @@ describe.runIf(process.platform === "linux")("backup creation flock", () => {
 
   beforeEach(async () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "backup-run-")));
+    commandPath = readableBackupPath(root);
     directory = file("coordination");
     mkdirSync(directory);
     chmodSync(directory, 0o2770);
@@ -163,20 +169,22 @@ describe.runIf(process.platform === "linux")("backup creation flock", () => {
 
   function start(overrides: NodeJS.ProcessEnv = {}) {
     const databasePath = file("renderer.sqlite3");
-    const database = new RendererDatabase(databasePath);
-    try {
-      database.migrate();
-    } finally {
-      database.close();
+    if (!existsSync(databasePath)) {
+      const database = new RendererDatabase(databasePath);
+      try {
+        database.migrate();
+      } finally {
+        database.close();
+      }
+      mkdirSync(file("backups"));
     }
-    mkdirSync(file("backups"));
     const child = spawn(
       process.execPath,
       ["--import", fixture, script, "--create-only"],
       {
         cwd: root,
         env: {
-          PATH: readableBackupPath(root),
+          PATH: commandPath,
           TMPDIR: root,
           HOST_READINGS_DIRECTORY: root,
           IMAGE_MANAGER_STATE_ROOT: file("images"),
@@ -218,6 +226,7 @@ describe.runIf(process.platform === "linux")("backup creation flock", () => {
     writeFileSync(profile, "BACKUP_TEMPORARY_RESERVE_BYTES=-1\n");
     const { child, closed, errors } = start({
       BACKUP_PREFLIGHT_PROFILE: profile,
+      INVOCATION_ID: "a".repeat(32),
     });
     try {
       await vi.waitFor(() => expect(record()?.state).toBe("waiting"), {
@@ -238,6 +247,14 @@ describe.runIf(process.platform === "linux")("backup creation flock", () => {
       expect(held).toBe(true);
       expect(await closed, errors()).toEqual([0, null]);
       expect(record()?.state).toBe("finished");
+      expect(record()?.archiveReady).toMatchObject({
+        invocationId: "a".repeat(32),
+        readersExited: true,
+        slotId: null,
+        archive: readdirSync(file("backups")).find((name) =>
+          name.endsWith(".tar.age"),
+        ),
+      });
       expect(readFileSync(file("commands"), "utf8").trim().split("\n")).toEqual(
         [
           "running",
@@ -245,7 +262,8 @@ describe.runIf(process.platform === "linux")("backup creation flock", () => {
           "tar",
           "/usr/bin/tar",
           "age",
-          process.execPath,
+          "published",
+          "upload",
           "finished",
         ],
       );
@@ -256,11 +274,197 @@ describe.runIf(process.platform === "linux")("backup creation flock", () => {
     }
   });
 
+  it("replaces a legacy finish with the next managed archive, deployment and locked directory", async () => {
+    const invocationId = "c".repeat(32);
+    const slotId = "d".repeat(64);
+    const slots = new UpdaterSlots(file("updater"));
+    await slots.initialize();
+    await slots.save({
+      schemaVersion: 1,
+      current: slotId,
+      candidate: null,
+      previous: null,
+      pending: null,
+    });
+    expect(statSync(slots.root).mode & 0o777).toBe(0o755);
+    expect(statSync(file("updater/state.json")).mode & 0o777).toBe(0o644);
+    const path = backupRecords(directory);
+    expect(
+      saveWorkRecord(path, "backup", { state: "finished", trigger: null }),
+    ).toBe(true);
+    expect(
+      saveWorkRecord(path, "backupFailure", {
+        invocationId: "b".repeat(32),
+        reason: "other",
+      }),
+    ).toBe(true);
+    expect(record()?.archiveReady).toBeUndefined();
+    const { closed, errors } = start({
+      INVOCATION_ID: invocationId,
+      BACKUP_UPLOAD_EXECUTABLE: undefined,
+    });
+    expect(await closed, errors()).toEqual([0, null]);
+    const pin = await handle.stat({ bigint: true });
+    const release = statSync(root, { bigint: true });
+    const saved = record()?.archiveReady;
+    expect(statSync(path).mode & 0o777).toBe(0o640);
+    expect(readWorkRecords(path).backupFailure).toBeUndefined();
+    expect(saved).toMatchObject({
+      invocationId,
+      readersExited: true,
+      generation: "",
+      slotId,
+      archive: readdirSync(file("backups")).find((name) =>
+        name.endsWith(".tar.age"),
+      ),
+      directory: [String(pin.dev), String(pin.ino)],
+    });
+    expect(saved?.release.slice(0, 2)).toEqual([
+      String(release.dev),
+      String(release.ino),
+    ]);
+    expect(saved?.release[2]).toMatch(/^\d+$/);
+    expect(saved?.archive).toMatch(/\.tar\.age$/);
+    expect(
+      readFileSync(file("commands"), "utf8").trim().split("\n").slice(-2),
+    ).toEqual(["published", "finished"]);
+  });
+
+  it("records an unconfirmed reading if another process remains before upload", async () => {
+    const { closed, errors } = start({
+      INVOCATION_ID: "d".repeat(32),
+      EXTRA_MEMBER: "1",
+    });
+    expect(await closed, errors()).toEqual([0, null]);
+    expect(record()?.archiveReady?.readersExited).toBe(false);
+    expect(readFileSync(file("commands"), "utf8")).toContain(
+      "published\nupload\nfinished",
+    );
+  });
+
+  it("only finishes the same process start under the work file lock", async () => {
+    const path = backupRecords(directory);
+    const owner = { pid: process.pid, start: "234" };
+    const active = { state: "running", process: owner } as const;
+    const failure = { invocationId: "b".repeat(32), reason: "key" } as const;
+    expect(saveWorkRecord(path, "backupFailure", failure)).toBe(true);
+    expect(await saveBackupProgress(path, active, { claim: true })).toBe(true);
+    const finish = (start: string) =>
+      saveBackupProgress(
+        path,
+        { state: "finished", process: { ...owner, start } },
+        { failure: null },
+      );
+    const lock = await acquireMutationLockOnHandle(await open(path, "r"));
+    try {
+      expect(await finish(owner.start)).toBe(false);
+    } finally {
+      await lock.release();
+    }
+    expect(await finish("123")).toBe(false);
+    expect(readWorkRecords(path)).toEqual({
+      backup: active,
+      backupFailure: failure,
+    });
+    expect(await finish(owner.start)).toBe(true);
+    expect(readWorkRecords(path)).toEqual({
+      backup: { state: "finished", process: owner },
+    });
+  });
+
+  it.each(["success", "failure"])(
+    "does not let late upload %s replace a newer creation or its outcome",
+    async (mode) => {
+      const old = start({
+        INVOCATION_ID: "a".repeat(32),
+        UPLOAD_MODE: mode,
+      });
+      try {
+        await waitForFile("uploading");
+        expect(record()?.archiveReady?.readersExited).toBe(true);
+        expect(await exclusive()).toBe(true);
+        const invocationId = "b".repeat(32);
+        const failNext = mode === "success";
+        const next = start({
+          INVOCATION_ID: invocationId,
+          BACKUP_UPLOAD_EXECUTABLE: undefined,
+          ...(failNext && { BACKUP_TEMPORARY_RESERVE_BYTES: "-1" }),
+        });
+        expect(await next.closed, next.errors()).toEqual([
+          failNext ? 1 : 0,
+          null,
+        ]);
+        const path = backupRecords(directory);
+        const saved = readWorkRecords(path);
+        expect(saved.backup?.state).toBe("finished");
+        expect(saved.backup?.process?.pid).toBe(next.child.pid);
+        if (failNext) {
+          expect(saved.backupFailure).toEqual({
+            invocationId,
+            reason: "other",
+          });
+          expect(saved.backup?.archiveReady).toBeUndefined();
+        } else {
+          expect(saved.backupFailure).toBeUndefined();
+          expect(saved.backup?.archiveReady?.invocationId).toBe(invocationId);
+        }
+        const inode = statSync(path).ino;
+        writeFileSync(file("finish"), "");
+        expect(await old.closed, old.errors()).toEqual([
+          failNext ? 0 : 1,
+          null,
+        ]);
+        expect(existsSync(file("uploaded"))).toBe(true);
+        expect(readWorkRecords(path)).toEqual(saved);
+        expect(statSync(path).ino).toBe(inode);
+      } finally {
+        writeFileSync(file("finish"), "");
+        await old.closed;
+      }
+    },
+  );
+
+  it("keeps the new writer's running state when the old sender exits during creation", async () => {
+    const old = start({
+      INVOCATION_ID: "a".repeat(32),
+      UPLOAD_MODE: "success",
+    });
+    try {
+      await waitForFile("uploading");
+      await withBackupProtection(directory, async () => {
+        const next = start({ INVOCATION_ID: "b".repeat(32) });
+        try {
+          await vi.waitFor(
+            () => expect(record()?.process?.pid).toBe(next.child.pid),
+            { timeout: 10000 },
+          );
+          const active = record();
+          expect(active?.state).toBe("running");
+          expect(active?.archiveReady).toBeUndefined();
+          writeFileSync(file("finish"), "");
+          expect(await old.closed, old.errors()).toEqual([0, null]);
+          expect(record()).toEqual(active);
+          expect(await exclusive()).toBeUndefined();
+        } finally {
+          next.child.kill("SIGKILL");
+          await next.closed;
+        }
+      });
+    } finally {
+      writeFileSync(file("finish"), "");
+      await old.closed;
+    }
+  });
+
   it("releases on preflight failure and leaves no persistent lock file", async () => {
-    const { closed, errors } = start({ BACKUP_TEMPORARY_RESERVE_BYTES: "-1" });
+    const { closed, errors } = start({
+      BACKUP_TEMPORARY_RESERVE_BYTES: "-1",
+      INVOCATION_ID: "b".repeat(32),
+    });
     expect(await closed).toEqual([1, null]);
     expect(errors()).toContain("BACKUP_TEMPORARY_RESERVE_BYTES");
     expect(record()?.state).toBe("finished");
+    expect(record()?.archiveReady).toBeUndefined();
     expect(await exclusive()).toBe(true);
     expect(readdirSync(directory)).toEqual(["management-backup.json"]);
   });
@@ -274,6 +478,7 @@ describe.runIf(process.platform === "linux")("backup creation flock", () => {
         await vi.waitFor(() => expect(record()?.state).toBe("running"), {
           timeout: 10_000,
         });
+        expect(record()?.archiveReady).toBeUndefined();
         expect(await exclusive()).toBeUndefined();
       } finally {
         child.kill("SIGKILL");
@@ -284,27 +489,56 @@ describe.runIf(process.platform === "linux")("backup creation flock", () => {
     });
   });
 
-  it.each(["inherit", "close", "standalone"])(
-    "checks the surviving upload process with %s descriptors",
+  it("keeps creation locked while encryption survives its coordinator", async () => {
+    const { child, closed } = start({
+      INVOCATION_ID: "c".repeat(32),
+      HOLD_ENCRYPTION: "1",
+    });
+    try {
+      await waitForFile("encrypting");
+      child.kill("SIGKILL");
+      expect(await closed).toEqual([null, "SIGKILL"]);
+      expect(record()?.state).toBe("running");
+      expect(record()?.archiveReady).toBeUndefined();
+      expect(await exclusive()).toBeUndefined();
+    } finally {
+      writeFileSync(file("finish"), "");
+      child.kill("SIGKILL");
+      await closed;
+      if (existsSync(file("encrypting"))) await waitForFile("encrypted");
+    }
+    await vi.waitFor(async () => expect(await exclusive()).toBe(true), {
+      timeout: 5000,
+    });
+  });
+
+  it.each(["managed", "missing", "standalone"])(
+    "releases creation before a surviving %s upload without trusting a missing record",
     async (mode) => {
-      // A failed record replacement cannot release the kernel lock.
-      mkdirSync(backupRecords(directory) + ".tmp");
+      if (mode === "missing") mkdirSync(backupRecords(directory) + ".tmp");
       const standalone = mode === "standalone";
+      const invocationId = "a".repeat(32);
       const { child, closed } = start({
+        INVOCATION_ID: invocationId,
         UPLOAD_MODE: mode,
         BACKUP_SOURCE_COORDINATION_DIR: standalone ? undefined : directory,
       });
       try {
         await waitForFile("uploading");
-        expect(record()).toBeUndefined();
-        expect(await exclusive()).toBe(standalone ? true : undefined);
+        if (mode === "managed") {
+          expect(record()).toMatchObject({
+            state: "running",
+            archiveReady: { invocationId, readersExited: true },
+          });
+          expect(readdirSync(file("backups"))).toContain(
+            record()?.archiveReady?.archive,
+          );
+        } else expect(record()).toBeUndefined();
+        expect(await exclusive()).toBe(true);
         child.kill("SIGKILL");
         expect(await closed).toEqual([null, "SIGKILL"]);
-        // A program closing its inherited fd or a nonparticipating writer
-        // demonstrates why successful exclusion alone cannot permit retirement.
-        expect(await exclusive()).toBe(mode === "inherit" ? undefined : true);
+        expect(await exclusive()).toBe(true);
         expect(existsSync(file("uploaded"))).toBe(false);
-        const report = vi.fn();
         const transaction = vi.fn(() => "unexpected");
         expect(
           await withRetirementExclusion(
@@ -317,24 +551,14 @@ describe.runIf(process.platform === "linux")("backup creation flock", () => {
                   backupUid: statSync(root).uid,
                   legacyWritersExited: () => true,
                   allWritersParticipate: () => !standalone,
-                  uploadProtected: () => mode === "inherit",
+                  creationReadersExited: () => true,
                   latestFinished: () => undefined,
                 }),
-              onBackupDeferral: report,
             },
             transaction,
           ),
         ).toBe("blocked");
         expect(transaction).not.toHaveBeenCalled();
-        expect(report.mock.calls).toEqual([
-          [
-            standalone
-              ? "writers_unknown"
-              : mode === "close"
-                ? "upload_protection_unknown"
-                : "exclusion_unavailable",
-          ],
-        ]);
       } finally {
         writeFileSync(file("finish"), "");
         child.kill("SIGKILL");

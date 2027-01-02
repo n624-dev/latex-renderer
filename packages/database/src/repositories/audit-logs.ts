@@ -1,5 +1,6 @@
 import { auditVersionName } from "@latex-renderer/shared/audit";
 import {
+  auditPrunedKey,
   auditResultJoin,
   auditResultPrefix,
   backupFailurePrefix,
@@ -70,6 +71,8 @@ const names = `
  WHEN 'render' THEN coalesce(r.display_name,j.entrypoint)
  ELSE p.target_id END AS target_name`;
 
+const prunedBefore = `(SELECT value_json->>'$' FROM system_settings WHERE key='${auditPrunedKey}')`;
+
 export interface AuditOperation {
   id: string;
   action: string;
@@ -117,7 +120,11 @@ export class AuditLogsRepository {
         ORDER BY b.created_at DESC LIMIT 1)))`;
     // Another reader can see an operation before its caller has recorded the
     // request. Manager requests end within 30 seconds, so wait longer than that.
+    // A backup request can be up to 15 minutes older than its run, so cleanup
+    // can have removed it although the run started after the cutoff. The insert
+    // checks this again in case cleanup commits after the first read.
     const missing = `h.started<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-45 seconds')
+      AND h.started>=coalesce(strftime('%Y-%m-%dT%H:%M:%fZ',${prunedBefore},'+15 minutes'),'')
       AND NOT EXISTS(SELECT 1 FROM audit_logs a WHERE ${match})`;
     const pending = `FROM history h CROSS JOIN audit_logs a ON ${match}
         WHERE h.finished IS NOT NULL AND h.outcome IS NOT NULL AND NOT EXISTS(
@@ -145,6 +152,18 @@ export class AuditLogsRepository {
         )
         .run(values);
     }
+  }
+
+  /** False for an entry that exists or that cleanup can have removed. */
+  canReplay(id: string, at: string): boolean {
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 WHERE ?>=coalesce(${prunedBefore},'')
+        AND NOT EXISTS(SELECT 1 FROM audit_logs WHERE id=?)`,
+        )
+        .get(at, id) !== undefined
+    );
   }
 
   // Audit rows are immutable and their raw metadata is exported and readable

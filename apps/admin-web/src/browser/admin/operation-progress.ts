@@ -194,11 +194,7 @@ export function createOperationProgress(
     log.setAttribute("role", "region");
     log.setAttribute("aria-label", adminMessage("detailedLog"));
     details.append(
-      element(
-        "summary",
-        "",
-        adminMessage(kind === "tex" ? "showDetailedLog" : "detailedLog"),
-      ),
+      element("summary", "", adminMessage("detailedLog")),
       identifier,
       error,
       copy,
@@ -460,11 +456,17 @@ export function createOperationProgress(
       ? steps.findLast((step) => step.status === "running")
       : undefined;
     const stopped = pending || complete ? undefined : stoppedStep(steps);
-    card.status.hidden = stopped?.status === "failed";
+    // The application may have finished while its updater is still switching.
+    // Only the ordinary running state is repeated by the step heading.
+    card.status.hidden =
+      (Boolean(running) && operation.status === "running") ||
+      stopped?.status === "failed";
     setOptional(
       card.current,
       running
-        ? stepLabel(running.id, rollback)
+        ? adminMessage("progressRunningStep", {
+            step: stepLabel(running.id, rollback),
+          })
         : stopped
           ? adminMessage(
               stopped.status === "failed"

@@ -1,3 +1,4 @@
+import { actionQuestion } from "../../packages/server-setup-core/src/terminal-picker.mjs";
 import { readableRetentionRow } from "../../packages/server-setup-core/src/retention-options.mjs";
 // Help and readable output for `server config` and `server auth`.
 import { setupTexts, terminalSetupLocale } from "./setup-messages.mjs";
@@ -718,5 +719,29 @@ export function serverConfigText(
         reason,
       }),
     );
-  return textView(view);
+  // Interactive review copies omit the token. Ordinary previews still
+  // carry it and must remain usable without a terminal.
+  const text = textView(view);
+  if (
+    view.status === "previewed" &&
+    Array.isArray(view.diff) &&
+    !Object.hasOwn(view, "approval")
+  )
+    return (
+      text +
+      actionQuestion(language.t.applySettings, terminalSetupLocale()) +
+      "\n"
+    );
+  if (
+    view.status === "review" &&
+    view.limits &&
+    Array.isArray(view.proposedPlan?.delete) &&
+    !Object.hasOwn(view, "previewToken")
+  )
+    return (
+      text +
+      actionQuestion(language.setup.backupConfirm, terminalSetupLocale()) +
+      "\n"
+    );
+  return text;
 }

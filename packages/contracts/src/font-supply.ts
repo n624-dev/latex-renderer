@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { releaseMetadataSchema } from "./font-source-metadata.js";
+import {
+  fontsourceMetadataSchema,
+  releaseMetadataSchema,
+} from "./font-source-metadata.js";
 import {
   adminMutationReasonSchema,
   fontDetailSchema,
@@ -50,6 +53,70 @@ export const fontSourceSchema = z
   );
 export type FontSource = z.infer<typeof fontSourceSchema>;
 
+// Only stable search keys. Release IDs, URLs and archive paths are not selectors.
+export const debianFontPackage = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9+.-]{1,126}$/);
+export const fontLookupSchema = z.discriminatedUnion("source", [
+  z.strictObject({
+    source: z.literal("google-fonts"),
+    family: label.refine(
+      (name) => !/[\\/:]/u.test(name) && name === name.trim(),
+    ),
+  }),
+  z.strictObject({
+    source: z.literal("github-releases"),
+    repositoryId: releaseMetadataSchema.shape.repositoryId,
+  }),
+  z.strictObject({
+    source: z.literal("debian-main"),
+    packageName: debianFontPackage,
+  }),
+  z.strictObject({
+    source: z.literal("fontsource"),
+    id: fontsourceMetadataSchema.shape.api.shape.id,
+    subset: fontsourceMetadataSchema.shape.selection.shape.subset,
+    format: z.enum(["woff", "woff2"]),
+  }),
+]);
+export type FontLookup = z.infer<typeof fontLookupSchema>;
+export type FontProvider = FontSource["source"];
+const fetchSettings = {
+  enabled: z.boolean(),
+  providers: z
+    .array(fontSourceSchema.shape.source)
+    .max(fontSourceSchema.shape.source.options.length)
+    .refine((items) => new Set(items).size === items.length),
+  allowUsers: z.boolean(),
+};
+function hasProvider(settings: {
+  enabled: boolean;
+  providers: FontProvider[];
+}) {
+  return !settings.enabled || settings.providers.length > 0;
+}
+export const fontFetchPolicySchema = z
+  .strictObject({
+    ...fetchSettings,
+    revision: z.int().nonnegative(),
+  })
+  .refine(hasProvider);
+export type FontFetchPolicy = z.infer<typeof fontFetchPolicySchema>;
+export const fontFetchPolicyViewSchema = fontFetchPolicySchema.safeExtend({
+  fontsourcePaused: z.boolean(),
+});
+export type FontFetchPolicyView = z.infer<typeof fontFetchPolicyViewSchema>;
+export const saveFontFetchPolicySchema = z
+  .strictObject({
+    ...fetchSettings,
+    expectedRevision: z
+      .int()
+      .min(0)
+      .max(Number.MAX_SAFE_INTEGER - 1),
+  })
+  .refine(hasProvider);
+export type SaveFontFetchPolicy = z.infer<typeof saveFontFetchPolicySchema>;
+
 const decision = z.enum(["allow", "deny", "unknown"]);
 export const fontRightsSchema = z.strictObject({
   server: decision,
@@ -68,6 +135,17 @@ export const fontRightsSchema = z.strictObject({
   restore: decision,
 });
 export type FontRights = z.infer<typeof fontRightsSchema>;
+// Owner-only confirmation in the app. Never include evidence or blob references.
+export interface FontShareTerms {
+  filename: string;
+  licenseName: string;
+  licenseText: string;
+  share: FontRights["sharedUse"];
+  faces: Pick<
+    z.infer<typeof fontDetailSchema>["faces"][number],
+    "family" | "style" | "fsType" | "licenseName" | "licenseText"
+  >[];
+}
 export const fontLicenseEvidenceSchema = z.strictObject({
   licenseName: label.refine(
     (name) => new TextEncoder().encode(name).length <= 256,
@@ -132,20 +210,6 @@ export const reviewedFontRecordSchema = z.strictObject({
 });
 export type ReviewedFontRecord = z.infer<typeof reviewedFontRecordSchema>;
 
-export function allowsFontAcquisition({
-  entry,
-  member,
-}: Pick<ReviewedFontRecord, "entry" | "member">) {
-  const rights = entry.license?.rights;
-  return (
-    rights?.server === "allow" &&
-    rights.backup === "allow" &&
-    rights.restore === "allow" &&
-    ((member === null && !/\.woff2?$/i.test(entry.filename)) ||
-      rights.unpack === "allow")
-  );
-}
-
 // inspectFont reads at most 1024 UTF-16BE bytes per name and signed 16.16 axes.
 const fontName = boundedLabel(512);
 const coordinate = z
@@ -169,7 +233,20 @@ const inspectionFace = catalogueFace
     legacyFamily: fontName.exactOptional(),
     style: fontName,
     postScriptName: fontName,
-    version: fontName,
+    version: z.union([fontName, z.literal("")]).default(""),
+    licenseName: boundedLabel(128)
+      .refine((s) => !/[:/]/.test(s))
+      .exactOptional(),
+    licenseText: detail.licenseText
+      .unwrap()
+      .refine(
+        (s) =>
+          !!s.trim() &&
+          !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(s.replace(/[\r\n\t]/g, "")) &&
+          !/^(?:[a-z][a-z0-9+.-]*:|\/\/|www\.)\S*$/i.test(s.trim()) &&
+          new TextEncoder().encode(s).length <= 12 * 1024,
+      )
+      .exactOptional(),
     width: z.int().min(1).max(9),
     slant: detail.slant.unwrap(),
     variable: z.boolean(),
@@ -191,16 +268,28 @@ const inspectionFace = catalogueFace
       }),
     math: z.boolean(),
     verticalMetrics: z.boolean(),
-    fsType: z.literal(0),
+    fsType: detail.fsType,
     outlines: detail.outlines,
   })
   .refine((face) => face.variable === (face.axes !== undefined));
+
+// A collection's bytes and face indexes never change. Only TeX's filename does.
+export function texFontFilename(name: string) {
+  return name.replace(/\.otc$/i, ".ttc");
+}
+
+const originalCollection = z
+  .string()
+  .max(200)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_.+-]*\.otc$/i)
+  .exactOptional();
 
 export const fontInspectionSchema = z
   .strictObject({
     original: fontBlobSchema,
     output: fontBlobSchema,
     filename: filename.refine(isFontFilename),
+    originalFilename: originalCollection,
     faces: z.array(inspectionFace).min(1).max(32).refine(contiguousFaces),
     unpack: z
       .strictObject({
@@ -217,33 +306,24 @@ export const fontInspectionSchema = z
         faces[0]?.outlines === (/\.otf$/i.test(filename) ? "cff" : "truetype")),
   )
   .refine(
-    ({ original, output, unpack }) =>
-      unpack !== null ||
-      (original.sha256 === output.sha256 && original.size === output.size),
+    ({ original, output, unpack, filename, originalFilename }) =>
+      (originalFilename === undefined ||
+        (unpack === null && filename.endsWith(".ttc"))) &&
+      (unpack !== null ||
+        (original.sha256 === output.sha256 && original.size === output.size)),
   );
 export type FontInspection = z.infer<typeof fontInspectionSchema>;
-
-// In-process approval for one offline official pack attempt.
-export interface FontPackOperation {
-  operationId: string;
-  ownerId: string;
-  targetId: number;
-  revision: number;
-  manifestSha256: string;
-  filesSha256: string;
-  runtimeDigest: string;
-  engine: "lualatex" | "xelatex";
-  recipeSha256: string;
-  workerId: string;
-  expiresAt: number;
-  challenge: string;
-}
 
 // Internal registration record. The immutable declaration and face list stay
 // in font_versions. No upload or transfer format accepts this object.
 export const fontRegistrationEvidenceSchema = z
   .strictObject({
     fontId: fontIdSchema,
+    originalFilename: originalCollection,
+    familyOperation: z
+      .string()
+      .regex(/^updop_[A-Za-z0-9_-]{1,80}$/)
+      .exactOptional(),
     ownerUserId: z.string().min(1),
     version: label,
     origin: z.union([
@@ -254,12 +334,12 @@ export const fontRegistrationEvidenceSchema = z
     original: fontBlobSchema,
     output: fontBlobSchema,
     unpack: fontInspectionSchema.shape.unpack,
-    license: fontLicenseEvidenceSchema,
+    license: fontLicenseEvidenceSchema.nullable(),
   })
-  .refine(({ origin, source, license }) =>
+  .refine(({ origin, source }) =>
     source === null
       ? origin === "manual" || origin === "offline-pack"
-      : origin === source.source && license.basis === "review",
+      : origin === source.source,
   );
 export type FontRegistrationEvidence = z.infer<
   typeof fontRegistrationEvidenceSchema
@@ -314,82 +394,6 @@ export const fontGuidanceSchema = z.discriminatedUnion("action", [
 ]);
 export type FontGuidance = z.infer<typeof fontGuidanceSchema>;
 
-const packIdentity = z.strictObject({
-  id,
-  version: z
-    .string()
-    .regex(/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/),
-});
-export const officialFontPackRefSchema = packIdentity.extend({
-  manifestSha256: sha256,
-});
-export type OfficialFontPackRef = z.infer<typeof officialFontPackRefSchema>;
-
-const packFile = sourceFile
-  .extend({ license: fontLicenseEvidenceSchema })
-  .refine(
-    ({ license }) =>
-      license.basis === "review" &&
-      license.rights.redistributeInPack === "allow",
-  );
-
-// Field order is part of the signed format, including nested strict objects.
-export const officialFontPackManifestSchema = z
-  .strictObject({
-    format: z.literal("official-font-pack-v1"),
-    pack: packIdentity,
-    runtimeDigests: z.array(runtimeDigest).min(1).max(16),
-    dependencies: z.array(officialFontPackRefSchema).max(16),
-    sourceCommit: commit,
-    tools: z.array(tool).min(1).max(32),
-    inventory: fontBlobSchema,
-    files: z.array(packFile).min(1).max(16),
-  })
-  .refine(
-    ({ pack, dependencies, files }) =>
-      !dependencies.some((dep) => dep.id === pack.id) &&
-      new Set(dependencies.map((dep) => dep.id)).size === dependencies.length &&
-      new Set(files.map((f) => f.filename.toLowerCase())).size === files.length,
-  )
-  .refine(({ inventory, files }) => {
-    const sizes = new Map([[inventory.sha256, inventory.size]]);
-    for (const { source, original, license } of files) {
-      for (const blob of [
-        source.artifact,
-        original,
-        license.licenseText,
-        license.evidence,
-        ...license.documents.map((doc) => doc.blob),
-      ]) {
-        if (sizes.has(blob.sha256) && sizes.get(blob.sha256) !== blob.size)
-          return false;
-        sizes.set(blob.sha256, blob.size);
-      }
-    }
-    return true;
-  });
-export type OfficialFontPackManifest = z.infer<
-  typeof officialFontPackManifestSchema
->;
-export const maxOfficialFontManifestBytes = 1024 ** 2;
-export function officialFontPackManifestBytes(
-  manifest: OfficialFontPackManifest,
-) {
-  const bytes = new TextEncoder().encode(
-    JSON.stringify(officialFontPackManifestSchema.parse(manifest)),
-  );
-  if (bytes.length > maxOfficialFontManifestBytes)
-    throw new RangeError("Oversized font manifest");
-  return bytes;
-}
-
-// Stored alongside the manifest. A receipt identifies bytes, never trust.
-export const fontPackAttestationSchema = z.strictObject({
-  subject: officialFontPackRefSchema,
-  bundle: fontBlobSchema,
-});
-export type FontPackAttestation = z.infer<typeof fontPackAttestationSchema>;
-
 // Ephemeral, local dispatch only. The digest covers the entire LF-framed
 // transfer including private declarations, which stay with the store.
 export const fontDispatchSchema = z.strictObject({
@@ -404,6 +408,45 @@ export const fontDispatchSchema = z.strictObject({
     )
     .min(1)
     .max(16),
+});
+// Neither request grants a switch or carries a user-supplied destination.
+export const fetchedDispatchSchema = fontDispatchSchema.extend({
+  kind: z.literal("font-fetched-v1"),
+  files: z.tuple([
+    fontBlobSchema.extend({
+      filename: z
+        .string()
+        .regex(
+          /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,120}\.(ttf|otf|ttc|otc|woff2?|zip|deb)$/i,
+        ),
+    }),
+  ]),
+});
+export const familyProbeSchema = fontDispatchSchema.extend({
+  kind: z.literal("font-probe-v1"),
+  files: z.array(fontDispatchSchema.shape.files.element).min(1).max(64),
+});
+export const fontProbeLeaseSchema = z.strictObject({
+  leaseId: z.uuidv4(),
+  workerId: z.string().min(1).max(256),
+  expiresAt: z.int().positive(),
+  runtimeDigest,
+  engine: z.literal("lualatex"),
+  cacheSha256: sha256,
+});
+export const iconDispatchSchema = fontDispatchSchema.extend({
+  kind: z.literal("server-icon-v1"),
+  files: z.tuple([
+    fontBlobSchema.extend({
+      filename: z.literal("icon.png"),
+      size: z.int().min(1).max(45056),
+    }),
+  ]),
+});
+// Only accepted against an independently issued family switch.
+export const fontFamilyDispatchSchema = fontDispatchSchema.extend({
+  kind: z.literal("font-family-v1"),
+  files: z.array(fontDispatchSchema.shape.files.element).min(2).max(64),
 });
 export type FontDispatch = z.infer<typeof fontDispatchSchema>;
 
@@ -449,10 +492,12 @@ export const preparationDispatchSchema = z.strictObject({
 export type PreparationDispatch = z.infer<typeof preparationDispatchSchema>;
 
 // Keep the ordinary upload, pack and load protocol closed to web fonts.
-const webFilename = filename.regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*\.woff2?$/i);
+const supplyFilename = filename.regex(
+  /^[A-Za-z0-9][A-Za-z0-9_.-]*\.(woff2?|otc)$/i,
+);
 export const fontSupplyDispatchSchema = fontDispatchSchema.extend({
   kind: z.literal("font-supply-v1"),
-  files: z.tuple([fontBlobSchema.extend({ filename: webFilename })]),
+  files: z.tuple([fontBlobSchema.extend({ filename: supplyFilename })]),
 });
 
 // Fixed labels for opaque outer bytes. Only the independent review selects
@@ -497,30 +542,6 @@ export const offlineFontReviewSchema = z.strictObject({
 
 export const maxOfflineFontReviewBytes = 256 * 1024;
 
-// Private release data. Only a complete, nonempty ledger can grant a review.
-export const fontReviewLedgerSchema = z.strictObject({
-  schemaVersion: z.literal(1),
-  applicationVersion: version,
-  complete: z.literal(true),
-  issuedAt: z.int().positive(),
-  expiresAt: z.int().positive(),
-  entries: z
-    .array(
-      z.strictObject({
-        pin: fontSourceSchema,
-        sha256,
-        repository: releaseMetadataSchema.shape.repository,
-        repositoryId: releaseMetadataSchema.shape.repositoryId,
-        review: z.string().min(1).max(maxOfflineFontReviewBytes),
-        evidence: z.array(z.string().min(1)).min(2).max(18),
-        inspection: fontInspectionSchema,
-        frameSha256: sha256,
-      }),
-    )
-    .min(1)
-    .max(4096),
-});
-
 // Shared framing for historical storage and live verification. Decoding
 // establishes neither an active approval nor a source-specific identity.
 export function decodeOfflineFontReview(bytes: Uint8Array) {
@@ -534,31 +555,6 @@ export function decodeOfflineFontReview(bytes: Uint8Array) {
   if (JSON.stringify(input) !== text) throw new Error("Invalid font review");
   return offlineFontReviewSchema.parse(input);
 }
-
-// Storage index only. Releases are in dependency order, with the root last.
-// The pins identify historical bytes and cannot authenticate a new operation.
-export const fontPackEvidenceSchema = z.strictObject({
-  runtimeDigest,
-  filesSha256: sha256,
-  releases: z
-    .array(
-      z.strictObject({
-        pin: fontPackAttestationSchema.extend({ sourceCommit: commit }),
-        manifestSize: size.max(maxOfficialFontManifestBytes),
-        inventory: fontBlobSchema,
-        dependencies: officialFontPackManifestSchema.shape.dependencies,
-      }),
-    )
-    .min(1)
-    .max(17),
-  // Per release: manifest, proof, inventory and up to 16 sets of
-  // original, licence, review and 16 accompanying files.
-  blobs: z
-    .array(fontBlobSchema)
-    .min(1)
-    .max(17 * (3 + 16 * 19)),
-});
-export type FontPackEvidence = z.infer<typeof fontPackEvidenceSchema>;
 
 // Internal projection of the Admin API's existing application state read.
 // Require positive evidence of idle operation and completed slot selection.
@@ -688,7 +684,7 @@ export const fontUpdateViewSchema = z.strictObject({
     .array(
       z.strictObject({
         id: z.int().positive(),
-        provider: fontSourceSchema.shape.source.or(z.literal("official-pack")),
+        provider: fontSourceSchema.shape.source,
         revision: z.int().nonnegative(),
         configured: z.strictObject({
           enabled: z.boolean(),

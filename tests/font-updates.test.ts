@@ -1,13 +1,3 @@
-import { sha256Hex } from "@latex-renderer/shared";
-import { assembleOfficialFontPack } from "../packages/renderer-core/src/official-font-pack.js";
-import { preparePackEvidence } from "../packages/renderer-core/src/font-pack-evidence.js";
-import {
-  created,
-  reviewed,
-  runtime,
-  release,
-  verifyFixture,
-} from "./fixtures/official-font-pack.js";
 import { fontOperationEvidence } from "../apps/admin-api/src/services/font-notifications.js";
 import {
   mkdirSync,
@@ -20,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { RendererDatabase, type FontFace } from "@latex-renderer/database";
+import { RendererDatabase } from "@latex-renderer/database";
 import { fontBackupRows } from "../deploy/scripts/backup-boundary.mjs";
 import { withBackupFontProtection } from "../deploy/scripts/backup-source-protection.mjs";
 import {
@@ -355,16 +345,13 @@ it("excludes manual, unsigned transfers, wrong owners, other pins and incomplete
   const pending = candidate(undefined, "5");
   pending.record.source = request.pin;
   db.fonts.reserve(pending.row, pending.record);
-  const denied = candidate(undefined, "6");
-  denied.record.source = request.pin;
-  denied.record.license.rights.server = "deny";
+  item.record.license.rights.server = "deny";
   for (const inputs of [
     [],
     [item, item],
     [candidate(undefined, "4")],
     [foreign],
     [pending],
-    [denied],
   ])
     expect(() => updates.stage(request.id, inputs)).toThrow();
   expect(
@@ -405,181 +392,6 @@ it("fences a restored Fontsource claim without holding the shared update slot", 
     updates.start(id, 2, { ...request, id: "updop_retry", pin }, at),
   ).toThrow(/paused/);
   expect(updates.target(id)).toMatchObject({ revision: 2, enabled: 1 });
-});
-
-function officialCandidate() {
-  const row = { ...registration(), origin: "fontsource" as const };
-  const source = {
-    source: row.origin,
-    itemId: "regular",
-    version: "1",
-    artifact: blob("output"),
-  };
-  const record = {
-    ...evidenceFor(row, { redistributeInPack: "allow" }),
-    origin: row.origin,
-    source,
-  };
-  record.license.basis = "review";
-  const file = {
-    filename: row.filename,
-    version: row.version,
-    source,
-    original: record.original,
-    license: record.license,
-    faces: [
-      {
-        index: 0,
-        family: "Test",
-        style: "Regular",
-        postScriptName: "Test-Regular",
-        weight: 400,
-      },
-    ],
-  };
-  const request = {
-    id: "updop_pack",
-    type: "apply",
-    priority: "normal",
-    pin: {
-      id: "sample",
-      version: "1.0.0",
-      manifestSha256: blob("manifest").sha256,
-    },
-  } as const;
-  return { row, source, record, file, request };
-}
-
-it("rejects a purported official success bound only to its file plan", () => {
-  const { db, updates } = fixture();
-  const target = updates.create("alice", "official-pack", "sample");
-  updates.configure(target, 0, policy);
-  const { row, record, file, request } = officialCandidate();
-  const { id, pin } = request;
-  db.fonts.reserve(row, record);
-  db.fonts.finish(row.id, "ready");
-  updates.start(target, 1, { ...request, files: [file] }, at);
-  // Even a matching digest over the registrations cannot replace the proof.
-  const digest = sha256Hex(
-    JSON.stringify([
-      id,
-      target,
-      JSON.stringify(pin),
-      [db.fonts.rights("alice", row.id).record],
-    ]),
-  );
-  db.raw
-    .prepare("INSERT INTO font_update_registrations VALUES (?,0,?)")
-    .run(id, row.id);
-  db.raw
-    .prepare(
-      "UPDATE font_update_operations SET status='succeeded',finished_at=?,role='active',registrations_sha256=? WHERE id=?",
-    )
-    .run(at, digest, id);
-  expect(() => fontBackupRows(db.raw)).toThrow(/font update/);
-  expect(db.raw.prepare("SELECT * FROM font_pack_evidence").all()).toEqual([]);
-});
-
-it("requires the exact ordered official file plan even for identical bytes", async () => {
-  const { db, updates } = fixture();
-  db.raw.exec("UPDATE fontsource_continuity SET paused=1");
-  const target = updates.create("alice", "official-pack", "sample");
-  updates.configure(target, 0, policy);
-  const { row, source, record, file, request } = officialCandidate();
-  expect(() => updates.start(target, 1, request)).toThrow();
-  const boldFace = {
-    index: 0,
-    family: "Test",
-    style: "Bold",
-    postScriptName: "Test-Bold",
-    weight: 700,
-  };
-  const bold = {
-    ...row,
-    ...blob("bold"),
-    id: registration("3").id,
-    filename: "Bold.ttf",
-    faces: JSON.stringify(
-      (JSON.parse(row.faces) as FontFace[]).map((face) => ({
-        ...face,
-        ...boldFace,
-      })),
-    ),
-  };
-  const boldSource = { ...source, itemId: "bold", artifact: blob("bold") };
-  const boldRecord = {
-    ...record,
-    fontId: bold.id,
-    source: boldSource,
-    original: boldSource.artifact,
-    output: boldSource.artifact,
-  };
-  const boldFile = {
-    ...file,
-    filename: bold.filename,
-    source: boldSource,
-    original: boldSource.artifact,
-    faces: [boldFace],
-  };
-  const files = [file, boldFile];
-  const bytes = new Map(
-    [
-      "output",
-      "bold",
-      row.licenseText,
-      "Notice",
-      "Declaration for " + row.id,
-    ].map((text) => [blob(text).sha256, Buffer.from(text)]),
-  );
-  const identity = { id: "sample", version: "1.0.0" };
-  const built = assembleOfficialFontPack(
-    { ...reviewed, pack: identity, files },
-    created,
-    bytes,
-  );
-  bytes.set(sha256Hex(built.inventory), built.inventory);
-  const proof = release(built.manifest, {}, identity);
-  const { evidence } = await preparePackEvidence(
-    {
-      pins: [proof.pin],
-      packs: new Map([["sample", proof.detached]]),
-      runtimeDigest: runtime,
-      verify: verifyFixture,
-    },
-    (hash) => defined(bytes.get(hash)),
-    () => {},
-  );
-  updates.start(target, 1, { ...request, pin: built.subject, files });
-  const substitute = { ...row, id: registration("2").id };
-  const regular = { row, record };
-  const heavier = { row: bold, record: boldRecord };
-  const wrong = {
-    row: substitute,
-    record: {
-      ...record,
-      fontId: substitute.id,
-      source: { ...source, itemId: "other" },
-    },
-  };
-  expect(() => updates.stage(request.id, [regular, heavier])).toThrow();
-  for (const inputs of [[wrong, heavier], [heavier, regular], [regular]])
-    expect(() => updates.stage(request.id, inputs, evidence)).toThrow();
-  expect(db.raw.prepare("SELECT id FROM font_versions").all()).toEqual([]);
-  updates.stage(request.id, [regular, heavier], evidence);
-  expect(fontBackupRows(db.raw)).toEqual([]);
-  db.raw
-    .exec(`CREATE TEMP TRIGGER interrupt_stage AFTER UPDATE OF stage_prepared ON font_update_operations
-    WHEN NEW.stage_prepared=1 BEGIN SELECT RAISE(ABORT,'interrupted'); END`);
-  expect(() => updates.finishStage(request.id, [row.id, bold.id])).toThrow(
-    /interrupted/,
-  );
-  expect(fontBackupRows(db.raw)).toEqual([]);
-  db.raw.exec("DROP TRIGGER interrupt_stage");
-  updates.finishStage(request.id, [row.id, bold.id]);
-  expect(db.fonts.list("alice")).toEqual([]);
-  expect(fontBackupRows(db.raw)).not.toEqual([]);
-  db.raw.exec("DELETE FROM font_update_registrations WHERE position=1");
-  expect(() => fontBackupRows(db.raw)).toThrow();
 });
 
 it.each(["preparing", "prepared", "handoff"])(

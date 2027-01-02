@@ -4,10 +4,10 @@ category: API
 title: Publiczne API
 description: Prześlij ZIP przez HTTP, sprawdź stan konwersji i pobierz PDF.
 navOrder: 70
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "dc3672cb3cb8"
-translatedFrom: "a7644271da94"
+revision: "067095690924"
+translatedFrom: "109ae973fc29"
 ---
 
 ## Przebieg operacji {#利用の流れ}
@@ -35,7 +35,7 @@ Wszystkie dane dostępowe przesyłaj w nagłówku HTTP `Authorization: Bearer <T
   - `render:draft:read` — odczyt metadanych i plików wspólnej wersji roboczej.
   - `render:draft:write` — otwieranie, edycja i zapis wspólnych wersji roboczych.
   - `render:pdf:inspect` — zlecanie i odczyt inspekcji PDF dla zadań należących do tego klucza.
-  - `render:fonts:prepare` — Local MCP będzie pobierać i rejestrować tylko prywatne czcionki właściciela klucza. Bez tego uprawnienia narzędzie nie pojawi się na liście. Nie jest jeszcze dostępne. Administrator musi wybrać to uprawnienie przy wydawaniu nowego klucza API renderowania. Wymagane są też `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Zmiana klucza, aktualizacja ani ponowne połączenie nie dodają uprawnienia do istniejących kluczy. [Zmiany uprawnień od v1.12.2 Stable](/pl/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP będzie pobierać i rejestrować tylko prywatne czcionki właściciela klucza. Bez tego uprawnienia narzędzie nie pojawi się na liście. Dopóki narzędzie nie będzie dostępne, to uprawnienie nie pojawi się w formularzu wydawania kluczy w panelu administracyjnym. Wymagane są też `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Zmiana klucza, aktualizacja ani ponowne połączenie nie dodają uprawnienia do istniejących kluczy. [Zmiany uprawnień od v1.12.2 Stable](/pl/docs/updates/#permission-changes)
 - **Krótkotrwałe tokeny (`uploadTicket` i `jobTicket`).** Służą do przesyłania ZIP, sprawdzania stanu, anulowania, pobierania plików lub usuwania zadania. Aby anulować lub usunąć zadanie za pomocą odnowionego biletu, klucz potrzebuje też `render:create`.
 
 Uprawnienia do odczytu lub zmiany stanu dokumentu oraz do czyszczenia rewizji wybierz jawnie podczas wydawania klucza.
@@ -282,7 +282,7 @@ Instrukcje dla strony i CLI znajdziesz w [Pobieranie PDF, PNG i SVG](/pl/docs/ou
 
 > [!DETAILS] Współrzędne i schemat svg/manifest.json (schemaVersion 2)
 >
-> SVG są zapisywane jako `svg/objects/math-NNNNNN.svg` lub `tikz-NNNNNN.svg` z `Content-Type: image/svg+xml` i `Content-Disposition: attachment`. Niezgodna liczba obiektów lub treść aktywna (odwołania zewnętrzne, skrypty, atrybuty zdarzeń) powodują niepowodzenie całego zadania. `svg/manifest.json` określa powiązania. Nowe wyniki zawsze używają `schemaVersion: 2`, a odczyt wersji `1` pozostaje obsługiwany.
+> SVG są zapisywane jako `svg/objects/math-NNNNNN.svg` lub `tikz-NNNNNN.svg` z `Content-Type: image/svg+xml` i `Content-Disposition: attachment`. Niezgodna liczba obiektów lub treść aktywna (odwołania zewnętrzne, skrypty, atrybuty zdarzeń) powodują niepowodzenie całego zadania. `svg/manifest.json` określa powiązania. Nowe wyniki zawsze używają `schemaVersion: 2`, a odczyt wersji `1` pozostaje obsługiwany. Jeśli nic nie wyodrębniono, `objects` jest pustą tablicą.
 >
 > - **Współrzędne (`coordinateSystem`).** `id` i `page` są numerowane od 1. Jednostką jest punkt PDF (1/72 cala). Początek znajduje się w lewym górnym rogu, oś x biegnie w prawo, a y w dół.
 > - **Znane położenie (`placementStatus: "known"`)**
@@ -504,11 +504,9 @@ Jeśli po 60 zapytaniach zadanie nadal trwa, użyj wyświetlonego `jobId`, aby s
 
 Przesłane czcionki są prywatne. Tylko administratorzy mogą udostępniać własne czcionki. Inni użytkownicy mogą odczytać oryginał przez TeX. Udostępniaj tylko wtedy, gdy wolno rozpowszechniać plik.
 
-Nowe udostępnienie wymaga zapisania m.in. zgody na udostępnianie i rozpowszechnianie oryginału. Przesyłanie plików i import niepodpisanych pakietów jeszcze tego nie umożliwiają. Wcześniej udostępnione czcionki pozostają dostępne.
-
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Wyślij plik TTF/OTF/TTC do 32 MiB na `POST /api/v1/fonts` w formacie `application/octet-stream`. Limit dla `licenseText` wynosi 64 KiB.
+Wyślij plik TTF, OTF, TTC lub OTC do 32 MiB na `POST /api/v1/fonts` w formacie `application/octet-stream`. Limit dla `licenseText` wynosi 64 KiB. Serwer zapisuje pierwotną nazwę `.otc` i przechowuje plik jako `.ttc`. Konflikt nazw zatrzymuje cały import. We wszystkich formatach końcowe nazwy plików są porównywane bez rozróżniania wielkości liter.
 
 Użyj nazwy pliku w ASCII o długości do 128 bajtów wraz z rozszerzeniem.
 Wyślij jeden wiersz JSON w UTF-8, LF i bajty czcionki. W Content-Length podaj łączny rozmiar.
@@ -536,3 +534,5 @@ Zapis sprawdza też zgodność odziedziczonych czcionek z wybranym silnikiem. Ka
 Sprawdź, czy licencja pozwala na użycie na serwerze, osadzanie i udostępnianie. Przesyłaj pliki pojedynczo, bez archiwum.
 
 Do fontów zmiennych użyj LuaLaTeX. Fonty kolorowe nie są obsługiwane. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+W `faces[]` pole `version` zawiera wersję z pliku lub pusty ciąg, jeśli wersja jest nieznana. `licenseName` i `licenseText` pojawiają się tylko wtedy, gdy można je odczytać. Czcionkę można zarejestrować, nawet jeśli `fsType` jest różne od zera. Jeśli podczas konwersji osadzanie zostanie zablokowane, diagnostyka może wskazać `font-embedding-restricted`.

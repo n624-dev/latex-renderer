@@ -1,10 +1,15 @@
 import { acquireMutationLockOnHandle } from "../../../deploy/scripts/mutation-lock.mjs";
+import { readFileSync } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
-import { fontIdsSchema, type RenderEngine } from "@latex-renderer/contracts";
+import { fontIdSchema, type RenderEngine } from "@latex-renderer/contracts";
 import type { FontUpdates } from "./font-updates.js";
 import {
   fontArchiveDispatchSchema,
+  iconDispatchSchema,
+  fetchedDispatchSchema,
+  familyProbeSchema,
   fontDispatchSchema,
+  fontFamilyDispatchSchema,
   fontSupplyDispatchSchema,
   type FontDispatch,
 } from "@latex-renderer/contracts/font-supply";
@@ -24,7 +29,10 @@ import {
 export * from "./font-inspection-result.js";
 export * from "./font-supply-inspection.js";
 export * from "./font-supply-handoff.js";
-export { prepareFontArchive } from "./font-archive-inspection.js";
+export {
+  prepareFontArchive,
+  planFetchedFont,
+} from "./font-archive-inspection.js";
 export {
   fontSupplyGeneration,
   fontSupplyPrincipal,
@@ -48,10 +56,46 @@ export {
   type PreparationLoadBatch,
 } from "./font-preparation-claims.js";
 
+export function workerFontInspection(apiUid = fontPeerUid("worker")) {
+  return { apiUid, ...(apiUid > 0 && { familyIntake: true }) };
+}
+
 export const requestLimit = 8192;
+export const familyRequestLimit = 32768;
 export const maxFontTransferBytes = maxFontUploadBytes - maxFontHeaderBytes - 1;
 export const replyLimit = (count: number) =>
   128 + count * (maxInspectionResponseBytes + 1);
+
+// Resolve only the two local service accounts. Zero disables transfers
+// without selecting the in-process parser or disabling unrelated services.
+export function fontPeerUid(role: "api" | "worker") {
+  try {
+    const rows = readFileSync("/etc/passwd", "utf8")
+      .split("\n")
+      .map((line) => line.split(":"));
+    const account = (name: string) => {
+      const entries = rows.filter((row) => row[0] === name);
+      const raw = entries[0]?.[2] ?? "";
+      const uid = Number(raw);
+      if (
+        entries.length !== 1 ||
+        !/^[1-9]\d*$/.test(raw) ||
+        uid >= 0xffffffff ||
+        rows.filter((row) => Number(row[2]) === uid).length !== 1
+      )
+        throw unavailable();
+      return uid;
+    };
+    const api = account("latex-renderer");
+    const worker = account("latex-render-worker");
+    const self = role === "api" ? api : worker;
+    if (process.getuid?.() === self && process.geteuid?.() === self)
+      return role === "api" ? worker : api;
+  } catch {
+    // Missing, ambiguous or inaccessible account database.
+  }
+  return 0;
+}
 
 export async function openFontWorkspace(
   root: string,
@@ -83,9 +127,16 @@ export function directoryPath(directory: FileHandle) {
 // mutable storage. Pin the inode until both identity checks have completed.
 export async function readOwnedFile(
   directory: FileHandle,
-  name: "upload" | "font-request" | "font-result" | ".font-inspection",
+  name:
+    | "font-ready"
+    | "font-challenge"
+    | "upload"
+    | "font-request"
+    | "font-result"
+    | ".font-inspection",
   owner: number,
   limit: number,
+  locked = false,
 ) {
   const file = await openDirectoryFile(directory, name);
   try {
@@ -119,7 +170,7 @@ export async function readOwnedFile(
       after.nlink !== 1n
     )
       throw unavailable();
-    if (name === "font-request") {
+    if (name === "font-request" || locked) {
       // A crash drops the API lease even if the workspace has not been reclaimed.
       const abandoned = await acquireMutationLockOnHandle(file).catch(
         (error: unknown) => {
@@ -153,36 +204,35 @@ export type FontSwitchSelection = Parameters<
   owner: string;
   engine: RenderEngine;
   runtimeDigest: string;
-} & (
-    | (Registration & { registrations?: never })
-    | {
-        registrations: readonly Readonly<Registration>[];
-        fontId?: never;
-        scope?: never;
-      }
-  );
+} & (Registration | { members: readonly Registration[] });
 
-export function fontSwitchRegistrations(selection: FontSwitchSelection) {
-  const batch = selection.registrations;
-  if (
-    batch !== undefined &&
-    (!Array.isArray(batch) ||
-      batch.length < 2 ||
-      batch.length > 16 ||
-      "fontId" in selection ||
-      "scope" in selection)
-  )
+function checkFamilySize(members: unknown) {
+  if (!Array.isArray(members) || members.length < 2 || members.length > 64)
     throw unavailable();
-  const members: readonly Registration[] =
-    selection.registrations === undefined
-      ? [selection]
-      : selection.registrations;
-  const ids = fontIdsSchema.parse(members.map((member) => member.fontId));
-  if (
-    new Set(ids).size !== members.length ||
-    members.some((member) => !["private", "shared"].includes(member.scope))
-  )
-    throw unavailable();
+}
+
+export function fontSwitchRegistrations(
+  selection: FontSwitchSelection,
+): readonly Registration[] {
+  if ("registrations" in selection) throw unavailable();
+  const family = "members" in selection;
+  const members: readonly Registration[] = family
+    ? selection.members
+    : [selection];
+  if (family) {
+    if ("scope" in selection || "fontId" in selection) throw unavailable();
+    checkFamilySize(members);
+  }
+  const ids = new Set<string>();
+  for (const { fontId, scope } of members) {
+    if (
+      !["private", "shared"].includes(scope) ||
+      scope !== members[0]?.scope ||
+      ids.has(fontId)
+    )
+      throw unavailable();
+    ids.add(fontIdSchema.parse(fontId));
+  }
   return members;
 }
 
@@ -194,7 +244,7 @@ export function fontSwitchHeader(selection: FontSwitchSelection) {
   const members = fontSwitchRegistrations(selection);
   return Buffer.from(
     JSON.stringify([
-      selection.registrations ? "font-load-v2" : "font-load-v1",
+      members.length === 1 ? "font-load-v1" : "font-family-v1",
       id,
       revision,
       expectedActive,
@@ -208,19 +258,27 @@ export function fontSwitchHeader(selection: FontSwitchSelection) {
 }
 
 const requestSchema = fontDispatchSchema
+  .or(iconDispatchSchema)
+  .or(fetchedDispatchSchema)
+  .or(familyProbeSchema)
+  .or(fontFamilyDispatchSchema)
   .or(fontSupplyDispatchSchema)
   .or(fontArchiveDispatchSchema);
 
 export function parseDispatch(data: Buffer) {
-  if (data.length > requestLimit) throw unavailable();
+  if (data.length > familyRequestLimit) throw unavailable();
   const request = requestSchema.parse(JSON.parse(data.toString("utf8")));
+  const family =
+    "kind" in request &&
+    (request.kind === "font-family-v1" || request.kind === "font-probe-v1");
+  if (!family && data.length > requestLimit) throw unavailable();
   const remaining = request.expires - Date.now();
   if (
     !data.equals(dispatchBytes(request)) ||
     remaining <= 0 ||
     remaining > fontUploadTimeoutMs ||
     request.files.reduce((sum, file) => sum + file.size, 0) >
-      maxFontTransferBytes
+      (family ? 2 : 1) * maxFontTransferBytes
   )
     throw unavailable();
   return request;
@@ -236,7 +294,11 @@ export async function readFontTransfer(
     directory,
     "upload",
     owner,
-    maxFontUploadBytes,
+    maxFontUploadBytes +
+      ("kind" in dispatch &&
+      (dispatch.kind === "font-family-v1" || dispatch.kind === "font-probe-v1")
+        ? maxFontTransferBytes
+        : 0),
   );
   if (sha256Hex(data) !== dispatch.transfer) throw unavailable();
   let offset = data.subarray(0, maxFontHeaderBytes + 1).indexOf(10) + 1;

@@ -4,10 +4,10 @@ category: CLI
 title: CLI로 변환하고 결과 받기
 description: 터미널에서 TeX를 컴파일하고 PDF, 로그 및 미리 보기를 받습니다.
 navOrder: 30
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "c94f5818e13d"
-translatedFrom: "969e5244dcf3"
+revision: "3c52f67bb594"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 `main.tex`가 있는 폴더에서 `n624-latex main.tex`을 실행하면 같은 폴더에 PDF가 저장됩니다. 처음이라면 [CLI 설치](/ko/docs/client/)에 따라 연결을 설정하세요.
@@ -19,6 +19,8 @@ translatedFrom: "969e5244dcf3"
 터미널에서 `n624-latex jobs download` 또는 `n624-latex admin api-keys rotate`의 ID를 생략할 수 있습니다. 위아래 키로 `>`를 옮기고 Enter를 누르거나 번호를 입력하세요. 삭제나 교체 전에 이름을 확인하세요.
 
 관리 CLI에서 `api-keys get`은 모든 키를, `revoke`는 만료된 키를 포함해 아직 폐기되지 않은 키를, `rotate`는 유효한 키만 표시합니다. 목록과 상세 조회가 모두 403을 반환하면 입력한 ID를 확인한 후 변경을 승인하세요. 로그인 신청을 승인하기 전에 이름, 이메일, 인증 제공자를 확인하세요. 신청자를 식별할 수 없으면 승인할 수 없습니다. 기존 계정에 연결할 때는 해당 계정의 이름과 이메일도 확인하세요.
+
+승인하거나 거절하기 전에 CLI가 선택한 신청의 상세 정보를 목록과 대조합니다. 로그인 제공자와 해당 제공자의 ID를 확인하세요. 승인하려면 계정을 새로 만들지 기존 계정에 연결할지와 권한을 확인한 뒤 소문자 y를 입력하세요.
 
 목록에서 Project, 저장본, Job 또는 Source를 고르세요. **더 보기**로 다음 페이지를 엽니다. 일회성 렌더링을 포함한 계정 작업을 상태별로 볼 수 있습니다. 초안 미리보기는 제외됩니다. Source를 고르면 파일을 볼 수 있습니다. 최근 선택하거나 새로 만든 항목이 먼저 나오며 연결을 바꾸면 선택 기록이 지워집니다.
 
@@ -167,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - 경로를 생략하면 현재 폴더, `--entrypoint`를 생략하면 `main.tex`를 사용합니다. 최대 500개 파일의 입력 소스를 준비하고 완료까지 기다립니다. 상대 `.tex` 경로를 지정할 수 있으며 서버도 파일 존재 여부와 경로 안전성을 확인합니다.
-- `--svg`를 추가하면 PDF와 함께 가장 바깥쪽 수식과 최상위 TikZ 그림을 각각 독립된 SVG로 추출합니다.
+- `--svg`를 추가하면 PDF와 함께 가장 바깥쪽 수식과 최상위 TikZ 그림을 각각 독립된 SVG로 추출합니다. 추출할 수식이나 그림이 없어도 변환은 성공하며 SVG 출력에는 `manifest.json` 파일만 생성됩니다.
 
 ### 같은 소스로 여러 문서 만들기 {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -315,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+터미널에서 `cleanup` 및 `set-retention`의 `--plan-hash`를 생략할 수 있습니다. 새 계획을 확인하고 y를 입력해 적용하세요. `--plan-hash` 사용 시 프로젝트와 모든 대상의 ID를 지정하세요. 메뉴에서 이번 세션에 요청한 정리를 선택하세요. 그 외에는 원래 `planHash`가 필요합니다.
+
 - **`storage`** 는 소스, 결과물, 예약 용량과 각 소스를 사용하는 버전, 초안, 작업 및 계정 한도를 표시합니다. 실제 디스크 사용량은 측정하지 않습니다.
 - **`plan-cleanup`** 은 선택한 버전을 확인만 하고 아무것도 삭제하지 않습니다. `reasons` 가 비어 있으면 삭제할 수 있습니다. `estimatedSourceBytes` 는 나중에 확보할 수 있는 용량입니다. `sharedSourceBytes` 는 다른 버전, 초안 또는 작업이 같은 소스를 사용하므로 남는 용량입니다.
 - **유지되는 버전.** 최신 버전, 채택한 버전, `protect` 로 보호한 버전, PDF 확인 기록이 있는 버전, 초안의 시작 버전, 작업 기록에 아직 연결된 버전은 삭제할 수 없습니다.
@@ -397,8 +401,6 @@ n624-latex doctor --json
 ## 추가 글꼴 {#追加フォント}
 
 처음에는 본인만 사용할 수 있습니다. 관리자만 자신의 글꼴을 공유할 수 있습니다. 다른 사용자가 TeX로 원본을 읽을 수 있으므로 재배포가 허용된 글꼴만 공유하세요.
-
-새로 공유하려면 공유 및 원본 배포 등의 허가가 기록되어 있어야 합니다. 현재 업로드나 서명되지 않은 팩 가져오기로는 이 허가를 기록할 수 없습니다. 이미 공유한 글꼴은 계속 사용할 수 있습니다.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

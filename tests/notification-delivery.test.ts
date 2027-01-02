@@ -201,6 +201,40 @@ it("keeps an undelivered alert visible until the owner has seen it", async () =>
   expect(delivery.status()[0]).toMatchObject({ failed: false });
 });
 
+it("clears a retry failure when its event kind is deselected", async () => {
+  const { store, delivery, send, change } = fixture();
+  send.mockRejectedValue(new Error("unreachable"));
+  store.observe(store.beginPoll(), { storage_low: true });
+  await delivery.tick();
+  expect(delivery.status()[0]).toMatchObject({ failed: true, pending: 1 });
+  expect(store.hasOpen("delivery_failed")).toBe(true);
+  change({ action: "set", channel: "webhook", kinds: ["font_unavailable"] });
+  await delivery.tick();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(delivery.status()[0]).toMatchObject({
+    enabled: true,
+    failed: false,
+    pending: 0,
+  });
+  expect(store.hasOpen("delivery_failed")).toBe(false);
+});
+
+it("keeps a retry failure of a kind that is still selected", async () => {
+  const { store, delivery, send, change } = fixture();
+  send.mockRejectedValue(new Error("unreachable"));
+  store.observe(store.beginPoll(), {
+    storage_low: true,
+    font_unavailable: true,
+  });
+  await delivery.tick();
+  await delivery.tick();
+  expect(send).toHaveBeenCalledTimes(2);
+  change({ action: "set", channel: "webhook", kinds: ["font_unavailable"] });
+  await delivery.tick();
+  expect(delivery.status()[0]).toMatchObject({ failed: true, pending: 1 });
+  expect(store.hasOpen("delivery_failed")).toBe(true);
+});
+
 it("reports events dropped from a full queue even if a later one is sent", async () => {
   const { store, delivery, send } = fixture();
   for (let i = 0; i < 257; i++)
@@ -999,7 +1033,6 @@ it("keeps legacy selections and routes only opted-in anonymous font transitions"
   const { db, store, change, send, delivery } = fixture();
   const kinds = [
     "font_update_available",
-    "font_pack_update_available",
     "font_license_changed",
     "font_security_issue",
     "font_original_damaged",

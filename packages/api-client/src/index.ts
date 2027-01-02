@@ -1,6 +1,8 @@
 export {
   type RenderFontReceipt,
   fontEvidenceSchema,
+  projectRetentionSchema,
+  projectRetentionUpdateSchema,
   manifestPageSchema,
   type FontEvidence,
   type FontDiff,
@@ -610,6 +612,7 @@ export class RendererClient {
   async listJobs(
     options: {
       cursor?: string | undefined;
+      includeAvailability?: boolean;
       pageSize?: number | undefined;
       status?: JobStatus | undefined;
     } = {},
@@ -624,6 +627,7 @@ export class RendererClient {
     revisionId: string,
     options: {
       cursor?: string | undefined;
+      includeAvailability?: boolean;
       pageSize?: number | undefined;
     } = {},
   ) {
@@ -635,8 +639,14 @@ export class RendererClient {
   }
   private async readJobsPage(
     url: URL,
-    options: { cursor?: string | undefined; pageSize?: number | undefined },
+    options: {
+      cursor?: string | undefined;
+      includeAvailability?: boolean;
+      pageSize?: number | undefined;
+    },
   ) {
+    if (options.includeAvailability)
+      url.searchParams.set("includeAvailability", "true");
     if (options.cursor !== undefined)
       url.searchParams.set("cursor", options.cursor);
     if (options.pageSize !== undefined)

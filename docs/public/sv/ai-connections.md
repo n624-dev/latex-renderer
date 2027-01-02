@@ -4,10 +4,10 @@ category: AI och MCP
 title: AI-anslutningar (Egen server)
 description: Anslut ChatGPT eller Claude till din egen Renderer och hantera åtkomsten.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.9.0"
-revision: "626f71f45599"
-translatedFrom: "bad5ca51c41a"
+revision: "41c769991911"
+translatedFrom: "dfd0754ec736"
 ---
 
 Använd den här guiden för att ansluta till din egen server via den offentliga gatewayen. [AI-anslutningar (Den här webbplatsen)](/sv/docs/mcp/)
@@ -71,7 +71,7 @@ Med äldre Renderer via HTTPS visas en omarkerad ruta för avbrytning på gatewa
 
 Om du uppmanas att välja en behörighet går du tillbaka och väljer en. När du ansluter med kod via en äldre agent visar Renderer en omarkerad ruta för att avbryta jobb bara om appen begär det. Du kan inte tillåta radering på det här sättet.
 
-Kontrollera **Server**, **Konto** och **Behörigheter** på gatewayen. Välj **Bekräfta anslutningen**.
+Kontrollera **Server**, **Konto** och **Behörigheter** på gatewayen. Om adressen eller kontonamnet saknas kan du öppna posten för att kontrollera dess id. Välj **Tillåt anslutning** om allt stämmer.
 
 **Första meddelandet för att kontrollera anslutningen**
 

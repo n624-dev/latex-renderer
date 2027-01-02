@@ -4,10 +4,10 @@ category: API
 title: Openbare API
 description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "03036966eb11"
-translatedFrom: "a7644271da94"
+revision: "043f44f0835f"
+translatedFrom: "109ae973fc29"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -35,7 +35,7 @@ Geef alle toegangsgegevens mee in de HTTP-header `Authorization: Bearer <TOKEN>`
   - `render:draft:read` — De metagegevens en bestanden van het gedeelde concept lezen.
   - `render:draft:write` — Gedeelde concepten openen, bewerken en opslaan.
   - `render:pdf:inspect` — PDF-inspecties aanvragen en lezen voor taken van die sleutel.
-  - `render:fonts:prepare` — Local MCP mag alleen privélettertypen van de sleuteleigenaar ophalen en registreren. Zonder deze optie verschijnt het hulpmiddel niet in de lijst. Het is nog niet beschikbaar. Een beheerder moet dit recht selecteren bij de uitgifte van een nieuwe API-sleutel voor rendering. Ook `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` zijn vereist. Bestaande sleutels krijgen dit recht niet bij vervanging, updates of opnieuw verbinden. [Gewijzigde rechten sinds v1.12.2 Stable](/nl/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP mag alleen privélettertypen van de sleuteleigenaar ophalen en registreren. Zonder deze optie verschijnt het hulpmiddel niet in de lijst. Totdat het hulpmiddel beschikbaar is, verschijnt dit recht niet in het webformulier voor het uitgeven van sleutels. Ook `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` zijn vereist. Bestaande sleutels krijgen dit recht niet bij vervanging, updates of opnieuw verbinden. [Gewijzigde rechten sinds v1.12.2 Stable](/nl/docs/updates/#permission-changes)
 - **Kortlevende tokens (`uploadTicket` en `jobTicket`).** Voor het uploaden van een ZIP, status opvragen, annuleren, bestanden downloaden of een taak verwijderen. Voor annuleren of verwijderen met een vernieuwd ticket heeft de sleutel ook `render:create` nodig.
 
 Selecteer bij het uitgeven van de sleutel uitdrukkelijk de rechten om de documentstatus te lezen of te wijzigen en revisies op te schonen.
@@ -282,7 +282,7 @@ Zie [PDF, PNG en SVG downloaden](/nl/docs/outputs/) voor de werkwijze op het web
 
 > [!DETAILS] Coördinaten en schema van svg/manifest.json (schemaVersion 2)
 >
-> SVG's worden opgeslagen als `svg/objects/math-NNNNNN.svg` of `tikz-NNNNNN.svg` met `Content-Type: image/svg+xml` en `Content-Disposition: attachment`. Een afwijkend aantal objecten of actieve inhoud (externe verwijzingen, scripts of gebeurtenisattributen) laat de hele taak mislukken. `svg/manifest.json` legt de koppelingen vast. Nieuwe uitvoer gebruikt altijd `schemaVersion: 2`, terwijl versie `1` leesbaar blijft.
+> SVG's worden opgeslagen als `svg/objects/math-NNNNNN.svg` of `tikz-NNNNNN.svg` met `Content-Type: image/svg+xml` en `Content-Disposition: attachment`. Een afwijkend aantal objecten of actieve inhoud (externe verwijzingen, scripts of gebeurtenisattributen) laat de hele taak mislukken. `svg/manifest.json` legt de koppelingen vast. Nieuwe uitvoer gebruikt altijd `schemaVersion: 2`, terwijl versie `1` leesbaar blijft. Als er niets wordt geëxtraheerd, is `objects` een lege array.
 >
 > - **Coördinaten (`coordinateSystem`).** `id` en `page` beginnen bij 1. De eenheid is het PDF-punt (1/72 inch). De oorsprong ligt linksboven, met x naar rechts en y naar beneden.
 > - **Bekende positie (`placementStatus: "known"`)**
@@ -504,11 +504,9 @@ Is de taak na 60 controles nog niet klaar, gebruik dan de weergegeven `jobId` om
 
 Uploads zijn privé. Alleen beheerders kunnen hun eigen lettertypen delen. Anderen kunnen het origineel via TeX lezen. Deel alleen als herdistributie is toegestaan.
 
-Voor nieuwe deelacties moeten onder meer de rechten om het lettertype te delen en het origineel te verspreiden vastliggen. Bij het uploaden en importeren van niet-ondertekende pakketten kan dat nog niet. Eerder gedeelde lettertypen blijven beschikbaar.
-
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Stuur een TTF/OTF/TTC-bestand van maximaal 32 MiB als `application/octet-stream` naar `POST /api/v1/fonts`. De limiet voor `licenseText` is 64 KiB.
+Stuur een TTF-, OTF-, TTC- of OTC-bestand van maximaal 32 MiB als `application/octet-stream` naar `POST /api/v1/fonts`. De limiet voor `licenseText` is 64 KiB. De server registreert de oorspronkelijke `.otc`-naam en slaat het bestand op als `.ttc`. Bij een naamconflict stopt de hele import. Voor alle indelingen worden de uiteindelijke bestandsnamen vergeleken zonder onderscheid tussen hoofdletters en kleine letters.
 
 Gebruik een ASCII-bestandsnaam van maximaal 128 bytes inclusief de extensie.
 Stuur één JSON-regel in UTF-8, LF en de bytes van het lettertype. Zet de totale grootte in Content-Length.
@@ -536,3 +534,5 @@ Bij het opslaan wordt ook gecontroleerd of overgenomen lettertypen met de gekoze
 Controleer of de licentie servergebruik, insluiten en delen toestaat. Upload één bestand tegelijk, zonder archief.
 
 Gebruik LuaLaTeX voor variabele lettertypen. Kleurenlettertypen worden niet ondersteund. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+In `faces[]` bevat `version` de versie uit het bestand of een lege tekenreeks als de versie onbekend is. `licenseName` en `licenseText` verschijnen alleen als ze leesbaar zijn. Je kunt een lettertype ook registreren als `fsType` niet nul is. Als insluiten tijdens de conversie wordt geweigerd, kan de diagnose `font-embedding-restricted` vermelden.

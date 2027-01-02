@@ -160,6 +160,7 @@ describe.skipIf(browserSettings().engine !== "chromium")(
         await page.goto(setup.bootstrapUrl);
         const setupMessages = setupTexts(locale) as {
           applyUnconfirmed: string;
+          recoveryLog: string;
           auditWriteFailed: string;
           recoveredAndVerified: string;
           recoverInterruptedSetup: string;
@@ -178,6 +179,9 @@ describe.skipIf(browserSettings().engine !== "chromium")(
         expect(await page.locator("#recover").textContent()).toBe(
           setupMessages.recoverInterruptedSetup,
         );
+        expect(
+          await page.locator("#recover + #recovery-log > p").innerText(),
+        ).toBe(setupMessages.recoveryLog);
         await assertFitsAt200Percent(page, "#recover");
         await page.locator("#recover").click();
         await page.locator("#confirm").click();
@@ -185,6 +189,7 @@ describe.skipIf(browserSettings().engine !== "chromium")(
           .poll(() => status.textContent())
           .toBe(setupMessages.recoveredAndVerified);
         expect(await warning.innerText()).toBe(setupMessages.auditWriteFailed);
+        expect(await page.locator("#recovery-log").textContent()).toBe("");
         expect(recovered).toBe(true);
         expect(webErrors).toEqual([]);
       } finally {

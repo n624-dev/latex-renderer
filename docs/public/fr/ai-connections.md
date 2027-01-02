@@ -4,10 +4,10 @@ category: IA et MCP
 title: Connexions aux services d’IA (Votre propre serveur)
 description: Relier ChatGPT ou Claude à votre propre serveur Renderer et gérer les accès.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.9.0"
-revision: "c3c51a1a6eeb"
-translatedFrom: "bad5ca51c41a"
+revision: "6a1dc772b2b5"
+translatedFrom: "dfd0754ec736"
 ---
 
 Ce guide vous explique comment accéder à votre serveur via la passerelle publique. [Connexions aux services d’IA (Ce site)](/fr/docs/mcp/)
@@ -71,7 +71,7 @@ Avec les anciennes versions de Renderer en HTTPS, la passerelle affiche la case 
 
 Si vous devez choisir une autorisation, revenez en arrière et sélectionnez-en une. Avec un code et un ancien agent, Renderer affiche une case d’annulation décochée uniquement si l’application en fait la demande. Vous ne pouvez pas autoriser la suppression de cette façon.
 
-Sur la passerelle, vérifiez **Serveur**, **Compte** et **Autorisations**. Choisissez **Confirmer la connexion**.
+Sur la passerelle, vérifiez **Serveur**, **Compte** et **Autorisations**. Si l’adresse ou le nom du compte manque, dépliez la rubrique pour voir son identifiant. Si tout correspond, choisissez **Autoriser la connexion**.
 
 **Premier message pour vérifier la connexion**
 

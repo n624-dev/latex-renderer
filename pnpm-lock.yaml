@@ -157,6 +157,9 @@ importers:
       '@latex-renderer/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@latex-renderer/setup-core':
+        specifier: workspace:*
+        version: link:../../packages/setup-core
       '@latex-renderer/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -169,6 +172,9 @@ importers:
       '@latex-renderer/auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@latex-renderer/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@latex-renderer/database':
         specifier: workspace:*
         version: link:../../packages/database

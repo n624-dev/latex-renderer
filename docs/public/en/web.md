@@ -4,10 +4,10 @@ category: Web app
 title: Edit and compile in the browser
 description: Compile a TeX file or ZIP, edit project drafts, and download PDF and SVG output.
 navOrder: 12
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "2e65becf4955"
-translatedFrom: "ef14368d1581"
+revision: "351c6ed6f54b"
+translatedFrom: "a0f49b052cc2"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -28,17 +28,23 @@ Choose a folder or ZIP and select **Upload without converting** to save a tempor
 
 The browser counts jobs with unknown status toward the limit of three. If documents are waiting, choose **Send again** when the connection returns. The browser resumes checking accepted jobs.
 
+On a phone, if you convert several documents separately, open **More** on the failed document’s row and select **Choose corrected files**.
+
 To use an engine other than LuaLaTeX, open **Destination and output options** and select **Engine**. The [rendering environment](/app/environment/) lists available engines and shows which support verified PDF and SVG output. pLaTeX and upLaTeX require the Japanese collection on the server.
 
-**Check fonts** Open the uploaded Source or the menu for a saved revision. A check uses the selected engine and fonts. It never downloads or replaces fonts. Save changes as a new revision. **Sample text (optional, up to 32 UTF-16 units)** — Only isolated characters in a unique Runtime face can be checked. Unchecked characters may still be supported. Registration alone cannot confirm loading, shaping or PDF embedding. Check the log and PDF.
+**Check fonts** Open the uploaded Source or the menu for a saved revision. A check uses the selected engine and fonts. It never downloads or replaces fonts. Save changes as a new revision. **Sample text (optional)** Use up to 32 characters. Some, such as emoji, count as two. Registration alone cannot confirm loading, shaping or PDF embedding. Check the log and PDF.
 
-**[Additional fonts](/app/fonts/)** — Upload with the version, licence name and full text. Select fonts in conversion options or when saving a revision in the editor. Only administrators can share fonts. Requires LuaLaTeX or XeLaTeX. Variable fonts require LuaLaTeX. Up to 16 files, 64 MiB total. Save the revision to use these fonts in the next preview. Existing Jobs keep this version. Disabling blocks new conversions. Jobs and revisions that use it prevent deletion.
+**[Fonts](/app/fonts/)** Check your storage here. Select a name to see the styles, date added and licence. Check the embedding restrictions for each style before sharing.
 
-Open a revision’s menu to check the pinned filenames, versions and IDs before converting again.
+Choose an allowed source. Search Google Fonts and Fontsource by name, or enter part of a Debian package name. For Fontsource, choose a subset. The latest WOFF2 version is used. For GitHub Releases, enter `owner/repository` and choose a file. The latest stable release is selected by default. File uploads have separate permission.
 
-Before rerunning, check the pinned filenames, versions and IDs in the result or the history menu. Rerunning leaves the original PDF unchanged. Unverified versions are never replaced with current ones. Conversion details also show the font family and style when available. See production details for fonts used in the PDF.
+All styles and linked families are added together. Select fonts in conversion options or when saving a revision in the editor. Use LuaLaTeX or XeLaTeX. Variable fonts require LuaLaTeX. Select up to 16 groups. All styles together must fit within 64 files and 64 MiB. Save the revision to use these fonts in the next preview. Existing Jobs keep this version. Disabling blocks new conversions. Jobs and revisions that use it prevent deletion. After you delete a Project, its revisions no longer prevent font deletion.
 
-New sharing requires recorded rights, including permission to share and distribute the original. Current uploads and unsigned imports cannot record these rights. Previously shared fonts remain available.
+Before rerunning, check the pinned filenames and versions in the result or the history menu. Rerunning leaves the original PDF unchanged. Unverified versions are never replaced with current ones. Conversion details also show the font family and style when available. See production details for fonts used in the PDF.
+
+Uploads are private. Only administrators can share their own fonts. Share only if redistribution is allowed, because other users can read the original through TeX.
+
+Check the terms for each file before sharing. The app lets you continue even if the terms prohibit sharing. As an administrator, you must decide whether you have permission.
 
 ## Edit a project {#ブラウザーで文書を編集する}
 
@@ -64,6 +70,8 @@ The editor uses UTF-8 text. For a Shift_JIS or EUC-JP file, open it in a text ed
 The server initially generates a PNG preview for the first page. Opening another page generates its preview. You can download the finished PDF while previews are being prepared. See [Get PDF, PNG, and SVG output](/en/docs/outputs/).
 
 ## Open previous documents and results {#以前の文書や結果を開く}
+
+Times use your browser’s time zone. Where the offset changes, match ① or ② beside a time to the offsets below the heading.
 
 - **[History](/app/history/)** shows conversion progress and output files. You can reopen a results page after closing your browser.
 - **[Projects](/app/projects/)** lists saved documents and revisions. To compile a previous version, open the revision and choose **Convert again**.

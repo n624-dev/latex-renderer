@@ -2,15 +2,153 @@
 
 ## Unreleased
 
+- Local MCP now names a missing allowed folder, keeps other folders available, and uses the missing folder once it appears. `jobs retry-svg --json` now reports `success: false` when the retry fails.
+- On Windows, setup now registers MCP with Codex and Claude Code installed through npm, and installing or removing the client keeps %variables% in your user PATH.
+- Fixed saving and reading the admin CLI key on Windows, and made an unreadable saved key distinct from a missing one.
+- Keep failed conversion actions together when opening More on desktop. Keep pixel values with their units in PDF comparisons and improve line breaks in storage dates on small screens.
+- The project editor now explains which file name extensions are allowed when adding, attaching or renaming a file, and removes old file errors when the next file action starts.
+- Fixed Project editor line numbers and error positions in files with mixed line endings, and kept the line endings of unchanged lines when saving.
+- The editor no longer reports a conflict with your own changes when a save reply is lost, and it shows PNG or a retry button when a PDF preview takes too long.
+- If a preview fails to load, the editor clears the previous page and offers to retry without recompiling.
+- An open conversion page now shows the new SVG files, notice and actions when its SVG output is retried from another tab, the admin page or MCP.
+- Retrying a Job or converting saved input again after a lost response no longer creates a duplicate Job, and errors from buttons inside administration dialogs now appear in the dialog.
+- Apply the confirmed local backup retention limits even when the off-host upload fails, while still reporting the failed upload.
+- Sign-out now leaves the page only after it succeeds, and a canceled, expired or failed external sign-in returns to the login page with an explanation.
+- Cancelling, abandoning or failing to complete a new HTTPS connection or sign-in renewal through the public gateway now also revokes the unused approval in Renderer, with retries if Renderer is unreachable.
+- Ticket key revocation, API key expiry and audit log filters now accept UTC offsets and compare entered times correctly. Ticket key revocation on the server explains invalid or ambiguous dates.
+
+- Clear the delivery failure notice when the failed event kind is no longer selected.
+- Record name and email edits as `user.updated` in the audit log, and use `user.role_changed` only when the role changes. Changing both records two entries.
+- Deleting a Project now releases the fonts selected only by its revisions, so they can be deleted and their storage reclaimed once no Job uses them. Scheduled cleanup also fixes Projects deleted earlier.
+- Downloads and native uploads through the public MCP gateway now wait and continue when the agent is busy with other operations instead of stopping partway.
+- Stop downloading an older weekly or monthly TeX image again after automatic updates have skipped it.
+- Audit entries removed under a retention period saved in Admin no longer reappear without their original actor and reason, even after the period is extended.
+- Show TeX errors raised in .bbl, .toc, .aux and other non-.tex files, with the input to correct for generated files.
+- Find PDF positions for chapters late in long documents, and mark incomplete SyncTeX results.
+- Updates no longer change a job time limit of 180 or 300 seconds to 420, no longer add the Admin API URL on Cloudflare deployments that leave it out, and no longer risk stopping the Node.js update watch when many packages change at once.
+- Fixed SVG output for documents that use ./ or ../ paths or contain no formulas or diagrams, and kept the output limit error code for PDF-only jobs.
+- Weekly font updates now run on standard installations when an administrator allows downloads from the source and enables weekly updates for a family they own. Downloads remain off by default. Local files can still be added with downloads off.
+- Running setup again or updating the client now keeps the saved Skill and MCP choices instead of turning both integrations back on. Options given on the command line still take precedence.
+- Fixed LAN HTTPS certificate renewal getting stuck when a saved certificate order had expired or no longer existed at the certificate authority.
+- On narrow phones, sign-in and access requests group the four navigation links in pairs. Direct MCP approval gives the server name the space left by the account. The setup guide explains where to configure font downloads and what automatic updates and removal of old versions require.
+
+- Backup confirmations keep timestamps and sizes readable on narrow screens. Administration dialogs stack labels above dated values on phones.
+- On narrow Administration screens, job deletion keeps document names above their timestamps and numbers. Job actions, TeX updates, sign-in addresses and service account headings wrap more clearly. API key details show translated key types and give permissions the full column width.
+
+- Failed conversions keep More beside Edit TeX when expanded, with details aligned below More. On narrow phones, both buttons keep their padding and successful rows still fit all three actions in Japanese and English. Dialog buttons move to the next line when space is tight. PDF comparison labels have more room.
+- Administration now numbers results, input files and distinct owners within each retention preview. Expand a row to check the full target and owner IDs. Sizes and deadlines stay together on narrow screens.
+- The admin CLI and setup terminal distinguish default font download settings from current access. The CLI labels saved preferences and the fixed retirement value, and shows separate limits for targets and their histories.
+- Admin font updates show separate limits for update targets and each target’s operation history. History now explains failed checks and shows the version’s status independently of the operation result. History values line up across entries, and narrow screens keep short endings with the surrounding text. The Web log shows the last recorded retirement deferral and check time without presenting a fixed API value as the host’s status.
+- Server setup keeps recovery point timestamps together. Confirmation dialogs show the time zone once when they contain a date and omit it otherwise. Long owner labels wrap more evenly, and delivery checkboxes align with the first line. System actions look disabled while the connection is down.
+- Connection notices in server setup, Administration and the app leave the page content visible. System shows when resources will be measured again.
+- Server setup keeps settings locked while disconnected or awaiting recovery. The overview omits unrelated font guidance and ambiguous setting summaries. Recovery points show their creation time instead of an internal ID. The recovery button comes before instructions for checking logs.
+- Public guides keep commands, options and API paths together. Long examples scroll horizontally. Download headings and sign-in controls fit narrow screens, and connection notices sit below the public status details.
+- MCP connection lists explain each granted permission. Expand a private server or unnamed account to check its identifier before approving or disconnecting.
+
+- Debian font downloads now follow one HTTPS redirect per file to `cdn-fastly.deb.debian.org` with the same path. Signature, size and SHA-256 checks still apply.
+- GitHub Releases font downloads now accept a direct response or one redirect to GitHub’s release asset host. Both paths verify the file size and SHA-256.
+
+- The admin key form hides the reserved Local MCP font permission. Existing keys, API and CLI grants are unchanged. Permission groups resize with the dialog on narrow screens in WebKit. Checkboxes and status icons align with the first line of text. Notifications use consistent columns, backup cleanup results appear below the time, and the system page explains when measurements refresh. The TeX page explains pending security checks and shows the build warning once near Apply.
+
+- Font lists show style counts for personal and shared fonts. Details show the date added and include licence text when available. Sharing links each embedding restriction to the affected styles. For manual uploads, the automatic updates table keeps dashes in the result and date columns on desktop. Phones show labelled values and hide both inapplicable fields.
+
+- Web time zone labels use JST for Asia/Tokyo and KST for Asia/Seoul in every language. Other regions and fixed offsets at GMT+9 show only GMT+9.
+
+- Web pages and dialogs keep each date and time together, including AM or PM and daylight saving markers. On narrow screens the whole timestamp can move to the next line. File download buttons stay within their rows, and the user list adapts to the space available when zoomed in.
+- Conversion actions stay together on narrow screens. Expanded results and downloads align with their headings. Input history identifies unavailable results, and read-only revision details use Close.
+- The web app uses document names, dates and font versions in place of internal IDs. Font checks keep the original text and explain the limit only when an edit exceeds it. The editor shows when it last connected while retrying.
+- Users can add personal font files and administrators can add shared files when downloads are off or the update manager is unavailable. External downloads and access for regular users default to off.
+
+- On desktop, conversion history for an input file wraps long document names and keeps engine names on one line.
+
+- Font details and shared font tables keep short counts together on narrow screens. Group names stay separated from the count when they wrap. Fontsource search shows localized subset names. When Fontsource is paused after a restore, its automatic update details show the same notice.
+
+- On phones, long revision names wrap beside the menu. The conversion status and save time share the line below.
+
+- On phones, dates move below long document names in the admin job list, overview, recent conversions and conversion history. Revision history gives conversion results and actions more room. The retention review shows how many deadlines will change and how many items will expire immediately.
+
+- Shared font actions are in the row menu. For both personal and shared fonts, the menu explains why a font in use cannot be deleted. Expand a font name to see why automatic updates are off. Search results show full licence names and count the visible files for the selected GitHub release. Both upload and search ask before sharing.
+
+- On phones, admin details and job deletion confirmations keep adjacent values apart. Shared font tables keep versions, sizes and style counts readable. Font details scroll separately from the Close button.
+
+- On narrow screens, the API key and signing key dialogs leave room for the expiry date and time. Long server setup commands scroll horizontally on one line.
+
+- On narrow screens, the button for choosing files again stays aligned with the document list. Project, final version and conversion detail menus stay on screen when actions wrap.
+
+- Web pages and dialogs show the time zone once. Dates follow the display language. Times include minutes, with seconds in audit and operation logs. Numbered offsets distinguish repeated times when clocks change.
+
+- The browser API can list eligible GitHub release files, search Fontsource by name and search a local signed Debian index. Fontsource selections use the current WOFF2 package. Font groups now report deletion restrictions and reasons for inactive updates.
+
+- Search Google Fonts and Fontsource by name, Debian by partial package name and GitHub Releases by repository. Choose a subset or release file and follow progress in one dialog. Admin groups linked fonts and shows why updates or deletion are unavailable.
+
+- Admin tables separate status, times and reasons. Audit logs show setting changes below each event. The API reference separates HTTP headers from requests.
+
+- On phones, the backup limits table gives suggested values more room. The Japanese TeX label for building a missing version on the server is shorter.
+
+- On phones, open **More** on a failed document to choose corrected files. Row actions now line up. Storage search, deletion previews, final versions, input history and saved results show separate fields side by side. The message about closing the page has more space above the first document.
+
+- Admin System offers Pause and can resume workers stopped by either pause or drain. Both commands remain available through the API and CLI. Jobs and Overview show the user or render credential name when known. Access request actions align with their heading.
+
+- Backup Overview includes the verification schedule. Each stored backup has a status, failed checks keep the actions in place, and limit previews separate backups to delete from backups to keep.
+
+- Connected the font services to startup, weekly checks and protected retirement. New external registrations retain a provider search key with the verified generation.
+
+- Added signed-in browser requests for font search, selection, progress and cancellation. The Worker checks every file before a family can be added. Sharing requires confirmation. Each group reports whether automatic updates are active, off or unknown. Saving a preference does not trigger an immediate update.
+
+- The app wraps long licence text and shows embedding restrictions before sharing a font. Font transfers keep the chosen name visible. Disabling and deleting a font have separate confirmations. Administrators decide whether to share it. Imports reject duplicate final filenames regardless of case. Internal font intake retains signed Debian release dates and digests across restarts and supports variable-only Fontsource families.
+
+- Administration labels sign-in IDs, clarifies access requests and shows document names and creation times before bulk deletion. Version details stay with the version on small screens. The TeX security warning is clearer and the menu hides zero notification counts.
+
+- OTC uploads retain their original name and use a .ttc filename for TeX. Conflicting names stop the entire import. Internal downloads now queue additions, report specific failures, reuse a daily Google Fonts index and verify Debian source directories. External downloads default to off.
+
+- Internal font intake now checks an entire distribution and reserves space for every style in the selected family. Families sharing a collection stay together across files. Updates, rollback and removal apply to the whole group. Saved documents retain their original versions.
+
+- Added an internal Google Fonts name index and download checks for Google Fonts, Debian, GitHub Releases and Fontsource. External downloads default to off.
+
+- The Worker checks uploaded fonts in isolation. Each face keeps its embedded version, licence information when readable and original embedding flags. Missing metadata and nonzero flags no longer block inspection. Diagnostics identify explicit embedding restrictions reported during conversion.
+
+- Administrators can save external font permissions for Google Fonts, Debian, GitHub Releases and Fontsource in one audited Admin API request. Downloads and access for regular users default to off, with Google Fonts preselected. Saving does not start downloads, registration or automatic updates, lift a restore pause or grant API or MCP permissions.
+
+- **Fonts** in the app shows account usage and private families. **Fonts** in Administration manages shared families, download permissions and Fontsource restore checks. It shows update status by name and keeps revisions in the technical log. Both pages offer search and file selection only when the server permits them. System flags a Fontsource pause after restore and links to Fonts. Shared font alerts and automatic update failures with unknown scope open Administration.
+
+- Batch conversions show unconfirmed retries separately from failed documents. **Check again** reuses the original requests. Recent conversions refresh on acceptance, and conversion details align results without a preview and use matching pinned font names.
+
+- The Backups page now shows creation dates, sizes and verification or deletion status. Verification in progress or waiting no longer triggers a warning. Setup and cleanup previews identify backups by date.
+
+- Admins can see each user’s sign-in methods. Owners can review matching email addresses before choosing and confirming a link. Empty notification lists, TeX updates and PDF production details now use shorter summaries.
+
+- Admin System describes start conditions in words and omits unsupported checks. Missing readings remain visible. When a render is queued and readings are stale, the warning points to the Worker logs. Settings and Backups remain in the navigation menu.
+
+- Administrators can preview, change and reset the server name and icon in Settings. The browser fits PNG, JPEG and WebP images into a square with transparent padding. Reloading after a conflict keeps the draft name for review. Changes are audited. An icon upload cannot overwrite a change saved during inspection. Remote MCP approval shows the destination host alongside the server identity.
+- Admin Overview flags a Fontsource pause after restore and links to Fonts. System groups HTTP services with other services, labels start conditions on small screens and separates the active signing key from revocation instructions. Storage alerts identify missing data storage readings even when Docker space is shown.
+
+- CLI confirmations name the operation once. Sign-in reviews show the provider, external ID, request time and role, and distinguish a new account from a link. Key replacement identifies the service account. Pickers hide repeated details and show the year for dates outside the current year. Only lowercase `y` accepts a `[y/N]` prompt.
+
 - Disposable HTTPS update rehearsals verify the Debian package handoff and the installed services. They confirm the trial runtime before submitting a render job. Failure reports distinguish service checks, restart steps, rendering and volume cleanup without exposing guest errors.
 
-- Interactive admin approval shows the requester’s name, email and provider, checks ambiguous identities and identifies the account being linked. Esc returns to the previous menu. Ctrl+C and end of input exit. Invalid choices redraw the current list.
+- Admin Web labels old readings and results with the time of the last measurement. Admin Web and the admin status text explain when measurements resume and when to check the Worker logs. Queued work, resource shortages and capacity risks remain visible. The warning about starting below the render memory limit stays in Server Setup. JSON still includes all findings.
+
+- TeX advisories and update progress show shorter summaries. Conversion details omit missing measurements and keep hashes in expandable sections. Account details and storage confirmations show fewer repeated identifiers.
+
+- Sign-in approvals in the admin web interface show the full provider address, sign-in ID and request time. When linking an existing account, owners can check its role and distinguish accounts with the same name and email.
+
+- Wide screens keep update steps, notification channels and other labels near their values. The notification setup command stays on one line and scrolls horizontally when needed.
+
+- **Convert to PDF** at `/app/` handles single documents and batches. Each document stays in one row for selection, progress and results. Separate TeX files use their own names without the extension for new projects by default. When every PDF is ready and fits in the ZIP, **Save all PDFs** becomes the primary action. Failed rows show the reason before the actions to edit TeX or choose corrected files. A retry with a missing reply keeps its place in the three-job limit. Retrying checks the original request even after a change of selection. Retry failures, cancel unfinished conversions or save successful PDFs together in a ZIP up to 512 MiB. Administrators can identify API keys by name, owner and service account or register inputs without rendering. The destination shows who owns the results even when options are closed. Both former administration URLs redirect with their query strings intact.
+
+- Interactive cleanup and output retention review a fresh plan for the chosen targets before applying it. The menu can look up submitted cleanups during the same connection. Both CLIs honor explicit PDF availability even without stage records.
+
+- Interactive admin approval and rejection verify the selected request against its details and show the issuer and external account ID. Approval identifies the account being linked. Notification selection preserves filters across pages. Both CLIs check current result availability before offering downloads. Esc returns to the previous menu. Ctrl+C and end of input exit. Invalid choices redraw the current list.
+
+- After each successful local backup, the server checks the latest archive when it holds the decryption key. The verifier can wait up to 30 minutes for resources or updates. The check itself has a 30-minute limit. It finds pending archives after a restart or when the key returns, even if creation history is missing. A pruning failure still triggers a notification and leaves the completed archive eligible for verification. A failed check applies only to an archive already present at its start. Older host policies that cannot confirm the result show an unknown status. A failed check can be retried manually. Owners see failures and resolutions separately from creation, including through existing backup notification destinations. Web and terminal status explain when the key is kept off the server.
 
 - The rendering environment table now shows only the engine and its PDF and SVG verification results.
 
 - Owners can see whether webhook and email delivery are enabled even when delivery fails. Admin Notifications shows queue counts only when messages are pending. Expand **Set up destinations** to copy the server setup command.
 
-- App and administration pages show their menus and controls once sign-in is verified. Owners see Backups with the first menu, and notification counts load without moving the links. The API guide stays readable during the account check. Going back after signing out keeps the previous screen hidden.
+- App and administration pages show their menus and controls once sign-in is verified. Owners see Backups with the first menu. The account name sits beside the menu arrow. Notification and request counts appear beside their labels without moving the links. Going back checks the account and role again before showing saved screens and unsaved edits. A loading message appears after half a second. A reload button appears on failure or after ten seconds, even if scripts cannot run. The public API guide keeps its guest navigation when scripts are unavailable.
+
+- Browsers now reuse versioned Web fonts, styles, scripts, guide search indexes and the site icon across pages. The original favicon URL supports conditional requests.
 
 - When input or output is redirected, server help shows the required restore archive, restore approval ID and ticket key ID.
 
@@ -27,7 +165,7 @@
 
 - Update minimatch to 11.0.25 for ESLint and typescript-eslint (GHSA-p9q2-3w37-w9wr).
 
-- [Permission changes since v1.12.2 Stable](docs/public/en/updates.md) are available in all 18 languages. Both personal font permissions default to off. Skipping them keeps the corresponding tools hidden even after release. Production retrieval, registration, old version cleanup and tool publication remain disabled for this feature.
+- [Permission changes since v1.12.2 Stable](docs/public/en/updates.md) are available in all 18 languages. Both personal font permissions default to off. Skipping them keeps the corresponding tools hidden even after release. The personal font preparation tool is available only in offline tests. Its permissions do not control browser downloads or retirement of old font versions.
 
 - Overlapping HTTPS sign-in callbacks from the same browser now share one code exchange and show the same confirmation page, even if the first request disconnects. This applies to new public MCP connections, sign-in renewal and switching to HTTPS.
 
@@ -37,13 +175,9 @@
 
 - The self-hosted connection guide now explains how to connect through the public directory first and when to use manual setup in all 18 languages.
 
-- Offline scheduled font pack updates now verify the private registrations with a fresh Worker load before switching the whole pack. Tests cover interruption, saved selections and rollback. Production updates remain disabled.
+- Offline tests now follow a font generation through 720 hours on both clocks, retirement and cleanup in isolated storage.
 
-- Offline tests now follow a font generation through 720 hours on both clocks, retirement and cleanup in isolated storage. Production retirement remains disabled.
-
-- Offline official font pack preparation now checks reused and newly fetched files together and loads every face under a fresh Worker lease before replacing the candidate cache. Production distribution and registration remain disabled.
-
-- Offline Web and CLI tests now cover personal font review in all 18 languages. Only an explicit result check can show registration. Production startup and commands are unchanged.
+- Offline Web and CLI tests now cover personal font review in all 18 languages. Only an explicit result check can show registration. These tests use a separate preparation workflow.
 
 - Application updates and rollbacks can now use the full minute of lock waiting either at request time or before deployment. This lets short tasks such as recovery point cleanup finish. Scheduling the Update Manager restart after success has its own one-minute wait.
 
@@ -55,15 +189,13 @@
 
 - An explicit offline font preparation check can now register approved private additions and record the operation in one SQLite transaction. Inspection alone leaves fonts unpublished. Production registration through this path remains disabled.
 
-- Offline Local MCP tests now cover personal font confirmation, cancellation, connection expiry and read-only result lookup through the internal HTTP handler. No tool, download or registration is enabled.
+- Offline Local MCP tests now cover personal font confirmation, cancellation, connection expiry and read-only result lookup through the internal HTTP handler. The installed Local MCP server does not expose this tool.
 
 - Offline Remote and public MCP tests now match personal font preparation replies and cancellation outcomes over the existing HTTPS and Agent handlers. Production capabilities and tools are unchanged.
 
 - Public MCP now checks current permissions for the operations shown by `get_renderer_capabilities`, just as it does for `tools/list` on HTTPS and Agent connections. The check works even when a profile has only one dispatch slot.
 
 - Offline font preparation now passes a single-use inspection result through SQLite after Worker cleanup. Only the waiting API can consume it for the original request, approval and Worker lease. Browser sessions are rechecked through the final transaction within 15 seconds. Restored requests cannot resume, and offline API startup clears them.
-
-- Server releases now include an empty font review ledger. Offline GitHub Releases checks use independent local approvals in the API and Worker. Production font acquisition and registration through this path remain disabled.
 
 - Offline personal font preparation now binds the displayed files, licences, uses, storage charge and expiry to one confirmation. An attempt does not establish registration or availability.
 
@@ -77,7 +209,7 @@
 
 - Offline font preparation can recheck document access, selected fonts, Runtime evidence and independent reviews together. Public font checks and downloads are unchanged.
 
-- Administrators can explicitly grant `render:fonts:prepare` on a new Local MCP render key for the owner's private fonts. Configure Local MCP with that key. It also needs the existing `render:create`, `render:project:read`, `render:fonts:read` and `render:fonts:write` permissions. Rotation, updates and reconnection add no permissions.
+- Administrators using the API or CLI can explicitly grant `render:fonts:prepare` on a new Local MCP render key for the owner's private fonts. The tool is not yet available. It also needs the existing `render:create`, `render:project:read`, `render:fonts:read` and `render:fonts:write` permissions. Rotation, updates and reconnection add no permissions.
 
 - Owners can see when data grew during a failed backup in the Admin Web audit log and Admin CLI text output.
 
@@ -99,14 +231,12 @@
 
 - Your font update history keeps successful updates and shows when a removed version can no longer be restored. Admin Web and CLI text explain why. The Admin API and CLI JSON mark these entries with `retired: true`.
 
-- An offline check can retire one unused font generation in a single database transaction after 30 days on both clocks. It preserves verified history and leaves files untouched. Production retirement and deletion remain disabled.
+- The API can retire an eligible font generation in one transaction after 30 continuous days without references on both clocks. It preserves verified history. File cleanup runs separately.
 
-- Admin Web, the Admin API and the Admin CLI show that font retirement is disabled for your targets. When available, the last recorded reason for deferral and UTC check time remain visible even with shortened history.
-
-- Internal checks can record the last backup-related reason for deferring font retirement and the check time for each owner's target. Retirement remains disabled.
+- Administration omits the fixed retirement value. The CLI labels it as fixed and the Admin API preserves it for compatibility. The last recorded deferral reason and check time remain visible even with shortened history.
 
 - Web conversion results and history menus show the registered filenames, versions and IDs pinned for a rerun, even after a font update. Job details also show the family and style when available. The PDF font report remains separate.
-- Managed backups hold a shared lock from creation through upload. Offline font retirement now checks that lock, the latest confirmed completion and all active leases before committing. It defers when coverage is uncertain. Production retirement remains disabled.
+- Managed backups record archive creation, inspection and publication and the end of font reads before upload. Font retirement requires matching backup creation and verification records for the same archive in the current deployment generation. An ongoing or failed upload does not block retirement. Upload failures still trigger notifications.
 
 - Your font update history in Admin Web, the Admin API and the CLI now explains when a change in storage location interrupted an update. Older cancellations keep their original status.
 
@@ -115,96 +245,83 @@
 - Backups now protect Sources, Job outputs and font files through the last copy even if the lock helper exits. An interruption before the lease becomes readable no longer blocks later cleanup.
 - Internal checks now detect managed backup leases even when the snapshot has no files to copy. Ordinary cleanup still protects only the files listed in each lease.
 
-- Admin API and Worker each check for interrupted font updates at startup. Rendering can continue while a live operation holds the lock or approval remains unknown. Automatic updates remain disabled.
+- Admin API and Worker each check for interrupted font updates at startup. Rendering can continue while a live operation holds the lock or recovery is pending.
 - An offline Worker check can now reload every face of an existing selection and a privately prepared batch together. It discards the cache and leaves publication, Jobs and saved revisions unchanged.
 
-- Upgrading from v1.12.0 preserves registered fonts and saved selections. A previous guided restore pauses Fontsource downloads for administrator confirmation. After an interrupted upgrade, retry the same release through schema 070 before taking a new backup.
+- Upgrading from v1.12.0 preserves registered fonts and saved selections. A previous guided restore pauses Fontsource downloads for administrator confirmation. After an interrupted upgrade, retry the same release through the latest migration before taking a new backup.
 - Offline font preparation can pass a complete private batch to a separately authorized load check once. The check preserves registration order and leaves existing Jobs and saved selections unchanged.
 
-- An offline Worker on a separate SQLite connection can use a single-use approval to check every prepared font face. Only the original API call can accept the result after verified cleanup. Production acquisition and registration remain disabled.
-- Internal font update recovery respects a live Worker’s lock on the current storage directory. If the directory changes, recovery can cancel a verified pending update and record why. Published fonts, saved selections and existing Jobs stay unchanged. Production updates remain disabled.
+- An offline Worker on a separate SQLite connection can use a single-use approval to check every prepared font face. Only the original API call can accept the result after verified cleanup.
+- Internal font update recovery respects a live Worker’s lock on the current storage directory. If the directory changes, recovery can cancel a verified pending update and record why. Published fonts, saved selections and existing Jobs stay unchanged.
 
-- Internal font updates keep verified files private until the entire set passes the Worker checks and switches in one transaction. Backups preserve prepared files and signed evidence. Production updates remain disabled.
+- Internal font updates keep verified files private until the entire set passes the Worker checks and switches in one transaction. Backups preserve prepared files and source metadata.
 - Internal font diagnostics now clear a damage notification only after a fresh check of every local file for that registration. Repair and compatibility notifications keep their own checks.
-- Internal offline checks for active official font packs now require current approval, verified signatures and intact files for the whole dependency graph before clearing one registration's damage notification. Production verification and automatic repair remain disabled.
+- Offline font preparation can privately stage one confirmed Debian main font after signed metadata checks, a storage reservation and a single restricted Worker inspection.
 
-- Offline font preparation can privately stage one confirmed Debian main font after signed metadata checks, a storage reservation and a single restricted Worker inspection. Production acquisition remains disabled.
+- Offline font preparation can stage supplied GitHub Releases WOFF and WOFF2 files or one reviewed font per ZIP inspection. Each inspection consumes a separate approval. The whole plan stays private.
 
-- Internal official font pack preparation can inspect verified direct files, including reused originals, through the restricted Worker.
+- Administrators can save separate weekly and security update preferences for their own existing font targets through the Admin API or in the CLI. The audit log identifies the saved settings and the font update target. Saving starts no downloads or updates. Only normal updates can run automatically.
 
-- Internal font preparation can stage supplied GitHub Releases WOFF and WOFF2 files or one reviewed font per ZIP inspection. Each inspection consumes a separate approval. The whole plan stays private. External acquisition and production use remain disabled.
+- Offline Google Fonts preparation can stage confirmed TTF and OTF styles from one approved family privately after a single Worker batch.
 
-- Administrators can save separate weekly and security update preferences for their own existing font targets in Admin Web under System, through the Admin API or in the CLI. The audit log identifies the saved settings and the font update target. Downloads and updates remain disabled.
+- Offline WOFF and WOFF2 inspection can consume a single database-backed approval before the Worker starts the reader.
 
-- Offline Google Fonts preparation can stage confirmed TTF and OTF styles from one approved family privately after a single Worker batch. Production acquisition remains disabled.
+- Internal font updates can check XeLaTeX family selection and loading for static Regular TTF and OTF files before switching or rolling back.
 
-- The Worker can generate a private font pack cache and verify every face before registration. Switching still requires a fresh load. Production updates remain disabled.
+- The setup terminal directs administrators to **Fonts** for download permissions and to the Admin CLI for personal settings, quota and history.
 
-- Internal WOFF and WOFF2 inspection can consume a single database-backed approval before the Worker starts the reader. External acquisition and production intake remain disabled.
+- Internal font inspection can verify one reviewed member of a supplied GitHub ZIP or Debian package through the restricted Worker. Inspection alone grants no permission to publish.
 
-- Internal font updates can check XeLaTeX family selection and loading for static Regular TTF and OTF files before switching or rolling back. Production updates remain disabled.
+- Weekly normal font updates require the administrator to allow downloads from the source and the owner to enable both the target and normal updates. Automatic safety checks preserve pins and restore pauses. Each attempt needs a successful scheduled check less than 24 hours old and an idle application updater with no nominated candidate. Each check can start one attempt. Internal recovery can distinguish a committed update from an interruption without taking over live work. Application updates and controller switches always take priority.
 
-- Server setup shows the shared font update policy in the browser and terminal. It directs administrators to their own account details in System or the Admin CLI.
+- New references restart the 30-day wait. Backup leases block retirement only while held. Full backups preserve older font files and proofs. The server defers retirement if it cannot confirm the protection of referenced files.
 
-- Internal GitHub Releases and Fontsource reviews now retain exact records and revocations across restarts. Guided restore checks both histories for conflicts before stopping services. Restored records still require independent approval. External acquisition remains disabled.
+- Administrators can review their own font update targets, saved settings, storage quota and recent operations with `n624-latex admin system font-updates`. The check uses local records and makes no changes.
 
-- Internal font inspection can verify one reviewed member of a supplied GitHub ZIP or Debian package through the restricted Worker. Acquisition and publication remain disabled.
+- Offline font preparation can verify supplied, reviewed TTF and OTF files through the restricted Worker. It exchanges storage holds for private staging charges and prevents duplicate attempts across restarts.
 
-- Internal weekly font updates require a fresh scheduled check and an idle application updater with no nominated candidate. Each check can start one attempt. Internal recovery can distinguish a committed update from an interruption without taking over live work. Application updates and controller switches always take priority. Automatic font updates remain disabled.
+- Administrators can check stored Fontsource files and confirm a restore gap once in **Fonts** or the Admin CLI. Confirmation is audited, preserves every known hash and leaves download permissions unchanged.
 
-- Internal font retention checks require 30 continuous days without references. New pins restart the wait. Backup leases block retirement only while held. Full backups preserve older font files and proofs. Collection remains disabled.
-
-- Internal official font updates retain manifests, release pins, proofs, inventories and dependencies across backup and restore. Switching requires fresh verification and a Worker load. Production updates remain disabled.
-
-- Administrators can review their own font update targets, saved settings, storage quota and recent operations in **System** or with `n624-latex admin system font-updates`. The check uses local records and makes no changes.
-
-- Internal font preparation can verify supplied, reviewed TTF and OTF files through the restricted Worker. It exchanges storage holds for private staging charges and prevents duplicate attempts across restarts. External acquisition stays disabled.
-
-- Administrators can check stored Fontsource files and confirm a restore gap once in System or the Admin CLI. Confirmation is audited, preserves every known hash and leaves external acquisition disabled.
-
-- The disposable Debian restore rehearsal now checks LuaLaTeX font loading and cancellation against the candidate Runtime on amd64 and arm64. Production font handling is unchanged.
+- The disposable Debian restore rehearsal now checks LuaLaTeX font loading and cancellation against the candidate Runtime on amd64 and arm64.
 
 - The public authoring plugin now declares the full MCP URL as its OAuth resource. Its listing includes updated review cases, English policy links and release notes.
 
-- Guided restore keeps known Fontsource hashes and reports when downloads and updates need administrator confirmation. Restored fonts and documents stay usable. External acquisition remains disabled.
+- Guided restore keeps known Fontsource hashes and reports when downloads and updates need administrator confirmation. Restored fonts and documents stay usable.
 
 - Remote and public MCP now name `inlineSource` and optional `outputs` up front in `create_render` help. The listing explains the three input options and UTF-8 limit. Remote and Local render tools describe the PDF default and optional SVG output. Attachment and font diagnosis descriptions explain what the tools return.
 
-- Added checks for reviewed GitHub releases and Fontsource files. Fontsource retains the first inspected hash for each versioned file. External font acquisition remains disabled.
+- Font checks verify GitHub release metadata and file hashes even when licence information is missing. Fontsource retains the first inspected hash for each versioned file.
+- Font imports reject conflicting face information for identical files in one batch. Font preparation checks the selected registrations again at confirmation.
 
-- Owners can select email or webhook delivery separately for eight font events. Alerts depend on the available update, review and diagnostic records. Existing selections stay unchanged.
+- Owners can select email or webhook delivery separately for seven font events. Alerts depend on the available update, review and diagnostic records. Existing selections stay unchanged.
 
 - Added internal single-Worker font repair with quarantine, exact-hash recovery and verified cache regeneration. Automatic repair remains disabled. Lost manual originals require the same bytes from a backup.
 
-- Added offline verification of Debian InRelease or detached Release signatures, streamed plain indexes and reviewed font packages before restricted inspection. Debian acquisition stays disabled.
+- Added offline verification of Debian InRelease or detached Release signatures, streamed plain indexes and reviewed font packages before restricted inspection. Debian downloads need trusted host inputs and a matching signed index.
 
-- Added restricted Worker extraction and inspection for manual font ZIPs and reviewed ZIP and Debian members. The reader skips bounded Debian package changelogs without opening them. Production intake and external acquisition remain disabled for archives.
+- Added restricted Worker extraction and inspection for manual font ZIPs and reviewed ZIP and Debian members. The reader skips bounded Debian package changelogs without opening them. Manual ZIP inspection remains internal.
 
-- Added internal preparation for reviewed Google Fonts families pinned to one commit. External acquisition and updates remain disabled.
+- Added offline preparation for reviewed Google Fonts families pinned to one commit.
 
-- Internal font updates can check every face of up to 16 ordered registrations with LuaLaTeX under one Worker lease. The restricted check allows 32 MiB and 32 faces in total and rejects missing or duplicate PostScript names. Switching and rollback preserve saved Job and revision selections. Production updates remain disabled.
-
-- Added internal font update records and checks that protect referenced registrations during cleanup, backup and restore. External intake and automatic updates remain disabled.
+- Added internal font update records and checks that protect referenced registrations during cleanup, backup and restore.
 
 - Web users can check fonts on uploaded Sources and saved revisions. The check shows conflicts, TeX guidance and optional sample results without changing font selections or starting a Job.
 
 - CLI `fonts check --diagnosis` adds read-only TeX guidance for Sources and saved revisions. Use `--characters` for an optional glyph sample. Default reports and Job diagnostics are unchanged.
 
-- Added restricted Worker inspection for WOFF, WOFF2 including transformed TrueType tables, and unchanged OTC collections. Production uploads remain unchanged.
+- Added restricted Worker inspection for WOFF, WOFF2 including transformed TrueType tables, and unchanged OTC collections.
 
-- Added an internal Worker handoff for independently reviewed WOFF and WOFF2 files. It preserves the original, decoded bytes and inspection evidence. Production intake and publication remain unchanged.
+- Added an internal Worker handoff for independently reviewed WOFF and WOFF2 files. It preserves the original, decoded bytes and inspection evidence.
 
 - The disposable Debian rehearsal now checks WOFF, transformed WOFF2 and one reviewed member each from a GitHub ZIP and a Debian XZ package between separate API and Worker accounts, including rejection of repeated claims.
 
 - Backups and restore checks now cover font registration evidence, including original files, unpack options, licences and supporting documents. Cleanup preserves files shared by registrations or held by a backup.
 
-- Added an internal local catalogue and bounded retrieval for reviewed font artifacts. External acquisition stays disabled.
+- Offline font preparation checks the exact source, file hashes and inspection results without a bundled allowlist.
 
-- Added an internal Worker handoff for isolated font uploads and unsigned imports. Production intake stays unchanged pending host validation.
+- Uploads and unsigned imports require separate API and Worker accounts. If their identities cannot be verified, intake stops before registration.
 
-- New font sharing requires recorded rights for that registration, including distribution of the original. Current uploads and unsigned imports stay private. Existing shares and saved font selections are unchanged.
-
-- Added an isolated worker reader for TTF, OTF and TTC files. Uploads and unsigned pack imports still follow their existing registration path.
+- Administrators can share their own ready fonts, including existing uploads and unsigned imports, without a separate licence record. All users can then read the original through TeX. Existing Jobs and revisions keep their selected files.
 
 - Local, direct Remote and public MCP now accept optional `check.diagnosis` in `search_fonts` for read-only TeX guidance and sample glyph checks. Omit it for the previous report.
 
@@ -212,11 +329,9 @@
 
 - Skipped image and security advisory workflows no longer post failure notices to the Base review issue (#742).
 
-- Added internal contracts for font catalogue records, inspection, licence evidence and official pack manifests. Internal pack assembly and offline verification now accept reviewed records and an injected verifier. Preparation reuses verified content and keeps the previous cache on failure. Official distribution remains disabled. Existing unsigned font transfers are unchanged.
-
 - Added internal offline diagnosis for missing fonts, visible registrations and TeX environment requirements. Existing font reports are unchanged.
 
-- Added offline font preparation policy and single-use confirmation checks. External acquisition remains disabled.
+- Added offline font preparation policy and single-use confirmation checks.
 
 - Update cleanup now preserves recovery points, release generations and rollback assets while setup or ingress recovery awaits completion. Interrupted deletions resume only after the journal checks pass.
 

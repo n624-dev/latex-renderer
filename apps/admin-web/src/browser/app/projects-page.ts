@@ -15,7 +15,7 @@ import {
   withRequestKey,
 } from "./api.js";
 import type { RefreshSource } from "@latex-renderer/client-core/browser-refresh";
-import { formatDate, formatEngine } from "../format.js";
+import { dateHtml, formatDate, formatEngine } from "../format.js";
 import { statusBadge } from "../status.js";
 import { errorNodes, showError } from "./errors.js";
 import { displayError } from "../errors.js";
@@ -34,7 +34,6 @@ import {
   rows,
   table,
   watchProjects,
-  zone,
   type Project,
   type Revision,
 } from "./project-view.js";
@@ -78,7 +77,7 @@ const badge = (job: Result) =>
   );
 const projectRow = (project: Project) => {
   const url = "/app/projects/" + encodeURIComponent(project.id) + "/";
-  return `<td class="main"><a href="${url}">${escape(project.displayName)}</a></td><td class="sub when">${escape(date(project.updatedAt))}</td><td class="sub num"><span class="phone-only">${escape(msg("projectRevisionCount", { count: project.revisionCount }))}</span><span class="wide-count">${project.revisionCount}</span></td><td class="act"><a class="btn quiet wide" href="${url}edit/" aria-label="${t("editTex")}: ${escape(project.displayName)}">${t("editTex")}</a></td>`;
+  return `<td class="main"><a href="${url}">${escape(project.displayName)}</a></td><td class="sub when" data-dated>${escape(date(project.updatedAt))}</td><td class="sub num"><span class="phone-only">${escape(msg("projectRevisionCount", { count: project.revisionCount }))}</span><span class="wide-count">${project.revisionCount}</span></td><td class="act"><a class="btn quiet wide" href="${url}edit/" aria-label="${t("editTex")}: ${escape(project.displayName)}">${t("editTex")}</a></td>`;
 };
 
 function pager(
@@ -125,13 +124,11 @@ function installList(fetcher: Fetcher, list: HTMLElement) {
   const path = base + "?pageSize=50";
   const page = document.createElement("div");
   page.innerHTML =
-    zone() +
     table(
       "proj",
       [t("name"), t("projectUpdated"), t("projectRevisions"), actions()],
       "projects-list",
-    ) +
-    '<div class="pager" id="project-pages"></div>';
+    ) + '<div class="pager" id="project-pages"></div>';
   const body = required(page.querySelector("tbody"), "tbody");
   const entries = rows<Project>(body, projectRow, (row, item) => {
     required(row.querySelector(".act a"), ".act a").setAttribute(
@@ -230,7 +227,7 @@ function installDetail(
     const rid = encodeURIComponent(revision.id),
       job = revision.jobs[0],
       label = escape(revisionName(revision));
-    return `<td class="main">${job ? `<a href="${link(job.id)}">${label}</a>` : label}</td><td class="latest">${job ? badge(job) : t("noConversionHistory")}</td><td class="sub when">${escape(date(revision.createdAt))}</td><td class="act">${menu(
+    return `<td class="main">${job ? `<a href="${link(job.id)}">${label}</a>` : label}</td><td class="latest">${job ? badge(job) : t("noConversionHistory")}</td><td class="sub when" data-dated>${escape(date(revision.createdAt))}</td><td class="act">${menu(
       msg("actions") + ": " + revisionName(revision),
       `<a class="item" href="${url}edit/?revision=${rid}">${t("editFromThisRevision")}</a>
    <button class="item" data-font-check>${t("checkFonts")}</button><div class="pinned-fonts label" role="status"></div><button class="item" data-rerender="default">${t("convertAgain")}</button><button class="item" data-rerender="pdf">${t("convertAgain")} (PDF)</button><button class="item" data-rerender="svg">${t("projectSvg")}</button>
@@ -303,9 +300,9 @@ function installDetail(
     jobs.set(revision.id, revision);
   }
   function renderHead() {
-    detail.innerHTML = `<div class="head"><div><a class="crumb" data-icon="back" href="/app/projects/">${t("projects")}</a><h1></h1><div class="meta"><span></span><time></time></div></div><div class="actions fill"><a class="btn primary" href="${url}edit/">${t("editTex")}</a><a class="btn" href="/app/">${t("projectConvertFiles")}</a><details class="menu"><summary class="btn">${t("projectMore")}<span data-icon="expand"></span></summary><div><button class="item" data-rename>${t("rename")}</button><a class="item" href="${url}storage/">${t("projectStorage")}</a><hr><button class="item danger" data-delete disabled>${t("deleteProject")}</button></div></details></div></div>
+    detail.innerHTML = `<div class="head"><div><a class="crumb" data-icon="back" href="/app/projects/">${t("projects")}</a><h1></h1><div class="meta"><span></span><span class="project-updated"></span></div></div><div class="actions fill"><a class="btn primary" href="${url}edit/">${t("editTex")}</a><a class="btn" href="/app/">${t("projectConvertFiles")}</a><details class="menu"><summary class="btn">${t("projectMore")}<span data-icon="expand"></span></summary><div><button class="item" data-rename>${t("rename")}</button><a class="item" href="${url}storage/">${t("projectStorage")}</a><hr><button class="item danger" data-delete disabled>${t("deleteProject")}</button></div></details></div></div>
    <section class="gap" aria-labelledby="app-final-version-title" hidden><h2 id="app-final-version-title">${t("finalVersion")}</h2><div class="fin"></div></section>
-   <section aria-labelledby="rev-title"><div class="sec-head"><h2 id="rev-title">${t("projectRevisions")}</h2></div><p>${t("projectRevisionHelp")}</p><p id="empty-revisions">${t("noRevisionsYet")}</p><div id="revision-list">${zone()}${table("stack revs", [t("projectRevisions"), t("recentConversions"), t("projectSaved"), actions()], "revisions")}<div class="pager" id="app-revisions"></div></div></section>`;
+   <section aria-labelledby="rev-title"><div class="sec-head"><h2 id="rev-title">${t("projectRevisions")}</h2></div><p>${t("projectRevisionHelp")}</p><p id="empty-revisions">${t("noRevisionsYet")}</p><div id="revision-list">${table("stack revs", [t("projectRevisions"), t("recentConversions"), t("projectSaved"), actions()], "revisions")}<div class="pager" id="app-revisions"></div></div></section>`;
     installRetention(
       { fetcher, sources, refresh: () => controller.refresh() },
       detail,
@@ -354,7 +351,7 @@ function installDetail(
     const download = pdf
       ? `<a class="btn" download href="/app/api/v1/jobs/${encodeURIComponent(selected.jobId)}/artifacts/${pdf.relativePath.split("/").map(encodeURIComponent).join("/")}?sha256=${encodeURIComponent(pdf.sha256)}">${t("savePdf")}</a>`
       : "";
-    output.innerHTML = `<div><p>${revision ? escape(revisionName(revision)) : t("finalVersionSelectedOn", { date: formatDate(selected.markedAt, appLanguage()) })}</p><p class="muted small">${escape(pdf?.relativePath)}<br>${t("finalVersionFilesKept", { count: selected.artifacts.length })}</p></div><div class="actions">${download}${menu(msg("actions") + ": " + msg("finalVersion"), `<a class="item" href="${link(selected.jobId)}">${t("conversionResult")}</a><hr><button class="item" id="app-final-version-clear">${t("clearFinalVersion")}</button>`)}</div>`;
+    output.innerHTML = `<p>${revision ? escape(revisionName(revision)) : dateHtml(formatDate(selected.markedAt, appLanguage()), (date) => msg("finalVersionSelectedOn", { date }))}</p>${pdf ? `<p class="muted small">${escape(pdf.relativePath)}</p>` : ""}<p class="muted small">${t("finalVersionFilesKept", { count: selected.artifacts.length })}</p><div class="actions">${download}${menu(msg("actions") + ": " + msg("finalVersion"), `<a class="item" href="${link(selected.jobId)}">${t("conversionResult")}</a><hr><button class="item" id="app-final-version-clear">${t("clearFinalVersion")}</button>`)}</div>`;
     return true;
   }
   async function update(target: ProjectFinalVersionUpdate["target"]) {
@@ -425,7 +422,7 @@ function installDetail(
       .map((paragraph) => `<p>${escape(paragraph)}</p>`)
       .join("");
     dialog = projectDialog(
-      msg("projectQuestion", { action: msg("deleteProject") }),
+      msg("projectDeleteQuestion"),
       `<p><strong>${escape(required(project, "project").displayName)}</strong></p>${explanation}${latest ? `<div><a class="btn" download href="${zip(latest)}">${t("projectLatestZip")}</a></div>` : ""}`,
       msg("deleteProject"),
       async () => {
@@ -446,6 +443,7 @@ function installDetail(
       revisionName(revision),
       `<dl class="kv"><dt>${t("file")}</dt><dd>${escape(revision.originalFilename)}</dd><dt>${t("engine")}</dt><dd>${escape(formatEngine(revision.engine ?? "lualatex"))}</dd></dl><ul class="attributes"></ul><div class="pager" id="revision-history"></div>`,
     );
+    view.classList.add("wide");
     dialog = view;
     const list = required(view.querySelector("ul"), "ul");
     revisionDetails(list, revision, read);
@@ -463,7 +461,7 @@ function installDetail(
               : "";
         list.insertAdjacentHTML(
           "beforeend",
-          `<li>${badge(job)}<span>${escape(job.outputs?.join("＋").toUpperCase())}</span> <a href="${link(job.id)}">${escape(formatDate(job.createdAt, appLanguage()))}</a><span>${action}</span></li>`,
+          `<li>${badge(job)}<span>${escape(job.outputs?.join("＋").toUpperCase())}</span> <a class="link" data-dated href="${link(job.id)}">${escape(formatDate(job.createdAt, appLanguage()))}</a><span>${action}</span></li>`,
         );
       }
     };
@@ -633,6 +631,7 @@ function installDetail(
               return more.revisionsNextCursor;
             },
           );
+        const stamp = date(value.updatedAt);
         return (
           applied &&
           readout(detail, "h1", value.displayName) &&
@@ -647,10 +646,9 @@ function installDetail(
           ) &&
           readout(
             detail,
-            ".meta time",
-            msg("projectUpdated") +
-              " " +
-              formatDate(value.updatedAt, appLanguage()),
+            ".meta .project-updated",
+            msg("projectUpdated") + " " + stamp,
+            stamp,
           )
         );
       },

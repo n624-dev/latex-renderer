@@ -12,7 +12,7 @@ import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-
 import { clearCsrfToken, recoverSession, type Fetcher } from "./api.js";
 import { openDialog, requestDialogClose } from "../dialogs.js";
 import { displayError } from "../errors.js";
-import { formatDate, timeZoneLabel } from "../format.js";
+import { dateHtml, formatDate } from "../format.js";
 import { errorNodes, showInitialLoadError } from "./errors.js";
 import { escape, messageHtml as t } from "./html.js";
 import { appLanguage, appMessage } from "./messages.js";
@@ -34,9 +34,7 @@ export const revisionName = (revision: Revision) =>
     revision: revision.revisionNumber,
     name: revision.displayName,
   });
-export const date = (value: string) => formatDate(value, appLanguage(), "list");
-export const zone = (label = timeZoneLabel(appLanguage())) =>
-  `<p class="tz">${t("projectZone", { zone: label })}</p>`;
+export const date = (value: string) => formatDate(value, appLanguage());
 export const menu = (title: string, actions: string) =>
   `<details class="menu"><summary class="btn quiet icon" data-icon="more" aria-label="${escape(title)}"></summary><div>${actions}</div></details>`;
 export const table = (
@@ -64,10 +62,13 @@ export function projectDialog(
   const titleId =
     "project-dialog-" + String(document.querySelectorAll("dialog").length);
   dialog.setAttribute("aria-labelledby", titleId);
-  dialog.innerHTML = `<form><h2 id="${titleId}">${escape(title)}</h2>${content}<div class="dialog-error" role="alert"></div><div class="foot"><button class="btn" type="button">${t("projectCancel")}</button>${action ? `<button class="btn ${options.danger ? "danger solid" : "primary"}" type="submit">${escape(action)}</button>` : ""}</div></form>`;
+  dialog.innerHTML = `<form><h2 id="${titleId}">${escape(title)}</h2>${content}<div class="dialog-error" role="alert"></div><div class="foot"><button class="btn" type="button">${t(action ? "projectCancel" : "fontClose")}</button>${action ? `<button class="btn ${options.danger ? "danger solid" : "primary"}" type="submit">${escape(action)}</button>` : ""}</div></form>`;
   required(document.querySelector("main"), "main").append(dialog);
   const form = required(dialog.querySelector("form"), "form"),
-    cancel = required(form.querySelector("button"), "button"),
+    cancel = required(
+      form.querySelector<HTMLButtonElement>(".foot > button"),
+      "button",
+    ),
     confirm = form.querySelector<HTMLButtonElement>("[type=submit]");
   cancel.onclick = () => requestDialogClose(dialog);
   dialog.onclose = () => dialog.remove();
@@ -129,7 +130,7 @@ export function watchProjects(
 ) {
   const bar = document.createElement("div");
   bar.setAttribute("role", "status");
-  required(document.querySelector("main"), "main").append(bar);
+  required(document.querySelector("main"), "main").prepend(bar);
   let timer: number | undefined;
   let controller: ReturnType<typeof startRefresh>;
   let recovery: ReturnType<typeof recoverSession> | undefined;
@@ -147,7 +148,9 @@ export function watchProjects(
     });
   }
   function event({ state, status, lastSuccess }: RefreshEvent) {
+    if (state === "stale" && lastSuccess) return;
     clearTimeout(timer);
+    bar.toggleAttribute("data-dated", state === "offline" && !!lastSuccess);
     if (state === "signed-out" || state === "forbidden") {
       clearCsrfToken();
       const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
@@ -192,7 +195,6 @@ export function watchProjects(
       bar.textContent = appMessage("cleanupChanged");
       return;
     }
-    if (state === "stale" && lastSuccess) return;
     if (!lastSuccess && state === "stale") {
       showInitialLoadError(container, {
         code: "HTTP_ERROR",
@@ -206,6 +208,11 @@ export function watchProjects(
           ?.textContent.startsWith("HTTP_ERROR:")
       )
         document.querySelector("#app-error")?.replaceChildren();
+      if (state === "fresh") {
+        bar.replaceChildren();
+        bar.className = "";
+        return;
+      }
       bar.className = "livebar notice";
       bar.textContent = appMessage("projectRecovered");
       timer = window.setTimeout(() => {
@@ -214,10 +221,12 @@ export function watchProjects(
       }, 4000);
     } else {
       bar.className = "livebar stale notice warn";
-      bar.textContent =
-        (lastSuccess
-          ? formatDate(new Date(lastSuccess).toISOString(), appLanguage())
-          : "") + appMessage("connectionLostReconnecting");
+      bar.textContent = appMessage("offline");
+      if (lastSuccess)
+        bar.insertAdjacentHTML(
+          "beforeend",
+          `<br>${dateHtml(formatDate(lastSuccess, appLanguage()), (date) => appMessage("lastRead", { date }))}`,
+        );
     }
   }
   controller = start();
@@ -341,7 +350,12 @@ export function rows<T extends { id: string }>(
   }
   return { current, apply, insert };
 }
-export function readout(root: ParentNode, selector: string, value: string) {
+export function readout(
+  root: ParentNode,
+  selector: string,
+  value: string,
+  stamp?: string,
+) {
   const el = required(root.querySelector<HTMLElement>(selector), "value");
-  return el.textContent === value || patchReadout(el, value);
+  return el.textContent === value || patchReadout(el, value, stamp);
 }

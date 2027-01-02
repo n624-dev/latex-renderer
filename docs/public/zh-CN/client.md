@@ -4,10 +4,10 @@ category: 安装
 title: 安装 CLI
 description: 在 Windows、macOS 或 Linux 上安装 CLI，并在终端中生成第一份 PDF。
 navOrder: 15
-updated: "2026-12-27"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "d589f9ae75d9"
-translatedFrom: "9936c39fd7c9"
+revision: "15202148f72f"
+translatedFrom: "40e5ed11e42d"
 ---
 
 ## 支持的平台 {#対応環境}
@@ -136,6 +136,8 @@ brew upgrade n624-dev/tap/n624-latex
 4. 运行 `brew uninstall n624-dev/tap/n624-latex` 卸载 Homebrew 软件包。已保存的 API 密钥会保留。
 
 ### 更新独立安装版 {#配布インストーラー版の更新}
+
+更新时会保留已保存的 Skill 和 MCP 选项。如需更改，请指定 `--skill-target` 和 `--mcp-target`。
 
 运行以下命令，或重新执行首次安装时的安装命令。
 

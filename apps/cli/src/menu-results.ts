@@ -1,3 +1,7 @@
+import {
+  canSelectJobResult,
+  terminalJobStatuses,
+} from "@latex-renderer/shared";
 import { documentHelp } from "./terminal.js";
 import { retentionLabel } from "@latex-renderer/shared/retention-labels";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
@@ -27,6 +31,7 @@ export type Entry = {
   label: string;
   name?: string;
   when?: string;
+  annotation?: string;
   details?: string[];
   job?: Pick<Summary, "status" | "detailAccess"> & {
     revisionId?: unknown;
@@ -37,15 +42,7 @@ export type Entry = {
 };
 
 export function isTerminalStatus(status: string): boolean {
-  return [
-    "succeeded",
-    "failed",
-    "timeout",
-    "canceled",
-    "rejected",
-    "deleted",
-    "expired",
-  ].includes(status);
+  return terminalJobStatuses.has(status);
 }
 
 export function selectable(entry: Entry, operation: string) {
@@ -64,28 +61,31 @@ export function selectable(entry: Entry, operation: string) {
   if (retired) return false;
   if (operation === "delete") return closed;
   const stages = job.stages as Partial<NonNullable<Job["stages"]>> | undefined;
-  const pdf = stages?.pdf?.status === "succeeded";
   switch (operation) {
     case "cancel":
       return !closed;
     case "retry-svg": {
       const failed = ["failed", "timeout", "canceled"];
       return (
+        canSelectJobResult(job, true) &&
         failed.includes(job.status) &&
-        pdf &&
-        stages.svg !== undefined &&
+        stages?.svg !== undefined &&
         failed.includes(stages.svg.status) &&
         stages.svg.attempt < 8
       );
     }
     case "download":
+      return canSelectJobResult(job);
+    case "download-pdf":
     case "compare":
+      return canSelectJobResult(job, true);
     case "mark-final":
     case "pin":
+      return closed && canSelectJobResult(job, true);
+    case "hours":
+    case "inherit":
       return (
-        job.status !== "expired" &&
-        (job.status === "succeeded" || pdf) &&
-        (operation !== "mark-final" || closed)
+        closed && job.status !== "rejected" && canSelectJobResult(job, true)
       );
     default:
       return true;
@@ -147,7 +147,7 @@ export function pageOf(command: string, result: unknown): Page {
           id: r.id,
           name: r.displayName,
           when: r.createdAt,
-          details: [`#${r.revisionNumber}`],
+          annotation: "#" + String(r.revisionNumber),
           label: `#${r.revisionNumber} ${date(r.createdAt)} ${r.displayName}`,
         })),
         next: item.revisionsNextCursor,
@@ -166,10 +166,11 @@ export function pageOf(command: string, result: unknown): Page {
             humanJobStatus(job.status).replace(/^[a-z]/, (s) =>
               s.toUpperCase(),
             ),
-            ...(job.detailAccess === "different_connection"
-              ? [t.otherConnection]
-              : []),
           ],
+          annotation:
+            job.detailAccess === "different_connection"
+              ? t.otherConnection
+              : "",
           label:
             jobLabel(job) +
             (typeof job.documentName === "string" && job.documentName.trim()
@@ -190,10 +191,8 @@ export function pageOf(command: string, result: unknown): Page {
           label: sourceLabel(item),
           name: typeof item.matchedPath === "string" ? item.matchedPath : "",
           when: item.createdAt,
-          details: [
-            String(item.size) + " B",
-            item.availability === "ready" ? "" : t.unavailable,
-          ],
+          details: [String(item.size) + " B"],
+          annotation: item.availability === "ready" ? "" : t.unavailable,
           ready: item.availability === "ready",
         })),
         next: nextCursor,

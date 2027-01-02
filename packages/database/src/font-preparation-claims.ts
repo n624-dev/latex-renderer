@@ -65,7 +65,8 @@ export interface PreparationLoadBatch extends PreparationLoadApproval {
 }
 
 export function preparationRegistrations(db: RendererDatabase, ids: string[]) {
-  const read = db.raw.prepare(`SELECT f.*,e.record_json FROM font_versions f
+  const read = db.raw
+    .prepare(`SELECT f.*,e.record_json,e.record_sha256 FROM font_versions f
     LEFT JOIN font_registration_evidence e ON e.font_id=f.id WHERE f.id=?`);
   const rows = ids.map((id) => {
     const row = read.get(id);

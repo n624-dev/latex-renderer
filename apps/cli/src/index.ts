@@ -20,7 +20,7 @@ import {
 import { fileOptions, reviewFiles, type FileOptions } from "./preflight.js";
 import { connectionMenu } from "./connection-menu.js";
 import { back, exit } from "./picker.js";
-import { configureTargetSelection } from "./targets.js";
+import { configureTargetSelection, reviewRetention } from "./targets.js";
 import { clientMenu } from "./menu.js";
 import { menuText } from "./menu-messages.js";
 import {
@@ -212,13 +212,7 @@ const compile = (name: string, engine?: RenderEngine) =>
           );
           return;
         }
-        const error = {
-          code: result.job.errorCode ?? "RENDER_FAILED",
-          message:
-            result.job.errorMessage ?? `Render ended with ${result.job.status}`,
-        };
-        if (isJsonMode())
-          writeJson({ success: false, command: "compile", result, error });
+        if (isJsonMode()) writeRenderFailure("compile", result);
         else {
           const diagnostic = (value: string) =>
             stripVTControlCharacters(value)
@@ -504,8 +498,7 @@ const setup = program
     const result = await installDistribution({
       ...distribution,
       ...setupCoreOptions(options),
-      skillTarget: parseTarget(options.skillTarget ?? "both", "skill target"),
-      mcpTarget: parseTarget(options.mcpTarget ?? "both", "MCP target"),
+      ...requestedTargets(options),
       ...(isJsonMode() ? { output: quietWriter, warning: quietWriter } : {}),
     });
     if (options.apiKeyStdin === true)
@@ -535,8 +528,7 @@ setup
     const result = await configurePackageIntegrations({
       ...core,
       systemPackage: core.systemPackage,
-      skillTarget: parseTarget(merged.skillTarget ?? "both", "skill target"),
-      mcpTarget: parseTarget(merged.mcpTarget ?? "both", "MCP target"),
+      ...requestedTargets(merged),
       ...(isJsonMode() || menuSession
         ? { output: quietWriter, warning: quietWriter }
         : {}),
@@ -575,12 +567,7 @@ setup
     const merged = setupSubcommandOptions(options);
     const result = await repairSetup({
       ...setupCoreOptions(merged),
-      ...(merged.skillTarget
-        ? { skillTarget: parseTarget(merged.skillTarget, "skill target") }
-        : {}),
-      ...(merged.mcpTarget
-        ? { mcpTarget: parseTarget(merged.mcpTarget, "MCP target") }
-        : {}),
+      ...requestedTargets(merged),
       ...(isJsonMode() || menuSession
         ? { output: quietWriter, warning: quietWriter }
         : {}),
@@ -1103,16 +1090,20 @@ projects
         cursor?: string;
       },
     ) =>
-      projectOperation("set-retention", (client) =>
-        client.runAuthoringOperation("update_project_output_retention", {
-          projectId,
+      projectOperation("set-retention", (client) => {
+        const input = {
           change,
           ...options,
           ...(revisionId === undefined
             ? {}
             : { target: { revisionId, jobId } }),
-        }),
-      ),
+        };
+        const send = (body: Record<string, unknown>) =>
+          client.runAuthoringOperation("update_project_output_retention", body);
+        return interactive && !isJsonMode() && options.planHash === undefined
+          ? reviewRetention(menuTerminal, projectId, input, send)
+          : send({ projectId, ...input });
+      }),
   );
 projects
   .command("storage")
@@ -1216,7 +1207,10 @@ projects
     ) => {
       const result = await (
         await configuredClient()
-      ).listProjectRevisionJobs(projectId, revisionId, options);
+      ).listProjectRevisionJobs(projectId, revisionId, {
+        ...options,
+        includeAvailability: Boolean(menuSession),
+      });
       emitSuccess("projects.jobs", result, () => printData(result));
     },
   );
@@ -1416,7 +1410,9 @@ jobs
       cursor?: string;
       pageSize?: number;
     }) => {
-      const result = await (await configuredClient()).listJobs(options);
+      const result = await (
+        await configuredClient()
+      ).listJobs({ ...options, includeAvailability: Boolean(menuSession) });
       emitSuccess("jobs.list", result, () => printData(result));
     },
   );
@@ -1599,16 +1595,20 @@ jobs
       }),
     );
     showWarningCounts(result.artifacts.warningCounts);
-    emitSuccess("jobs.retry-svg", result, () => {
-      if (result.job.errorMessage)
-        process.stderr.write(terminalText(result.job.errorMessage) + "\n");
-      process.stdout.write(
-        result.job.status === "succeeded"
-          ? humanText("svgRetrySucceededOriginalPdfRetained") + "\n"
-          : humanText("partialSuccessOriginalPdfRetainedSvg") + "\n",
-      );
-    });
-    if (result.job.status !== "succeeded") process.exitCode = 2;
+    const succeeded = result.job.status === "succeeded";
+    if (!succeeded && isJsonMode())
+      writeRenderFailure("jobs.retry-svg", result);
+    else
+      emitSuccess("jobs.retry-svg", result, () => {
+        if (result.job.errorMessage)
+          process.stderr.write(terminalText(result.job.errorMessage) + "\n");
+        process.stdout.write(
+          succeeded
+            ? humanText("svgRetrySucceededOriginalPdfRetained") + "\n"
+            : humanText("partialSuccessOriginalPdfRetainedSvg") + "\n",
+        );
+      });
+    if (!succeeded) process.exitCode = 2;
   });
 
 const interactive =
@@ -1867,15 +1867,24 @@ function showWarningCounts(counts?: {
   else process.stderr.write(message + "\n");
 }
 
-function emitRenderFailure(result: RenderProjectResult): void {
-  const error = {
-    code: result.job.errorCode ?? "RENDER_FAILED",
-    message:
-      result.job.errorMessage ?? `Render ended with ${result.job.status}`,
+function renderFailure({ job }: Pick<RenderProjectResult, "job">) {
+  return {
+    code: job.errorCode ?? "RENDER_FAILED",
+    message: job.errorMessage ?? `Render ended with ${job.status}`,
   };
+}
+
+function writeRenderFailure(
+  command: string,
+  result: Pick<RenderProjectResult, "job">,
+): void {
+  writeJson({ success: false, command, result, error: renderFailure(result) });
+}
+
+function emitRenderFailure(result: RenderProjectResult): void {
+  const error = renderFailure(result);
   if (menuSession) menuSession.result = result;
-  else if (isJsonMode())
-    writeJson({ success: false, command: "render", result, error });
+  else if (isJsonMode()) writeRenderFailure("render", result);
   else {
     if (result.job.stages?.pdf.status === "succeeded")
       process.stderr.write(
@@ -2057,7 +2066,18 @@ function setupSubcommandOptions(
   return { ...setup.opts<SetupCommandOptions>(), ...options };
 }
 
-function parseTarget(value: string | undefined, label: string): SkillTarget {
+function requestedTargets({ skillTarget, mcpTarget }: SetupCommandOptions) {
+  return {
+    ...(skillTarget === undefined
+      ? {}
+      : { skillTarget: parseTarget(skillTarget, "skill target") }),
+    ...(mcpTarget === undefined
+      ? {}
+      : { mcpTarget: parseTarget(mcpTarget, "MCP target") }),
+  };
+}
+
+function parseTarget(value: string, label: string): SkillTarget {
   if (
     value === "both" ||
     value === "codex" ||

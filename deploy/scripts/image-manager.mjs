@@ -110,6 +110,7 @@ import { retryImagePull } from "./image-pull.mjs";
 import {
   backupIsRunning,
   createStartCheck,
+  verificationIsRunning,
   decideStart,
   imageRecords,
   readWorkRecords,
@@ -4078,6 +4079,14 @@ function isOlderBase(base, current) {
   );
 }
 
+async function keepNewerBase(op, tag, withheld) {
+  state.olderSnapshotWithheld = withheld;
+  await appendLog(
+    op,
+    `Keeping the active Base (${state.current.snapshotDate}) because ${tag} has an older snapshot (${withheld.snapshotDate}).\n`,
+  );
+}
+
 async function verifyFixBase(op, base, env) {
   const verified = await resolveManagedBase(base.imageId, base, { env });
   if (
@@ -4555,7 +4564,8 @@ async function checkScheduledStart(work, dueAt) {
     storagePath: join(workerHome, ".local/share/docker"),
     previous,
     otherWork: () =>
-      backupIsRunning(process.env.BACKUP_SOURCE_COORDINATION_DIR),
+      backupIsRunning(process.env.BACKUP_SOURCE_COORDINATION_DIR) ||
+      verificationIsRunning(),
   })(work);
   const { outcome, since, until } = decideStart(
     work,
@@ -4653,6 +4663,7 @@ async function refreshAutomaticUpdates(op, scheduled = false) {
     return;
   }
   const candidate = await publishedUpdateCandidate(target.tag);
+  const withheld = state.olderSnapshotWithheld;
   delete state.olderSnapshotWithheld;
   if (!candidate) {
     clearNormalUpdateWait();
@@ -4709,6 +4720,17 @@ async function refreshAutomaticUpdates(op, scheduled = false) {
       return;
     }
   }
+  // Cleanup can remove a withheld Base. Compare its saved dates with the
+  // active Base again instead of pulling the same digest on every check.
+  if (
+    target.selector.mode !== "latest" &&
+    withheld?.digest === candidate.digest &&
+    isOlderBase(withheld, current)
+  ) {
+    clearNormalUpdateWait();
+    await keepNewerBase(op, target.tag, withheld);
+    return;
+  }
   // The first Runtime does not wait, because nothing can render without it.
   if (scheduled && current) {
     if (await postponeNormalUpdate(op)) return;
@@ -4717,11 +4739,11 @@ async function refreshAutomaticUpdates(op, scheduled = false) {
   await dockerPull(op, ref);
   const base = await inspectBase(ref);
   if (target.selector.mode !== "latest" && isOlderBase(base, current)) {
-    state.olderSnapshotWithheld = true;
-    await appendLog(
-      op,
-      `Keeping the active Base (${current.snapshotDate}) because ${target.tag} has an older snapshot (${base.snapshotDate}).\n`,
-    );
+    await keepNewerBase(op, target.tag, {
+      digest: candidate.digest,
+      snapshotDate: base.snapshotDate,
+      debianSnapshot: base.debianSnapshot,
+    });
     return;
   }
   try {

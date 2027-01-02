@@ -4,10 +4,10 @@ category: Projeler
 title: TeX ve ZIP dosyalarını hazırlama
 description: Gönderilecek dosyaları seçin, sınırları denetleyin ve her motor için şablonları ve kaynakçayı ayarlayın.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "4b33fe99e63c"
-translatedFrom: "e33ba17897df"
+revision: "04a994bc015e"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Proje yapısı {#構成}
@@ -63,7 +63,7 @@ Kaynakçanın nasıl işleneceğini belge belirler. Geleneksel kaynakça `\bibli
 
 ## Kayıtlı projeler ve revizyonlar {#保存projectと改訂}
 
-Yeniden dönüştürmeden önce kayıtlı sürümün menüsünde yazı tipi dosya adlarını, sürümlerini ve kimliklerini kontrol edin. Dönüştürme geçmişinde veya yazı tipi denetiminde ek yazı tiplerini genişletin. Aynı kayda erişilebiliyorsa aile ve stil de görünür. Doğrulanamayan sürümler güncel sürümlerle değiştirilmez.
+Yeniden dönüştürmeden önce kayıtlı sürümün menüsünde yazı tipi dosya adlarını ve sürümlerini kontrol edin. Dönüştürme geçmişinde veya yazı tipi denetiminde ek yazı tiplerini genişletin. Aynı kayda erişilebiliyorsa aile ve stil de görünür. Doğrulanamayan sürümler güncel sürümlerle değiştirilmez.
 
 Web uygulamasında (`/app/`) dönüştürülen belgeler projelere kaydedilir.
 

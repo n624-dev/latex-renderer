@@ -1,6 +1,7 @@
 import {
   fontRetirementStatus,
   fontsourceContinuity,
+  readFontFetchPolicy,
   FontUpdates,
   runtimeSettingDefinitions,
 } from "@latex-renderer/database";
@@ -12,7 +13,60 @@ import {
 } from "@latex-renderer/contracts/font-supply";
 import { AppError } from "@latex-renderer/shared";
 import { userLimit } from "./system.js";
-import type { AdminActor, AdminDependencies } from "../types.js";
+import type { AdminActor, AdminDependencies, AppActor } from "../types.js";
+
+type Family = ReturnType<
+  AdminDependencies["database"]["fonts"]["families"]
+>[number];
+
+export function automaticFontUpdateStatus(
+  deps: AdminDependencies,
+  actor: AppActor,
+  { id, state, source, scope, update }: Family,
+) {
+  const inactive = (
+    automaticReason: "manual" | "denied" | "disabled" | "unavailable",
+    automaticActive: false | null = false,
+  ) => ({ automaticActive, automaticReason });
+  if (source === "manual") return inactive("manual");
+  if (source === "offline-pack") return inactive("unavailable");
+  // Only the owner receives the target. Do not consult the scheduler for
+  // another owner's shared font, even when the viewer is an administrator.
+  if (!update) return inactive("unavailable", null);
+  try {
+    const policy = readFontFetchPolicy(deps.database);
+    const provider = policy.providers.find((value) => value === source);
+    if (
+      !policy.enabled ||
+      !provider ||
+      (actor.role === "user" &&
+        (!policy.allowUsers || provider === "fontsource"))
+    )
+      return inactive("denied");
+    if (!update.automatic) return inactive("disabled");
+    if (
+      state !== "ready" ||
+      !deps.fontUpdateActivity ||
+      (provider === "fontsource" &&
+        fontsourceContinuity(deps.database.raw).paused)
+    )
+      return inactive("unavailable");
+    const active = deps.fontUpdateActivity({
+      ownerId: actor.userId,
+      targetId: update.targetId,
+      revision: update.revision,
+      fontId: id,
+      provider,
+      scope,
+      policyRevision: policy.revision,
+    });
+    return active === true
+      ? { automaticActive: true }
+      : inactive("unavailable", active === false ? false : null);
+  } catch {
+    return inactive("unavailable", null);
+  }
+}
 
 function fontPolicy(db: AdminDependencies["database"]) {
   return {

@@ -4,10 +4,10 @@ category: Web uygulaması
 title: Belgeleri tarayıcıda dönüştürme
 description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönüşümlerin sonuçlarını görüntüleyin.
 navOrder: 12
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "2fcf1ce79923"
-translatedFrom: "ef14368d1581"
+revision: "12cb41c9efd2"
+translatedFrom: "a0f49b052cc2"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -28,17 +28,23 @@ Bir klasör veya ZIP seçin ve **Dönüştürmeden yükle** düğmesine basın. 
 
 Durumu bilinmeyen işler de üç iş sınırına dahildir. Bekleyen belgeler varsa bağlantı geri geldiğinde **Tekrar gönder** seçeneğini kullanın. Tarayıcı kabul edilen işleri izlemeye devam eder.
 
+Telefonda birden çok belgeyi ayrı ayrı dönüştürürken dönüştürmenin başarısız olduğu satırda **Diğer işlemler** menüsünü açın ve **Düzeltilen dosyaları seç** seçeneğine dokunun.
+
 LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri → Motor** bölümünden seçin. [İşleme ortamında](/app/environment/) kullanılabilen motorları ve PDF ve SVG için doğrulama durumunu görebilirsiniz. pLaTeX ve upLaTeX için sunucuda Japonca koleksiyonu gerekir.
 
-**Yazı tiplerini kontrol et** Yüklenen kaynağı veya kayıtlı bir sürümün menüsünü açın. Denetim seçilen motoru ve yazı tiplerini kullanır. Yazı tiplerini indirmez veya değiştirmez. Değişiklikleri yeni bir sürüm olarak kaydedin. **Örnek metin (isteğe bağlı, en çok 32 UTF-16 birimi)** — Çalışma ortamında tek bir yazı tipi çeşidi belirlenebilirse yalnızca tek başına duran karakterler denetlenir. Denetlenmeyen karakterler desteklenebilir. Kayıt tek başına yüklemeyi, glif biçimlendirmeyi veya PDF’ye gömmeyi doğrulamaz. Günlüğü ve PDF’yi kontrol edin.
+**Yazı tiplerini kontrol et** Yüklenen kaynağı veya kayıtlı bir sürümün menüsünü açın. Denetim seçilen motoru ve yazı tiplerini kullanır. Yazı tiplerini indirmez veya değiştirmez. Değişiklikleri yeni bir sürüm olarak kaydedin. **Örnek metin (isteğe bağlı)** En fazla 32 karakter girin. Emoji gibi bazı karakterler iki karakter sayılır. Kayıt tek başına yüklemeyi, glif biçimlendirmeyi veya PDF’ye gömmeyi doğrulamaz. Günlüğü ve PDF’yi kontrol edin.
 
-**[Ek yazı tipleri](/app/fonts/)** — Yüklerken sürümü, lisans adını ve tam metni girin. Yazı tiplerini dönüştürme seçeneklerinde veya düzenleyicide sürüm kaydederken seçin. Yalnızca yöneticiler paylaşabilir. LuaLaTeX veya XeLaTeX gerekir. Değişken yazı tipleri için LuaLaTeX gerekir. En fazla 16 dosya ve toplam 64 MiB. Sonraki önizlemede kullanmak için sürümü kaydedin. Mevcut işler bu sürümü korur. Devre dışı bırakmak yeni dönüştürmeleri engeller. Bir iş veya kayıtlı sürüm kullanıyorsa silinemez.
+**[Yazı tipleri](/app/fonts/)** Depolama kullanımını kontrol edin. Stilleri, eklenme tarihini ve lisansı görmek için adı seçin. Paylaşmadan önce her stilin gömme kısıtlamalarını kontrol edin.
 
-Yeniden dönüştürmeden önce kayıtlı sürümün menüsünde yazı tipi dosya adlarını, sürümlerini ve kimliklerini kontrol edin.
+İzin verilen bir kaynak seçin. Google Fonts ve Fontsource’ta ada göre arayın veya Debian paket adının bir kısmını girin. Fontsource için bir alt küme seçin. En son sürüm WOFF2 biçiminde kullanılır. GitHub Releases için `owner/repository` girip bir dosya seçin. En son kararlı sürüm önceden seçilidir. Dosya yükleme izni ayrıdır.
 
-Yeniden dönüştürmeden önce sonuçta veya geçmiş menüsünde sabitlenen yazı tiplerinin dosya adlarını, sürümlerini ve kimliklerini kontrol edin. İlk PDF değişmez. Doğrulanamayan sürümler güncel sürümlerle değiştirilmez. Varsa yazı tipi ailesi ve stili de dönüştürme ayrıntılarında gösterilir. PDF içinde kullanılan yazı tipleri için üretim ayrıntılarına bakın.
+Tüm stiller ve bağlantılı aileler birlikte eklenir. Yazı tiplerini dönüştürme seçeneklerinde veya düzenleyicide sürüm kaydederken seçin. LuaLaTeX veya XeLaTeX gerekir. Değişken yazı tipleri için LuaLaTeX gerekir. En fazla 16 grup seçin. Tüm stiller için toplam sınır 64 dosya ve 64 MiB’tır. Sonraki önizlemede kullanmak için sürümü kaydedin. Mevcut işler bu sürümü korur. Devre dışı bırakmak yeni dönüştürmeleri engeller. Bir iş veya kayıtlı sürüm kullanıyorsa silinemez. Projeyi sildiğinizde kayıtlı sürümleri artık yazı tipini silmenizi engellemez.
 
-Yeni paylaşımlar için paylaşma ve özgün dosyayı dağıtma izinleri de dahil olmak üzere gerekli haklar kayıtlı olmalıdır. Yükleme ve imzasız paketleri içe aktarma sırasında bu izinler henüz kaydedilemiyor. Önceden paylaşılan yazı tipleri kullanılabilir durumda kalır.
+Yeniden dönüştürmeden önce sonuçta veya geçmiş menüsünde sabitlenen yazı tiplerinin dosya adlarını ve sürümlerini kontrol edin. İlk PDF değişmez. Doğrulanamayan sürümler güncel sürümlerle değiştirilmez. Varsa yazı tipi ailesi ve stili de dönüştürme ayrıntılarında gösterilir. PDF içinde kullanılan yazı tipleri için üretim ayrıntılarına bakın.
+
+Yüklenen yazı tipleri özeldir. Yalnızca yöneticiler kendi yazı tiplerini paylaşabilir. Başkaları TeX ile asıl dosyayı okuyabilir. Yalnızca yeniden dağıtıma izin veriliyorsa paylaşın.
+
+Paylaşmadan önce her dosyanın koşullarını kontrol edin. Ekranda gösterilen yasak işlemi engellemez. Paylaşıma izin verilip verilmediğini yönetici belirlemelidir.
 
 ## Belgeyi tarayıcıda düzenleme {#ブラウザーで文書を編集する}
 
@@ -64,6 +70,8 @@ Düzenleyici UTF-8 kullanır. Shift_JIS veya EUC-JP dosyalarını metin düzenle
 Başlangıçta yalnızca ilk sayfanın PNG önizlemesi oluşturulur. Diğer sayfalar açtığınızda hazırlanır. Önizlemeler hazırlanırken tamamlanmış PDF’yi indirebilirsiniz. [PDF, PNG ve SVG alma](/tr/docs/outputs/) bölümüne bakın.
 
 ## Önceki belgeleri ve sonuçları açma {#以前の文書や結果を開く}
+
+Saatler tarayıcınızın saat dilimine göre gösterilir. Saat farkı değişiyorsa saatin yanındaki ① veya ② işaretini başlığın altındaki değerlerle karşılaştırın.
 
 - **[Geçmiş](/app/history/)** işlem durumunu ve sonuç dosyalarını gösterir. Tarayıcıyı kapattıktan sonra aynı sonuç sayfasına dönebilirsiniz.
 - **[Projeler](/app/projects/)** kayıtlı belgeleri ve revizyonları gösterir. Önceki kaynakları dönüştürmek için revizyonu açıp **Yeniden dönüştür** düğmesine basın.

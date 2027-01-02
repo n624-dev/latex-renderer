@@ -572,7 +572,7 @@ describe("existing wizard operation boundaries", () => {
 });
 
 describe("CUI adapter", () => {
-  it("prints only shared policy and instructions and returns to the unchanged menu", async () => {
+  it("prints font defaults, requirements and lookup instructions and returns to the unchanged menu", async () => {
     const f = fixture();
     const lines: string[] = [];
     const menus: string[][] = [];
@@ -593,8 +593,13 @@ describe("CUI adapter", () => {
     expect(menus).toHaveLength(2);
     expect(menus[1]).toEqual([
       terminalSetupText("fontPolicy"),
-      terminalSetupText("fontAccount"),
       terminalSetupText("fontAdmin"),
+      terminalSetupText("fontAuthorization"),
+      terminalSetupText("fontSafety"),
+      terminalSetupText("fontRetirementCheck"),
+      terminalSetupText("fontArchiveCheck"),
+      terminalSetupText("fontDelivery"),
+      terminalSetupText("fontAccount"),
       terminalSetupText("fontCli"),
       "n624-latex admin system font-updates --format text",
       ...(menus[0] ?? []).filter((line) => /^\d+\. /.test(line)),

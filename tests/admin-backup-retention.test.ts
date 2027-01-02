@@ -3,6 +3,11 @@ import { RendererDatabase } from "@latex-renderer/database";
 import { AppError } from "@latex-renderer/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
+import {
+  createBackupControls,
+  type RetirementGuard,
+} from "../apps/admin-api/src/routes/backups.js";
+import { processIdentity } from "../deploy/scripts/management-work.mjs";
 import { responseContract } from "./helpers/openapi-response.js";
 
 const conform = responseContract("admin");
@@ -184,6 +189,34 @@ describe("admin backup retention routes", () => {
     expect(connect).not.toHaveBeenCalled();
   });
 
+  it("holds a separate retirement read open until release and rejects an old control", async () => {
+    const controls = createBackupControls(0);
+    const socket = Object.assign(
+      new FakeSocket(() => ({ holder: processIdentity() })),
+      { writable: true },
+    );
+    const ordinary = controls.status();
+    connect.mockImplementationOnce(() => {
+      queueMicrotask(() => socket.emit("connect"));
+      return socket;
+    });
+    const write = vi.spyOn(socket, "write");
+    const holds: RetirementGuard[] = [];
+    await controls.status((guard) => holds.push(guard));
+    await ordinary;
+    expect(write).toHaveBeenCalledWith("status retirement\n");
+    expect(socket.end).not.toHaveBeenCalled();
+    expect(holds[0]?.current()).toBe(true);
+    socket.writable = false;
+    expect(holds[0]?.current()).toBe(false);
+    holds[0]?.release();
+    expect(socket.end).toHaveBeenCalledOnce();
+    await expect(
+      controls.status((guard) => holds.push(guard)),
+    ).rejects.toThrow();
+    expect(holds).toHaveLength(1);
+  });
+
   it("projects only confirmed backup details on owner status reads", async () => {
     const idle = { active: "inactive", result: "success" };
     const running = { active: "activating", result: "success" };
@@ -222,6 +255,28 @@ describe("admin backup retention routes", () => {
       ).toEqual({ ...base, ...fields });
     }
     expect(await read({})).toEqual(base);
+    for (const automaticVerification of [
+      "after_backup",
+      "waiting",
+      "no_key",
+      "disabled",
+      "unknown",
+    ]) {
+      expect(await read({ automaticVerification })).toEqual({
+        ...base,
+        automaticVerification,
+      });
+    }
+    expect(
+      await read({
+        automaticVerification: "private",
+        verificationOutcome: "unknown",
+      }),
+    ).toEqual(base);
+    expect(await read({ verificationOutcome: "failed" })).toEqual({
+      ...base,
+      verificationOutcome: "failed",
+    });
     const details = { backupFailure: "data_growth", nextBackupAt };
     const privateFields = {
       bytes: 123456,

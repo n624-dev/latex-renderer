@@ -4,10 +4,10 @@ category: Eigen server
 title: De installatiewizard voor de server
 description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbereide server via de browser of terminal.
 navOrder: 64
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "a598a1b65be5"
-translatedFrom: "1984f47ddbe9"
+revision: "aff16f7b84f5"
+translatedFrom: "8f4209d9a7de"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -268,17 +268,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Herstel in afwachting — `sudo n624-latex server config recover`
 
-## Status van lettertype-updates {#font-status}
+## Instellingen en vereisten voor lettertypen {#font-status}
 
-Op een bestaande server tonen het browseroverzicht en het terminalmenu de algemene regels voor deze versie.
+Op een geïnstalleerde server staat onder **Instellingen en vereisten voor lettertypen** in het terminalmenu hoe u updates controleert.
 
-Geen bronnen ingesteld. Downloads, updates, activering en automatisch herstel zijn uitgeschakeld. Het is onbekend of lettertypen bruikbaar zijn en of er updates zijn.
+**Meld je aan als beheerder → [Lettertypen](/admin/fonts/) → Externe lettertypen downloaden**
 
-De wizard kan je identiteit als beheerder niet verifiëren en haalt daarom je doelen, quotum en geschiedenis niet op.
+Downloads en toegang voor gewone gebruikers staan standaard uit, ook op bestaande servers. Alleen Google Fonts is vooraf geselecteerd. Opslaan start geen downloads of automatische updates. U kunt bestanden toevoegen als downloads zijn uitgeschakeld.
 
-- **Meld je aan als beheerder → [Systeem](/admin/system/) → Controleer je lettertype-updates**
-- Gebruik de CLI met je eigen beheerderssleutel (`admin:system:read`)
-  `n624-latex admin system font-updates --format text`
+Kies de bronnen, sta downloads toe en sla de instellingen op. Geef gewone gebruikers apart toestemming.
+
+Een beheerder staat downloads uit de bron toe. De eigenaar schakelt het doel en de normale wekelijkse updates in. Veiligheidscontroles verlopen automatisch. Vastgezette versies en pauzes na herstel blijven gelden.
+
+Oude versies blijven beschermd totdat er 30 dagen zonder verwijzingen zijn verstreken. De server controleert of het archief is gemaakt, gecontroleerd en beschikbaar gesteld en of het back-upproces klaar is met het lezen van de lettertypen. Hetzelfde archief moet in de huidige generatie met succes zijn geverifieerd.
+
+Verwijdering wacht niet tot de upload klaar is. U krijgt nog steeds bericht als de upload mislukt.
+
+Bekijk uw eigen updatedoelen en geschiedenis met deze opdracht. Gebruik uw eigen beheerderssleutel met toestemming om systeeminformatie te lezen `admin:system:read`. De vaste waarde voor het verwijderen van oude versies geeft niet aan of dit actief is.
+
+`n624-latex admin system font-updates --format text`
 
 ## Meldingen versturen {#notification-delivery}
 

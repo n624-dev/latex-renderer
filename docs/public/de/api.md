@@ -4,10 +4,10 @@ category: API
 title: Öffentliche API
 description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung ab und laden Sie das PDF herunter.
 navOrder: 70
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "6aa6e8474cae"
-translatedFrom: "a7644271da94"
+revision: "f16f2a051736"
+translatedFrom: "109ae973fc29"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -35,7 +35,7 @@ OpenAPI-Definitionen beschreiben [Reservierungen und Auftragserstellung (gateway
   - `render:draft:read` — Metadaten und Dateien des gemeinsamen Entwurfs lesen.
   - `render:draft:write` — Gemeinsame Entwürfe öffnen, bearbeiten und speichern.
   - `render:pdf:inspect` — PDF-Untersuchungen für Aufträge dieses Schlüssels anfordern und lesen.
-  - `render:fonts:prepare` — Local MCP darf nur private Schriften des Schlüsselinhabers abrufen und registrieren. Ohne Auswahl bleibt das Werkzeug in der Liste ausgeblendet. Es ist noch nicht verfügbar. Ein Administrator muss diese Berechtigung beim Ausstellen eines neuen Render-API-Schlüssels auswählen. Zusätzlich sind `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` erforderlich. Durch Schlüsselwechsel, Updates oder erneutes Verbinden erhalten bestehende Schlüssel diese Berechtigung nicht. [Geänderte Berechtigungen seit v1.12.2 Stable](/de/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP darf nur private Schriften des Schlüsselinhabers abrufen und registrieren. Ohne Auswahl bleibt das Werkzeug in der Liste ausgeblendet. Bis das Werkzeug verfügbar ist, wird diese Berechtigung im Webformular zur Schlüsselausgabe nicht angezeigt. Zusätzlich sind `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` erforderlich. Durch Schlüsselwechsel, Updates oder erneutes Verbinden erhalten bestehende Schlüssel diese Berechtigung nicht. [Geänderte Berechtigungen seit v1.12.2 Stable](/de/docs/updates/#permission-changes)
 - **Kurzlebige Token (`uploadTicket` und `jobTicket`).** Für ZIP-Upload, Statusabfrage, Abbruch, Dateidownload und Löschung eines Auftrags. Zum Abbrechen oder Löschen mit einem erneuerten Ticket braucht der Schlüssel auch `render:create`.
 
 Wählen Sie die Berechtigungen zum Lesen oder Ändern des Dokumentstatus und zum Ausführen der Revisionsbereinigung beim Ausstellen des Schlüssels ausdrücklich aus.
@@ -282,7 +282,7 @@ Hinweise für Web und CLI stehen unter [PDF, PNG und SVG abrufen](/de/docs/outpu
 
 > [!DETAILS] Koordinaten und Schema von svg/manifest.json (schemaVersion 2)
 >
-> SVGs werden als `svg/objects/math-NNNNNN.svg` oder `tikz-NNNNNN.svg` mit `Content-Type: image/svg+xml` und `Content-Disposition: attachment` gespeichert. Bei abweichender Objektzahl oder aktivem Inhalt (externe Verweise, Skripte oder Ereignisattribute) schlägt der gesamte Auftrag fehl. `svg/manifest.json` enthält die Zuordnungen. Neue Ausgaben verwenden immer `schemaVersion: 2`. Version `1` bleibt lesbar.
+> SVGs werden als `svg/objects/math-NNNNNN.svg` oder `tikz-NNNNNN.svg` mit `Content-Type: image/svg+xml` und `Content-Disposition: attachment` gespeichert. Bei abweichender Objektzahl oder aktivem Inhalt (externe Verweise, Skripte oder Ereignisattribute) schlägt der gesamte Auftrag fehl. `svg/manifest.json` enthält die Zuordnungen. Neue Ausgaben verwenden immer `schemaVersion: 2`. Version `1` bleibt lesbar. Wird nichts extrahiert, ist `objects` ein leeres Array.
 >
 > - **Koordinaten (`coordinateSystem`).** `id` und `page` beginnen bei 1. Die Einheit ist der PDF-Punkt (1/72 Zoll), mit Ursprung oben links, x nach rechts und y nach unten.
 > - **Bekannte Position (`placementStatus: "known"`)**
@@ -504,11 +504,9 @@ Ist der Auftrag nach 60 Abfragen noch offen, verwenden Sie die angezeigte `jobId
 
 Hochgeladene Schriften sind privat. Nur Administratoren können eigene Schriften freigeben. Andere Nutzer können das Original über TeX lesen. Geben Sie nur Schriften frei, deren Weitergabe erlaubt ist.
 
-Für neue Freigaben müssen unter anderem die Rechte zur Freigabe und zur Weitergabe des Originals erfasst sein. Beim Hochladen und beim Import unsignierter Pakete ist das derzeit nicht möglich. Bereits freigegebene Schriften bleiben verfügbar.
-
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Senden Sie eine TTF/OTF/TTC-Datei bis 32 MiB als `application/octet-stream` an `POST /api/v1/fonts`. Für `licenseText` gilt eine Grenze von 64 KiB.
+Senden Sie eine TTF-, OTF-, TTC- oder OTC-Datei bis 32 MiB als `application/octet-stream` an `POST /api/v1/fonts`. Für `licenseText` gilt eine Grenze von 64 KiB. Der Server erfasst den ursprünglichen `.otc`-Namen und speichert die Datei als `.ttc`. Ein Namenskonflikt stoppt den gesamten Import. Bei allen Formaten werden die gespeicherten Dateinamen ohne Beachtung der Groß- und Kleinschreibung verglichen.
 
 Verwenden Sie einen ASCII-Dateinamen mit höchstens 128 Byte einschließlich der Erweiterung.
 Senden Sie eine JSON-Zeile in UTF-8, LF und die Schriftdaten. Setzen Sie Content-Length auf die Gesamtgröße in Bytes.
@@ -536,3 +534,5 @@ Beim Speichern wird auch geprüft, ob übernommene Schriften zur gewählten Engi
 Prüfen Sie die Lizenz für Servernutzung, Einbettung und Freigabe. Laden Sie die Dateien einzeln ohne Archiv hoch.
 
 Verwenden Sie LuaLaTeX für variable Schriften. Farbschriften werden nicht unterstützt. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+In `faces[]` enthält `version` die Version aus der Datei oder bei unbekannter Version eine leere Zeichenfolge. `licenseName` und `licenseText` erscheinen nur, wenn sie lesbar sind. Eine Registrierung ist auch möglich, wenn `fsType` ungleich null ist. Wird das Einbetten bei der Umwandlung verweigert, kann die Diagnose `font-embedding-restricted` melden.

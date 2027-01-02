@@ -4,10 +4,10 @@ category: AI och MCP
 title: AI-anslutningar (Den här webbplatsen)
 description: Anslut Remote MCP via OAuth eller arbeta direkt med lokala filer via Local MCP.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "942e637cd247"
-translatedFrom: "14adf7f5886f"
+revision: "f2e37fe8992c"
+translatedFrom: "6881d0cf72fe"
 ---
 
 Följ de här stegen om du har ett konto på den här webbplatsen. [AI-anslutningar (Egen server)](/sv/docs/ai-connections/)
@@ -187,7 +187,7 @@ Skicka `idempotencyKey` till `create_project`. Om svaret uteblir, försök igen 
 
 Kontrollera verktygen och `get_renderer_capabilities`. Lokalt visar rapporten tillgänglighet och alternativ för alla aktiva renderingsnycklar. Utan rapport är stödet okänt. Miljö och ZIP-gränser kräver `render:create`. Kontrollera behörigheterna nedan.
 
-`render:fonts:prepare` — Local MCP får bara hämta och registrera nyckelägarens privata teckensnitt. Utan detta val visas inte verktyget i listan. Det är ännu inte tillgängligt. En administratör måste välja behörigheten när en ny API-nyckel för rendering utfärdas. Även `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` krävs. Befintliga nycklar får inte behörigheten vid nyckelbyte, uppdatering eller återanslutning. [Ändrade behörigheter sedan v1.12.2 Stable](/sv/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP får bara hämta och registrera nyckelägarens privata teckensnitt. Utan detta val visas inte verktyget i listan. Tills verktyget blir tillgängligt visas inte den här behörigheten i webbformuläret för att utfärda nycklar. Även `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` krävs. Befintliga nycklar får inte behörigheten vid nyckelbyte, uppdatering eller återanslutning. [Ändrade behörigheter sedan v1.12.2 Stable](/sv/docs/updates/#permission-changes)
 
 ## Arbeta med lokala filer {#ローカルファイルを直接扱う}
 

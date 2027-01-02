@@ -105,13 +105,14 @@ const diagnostic =
             ? (inputErrorTexts[locale][message] ?? message)
             : message;
 // English summaries usually omit server prose. Only include guidance rebuilt
-// from a validated permission diagnostic.
+// from a validated permission diagnostic and the name of a missing local folder.
 function showFailureMessage(error: unknown) {
   return (
     diagnostic !== undefined ||
     (error instanceof AppError &&
-      localFontPreparationDiagnostic(error.code, error.status, error.details)
-        ?.details !== undefined)
+      (error.code === "ALLOWED_ROOT_UNAVAILABLE" ||
+        localFontPreparationDiagnostic(error.code, error.status, error.details)
+          ?.details !== undefined))
   );
 }
 

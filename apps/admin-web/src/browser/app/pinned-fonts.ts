@@ -19,11 +19,45 @@ function isFace(
   );
 }
 
+type Pin = FontEvidence["pinned"]["items"][number];
+
+// One job can load its manifest before or after the optional face lookup.
+// Never decorate a different registration or a different recorded version.
+export function pinnedNames() {
+  const key = (font: Pin) => JSON.stringify([font.id, font.name, font.version]);
+  const faces = new Map<string, string>();
+  const labels = new Map<HTMLElement, Pin>();
+  function refresh() {
+    for (const [label, font] of labels) {
+      if (!label.isConnected) labels.delete(label);
+      else
+        label.textContent = [faces.get(key(font)), font.name]
+          .filter(Boolean)
+          .join(" ");
+    }
+  }
+  return {
+    reset() {
+      faces.clear();
+      refresh();
+    },
+    resolved(font: Pin, name: string) {
+      faces.set(key(font), name);
+      refresh();
+    },
+    bind(label: HTMLElement, font: Pin) {
+      labels.set(label, font);
+      refresh();
+    },
+  };
+}
+
 // Only detail views resolve faces. Keep the recorded rows independent
 // of these optional reads and stop when a refresh replaces them.
 async function addFaceNames(
   fetcher: Fetcher,
-  rows: { row: HTMLElement; font: FontEvidence["pinned"]["items"][number] }[],
+  rows: { row: HTMLElement; font: Pin }[],
+  names?: ReturnType<typeof pinnedNames>,
 ) {
   for (const { row, font } of rows) {
     const connected = () =>
@@ -52,6 +86,7 @@ async function addFaceNames(
         family: item.filename,
       });
       row.prepend(label, " ");
+      names?.resolved(font, label.textContent);
     } catch (error) {
       // Earlier successful versions can be absent from ordinary lookup.
       if (!record(error) || error.status !== 404) return;
@@ -64,11 +99,12 @@ export function showJobPins(
   id: string,
   detail?: Conversion,
   fetcher?: Fetcher,
+  names?: ReturnType<typeof pinnedNames>,
 ) {
   const pins = detail?.id === id ? detail.fontEvidence?.pinned : undefined;
   const ids = detail?.id === id ? detail.fontIds : undefined;
   const rows = showPins(box, ids, pins);
-  if (fetcher && rows) void addFaceNames(fetcher, rows);
+  if (fetcher && rows) void addFaceNames(fetcher, rows, names);
 }
 
 function showPins(
@@ -113,12 +149,6 @@ function showPins(
     )
   ) {
     box.append(appMessage("fontVersionsUnknown"));
-    if (validIds)
-      for (const value of ids) {
-        const code = document.createElement("code");
-        code.textContent = value;
-        box.append(" ", code);
-      }
     return;
   }
   if (!pins.items.length) {
@@ -129,12 +159,10 @@ function showPins(
   const rows = pins.items.map((font) => {
     const row = document.createElement("div"),
       name = document.createElement("bdi"),
-      version = document.createElement("bdi"),
-      code = document.createElement("code");
+      version = document.createElement("bdi");
     name.textContent = font.name;
     version.textContent = font.version;
-    code.textContent = font.id;
-    row.append(name, " (", appMessage("fontVersion"), " ", version, ") ", code);
+    row.append(name, " (", appMessage("fontVersion"), " ", version, ")");
     box.append(row);
     return { row, font };
   });

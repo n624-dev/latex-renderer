@@ -1,6 +1,6 @@
 import { start as startReader } from "./helpers/font-load-reader.js";
 import { personalRegistration } from "./helpers/local-font-registration.js";
-import { ledgerTime } from "./fixtures/font-review-ledger.js";
+import { releaseTime } from "./fixtures/font-release.js";
 import { describe, it, expect, onTestFinished, vi } from "vitest";
 import {
   BrowserAuthenticationService,
@@ -48,7 +48,7 @@ async function fixture(
 ) {
   if (mode !== "inspection") {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(ledgerTime);
+    vi.setSystemTime(releaseTime);
     onTestFinished(() => {
       vi.useRealTimers();
     });
@@ -438,7 +438,7 @@ describe.each(["web", "render"] as const)(
           );
         vi.setSystemTime(view.expiresAt);
         expect(await client.result(view)).toBe("committed");
-        vi.setSystemTime(ledgerTime + 120000);
+        vi.setSystemTime(releaseTime + 120000);
         expect(await client.result(view)).toBe("unknown");
         expect(
           raw.prepare("SELECT * FROM font_preparation_commits").all(),

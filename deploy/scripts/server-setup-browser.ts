@@ -16,12 +16,15 @@ import {
   setupActivity,
   setupDeadlines,
   patchReadout,
+  setReadoutText,
 } from "../../packages/client-core/src/browser-refresh.js";
 import {
   openDialog,
   installDialogTriggers,
 } from "../../apps/admin-web/src/browser/dialogs.js";
 import {
+  dateZone,
+  archiveTime,
   formatBytes,
   formatDate,
 } from "../../apps/admin-web/src/browser/format.js";
@@ -112,6 +115,9 @@ type Overview = {
   backup?: {
     latest: { archive: string; modifiedAt: string } | null;
     verified: boolean;
+    automaticVerification?:
+      "after_backup" | "waiting" | "no_key" | "disabled" | "unknown";
+    verificationOutcome?: "failed" | "succeeded";
   } | null;
   agent?: {
     origin: string | null;
@@ -378,6 +384,20 @@ function installSetup() {
   // formatter, and changing languages leaves inputs, icons and handlers intact.
   type Label = string | (() => string);
   const labels = new WeakMap<Node, () => string>();
+  const datedLabels = new WeakMap<HTMLElement, () => void>();
+  function datedLabel(
+    element: HTMLElement,
+    stamp: () => string,
+    render: (date: string) => string,
+  ) {
+    const paint = () => {
+      const date = stamp();
+      setReadoutText(element, render(date), date);
+    };
+    paint();
+    datedLabels.set(element, paint);
+    element.dataset.dated = "";
+  }
   const msg = (key: string) => () => t(key);
   function setText(element: HTMLElement, label: Label, background = false) {
     const value = typeof label === "string" ? label : label();
@@ -496,6 +516,9 @@ function installSetup() {
     return value as SetupApi[Path][1];
   };
   let language = document.documentElement.lang;
+  const legend = document.createElement("p");
+  legend.className = "tz help";
+  el("title").after(legend);
   const deadlines = setupDeadlines();
   let end = Infinity,
     working = false,
@@ -508,8 +531,11 @@ function installSetup() {
   let disconnected = false;
   let toolState: string | undefined;
   let lastCheck: number | undefined;
-  const lastRead = () =>
-    lastCheck ? formatDate(new Date(lastCheck).toISOString(), language) : "—";
+  function showDeadline() {
+    const time = formatDate(end, language);
+    setReadoutText(el("deadline"), t("webDeadline", { time }), time);
+  }
+  const lastRead = () => (lastCheck ? formatDate(lastCheck, language) : "—");
   let returnToBackup = false;
   let backupVisible = false;
   const open = (id: string, show = true) => {
@@ -569,19 +595,19 @@ function installSetup() {
     open("expiry", !working && remaining.warning);
     open("continue", remaining.canContinue);
     if (remaining.warning) {
+      const time = remaining.canContinue ? "" : formatDate(end, language);
       const warning = remaining.canContinue
         ? t("idleWarning")
-        : t("finalWarning", {
-            time: formatDate(new Date(end).toISOString(), language),
-          });
+        : t("finalWarning", { time });
       if (el("remaining").textContent !== warning)
-        el("remaining").textContent = warning;
+        setReadoutText(el("remaining"), warning, time);
     }
   }
   function command(parent: HTMLElement, value: string) {
     const line = add(parent, "div");
     line.className = "cmd";
     const code = add(line, "code", value);
+    code.tabIndex = 0;
     const copy = button(line, msg("copyCredential"), async () => {
       try {
         await navigator.clipboard.writeText(value);
@@ -603,9 +629,14 @@ function installSetup() {
     });
     return button;
   }
+  type Decision = {
+    rows: [Label, Label | { timestamp: number }][];
+    help?: Label;
+    question?: Label;
+  };
   function ask(
     title: string,
-    detail: Label | { rows: [Label, Label][]; help?: Label; question?: Label },
+    detail: Label | Decision,
     run?: () => unknown,
     cancel?: () => unknown,
   ) {
@@ -620,7 +651,14 @@ function installSetup() {
     impact.replaceChildren();
     if (typeof detail === "object") {
       const list = add(impact, "dl");
-      for (const [name, value] of detail.rows) labelRow(list, name, value);
+      for (const [name, value] of detail.rows) {
+        if (typeof value === "object") {
+          add(list, "dt", name);
+          add(add(list, "dd"), "time", () =>
+            formatDate(value.timestamp, language),
+          );
+        } else labelRow(list, name, value);
+      }
       if (detail.help) add(impact, "p", detail.help);
     } else add(impact, "p", detail);
     setText(el("confirm"), msg(title));
@@ -679,6 +717,7 @@ function installSetup() {
     open("steps", initial);
     setText(el("title"), msg(title));
     el("problem").replaceChildren();
+    el("recovery-log").replaceChildren();
     el("outcome").replaceChildren();
     status("");
     el("title").focus();
@@ -725,17 +764,36 @@ function installSetup() {
     const list = el("owners") as HTMLSelectElement;
     list.replaceChildren();
     open("owner-choice", false);
+    showLabel("prepare-id", true);
+    open("owner-command");
     try {
       const users = await post("/api/owners", {});
       if (page !== "authentication") return;
       option(list, "", msg("selectAnActiveOwner"));
-      for (const user of users)
+      const names = users.map((user) =>
+        [...new Set([user.name, user.login].filter(Boolean))].join(", "),
+      );
+      const counts = new Map<string, number>();
+      for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+      users.forEach((user, index) => {
+        const name = names[index];
         option(
           list,
           user.id,
-          [user.name, user.login, user.id].filter(Boolean).join(", "),
+          !name
+            ? user.id
+            : counts.get(name) === 1
+              ? name
+              : name + ", " + user.id,
         );
-      open("owner-choice", users.length > 0);
+      });
+      if (users.length) {
+        list.value = el("prepare-id").value;
+        if (list.selectedIndex < 0) return;
+        open("owner-choice");
+        showLabel("prepare-id", false);
+        open("owner-command", false);
+      }
     } catch {
       status("couldNotVerify");
     }
@@ -885,11 +943,26 @@ function installSetup() {
       tick();
     }
   }
+  function setOverviewAccess(data?: Overview) {
+    // A setting without a summary still needs a current overview before it can open.
+    const blocked = disconnected || !data || Boolean(data.recovery);
+    for (const control of document.querySelectorAll<HTMLButtonElement>(
+      '#overview button[id^="open-"]',
+    ))
+      control.disabled = blocked;
+    el("recover").disabled = disconnected || !data;
+    // A focused issue or selected command can defer rebuilding this section.
+    const fix = el("issues").querySelector<HTMLButtonElement>("#proxy-fix");
+    if (fix)
+      fix.disabled =
+        !data?.managed || data.proxy !== "REVERSE_PROXY_OUTDATED" || blocked;
+  }
   function watch(mode: "overview" | "return" | "progress", backup = false) {
     refresh?.stop();
     if (!session || expired) return;
     disconnected = false;
     el("overview").classList.toggle("stale", false);
+    if (page === "overview") setOverviewAccess();
     refresh = startRefresh({
       mode,
       headers: {
@@ -967,11 +1040,12 @@ function installSetup() {
         disconnected =
           result === "offline" || result === "stale" || result === "conflict";
         el("overview").classList.toggle("stale", disconnected);
+        el("connection").dataset.connection = result;
         open("connection", disconnected || result === "recovered");
         open("reconnect", disconnected);
         lastCheck = lastSuccess;
-        setText(el("last-read"), () =>
-          disconnected ? t("lost", { time: lastRead() }) : t("connectedAgain"),
+        datedLabel(el("last-read"), lastRead, (time) =>
+          disconnected ? t("lost", { time }) : t("connectedAgain"),
         );
         if (
           page === "agent" ||
@@ -1071,6 +1145,12 @@ function installSetup() {
     )
       add(box, "p", t("hostnameUnproven"));
   }
+  const credentialLabels = new Map([
+    ["password-pepper", "passwordAuthentication"],
+    ["oidc-client-secret", "oidcClientSecret"],
+    ["https-certificate", "httpsCertificate"],
+    ["https-private-key", "privateKey"],
+  ]);
   function overview(data: Overview) {
     const previous = latest;
     latest = data;
@@ -1105,7 +1185,7 @@ function installSetup() {
       readings = el("readings");
     let ok = true;
     const pending = Boolean(recovery);
-    const attention: (string | [string, string])[] = [];
+    const attention: (string | [string, string, string?])[] = [];
     const unknown = t("couldNotVerify");
     const services = new Map<string, string>();
     for (const { service, state } of diag?.services ?? []) {
@@ -1123,13 +1203,15 @@ function installSetup() {
       if (state === "unavailable") attention.push([service, label]);
     }
     for (const { id, ready } of diag?.credentials ?? []) {
+      const key = credentialLabels.get(id);
+      const name = key ? t(key) : id;
       services.set(
-        id,
+        name,
         ready === null
           ? unknown
           : t(ready ? "outputCheck-verified" : "needsAttention"),
       );
-      if (ready === false) attention.push([id, t("needsAttention")]);
+      if (ready === false) attention.push([name, t("needsAttention")]);
     }
     services.set(
       t("owner"),
@@ -1137,22 +1219,38 @@ function installSetup() {
         ? unknown
         : t(diag.ownerReady ? "outputCheck-verified" : "needsAttention"),
     );
-    if (diag?.ownerReady === false) attention.push(t("ownerRequired"));
+    if (diag?.ownerReady === false)
+      attention.push([t("owner"), t("needsAttention")]);
     if (pending) attention.unshift(t("RECOVERY_REQUIRED"));
     if (data.pending) attention.push([t("points"), t("outputCheck-pending")]);
     if (agent?.failed)
       attention.push([t("optionalChatGptConnection"), t("operationFailed")]);
     if (proxy === "REVERSE_PROXY_OUTDATED") attention.push(t("proxyOld"));
     const expiry = expiresAt ? Date.parse(expiresAt) : NaN;
-    if (expiry < Date.now() + 7 * 86400000)
+    if (expiry < Date.now() + 7 * 86400000) {
+      const stamp = formatDate(expiresAt, language);
       attention.push([
         t("httpsCertificate"),
-        t(expiry <= Date.now() ? "expired" : "expires") +
-          " " +
-          formatDate(expiresAt, language),
+        t(expiry <= Date.now() ? "expired" : "expires") + " " + stamp,
+        stamp,
       ]);
-    if (backup?.latest && !backup.verified)
-      attention.push([t("retentionLatestLocalBackup"), t("healthUnverified")]);
+    }
+    const verification =
+      backup?.automaticVerification === "unknown"
+        ? unknown
+        : backup?.automaticVerification === "no_key"
+          ? t("backupNoKey")
+          : backup?.verificationOutcome === "failed"
+            ? t("backup_verification_failed")
+            : backup?.verified
+              ? t("backupKeepVerified")
+              : backup?.automaticVerification === "waiting"
+                ? t("backupVerificationWaiting")
+                : backup?.automaticVerification === "after_backup"
+                  ? t("outputCheck-pending")
+                  : t("healthUnverified");
+    if (backup?.latest && backup.verificationOutcome === "failed")
+      attention.push([t("retentionLatestLocalBackup"), verification]);
     for (const warning of diag?.warnings ?? []) {
       if (warning.setting)
         attention.push([
@@ -1176,6 +1274,7 @@ function installSetup() {
       !diag.credentials ||
       !diag.warnings ||
       !backup ||
+      backup.automaticVerification === "unknown" ||
       !agent ||
       data.pending == null ||
       !expiresAt ||
@@ -1192,7 +1291,7 @@ function installSetup() {
       !update(
         el("health"),
         "summary",
-        disconnected ? t("lost", { time: lastRead() }) : health,
+        health,
         disconnected
           ? "info"
           : attention.length || partial
@@ -1211,8 +1310,14 @@ function installSetup() {
       signInMethod: login,
       httpsCertificate: cert,
       expires: expiresAt ? formatDate(expiresAt, language) : unknown,
-      retentionLatestLocalBackup:
-        backup?.latest?.archive ?? (backup ? t("notSet") : unknown),
+      retentionLatestLocalBackup: backup?.latest
+        ? formatDate(
+            archiveTime(backup.latest.archive) ?? backup.latest.modifiedAt,
+            language,
+          )
+        : backup
+          ? t("notSet")
+          : unknown,
     };
     for (const [key, value] of Object.entries(summary)) {
       if (!document.getElementById("read-" + key)) {
@@ -1225,16 +1330,8 @@ function installSetup() {
         if (!field.childElementCount) {
           add(field, "span");
           add(field, "p");
-          add(field, "small");
         }
-        const latest = backup?.latest;
-        const values = [
-          value,
-          backup?.latest
-            ? t(backup.verified ? "outputCheck-verified" : "healthUnverified")
-            : "",
-          latest ? formatDate(latest.modifiedAt, language) : "",
-        ];
+        const values = [value, backup?.latest ? verification : ""];
         for (const [index, child] of Array.from(field.children).entries()) {
           if (
             child instanceof HTMLElement &&
@@ -1249,16 +1346,13 @@ function installSetup() {
       Boolean(state.canInspectIngressPolicy) &&
         authentication.deployment.mode === "standalone",
     );
-    (el("open-httpsUpdates") as HTMLButtonElement).disabled =
-      disconnected || pending;
+    setOverviewAccess(data);
     const hints = {
       relayHttps: origin,
-      delivery: "Webhook / SMTP",
+      delivery: new Intl.ListFormat(language).format(["Webhook", "SMTP"]),
       ticketKeys: t("ticketHelp"),
       network: network + "\n" + cert,
       authentication: login,
-      runtime: t(data.review.backupSchedule ?? "daily"),
-      idle: data.review.idle ? t(data.review.idle.runtimeMode) : "—",
       agent: agent
         ? agent.origin
           ? agent.origin + "\n" + t(agent.active ? "running" : "healthStopped")
@@ -1269,11 +1363,8 @@ function installSetup() {
           ? unknown
           : t(data.pending ? "outputCheck-pending" : "outputCheck-verified"),
     };
-    for (const [key, value] of Object.entries(hints)) {
+    for (const [key, value] of Object.entries(hints))
       if (!patchReadout(el("hint-" + key), value)) ok = false;
-      const control = el("open-" + key) as HTMLButtonElement;
-      control.disabled = disconnected || pending;
-    }
     for (const [key, label] of services) {
       if (
         !update(
@@ -1299,7 +1390,6 @@ function installSetup() {
           !data.hostname ||
           data.hostname.status === "other"),
     );
-    el("recover").disabled = disconnected;
     const issueKey = serialized([
       attention,
       origin,
@@ -1337,24 +1427,34 @@ function installSetup() {
         if (typeof message === "string") {
           add(issues, "p", message);
           warnings = undefined;
-        } else
-          labelRow((warnings ??= add(issues, "dl")), message[0], message[1]);
+        } else {
+          const row = labelRow(
+            (warnings ??= add(issues, "dl")),
+            message[0],
+            message[1],
+          );
+          if (message[2]) setReadoutText(row, message[1], message[2]);
+        }
       }
       for (const item of diag?.services ?? [])
         if (item.state === "unavailable")
           command(issues, "sudo systemctl status " + item.service);
       if (expiresAt && expiry < Date.now() + 7 * 86400000)
         command(issues, "sudo systemctl status latex-renderer-ingress");
-      if (diag?.ownerReady === false)
-        command(issues, "sudo n624-latex server config status");
-      if (proxy === "REVERSE_PROXY_UNKNOWN" || proxy === null)
+      if (
+        diag?.ownerReady === false ||
+        proxy === "REVERSE_PROXY_UNKNOWN" ||
+        proxy === null
+      )
         command(issues, "sudo n624-latex server config status");
       if (proxy === "REVERSE_PROXY_OUTDATED") {
-        if (data.managed && !pending)
-          button(issues, t("proxyFix"), () =>
+        if (data.managed && !pending) {
+          const fix = button(issues, t("proxyFix"), () =>
             ask("proxyFix", msg("servicesStopBrieflyToApplyThe"), rebuild),
-          ).disabled = disconnected;
-        else if (!data.managed) {
+          );
+          fix.id = "proxy-fix";
+          fix.disabled = disconnected;
+        } else if (!data.managed) {
           add(issues, "p", "DEPLOYMENT.md");
           add(issues, "p", "deploy/reverse-proxy/");
         }
@@ -1394,12 +1494,16 @@ function installSetup() {
       status(
         errorMessage(error) === "RESTORED" ? "restored" : "operationFailed",
       );
-      command(el("outcome"), journal);
+      showLog(el("outcome"));
     } finally {
       foreground(false);
     }
   }
   const journal = "sudo journalctl -u 'latex-renderer-*' -n 50";
+  function showLog(parent: HTMLElement) {
+    add(parent, "p", msg("recoveryLog"));
+    command(parent, journal);
+  }
   async function home() {
     if (returnToBackup) {
       returnToBackup = false;
@@ -1471,7 +1575,7 @@ function installSetup() {
     parent: HTMLElement,
     key: string,
     value: () => string,
-    detail: string,
+    detail: Label | Decision,
   ) {
     const title = key === "stop" ? "pause" : key;
     const trigger = button(parent, msg(title), () => {
@@ -1486,7 +1590,7 @@ function installSetup() {
       }
       ask(
         title,
-        () => target + " " + t(detail),
+        typeof detail === "string" ? () => target + " " + t(detail) : detail,
         async () => {
           foreground(true);
           parent.inert = true;
@@ -1567,7 +1671,9 @@ function installSetup() {
       const choices = el("kinds-" + channel);
       choices.replaceChildren();
       const checkboxes = review.kinds.map((kind) => {
-        const checkbox = add(add(choices, "label", msg(kind)), "input");
+        const label = add(choices, "label");
+        const checkbox = add(label, "input");
+        add(label, "span", msg(kind));
         checkbox.type = "checkbox";
         checkbox.value = kind;
         checkbox.checked = review[channel].includes(kind);
@@ -1908,7 +2014,7 @@ function installSetup() {
           status(state.error);
           return;
         }
-        add(target, "strong", () => t("ticketKeys") + " " + state.activeKid);
+        labelRow(add(target, "dl"), msg("currentSigningKey"), state.activeKid);
         for (const key of ["ticketHelp", "ticketWait", "ticketLeak"])
           add(target, "p", msg(key));
         const reason = add(add(target, "label", msg("ticketReason")), "input");
@@ -1981,22 +2087,20 @@ function installSetup() {
         for (const key of state.verification) {
           const row = add(target, "div");
           row.className = "ticket-key";
-          const nameLabel = add(
-            row,
-            "span",
-            () =>
-              key.kid +
-              " " +
-              (key.revokedUntil
-                ? t("revokeTicket") +
-                  " " +
-                  formatDate(key.revokedUntil, language)
-                : key.removeAfter
-                  ? t("ticketRemove") +
-                    " " +
-                    formatDate(key.removeAfter, language)
-                  : ""),
-          );
+          const nameLabel = add(row, "span");
+          const stamp = key.revokedUntil || key.removeAfter;
+          if (stamp)
+            datedLabel(
+              nameLabel,
+              () => formatDate(stamp, language),
+              (time) =>
+                key.kid +
+                " " +
+                t(key.revokedUntil ? "revokeTicket" : "ticketRemove") +
+                " " +
+                time,
+            );
+          else nameLabel.textContent = key.kid + " ";
           if (key.removable) {
             nameLabel.id = "verification-key-" + key.kid;
             control(row, "remove", key.kid).setAttribute(
@@ -2016,8 +2120,8 @@ function installSetup() {
         for (const point of points) {
           const row = add(target, "dl");
           labelRow(row, msg("pointCreated"), () =>
-            formatDate(new Date(point.createdAt).toISOString(), language),
-          );
+            formatDate(point.createdAt, language),
+          ).className = "nowrap";
           labelRow(
             row,
             msg("status"),
@@ -2028,19 +2132,26 @@ function installSetup() {
             ),
           );
           labelRow(row, msg("pointSize"), formatBytes(point.bytes));
-          labelRow(row, "ID", point.id);
         }
         labelRow(add(target, "dl"), msg("pointTotal"), formatBytes(bytes));
         if (!pending && !points.length)
           add(target, "p", msg("outputCheck-verified"));
         if (pending) {
           add(target, "p", msg("pointWarning"));
+          const selected = points.find((point) => point.id === pending.id);
           if (pending.id)
             action(
               target,
               "acknowledge",
               () => String(pending.id),
-              "pointWarning",
+              selected
+                ? {
+                    rows: [
+                      [msg("pointCreated"), { timestamp: selected.createdAt }],
+                    ],
+                    help: msg("pointWarning"),
+                  }
+                : () => t("points") + "\n" + t("pointWarning"),
             );
         }
         return;
@@ -2362,10 +2473,12 @@ function installSetup() {
     } else {
       option(select, "", msg("selectAnOption"));
       for (const entry of inventory.interfaces)
-        option(
-          select,
-          entry.address,
-          `${entry.interfaceName} / ${entry.address} / ${entry.network}`,
+        option(select, entry.address, () =>
+          new Intl.ListFormat(language, { type: "unit" }).format([
+            entry.interfaceName,
+            entry.address,
+            entry.network,
+          ]),
         );
       select.value =
         inventory.interfaces.find((entry) => entry.address === draft[address])
@@ -2948,7 +3061,8 @@ function installSetup() {
         if (detail && shared) labelRow(details, shared, detail);
         else if (detail) {
           add(row, "br");
-          add(row, "small", detail);
+          add(row, "small", () => formatDate(detail, language)).className =
+            "nowrap";
         }
       }
       const warning = outputChanged && outputWarning(value.outputStorage, t);
@@ -3017,8 +3131,13 @@ function installSetup() {
         t("prepareOwnerImpact"),
         optionLabel(backend, value.ownerPreparation.method),
       );
-      if (value.ownerPreparation.ownerId)
-        labelRow(owner, t("owner"), value.ownerPreparation.ownerId);
+      const ownerId = value.ownerPreparation.ownerId;
+      if (ownerId) {
+        const choice = Array.from(
+          (el("owners") as HTMLSelectElement).options,
+        ).find((option) => option.value === ownerId);
+        labelRow(owner, t("owner"), choice?.text || ownerId);
+      }
       if (value.ownerPreparation.revokesOwnerSessions)
         add(summary, "p", t("ownerSessionImpact"));
       if (value.ownerPreparation.stagesOidcSecret)
@@ -3226,11 +3345,21 @@ function installSetup() {
     backup: NonNullable<SetupBackupReview["backup"]>,
     background = false,
   ) {
-    return setText(
-      el("backup-plan"),
-      () => t("backupWaiting") + ` (${backup.active} / ${backup.result})`,
-      background,
+    const running = ["active", "activating", "deactivating"].includes(
+      backup.active,
     );
+    const failed =
+      backup.active === "failed" ||
+      (backup.active === "inactive" &&
+        !["success", "unknown"].includes(backup.result));
+    const message = running
+      ? "backupWaiting"
+      : failed
+        ? "backup_failed"
+        : backup.active === "unknown" || backup.result === "unknown"
+          ? "couldNotVerify"
+          : "notSet";
+    return setText(el("backup-plan"), msg(message), background);
   }
   function showBackup(review: SetupBackupResult, request: SetupBackupRequest) {
     if (review.status === "awaiting-backup") watch("progress", true);
@@ -3275,7 +3404,11 @@ function installSetup() {
           ...plan.warnings.map((warning) => t(warning)),
         ].join("\n"),
       );
-      el("backup-deletions").textContent = plan.delete.join("\n");
+      setText(el("backup-deletions"), () =>
+        plan.delete
+          .map((name) => formatDate(archiveTime(name), language))
+          .join("\n"),
+      );
       el("backup-deletions").hidden = plan.delete.length === 0;
       backupApproval = {
         policy: request.policy,
@@ -3380,7 +3513,7 @@ function installSetup() {
         edit(lastGroup, 1);
         if (message === "RESTORED") {
           status("restored");
-          command(el("problem"), journal);
+          showLog(el("problem"));
         } else
           problem(
             message,
@@ -3403,7 +3536,7 @@ function installSetup() {
       if (needsReview) edit(lastGroup, initial ? 3 : 1);
       else {
         screen("failed", "recoverInterruptedSetup");
-        command(el("problem"), journal);
+        showLog(el("recovery-log"));
       }
       status(
         needsReview ||
@@ -3471,7 +3604,8 @@ function installSetup() {
       screen("failed", "recoverInterruptedSetup");
       open("recover");
       status("recoveryFailed", error);
-      command(el("problem"), "sudo n624-latex server config status");
+      command(el("recovery-log"), "sudo n624-latex server config status");
+      showLog(el("recovery-log"));
     } finally {
       foreground(false);
       el("recover").disabled = false;
@@ -3486,6 +3620,8 @@ function installSetup() {
       ),
     );
     for (const field of secrets.values()) field.paint();
+    for (const node of document.querySelectorAll<HTMLElement>("[data-dated]"))
+      datedLabels.get(node)?.();
     const walker = document.createTreeWalker(
       document.body,
       NodeFilter.SHOW_TEXT,
@@ -3495,9 +3631,8 @@ function installSetup() {
       if (label) node.textContent = label();
     }
     if (!session || expired) return;
-    el("deadline").textContent = t("webDeadline", {
-      time: formatDate(new Date(end).toISOString(), language),
-    });
+    legend.textContent = dateZone(language);
+    showDeadline();
     el("review").textContent = t(
       initial && step < 3 ? "next" : "reviewSettings",
     );
@@ -3558,18 +3693,18 @@ function installSetup() {
       inventory = await post("/api/network", {});
       render(value);
       open("close");
-      el("deadline").textContent = t("webDeadline", {
-        time: formatDate(new Date(end).toISOString(), language),
-      });
+      legend.textContent = dateZone(language);
+      showDeadline();
       el("fields").disabled = false;
       if (value.scope === "initial-prepared-host") {
         const requirements = value.prerequisites ?? {};
         for (const [key, value] of Object.entries(requirements))
           labelRow(
             el("requirements"),
-            key,
+            key === "incomplete" ? msg("preflight") : key === "os" ? "OS" : key,
             typeof value === "number"
-              ? formatBytes(value) + " / 5 GiB"
+              ? () =>
+                  t("backupFreeSpace") + " " + formatBytes(value) + " (≥ 5 GiB)"
               : typeof value === "boolean"
                 ? msg(
                     value && key !== "incomplete"

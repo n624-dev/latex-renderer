@@ -4,10 +4,10 @@ category: IA et MCP
 title: Connexions aux services d’IA (Ce site)
 description: Connectez Remote MCP par OAuth ou utilisez Local MCP pour travailler directement sur des fichiers locaux.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "e230c967546f"
-translatedFrom: "14adf7f5886f"
+revision: "d338ca5ab599"
+translatedFrom: "6881d0cf72fe"
 ---
 
 Suivez ces étapes si vous avez un compte sur ce site. [Connexions aux services d’IA (Votre propre serveur)](/fr/docs/ai-connections/)
@@ -187,7 +187,7 @@ Passez `idempotencyKey` à `create_project`. En cas de perte de la réponse, ré
 
 Vérifiez les outils et `get_renderer_capabilities`. En local, le rapport indique les disponibilités et les alternatives. Sans rapport, la compatibilité reste incertaine. Toute clé de rendu active permet de le lire. L’environnement et les limites ZIP exigent `render:create`. Vérifiez les droits ci-dessous.
 
-`render:fonts:prepare` — Local MCP pourra récupérer et enregistrer uniquement les polices privées du titulaire de la clé. Si la case reste décochée, l’outil sera masqué dans la liste. Il est encore indisponible. Un administrateur doit sélectionner cette autorisation à la création d’une clé API de rendu. L’outil exige aussi `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotation, les mises à jour et la reconnexion ne l’ajoutent pas aux clés existantes. [Changements d’autorisations depuis v1.12.2 Stable](/fr/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP pourra récupérer et enregistrer uniquement les polices privées du titulaire de la clé. Si la case reste décochée, l’outil sera masqué dans la liste. Tant que l’outil est indisponible, cette autorisation reste masquée dans le formulaire web de création de clés. L’outil exige aussi `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotation, les mises à jour et la reconnexion ne l’ajoutent pas aux clés existantes. [Changements d’autorisations depuis v1.12.2 Stable](/fr/docs/updates/#permission-changes)
 
 ## Travailler avec des fichiers locaux {#ローカルファイルを直接扱う}
 

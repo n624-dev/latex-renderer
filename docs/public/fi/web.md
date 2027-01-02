@@ -4,10 +4,10 @@ category: Verkkosovellus
 title: Asiakirjan muuntaminen selaimessa
 description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele aiempien muunnosten tuloksia.
 navOrder: 12
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "427a93ddaa6c"
-translatedFrom: "ef14368d1581"
+revision: "d9b57acd5c0a"
+translatedFrom: "a0f49b052cc2"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}
@@ -28,17 +28,23 @@ Valitse kansio tai ZIP ja paina **Lähetä muuntamatta**. Tilapäinen Source tal
 
 Kolmen työn rajaan lasketaan myös työt, joiden tilaa ei tiedetä. Jos asiakirjoja on odottamassa, valitse yhteyden palattua **Lähetä uudelleen**. Selain jatkaa hyväksyttyjen töiden tilan tarkistamista.
 
+Kun muunnat puhelimella useita asiakirjoja erikseen, avaa epäonnistuneen muunnoksen riviltä **Lisää toimia** ja valitse **Valitse korjatut tiedostot**.
+
 Jos haluat käyttää muuta käännösmoottoria kuin LuaLaTeXia, valitse se kohdasta **Kohde ja tulostusasetukset → Ladontamoottori**. [Renderöintiympäristöstä](/app/environment/) näet käytettävissä olevat moottorit ja sen, onko PDF ja SVG tarkistettu. pLaTeX ja upLaTeX tarvitsevat palvelimelle japanin kielikokoelman.
 
-**Tarkista fontit** Avaa ladattu lähde tai tallennetun version valikko. Tarkistus käyttää valittua moottoria ja fontteja. Se ei lataa eikä korvaa fontteja. Tallenna muutokset uutena versiona. **Näyteteksti (valinnainen, enintään 32 UTF-16-yksikköä)** — Vain erilliset merkit tarkistetaan, jos suoritusympäristössä tunnistetaan yksi kirjasinleikkaus. Tarkistamattomiakin merkkejä saatetaan tukea. Pelkkä rekisteröinti ei vahvista latausta, merkkien muotoilua tai upotusta PDF-tiedostoon. Tarkista loki ja PDF.
+**Tarkista fontit** Avaa ladattu lähde tai tallennetun version valikko. Tarkistus käyttää valittua moottoria ja fontteja. Se ei lataa eikä korvaa fontteja. Tallenna muutokset uutena versiona. **Näyteteksti (valinnainen)** Käytä enintään 32 merkkiä. Jotkin merkit, kuten emojit, lasketaan kahdeksi. Pelkkä rekisteröinti ei vahvista latausta, merkkien muotoilua tai upotusta PDF-tiedostoon. Tarkista loki ja PDF.
 
-**[Lisäfontit](/app/fonts/)** — Anna lähetyksen yhteydessä versio, lisenssin nimi ja koko lisenssiteksti. Valitse fontit muunnosasetuksissa tai tallentaessasi versiota editorissa. Vain ylläpitäjät voivat jakaa fontteja. Vaatii LuaLaTeXin tai XeLaTeXin. Muuttuvat fontit vaativat LuaLaTeXin. Enintään 16 tiedostoa, yhteensä 64 MiB. Tallenna versio, niin fontit näkyvät seuraavassa esikatselussa. Nykyiset työt säilyttävät version. Käytöstä poisto estää uudet muunnokset. Työn tai tallennetun version käyttämää fonttia ei voi poistaa.
+**[Fontit](/app/fonts/)** Tarkista tallennustilan käyttö. Näet leikkaukset, lisäyspäivän ja lisenssin valitsemalla nimen. Tarkista kunkin leikkauksen upotusrajoitukset ennen jakamista.
 
-Tarkista tallennetun version valikosta fonttien tiedostonimet, versiot ja tunnisteet ennen uutta muunnosta.
+Valitse sallittu lähde. Hae nimellä Google Fontsista ja Fontsourcesta tai kirjoita osa Debian-paketin nimestä. Valitse Fontsourcessa osajoukko. Käytössä on uusin versio WOFF2-muodossa. Kirjoita GitHub Releases -hakuun `owner/repository` ja valitse tiedosto. Uusin vakaa julkaisu on valittu oletuksena. Tiedostojen lähettämiseen on erillinen lupa.
 
-Tarkista kiinnitettyjen fonttien tiedostonimet, versiot ja tunnisteet tuloksesta tai historiavalikosta ennen uutta muunnosta. Alkuperäinen PDF säilyy ennallaan. Vahvistamattomia versioita ei korvata nykyisillä versioilla. Muunnoksen tiedoissa näkyvät myös fonttiperhe ja tyyli, jos ne ovat saatavilla. PDF-tiedostossa käytetyt fontit näkyvät tuotantotiedoissa.
+Kaikki tyylit ja toisiinsa liittyvät perheet lisätään yhdessä. Valitse fontit muunnosasetuksissa tai tallentaessasi versiota editorissa. Vaatii LuaLaTeXin tai XeLaTeXin. Muuttuvat fontit vaativat LuaLaTeXin. Valitse enintään 16 ryhmää. Kaikki tyylit yhteensä saavat sisältää enintään 64 tiedostoa ja viedä 64 MiB. Tallenna versio, niin fontit näkyvät seuraavassa esikatselussa. Nykyiset työt säilyttävät version. Käytöstä poisto estää uudet muunnokset. Työn tai tallennetun version käyttämää fonttia ei voi poistaa. Kun poistat projektin, sen versiot eivät enää estä fontin poistamista.
 
-Uusi jakaminen edellyttää, että muun muassa oikeus jakaa fontti ja levittää alkuperäistä tiedostoa on kirjattu. Näitä oikeuksia ei vielä voi kirjata latauksen tai allekirjoittamattoman paketin tuonnin yhteydessä. Aiemmin jaetut fontit ovat edelleen käytettävissä.
+Tarkista kiinnitettyjen fonttien tiedostonimet ja versiot tuloksesta tai historiavalikosta ennen uutta muunnosta. Alkuperäinen PDF säilyy ennallaan. Vahvistamattomia versioita ei korvata nykyisillä versioilla. Muunnoksen tiedoissa näkyvät myös fonttiperhe ja tyyli, jos ne ovat saatavilla. PDF-tiedostossa käytetyt fontit näkyvät tuotantotiedoissa.
+
+Ladatut fontit ovat yksityisiä. Vain ylläpitäjät voivat jakaa omia fonttejaan. Muut voivat lukea alkuperäisen tiedoston TeXillä. Jaa vain, jos edelleenjakelu on sallittu.
+
+Tarkista kunkin tiedoston ehdot ennen jakamista. Näytetty kielto ei estä toimintoa. Ylläpitäjän on ratkaistava, onko jakaminen sallittu.
 
 ## Asiakirjan muokkaaminen selaimessa {#ブラウザーで文書を編集する}
 
@@ -64,6 +70,8 @@ Editori käyttää UTF-8-koodausta. Avaa Shift_JIS- tai EUC-JP-tiedosto tekstied
 Aluksi vain ensimmäisestä sivusta luodaan PNG-esikatselu. Muiden sivujen kuvat luodaan, kun avaat ne. Valmiin PDF:n voi ladata esikatselujen valmistelun aikana. Katso [PDF-, PNG- ja SVG-tiedostojen lataaminen](/fi/docs/outputs/).
 
 ## Aiempien asiakirjojen ja tulosten avaaminen {#以前の文書や結果を開く}
+
+Ajat näkyvät selaimen aikavyöhykkeellä. Jos aikaero muuttuu, vertaa ajan vieressä olevaa merkkiä ① tai ② otsikon alla oleviin tietoihin.
 
 - **[Historia](/app/history/)** näyttää muunnosten etenemisen ja tulostiedostot. Voit palata samalle tulossivulle selaimen sulkemisen jälkeen.
 - **[Projektit](/app/projects/)** näyttää tallennetut asiakirjat ja versiot. Kun haluat muuntaa aiemman lähdeaineiston uudelleen, avaa versio ja valitse **Muunna uudelleen**.

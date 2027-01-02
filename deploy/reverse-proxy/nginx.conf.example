@@ -101,6 +101,7 @@ server {
     gzip_types text/css text/javascript application/javascript application/json;
     root /opt/latex-renderer/current/apps/public-web/dist;
     try_files $uri @latex_renderer_web;
+    error_page 416 = @latex_renderer_static_range_error;
     add_header Strict-Transport-Security "max-age=63072000" always;
     add_header Cache-Control "public, max-age=0, must-revalidate";
     add_header X-Content-Type-Options nosniff always;
@@ -111,6 +112,7 @@ server {
   location = / {
     root /opt/latex-renderer/current/apps/public-web/dist;
     try_files /index.html @latex_renderer_web;
+    error_page 416 = @latex_renderer_static_range_error;
     add_header Strict-Transport-Security "max-age=63072000" always;
     add_header Cache-Control "no-store, no-transform";
     add_header X-Content-Type-Options nosniff always;
@@ -121,12 +123,38 @@ server {
   location ~ ^/(?:docs(?:/|$)|downloads(?:/|$)|assets/(?:styles\.css|site\.js|login\.js|docs-search\.json)$|openapi/(?:gateway|renderer)\.openapi\.yaml$|(?:en|ja|zh-CN|ko|es|pt|fr|de|it|ru|tr|pl|cs|nl|sv|no|da|fi)(?:/$|/docs(?:/|$)|/downloads/?$|/assets/docs-search\.json$)) {
     root /opt/latex-renderer/current/apps/public-web/dist;
     try_files $uri $uri/index.html @latex_renderer_web;
+    error_page 416 = @latex_renderer_static_range_error;
     add_header Strict-Transport-Security "max-age=63072000" always;
     add_header Cache-Control "no-store, no-transform";
     add_header X-Content-Type-Options nosniff always;
     add_header X-Frame-Options DENY always;
     add_header Referrer-Policy no-referrer always;
     add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+  }
+  location ~ "^/(?:assets/fonts/[a-z0-9-]+\.[a-f0-9]{16}\.(?:woff2|css)|assets/[a-f0-9]{24}/(?:styles\.css|site\.js|login\.js|favicon\.svg|docs-search\.json)|[a-zA-Z-]+/assets/[a-f0-9]{24}/docs-search\.json)$" {
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_types text/css text/javascript application/javascript application/json;
+    root /opt/latex-renderer/current/apps/public-web/dist;
+    types { text/css css; text/javascript js; application/json json; image/svg+xml svg; font/woff2 woff2; }
+    # The range filter can turn a 200 into a 416 after add_header runs.
+    set $latex_renderer_asset_cache "public, max-age=31536000, immutable";
+    if ($http_range != "") { set $latex_renderer_asset_cache ""; }
+    try_files $uri =404;
+    error_page 416 = @latex_renderer_static_range_error;
+    add_header Strict-Transport-Security "max-age=63072000" always;
+    add_header Cache-Control "$latex_renderer_asset_cache";
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+  }
+  location @latex_renderer_static_range_error {
+    # The original headers survive the range filter. An empty local directive
+    # prevents inheriting server add_header rules on the second pass.
+    add_header Cache-Control "";
+    return 416;
   }
 
   location / { proxy_pass http://127.0.0.1:3101; }

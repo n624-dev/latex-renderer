@@ -7,7 +7,24 @@ import { runWorker } from "../apps/renderer-worker/src/worker.js";
 import { reconcileFontUpdateOnStartup } from "../deploy/scripts/font-update-startup.mjs";
 import { startHttpService } from "../deploy/scripts/http-idle-server.mjs";
 import { workerWakeListener } from "../deploy/scripts/worker-demand.mjs";
+import {
+  fontPeerUid,
+  workerFontInspection,
+} from "../packages/database/src/font-handoff.js";
 import { defined } from "./helpers/assert-defined.js";
+
+const local = vi.hoisted(() => ({ passwd: "" }));
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return {
+    ...fs,
+    readFileSync(...args: Parameters<typeof fs.readFileSync>) {
+      return args[0] === "/etc/passwd"
+        ? local.passwd
+        : fs.readFileSync(...args);
+    },
+  };
+});
 
 vi.mock("../deploy/scripts/font-update-startup.mjs", () => ({
   reconcileFontUpdateOnStartup: vi.fn(),
@@ -32,7 +49,35 @@ vi.mock("../apps/renderer-worker/src/worker.js", () => ({
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
+});
+
+it("binds each service only to its distinct local peer", () => {
+  const api = "latex-renderer:x:123:123::/:/bin/false\n";
+  const worker = "latex-render-worker:x:456:123::/:/bin/false\n";
+  local.passwd = api + worker;
+  const uid = vi.spyOn(process, "getuid").mockReturnValue(123);
+  const effective = vi.spyOn(process, "geteuid").mockReturnValue(123);
+  expect(fontPeerUid("api")).toBe(456);
+  expect(fontPeerUid("worker")).toBe(0);
+  effective.mockReturnValue(456);
+  expect(fontPeerUid("worker")).toBe(0);
+  uid.mockReturnValue(456);
+  expect(fontPeerUid("worker")).toBe(123);
+  expect(workerFontInspection()).toEqual({ apiUid: 123, familyIntake: true });
+  for (const invalid of [
+    "",
+    worker,
+    api + api + worker,
+    api + worker + api.replace("latex-renderer", "other"),
+    api.replace("123", "0") + worker,
+    api.replace("123", "456") + worker,
+  ]) {
+    local.passwd = invalid;
+    expect(fontPeerUid("worker")).toBe(0);
+  }
+  local.passwd = "";
 });
 
 function observeStartup(root: string, status: "blocked" | "busy") {
@@ -91,5 +136,8 @@ it("Worker alone awaits reconciliation after migration and starts even if busy",
   expect(workerWakeListener).toHaveBeenCalledBefore(vi.mocked(runWorker));
   const [db] = defined(vi.mocked(reconcileFontUpdateOnStartup).mock.lastCall);
   expect(vi.mocked(runWorker).mock.lastCall?.[0]).toBe(db);
+  expect(vi.mocked(runWorker).mock.lastCall?.[1].fontInspection).toEqual({
+    apiUid: 0,
+  });
   expect(startHttpService).not.toHaveBeenCalled();
 });

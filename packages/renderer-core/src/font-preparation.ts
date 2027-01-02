@@ -15,7 +15,6 @@ import {
   type FontBlob,
   type FontCatalogueEntry,
   type FontInspection,
-  type FontRights,
   type FontSource,
 } from "@latex-renderer/contracts/font-supply";
 import { sha256Hex } from "@latex-renderer/shared";
@@ -31,10 +30,10 @@ type Review = {
   archive: boolean;
   output: FontBlob;
   chargedBytes: number;
-  // Offline approvals cover source metadata in addition to the B6 entry.
+  // Pin provider metadata in addition to the catalogue entry.
   reviewSha256?: string;
-  // Staging also requires the reviewed full inspection and, for B5, the
-  // digest of the exact member name from the approved source record.
+  // Staging requires the full inspection and, for archives, the digest
+  // of the exact member name from the source record.
   inspection?: FontInspection;
   frameSha256?: string;
   memberSha256?: string;
@@ -80,34 +79,24 @@ interface Boundary {
   ): Promise<void>;
 }
 
-function allowed(s: FontPreparationSnapshot, review: Review) {
+function consistentSourceEvidence(review: Review) {
   const { entry, archive, output, chargedBytes } = review;
-  const license = entry.license;
   if (
-    license?.basis !== "review" ||
     typeof archive !== "boolean" ||
     !fontBlobSchema.safeParse(output).success ||
     !Number.isSafeInteger(chargedBytes)
   )
     return false;
-  const uses: (keyof FontRights)[] = [
-    "server",
-    "backup",
-    "restore",
-    "embedPdf",
-    "subsetPdf",
-  ];
-  if (s.scope === "shared") uses.push("sharedUse", "distributeOriginal");
-  else uses.push("privateUse");
-  if (s.thirdParty || s.scope === "shared") uses.push("thirdPartyRender");
-  if (s.outputs.includes("svg")) uses.push("deliverSvg");
   const unpack = /\.woff2?$/i.test(entry.filename);
-  if (archive || unpack) uses.push("unpack");
+  const { source, artifact } = entry.source;
   if (
-    !archive &&
-    (entry.source.source === "debian-main" ||
-      entry.source.artifact.sha256 !== entry.original.sha256 ||
-      entry.source.artifact.size !== entry.original.size)
+    archive
+      ? (source !== "debian-main" && source !== "github-releases") ||
+        artifact.sha256 === entry.original.sha256
+      : source === "debian-main" ||
+        review.memberSha256 !== undefined ||
+        artifact.sha256 !== entry.original.sha256 ||
+        artifact.size !== entry.original.size
   )
     return false;
   if (unpack) {
@@ -120,7 +109,7 @@ function allowed(s: FontPreparationSnapshot, review: Review) {
   // F1 also charges evidence and metadata. Check the font blobs alone here.
   if (chargedBytes < output.size + (unpack ? entry.original.size : 0))
     return false;
-  return uses.every((use) => license.rights[use] === "allow");
+  return true;
 }
 
 function authorized(s: FontPreparationSnapshot) {
@@ -217,8 +206,8 @@ export function planFor(preparationId: string, s: FontPreparationSnapshot) {
       if (selected.length + files.size >= 16) return;
       const review = s.reviewed(structuredClone(entry.source));
       if (!review) return;
-      const approved = fontCatalogueEntrySchema.safeParse(review.entry);
-      if (!approved.success || !allowed(s, review)) return;
+      const observed = fontCatalogueEntrySchema.safeParse(review.entry);
+      if (!observed.success || !consistentSourceEvidence(review)) return;
       const inspection = fontInspectionSchema
         .optional()
         .safeParse(review.inspection);
@@ -239,7 +228,7 @@ export function planFor(preparationId: string, s: FontPreparationSnapshot) {
       )
         return;
       file = {
-        entry: approved.data,
+        entry: observed.data,
         archive: review.archive,
         output: fontBlobSchema.parse(review.output),
         chargedBytes: review.chargedBytes,

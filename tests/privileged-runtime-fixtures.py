@@ -1226,6 +1226,42 @@ class SlotProcess(RuntimeFixture):
                     runtime.launch_account_command(pins, script)
                     self.assertNotIn("INVOCATION_ID", launch.call_args.args[2])
 
+    def test_backup_request_uses_utc_through_installed_dispatch(self):
+        archive = self.write("archives/latex-renderer-2025-01-01T00-00-00.000Z.tar.age", "complete")
+        # Only replace the final systemctl call, before dispatch captures it.
+        subprocess.run([os.environ["FIXTURE_NODE"], "--input-type=module", "-e", r"""
+import cp from 'node:child_process';
+import * as fs from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import assert from 'node:assert/strict';
+import { installDispatch } from './deploy/scripts/updater-slot-entry.mjs';
+const archive = process.argv[1], directory = dirname(archive);
+assert.equal(process.env.LC_ALL, 'ja_JP.UTF-8');
+assert.equal(new Date('2025-01-01').getTimezoneOffset(), -540);
+const calls = [];
+const backup = 'latex-renderer-backup.service', verify = 'latex-renderer-backup-verify.service';
+cp.execFileSync = (file, args, { env }) => {
+  const unit = args.at(-1);
+  calls.push([file, unit, env.LC_ALL, env.TZ]);
+  if (unit === backup) return 'ActiveState=inactive\nResult=success\nOnSuccess=' + verify + '\n';
+  if (unit === verify) return 'LoadState=loaded\nActiveState=failed\nResult=exit-code\n' +
+    'InactiveExitTimestamp=Fri 2099-01-02 00:00:01.000001 UTC\n';
+  return 'LoadState=loaded\nUnitFileState=enabled\nActiveState=active\n' +
+    'NextElapseUSecRealtime=Fri 2099-01-02 02:15:00 UTC\n';
+};
+await installDispatch('backup', '/opt/latex-renderer', '/usr/local/libexec', new Map());
+const { handleBackupRequest } = await import('./deploy/scripts/backup-control.mjs');
+const status = await handleBackupRequest('status\n', {
+  directory, receiptPath: join(directory, 'latest.json'), coordinationDirectory: directory,
+  fs: {...fs, lstat: path => fs.lstat(path === '/etc/latex-renderer/secrets/backup-age-identity' ? archive : path)},
+});
+assert.deepEqual(calls, [backup, verify, 'latex-renderer-backup.timer'].map(
+  unit => ['/usr/bin/systemctl', unit, 'C', 'UTC']));
+assert.equal(status.verificationOutcome, 'failed');
+assert.equal(status.nextBackupAt, '2099-01-02T02:15:00.000Z');
+""", str(archive), "request"], env=dict(os.environ, TZ="Asia/Tokyo", LC_ALL="ja_JP.UTF-8"),
+                       check=True, timeout=15)
+
     def test_dispatch_systemctl_and_mount_contracts(self):
         result = subprocess.run([os.environ["FIXTURE_NODE"], "--input-type=module", "-e", """
 import cp from 'node:child_process';
@@ -1280,6 +1316,19 @@ if (process.argv[1] === 'install') {
   ctl('enable','latex-renderer-update-manager.service');
   ctl('disable','--now','latex-renderer-update-manager.socket');
 } else {
+  for (const query of [
+    ['show','--property=ActiveState,Result,InvocationID,OnSuccess','latex-renderer-backup.service'],
+    ['show','--timestamp=us','--property=ActiveState,Result,InvocationID,InactiveExitTimestamp,LoadState','latex-renderer-backup-verify.service'],
+  ]) {
+    if (process.argv[2] === 'request') assert.deepEqual(ctl(...query), query);
+    else assert.throws(() => ctl(...query), /supported host/);
+    assert.throws(() => ctl(...query.slice(0,-1), 'latex-renderer-api.service'), /supported host/);
+    assert.throws(() => ctl(...query,'--all'), /supported host/);
+    if (query[1] === '--timestamp=us') {
+      assert.throws(() => ctl(query[0],query[2],query[1],query[3]), /supported host/);
+      assert.throws(() => ctl(query[0],query[1],query[2].replace('InactiveExit','InactiveEnter'),query[3]), /supported host/);
+    }
+  }
   for (const service of ['latex-renderer-backup.service', 'latex-renderer-backup-verify.service']) {
     for (const args of [
       ['--no-block', 'start', service],

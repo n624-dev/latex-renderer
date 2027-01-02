@@ -71,27 +71,12 @@ BEGIN
   DELETE FROM font_generation_retention WHERE operation_id IN (OLD.operation_id,NEW.operation_id);
 END;
 
--- Include staged and failed reservations until their evidence goes away.
--- Every nested dependency appears in the dependency-first release list.
-CREATE VIEW font_retention_dependencies AS
-  SELECT p.operation_id,item.value->'$.pin.subject' AS subject
-  FROM font_pack_evidence p,json_each(p.record_json,'$.releases') AS item
-  WHERE item.key<json_array_length(p.record_json,'$.releases')-1;
-CREATE TRIGGER font_retention_pack AFTER INSERT ON font_pack_evidence
-BEGIN
-  DELETE FROM font_generation_retention WHERE operation_id IN
-    (SELECT o.id FROM font_update_operations o JOIN font_retention_dependencies d
-      ON d.subject=o.pin_json WHERE d.operation_id=NEW.operation_id);
-END;
-
 -- Permanent history has no storage references. The original success keeps
 -- its digest (possibly marked rolled back), request, version and revision.
 CREATE TABLE font_generation_retirements (
   operation_id TEXT PRIMARY KEY REFERENCES font_update_operations(id),
   retired_at TEXT NOT NULL CHECK(length(retired_at)=24),
   original_sha256 TEXT NOT NULL CHECK(length(original_sha256)=64),
-  pack_json TEXT CHECK(pack_json IS NULL OR
-    (json_valid(pack_json) AND length(CAST(pack_json AS BLOB))<=1048576)),
   snapshot_sha256 TEXT NOT NULL CHECK(length(snapshot_sha256)=64)
 ) STRICT;
 
@@ -143,10 +128,8 @@ WHEN EXISTS (SELECT 1 FROM font_generation_retirements WHERE operation_id=NEW.op
   OR NOT EXISTS (
     SELECT 1 FROM font_update_operations o JOIN font_update_targets t ON t.id=o.target_id
     JOIN font_retired_registrations r ON r.operation_id=o.id AND r.position=0
-    LEFT JOIN font_pack_evidence p ON p.operation_id=o.id
     WHERE o.id=NEW.operation_id AND o.status='succeeded' AND o.role='retained'
-      AND o.finished_at<=NEW.retired_at AND (t.provider='official-pack')=(NEW.pack_json IS NOT NULL)
-      AND p.record_json IS NEW.pack_json AND (p.font_id IS NULL OR p.font_id=r.font_id))
+      AND o.finished_at<=NEW.retired_at)
   OR EXISTS (SELECT 1 FROM font_update_registrations WHERE operation_id=NEW.operation_id)
   OR EXISTS (SELECT 1 FROM font_retired_registrations r LEFT JOIN font_versions f ON f.id=r.font_id
     WHERE r.operation_id=NEW.operation_id AND f.state IS NOT 'deleting')

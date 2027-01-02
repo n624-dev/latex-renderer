@@ -4,10 +4,10 @@ category: Web 和 CLI
 title: 获取 PDF、PNG 和 SVG
 description: 保存 PDF、获取整页图片，以及导出公式和 TikZ 图形的 SVG 或重试提取。
 navOrder: 55
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.5.0"
-revision: "b31241456e1c"
-translatedFrom: "5274f6fc75d9"
+revision: "7250f8410050"
+translatedFrom: "f1ff3601a6e2"
 ---
 
 ## 打开和保存 PDF {#pdf-を開く-保存する}
@@ -50,7 +50,7 @@ n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 
 ## 将公式和 TikZ 图形保存为 SVG {#数式と-tikz-を-svg-で保存する}
 
-可以将文档中的最外层数学公式和顶层 TikZ 图形分别提取为独立的矢量图（SVG）。
+可以将文档中的最外层数学公式和顶层 TikZ 图形分别提取为独立的矢量图（SVG）。即使没有可提取的公式或图形，转换也会成功，SVG 输出中只会生成 `manifest.json`。
 
 - **Web 应用。** 转换前打开**保存位置与输出选项**，勾选**同时将公式和 TikZ 导出为 SVG**。转换完成后，即可在结果页面的 **SVG 输出文件**中下载。
 - **CLI。** 添加 `--svg` 进行转换。各 SVG 保存在 `.render/svg/objects/` 中。原 `.tex` 文件中的行号与 PDF 坐标的对应关系见 `.render/svg/manifest.json`。

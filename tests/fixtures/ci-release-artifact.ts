@@ -9,19 +9,12 @@ const defaultSource = { tag: "v9.2.0-rc.1", commit: "a".repeat(40) };
 export async function fixture(
   overrides: Record<string, unknown> = {},
   { tag, commit } = defaultSource,
-  ledger?: Buffer | null,
 ) {
   const root = await mkdtemp(join(tmpdir(), "ci-release-artifact-"));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   const top = `latex-renderer-server-${tag.slice(1)}`;
   const source = join(root, top);
   await mkdir(source);
-  if (ledger !== null && !overrides.validationOnly) {
-    const path = "packages/renderer-core";
-    await mkdir(join(source, path), { recursive: true });
-    const name = join(path, "font-review-ledger.json");
-    await writeFile(join(source, name), ledger ?? (await readFile(name)));
-  }
   await writeFile(
     join(source, ".latex-renderer-release.json"),
     JSON.stringify({

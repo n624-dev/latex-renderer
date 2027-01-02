@@ -399,8 +399,9 @@ async function fixture(
     if (
       method === "GET" &&
       (pathname === recovery ||
-        pathname === "/assets/styles.css" ||
-        pathname === "/favicon.svg" ||
+        /^\/assets\/[a-f0-9]{24}\/(?:styles\.css|favicon\.svg)$/.test(
+          pathname,
+        ) ||
         pathname.startsWith("/assets/fonts/"))
     )
       return web.fetch(request);

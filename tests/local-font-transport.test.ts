@@ -6,7 +6,7 @@ import {
 } from "./helpers/font-mcp.js";
 import { start as startReader } from "./helpers/font-load-reader.js";
 import { localRegistration } from "./helpers/local-font-registration.js";
-import { ledgerTime } from "./fixtures/font-review-ledger.js";
+import { releaseTime } from "./fixtures/font-release.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -63,7 +63,7 @@ function fixture(
   if (mode === "inspection") vi.useFakeTimers();
   else {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(ledgerTime);
+    vi.setSystemTime(releaseTime);
   }
   const logs = vi.spyOn(console, "error").mockImplementation(() => {});
   const root = mkdtempSync(join(tmpdir(), "font-transport-"));
@@ -530,20 +530,20 @@ it.each([
     let finalWrites = 0;
     if (fault === "lost reply") f.state.lose = "confirm";
     if (fault === "commit") {
-      vi.setSystemTime(ledgerTime + 5000);
+      vi.setSystemTime(releaseTime + 5000);
       expect(await c.post({ ...proof, action: "renew", sequence: 1 })).toBe(
         true,
       );
-      vi.setSystemTime(ledgerTime + 15000);
+      vi.setSystemTime(releaseTime + 15000);
     }
     // Dispatch starts later than the Local lifetime. Expire only the latter
     // while its timer is still queued and SQLite has already promoted the row.
-    if (fault === "expiry") vi.setSystemTime(ledgerTime + 4000);
+    if (fault === "expiry") vi.setSystemTime(releaseTime + 4000);
     f.database.raw.function("at_commit", () => {
       finalWrites++;
       if (fault === "cancel") request.abort();
       if (fault === "disconnect") c.stdin.emit("end");
-      if (fault === "expiry") vi.setSystemTime(ledgerTime + 15000);
+      if (fault === "expiry") vi.setSystemTime(releaseTime + 15000);
       return 0;
     });
     f.database.raw
@@ -601,9 +601,9 @@ it.each([
     ).toBe("unknown");
     expect(await other.result(lookup(view))).toBe("unknown");
     if (success) {
-      vi.setSystemTime(ledgerTime + 60000);
+      vi.setSystemTime(releaseTime + 60000);
       expect(await next.result(lookup(view))).toBe("committed");
-      vi.setSystemTime(ledgerTime + 120000);
+      vi.setSystemTime(releaseTime + 120000);
       expect(await next.result(lookup(view))).toBe("unknown");
     }
     expect(commits()).toHaveLength(success ? 1 : 0);

@@ -4,10 +4,10 @@ category: Projekty
 title: Příprava souborů TeX a ZIP
 description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablony a bibliografii pro jednotlivé překladače.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "e3c839df6075"
-translatedFrom: "e33ba17897df"
+revision: "57fe25c0fa89"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Struktura projektu {#構成}
@@ -63,7 +63,7 @@ Způsob zpracování bibliografie určuje dokument. Tradiční bibliografie pou�
 
 ## Uložené projekty a revize {#保存projectと改訂}
 
-V nabídce revize před dalším převodem zkontrolujte názvy souborů, verze a ID uložených písem. V historii převodů nebo při kontrole písem rozbalte další písma. Pokud je dostupný stejný záznam, uvidíte i rodinu a styl. Neověřené verze se nenahrazují aktuálními.
+V nabídce revize před dalším převodem zkontrolujte názvy souborů a verze uložených písem. V historii převodů nebo při kontrole písem rozbalte další písma. Pokud je dostupný stejný záznam, uvidíte i rodinu a styl. Neověřené verze se nenahrazují aktuálními.
 
 Dokumenty převedené ve webové aplikaci (`/app/`) se ukládají do projektů.
 

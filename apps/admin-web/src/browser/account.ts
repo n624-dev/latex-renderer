@@ -74,6 +74,7 @@ export function loadAdminAccount(check?: {
   redirect: (error: unknown) => boolean;
 }) {
   return fetch("/admin/api/v1/me", {
+    signal: AbortSignal.timeout(30_000),
     credentials: "same-origin",
     cache: "no-store",
     redirect: "error",

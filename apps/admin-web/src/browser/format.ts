@@ -1,26 +1,13 @@
-import { formatStatusTime } from "../status-time.js";
+import { escape } from "./html.js";
 
-export { timeZoneLabel } from "../status-time.js";
-
-export function formatDate(
-  value: string | null | undefined,
-  locale: string,
-  mode: "detail" | "list" = "detail",
-) {
-  if (!value) return "—";
-  if (mode === "detail") return formatStatusTime(value, locale) ?? "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(locale, {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-export { formatBytes } from "@latex-renderer/shared/locale";
+export {
+  formatDate,
+  timeZoneLabel,
+  dateZone,
+  localInputValue,
+  inputZoneMark,
+  formatBytes,
+} from "@latex-renderer/shared/locale";
 
 const engines = new Map([
   ["lualatex", "LuaLaTeX"],
@@ -31,4 +18,32 @@ const engines = new Map([
 ]);
 export function formatEngine(name: string) {
   return engines.get(name) ?? name;
+}
+
+export function archiveTime(name: string) {
+  const match =
+    /^latex-renderer-(\d{4}-\d\d-\d\dT\d\d)-(\d\d)-(\d\d\.\d{3}Z)\.tar\.age$/.exec(
+      name,
+    );
+  if (!match) return;
+  const value = `${match[1]}:${match[2]}:${match[3]}`;
+  if (
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString() === value
+  )
+    return value;
+}
+
+/** Only the formatter's exact output is atomic. Keep translated text and
+ * punctuation outside it, including in languages without surrounding spaces. */
+export function dateHtml(
+  date: string,
+  render: (value: string) => string = (value) => value,
+) {
+  const message = render(date);
+  if (!date || date === "—") return escape(message);
+  return message
+    .split(date)
+    .map(escape)
+    .join(`<time data-readout>${escape(date)}</time>`);
 }

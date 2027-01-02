@@ -11,8 +11,8 @@ import { collectFonts } from "../packages/database/src/font-cleanup.js";
 import { fontBackupRows } from "../deploy/scripts/backup-boundary.mjs";
 import { sha256Hex } from "@latex-renderer/shared";
 import { prepareDurableFonts } from "../packages/renderer-core/src/durable-font-preparation.js";
-import { fontReviewStore } from "../packages/renderer-core/src/font-review-store.js";
-import { approvalFor, encode, now, release } from "./helpers/font-review.js";
+import { releaseSnapshot } from "../packages/renderer-core/src/font-release-snapshot.js";
+import { observation, now, release } from "./helpers/font-review.js";
 import { blob, registration } from "./helpers/font-evidence.js";
 import { expect, it, onTestFinished, vi } from "vitest";
 import type { RenderApiScope } from "../packages/contracts/src/index.js";
@@ -20,7 +20,6 @@ import {
   fontCatalogueEntrySchema,
   fontInspectionSchema,
   fontRegistrationEvidenceSchema,
-  type FontRights,
 } from "../packages/contracts/src/font-supply.js";
 import {
   prepareFonts,
@@ -312,7 +311,7 @@ it("checks all existing permissions again, including sharing and administrator s
 });
 
 it.each(["unknown", "deny"] as const)(
-  "blocks shared first-party preparation when third-party rendering is %s",
+  "requires fresh confirmation when third-party metadata changes to %s",
   async (decision) => {
     const f = enabled();
     f.state.scope = "shared";
@@ -325,8 +324,7 @@ it.each(["unknown", "deny"] as const)(
     const p = await preview(f);
     rights.thirdPartyRender = decision;
     expect(await p.confirm(f.actor, p.digest)).toBe("blocked");
-    f.state.policy = "automatic";
-    expect(await f.run()).toBe("blocked");
+    await preview(f);
     expect(f.attempts).toHaveLength(0);
   },
 );
@@ -345,7 +343,7 @@ it.each(["woff", "woff2"])(
     expect(await f.run()).toBe("blocked");
     f.record.output = { sha256: hash(88), size: 200 };
     rights.unpack = "deny";
-    expect(await f.run()).toBe("blocked");
+    await preview(f);
     rights.unpack = "allow";
     f.record.chargedBytes = 299;
     expect(await f.run()).toBe("blocked");
@@ -367,44 +365,35 @@ it("rejects changed non-WOFF bytes even with conversion rights", async () => {
   expect(await f.run()).toBe("blocked");
 });
 
-it("requires reviewed rights for each actual use, including archive extraction", async () => {
+it("allows missing license metadata while keeping scope checks", async () => {
   const f = enabled();
   f.state.outputs.push("svg");
   f.state.thirdParty = true;
   f.record.archive = true;
-  const { rights } = f.license;
-  rights.deliverSvg = rights.thirdPartyRender = rights.unpack = "allow";
-  const required: (keyof FontRights)[] = [
-    "server",
-    "privateUse",
-    "backup",
-    "restore",
-    "embedPdf",
-    "subsetPdf",
-    "deliverSvg",
-    "thirdPartyRender",
-    "unpack",
-  ];
-  for (const key of required) {
-    rights[key] = "unknown";
-    expect(await f.run()).toBe("blocked");
-    rights[key] = "allow";
-  }
+  f.state.enabledSources = ["github-releases"];
+  f.entry.source = {
+    ...f.entry.source,
+    source: "github-releases",
+    version: "v1",
+    artifact: blob("archive"),
+  };
+  f.license.rights.unpack = "deny";
+  await preview(f);
+  f.entry.license = null;
   await preview(f);
   f.state.scope = "shared";
-  f.state.administrator = true;
-  rights.sharedUse = "allow";
-  expect(await f.run()).toBe("blocked");
-  rights.distributeOriginal = "allow";
-  await preview(f);
-  f.license.basis = "declaration";
-  expect(await f.run()).toBe("blocked");
-  f.entry.license = null;
   expect(await f.run()).toBe("blocked");
 });
 
 it("never substitutes or uses unchecked, dynamic, log, running or unapproved evidence", async () => {
   const invalid: ((f: Fixture) => void)[] = [
+    (f) => {
+      f.record.archive = true;
+    },
+    (f) => {
+      f.entry.license = null;
+      f.entry.source.artifact = blob("substituted direct file");
+    },
     (f) => {
       f.item.name = null;
     },
@@ -594,22 +583,30 @@ it("binds exact offline review bytes and rechecks revocation at confirmation and
   const f = durable();
   const input = release();
   defined(input.record.entry.license).rights.subsetPdf = "allow";
-  const approval = approvalFor(input);
-  const store = fontReviewStore(f.peer, {
-    current: () => ({ complete: true, approvals: [approval] }),
-    now: () => now,
-  });
-  store.add(approval.pin, encode(input));
-  const catalogue = store.forActor(() => "acquire", ["github-releases"]);
+  let active = true;
+  const snapshot = () =>
+    defined(
+      releaseSnapshot(
+        {
+          now: () => now,
+          current: () => ({ complete: true, entries: [observation(input)] }),
+        },
+        () => (active ? "acquire" : "hidden"),
+        109,
+      ),
+    );
+  const approval = observation(input);
   defined(f.state.report.items[0]).name = "Demo";
   f.state.enabledSources = ["github-releases"];
   f.owner.current = () => ({
     ...f.state,
     local: {
       ...f.state.local,
-      requests: new Map([[0, { catalogue: catalogue.matches("Demo") }]]),
+      requests: new Map([
+        [0, { catalogue: defined(snapshot().catalogue(["Demo"])?.pages[0]) }],
+      ]),
     },
-    reviewed: catalogue.reviewed,
+    reviewed: (pin) => snapshot().resolve(pin)?.review,
   });
   const pending = await f.run();
   const other = await f.run("second");
@@ -620,7 +617,7 @@ it("binds exact offline review bytes and rechecks revocation at confirmation and
   });
   let valid: boolean | undefined;
   f.owner.attempt = (_plan, _signal, current) => {
-    store.revoke(approval.pin, approval.sha256);
+    active = false;
     valid = current();
     return Promise.resolve();
   };
@@ -747,6 +744,26 @@ it.each(["failure", "cancel", "revoked", "expired", "mutation"])(
     expect(f.attempts).toEqual([]);
   },
 );
+
+it("blocks a selected face substitution even if the registration ID and original hash still match", async () => {
+  const f = durable();
+  const row = registration("a", "user");
+  f.db.fonts.reserve(row);
+  f.db.fonts.finish(row.id, "ready");
+  f.state.selected = [
+    { id: row.id, output: { sha256: row.sha256, size: row.size } },
+  ];
+  const pending = await f.run();
+  if (typeof pending === "string") throw new Error(pending);
+  // Simulate storage damage beyond the normal immutability guard.
+  f.peer.raw.exec("DROP TRIGGER immutable_font_version");
+  f.peer.raw
+    .prepare("UPDATE font_versions SET faces_json=? WHERE id=?")
+    .run(row.faces.replace("Test-Regular", "Swap-Regular"), row.id);
+  expect(await pending.confirm(f.actor, pending.digest)).toBe("blocked");
+  expect(f.claims()).toEqual([]);
+  expect(f.attempts).toEqual([]);
+});
 
 it("checks the exact selected bytes, account, role and quota again on confirmation", async () => {
   const f = durable();
@@ -932,8 +949,9 @@ function staging(count = 1) {
       unpack: inspection.unpack,
       license,
     });
-    // Each registration pays for its own metadata and distinct role bytes.
+    // Each registration pays for the stored hex digest, metadata and distinct role bytes.
     review.chargedBytes =
+      64 +
       Buffer.byteLength(
         JSON.stringify(record) +
           JSON.stringify(inspection.faces) +
@@ -941,7 +959,8 @@ function staging(count = 1) {
           entry.version +
           license.licenseName +
           "Licence\n",
-      ) + [...contents].reduce((sum, text) => sum + Buffer.byteLength(text), 0);
+      ) +
+      [...contents].reduce((sum, text) => sum + Buffer.byteLength(text), 0);
     return {
       inspection: structuredClone(inspection),
       frame: Buffer.from(
@@ -1074,6 +1093,7 @@ it.each([
   "frame",
   "recipe",
   "face",
+  "matching forged frame",
   "missing",
   "extra",
 ])(
@@ -1085,7 +1105,12 @@ it.each([
     else if (change === "recipe")
       defined(file.inspection.unpack).tool.version = "2";
     else if (change === "face") defined(file.inspection.faces[0]).math = true;
-    else if (change === "missing") f.blobs.delete(blob("Notice").sha256);
+    else if (change === "matching forged frame") {
+      defined(file.inspection.faces[0]).fsType = 2;
+      file.frame = Buffer.from(
+        inspectionFrame("ttf", file.inspection.output, file.inspection.faces),
+      );
+    } else if (change === "missing") f.blobs.delete(blob("Notice").sha256);
     else if (change === "extra") f.files.push(file);
     else defined(f.blobs.get(blob(change).sha256)).fill(0);
     expect(await f.run()).toBe("failed");

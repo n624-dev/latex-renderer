@@ -117,7 +117,7 @@ to it in memory. The production router, gateway and tool catalogue have no
 entry for this exchange. The inspection fixture runs a simulated attempt
 and a separate check without publication. The [registration fixture](../tests/helpers/local-font-registration.ts)
 uses the same confirmation and lifetime with a disposable SQLite store.
-API and Worker open independent review ledgers over fixed release bytes,
+API and Worker independently verify the supplied source bytes,
 rebuild the plan and compare the digest under the Worker lease. The prior
 inspection and isolated reader use fixed evidence. Only the originating
 API holds the registration callback.
@@ -178,11 +178,11 @@ A separate read, another connection and a Worker result cannot authorize
 this step. Let failures escape to roll back the transaction.
 
 In that same transaction repeat the [B11 checks](font-supply-contract.md#durable-b11-handoff)
-for the live credential, cancellation, expiry, plan digest, reviews, rights,
+for the live credential, cancellation, expiry, plan digest, source pins,
 capacity and claim. Recheck every newly staged row against the approved
 inventory, owner, private scope and expected outputs. Keep approval consumption
 and any eventual publication atomic. Do not await I/O under the lock.
-After promotion, rebuild the plan from the pinned ledger and live authorization
+After promotion, rebuild the plan from current source observations and live authorization
 without requiring the promoted rows to remain in staging. A failed final
 check rolls back promotion, approval consumption and receipt together.
 Only an authenticated result lookup can establish registration.

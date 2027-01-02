@@ -297,6 +297,45 @@ describe("host shell consumers (no privileged execution)", () => {
       rmSync(directory, { recursive: true });
     }
   });
+  it.each(["", "ADMIN_API_URL=https://latex.example.test\n"])(
+    "host access setup keeps the Admin API URL choice %j",
+    (adminApiUrl) => {
+      const source = readFileSync(
+        new URL("../deploy/scripts/configure-host-access.sh", import.meta.url),
+        "utf8",
+      );
+      const upsert = /^upsert_setting\(\) \{\n[\s\S]*?\n\}\n/m.exec(
+        source,
+      )?.[0];
+      const start = source.indexOf("upsert_setting CLIENT_DIST_ROOT");
+      const end = source.indexOf("chown root:latex-renderer", start);
+      expect(upsert).toBeDefined();
+      expect(start).toBeGreaterThan(0);
+      expect(end).toBeGreaterThan(start);
+      const directory = mkdtempSync(join(tmpdir(), "host-access-fixture-"));
+      try {
+        const path = join(directory, "synthetic.env");
+        writeFileSync(path, adminApiUrl, { mode: 0o600 });
+        const result = spawnSync(
+          "sh",
+          [
+            "-c",
+            `set -eu\nenv_file="$1"\npublic_origin="$2"\n${upsert ?? ""}\n${source.slice(start, end)}`,
+            "fixture",
+            path,
+            "https://latex.example.test",
+          ],
+          { encoding: "utf8" },
+        );
+        expect(result.status).toBe(0);
+        expect(readFileSync(path, "utf8")).toBe(
+          `${adminApiUrl}CLIENT_DIST_ROOT=/opt/latex-renderer/current/client-dist\nRENDERER_PUBLIC_URL=https://latex.example.test\n`,
+        );
+      } finally {
+        rmSync(directory, { recursive: true });
+      }
+    },
+  );
   it.each([
     "deploy-production-release.sh",
     "bootstrap-owner.sh",

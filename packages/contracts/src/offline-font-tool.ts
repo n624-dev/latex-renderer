@@ -1,11 +1,7 @@
 import { withMcpInputErrors } from "./mcp-input-error.js";
 import { compactMcpInputJsonSchema } from "./mcp-output-json-schema.js";
 import { z } from "zod";
-import {
-  fontCheckRequestSchema,
-  hasRemoteMcpScope,
-  prepareFontsScope,
-} from "./index.js";
+import { fontCheckRequestSchema, fontToolScopes } from "./index.js";
 import {
   fontToolName,
   fontPreparationViewSchema,
@@ -16,14 +12,7 @@ import {
 import { personalFontToolText } from "./renderer-mcp-messages.js";
 
 export { fontToolName };
-export const fontToolScopes = [
-  "mcp:read",
-  "mcp:render",
-  prepareFontsScope,
-] as const;
-export function mayPrepareFonts(scopes: readonly string[]) {
-  return fontToolScopes.every((scope) => hasRemoteMcpScope(scopes, scope));
-}
+export { fontToolScopes, mayPrepareFonts } from "./renderer-mcp.js";
 type Locale = keyof typeof personalFontToolText;
 // List the two preview forms together so diagnosis and the object envelope
 // appear once. The gateway replaces ID strings with connection references.

@@ -4,10 +4,10 @@ category: Web a CLI
 title: Získání PDF, PNG a SVG
 description: Uložte PDF, stáhněte obrázky jednotlivých stran a exportujte vzorce a obrázky TikZ jako SVG nebo jejich extrakci zopakujte.
 navOrder: 55
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.5.0"
-revision: "2901b0c96bdd"
-translatedFrom: "5274f6fc75d9"
+revision: "35e536fb4afd"
+translatedFrom: "f1ff3601a6e2"
 ---
 
 ## Otevření a uložení PDF {#pdf-を開く-保存する}
@@ -50,7 +50,7 @@ Výchozí limity jsou 1 200 DPI, 8 192 px na stranu a 16 milionů pixelů na obr
 
 ## Uložení vzorců a obrázků TikZ jako SVG {#数式と-tikz-を-svg-で保存する}
 
-Vnější matematické výrazy a obrázky TikZ nejvyšší úrovně lze extrahovat jako samostatné vektorové obrázky.
+Vnější matematické výrazy a obrázky TikZ nejvyšší úrovně lze extrahovat jako samostatné vektorové obrázky. Pokud není co extrahovat, převod proběhne úspěšně a výstup SVG obsahuje pouze `manifest.json`.
 
 - **Webová aplikace.** Před převodem otevřete **Cíl a možnosti výstupu** a vyberte **Exportovat také vzorce a TikZ jako SVG**. Po dokončení extrakce stáhněte SVG ze stránky výsledků.
 - **CLI.** Převádějte s volbou `--svg`. Soubory SVG se uloží do `.render/svg/objects/`. Příslušné řádky původního `.tex` a souřadnice v PDF najdete v `.render/svg/manifest.json`.

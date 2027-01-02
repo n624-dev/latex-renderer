@@ -4,10 +4,10 @@ category: Auto-hébergement
 title: Assistant de configuration du serveur
 description: Configurez l’authentification, HTTPS et les limites d’exécution sur un serveur préparé depuis un navigateur ou un terminal.
 navOrder: 64
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "91cf99d5801e"
-translatedFrom: "1984f47ddbe9"
+revision: "b1d6cbe67f02"
+translatedFrom: "8f4209d9a7de"
 ---
 
 ## Choisir une procédure {#どの手順を使うか}
@@ -268,17 +268,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Récupération en attente — `sudo n624-latex server config recover`
 
-## État des mises à jour de polices {#font-status}
+## Polices et conditions requises {#font-status}
 
-Sur un serveur déjà installé, la vue d’ensemble du navigateur et le menu du terminal affichent les règles communes à cette version.
+Sur un serveur déjà installé, l’option **Polices et conditions requises** du menu du terminal indique comment consulter les mises à jour.
 
-Aucune source configurée. Téléchargements, mises à jour, activation et réparation automatique sont désactivés. La disponibilité des polices et des mises à jour reste à vérifier.
+**Connectez-vous en tant qu’administrateur → [Polices](/admin/fonts/) → Téléchargement de polices externes**
 
-L’assistant ne peut pas vérifier votre identité d’administrateur. Il ne consulte donc ni vos cibles, ni votre quota, ni votre historique.
+Les téléchargements et l’accès des utilisateurs ordinaires sont désactivés par défaut, même sur les serveurs existants. Seul Google Fonts est présélectionné. L’enregistrement ne lance aucun téléchargement ni aucune mise à jour automatique. Vous pouvez ajouter des fichiers même si les téléchargements sont désactivés.
 
-- **Connectez-vous en tant qu’administrateur → [Système](/admin/system/) → Consulter vos mises à jour de polices**
-- Utilisez la CLI avec votre propre clé d’administration (`admin:system:read`)
-  `n624-latex admin system font-updates --format text`
+Choisissez les sources, autorisez les téléchargements et enregistrez. L’accès des utilisateurs ordinaires se règle séparément.
+
+Un administrateur autorise les téléchargements depuis la source. Le propriétaire active la cible et les mises à jour normales hebdomadaires. Les contrôles de sécurité sont automatiques. Les versions épinglées et les pauses après restauration sont conservées.
+
+Les anciennes versions restent protégées tant que 30 jours consécutifs ne se sont pas écoulés sans référence. Le serveur vérifie que la création, le contrôle et la publication de l’archive sont terminés et que la sauvegarde a fini de lire les polices. La même archive doit avoir été vérifiée avec succès dans la génération actuelle.
+
+La suppression n’attend pas la fin du transfert. Les échecs de transfert sont toujours signalés.
+
+Pour consulter vos propres cibles de mise à jour et leur historique, exécutez cette commande avec votre clé d’administration. Elle doit permettre la lecture des informations système `admin:system:read`. La valeur fixe du retrait des anciennes versions ne renseigne pas sur son fonctionnement réel.
+
+`n624-latex admin system font-updates --format text`
 
 ## Envoi des notifications {#notification-delivery}
 

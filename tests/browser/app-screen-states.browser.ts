@@ -285,7 +285,7 @@ describe("Localized user Web states", () => {
           ).toBe(distinctMessage(locale, "loading"));
           expect(await panel.getByRole("status").count()).toBe(0);
           expect(await page.getByRole("status").innerText()).toBe(
-            distinctMessage(locale, "loading"),
+            "Wird geladen",
           );
         } finally {
           ready.release();

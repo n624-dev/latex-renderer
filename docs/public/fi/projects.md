@@ -4,10 +4,10 @@ category: Projektit
 title: TeX- ja ZIP-tiedostojen valmisteleminen
 description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määritä mallipohjat ja lähdeluettelot kullekin moottorille.
 navOrder: 50
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "88dc9e939b35"
-translatedFrom: "e33ba17897df"
+revision: "94d5dfa7a44c"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Projektin rakenne {#構成}
@@ -63,7 +63,7 @@ Lähdeluettelon käsittelytapa määritetään asiakirjassa. Perinteinen lähdel
 
 ## Tallennetut projektit ja versiot {#保存projectと改訂}
 
-Tarkista tallennetun version valikosta fonttien tiedostonimet, versiot ja tunnisteet ennen uutta muunnosta. Avaa lisäfontit muunnoshistoriassa tai fonttien tarkistuksessa. Jos sama rekisteröinti on luettavissa, näet myös fonttiperheen ja tyylin. Vahvistamattomia versioita ei korvata nykyisillä.
+Tarkista tallennetun version valikosta fonttien tiedostonimet ja versiot ennen uutta muunnosta. Avaa lisäfontit muunnoshistoriassa tai fonttien tarkistuksessa. Jos sama rekisteröinti on luettavissa, näet myös fonttiperheen ja tyylin. Vahvistamattomia versioita ei korvata nykyisillä.
 
 Verkkosovelluksessa (`/app/`) muunnetut asiakirjat tallennetaan projekteihin.
 

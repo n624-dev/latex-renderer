@@ -5,7 +5,7 @@ import {
 import { sha256Hex } from "@latex-renderer/shared";
 import { validFontSnapshot } from "@latex-renderer/database";
 
-// Only the active server review can supply the digest and validity window.
+// Verify provider metadata against an independently supplied digest and time.
 export function offlineFontReview(
   bytes: Uint8Array,
   approvedSha256: string,

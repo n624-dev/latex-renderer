@@ -16,6 +16,7 @@ import {
 import {
   fontSwitchHeader,
   fontSwitchRegistrations,
+  matchesStoredFaces,
   unavailable,
   type FontSwitchSelection,
 } from "@latex-renderer/database/font-handoff";
@@ -30,9 +31,6 @@ export interface FontSwitchAdmission {
   workerId?: string;
   // Independent, synchronous authorization for this exact font operation.
   authorized: (selection: Readonly<FontSwitchSelection>) => boolean;
-  // For official packs the trusted caller binds packSwitchVerifier to its
-  // current release pins and offline verifier, including on rollback.
-  verifyPack?: NonNullable<Parameters<FontUpdates["switchSelection"]>[3]>;
 }
 
 export type OwnedFontSwitch = Omit<FontSwitchAdmission, "authorized"> & {
@@ -102,7 +100,7 @@ export async function switchUnderFontLease(
     recheckTransfer: () => Promise<void>;
   },
 ) {
-  const { selection, checkOwnership, verifyPack } = admission;
+  const { selection, checkOwnership } = admission;
   const { id, revision, owner, engine, runtimeDigest } = selection;
   const { workerId, storageRoot, rendererEnvironmentFile } = config;
   const members = fontSwitchRegistrations(selection);
@@ -131,7 +129,7 @@ export async function switchUnderFontLease(
               s.stage_prepared,s.stage_expires_at
        FROM font_update_registrations r LEFT JOIN font_versions f ON f.id=r.font_id
        LEFT JOIN font_update_staging s ON s.font_id=r.font_id AND s.operation_id=r.operation_id
-       WHERE r.operation_id=? ORDER BY r.position LIMIT 17`,
+       WHERE r.operation_id=? ORDER BY r.position LIMIT 65`,
   );
   const read = () => {
     const current = rows.all(id);
@@ -195,7 +193,7 @@ export async function switchUnderFontLease(
       faceIndex: index,
     })),
   );
-  requireCurrent(expected.length <= 32);
+  requireCurrent(expected.length <= members.length * 32);
   const check = () => {
     checkClaim();
     checkOwnership();
@@ -264,6 +262,7 @@ export async function switchUnderFontLease(
           journal,
           prepare,
           engine,
+          true,
         )
   ).catch((error: unknown) => {
     if (engine === "xelatex" && !running.aborted)
@@ -339,8 +338,7 @@ export async function switchUnderFontLease(
             requireCurrent(
               inspection &&
                 inspection.filename === file.filename &&
-                JSON.stringify(inspection.faces) ===
-                  JSON.stringify(file.faces) &&
+                matchesStoredFaces(inspection.faces, file.faces) &&
                 inspection.output.sha256 === file.sha256 &&
                 inspection.output.size === file.size,
             );
@@ -377,7 +375,6 @@ export async function switchUnderFontLease(
       storageRoot,
       selection,
       worker,
-      verifyPack,
     );
   } finally {
     stop.abort();

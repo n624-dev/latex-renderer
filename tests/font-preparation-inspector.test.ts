@@ -46,7 +46,7 @@ import {
   inputs,
   original,
   runtime,
-} from "./fixtures/official-font-pack.js";
+} from "./fixtures/font-source.js";
 import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
 import { defined } from "./helpers/assert-defined.js";
 import { registration } from "./helpers/font-evidence.js";
@@ -107,7 +107,7 @@ afterEach(() => {
 
 function fixture(
   workerUid = uid,
-  profile: "direct" | "collection" | "oversized" = "direct",
+  profile: "direct" | "collection" | "otc" | "oversized" = "direct",
 ) {
   const storageRoot = mkdtempSync(
     join(tmpdir(), "font-preparation-inspector-"),
@@ -157,7 +157,9 @@ function fixture(
     const filename = index
       ? profile === "collection"
         ? "Alpha.ttc"
-        : "Alpha.otf"
+        : profile === "otc"
+          ? "Alpha.OTC"
+          : "Alpha.otf"
       : "Zulu.ttf";
     const family = index ? "Alpha" : "Zulu";
     const output = describeBlob(bytes);
@@ -193,7 +195,8 @@ function fixture(
       JSON.parse(registration().faces),
     );
     const inspection = fontInspectionSchema.parse({
-      filename,
+      filename: filename === "Alpha.OTC" ? "Alpha.ttc" : filename,
+      ...(filename === "Alpha.OTC" && { originalFilename: filename }),
       original: output,
       output,
       unpack: null,
@@ -287,6 +290,7 @@ function fixture(
     .spyOn(reader, "inspectFontIsolated")
     .mockImplementation((_config, filename, bytes) => {
       const result = readerFixture(filename === "Zulu.ttf" ? 0 : 1);
+      if (filename === "Alpha.ttc") result.inspection.filename = filename;
       expect(bytes).toEqual(result.bytes);
       return Promise.resolve(result);
     });
@@ -586,4 +590,22 @@ it("releases the direct inspection lease before challenging the stored B11 outpu
   expect(cleanup).toHaveBeenCalledOnce();
   expect(f.db.fonts.list("user")).toEqual([]);
   expect(f.host).not.toHaveBeenCalled();
+});
+
+it("binds a direct OTC approval to the normalized Worker request and private staging evidence", async () => {
+  const f = fixture(uid, "otc");
+  const stage = vi.spyOn(RendererFontStore.prototype, "stagePreparation");
+  const { dispatch, work, result } = await f.start();
+  expect(dispatch.files[1]?.filename).toBe("Alpha.ttc");
+  expect(await work()).toBe(true);
+  expect(await result).toBe("attempted");
+  const [, evidence] = defined(stage.mock.calls[0]);
+  expect(evidence.files[1]?.inspection).toMatchObject({
+    filename: "Alpha.ttc",
+    originalFilename: "Alpha.OTC",
+    original: describeBlob(secondFont),
+    output: describeBlob(secondFont),
+    unpack: null,
+  });
+  expect(f.rows()[1]?.filename).toBe("Alpha.ttc");
 });

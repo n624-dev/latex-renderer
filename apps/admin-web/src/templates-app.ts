@@ -1,6 +1,5 @@
 import { jobStatuses } from "@latex-renderer/contracts";
 import { icon } from "./assets/icons.js";
-import { readBrowserAsset } from "./browser-assets.js";
 import { styles } from "./assets/styles.js";
 import { assetHash } from "./asset-url.js";
 import { localizedAppScript } from "./assets/localized-app-script.js";
@@ -12,9 +11,12 @@ import { editorContent } from "./editor/template.js";
 import {
   escapeHtml,
   brand,
+  serverTitle,
   preferences,
   siteMessageMetadata,
   sessionGate,
+  pageScript,
+  siteScript,
 } from "./templates-shared.js";
 
 function appHeader(page: string, locale: DisplayLocale): string {
@@ -29,14 +31,17 @@ function appHeader(page: string, locale: DisplayLocale): string {
       "/app/environment/",
       "environment",
     ],
+    ["fonts", t("fonts"), "/app/fonts/", "fonts"],
   ] as const;
   const navigation = (phone: boolean) =>
     `<nav class="${phone ? "phone" : "tabs"}" aria-label="${escapeHtml(t("applicationNavigation"))}">${links.map(([id, label, url, meaning]) => `<a href="${url}"${phone ? ' class="item"' : ""}${id === page ? ' aria-current="page"' : ""}>${phone ? icon(meaning) : ""}${escapeHtml(label)}</a>`).join("")}</nav>`;
   const admin = escapeHtml(t("administration"));
   const phone =
     navigation(true) +
-    `<a class="item" id="admin-phone" href="/admin/" hidden>${icon("administration")}${admin}</a>`;
-  return `<header class="top">${brand("/app/")}${navigation(false)}<div class="top-end"><a id="admin-link" class="btn quiet not-phone" href="/admin/" hidden>${admin}</a>${preferences(locale, { phone, logout: "app-logout", accountLinks: `<a class="item" href="/app/fonts/">${icon("fonts")}<span>${escapeHtml(t("extraFonts"))}</span></a><a class="item" href="/app/storage/">${icon("storage")}<span>${escapeHtml(t("storageTitle"))}</span></a>` })}</div></header>`;
+    (page === "render"
+      ? ""
+      : `<a class="item" id="admin-phone" href="/admin/" hidden>${icon("administration")}${admin}</a>`);
+  return `<header class="top">${brand("/app/")}${navigation(false)}<div class="top-end">${page === "render" ? "" : `<a id="admin-link" class="btn quiet not-phone" href="/admin/" hidden>${admin}</a>`}${preferences(locale, { phone, logout: "app-logout", accountLinks: `<a class="item" href="/app/storage/">${icon("storage")}<span>${escapeHtml(t("storageTitle"))}</span></a>` })}</div></header>`;
 }
 
 function shell(
@@ -55,7 +60,7 @@ function shell(
     nonce === undefined
       ? ""
       : ` id="app-editor-script" nonce="${escapeHtml(nonce)}"${editorAssets ? ` data-editor-entrypoint="${editorAssets}editor.js"` : ""}`;
-  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">${siteMessageMetadata(locale, page === "editor")}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title><link rel="stylesheet" href="${editorAssets ? editorAssets + "styles.css" : `/app/assets/styles.css?v=${assetHash(styles)}`}"><script data-cfasync="false" src="/app/assets/site.js?v=${assetHash(readBrowserAsset("site"))}"></script></head><body data-app-page="${escapeHtml(page)}">${sessionGate(locale, `<a class="skip-link" href="#main-content" data-editor-message="skipContent">${escapeHtml(t("skipToContent"))}</a>${page === "editor" ? "" : appHeader(page, locale)}<main id="main-content"${page === "editor" ? "" : ' class="page"'}><div id="app-error" role="alert"></div><p id="app-status" role="status" aria-live="polite"></p>${content}</main>`)}<script${editorNonce} data-cfasync="false" type="module" src="/app/assets/app.js?locale=${locale}&amp;page=${escapeHtml(page)}&amp;v=${assetHash(localizedAppScript(locale, page))}"></script></body></html>`;
+  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">${siteMessageMetadata(locale, page === "editor")}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | ${serverTitle()}</title><link rel="stylesheet" href="${editorAssets ? editorAssets + "styles.css" : `/app/assets/styles.css?v=${assetHash(styles)}`}">${siteScript("app")}</head><body data-app-page="${escapeHtml(page)}">${sessionGate(locale, `<a class="skip-link" href="#main-content" data-editor-message="skipContent">${escapeHtml(t("skipToContent"))}</a>${page === "editor" ? "" : appHeader(page, locale)}<main id="main-content"${page === "editor" ? "" : ' class="page"'}><div id="app-error" role="alert"></div><p id="app-status" role="status" aria-live="polite"></p>${content}</main>`)}${pageScript(`/app/assets/app.js?locale=${locale}&page=${page}`, localizedAppScript(locale, page), `${editorNonce} type="module"`)}</body></html>`;
 }
 
 function loadingStatus(message: string): string {
@@ -77,20 +82,19 @@ export function appRenderPage(locale: DisplayLocale = "ja"): string {
     <form id="app-render-form" class="chosen" hidden>
       <div><div class="sec-head"><h2><span id="app-selection-status" role="status"></span> <span class="small muted" id="app-selection-size"></span></h2>
         <button class="btn quiet" type="button" id="app-reselect">${escapeHtml(t("reselect"))}</button></div>
-        <p id="app-file-added" role="status"></p><div id="app-selection-files"></div></div>
+        <p id="app-file-added" role="status"></p><fieldset id="app-entrypoints" class="choice" hidden></fieldset><div id="app-selection-files"></div></div>
       <div class="set">
         <fieldset id="app-file-mode" class="choice" hidden><legend>${escapeHtml(t("convertTheseTexFiles"))}</legend>
           <label class="check"><input type="radio" name="fileMode" value="together"><span>${escapeHtml(t("texFilesTogether"))}</span></label>
           <label class="check"><input type="radio" name="fileMode" value="separate"><span>${escapeHtml(t("texFilesSeparately"))}</span></label>
         </fieldset>
-        <fieldset id="app-entrypoints" class="choice" hidden></fieldset>
         <div class="go"><button class="btn primary" id="app-render-start" type="submit" disabled>${escapeHtml(t("convertToPdf"))}</button><dl id="app-output-summary" class="kv muted"></dl></div>
         <div class="actions"><button type="button" class="btn" id="app-upload-source" data-mutation hidden disabled>${escapeHtml(t("uploadOnly"))}</button></div>
         <details id="app-render-options"><summary>${escapeHtml(t("destinationAndOutputOptions"))}</summary>
         <div class="stack">
-          <label class="field"><span>${escapeHtml(t("destination"))}</span><select id="app-project-select"><option value="">${escapeHtml(t("newProject"))}</option></select></label>
+          <div id="app-project-fields" class="stack"><label class="field"><span>${escapeHtml(t("destination"))}</span><select id="app-project-select"><option value="">${escapeHtml(t("newProject"))}</option></select></label>
           <button type="button" class="btn" id="app-project-more" aria-controls="app-project-select" hidden>${escapeHtml(t("loadMoreProjects"))}</button><span id="app-project-count" class="small muted" role="status"></span>
-          <label class="field" id="app-project-name-field"><span>${escapeHtml(t("newProjectName"))}</span><input id="app-project-name" maxlength="200"><small>${escapeHtml(t("autoFilledFromFileName"))}</small></label>
+          <label class="field" id="app-project-name-field"><span>${escapeHtml(t("newProjectName"))}</span><input id="app-project-name" maxlength="200"></label></div>
           <label class="field"><span>${escapeHtml(t("engine"))}</span><select id="app-render-engine"><option value="lualatex">LuaLaTeX</option></select></label>
           <details id="app-render-fonts"><summary>${escapeHtml(t("extraFonts"))}</summary></details>
           <label class="check"><input id="app-render-svg" type="checkbox"><span>${escapeHtml(t("alsoExportMathAndTikzAs"))}</span></label>
@@ -133,8 +137,8 @@ export function appFontsPage(locale: DisplayLocale = "ja") {
   const t = appLabels(locale);
   return shell(
     "fonts",
-    t("extraFonts"),
-    `<div class="head"><h1>${escapeHtml(t("extraFonts"))}</h1><div class="actions"><button type="button" class="btn primary" id="font-upload" disabled>${escapeHtml(t("fontUpload"))}</button></div></div><div id="app-fonts">${loadingStatus(t("loading"))}</div>`,
+    t("fonts"),
+    `<div class="head"><h1>${escapeHtml(t("fonts"))}</h1><div id="font-intake"></div></div><p id="font-usage"></p><div id="app-fonts">${loadingStatus(t("loading"))}</div>`,
     locale,
   );
 }
@@ -202,7 +206,7 @@ export function appEnvironmentPage(locale: DisplayLocale = "ja"): string {
   return shell(
     "environment",
     t("renderingEnvironment"),
-    `<div class="head"><h1>${escapeHtml(t("renderingEnvironment"))}</h1><a class="btn" href="/app/fonts/">${escapeHtml(t("extraFonts"))}</a></div>
+    `<div class="head"><h1>${escapeHtml(t("renderingEnvironment"))}</h1></div>
     <div id="app-environment-summary">${loadingStatus(t("loading"))}</div>
     <section class="sec"><div class="sec-head"><h2>${escapeHtml(t("availableResources"))}</h2></div>
       <form class="filter" id="app-environment-search" role="search">

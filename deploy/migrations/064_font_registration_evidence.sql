@@ -2,9 +2,10 @@ PRAGMA foreign_keys=ON;
 PRAGMA busy_timeout=5000;
 BEGIN IMMEDIATE;
 
--- No backfill. A legacy declaration carries no per-use decisions.
+-- No backfill. Published registrations keep their original declarations.
 CREATE TABLE font_registration_evidence (
   font_id TEXT PRIMARY KEY NOT NULL REFERENCES font_versions(id) ON DELETE CASCADE,
+  record_sha256 TEXT NOT NULL CHECK(length(record_sha256)=64 AND record_sha256 NOT GLOB '*[^0-9a-f]*'),
   record_json TEXT NOT NULL CHECK(json_valid(record_json)
     AND json_extract(record_json,'$.fontId') IS font_id)
 );
@@ -33,7 +34,7 @@ BEGIN
   SELECT RAISE(ABORT,'Font evidence is retained with its registration');
 END;
 
--- F2 must filter by registration lifetime before deduplicating these references.
+-- Consumers must filter by registration lifetime before deduplicating these references.
 -- The upstream artifact is a pin, not necessarily a local blob.
 CREATE VIEW font_registration_blobs AS
   SELECT id AS font_id,'output' AS role,sha256,size FROM font_versions

@@ -1,3 +1,8 @@
+import {
+  isolatedName,
+  standardName,
+  validServerName,
+} from "@latex-renderer/shared";
 import { createHmac } from "node:crypto";
 import { z } from "zod";
 import {
@@ -47,16 +52,27 @@ export const backupFields = detailSchema.shape;
 export interface DeliveryEvent extends BackupDetails {
   id: string;
   kind: Kind | "test";
+  verification?: true | undefined;
   state: "opened" | "resolved" | "test";
   severity: "critical" | "warning" | "info";
   time: string;
 }
 
 export function isBackupOpening(event: DeliveryEvent) {
-  return event.kind === "backup_failed" && event.state === "opened";
+  return (
+    event.kind === "backup_failed" &&
+    !event.verification &&
+    event.state === "opened"
+  );
 }
 
-function messageFields(event: DeliveryEvent, text: string, link: string) {
+type Message = DeliveryEvent & { text: string; link: string };
+
+function messageFields(
+  event: DeliveryEvent,
+  text: string,
+  link: string,
+): Message {
   const { id, kind, state, severity, time } = event;
   return {
     id,
@@ -66,6 +82,8 @@ function messageFields(event: DeliveryEvent, text: string, link: string) {
     time,
     text,
     link,
+    ...(kind === "backup_failed" &&
+      event.verification && { verification: true as const }),
     ...(isBackupOpening(event) && backupDetails(event)),
   };
 }
@@ -74,6 +92,7 @@ export function deliveryMessage(
   event: DeliveryEvent,
   origin: string,
   locale = "en",
+  name = standardName,
 ) {
   const { kind, state } = event;
   const labels = setupTexts(resolveDisplayLocale({ selected: locale }));
@@ -82,15 +101,20 @@ export function deliveryMessage(
       ? (labels.deliverySample ?? "Test")
       : [
           labels[state === "opened" ? "deliveryOpen" : "deliveryResolved"],
-          labels[kind],
+          labels[
+            kind === "backup_failed" && event.verification
+              ? "backup_verification_failed"
+              : kind
+          ],
         ].join(": ");
   return messageFields(
     event,
-    text,
+    validServerName(name) && name !== standardName
+      ? isolatedName(name) + " — " + text
+      : text,
     new URL("/admin/notifications/", origin).href,
   );
 }
-type Message = ReturnType<typeof deliveryMessage>;
 
 function failed() {
   return new Error("Notification delivery failed");
@@ -187,7 +211,29 @@ export function mailBody(message: Message, locale = "en") {
   return lines.join("\r\n");
 }
 
-export function sendMail(target: Smtp, message: Message, locale = "en") {
+// Keep every encoded word under RFC 2047's 75-character limit and never split a code point.
+export function mailPrefix(name: string) {
+  if (!validServerName(name) || name === standardName) return "[Renderer]";
+  const words: string[] = [];
+  let part = "";
+  for (const char of "[" + isolatedName(name) + "]") {
+    if (Buffer.byteLength(part + char) > 39) {
+      words.push(part);
+      part = "";
+    }
+    part += char;
+  }
+  words.push(part);
+  return words
+    .map((word) => "=?UTF-8?B?" + Buffer.from(word).toString("base64") + "?=")
+    .join("\r\n ");
+}
+export function sendMail(
+  target: Smtp,
+  message: Message,
+  locale = "en",
+  name = standardName,
+) {
   const { host, port, from, to, login, password, plainLoopback } = target;
   if (
     plainLoopback &&
@@ -208,7 +254,7 @@ export function sendMail(target: Smtp, message: Message, locale = "en") {
       "@" +
       from.slice(from.indexOf("@") + 1) +
       ">",
-    "Subject: [Renderer] " + message.state + " " + message.kind,
+    "Subject: " + mailPrefix(name) + " " + message.state + " " + message.kind,
     "MIME-Version: 1.0",
     "Content-Type: text/plain; charset=utf-8",
     "Content-Transfer-Encoding: base64",

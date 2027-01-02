@@ -33,11 +33,62 @@ export async function checkTextReflow(
         box.right > width + 1 ||
         (node.clientWidth && node.scrollWidth > node.clientWidth + 1)
       )
-        failures.push(node.tagName + " " + (node.getAttribute("class") ?? ""));
+        failures.push(
+          `${node.tagName} ${node.getAttribute("class") ?? ""} edges ${box.left}–${box.right}, scroll/client ${node.scrollWidth}/${node.clientWidth}`,
+        );
     }
     return failures;
   }, stackedValues);
-  expect(issues).toEqual([]);
+  expect(
+    issues,
+    `${panel.page().url()} at ${panel.page().viewportSize()?.width}px`,
+  ).toEqual([]);
+}
+
+/** Compare the first text lines so wrapping does not mask a raised badge. */
+export async function checkStatusAlignment(row: Locator, neighbour: string) {
+  const offset = await row.evaluate(async (node, selector) => {
+    await document.fonts.ready;
+    function middle(query: string) {
+      const field = node.querySelector(query);
+      if (!field) throw new Error("Missing field " + query);
+      const range = document.createRange();
+      range.selectNodeContents(field);
+      const first = range.getClientRects()[0];
+      if (!first) throw new Error("Missing text " + query);
+      return (first.top + first.bottom) / 2;
+    }
+    return Math.abs(middle(":scope > .state > span") - middle(selector));
+  }, neighbour);
+  expect(offset, row.toString()).toBeLessThanOrEqual(2);
+}
+
+/** A connection notice must reserve its own space even on a long page. */
+export async function checkInlineNotice(notice: Locator, content: Locator) {
+  await checkTextReflow(notice);
+  expect(await notice.evaluate((node) => getComputedStyle(node).position)).toBe(
+    "static",
+  );
+  const box = await notice.boundingBox();
+  const body = await content.boundingBox();
+  if (!box || !body) throw new Error("Missing notice or page content");
+  expect(box.y + box.height).toBeLessThanOrEqual(body.y + 0.5);
+}
+
+export async function checkSingleLine(label: Locator) {
+  const fits = await label.evaluate(async (node) => {
+    await document.fonts.ready;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const fragments = Array.from(range.getClientRects());
+    // Fallback fonts can produce several overlapping fragments on one line.
+    return (
+      fragments.length > 0 &&
+      Math.max(...fragments.map((rect) => rect.top)) <
+        Math.min(...fragments.map((rect) => rect.bottom))
+    );
+  });
+  expect(fits, label.toString()).toBe(true);
 }
 
 // DOMRect coordinates can carry floating-point noise when subtracted.
@@ -181,6 +232,29 @@ export async function checkScreenSpacing(page: Page) {
   expect(failures).toEqual([]);
 }
 
+/** Compare the next column with the longest rendered label, excluding grid slack. */
+export async function checkValueColumn(labels: Locator) {
+  const cells = await labels.evaluateAll(async (nodes) => {
+    await document.fonts.ready;
+    return nodes.map((node) => {
+      const value = node.nextElementSibling;
+      if (!value) throw new Error("Missing value for " + node.textContent);
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const start =
+        value.getBoundingClientRect().left +
+        parseFloat(getComputedStyle(value).paddingLeft);
+      return { end: range.getBoundingClientRect().right, start };
+    });
+  });
+  expect(cells.length).toBeGreaterThan(0);
+  const starts = cells.map(({ start }) => start);
+  expect(Math.max(...starts) - Math.min(...starts)).toBeLessThan(1);
+  const gap = Math.min(...starts) - Math.max(...cells.map(({ end }) => end));
+  expect(gap, labels.toString()).toBeGreaterThanOrEqual(0);
+  expect(gap, labels.toString()).toBeLessThanOrEqual(36);
+}
+
 export async function checkLayout(page: Page) {
   // Firefox can leave fonts.ready pending when page scripts are disabled.
   await expect
@@ -213,6 +287,18 @@ export async function checkLayout(page: Page) {
       const parent = row.parentElement;
       const box = row.getBoundingClientRect();
       if (!parent || !box.width) continue;
+      // Read-only summaries end at their last value. All other tables,
+      // including short ones with actions, still reach the right edge.
+      if (
+        innerWidth > 720 &&
+        row.matches(
+          "#overview table.list:not(.stack), table.engine-table, #app-storage table.list:has(thead th:nth-child(3):last-child)",
+        )
+      ) {
+        if (box.right > right(parent) + 2)
+          report(row, "summary exceeds parent");
+        continue;
+      }
       // Side-by-side columns each have their own edge.
       if (
         getComputedStyle(parent).display === "block" &&
@@ -302,10 +388,45 @@ export async function checkOrDivider(divider: Locator, label: string) {
 }
 
 export async function checkConsentLayout(page: Page) {
-  for (const width of [320, 1200]) {
+  for (const width of [320, 390, 1280, 1200]) {
     await page.setViewportSize({ width, height: 800 });
     await checkLayout(page);
   }
+}
+
+export async function checkActionMenu(menu: Locator) {
+  const page = menu.page();
+  const toggle = menu.locator(":scope > summary");
+  const panel = menu.locator(":scope > div");
+  await page.setViewportSize({ width: 390, height: 850 });
+  await toggle.press("Enter");
+  await panel.waitFor();
+  // Resize while open, including the width where the trigger can wrap.
+  for (const width of [390, 320, 1280]) {
+    await page.setViewportSize({ width, height: 850 });
+    await checkTextReflow(panel);
+    if (width <= 390) {
+      const heights = await menu
+        .locator("summary, .item:visible")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => node.getBoundingClientRect().height),
+        );
+      expect(heights.length).toBeGreaterThan(1);
+      expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+    }
+  }
+  await page.keyboard.press("Escape");
+  await panel.waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 320, height: 850 });
+  await toggle.press("Enter");
+  await checkTextReflow(panel);
+  await page.keyboard.press("Tab");
+  expect(await panel.locator(":focus").count()).toBe(1);
+  await page.keyboard.press("Escape");
+  await panel.waitFor({ state: "hidden" });
+  expect(await toggle.evaluate((el) => el === document.activeElement)).toBe(
+    true,
+  );
 }
 
 export async function checkMenu(page: Page) {

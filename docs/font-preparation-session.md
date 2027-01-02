@@ -2,8 +2,8 @@
 
 The [SQLite dispatch](../packages/database/src/font-preparation-dispatch.ts)
 and [single-use approval](../packages/database/src/font-preparation-approvals.ts)
-are connected offline. Production startup, acquisition and registration
-remain disconnected.
+are connected only in the offline preparation workflow. Production browser
+requests use the separate [family intake path](font-fetch.md#browser-handoff).
 
 [Offline Remote registration](remote-font-preparation-grants.md) uses the same
 two proof columns with a separate purpose and a process-local key. Only the

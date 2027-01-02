@@ -4,10 +4,10 @@ category: Webová aplikace
 title: Převod dokumentů v prohlížeči
 description: Vytvořte PDF ze souboru TeX nebo ZIP a prohlédněte si výsledky dřívějších převodů.
 navOrder: 12
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "c3f61e219615"
-translatedFrom: "ef14368d1581"
+revision: "e5e4654fa899"
+translatedFrom: "a0f49b052cc2"
 ---
 
 ## Vytvoření PDF v prohlížeči {#ブラウザでpdfへ変換}
@@ -28,17 +28,23 @@ Vyberte složku nebo ZIP a zvolte **Nahrát bez převodu**. Dočasný Source se 
 
 Do limitu tří úloh se počítají i úlohy s neznámým stavem. Pokud dokumenty čekají, po obnovení připojení zvolte **Odeslat znovu**. Prohlížeč obnoví kontrolu přijatých úloh.
 
+Pokud na telefonu převádíte více dokumentů samostatně, otevřete na řádku s neúspěšným převodem **Další akce** a zvolte **Vybrat opravené soubory**.
+
 Chcete-li použít jiný engine než LuaLaTeX, vyberte jej v části **Cíl a možnosti výstupu → Sázecí nástroj**. V [prostředí vykreslování](/app/environment/) najdete dostupné enginy i informaci, zda byly ověřeny výstupy PDF a SVG. pLaTeX a upLaTeX vyžadují na serveru japonskou jazykovou kolekci.
 
-**Ověřit písma** Otevřete nahraný zdroj nebo nabídku uložené revize. Kontrola používá vybraný engine a písma. Písma nestahuje ani nenahrazuje. Změny uložte jako novou revizi. **Ukázkový text (volitelný, nejvýše 32 jednotek UTF-16)** — Ověřují se jen samostatné znaky při jednoznačném určení řezu písma v Runtime. Neověřené znaky mohou být dostupné. Samotná registrace nepotvrzuje načtení, tvarování glyfů ani vložení do PDF. Zkontrolujte protokol a PDF.
+**Ověřit písma** Otevřete nahraný zdroj nebo nabídku uložené revize. Kontrola používá vybraný engine a písma. Písma nestahuje ani nenahrazuje. Změny uložte jako novou revizi. **Ukázkový text (volitelný)** Zadejte nejvýše 32 znaků. Některé znaky, například emoji, se počítají jako dva. Samotná registrace nepotvrzuje načtení, tvarování glyfů ani vložení do PDF. Zkontrolujte protokol a PDF.
 
-**[Další písma](/app/fonts/)** — Při nahrávání uveďte verzi, název a celé znění licence. Písma vyberte v možnostech převodu nebo při ukládání revize v editoru. Sdílet je mohou jen správci. Vyžaduje LuaLaTeX nebo XeLaTeX. Variabilní písma jen s LuaLaTeXem. Nejvýše 16 souborů, celkem 64 MiB. Uložte revizi pro použití písem v dalším náhledu. Stávající úlohy si verzi ponechají. Zákaz zabrání novým převodům. Verzi používanou úlohou nebo revizí nelze smazat.
+**[Písma](/app/fonts/)** Zkontrolujte využití úložiště. Výběrem názvu zobrazíte řezy, datum přidání a licenci. Před sdílením zkontrolujte omezení vkládání u každého řezu.
 
-V nabídce revize před dalším převodem zkontrolujte názvy souborů, verze a ID uložených písem.
+Vyberte povolený zdroj. V Google Fonts a Fontsource hledejte podle názvu, u Debianu zadejte část názvu balíčku. U Fontsource vyberte podmnožinu. Použije se nejnovější verze ve formátu WOFF2. V GitHub Releases zadejte `owner/repository` a vyberte soubor. Předem je vybrána nejnovější stabilní verze. Nahrávání souborů má samostatné oprávnění.
 
-Před opakováním převodu zkontrolujte názvy souborů, verze a ID připnutých písem ve výsledku nebo v nabídce historie. Původní PDF zůstane beze změny. Neověřené verze se nenahradí aktuálními. V podrobnostech převodu se zobrazí také rodina a styl písma, pokud jsou k dispozici. Písma použitá v PDF najdete v podrobnostech o vytvoření.
+Všechny styly a propojené rodiny se přidají společně. Písma vyberte v možnostech převodu nebo při ukládání revize v editoru. Vyžaduje LuaLaTeX nebo XeLaTeX. Variabilní písma jen s LuaLaTeXem. Vyberte až 16 skupin. Pro všechny řezy dohromady platí limit 64 souborů a 64 MiB. Uložte revizi pro použití písem v dalším náhledu. Stávající úlohy si verzi ponechají. Zákaz zabrání novým převodům. Verzi používanou úlohou nebo revizí nelze smazat. Po odstranění projektu už jeho revize nebrání odstranění písma.
 
-Nové sdílení vyžaduje záznam o právech včetně povolení ke sdílení a distribuci originálu. Při nahrávání ani importu nepodepsaných balíčků zatím nelze tato práva zaznamenat. Dříve sdílená písma zůstávají dostupná.
+Před opakováním převodu zkontrolujte názvy souborů a verze připnutých písem ve výsledku nebo v nabídce historie. Původní PDF zůstane beze změny. Neověřené verze se nenahradí aktuálními. V podrobnostech převodu se zobrazí také rodina a styl písma, pokud jsou k dispozici. Písma použitá v PDF najdete v podrobnostech o vytvoření.
+
+Nahraná písma jsou soukromá. Jen správci mohou sdílet svá písma. Ostatní mohou číst originál přes TeX. Sdílejte jen písma s povoleným dalším šířením.
+
+Před sdílením zkontrolujte podmínky každého souboru. Zobrazený zákaz akci nezablokuje. O možnosti sdílení rozhoduje správce.
 
 ## Úprava dokumentu v prohlížeči {#ブラウザーで文書を編集する}
 
@@ -64,6 +70,8 @@ Editor používá UTF-8. Soubor v Shift_JIS nebo EUC-JP otevřete v textovém ed
 Na začátku vznikne pouze náhled PNG první strany. Další se vytvoří při otevření. Během přípravy náhledů můžete stáhnout hotové PDF. Viz [Získání PDF, PNG a SVG](/cs/docs/outputs/).
 
 ## Otevření dřívějších dokumentů a výsledků {#以前の文書や結果を開く}
+
+Časy se zobrazují v časovém pásmu prohlížeče. Při změně času porovnejte značku ① nebo ② vedle času s údaji pod nadpisem.
 
 - **[Historie](/app/history/)** zobrazuje průběh a výsledné soubory. Na stejnou stránku výsledků se můžete vrátit i po zavření prohlížeče.
 - **[Projekty](/app/projects/)** obsahují uložené dokumenty a revize. Otevřete revizi a klikněte na **Převést znovu**, chcete-li použít dřívější vstup.

@@ -4,10 +4,10 @@ category: KI und MCP
 title: KI-Verbindungen (Diese Website)
 description: Verbinden Sie Remote MCP über OAuth oder arbeiten Sie mit Local MCP direkt mit lokalen Dateien.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "52c64499d371"
-translatedFrom: "14adf7f5886f"
+revision: "c84f157e4a92"
+translatedFrom: "6881d0cf72fe"
 ---
 
 Folgen Sie dieser Anleitung, wenn Sie ein Konto auf dieser Website haben. [KI-Verbindungen (Eigener Server)](/de/docs/ai-connections/)
@@ -187,7 +187,7 @@ Nach der automatischen Bereinigung bleiben Aufträge bis zum Ablauf der Aufbewah
 
 Prüfen Sie die Werkzeugliste und `get_renderer_capabilities`. Lokal zeigt der Bericht Verfügbarkeit und Alternativen. Ohne Bericht ist die Unterstützung unklar. Jeder aktive Rendering-Schlüssel kann ihn lesen. Laufzeit und ZIP-Grenzen erfordern `render:create`, weitere Funktionen die unten genannten Rechte.
 
-`render:fonts:prepare` — Local MCP darf nur private Schriften des Schlüsselinhabers abrufen und registrieren. Ohne Auswahl bleibt das Werkzeug in der Liste ausgeblendet. Es ist noch nicht verfügbar. Ein Administrator muss diese Berechtigung beim Ausstellen eines neuen Render-API-Schlüssels auswählen. Zusätzlich sind `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` erforderlich. Durch Schlüsselwechsel, Updates oder erneutes Verbinden erhalten bestehende Schlüssel diese Berechtigung nicht. [Geänderte Berechtigungen seit v1.12.2 Stable](/de/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP darf nur private Schriften des Schlüsselinhabers abrufen und registrieren. Ohne Auswahl bleibt das Werkzeug in der Liste ausgeblendet. Bis das Werkzeug verfügbar ist, wird diese Berechtigung im Webformular zur Schlüsselausgabe nicht angezeigt. Zusätzlich sind `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` erforderlich. Durch Schlüsselwechsel, Updates oder erneutes Verbinden erhalten bestehende Schlüssel diese Berechtigung nicht. [Geänderte Berechtigungen seit v1.12.2 Stable](/de/docs/updates/#permission-changes)
 
 ## Mit lokalen Dateien arbeiten {#ローカルファイルを直接扱う}
 

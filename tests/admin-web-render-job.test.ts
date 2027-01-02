@@ -104,6 +104,39 @@ describe("administrator Web render jobs", () => {
         expect(counts()).toEqual(before);
         expect((await send(limit)).status).toBe(201);
       }
+      database.raw
+        .prepare("UPDATE users SET role='user' WHERE id='user_owner'")
+        .run();
+      const before = counts();
+      for (const route of [
+        "render-targets",
+        "render-tickets",
+        "source-tickets",
+        "source-refs",
+        "job_" + "a".repeat(32) + "/retry",
+      ]) {
+        const response = await app.request("/admin/api/v1/jobs/" + route, {
+          headers: {
+            "Cf-Access-Jwt-Assertion": "fixture",
+            "X-CSRF-Token": "1",
+            "Content-Type": "application/json",
+            "Idempotency-Key": "denied-render-request",
+          },
+          ...(route === "render-targets"
+            ? {}
+            : {
+                method: "POST",
+                body: JSON.stringify({
+                  apiKeyId: "key_web",
+                  size: 1,
+                  sha256: "a".repeat(64),
+                }),
+              }),
+        });
+        expect(response.status, route).toBe(403);
+        expect(await response.text()).not.toContain("Browser jobs");
+      }
+      expect(counts()).toEqual(before);
     },
   );
   it("lists safe targets and creates an idempotent job without exposing an API key secret", async () => {
@@ -388,6 +421,17 @@ describe("administrator Web render jobs", () => {
       jobTicket: string;
     };
     expect(renewedValue.jobId).toBe(sourceJobValue.jobId);
+    expect(
+      database.raw
+        .prepare(
+          "SELECT actor_id FROM audit_logs WHERE action='web.job_ticket.issued' AND target_id=?",
+        )
+        .get(sourceJobValue.jobId),
+    ).toMatchObject({ actor_id: "user_owner" });
+    expect(database.jobs.get(sourceJobValue.jobId)).toMatchObject({
+      user_id: "user_owner",
+      api_key_id: "key_web",
+    });
     await expect(
       tickets.verify(renewedValue.jobTicket, "status", sourceJobValue.jobId),
     ).resolves.toMatchObject({

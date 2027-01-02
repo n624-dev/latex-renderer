@@ -2,7 +2,11 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { assertDistinctFontFaces } from "@latex-renderer/database";
-import { maxFontTransferBytes } from "@latex-renderer/database/font-handoff";
+import {
+  maxFontTransferBytes,
+  planFetchedFont,
+  type FetchedFile,
+} from "@latex-renderer/database/font-handoff";
 import { AppError } from "@latex-renderer/shared";
 import { rendererRuntimeDigest, type WorkerConfig } from "./config.js";
 import {
@@ -157,7 +161,19 @@ function createArguments(
       ),
       "font-structure.js",
     ),
-    ...(["zip", "reviewed-zip", "debian-main"].includes(format)
+    ...(format === "server-icon"
+      ? mount(
+          fileURLToPath(new URL("deploy/scripts/server-icon.mjs", release)),
+          "server-icon.mjs",
+        )
+      : []),
+    ...([
+      "zip",
+      "reviewed-zip",
+      "debian-main",
+      "fetched-zip",
+      "fetched-deb",
+    ].includes(format)
       ? [
           ...["font-archive", "font-zip", "font-debian"].flatMap((name) =>
             mount(
@@ -349,6 +365,24 @@ type Journal = {
   clear(): Promise<void>;
 };
 
+export async function inspectServerIcon(
+  config: InspectionConfig,
+  input: Buffer,
+  signal: AbortSignal,
+  journal: Journal,
+) {
+  const limit = 3 * (32 ** 2 + 180 ** 2);
+  if (!input.length || input.length > 45056) throw unavailable();
+  return runInspection(config, input, signal, journal, {
+    format: "server-icon",
+    limit,
+    verify: (_, response) => {
+      if (response.length !== limit) throw unavailable();
+      return response;
+    },
+  });
+}
+
 export async function inspectFontIsolated(
   config: InspectionConfig,
   filename: string,
@@ -398,13 +432,14 @@ export async function loadFontsIsolated(
   journal: Journal,
   challenge: Challenge,
   engine: LoadEngine = "lualatex",
+  family = false,
 ) {
   signal.throwIfAborted();
   const xe = engine === "xelatex";
   if (
     !["lualatex", "xelatex"].includes(engine) ||
     !files.length ||
-    files.length > 16
+    files.length > (family ? 64 : 16)
   )
     throw unavailable();
   let total = 0;
@@ -413,7 +448,11 @@ export async function loadFontsIsolated(
     if (xe && format === "ttc") throw unavailable();
     const offset = total;
     total += bytes.length;
-    if (total > maxFontTransferBytes) throw unavailable();
+    if (
+      bytes.length > maxFontTransferBytes ||
+      total > (family ? 2 : 1) * maxFontTransferBytes
+    )
+      throw unavailable();
     return {
       filename,
       format,
@@ -438,7 +477,11 @@ export async function loadFontsIsolated(
     signal,
     journal,
     {
-      format: (xe ? "load-xelatex-" : "load-") + description,
+      format:
+        "load-" +
+        (family ? "family-" : "") +
+        (xe ? "xelatex-" : "") +
+        description,
       limit: 4 + 32 * MIB + 32 + maxInspectionResponseBytes,
       async challenge(cache) {
         // Each opaque group must belong to this exact output, in order.
@@ -511,7 +554,7 @@ export async function loadFontsIsolated(
             throw unavailable();
           cursor = end + 1;
           faces += result.inspection.faces.length;
-          if (faces > 32) throw unavailable();
+          if (faces > (family ? plan.length * 32 : 32)) throw unavailable();
           return result;
         });
         assertDistinctFontFaces(results.map((result) => result.inspection));
@@ -557,6 +600,23 @@ export async function inspectFontArchiveIsolated(
       // batch's full reader buffer as soon as verification completes.
       return { ...verified, ...(plan.format !== "zip" && { response }) };
     },
+  });
+}
+
+// After Worker admission, return the bounded frame to the operation owner.
+// The owner verifies it against its private copy of the provider artifact.
+export async function inspectFetchedFontIsolated(
+  config: InspectionConfig,
+  file: FetchedFile,
+  input: Buffer,
+  signal: AbortSignal,
+  journal?: Journal,
+) {
+  signal.throwIfAborted();
+  const plan = planFetchedFont(file);
+  return runInspection(config, input, signal, journal, {
+    ...plan,
+    verify: (_bytes, response) => response,
   });
 }
 

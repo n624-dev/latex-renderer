@@ -33,7 +33,6 @@ import {
   openBackupFile,
   projectFinalArtifactRows,
   fontBackupRows,
-  verifyBackupPacks,
   projectSourceRows,
   projectSourceStorageKey,
   readBackupApplicationIdentity,
@@ -44,19 +43,26 @@ import {
   backupRequestPath,
   runPostBackupRetention,
   verificationReceiptPath,
+  withBackupStateLock,
 } from "./backup-retention.mjs";
 import { protectBackupFiles } from "./backup-source-protection.mjs";
-import { acquireBackupRun } from "./backup-run-lock.mjs";
+import {
+  acquireBackupRun,
+  backupCompletion,
+  creationReadersExited,
+  saveBackupProgress,
+} from "./backup-run-lock.mjs";
+import { UpdaterSlots } from "./updater-slots.mjs";
 import {
   backupRecords,
   backupTimerTrigger,
   backupWasRequested,
   createStartCheck,
+  verificationIsRunning,
   decideStart,
   imageOperationIsRunning,
   processIdentity,
   readWorkRecords,
-  saveWorkRecord,
   waitForStart,
 } from "./management-work.mjs";
 import {
@@ -76,27 +82,43 @@ const destination = absolutePath(
 );
 const mode = process.argv[2];
 // One invocation per process. All creation commands inherit this same open
-// description, including the snapshot writer and the configured uploader.
+// description, including the snapshot writer. Upload only reads the archive.
 let backupRun;
 if (mode === "--retention-only") await retainBackups();
 else if (mode === undefined || mode === "--create-only")
-  await coordinateBackup(() => createBackup(mode === "--create-only"));
+  await coordinateBackup();
 else throw new Error("Unknown backup operation");
 
-async function retainBackups(statePath) {
+async function retainBackups(statePath, log) {
   const result = await runPostBackupRetention({
     databasePath,
     directory: destination,
     statePath,
+    log,
   });
   if (result.status === "failed") process.exitCode = 1;
 }
 
+// A failed upload leaves a checked local archive, but fails the service before
+// ExecStartPost. Prune here so that local archives stay within their limits.
+// This account cannot save the run, so only an active policy deletes anything.
+async function retainAfterFailedUpload(createOnly) {
+  const retain = () => retainBackups(null, console.error);
+  try {
+    if (createOnly) await withBackupStateLock(verificationReceiptPath, retain);
+    else await retain();
+  } catch (error) {
+    // Report the upload failure, not a failure to prune after it.
+    console.error(error);
+  }
+}
+
 // Only a start by the timer waits, and it does so before the backup takes any
 // lock. Manual starts and the backup before an update run at once.
-async function coordinateBackup(create) {
+async function coordinateBackup() {
+  const createOnly = mode === "--create-only";
   const directory = process.env.BACKUP_SOURCE_COORDINATION_DIR;
-  if (!directory) return create();
+  if (!directory) return createBackup(createOnly);
   const path = backupRecords(directory);
   const previous = readWorkRecords(path, process.geteuid?.()).backup;
   const scheduled = backupTimerTrigger(previous);
@@ -108,29 +130,66 @@ async function coordinateBackup(create) {
   if (scheduled !== null) await waitForScheduledBackup(path, record, previous);
   backupRun = await acquireBackupRun(directory);
   try {
-    await runCoordinatedBackup(path, record, identified, create);
+    await runCoordinatedBackup(path, record, identified, createOnly);
   } finally {
-    await backupRun.release();
+    await backupRun?.release();
   }
 }
 
-async function runCoordinatedBackup(path, record, identified, create) {
-  saveWorkRecord(path, "backup", { ...record, state: "running" });
+async function runCoordinatedBackup(path, record, identified, createOnly) {
+  const claimed = await saveBackupProgress(
+    path,
+    { ...record, state: "running" },
+    { claim: true },
+  );
+  let failure = identified ? null : undefined;
   try {
-    await create();
-    if (identified) saveWorkRecord(path, "backupFailure", null);
+    const managed = identified && createOnly;
+    const slot = managed ? await selectedSlot() : null;
+    await createBackup(createOnly, async (output, generation) => {
+      // No creation child or live file read follows this point. Preserve the
+      // usual running/finished and failure reports for the entire service.
+      if (managed && claimed) {
+        record.archiveReady = backupCompletion(
+          backupRun.fd,
+          invocationId,
+          output,
+          generation,
+          await creationReadersExited(),
+          slot && slot === (await selectedSlot()) ? slot : null,
+        );
+        await saveBackupProgress(path, { ...record, state: "running" });
+      }
+      await backupRun.release();
+      backupRun = undefined;
+    });
   } catch (error) {
-    if (identified)
-      saveWorkRecord(path, "backupFailure", {
-        invocationId,
-        reason: failureReason(error),
-      });
+    if (identified) failure = { invocationId, reason: failureReason(error) };
     throw error;
   } finally {
     // A trigger during this backup joined it and is not a start of its own.
-    const trigger = backupTimerTrigger(record) ?? record.trigger;
-    saveWorkRecord(path, "backup", { ...record, trigger, state: "finished" });
+    if (claimed) {
+      const trigger = backupTimerTrigger(record) ?? record.trigger;
+      await saveBackupProgress(
+        path,
+        { ...record, trigger, state: "finished" },
+        { failure },
+      );
+    }
   }
+}
+
+async function selectedSlot() {
+  try {
+    const state = await new UpdaterSlots(
+      "/opt/latex-renderer/updater",
+      0,
+    ).state();
+    if (!state.pending && !state.candidate) return state.current;
+  } catch {
+    // Startup and legacy backups can predate the installed updater.
+  }
+  return null;
 }
 
 // Never classify by stderr, paths or error messages. Copies and the SQLite
@@ -177,9 +236,10 @@ async function waitForScheduledBackup(path, record, previous) {
         databasePath,
         previous,
         otherWork: () =>
-          imageOperationIsRunning(environment.IMAGE_MANAGER_STATE_ROOT),
+          imageOperationIsRunning(environment.IMAGE_MANAGER_STATE_ROOT) ||
+          verificationIsRunning(),
       }),
-      onWait(result) {
+      async onWait(result) {
         const { until } = decideStart("backup", result, since);
         if (!waited)
           console.log(
@@ -189,15 +249,19 @@ async function waitForScheduledBackup(path, record, previous) {
               until,
             }),
           );
+        const saved = await saveBackupProgress(
+          path,
+          {
+            ...record,
+            ...result,
+            state: "waiting",
+            since,
+            until,
+            checkedAt: new Date().toISOString(),
+          },
+          { claim: !waited },
+        );
         waited = true;
-        const saved = saveWorkRecord(path, "backup", {
-          ...record,
-          ...result,
-          state: "waiting",
-          since,
-          until,
-          checkedAt: new Date().toISOString(),
-        });
         // A request before this record sent no signal.
         if (
           backupWasRequested(
@@ -219,7 +283,7 @@ async function waitForScheduledBackup(path, record, previous) {
   }
 }
 
-async function createBackup(createOnly) {
+async function createBackup(createOnly, published) {
   const storageRoot = absolutePath(required("STORAGE_ROOT"), "STORAGE_ROOT");
   let recipientFile;
   try {
@@ -293,12 +357,25 @@ async function createBackup(createOnly) {
       version: schemaVersion,
     } = protection.files;
     let projectBoundary;
+    let generation;
     try {
       // Node 24.15.0 / SQLite 3.51.3 returned "ok" for a CHECK violation on a
       // read-only database in our fixture. Only the private copy is writable.
       const snapshotDatabase = new DatabaseSync(snapshot);
       try {
         assertBackupDatabase(snapshotDatabase);
+        // Use the generation in the actual snapshot. Older databases or
+        // malformed settings cannot supply retirement metadata.
+        try {
+          const row = snapshotDatabase
+            .prepare(
+              "SELECT value_json FROM system_settings WHERE key='lockdown_generation'",
+            )
+            .get();
+          generation = row ? JSON.parse(row.value_json) : "";
+        } catch {
+          generation = undefined;
+        }
         if (schemaVersion >= 43) reconcileSnapshotOutputs(snapshotDatabase);
         const revisions = projectRevisionRows(snapshotDatabase);
         const snapshotBytes = BigInt((await stat(snapshot)).size);
@@ -329,7 +406,6 @@ async function createBackup(createOnly) {
             () => openBackupFile(storageRoot, storagePath),
             "Font",
           );
-        await verifyBackupPacks(snapshotDatabase, work);
         await copyProjectFinalArtifacts(artifacts, work, storageRoot);
       } finally {
         snapshotDatabase.close();
@@ -422,7 +498,13 @@ async function createBackup(createOnly) {
     } finally {
       await closeBackupStaging(pending);
     }
-    await uploadIfConfigured(output);
+    await published?.(output, generation);
+    try {
+      await uploadIfConfigured(output);
+    } catch (error) {
+      await retainAfterFailedUpload(createOnly);
+      throw error;
+    }
     console.log(
       JSON.stringify({
         event: "backup.completed",

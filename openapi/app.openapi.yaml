@@ -34,13 +34,14 @@ paths:
   /fonts/import:
     post:
       summary: Import a private offline pack atomically
-      description: Administrator only.  Canonical UTF-8 JSON line (format font-pack-v1, files with filename, version, licenseName, licenseText, size and sha256 in that order), LF and concatenated raw fonts. Up to 400 KiB of JSON and 16 fonts totaling 32 MiB.
+      description: Administrator only.  Canonical UTF-8 JSON line (format font-pack-v1, files with filename, version, licenseName, licenseText, size and sha256 in that order), LF and concatenated raw fonts. Up to 400 KiB of JSON and 16 fonts totaling 32 MiB. A name collision after renaming .otc to .ttc rejects the entire pack.
       parameters: [{ $ref: "#/components/parameters/origin" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       requestBody:
         required: true
         content: { application/octet-stream: { schema: { type: string, format: binary } } }
       responses:
+        "422": { $ref: "#/components/responses/Error", description: "FONT_FILENAME_CONFLICT when two final filenames match ignoring case" }
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "201": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontPackSelection" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -90,10 +91,11 @@ paths:
         description: >-
           Send one UTF-8 JSON line (up to 400 KiB) with filename, version,
           licenseName and licenseText (up to 64 KiB), then LF and the raw
-          TTF, OTF or TTC bytes (up to 32 MiB). The Gateway needs Content-Length.
+          TTF, OTF, TTC or OTC bytes (up to 32 MiB). An OTC upload keeps its original name on record and uses .ttc for TeX. The Gateway needs Content-Length.
+          Include all four keys. The version must be nonempty. Both licence fields accept empty strings.
           Use an ASCII filename of up to 128 bytes including the extension.
           Uploads share Source intake capacity. Transfers have a 90 second limit.
-          Send one uncompressed file. Archives, CFF2 and nonzero fsType are rejected.
+          Send one uncompressed file. Archives and CFF2 are rejected. Embedding flags are preserved.
           A successful registration records the declaration. Check engines before selection.
         content:
           application/octet-stream:
@@ -120,7 +122,19 @@ paths:
     get:
       summary: Inspect a font without downloading it
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontDetail" } } } }
+        "200":
+          description: Includes shareTerms for administrators inspecting their own ready private fonts. These licence decisions inform the administrator and do not authorize or block sharing.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "gateway.openapi.yaml#/components/schemas/FontDetail" }
+                  - type: object
+                    properties:
+                      shareTerms:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/FontShareTerms"
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         default: { $ref: "#/components/responses/Error" }
     delete:
@@ -136,7 +150,7 @@ paths:
       - { in: path, name: fontId, required: true, schema: { type: string, pattern: "^font_[a-f0-9]{32}$" } }
     post:
       summary: Share your font with all users (administrator only)
-      description: New sharing requires recorded rights for this registration, including shared use and distribution of the original. Uploads and unsigned imports alone cannot establish these rights.
+      description: The owning administrator can share a ready registration. All users can then use the font and read the original file through TeX.
       parameters: [{ $ref: "#/components/parameters/origin" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
@@ -152,6 +166,81 @@ paths:
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontChange" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        default: { $ref: "#/components/responses/Error" }
+  /fonts/families:
+    get:
+      summary: List complete groups and the available ways to add fonts
+      description: Shared management requires an administrator. A session is required for additions. An empty providers list hides external search.
+      parameters:
+        - { in: query, name: scope, schema: { type: string, enum: [private, shared], default: private } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+        - { in: query, name: cursor, schema: { type: string } }
+      responses:
+        "200": { description: Complete groups, content: { application/json: { schema: { $ref: "#/components/schemas/FontFamilyPage" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        default: { $ref: "#/components/responses/Error" }
+  /fonts/transfers:
+    post:
+      summary: Start a search or addition for one destination
+      description: External downloads default to off. Local files require a writable server and the inspection Worker.
+      parameters:
+        - { $ref: "#/components/parameters/origin" }
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/FontTransferRequest" } } }
+      responses:
+        "202": { description: Current state, content: { application/json: { schema: { $ref: "#/components/schemas/FontTransfer" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        default: { $ref: "#/components/responses/Error" }
+  /fonts/transfers/{transferId}:
+    get:
+      summary: Read the current state in the original session
+      parameters:
+        - { $ref: "#/components/parameters/transferId" }
+        - { $ref: "#/components/parameters/BackgroundRefresh" }
+      security: [{ browserSession: [] }]
+      responses:
+        "200": { description: Current state, content: { application/json: { schema: { $ref: "#/components/schemas/FontTransfer" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Cancel pending work and check the final state
+      parameters:
+        - { $ref: "#/components/parameters/transferId" }
+        - { $ref: "#/components/parameters/origin" }
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: Current state, content: { application/json: { schema: { $ref: "#/components/schemas/FontTransfer" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        default: { $ref: "#/components/responses/Error" }
+  /fonts/transfers/{transferId}/selection:
+    post:
+      summary: Choose by zero-based index or confirm sharing the inspected group
+      parameters:
+        - { $ref: "#/components/parameters/transferId" }
+        - { $ref: "#/components/parameters/origin" }
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/FontChoice" } } }
+      responses:
+        "202": { description: Current state, content: { application/json: { schema: { $ref: "#/components/schemas/FontTransfer" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        default: { $ref: "#/components/responses/Error" }
+  /fonts/transfers/{transferId}/files:
+    post:
+      summary: Send the exact local files concatenated in manifest order, up to 64 MiB
+      parameters:
+        - { $ref: "#/components/parameters/transferId" }
+        - { $ref: "#/components/parameters/origin" }
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/octet-stream: { schema: { type: string, format: binary } } }
+      responses:
+        "202": { description: Current state, content: { application/json: { schema: { $ref: "#/components/schemas/FontTransfer" } } } }
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         default: { $ref: "#/components/responses/Error" }
   /environment:
@@ -902,6 +991,7 @@ components:
       description: Private weak validator scoped to this URL, caller and permissions. Keep only in page memory. Derived clocks may advance without changing the tag.
       schema: { type: string }
   parameters:
+    transferId: { in: path, name: transferId, required: true, schema: { type: string, format: uuid } }
     IfNoneMatch:
       name: If-None-Match
       in: header
@@ -1120,6 +1210,212 @@ components:
           schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_=-]+$' }
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   schemas:
+    FontShareTerms:
+      type: object
+      required: [filename, licenseName, licenseText, share, faces]
+      properties:
+        filename: { type: string }
+        licenseName: { type: string }
+        licenseText: { type: string }
+        share: { enum: [allow, deny, unknown] }
+        faces:
+          type: array
+          items:
+            type: object
+            required: [family, style, fsType]
+            properties:
+              family: { type: string }
+              style: { type: string }
+              fsType: { type: integer, minimum: 0, maximum: 65535 }
+              licenseName: { type: string }
+              licenseText: { type: string }
+    FontChoice:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [index]
+          properties:
+            index: { type: integer, minimum: 0, maximum: 63 }
+            subset: { type: string, maxLength: 96, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$', description: Required only for a Fontsource result. Choose one of its subsets. }
+        - type: object
+          additionalProperties: false
+          required: [confirm]
+          properties:
+            confirm: { type: boolean, const: true, description: Confirm sharing the inspected group with everyone. }
+    FontTransferRequest:
+      type: object
+      additionalProperties: false
+      required: [scope, request]
+      properties:
+        scope: { type: string, enum: [private, shared], description: Only administrators can add fonts for everyone. All users can read shared font files through TeX. }
+        request:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [source, query]
+              properties:
+                source: { enum: [google-fonts, debian-main, fontsource] }
+                query: { type: string, maxLength: 200 }
+                offset: { type: integer, minimum: 0, maximum: 10000 }
+            - type: object
+              additionalProperties: false
+              required: [source, query]
+              properties:
+                source: { const: github-releases }
+                query: { type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$' }
+                offset: { type: integer, minimum: 0, maximum: 10000 }
+            - type: object
+              additionalProperties: false
+              required: [source, packageName]
+              properties:
+                source: { const: debian-main }
+                packageName: { type: string, pattern: '^[a-z0-9][a-z0-9+.-]{1,126}$' }
+            - type: object
+              additionalProperties: false
+              required: [source, repository, repositoryId, releaseId, assetId]
+              properties:
+                source: { const: github-releases }
+                repository: { type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$' }
+                repositoryId: { type: integer, minimum: 1, maximum: 9007199254740991 }
+                releaseId: { type: integer, minimum: 1, maximum: 9007199254740991 }
+                assetId: { type: integer, minimum: 1, maximum: 9007199254740991 }
+            - type: object
+              additionalProperties: false
+              required: [source, id, version, subset, format]
+              properties:
+                source: { const: fontsource }
+                id: { type: string, maxLength: 96, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' }
+                version: { type: string, maxLength: 64, pattern: '^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$' }
+                subset: { type: string, maxLength: 96, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' }
+                format: { type: string, enum: [woff, woff2] }
+            - type: object
+              additionalProperties: false
+              required: [source, files]
+              properties:
+                source: { const: local }
+                files:
+                  type: array
+                  minItems: 1
+                  maxItems: 64
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [filename, size, sha256]
+                    properties:
+                      filename: { type: string, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]*\.[tToO][tT][fFcC]$' }
+                      size: { type: integer, minimum: 1, maximum: 33554432 }
+                      sha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+    FontTransfer:
+      type: object
+      additionalProperties: false
+      required: [transferId, state]
+      properties:
+        transferId: { type: string, format: uuid }
+        state: { type: string, enum: [waiting, fetching, upload, inspecting, choose, confirm, registering, cancelling, cancelled, added, failed, empty] }
+        fontId: { type: string, pattern: '^font_[a-f0-9]{32}$' }
+        total: { type: integer, minimum: 0 }
+        candidates:
+          type: array
+          maxItems: 64
+          description: Select by zero-based index in this page. GitHub lists eligible assets with the latest official release first. Fontsource resolves the current package and uses WOFF2.
+          items:
+            type: object
+            additionalProperties: false
+            required: [name]
+            properties:
+              name: { type: string }
+              variantCount: { type: integer, minimum: 1 }
+              license: { type: string }
+              release: { type: string }
+              latest: { type: boolean }
+              subsets:
+                type: array
+                minItems: 1
+                maxItems: 64
+                uniqueItems: true
+                items: { type: string, maxLength: 96, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' }
+        sharing:
+          type: object
+          required: [names, fsTypes, shareTerms]
+          properties:
+            names: { type: array, items: { type: string } }
+            shareTerms:
+              type: array
+              description: Show each file's licence and embedding restrictions before confirming. A recorded prohibition is advisory.
+              items: { $ref: "#/components/schemas/FontShareTerms" }
+            fsTypes: { type: array, items: { type: integer, minimum: 0, maximum: 65535 } }
+        choices: { type: array, maxItems: 64, items: { $ref: "#/components/schemas/FontGroup" } }
+        error: { type: string, enum: [FONT_FETCH_DENIED, FONT_FETCH_UNSAFE, FONT_FETCH_CONNECTION, FONT_FETCH_BUSY, FONT_FETCH_SIZE, FONT_FETCH_MISSING, FONT_CONFLICT, FONT_FILENAME_CONFLICT, FONT_LIMIT, USER_STORAGE_QUOTA, STORAGE_PRESSURE] }
+        limit:
+          type: object
+          required: [unit, count, limit]
+          properties:
+            unit: { type: string, enum: [files, faces, bytes] }
+            count: { type: integer }
+            limit: { type: integer }
+    FontGroup:
+      type: object
+      required: [names, families, fileCount, faceCount]
+      properties:
+        names: { type: array, items: { type: string } }
+        fileCount: { type: integer }
+        faceCount: { type: integer }
+        families:
+          type: array
+          items:
+            type: object
+            required: [name, count, variants]
+            properties:
+              name: { type: string }
+              count: { type: integer }
+              variants:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    weight: { type: number }
+                    width: { type: number }
+                    slant: { type: string }
+                    style: { type: string }
+                    range: { type: object, properties: { min: { type: number }, max: { type: number } } }
+    FontFamilyPage:
+      type: object
+      required: [items, hasMore, nextCursor, local, providers]
+      properties:
+        local: { type: boolean }
+        providers: { type: array, items: { type: string, enum: [google-fonts, debian-main, github-releases, fontsource] } }
+        hasMore: { type: boolean }
+        nextCursor: { type: [string, "null"] }
+        items:
+          type: array
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/FontGroup" }
+              - type: object
+                required: [id, scope, state, source, createdAt, version, licenseName, size, automaticActive]
+                properties:
+                  id: { type: string, pattern: '^font_[a-f0-9]{32}$' }
+                  scope: { type: string, enum: [shared, private] }
+                  state: { type: string, enum: [ready, disabled] }
+                  source: { type: string }
+                  createdAt: { type: string }
+                  version: { type: string }
+                  licenseName: { type: [string, "null"] }
+                  size: { type: integer }
+                  engines: { type: array, items: { type: string } }
+                  deleteBlocked: { const: in-use, description: A reference or update prevents deletion of this group. Deletion checks again. }
+                  automaticReason: { enum: [manual, denied, disabled, unavailable], description: Omitted when active. Unavailable includes unknown status and hidden settings. }
+                  automaticActive:
+                    type: [boolean, "null"]
+                    description: True only when the scheduler confirms this group is covered. False when automatic updates cannot run. Null when the viewer lacks access or current information is unavailable. Weekly checks require both server permission for the source and the owner's enabled weekly setting.
+                  last:
+                    description: Latest operation for the target owner only. Omitted for other viewers and groups without an update target.
+                    type: [object, "null"]
+                    properties:
+                      status: { type: string }
+                      at: { type: string }
+                      version: { type: string }
+                      error: { type: [string, "null"] }
     AppFontPage:
       allOf:
         - { $ref: "gateway.openapi.yaml#/components/schemas/FontPage" }

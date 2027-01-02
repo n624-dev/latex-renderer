@@ -4,10 +4,10 @@ category: API
 title: Julkinen API
 description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "45c0e155f648"
-translatedFrom: "a7644271da94"
+revision: "03b2e4a0ad31"
+translatedFrom: "109ae973fc29"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -35,7 +35,7 @@ Lähetä kaikki tunnistetiedot HTTP-otsakkeessa `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Lue jaetun luonnoksen metatiedot ja tiedostot.
   - `render:draft:write` — Avaa, muokkaa ja tallenna jaettuja luonnoksia.
   - `render:pdf:inspect` — Pyydä ja lue avaimen omistamien töiden PDF-tarkistuksia.
-  - `render:fonts:prepare` — Local MCP voi noutaa ja rekisteröidä vain avaimen omistajan yksityisiä fontteja. Ilman tätä valintaa työkalu ei näy luettelossa. Se ei ole vielä käytettävissä. Ylläpitäjän on valittava oikeus, kun hän luo uuden hahmonnuksen API-avaimen. Työkalu vaatii myös oikeudet `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Avaimen vaihto, päivitys tai yhteyden muodostaminen uudelleen ei lisää oikeutta nykyisiin avaimiin. [Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen](/fi/docs/updates/#permission-changes)
+  - `render:fonts:prepare` — Local MCP voi noutaa ja rekisteröidä vain avaimen omistajan yksityisiä fontteja. Ilman tätä valintaa työkalu ei näy luettelossa. Tämä oikeus ei näy avaimen myöntämiseen käytettävässä verkkolomakkeessa ennen kuin työkalu on saatavilla. Työkalu vaatii myös oikeudet `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Avaimen vaihto, päivitys tai yhteyden muodostaminen uudelleen ei lisää oikeutta nykyisiin avaimiin. [Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen](/fi/docs/updates/#permission-changes)
 - **Lyhytikäiset tunnisteet (`uploadTicket` ja `jobTicket`).** Niillä lähetetään ZIP, tarkistetaan tila, perutaan työ, ladataan tiedostoja tai poistetaan työ. Peruminen tai poistaminen uusitulla lipulla vaatii avaimelta myös oikeuden `render:create`.
 
 Valitse asiakirjan tilan lukemisen ja muuttamisen sekä versioiden siivouksen oikeudet erikseen avainta myönnettäessä.
@@ -282,7 +282,7 @@ Katso verkon ja komentorivin käyttöohjeet kohdasta [PDF-, PNG- ja SVG-tiedosto
 
 > [!DETAILS] Tiedoston svg/manifest.json koordinaatit ja skeema (schemaVersion 2)
 >
-> SVG:t tallennetaan nimillä `svg/objects/math-NNNNNN.svg` tai `tikz-NNNNNN.svg` työkalujen `Content-Type: image/svg+xml` ja `Content-Disposition: attachment` avulla. Jos objektimäärä poikkeaa odotetusta tai sisällössä on aktiivisia elementtejä (ulkoisia viitteitä, komentosarjoja tai tapahtumamääritteitä), koko työ epäonnistuu. `svg/manifest.json` kertoo vastaavuudet. Uudet tulokset käyttävät aina versiota `schemaVersion: 2`. Version `1` lukua tuetaan edelleen.
+> SVG:t tallennetaan nimillä `svg/objects/math-NNNNNN.svg` tai `tikz-NNNNNN.svg` työkalujen `Content-Type: image/svg+xml` ja `Content-Disposition: attachment` avulla. Jos objektimäärä poikkeaa odotetusta tai sisällössä on aktiivisia elementtejä (ulkoisia viitteitä, komentosarjoja tai tapahtumamääritteitä), koko työ epäonnistuu. `svg/manifest.json` kertoo vastaavuudet. Uudet tulokset käyttävät aina versiota `schemaVersion: 2`. Version `1` lukua tuetaan edelleen. Jos mitään ei poimita, `objects` on tyhjä taulukko.
 >
 > - **Koordinaatit (`coordinateSystem`).** `id` ja `page` alkavat arvosta 1. Yksikkö on PDF-piste (1/72 tuumaa). Origo on vasemmassa yläkulmassa, x kasvaa oikealle ja y alaspäin.
 > - **Tunnettu sijainti (`placementStatus: "known"`)**
@@ -504,11 +504,9 @@ Jos työ on kesken 60 kyselyn jälkeen, käytä näytettyä tunnusta `jobId` sam
 
 Ladatut fontit ovat yksityisiä. Vain ylläpitäjät voivat jakaa omia fonttejaan. Muut voivat lukea alkuperäisen tiedoston TeXillä. Jaa vain, jos edelleenjakelu on sallittu.
 
-Uusi jakaminen edellyttää, että muun muassa oikeus jakaa fontti ja levittää alkuperäistä tiedostoa on kirjattu. Näitä oikeuksia ei vielä voi kirjata latauksen tai allekirjoittamattoman paketin tuonnin yhteydessä. Aiemmin jaetut fontit ovat edelleen käytettävissä.
-
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Lähetä enintään 32 MiB kokoinen TTF/OTF/TTC-tiedosto osoitteeseen `POST /api/v1/fonts` muodossa `application/octet-stream`. Kentän `licenseText` raja on 64 KiB.
+Lähetä enintään 32 MiB kokoinen TTF-, OTF-, TTC- tai OTC-tiedosto osoitteeseen `POST /api/v1/fonts` muodossa `application/octet-stream`. Kentän `licenseText` raja on 64 KiB. Palvelin kirjaa alkuperäisen `.otc`-nimen ja tallentaa tiedoston muodossa `.ttc`. Nimiristiriita keskeyttää koko tuonnin. Tallennettuja tiedostonimiä verrataan kirjainkoosta riippumatta kaikissa tiedostomuodoissa.
 
 Käytä ASCII-tiedostonimeä, jonka pituus on enintään 128 tavua tiedostopääte mukaan lukien.
 Lähetä yksi UTF-8-koodattu JSON-rivi, LF ja fontin tavut. Anna kokonaiskoko Content-Length-otsakkeessa.
@@ -536,3 +534,5 @@ Tallennus tarkistaa myös perittyjen fonttien yhteensopivuuden valitun moottorin
 Tarkista, että lisenssi sallii palvelinkäytön, upottamisen ja jakamisen. Lähetä yksi tiedosto kerrallaan ilman arkistoa.
 
 Käytä muuttuviin fontteihin LuaLaTeXia. Värifontteja ei tueta. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+Kohdassa `faces[]` kenttä `version` sisältää tiedoston version tai tyhjän merkkijonon, jos versio on tuntematon. `licenseName` ja `licenseText` näkyvät vain, jos ne voidaan lukea. Fontin voi rekisteröidä, vaikka `fsType` ei ole nolla. Jos upotus estetään muunnoksen aikana, diagnostiikassa voi näkyä `font-embedding-restricted`.

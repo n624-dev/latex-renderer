@@ -25,7 +25,7 @@ import { join } from "node:path";
 import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
 import { createFontPreparationViews } from "../packages/renderer-core/src/font-preparation-view.js";
 import { previewRemoteRegistration } from "../apps/remote-mcp/src/font-registration.js";
-import { ledgerTime } from "./fixtures/font-review-ledger.js";
+import { releaseTime } from "./fixtures/font-release.js";
 import { remoteSupply } from "./helpers/local-font-registration.js";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -101,7 +101,7 @@ function fixture(
   const mode = fullCatalogue ? undefined : scenario;
   if (mode) {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(ledgerTime);
+    vi.setSystemTime(releaseTime);
     onTestFinished(() => {
       vi.useRealTimers();
     });

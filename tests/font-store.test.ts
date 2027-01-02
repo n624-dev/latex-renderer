@@ -1,4 +1,4 @@
-import { allowNextFontShare, blob } from "./helpers/font-evidence.js";
+import { attachNextFontEvidence, blob } from "./helpers/font-evidence.js";
 import { execFileSync } from "node:child_process";
 import {
   mkdtempSync,
@@ -14,7 +14,7 @@ import { it, expect, onTestFinished, vi } from "vitest";
 import { ordinaryRequest, RendererDatabase } from "@latex-renderer/database";
 import { newId, sha256Hex } from "@latex-renderer/shared";
 import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
-import { fontUpload } from "./helpers/fonts.js";
+import { fontUpload, metadataFont, requiredNames } from "./helpers/fonts.js";
 import { collectFonts } from "../packages/database/src/font-cleanup.js";
 import { RendererFontStore } from "../packages/renderer-core/src/font-store.js";
 import {
@@ -59,7 +59,7 @@ function fixture() {
     );
   return { db, store, root, clean };
 }
-it("reads collection faces with shared tables and rejects malformed directories and restricted embedding", () => {
+it("reads collection faces with shared tables and rejects malformed directories and unchecked edits", () => {
   const header = 20;
   const length = 12 + bytes.readUInt16BE(4) * 16;
   const data = Buffer.concat([
@@ -90,14 +90,156 @@ it("reads collection faces with shared tables and rejects malformed directories 
     2,
     bytes.readUInt32BE(bytes.indexOf("OS/2") + 8) + 8,
   );
-  expect(() => inspectFont("bad.ttf", restricted)).toThrow(/embedding/);
+  expect(() => inspectFont("bad.ttf", restricted)).toThrow(/checksum/);
   const corrupt = Buffer.from(bytes);
   corrupt[10000] = 255 - (bytes[10000] ?? 0);
   expect(() => inspectFont("bad.ttf", corrupt)).toThrow(/checksum/);
 });
+
+it("keeps embedded fields separate from declarations and charges the exact persisted bytes", async () => {
+  const { store, db, root } = fixture();
+  const text =
+    "SIL Open Font License, Version 1.1\r\n条件\tA\nSee https://example.invalid/";
+  const data = metadataFont(
+    [
+      ...requiredNames,
+      [5, "Version 3"],
+      [13, text],
+      [14, "https://ignored.invalid/"],
+    ],
+    0x102,
+  );
+  const font = await store.upload("user", declaration, data);
+  const saved = store.inspect("user", font.id);
+  expect(saved).toMatchObject({
+    ...declaration,
+    faces: [
+      {
+        version: "Version 3",
+        licenseName: "SIL Open Font License, Version 1.1",
+        licenseText: text,
+        fsType: 0x102,
+      },
+    ],
+  });
+  expect(JSON.stringify(saved)).not.toContain("ignored.invalid");
+  expect(readFileSync(join(root, "fonts", font.sha256))).toEqual(data);
+  expect(db.jobs.storageUsageForUser("user")).toBe(
+    data.length +
+      Buffer.byteLength(
+        JSON.stringify(saved.faces) + Object.values(declaration).join(""),
+      ),
+  );
+  expect(() => store.inspect("admin", font.id)).toThrow(/unavailable/);
+  expect(() =>
+    db.raw
+      .prepare("UPDATE font_versions SET faces_json='[]' WHERE id=?")
+      .run(font.id),
+  ).toThrow(/immutable/);
+});
+
+it("reads old faces without optional fields and leaves the stored selection unchanged", () => {
+  const { db, store } = fixture();
+  const id = newId("font");
+  const faces = JSON.stringify([
+    {
+      index: 0,
+      family: "Legacy",
+      style: "Regular",
+      postScriptName: "Legacy-Regular",
+      weight: 400,
+      fsType: 0,
+      outlines: "truetype",
+    },
+  ]);
+  db.fonts.reserve({
+    ...declaration,
+    id,
+    userId: "user",
+    sha256: sha256Hex(bytes),
+    size: bytes.length,
+    charge: bytes.length,
+    faces,
+  });
+  db.fonts.finish(id, "ready");
+  const font = store.inspect("user", id);
+  expect(font.faces[0]?.version).toBe("");
+  expect(font.faces[0]).not.toHaveProperty("licenseText");
+  expect(font).not.toHaveProperty("engines");
+  expect(
+    db.raw.prepare("SELECT faces_json FROM font_versions WHERE id=?").get(id)
+      ?.faces_json,
+  ).toBe(faces);
+});
+
+it("registers unknown version and licence independently, without resolving pointers", async () => {
+  const { store } = fixture();
+  const undecodable = Buffer.from([0xd8, 0]);
+  for (const value of [
+    "",
+    " \t",
+    "\0",
+    "\u202e",
+    undecodable,
+    Buffer.from([1]),
+    "字".repeat(4097),
+  ]) {
+    const data = metadataFont([...requiredNames, [5, value], [13, value]]);
+    const { faces } = await store.upload("user", declaration, data);
+    expect(faces[0]?.version).toBe("");
+    expect(faces[0]).not.toHaveProperty("licenseName");
+    expect(faces[0]).not.toHaveProperty("licenseText");
+  }
+  const read = (...extra: [number, string | Buffer][]) =>
+    inspectFont("File.ttf", metadataFont([...requiredNames, ...extra]))[0];
+  expect(read()).toMatchObject({ version: "" });
+  expect(read([5, "v1"], [13, undecodable])).toMatchObject({ version: "v1" });
+  expect(
+    read([5, undecodable], [13, "Example License\nSome terms."]),
+  ).toMatchObject({
+    version: "",
+    licenseName: "Example License",
+    licenseText: "Example License\nSome terms.",
+  });
+  expect(read([13, "Terms without a title"])).not.toHaveProperty("licenseName");
+  expect(read([13, "MIT License"])).toMatchObject({
+    licenseName: "MIT License",
+  });
+  expect(read([13, "MIT License"])).not.toHaveProperty("licenseText");
+  for (const url of [
+    "https://example.invalid/",
+    "ftp://example.invalid/file",
+    "file:///etc/passwd",
+    "//127.0.0.1",
+    "www.example.invalid",
+    "See https://example.invalid/",
+  ]) {
+    expect(read([14, url])).not.toHaveProperty("licenseText");
+    expect(read([13, url])).not.toHaveProperty("licenseText");
+  }
+  expect(read([13, '"'.repeat(12000)])).not.toHaveProperty("licenseText");
+});
+
+it("checks every optional offset and still requires valid Unicode names", () => {
+  for (const id of [5, 13, 14, 999]) {
+    const data = metadataFont([...requiredNames, [id, "X"]], 2, (table) =>
+      table.writeUInt16BE(65535, 6 + 3 * 12 + 10),
+    );
+    expect(() => inspectFont("Bad.ttf", data)).toThrow(/truncated/);
+  }
+  for (const [id] of requiredNames) {
+    const others = requiredNames.filter(([other]) => other !== id);
+    for (const data of [
+      metadataFont(others),
+      metadataFont([...others, [id, Buffer.from([0xd8, 0])]]),
+      metadataFont([...others, [id, "A".repeat(513)]]),
+    ])
+      expect(() => inspectFont("Bad.ttf", data)).toThrow(/font name/);
+  }
+});
 it("deduplicates concurrent uploads without sharing access or quota, protects disabled files during backup", async () => {
   const { db, root, store, clean } = fixture();
-  allowNextFontShare(db, "admin");
+  attachNextFontEvidence(db, "admin");
   const [a, b] = await Promise.all([
     store.upload("admin", declaration, bytes),
     store.upload("user", { ...declaration, version: "2" }, bytes),
@@ -163,7 +305,6 @@ it("lets another administrator manage a shared font after its uploader is demote
     createdBy: "test",
     timestamp: new Date().toISOString(),
   });
-  allowNextFontShare(db, "admin");
   const font = await store.upload("admin", declaration, bytes);
   expect(() => store.change("second", font.id, "disable")).toThrow(
     /unavailable/,
@@ -437,7 +578,6 @@ it("bounds full-size exports across stores through verification, delivery, cance
 
 it("rejects hostile pack entries and publishes nothing on late failure", async () => {
   const { db, store, root } = fixture();
-  allowNextFontShare(db, "admin");
   const font = await store.upload("admin", declaration, bytes);
   const file = { ...declaration, size: bytes.length, sha256: font.sha256 };
   const pack = (change: object) =>
@@ -445,7 +585,7 @@ it("rejects hostile pack entries and publishes nothing on late failure", async (
       Buffer.from(
         JSON.stringify({
           format: "font-pack-v1",
-          files: [file, { ...file, ...change }],
+          files: [file, { ...file, filename: "Second.ttf", ...change }],
         }) + "\n",
       ),
       bytes,
@@ -467,7 +607,9 @@ it("rejects hostile pack entries and publishes nothing on late failure", async (
     { link: "Regular.ttf" },
     { rights: { sharedUse: "allow" } },
     { compression: "gzip" },
-    { licenseText: "" },
+    { licenseText: " " },
+    { licenseText: "bad\0text" },
+    { licenseText: "条".repeat(21846) },
     { licenseName: " " },
     { size: 2 ** 32 },
     { size: 1 },
@@ -491,36 +633,36 @@ it("rejects hostile pack entries and publishes nothing on late failure", async (
   db.raw
     .exec(`CREATE TRIGGER fail_import BEFORE UPDATE OF state ON font_versions
     WHEN new.state='ready' AND new.version='second' BEGIN SELECT RAISE(ABORT,'fail second'); END;`);
-  await expect(
-    store.importPack("admin", packRequest(pack({ version: "second" }))),
-  ).rejects.toThrow(/fail second/);
+  const batch = pack({ version: "second", licenseText: "" });
+  await expect(store.importPack("admin", packRequest(batch))).rejects.toThrow(
+    /fail second/,
+  );
   expect(store.list("admin")).toEqual([font]);
   expect(readFileSync(join(root, "fonts", font.sha256)).equals(bytes)).toBe(
     true,
   );
   db.raw.exec("DROP TRIGGER fail_import");
-  const result = await store.importPack(
-    "admin",
-    packRequest(pack({ version: "second" })),
-  );
+  const result = await store.importPack("admin", packRequest(batch));
   expect(result.fontIds).toHaveLength(2);
-  expect(db.fonts.rights("admin", font.id).share).toBe("allow");
+  expect(db.fonts.rights("admin", font.id).record).toBeNull();
   for (const id of result.fontIds) {
     expect(db.fonts.rights("admin", id)).toMatchObject({
       record: null,
       share: "unknown",
-      officialPack: "unknown",
     });
-    expect(() => store.change("admin", id, "share")).toThrow(
-      expect.objectContaining({ code: "FORBIDDEN" }),
-    );
   }
   expect(store.inspect("admin", result.fontIds[1] ?? "")).toMatchObject({
     version: "second",
+    licenseName: declaration.licenseName,
+    licenseText: "",
     origin: "offline-pack",
     scope: "private",
   });
   expect(store.list("user")).toEqual([]);
+  const exported = await store.exportPack("admin", result.fontIds);
+  expect(Buffer.from(await exported.arrayBuffer())).toEqual(batch);
+  store.change("admin", result.fontIds[0] ?? "", "share");
+  expect(store.list("user")).toHaveLength(1);
 });
 
 it("reopens interrupted staging, checks references and repairs only expired temporary files", async () => {
@@ -651,7 +793,10 @@ it("rejects damaged CFF, variation axes, character ranges, headers and collectio
       fsType,
       restricted.readUInt32BE(bytes.indexOf("OS/2") + 8) + 8,
     );
-    expect(() => inspectFont("Bad.ttf", restricted)).toThrow(/embedding/);
+    expect(() => inspectFont("Bad.ttf", restricted)).toThrow(/checksum/);
+    expect(
+      inspectFont("Valid.ttf", metadataFont(requiredNames, fsType))[0]?.fsType,
+    ).toBe(fsType);
   }
 });
 
@@ -754,4 +899,219 @@ it("drops a canceled publication after reservation and retries without exposing 
   expect(readdirSync(join(root, "fonts"))).toEqual([]);
   expect(db.jobs.storageUsageForUser("user")).toBe(0);
   expect((await store.upload("user", declaration, bytes)).state).toBe("ready");
+});
+
+it("inspects a complete local batch, links matching styles only and publishes them together", async () => {
+  const { store, db, clean } = fixture();
+  const bold = readFileSync(
+    "apps/admin-web/node_modules/pdfjs-dist/standard_fonts/LiberationSans-Bold.ttf",
+  );
+  const pair = readFileSync("tests/fixtures/managed-fonts/Pair.ttc");
+  function batch(extra?: Buffer) {
+    const bodies = extra ? [bytes, bold, extra] : [bytes, bold];
+    const files = bodies.map((data, i) => ({
+      ...declaration,
+      filename: i === 0 ? "Regular.ttf" : i === 1 ? "Bold.ttf" : "Pair.ttc",
+      size: data.length,
+      sha256: sha256Hex(data),
+    }));
+    return packRequest(
+      Buffer.concat([
+        Buffer.from(JSON.stringify({ format: "font-pack-v1", files }) + "\n"),
+        ...bodies,
+      ]),
+    );
+  }
+  const choose = vi.fn(() => ["Liberation Sans"]);
+  await expect(
+    store.importLocalFamily(
+      "admin",
+      batch(Buffer.from("bad")),
+      choose,
+      () => {},
+    ),
+  ).rejects.toThrow();
+  expect(choose).not.toHaveBeenCalled();
+  await expect(
+    store.importLocalFamily(
+      "admin",
+      batch(pair),
+      () => ["ProofTTCFirst"],
+      () => {},
+    ),
+  ).rejects.toThrow();
+  expect(store.list("admin")).toEqual([]);
+  const { id } = await store.importLocalFamily(
+    "admin",
+    batch(pair),
+    choose,
+    () => {},
+  );
+  expect(choose).toHaveBeenCalledOnce();
+  expect(store.familyPage("admin", "private").items).toMatchObject([
+    { name: "Liberation Sans", count: 2 },
+  ]);
+  expect(fontBackupRows(db.raw)).toHaveLength(2);
+  store.change("admin", id, "share");
+  expect(store.list("user")).toHaveLength(2);
+  store.change("admin", id, "delete");
+  await clean();
+  expect(store.list("admin")).toEqual([]);
+  await store.importLocalFamily("admin", batch(), choose, () => {});
+  expect(choose).toHaveBeenCalledOnce();
+});
+
+it("accepts local collection aliases and checks all independently uploaded files before selection", async () => {
+  const { store, db } = fixture();
+  const upload = (filename: string, data: Buffer) =>
+    packRequest(
+      Buffer.concat([
+        Buffer.from(JSON.stringify({ ...declaration, filename }) + "\n"),
+        data,
+      ]),
+    );
+  const pair = readFileSync("tests/fixtures/managed-fonts/Pair.ttc");
+  const choose = vi.fn(() => ["ProofTTCFirst", "ProofTTCSecond"]);
+  await expect(
+    store.importLocalFamily(
+      "admin",
+      Array.from({ length: 65 }, () => upload("Pair.otc", pair)),
+      choose,
+      () => {},
+    ),
+  ).rejects.toMatchObject({ code: "FONT_LIMIT", details: { unit: "files" } });
+  await expect(
+    store.importLocalFamily(
+      "admin",
+      [upload("Pair.otc", pair), upload("Bad.ttf", Buffer.from("bad"))],
+      choose,
+      () => {},
+    ),
+  ).rejects.toThrow();
+  expect(choose).not.toHaveBeenCalled();
+  expect(fontBackupRows(db.raw)).toEqual([]);
+  await store.importLocalFamily(
+    "admin",
+    [upload("Pair.otc", pair), upload("Regular.ttf", bytes)],
+    choose,
+    () => {},
+  );
+  expect(choose).toHaveBeenCalledOnce();
+  expect(store.familyPage("admin", "private").items).toMatchObject([
+    { names: ["ProofTTCFirst", "ProofTTCSecond"], fileCount: 1, faceCount: 2 },
+  ]);
+  expect(store.list("admin").map((font) => font.filename)).toEqual([
+    "Pair.ttc",
+  ]);
+  expect(fontBackupRows(db.raw)).toHaveLength(1);
+});
+
+it("keeps private local families under the upload permission and rolls back a failed final publication", async () => {
+  const { store, db } = fixture();
+  const bold = readFileSync(
+    "apps/admin-web/node_modules/pdfjs-dist/standard_fonts/LiberationSans-Bold.ttf",
+  );
+  const upload = (filename: string, data: Buffer) =>
+    packRequest(
+      Buffer.concat([
+        Buffer.from(
+          JSON.stringify({
+            filename,
+            version: "",
+            licenseName: "",
+            licenseText: "",
+          }) + "\n",
+        ),
+        data,
+      ]),
+    );
+  const choose = vi.fn(() => ["Liberation Sans"]);
+  const add = () =>
+    store.importLocalFamily(
+      "user",
+      [upload("Regular.ttf", bytes), upload("Bold.ttf", bold)],
+      choose,
+      () => {},
+    );
+  await expect(
+    store.importLocalFamily("user", packRequest(bytes), choose, () => {}),
+  ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  db.raw.exec(`CREATE TRIGGER stop_last BEFORE UPDATE OF state ON font_versions
+    WHEN NEW.state='ready' AND NEW.filename='Bold.ttf'
+    BEGIN SELECT RAISE(ABORT,'stop last'); END;`);
+  await expect(add()).rejects.toThrow(/stop last/);
+  expect(store.list("user")).toEqual([]);
+  expect(db.raw.prepare("SELECT * FROM font_local_members").all()).toEqual([]);
+  expect(fontBackupRows(db.raw)).toEqual([]);
+  db.raw.exec("DROP TRIGGER stop_last");
+  const { id } = await add();
+  expect(choose).not.toHaveBeenCalled();
+  expect(store.familyPage("user", "private").items).toMatchObject([
+    { id, source: "manual", fileCount: 2, faceCount: 2, count: 2 },
+  ]);
+  expect(store.list("admin")).toEqual([]);
+  expect(() => store.change("user", id, "share")).toThrow();
+  expect(fontBackupRows(db.raw)).toHaveLength(2);
+  store.change("user", id, "delete");
+  expect(store.list("user")).toEqual([]);
+});
+
+it("keeps the original local collection spelling and rejects collisions before publishing any file", async () => {
+  const { store, db, clean } = fixture();
+  const pair = readFileSync("tests/fixtures/managed-fonts/Pair.otc");
+  const upload = (filename: string) =>
+    packRequest(
+      Buffer.concat([
+        Buffer.from(JSON.stringify({ ...declaration, filename }) + "\n"),
+        pair,
+      ]),
+    );
+  for (const names of [
+    ["Pair.OTC", "pAir.ttc"],
+    ["Pair.ttc", "Pair.ttc"],
+    ["Pair.ttf", "Pair.ttf"],
+    ["a.TTF", "A.ttf"],
+  ]) {
+    const files = names.map((filename) => ({
+      ...declaration,
+      filename,
+      size: pair.length,
+      sha256: sha256Hex(pair),
+    }));
+    const pack = packRequest(
+      Buffer.concat([
+        Buffer.from(JSON.stringify({ format: "font-pack-v1", files }) + "\n"),
+        pair,
+        pair,
+      ]),
+    );
+    for (const add of [
+      () => store.importPack("admin", pack),
+      () =>
+        store.importLocalFamily(
+          "user",
+          files.map((f) => upload(f.filename)),
+          () => [],
+          () => {},
+        ),
+    ])
+      await expect(add()).rejects.toMatchObject({
+        code: "FONT_FILENAME_CONFLICT",
+      });
+    expect(fontBackupRows(db.raw)).toEqual([]);
+  }
+  const row = await store.uploadStream("user", upload("Pair.OTC"));
+  expect(row).toMatchObject({ filename: "Pair.ttc", sha256: sha256Hex(pair) });
+  const original = () =>
+    db.raw
+      .prepare(
+        "SELECT original_filename FROM font_collection_names WHERE font_id=?",
+      )
+      .get(row.id);
+  expect(original()?.original_filename).toBe("Pair.OTC");
+  expect(() => db.raw.exec("DELETE FROM font_collection_names")).toThrow();
+  expect(fontBackupRows(db.raw)).toHaveLength(1);
+  store.change("user", row.id, "delete");
+  await clean();
+  expect(original()).toBeUndefined();
 });

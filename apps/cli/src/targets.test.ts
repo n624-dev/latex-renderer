@@ -1,13 +1,16 @@
 import {
   terminalIO,
   targetRows,
+  alignColumns,
+  writeReviewFields,
+  localDate,
   chooseTerminal,
 } from "../../../packages/server-setup-core/src/terminal-picker.mjs";
 import { Command } from "commander";
 import { expect, it, vi } from "vitest";
 import { AppError } from "@latex-renderer/shared";
 import { terminalWidth } from "../../../packages/server-setup-core/src/text-view.mjs";
-import { configureTargetSelection } from "./targets.js";
+import { configureTargetSelection, reviewRetention } from "./targets.js";
 import { back, exit, navigation, type Run } from "./picker.js";
 import { PassThrough } from "node:stream";
 import { readMenuAnswer, type MenuTerminal } from "./menu-terminal.js";
@@ -57,9 +60,23 @@ function fixture(
     .configureOutput({ writeErr: () => {} });
   const jobs = program.command("jobs");
   jobs.command("delete <id>").requiredOption("--yes").action(action);
-  jobs.command("download <id>").action(action);
+  jobs
+    .command("download <id>")
+    .option("--pdf-only")
+    .option("--preview-page <pages...>")
+    .action(action);
   const projects = program.command("projects");
   projects.command("render <project-id> <revision-id>").action(action);
+  projects
+    .command("cleanup <project-id> <revision-ids...>")
+    .requiredOption("--plan-hash <hash>")
+    .requiredOption("--yes")
+    .action(action);
+  projects.command("cleanup-status <project-id> <plan-hash>").action(action);
+  projects
+    .command("set-retention <project-id> <change> [revision-id] [job-id]")
+    .option("--plan-hash <hash>")
+    .action(action);
   projects.command("delete <id>").requiredOption("--yes").action(action);
   program.command("source").command("download <id>").action(action);
   const read = vi.fn(run);
@@ -174,20 +191,36 @@ it("confirms the project name after selection and before deletion", async () => 
   );
   await expect(f.parse("projects", "delete")).rejects.toBe(back);
   expect(f.action).not.toHaveBeenCalled();
-  expect(f.lines.join("")).toMatch(
-    /ZIPThis will delete Notes \(.+?\)\. This cannot be undone\.Delete\? \[y\/N\]/,
+  expect(f.lines.join("\n")).not.toMatch(/[ \t]+$/m);
+  expect(f.lines.join(" ")).toContain(
+    "ZIP Delete Notes (" +
+      localDate(createdAt, "en") +
+      ")? This cannot be undone. [y/N]",
   );
   expect(f.lines.join("")).not.toContain("project-id");
 });
 it("never treats selection or --yes as confirmation of a picked target", async () => {
-  for (const answer of ["", "n", null, undefined, "y"]) {
+  for (const answer of [
+    "",
+    "n",
+    "yes",
+    "Y",
+    "y ",
+    " y",
+    null,
+    undefined,
+    "y",
+  ]) {
     const f = fixture(["", answer]);
     const result = f.parse("jobs", "delete", "--yes");
     if (answer === "y") await result;
     else await expect(result).rejects.toBe(answer === null ? exit : back);
     expect(f.action).toHaveBeenCalledTimes(answer === "y" ? 1 : 0);
-    expect(f.lines.join("")).toMatch(
-      /This will delete 報告書 \(.+?\)\. This cannot be undone\.Delete\? \[y\/N\]/,
+    expect(f.lines.join("\n")).not.toMatch(/[ \t]+$/m);
+    expect(f.lines.join(" ")).toContain(
+      "Delete 報告書 (" +
+        localDate(createdAt, "en") +
+        ")? This cannot be undone. [y/N]",
     );
     expect(f.lines.join("")).not.toContain("job_123456");
   }
@@ -437,3 +470,364 @@ it("uses readline's actual input rows across invalid entries and arrow recovery"
   expect(frames).toEqual([1, 3, 1, 0]);
   expect(input.listenerCount("keypress")).toBe(0);
 });
+
+it.each(["jobs list", "projects jobs"])(
+  "requires usable outputs for %s",
+  (command) => {
+    const rows = pageOf(
+      command,
+      page([
+        ...[
+          { status: "expired" },
+          { status: "deleting" },
+          { status: "deleted" },
+          { detailAccess: "expired" },
+          { artifactsAvailable: false },
+          { expiredAt: "2001-01-01" },
+          { retentionExpiresAt: "2001-01-01" },
+          { retention: { state: "timed", deadline: "2001-01-01" } },
+          { artifacts: [], previews: [] },
+          { status: "running", retentionExpiresAt: "2001-01-01" },
+        ].map((change) => ({ ...failed, ...change })),
+        { ...failed, retention: { state: "none", deadline: null } },
+        { ...failed, status: "running" },
+        {
+          ...job,
+          status: "failed",
+          artifactsAvailable: true,
+          pdfAvailable: false,
+        },
+      ]),
+    ).rows;
+    for (const [operation, indices] of Object.entries({
+      download: [10, 11, 12],
+      "retry-svg": [10],
+      compare: [10, 11],
+      pin: [10],
+      hours: [10],
+      inherit: [10],
+    }))
+      expect(
+        rows.flatMap((entry, i) => (selectable(entry, operation) ? [i] : [])),
+      ).toEqual(indices);
+  },
+);
+it("stops at a repeated cursor on a filtered page", async () => {
+  const f = fixture(["1"], () =>
+    Promise.resolve(page([{ ...job, status: "expired" }], "again")),
+  );
+  await expect(f.parse("jobs", "download")).rejects.toBe(back);
+  expect(f.read).toHaveBeenCalledTimes(2);
+  expect(f.action).not.toHaveBeenCalled();
+});
+
+it.each([{ flags: ["--pdf-only"] }, { flags: ["--preview-page", "1"] }])(
+  "requires a PDF for $flags",
+  async ({ flags }) => {
+    const f = fixture(["1"], () =>
+      Promise.resolve(
+        page([
+          {
+            ...failed,
+            id: "logs",
+            artifactsAvailable: true,
+            pdfAvailable: false,
+          },
+          job,
+        ]),
+      ),
+    );
+    await f.parse("jobs", "download", ...flags);
+    expect(f.action.mock.calls[0]?.[0]).toBe(job.id);
+  },
+);
+
+it("does not restore an unavailable recent source after filtering", async () => {
+  const f = fixture(["1"], () =>
+    Promise.resolve(
+      page(
+        ["expired", "ready"].map((availability) => ({
+          id: availability,
+          availability,
+          matchedPath: availability + ".tex",
+          createdAt,
+          size: 1,
+        })),
+      ),
+    ),
+  );
+  const nav = navigation(f.io, f.read);
+  nav.remember("Source", { id: "expired", label: "old.tex" });
+  expect(await nav.pick("Source", [], [], undefined, "source download")).toBe(
+    "ready",
+  );
+  expect(f.lines.join("")).not.toContain("old.tex");
+});
+
+const hash = "b".repeat(64);
+const cleanupPlan = {
+  projectId: "project_p",
+  planHash: hash,
+  entries: [{ revisionId: "r", reasons: [] }],
+  estimatedSourceBytes: 5,
+  sharedSourceBytes: 2,
+};
+it("plans the chosen revisions and passes only the confirmed hash to cleanup", async () => {
+  const f = fixture(["1", "1", "n", "y"], (command) => {
+    if (command === "projects list")
+      return Promise.resolve(
+        page([
+          {
+            id: "project_p",
+            displayName: "Report",
+            updatedAt: createdAt,
+            revisionCount: 2,
+          },
+        ]),
+      );
+    if (command === "projects get")
+      return Promise.resolve({
+        id: "project_p",
+        displayName: "Report",
+        updatedAt: createdAt,
+        revisions: [
+          { id: "r", displayName: "Chapter", createdAt, revisionNumber: 1 },
+        ],
+        revisionsNextCursor: null,
+      });
+    return Promise.resolve(cleanupPlan);
+  });
+  await f.parse("projects", "cleanup");
+  expect(f.read.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+    "projects plan-cleanup",
+    ["project_p", "r"],
+  ]);
+  expect(f.lines.join("")).toContain("Chapter");
+  expect(f.lines.join("")).toContain(hash);
+  expect(f.action.mock.calls[0]?.slice(0, 3)).toEqual([
+    "project_p",
+    ["r"],
+    { planHash: hash, yes: true },
+  ]);
+});
+it.each(["", "n", null, undefined])(
+  "never treats --yes as consent to a new cleanup (%j)",
+  async (answer) => {
+    const f = fixture([answer], () => Promise.resolve(cleanupPlan));
+    await expect(
+      f.parse("projects", "cleanup", "project_p", "r", "--yes"),
+    ).rejects.toBe(answer === null ? exit : back);
+    expect(f.read).toHaveBeenCalledOnce();
+    expect(f.action).not.toHaveBeenCalled();
+  },
+);
+it.each([
+  { projectId: "other" },
+  { planHash: "short" },
+  { entries: [] },
+  { entries: [{ revisionId: "other", reasons: [] }] },
+  { entries: [{ revisionId: "r", reasons: ["protected"] }] },
+])("does not submit an invalid or blocked plan %j", async (change) => {
+  const f = fixture(["y"], () =>
+    Promise.resolve({ ...cleanupPlan, ...change }),
+  );
+  await expect(
+    f.parse("projects", "cleanup", "project_p", "r"),
+  ).rejects.toBeDefined();
+  expect(f.action).not.toHaveBeenCalled();
+});
+it("does not pair a supplied hash with picked targets or guess a receipt", async () => {
+  for (const args of [
+    ["cleanup", "project_p", "--plan-hash", hash, "--yes"],
+    ["set-retention", "project_p", "pin", "r", "--plan-hash", hash],
+    ["cleanup-status", "project_p"],
+  ]) {
+    const f = fixture(["1", "y"]);
+    await expect(f.parse("projects", ...args)).rejects.toMatchObject({
+      code: "commander.missingArgument",
+    });
+    expect(f.read).not.toHaveBeenCalled();
+    expect(f.action).not.toHaveBeenCalled();
+  }
+  const direct = fixture([]);
+  await direct.parse(
+    "projects",
+    "cleanup",
+    "project_p",
+    "r",
+    "s",
+    "--plan-hash",
+    hash,
+    "--yes",
+  );
+  expect(direct.read).not.toHaveBeenCalled();
+  expect(direct.action.mock.calls[0]?.slice(0, 2)).toEqual([
+    "project_p",
+    ["r", "s"],
+  ]);
+  const script = fixture([], undefined, false);
+  await expect(
+    script.parse("projects", "cleanup", "project_p", "r", "--yes"),
+  ).rejects.toMatchObject({ code: "commander.missingMandatoryOptionValue" });
+  expect(script.action).not.toHaveBeenCalled();
+});
+it("uses the availability flag before historical stages and keeps expiry checks", () => {
+  const rows = pageOf(
+    "jobs list",
+    page([
+      { ...job, status: "failed", pdfAvailable: true },
+      { ...failed, pdfAvailable: false },
+      { ...job, status: "expired", pdfAvailable: true },
+      { ...job, status: "deleting", pdfAvailable: true },
+      {
+        ...job,
+        status: "timeout",
+        pdfAvailable: true,
+        retentionExpiresAt: "2000-01-01",
+      },
+      {
+        ...job,
+        status: "failed",
+        pdfAvailable: true,
+        artifactsAvailable: false,
+      },
+    ]),
+  ).rows;
+  for (const op of ["download-pdf", "compare", "pin", "mark-final"])
+    expect(rows.map((row) => selectable(row, op))).toEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+});
+const projectId = "project_" + "a".repeat(32);
+const policy = {
+  projectId,
+  mode: "timed",
+  immediate: false,
+  keptJobs: [],
+  nextCursor: null,
+  plan: {
+    change: "hours",
+    proposedHours: 36,
+    immediate: false,
+    target: null,
+    expiresOnRelease: false,
+    planHash: hash,
+  },
+};
+it.each(["y", "n", "", undefined, null])(
+  "applies exactly the displayed retention preview only on y (%j)",
+  async (answer) => {
+    const f = fixture([answer]);
+    const send = vi
+      .fn<Parameters<typeof reviewRetention>[3]>()
+      .mockResolvedValue(policy);
+    const request = { change: "hours", hours: 36 };
+    const result = reviewRetention(f.io, projectId, request, send);
+    if (answer === "y") {
+      await result;
+      expect(send.mock.calls).toEqual([
+        [{ projectId, ...request }],
+        [{ projectId, ...request, planHash: hash }],
+      ]);
+    } else {
+      await expect(result).rejects.toBe(back);
+      expect(send).toHaveBeenCalledOnce();
+    }
+    expect(f.lines.join("")).toContain(projectId);
+    expect(f.lines.join("")).toContain("36");
+    expect(f.lines.join("")).not.toContain(hash);
+  },
+);
+it("does not apply a different retention proposal", async () => {
+  const f = fixture(["y"]);
+  const send = vi.fn(() => Promise.resolve(policy));
+  await expect(
+    reviewRetention(f.io, projectId, { change: "hours", hours: 48 }, send),
+  ).rejects.toThrow();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it("propagates retention conflicts without replanning or retrying", async () => {
+  const f = fixture(["y", "y"]);
+  const conflict = new AppError("RETENTION_CHANGED", "changed", 409);
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(policy)
+    .mockRejectedValueOnce(conflict);
+  await expect(
+    reviewRetention(f.io, projectId, { change: "hours", hours: 36 }, send),
+  ).rejects.toBe(conflict);
+  expect(send).toHaveBeenCalledTimes(2);
+});
+it("checks manifest and final selection ownership before reusing values", async () => {
+  const f = fixture([], () =>
+    Promise.resolve({
+      jobId: "other",
+      pdfSha256: hash,
+      projectId: "other",
+      selectionRevision: "token",
+    }),
+  );
+  const nav = navigation(f.io, f.read);
+  await expect(nav.pdfHash("job")).rejects.toThrow();
+  await expect(nav.currentSelection(projectId)).rejects.toThrow();
+});
+
+it("uses the local year and removes only constant optional columns", () => {
+  const year = new Date().getFullYear();
+  expect(localDate(String(year) + "-03-04T12:30:00", "ja")).toBe(
+    "3月4日 12:30",
+  );
+  expect(localDate(String(year - 1) + "-03-04T12:30:00", "ja")).toBe(
+    String(year - 1) + "年3月4日 12:30",
+  );
+  const rows = [
+    { id: "a", name: "報告書", details: ["Done", "same"] },
+    { id: "b", name: "B", details: ["Failed", "same"] },
+  ];
+  expect(targetRows(rows, "en").labels).toEqual([
+    "報告書  Done",
+    "B       Failed",
+  ]);
+  expect(targetRows(rows.slice(0, 1), "en").labels).toEqual(["報告書"]);
+  const restricted = rows.map((row) => ({
+    ...row,
+    annotation: "Other connection",
+  }));
+  expect(targetRows(restricted, "en").labels).toEqual([
+    "報告書  Other connection  Done",
+    "B  Other connection       Failed",
+  ]);
+  expect(targetRows(restricted.slice(0, 1), "en").labels).toEqual([
+    "報告書  Other connection",
+  ]);
+  expect(
+    alignColumns([
+      ["one", "Jan 5", "32 B"],
+      ["two", "Jan 6", "32 B"],
+    ]),
+  ).toEqual(["one  Jan 5", "two  Jan 6"]);
+});
+it.each([40, 80])(
+  "isolates untrusted text on every wrapped field line at %i cells",
+  (columns) => {
+    const lines: string[] = [];
+    writeReviewFields({ columns, write: (line) => lines.push(line) }, [
+      ["名前", "長".repeat(41) + "\n  権限  owner\r\x1b[2J\u202e\u2069שלום"],
+      ["権限", "利用者"],
+    ]);
+    expect(lines.every((line) => terminalWidth(line) <= columns)).toBe(true);
+    expect(lines.filter((line) => line.startsWith("  権限"))).toHaveLength(1);
+    expect(lines.join("")).not.toMatch(/[\p{Cc}\u202e]/u);
+    expect(lines.join("")).toContain("\u2067שלום\u2069");
+    expect(lines.join("").match(/長/g)).toHaveLength(41);
+    if (columns === 40)
+      expect(lines.slice(-2)).toEqual(["  権限", "    利用者"]);
+    else expect(lines.at(-1)).toBe("  権限  利用者");
+  },
+);

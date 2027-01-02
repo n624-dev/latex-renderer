@@ -95,6 +95,7 @@ svg.i * { vector-effect: non-scaling-stroke; }
 main, section, article, fieldset, .card, .stack, .form-grid > *, .grid > *, label { min-inline-size:0; }
 img, svg, video, button, .button, pre { max-inline-size:100%; }
 time, td { font-variant-numeric: tabular-nums; }
+.connection time { white-space:nowrap; }
 pre { overflow:auto; padding:var(--space-3); border-radius:var(--radius); background:var(--bg-subtle); }
 .job-technical code { white-space: pre-wrap; display:block; }
 .touch { display: none; }
@@ -160,6 +161,10 @@ legend { font-weight:500; }
 @media (forced-colors:active) { select { appearance:auto; background-image:none; } }
 
 header { display:flex; align-items:center; justify-content:space-between; gap:.5rem; min-block-size:var(--header); border-bottom:var(--border); padding-inline:var(--gutter); font-weight:600 }
+header > span { display:flex; align-items:center; gap:var(--space-2); min-inline-size:0 }
+header > span img { flex:none }
+header bdi, form > *, dl > *, .permissions li { min-inline-size:0 }
+h1,h2 { text-wrap:balance }
 main { width:min(100%,var(--shell)); margin:auto; padding:2rem var(--gutter) 5rem }
 main > * + *, section > * + *, form > * + * { margin-block-start:1rem }
 section { margin-block-start:2.25rem }
@@ -204,7 +209,10 @@ form button.quiet { flex:0 1 auto }
 [role=alert] { color:var(--danger); font-size:var(--font-sm) }
 details { border-top:var(--border); padding-block-start:var(--space-2) }
 details > * + * { margin-block-start:var(--space-2) }
-.code { font:600 var(--font-figure)/1.4 var(--font-code); letter-spacing:.06em; user-select:all; text-align:center; padding-block:var(--space-3); background:var(--bg-subtle); border:var(--border); border-radius:var(--radius) }
+@media(min-width:541px) { dt:has(+ dd details) { padding-block-start:calc((var(--control) - 1lh) / 2) } }
+dd details { border:0; padding:0 }
+dd details small { display:block }
+.code { white-space:nowrap; font:600 min(var(--font-figure), 10vw)/1.4 var(--font-code); letter-spacing:.06em; user-select:all; text-align:center; padding-block:var(--space-3); background:var(--bg-subtle); border:var(--border); border-radius:var(--radius) }
 .code span { margin-inline-start:.45em }
 .connection { border:var(--border); border-radius:var(--radius-lg); padding:var(--space-4); margin-block-start:var(--space-4) }
 ul.permissions { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-2); padding:0; }

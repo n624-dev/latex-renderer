@@ -754,17 +754,35 @@ Nested Node verification uses the checked executable and module snapshot.
 The helper starts isolated builds with the selected runtime and uses
 absolute system commands for service management, files and archives.
 
-In v1.13, only `backup request` gains one read-only command to check the
-next automatic backup time. The dispatcher requires this exact argument order
-and property list.
+In v1.13, only `backup request` can use these additional read-only queries
+for the next automatic backup, the effective success trigger and the last
+verification result. Each requires the exact argument order and property list.
 
 ```sh
 /usr/bin/systemctl show --property=LoadState,UnitFileState,ActiveState,NextElapseUSecRealtime latex-renderer-backup.timer
+/usr/bin/systemctl show --property=ActiveState,Result,InvocationID,OnSuccess latex-renderer-backup.service
+/usr/bin/systemctl show --timestamp=us --property=ActiveState,Result,InvocationID,InactiveExitTimestamp,LoadState latex-renderer-backup-verify.service
 ```
 
-The request cannot list jobs, query other timers or change timers. Existing
-permissions to start and inspect the backup and verification services stay
-the same. Older host policies can leave the next backup time unavailable.
+The request cannot list jobs, query other timers or change timers. Start
+permissions are unchanged. The verification start is the transition out of
+inactive or failed, before credential setup. A finish time alone cannot
+identify the archive if another backup completed during the check.
+
+Each request uses the host entry in
+`/usr/local/libexec/latex-renderer-updater-slot-entry.mjs`. A forward
+deployment runs `install-updater.mjs` from `prepare-host.sh` before switching
+the application. It publishes that entry atomically before nominating the
+new controller. An in-flight request can still use its original snapshot.
+Restarting the controller does not replace a pinned older policy. Application
+rollback can preserve the verified host policy. A matching installation or
+pending Updater activation installs the entry again.
+
+The v1.12.2 policy permits the basic service state and result, optionally
+with the invocation ID. It cannot establish the effective trigger or the
+verification start time. While those reads are denied, status reports
+`unknown`, automatic catch-up is suspended and verification incidents stay
+unchanged. The success trigger and explicit manual starts still work.
 
 The signed APT launcher can provision an empty host with its bundled tools.
 For an installed host it enters the guard for root commands and forwards

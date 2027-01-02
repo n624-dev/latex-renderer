@@ -42,7 +42,9 @@ import { LocalRelayGrants } from "../apps/remote-mcp/src/relay-grants.js";
 import {
   attachmentChunkBytes,
   attachmentFrameBytes,
+  rendererRelayAgentDownloadPath,
   rendererRelayAgentPaths,
+  type RendererRelayDownloadRequest,
 } from "../packages/contracts/src/renderer-relay.js";
 import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
@@ -1668,6 +1670,169 @@ it.skipIf(!hasPreviousRelay)(
     expect(destination.requests).toHaveLength(0);
   },
 );
+
+// Occupy both agent slots until release, and count the refusals meanwhile.
+async function busyAgent(f: Awaited<ReturnType<typeof fixture>>) {
+  const events = new EventEmitter();
+  const serve = f.localFetch.getMockImplementation();
+  if (!serve) throw new Error("Missing Renderer fixture");
+  const released = once(events, "release");
+  let held = 0;
+  f.localFetch.mockImplementation(async (url, init) => {
+    if (
+      typeof init?.body === "string" &&
+      init.body.includes('"get_renderer_capabilities"')
+    ) {
+      held++;
+      await released;
+    }
+    return serve(url, init);
+  });
+  const calls: Promise<unknown>[] = [];
+  // A request that is just finishing can still refuse the first attempts.
+  while (held < 2) {
+    const before = held;
+    const call = f.invoke("get_renderer_capabilities", {});
+    calls.push(call);
+    await Promise.race([
+      call,
+      vi.waitFor(() => expect(held).toBeGreaterThan(before), 5000),
+    ]);
+  }
+  const received = vi.spyOn(RelayRpc.prototype, "receive");
+  onTestFinished(async () => {
+    events.emit("release");
+    await Promise.all(calls);
+  });
+  return {
+    refused: () =>
+      vi.waitFor(
+        () =>
+          expect(
+            received.mock.calls.filter(([wire]) =>
+              wire.includes('"error":"busy"'),
+            ).length,
+          ).toBeGreaterThan(1),
+        5000,
+      ),
+    release: () => events.emit("release"),
+  };
+}
+
+async function busyDownload(
+  options: Parameters<typeof fixture>[1] = {},
+  lifetimeMs = 60_000,
+) {
+  const f = await fixture((_req, res) => res.end(), {
+    concurrency: 6,
+    agentCapacity: 2,
+    maxDownloadBytes: 2 * 1024 ** 2,
+    ...options,
+  });
+  const bytes = randomBytes(1024 ** 2 + 1);
+  const sha256 = sha256Hex(bytes);
+  const reads: number[] = [];
+  const serve = f.localFetch.getMockImplementation();
+  if (!serve) throw new Error("Missing Renderer fixture");
+  f.localFetch.mockImplementation((url, init) => {
+    if (!(
+      typeof url === "string" && url.endsWith(rendererRelayAgentDownloadPath)
+    ))
+      return serve(url, init);
+    if (typeof init?.body !== "string")
+      throw new Error("Expected a JSON download request");
+    const { offset, limit } = JSON.parse(
+      init.body,
+    ) as RendererRelayDownloadRequest;
+    if (limit) reads.push(offset);
+    return Promise.resolve(
+      Response.json({
+        sha256,
+        offset,
+        size: bytes.length,
+        mimeType: "application/pdf",
+        data: bytes.subarray(offset, offset + limit).toString("base64"),
+      }),
+    );
+  });
+  const ticket = new RelayReferences(Buffer.alloc(32, 7)).seal(
+    f.auth,
+    `download:${f.auth.id}`,
+    JSON.stringify({
+      target: {
+        kind: "artifact",
+        jobId: `job_${"a".repeat(32)}`,
+        path: "result.pdf",
+        sha256,
+      },
+      expires: Date.now() + lifetimeMs,
+    }),
+  );
+  const caller = new AbortController();
+  const incoming = new Request(`${f.origin}/downloads/${f.auth.id}/${ticket}`);
+  Object.defineProperty(incoming, "signal", { value: caller.signal });
+  const response = await f.gateway.fetch(incoming);
+  expect(response.status).toBe(200);
+  return { ...f, bytes, reads, caller, response, agent: await busyAgent(f) };
+}
+
+it.each(hasPreviousRelay ? ["current", "v1.7.8"] : ["current"])(
+  "finishes a started download after other operations leave a busy %s agent",
+  async (version) => {
+    const f = await busyDownload(
+      version === "current"
+        ? {}
+        : {
+            agent: (
+              await previousRelay<{ createAgent: typeof createAgent }>(
+                "public-mcp-agent",
+                "agent",
+              )
+            ).createAgent,
+          },
+    );
+    const body = f.response.arrayBuffer();
+    await f.agent.refused();
+    f.agent.release();
+    expect(f.bytes.equals(Buffer.from(await body))).toBe(true);
+    // A refused chunk never reaches the Renderer, so each is read once.
+    expect(f.reads).toEqual([0, 512 * 1024, 1024 ** 2]);
+  },
+);
+
+it.each(["cancellation", "disconnection", "revocation", "expiry"])(
+  "stops a download that waits for a busy agent on %s",
+  async (end) => {
+    const f = await busyDownload({}, end === "expiry" ? 4000 : 60_000);
+    const body = f.response.arrayBuffer();
+    const failed = expect(body).rejects.toThrow();
+    await f.agent.refused();
+    if (end === "cancellation") f.caller.abort();
+    if (end === "disconnection") f.stop.abort();
+    if (end === "revocation")
+      f.store.revokeAuthorization(f.auth.id, Date.now());
+    await failed;
+    f.agent.release();
+    await delay(1200);
+    expect(f.reads).toEqual([0]);
+  },
+);
+
+it("finishes a native upload after other operations leave a busy agent", async () => {
+  const f = await fixture((_req, res) => res.end(), {
+    concurrency: 6,
+    agentCapacity: 2,
+    nativeUploads: true,
+  });
+  await checkCapabilities(f, true, true);
+  const { reserve, put } = nativeUploads(f, new Uint8Array(900 * 1024));
+  const url = await reserve();
+  const agent = await busyAgent(f);
+  const pending = put(url);
+  await agent.refused();
+  agent.release();
+  expect((await pending).status).toBe(204);
+});
 
 it.skipIf(!hasPreviousRelay)(
   "requires Renderer support even with a current agent and gateway",

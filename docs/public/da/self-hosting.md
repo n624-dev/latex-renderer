@@ -4,10 +4,10 @@ category: Egen server
 title: Drift af LaTeX Renderer på din egen server
 description: Vælg en understøttet konfiguration, klargør værten, og installér tjenesten med opdateringer og sikkerhedskopiering.
 navOrder: 63
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "9495eacbaa26"
-translatedFrom: "177a5a6c6278"
+revision: "6dfdb24bb73c"
+translatedFrom: "59e725762d10"
 ---
 
 ## Installationsmuligheder {#現在の提供状況}
@@ -143,7 +143,7 @@ Med en udgående agent henter gatewayen filerne. Mangler `GATEWAY_FILE_ORIGINS`,
 
 - [Grænser for vedhæftede filer](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Overførsel via agent (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - Kald deler `GATEWAY_MAX_OPERATIONS` (256 pr. proces) og `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (normalt 32 pr. profil). `0` fjerner den pågældende grænse. Hæv eller fjern en gammel `GATEWAY_MAX_OPERATIONS=2` for at tillade mere end to kald.
-- `GATEWAY_QUEUE_WAIT_MS` tillader normalt 10000 ms ventetid. `0` giver straks afslag. `GATEWAY_MAX_QUEUED` (16 i alt) og `GATEWAY_MAX_QUEUED_PER_PROFILE` (normalt 4 pr. profil) begrænser køen. Hvis køen er fuld eller ventetiden udløber, svarer gatewayen med `gateway_busy`.
+- `GATEWAY_QUEUE_WAIT_MS` tillader normalt 10000 ms ventetid. `0` giver straks afslag. `GATEWAY_MAX_QUEUED` (16 i alt) og `GATEWAY_MAX_QUEUED_PER_PROFILE` (normalt 4 pr. profil) begrænser køen. Hvis køen er fuld eller ventetiden udløber, svarer gatewayen med `gateway_busy`. Grænsen gælder også ventetiden før en download starter.
 - Svar over `GATEWAY_ORDINARY_RESPONSE_BYTES` (normalt 160 KiB) tæller fuldt med i `GATEWAY_LARGE_BUDGET_BYTES` (normalt 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` begrænser hvert svar (24 MiB i eksemplet). Når den samlede grænse eller profilens grænse (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) er nået, venter nye kald og læsninger via HTTPS og agentens filkanal. Du kan stadig annullere. Svar, der optager en plads eller hukommelse, skal uanset størrelse som standard leveres inden for 60 sekunder, fra de er klar (`GATEWAY_REPLY_DELIVERY_MS`). Se [tjenesternes hukommelsesgrænser](#service-memory-limits) og [alle indstillinger](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` skjuler som standard direkte upload. `test` gælder de angivne profiler og `on` alle profiler. Begge kræver `mcp:render`. Med alle tilladelser har du normalt 74 værktøjer og med upload 77. Download og URL-import er uafhængige.

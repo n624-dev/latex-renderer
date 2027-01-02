@@ -18,6 +18,27 @@ import {
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
+export function logAdminError(error: unknown, c: Context): void {
+  // Fixed categories only: no provider URL, response content or credential.
+  if (error instanceof OidcProviderError)
+    console.error(
+      JSON.stringify({
+        event: "admin_api.oidc_provider_failure",
+        stage: error.stage,
+        kind: error.kind,
+        requestId: c.get("requestId"),
+      }),
+    );
+  console.error(
+    JSON.stringify({
+      event: "admin_api.error",
+      code: safeError(error).code,
+      path: routePath(c, -1),
+      ...errorLogFields(error, c.get("requestId")),
+    }),
+  );
+}
+
 export function handleAdminError(error: Error, c: Context): Response {
   const safe = safeError(error);
   const language = c.req.header("Accept-Language");
@@ -32,24 +53,7 @@ export function handleAdminError(error: Error, c: Context): Response {
   }
   if (safe.status === 503 && safe.code.startsWith("PREVIEW_"))
     c.header("Retry-After", "2");
-  // Fixed categories only: no provider URL, response content or credential.
-  if (error instanceof OidcProviderError)
-    console.error(
-      JSON.stringify({
-        event: "admin_api.oidc_provider_failure",
-        stage: error.stage,
-        kind: error.kind,
-        requestId: c.get("requestId"),
-      }),
-    );
-  console.error(
-    JSON.stringify({
-      event: "admin_api.error",
-      code: safe.code,
-      path: routePath(c, -1),
-      ...errorLogFields(error, c.get("requestId")),
-    }),
-  );
+  logAdminError(error, c);
   return c.json(
     {
       error: {

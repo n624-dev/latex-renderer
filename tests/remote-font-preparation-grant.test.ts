@@ -13,7 +13,7 @@ import {
 } from "./helpers/font-mcp.js";
 import { randomUUID } from "node:crypto";
 import { remoteSupply } from "./helpers/local-font-registration.js";
-import { ledgerTime } from "./fixtures/font-review-ledger.js";
+import { releaseTime } from "./fixtures/font-release.js";
 import { previewRemoteRegistration } from "../apps/remote-mcp/src/font-registration.js";
 import { createFontPreparationViews } from "../packages/renderer-core/src/font-preparation-view.js";
 import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
@@ -474,7 +474,7 @@ it("rejects a failed Renderer COMMIT and releases the outer grant lock", () => {
 
 async function registration(route: Route, mismatch = false) {
   vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(ledgerTime);
+  vi.setSystemTime(releaseTime);
   onTestFinished(() => {
     vi.useRealTimers();
   });

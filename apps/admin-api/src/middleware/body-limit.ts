@@ -7,6 +7,10 @@ export function installBodyLimit(app: Hono, maximum: number): void {
     // origin first and uses a much smaller limit on the original stream.
     if (
       (c.req.method === "POST" &&
+        /^\/app\/api\/v1\/fonts\/transfers\/[a-f0-9-]{36}\/files$/.test(
+          c.req.path,
+        )) ||
+      (c.req.method === "POST" &&
         [
           "/auth/oidc/start",
           "/app/api/v1/fonts",
@@ -32,6 +36,7 @@ export function installBodyLimit(app: Hono, maximum: number): void {
 export async function readBoundedChunks(
   request: Request,
   maximum: number,
+  upload?: { signal: AbortSignal; buffer: Buffer },
 ): Promise<Uint8Array[]> {
   if (request.body === null) return [];
   const declared = request.headers.get("Content-Length");
@@ -41,26 +46,44 @@ export async function readBoundedChunks(
       "Content-Length is invalid",
       400,
     );
+  const signal = upload?.signal;
   const reader = request.body.getReader(),
     chunks: Uint8Array[] = [];
-  let length = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    length += value.byteLength;
-    if (length > maximum) {
-      await reader.cancel();
-      throw new AppError("REQUEST_TOO_LARGE", "Request body is too large", 413);
+  const cancel = () => {
+    void reader.cancel().catch(() => {});
+  };
+  signal?.throwIfAborted();
+  signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    let length = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > maximum) {
+        await reader.cancel();
+        throw new AppError(
+          "REQUEST_TOO_LARGE",
+          "Request body is too large",
+          413,
+        );
+      }
+      // A large binary upload may arrive as millions of tiny chunks.
+      // Retain only the caller's preallocated, manifest-sized buffer.
+      if (upload) upload.buffer.set(value, length - value.byteLength);
+      else if (value.byteLength) chunks.push(value);
     }
-    if (value.byteLength) chunks.push(value);
+    if (declared !== null && Number(declared) !== length)
+      throw new AppError(
+        "CONTENT_LENGTH_MISMATCH",
+        "Content-Length does not match the request body",
+        400,
+      );
+    signal?.throwIfAborted();
+    return upload ? [upload.buffer.subarray(0, length)] : chunks;
+  } finally {
+    signal?.removeEventListener("abort", cancel);
   }
-  if (declared !== null && Number(declared) !== length)
-    throw new AppError(
-      "CONTENT_LENGTH_MISMATCH",
-      "Content-Length does not match the request body",
-      400,
-    );
-  return chunks;
 }
 
 function replayableRequest(

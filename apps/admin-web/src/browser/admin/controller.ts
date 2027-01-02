@@ -1,8 +1,10 @@
+import { dateHtml, formatDate } from "../format.js";
 import { browserFetch, requestError } from "../request-error.js";
 import type { AuditLabels } from "@latex-renderer/shared/audit";
-import { sessionMatches } from "../session-recovery.js";
+import { sameIdentity, sessionMatches } from "../session-recovery.js";
 import { installSessionGate, redirectSessionError } from "../session-gate.js";
-import { loginLink, recordSignIn, finishSignOut } from "../login-link.js";
+import { loginLink, recordSignIn } from "../login-link.js";
+import { installSignOut } from "../sign-out.js";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import { startRefresh } from "@latex-renderer/client-core/browser-refresh";
 import { readApiKeyReceipt } from "@latex-renderer/shared/api-key-receipt";
@@ -23,6 +25,7 @@ import { reviewedBufferLimit } from "./reviewed-download.js";
 import { createNotifications } from "./notifications.js";
 import { watchNotificationCount } from "./notification-count.js";
 import { createKeys } from "./keys.js";
+import { createFonts } from "./fonts.js";
 import { createSystem } from "./system.js";
 import { createTex } from "./tex.js";
 import { createUpdates } from "./updates.js";
@@ -56,6 +59,7 @@ function messageFrom(value: unknown, fallback: string): string {
 export function installAdmin(
   catalog: Readonly<Partial<Record<AdminMessage, string>>> & {
     audit?: AuditLabels;
+    fontLabels?: import("../app/messages.js").AppBrowserConfig["messages"];
   },
 ): void {
   const adminMessage = (
@@ -73,6 +77,20 @@ export function installAdmin(
   const updated = document.querySelector<HTMLElement>("#updated");
   if (!out || !err || !ok || !identity || !updated) return;
 
+  if (document.body.dataset.page === "system") {
+    const followFontLink = () => {
+      if (
+        !/^#(?:font-updates|font-(?:target|history)-\d+|fontsource-(?:review|preview))$/.test(
+          location.hash,
+        )
+      )
+        return false;
+      location.replace("/admin/fonts/" + location.search + location.hash);
+      return true;
+    };
+    if (followFontLink()) return;
+    addEventListener("hashchange", followFontLink);
+  }
   installDialogTriggers();
   const me: AdminIdentity = { role: "admin" };
   let csrfToken = "";
@@ -317,6 +335,11 @@ export function installAdmin(
   if (updates) pages.updates = updates.updates;
   if (
     typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
+    __ADMIN_BROWSER_PAGE__ === "fonts"
+  )
+    pages.fonts = createFonts(context, () => csrfToken, catalog.fontLabels);
+  if (
+    typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
     __ADMIN_BROWSER_PAGE__ === "settings" ||
     __ADMIN_BROWSER_PAGE__ === "backups" ||
     __ADMIN_BROWSER_PAGE__ === "system" ||
@@ -333,9 +356,13 @@ export function installAdmin(
     keys?.invalidateKeys();
     err.textContent = "";
     try {
+      const timeout = gate?.restoring
+        ? { signal: AbortSignal.timeout(30_000) }
+        : {};
       const response = await browserFetch("/auth/session", {
         credentials: "same-origin",
         cache: "no-store",
+        ...timeout,
       });
       if (generation !== loadGeneration) return;
       if (response.status === 401) {
@@ -356,7 +383,7 @@ export function installAdmin(
 
       let profile: unknown;
       try {
-        profile = await request("/me", { expectedStatus: 200 });
+        profile = await request("/me", { expectedStatus: 200, ...timeout });
       } catch (error) {
         if (generation !== loadGeneration || redirectSessionError(error))
           return;
@@ -371,7 +398,11 @@ export function installAdmin(
       )
         throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
       if (
-        !sessionMatches({ role: person.role, userId: person.userId }, session)
+        !sessionMatches(
+          { role: person.role, userId: person.userId },
+          session,
+        ) ||
+        (gate?.restoring && !sameIdentity(me, person))
       )
         throw new Error(adminMessage("couldNotSignIn"));
       if (
@@ -430,10 +461,10 @@ export function installAdmin(
       if (generation !== loadGeneration) return;
       if (err.textContent === adminMessage("reconnectingToAdminApi"))
         err.textContent = "";
-      updated.textContent =
-        adminMessage("refresh") +
-        " " +
-        new Date().toLocaleTimeString(document.documentElement.lang || "en");
+      updated.innerHTML = dateHtml(
+        formatDate(Date.now(), document.documentElement.lang || "en"),
+        (date) => adminMessage("refresh") + " " + date,
+      );
     } catch (error) {
       if (generation === loadGeneration) {
         out.querySelector("[data-admin-loading]")?.remove();
@@ -457,20 +488,20 @@ export function installAdmin(
   } catch {
     // Storage may be unavailable in embedded web views.
   }
-  document.querySelector("#logout")?.addEventListener("click", () => {
-    stop();
-    void browserFetch("/auth/logout", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "X-CSRF-Token": csrfToken },
-    })
-      .then(finishSignOut)
-      .catch(showError);
-  });
+  installSignOut(
+    document.querySelector<HTMLButtonElement>("#logout"),
+    err,
+    showError,
+    stop,
+  );
   document.querySelector("#refresh")?.addEventListener("click", () => {
     ok.textContent = "";
     controls.closeAdminDialog();
     void load();
   });
-  void load();
+  if (gate?.ready)
+    void gate.ready.then((ok) => {
+      if (ok) return load();
+    });
+  else void load();
 }

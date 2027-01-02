@@ -399,11 +399,19 @@
   "a string matching the pattern in tools/list": "tools/list-kohdan mallin mukainen merkkijono",
   "the format shown in tools/list": "tools/list-kohdassa kuvattu muoto",
   "Use letters, digits, spaces and . _ + - without a leading or trailing space": "Käytä kirjaimia, numeroita, välilyöntejä ja merkkejä . _ + - ilman välilyöntiä alussa tai lopussa.",
+  "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:": "Sallittua kansiota ei löytynyt. Luo kansio tai liitä sen asema ja yritä uudelleen. Kansio:",
   "The operation failed.": "Toimi epäonnistui.",
   "Check the status before retrying.": "Tarkista tila ennen uutta yritystä.",
   "If acceptance is uncertain, repeat the same request with the same key within 24 hours.": "Jos hyväksyntä on epävarma, toista sama pyyntö samalla avaimella 24 tunnin kuluessa.",
   "The client did not cancel this job.": "Asiakas ei peruuttanut tätä työtä.",
   "This resource is invalid or unavailable.": "Resurssi on virheellinen tai ei saatavilla.",
   "Use the protected download link.": "Käytä suojattua latauslinkkiä.",
-  "The files changed or expired. Request a new link with {tool}.": "Tiedostot ovat muuttuneet tai vanhentuneet. Pyydä uusi linkki työkalulla {tool}."
+  "The files changed or expired. Request a new link with {tool}.": "Tiedostot ovat muuttuneet tai vanhentuneet. Pyydä uusi linkki työkalulla {tool}.",
+  "Cannot reach the font provider. Try again later.": "Palveluntarjoajaan ei saada yhteyttä. Yritä myöhemmin uudelleen.",
+  "Font downloads are busy. Try again later.": "Liian monta pyyntöä. Yritä myöhemmin uudelleen.",
+  "Font not found. Choose another font.": "Fonttia ei löytynyt. Valitse toinen.",
+  "The font download is too large.": "Lataus on liian suuri. Valitse pienempi fontti.",
+  "The font failed safety checks.": "Fontti ei läpäissyt turvatarkistusta. Valitse toinen.",
+  "Font downloads are not allowed.": "Tällä tilillä ei voi ladata fontteja.",
+  "Two files have the same name. Choose files with different names.": "Kahdella tiedostolla on sama nimi. Valitse erinimiset tiedostot."
 }

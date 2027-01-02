@@ -7,17 +7,21 @@ import { join } from "node:path";
 export const maxSyncInputSpellings = 4;
 /** Bytes of SyncTeX output read; later output is dropped as truncated. */
 export const maxSyncResultBytes = 32_768;
+const maxSyncMapLineBytes = 8192;
 // The 50 s inspection timer also covers creating, starting and removing the
 // container. The lookup takes at most 5 s and the source_to_pdf queries
 // share 32 s, at most 10 s each plus a 1 s kill grace, so every query
 // finishes within 5 + 4 * (8 + 1) = 41 s, leaving the rest for the container.
 const syncQuerySeconds = 32;
+// Added to the answer when the map or a recorded spelling was not fully read.
+const incompleteSearchLine = "SyncTeX search incomplete";
 
 // Prints, in map order, each distinct original spelling of the SyncTeX input
 // records whose canonical Source path equals SYNC_PATH. The path comes from
 // the environment because awk -v rewrites backslash escapes. The canonical
 // form matches canonicalSyncInputPath below.
 export const syncInputLookupProgram = String.raw`
+/^${incompleteSearchLine}$/ { exit 3 }
 BEGIN { path = ENVIRON["SYNC_PATH"]; root = "/work/input/"; count = 0 }
 /^Input:[0-9]+:/ {
   sub(/^Input:[0-9]+:/, "");
@@ -47,9 +51,15 @@ case "$1" in
     # One file can be recorded under several equivalent spellings; query
     # each within a shared time budget. A failed query's output is dropped
     # without discarding the others; the lookup fails only when all fail.
-    recorded=$(timeout -k 1 4 gzip -cd /mnt/pdf/result.synctex.gz |
-      head -c 4194304 |
-      SYNC_PATH="$3" awk '${syncInputLookupProgram}')
+    # A file is recorded where TeX first opens it, which can be anywhere in
+    # the map, so the whole map is streamed within the time limit. cut bounds
+    # the memory one line can take.
+    incomplete=0
+    recorded=$({
+      timeout -k 1 4 gzip -cd /mnt/pdf/result.synctex.gz ||
+        printf '\n%s\n' '${incompleteSearchLine}'
+    } | LC_ALL=C cut -b 1-${maxSyncMapLineBytes} |
+      SYNC_PATH="$3" awk '${syncInputLookupProgram}') || incomplete=1
     count=0
     while IFS= read -r input; do
       if [ -n "$input" ]; then count=$((count + 1)); fi
@@ -70,6 +80,10 @@ SPELLINGS
 $recorded
 SPELLINGS
       if [ "$succeeded" -eq 0 ]; then exit 70; fi
+      if [ "$succeeded" -lt "$count" ]; then incomplete=1; fi
+    fi
+    if [ "$incomplete" -eq 1 ]; then
+      printf '%s\n' '${incompleteSearchLine}'
     fi
     ;;
   *) exit 64 ;;
@@ -205,7 +219,10 @@ export function parseSyncResult(
     coordinateSystem: "unrotated_page_points_top_left" as const,
     sources: sources.slice(0, 16),
     locations: locations.slice(0, 16),
-    truncated: clipped || seen.size > 16,
+    truncated:
+      clipped ||
+      text.split("\n").includes(incompleteSearchLine) ||
+      seen.size > 16,
   };
 }
 

@@ -4,20 +4,22 @@ category: Kendi sunucunuzda barındırma
 title: Sunucuyu güncelleme veya önceki sürüme dönme
 description: Kararlı sürümü uygulayın, sonucu doğrulayın ve hata durumunda uygun kurtarma yolunu seçin.
 navOrder: 68
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "2b75bf85772a"
-translatedFrom: "0197dee4d0f3"
+revision: "f05075082392"
+translatedFrom: "ca25b516d907"
 ---
 
 ## v1.12.2 Stable sonrasındaki izin değişiklikleri {#permission-changes}
 
 İsteğe bağlı iki izin yalnızca kendi özel yazı tiplerinizi indirmek ve kaydetmek içindir. Paylaşılan veya başkalarına ait yazı tipleri kapsam dışıdır. İkisi de varsayılan olarak kapalıdır. Güncelleme, yeniden bağlanma ve anahtar değişimi bu izinleri mevcut onaylara, eski `mcp` izinlerine veya anahtarlara otomatik olarak eklemez.
 
-- Remote MCP ve herkese açık MCP için yeniden bağlanın, Renderer onay sayfasında `mcp:fonts:prepare` seçeneğini işaretleyin, onaylayın ve araç listesini yenileyin.
-- Local MCP için yöneticiden `render:fonts:prepare` ile mevcut dört izni (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`) içeren yeni bir işleme API anahtarı isteyin. Anahtarı bağlantı ayarlarına girin.
+- Remote MCP ve herkese açık MCP için yeniden bağlanın, Renderer onay sayfasında **Kişisel yazı tiplerini indirmeye ve kaydetmeye izin ver** (`mcp:fonts:prepare`) seçeneğini işaretleyin, onaylayın ve araç listesini yenileyin.
+- `render:fonts:prepare` — Local MCP yalnızca anahtar sahibinin özel yazı tiplerini alıp kaydedebilir. Seçilmezse araç listede görünmez. Araç kullanıma sunulana kadar bu izin web yönetim panelindeki anahtar verme formunda görünmez. Araç için `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` izinleri de gerekir. Anahtar değişimi, güncelleme veya yeniden bağlanma mevcut anahtarlara bu izni eklemez.
 
-İzni seçmezseniz araç yayımlandıktan sonra da listede görünmez. Yalnızca seçiminiz kaydedilir. Üretim ortamında indirme, kayıt, eski sürümleri temizleme ve aracı yayımlama hâlâ devre dışıdır.
+İzni seçmezseniz araç yayımlandıktan sonra da listede görünmez. Yalnızca seçiminiz kaydedilir.
+
+Yöneticiler, yönetim API’sine tek bir istek göndererek tüm harici yazı tipi ayarlarını kaydedebilir. Mevcut sunucularda da indirme ve normal kullanıcı erişimi varsayılan olarak kapalıdır. Başlangıçta yalnızca Google Fonts seçilidir. Kaydetmek indirmeleri veya otomatik güncellemeleri başlatmaz.
 
 Sunucu yöneticilerinin bir sonraki otomatik yedekleme saatini görebilmesi için yalnızca `backup request` işlemine `latex-renderer-backup.timer` zamanlayıcısının dört özelliğini (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) okuma izni eklendi. Zamanlayıcıları değiştiremez, diğer zamanlayıcıları sorgulayamaz veya işleri listeleyemez. Eski ilkelerde saat görünmeyebilir.
 
@@ -25,27 +27,31 @@ Açılıştan sonra HTTPS kurtarmasını denetleyen `latex-renderer-ingress-comp
 
 ## Güncellemeden önce {#更新する前に}
 
-Yöneticiler kendi yazı tipi güncelleme ayarlarını, depolama alanını ve son işlemlerini inceleyebilir.
+[Yönetim](/admin/fonts/) bölümünde kaynakları seçin, paylaşılan yazı tiplerini ve son güncelleme sonucunu inceleyin. Depolama kullanımınız için [Yazı tipleri](/app/fonts/) sayfasına bakın.
 
-**[Sistem](/admin/system/) → Yazı tipi güncellemelerinizi kontrol edin**
+Paylaşılan bir yazı tipini devre dışı bırakmak veya silmek için satır sonundaki menüyü açın. Otomatik güncellemelerin neden kapalı olduğunu görmek için yazı tipinin adını genişletin. Elle eklenen yazı tipleri otomatik olarak güncellenmez.
 
-Hedef için Düzenle seçeneğini seçin. Her seçeneği ayrı ayarlayın. Hedefi kapattığınızda iki güncelleme tercihi de korunur. Sabitlenen sürüm değiştirilemez. Denetim kaydı için en fazla 500 karakterlik bir neden girip kaydedin. Çakışma olursa veya sonuç belirsizse yeniden yüklenen ayarları kontrol edin.
+İndirmeler kapalıyken de dosya ekleyebilirsiniz. Hesap kullanımına ayrılmış alan da dahildir. Kalan kota diskte boş alan olduğunu garanti etmez.
 
-Kaynaklar yapılandırılmadı. İndirme, güncelleme, etkinleştirme ve otomatik onarım kapalı. Yazı tiplerinin hazır olup olmadığı ve yeni sürümler denetlenmedi. Hesap kullanımına ayrılmış alan da dahildir. Kalan kota diskte boş alan olduğunu garanti etmez.
+Yönetici kaynaktan indirmeye izin verir. Sahibi hedefi ve haftalık normal güncellemeleri etkinleştirir. Güvenlik denetimleri otomatik yapılır. Sabitlenen sürümler ve geri yükleme sonrası duraklatmalar korunur.
 
 Depolama konumu değiştiği için bir güncelleme iptal edildiyse işlem geçmişinde bu neden gösterilir.
 
 Başarılı güncelleme geçmişte kalır. Sürüm kaldırıldıysa geçmişte bu sürüme geri dönemeyeceğiniz belirtilir.
 
-Eski sürümlerin kaldırılması devre dışıdır. Geçmiş kısaltılsa bile her hedef için son kayıtlı erteleme nedeni ve kontrol zamanı (UTC) gösterilebilir. Güncel yedekleme durumu bilinmez. Kayıt olmaması kaldırmanın ertelendiğini veya güvenli olduğunu göstermez.
+Eski sürümler, 30 gün boyunca hiçbir başvuru kalmayana kadar korunur. Sunucu arşivin oluşturulduğunu, denetlendiğini ve yayımlandığını, ayrıca yedekleme işleminin yazı tiplerini okumayı bitirdiğini kontrol eder. Aynı arşiv geçerli nesilde başarıyla doğrulanmış olmalıdır.
+
+Kaldırma işlemi yüklemenin bitmesini beklemez. Yükleme hataları için bildirim gönderilmeye devam eder.
+
+Geçmiş kısaltılsa bile her hedef için son kayıtlı erteleme nedeni ve kontrol zamanı gösterilebilir. Güncel yedekleme durumu bilinmez. Kayıt olmaması kaldırmanın ertelendiğini veya güvenli olduğunu göstermez.
+
+Komut en fazla 10 hedefi ve her hedefin son 10 işlemini gösterir. Eski sürümleri kaldırma ayarının sabit değeri, kaldırma işleminin etkin olup olmadığını göstermez.
 
 `n624-latex admin system font-updates --format text`
 
-Size ait mevcut bir hedef seçin. Örnek, hedefi ve güvenlik güncellemelerini açar, haftalık normal güncellemeleri kapatır. Varsayılan olarak üçü de kapalıdır. Kimliği, revizyonu ve nedeni değiştirin. Çakışma olursa yeniden kontrol edin. Kaydetmek güncelleme başlatmaz.
+Size ait mevcut bir hedef seçin. Örnek, hedefi ve haftalık normal güncellemeleri açar, güvenlik güncellemelerini kapatır. Varsayılan olarak üçü de kapalıdır. Kimliği, revizyonu ve nedeni değiştirin. Çakışma olursa yeniden kontrol edin. Kaydetmek güncelleme başlatmaz. Yalnızca haftalık normal güncellemeler otomatik olarak çalışabilir. Kaydetmek için `admin:system:write` gerekir.
 
-`admin:system:write`
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Değiştirilecek öğe | Kullanılacak bölüm |
 | --- | --- |

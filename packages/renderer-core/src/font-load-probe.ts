@@ -108,15 +108,16 @@ export function requireLoadNames(
   }
 }
 
-export function loadPlan(description: string, size: number) {
+export function loadPlan(description: string, size: number, family = false) {
+  const limit = family ? 64 : 16;
   requireLoad(
     Number.isSafeInteger(size) &&
       size > 0 &&
-      size <= maxFontBytes &&
-      description.length <= 16 * 13,
+      size <= (family ? 2 : 1) * maxFontBytes &&
+      description.length <= limit * 13,
   );
   const parts = description.split(",");
-  requireLoad(parts.length <= 16);
+  requireLoad(parts.length <= limit && (!family || parts.length >= 2));
   let remaining = size;
   const plan = parts.map((part) => {
     const [format, length] = part.split(":");
@@ -125,6 +126,7 @@ export function loadPlan(description: string, size: number) {
     requireLoad(
       Number.isSafeInteger(count) &&
         count > 0 &&
+        count <= maxFontBytes &&
         count <= remaining &&
         part === (parts.length === 1 ? format : `${format}:${count}`),
     );
@@ -485,8 +487,10 @@ ${definitions.join("\n")}
 }
 
 export function probeFont(description: string, size: number) {
+  const family = description.startsWith("family-");
+  if (family) description = description.slice(7);
   const xe = description.startsWith("xelatex-");
-  const plan = loadPlan(xe ? description.slice(8) : description, size);
+  const plan = loadPlan(xe ? description.slice(8) : description, size, family);
   process.chdir("/tmp");
   mkdirSync(variable);
   if (xe) mkdirSync(fonts);
@@ -494,7 +498,7 @@ export function probeFont(description: string, size: number) {
   const files = plan.map((part) => {
     const file = prepare(part, xe);
     count += file.faces.length;
-    requireLoad(count <= 32);
+    requireLoad(count <= (family ? plan.length * 32 : 32));
     return file;
   });
   requireLoadNames(files.flatMap((file) => file.faces));

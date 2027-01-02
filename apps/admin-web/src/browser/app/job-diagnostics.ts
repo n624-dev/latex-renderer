@@ -13,7 +13,7 @@ import { type Job, jobTracker } from "./job-access.js";
 import { appLanguage, appMessage } from "./messages.js";
 import { escape, messageHtml as m } from "./html.js";
 import { type Conversion, editorUrl } from "./job-actions.js";
-import { formatDate } from "../format.js";
+import { dateHtml, formatDate } from "../format.js";
 import { showError } from "./errors.js";
 
 const explanations = new Map<
@@ -231,7 +231,7 @@ export async function showDiagnostics(
   if (row.logExpiresAt && logItem)
     tools.insertAdjacentHTML(
       "beforeend",
-      `<span class="small muted">${m("keptUntil", { date: [formatDate(row.logExpiresAt, appLanguage()), retentionLabel(row.logRetention, appLanguage())].filter(Boolean).join(": ") })}</span>`,
+      `<span class="small muted" data-dated>${dateHtml(formatDate(row.logExpiresAt, appLanguage()), (stamp) => appMessage("keptUntil", { date: [stamp, retentionLabel(row.logRetention, appLanguage())].filter(Boolean).join(": ") }))}</span>`,
     );
   logs.append(details);
   const hit = details.querySelector<HTMLElement>(".hit"),

@@ -1,8 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
+import { checkCollectionNames } from "@latex-renderer/database";
 import { fontEngines } from "@latex-renderer/contracts";
 import {
   fontBlobSchema,
   fontInspectionSchema,
+  texFontFilename,
   type FontInspection,
   type ReviewedFontRecord,
 } from "@latex-renderer/contracts/font-supply";
@@ -27,9 +29,13 @@ export interface PreparationEvidence {
 
 export function matchesPreparationFilename(
   source: string,
-  { filename, unpack }: FontInspection,
+  { filename, unpack, originalFilename }: FontInspection,
 ) {
-  if (!unpack) return source.replace(/\.otc$/i, ".ttc") === filename;
+  if (!unpack)
+    return (
+      texFontFilename(source) === filename &&
+      (originalFilename === undefined || originalFilename === source)
+    );
   return (
     source.toLowerCase().endsWith("." + unpack.format) &&
     /\.(ttf|otf)$/.test(filename) &&
@@ -45,7 +51,7 @@ export function matchesSupplyInspection(
   const { faces, unpack } = inspection;
   const web = /\.woff2?$/i.test(entry.filename);
   return (
-    (archive || web) &&
+    (archive || web || /\.otc$/i.test(entry.filename)) &&
     isDeepStrictEqual(entry.original, inspection.original) &&
     isDeepStrictEqual(output, inspection.output) &&
     matchesFontReview(entry, faces, fontEngines(faces)) &&
@@ -82,6 +88,7 @@ export function checkedPreparation(
     if (sha256Hex(copy) !== hash) throw unavailable();
     blobs.set(hash, copy);
   }
+  checkCollectionNames(plan.files.map(({ entry }) => entry.filename));
   const inputs = plan.files.map(
     (
       {
@@ -101,7 +108,6 @@ export function checkedPreparation(
       if (
         !result ||
         !expected ||
-        !license ||
         !bytes ||
         !Buffer.isBuffer(result.frame) ||
         (frameSha256 !== undefined &&
@@ -132,5 +138,6 @@ export function checkedPreparation(
       return { inspection, license, source, version, chargedBytes };
     },
   );
+  checkCollectionNames(inputs.map(({ inspection }) => inspection.filename));
   return { inputs, blobs };
 }

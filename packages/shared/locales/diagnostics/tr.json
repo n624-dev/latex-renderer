@@ -399,11 +399,19 @@
   "a string matching the pattern in tools/list": "tools/list içindeki desene uyan bir karakter dizisi",
   "the format shown in tools/list": "tools/list içinde gösterilen biçim",
   "Use letters, digits, spaces and . _ + - without a leading or trailing space": "Harf, rakam, boşluk ve . _ + - işaretlerini kullanın. Başta veya sonda boşluk bırakmayın.",
+  "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:": "İzin verilen klasör bulunamadı. Klasörü oluşturun veya sürücüsünü bağlayın, ardından yeniden deneyin. Klasör:",
   "The operation failed.": "İşlem başarısız oldu.",
   "Check the status before retrying.": "Tekrar denemeden önce durumu kontrol edin.",
   "If acceptance is uncertain, repeat the same request with the same key within 24 hours.": "Kabul edilip edilmediği belirsizse aynı isteği aynı anahtarla 24 saat içinde yineleyin.",
   "The client did not cancel this job.": "İstemci bu işi iptal etmedi.",
   "This resource is invalid or unavailable.": "Kaynak geçersiz veya kullanılamıyor.",
   "Use the protected download link.": "Korumalı indirme bağlantısını kullanın.",
-  "The files changed or expired. Request a new link with {tool}.": "Dosyalar değişti veya süresi doldu. {tool} ile yeni bağlantı alın."
+  "The files changed or expired. Request a new link with {tool}.": "Dosyalar değişti veya süresi doldu. {tool} ile yeni bağlantı alın.",
+  "Cannot reach the font provider. Try again later.": "Sağlayıcıya bağlanılamıyor. Daha sonra tekrar deneyin.",
+  "Font downloads are busy. Try again later.": "Çok fazla istek var. Daha sonra tekrar deneyin.",
+  "Font not found. Choose another font.": "Yazı tipi bulunamadı. Başka birini seçin.",
+  "The font download is too large.": "İndirme çok büyük. Daha küçük bir yazı tipi seçin.",
+  "The font failed safety checks.": "Yazı tipi güvenlik kontrolünden geçemedi. Başka birini seçin.",
+  "Font downloads are not allowed.": "Bu hesap yazı tipi indiremez.",
+  "Two files have the same name. Choose files with different names.": "İki dosyanın adı aynı. Farklı adlara sahip dosyalar seçin."
 }

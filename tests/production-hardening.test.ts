@@ -82,6 +82,25 @@ describe("production hardening", () => {
       );
     }
   });
+  it("keeps watching for Node.js updates through a burst of package changes", () => {
+    const name = "deploy/systemd/latex-renderer-host-runtime-refresh";
+    const service = read(`${name}.service`);
+    expect(service.split("[Service]")[0]).toMatch(/^StartLimitIntervalSec=0$/m);
+    // Without a start limit, the service must be unable to trigger itself.
+    expect(service).toContain("ProtectSystem=strict");
+    expect(service).not.toMatch(/^Restart=/m);
+    const writable = [...service.matchAll(/^ReadWritePaths=(.*)$/gm)]
+      .flatMap((match) => match[1]?.split(" ") ?? [])
+      .map((path) => path.replace(/^-/, ""));
+    const watched = [...read(`${name}.path`).matchAll(/^Path\w+=(.*)$/gm)].map(
+      (match) => match[1] ?? "",
+    );
+    expect(watched).toContain("/var/lib/dpkg/status");
+    for (const path of watched)
+      expect(
+        writable.filter((root) => path === root || path.startsWith(`${root}/`)),
+      ).toEqual([]);
+  });
   it("allows update admission to finish through the CLI and Caddy", () => {
     const cli = read("apps/admin-cli/src/index.ts");
     const proxy = read("deploy/reverse-proxy/Caddyfile.example");

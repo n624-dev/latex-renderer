@@ -218,6 +218,7 @@ it("offers every input of the Admin API operations that a command uses", () => {
       }),
     );
   const derived = new Set([
+    "GET /jobs includeAvailability", // Set automatically by the result picker.
     "GET /jobs/{id}/artifacts/{path} disposition", // Browser display only.
     "POST /sources/{id}/download sha256", // Browser detail pins displayed metadata.
     "POST /jobs/source-tickets size",
@@ -308,8 +309,8 @@ it("matches the Admin CLI help, operation matrix, and actual HTTP requests in bo
                 revision: 1,
                 configured: {
                   enabled: true,
-                  normalUpdates: false,
-                  securityUpdates: true,
+                  normalUpdates: true,
+                  securityUpdates: false,
                   pinned: false,
                 },
               }
@@ -391,8 +392,19 @@ it("matches the Admin CLI help, operation matrix, and actual HTTP requests in bo
       [...examples.keys()].filter((name) => !name.startsWith("auth ")).sort(),
     );
 
+    const workerPaths = new Map(
+      ["pause", "drain", "resume"].map(
+        (action) => ["worker " + action, prefix + "/worker/" + action] as const,
+      ),
+    );
+    for (const command of workerPaths.keys())
+      expect(examples.has(command), command).toBe(true);
     for (const [name, example] of examples) {
       calls.length = 0;
+      if (name === "system set-font-updates")
+        expect(example).toContain(
+          "--enabled on --normal-updates on --security-updates off",
+        );
       const args =
         example
           .split(" < ")[0]
@@ -424,6 +436,10 @@ it("matches the Admin CLI help, operation matrix, and actual HTTP requests in bo
         env,
         name === "auth login" ? localKey : "fixture-password",
       );
+      // These commands share one OpenAPI path but must send distinct actions.
+      const workerPath = workerPaths.get(name);
+      if (workerPath)
+        expect(calls, name).toEqual([{ method: "POST", path: workerPath }]);
       // Exercise the extra routes selected by transfer or language options.
       if (name === "jobs download") {
         await run(

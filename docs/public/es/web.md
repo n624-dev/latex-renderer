@@ -4,10 +4,10 @@ category: Aplicación web
 title: Convertir documentos en el navegador
 description: Crea un PDF a partir de un archivo TeX o ZIP y consulta los resultados de conversiones anteriores.
 navOrder: 12
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "a6943b35f147"
-translatedFrom: "ef14368d1581"
+revision: "0cfbb3e6cc2c"
+translatedFrom: "a0f49b052cc2"
 ---
 
 ## Crear un PDF en el navegador {#ブラウザでpdfへ変換}
@@ -28,17 +28,23 @@ Elige una carpeta o ZIP y pulsa **Subir sin convertir** para guardar un Source t
 
 Los trabajos con estado desconocido cuentan para el límite de tres. Si quedan documentos en espera, pulsa **Reenviar** cuando vuelva la conexión. El navegador reanudará la consulta de los trabajos aceptados.
 
+Si conviertes varios documentos por separado en el móvil, abre **Más acciones** en la fila de la conversión fallida y selecciona **Elegir archivos corregidos**.
+
 Para usar otro motor en lugar de LuaLaTeX, selecciónalo en **Destino y opciones de salida → Motor**. El [entorno de renderizado](/app/environment/) indica qué motores están disponibles y si se han verificado las salidas PDF y SVG. pLaTeX y upLaTeX requieren la colección de japonés en el servidor.
 
-**Comprobar fuentes** Abre el original subido o el menú de una revisión guardada. La comprobación usa el motor y las fuentes seleccionados. No descarga ni sustituye fuentes. Guarda los cambios en una nueva revisión. **Texto de muestra (opcional, hasta 32 unidades UTF-16)** — Solo se comprueban caracteres aislados si se identifica una única variante en Runtime. Los caracteres sin comprobar podrían estar disponibles. El registro por sí solo no confirma la carga, la composición de glifos ni la incrustación en el PDF. Revisa el registro de compilación y el PDF.
+**Comprobar fuentes** Abre el original subido o el menú de una revisión guardada. La comprobación usa el motor y las fuentes seleccionados. No descarga ni sustituye fuentes. Guarda los cambios en una nueva revisión. **Texto de muestra (opcional)** Usa hasta 32 caracteres. Algunos, como los emojis, cuentan como dos. El registro por sí solo no confirma la carga, la composición de glifos ni la incrustación en el PDF. Revisa el registro de compilación y el PDF.
 
-**[Fuentes adicionales](/app/fonts/)** — Indica la versión, el nombre y el texto completo de la licencia al subir la fuente. Elígela en las opciones de conversión o al guardar una revisión en el editor. Solo los administradores pueden compartir fuentes. Se requiere LuaLaTeX o XeLaTeX. Las fuentes variables requieren LuaLaTeX. Hasta 16 archivos y 64 MiB en total. Guarda la revisión para usar estas fuentes en la próxima vista previa. Los trabajos existentes conservan esta versión. Desactivarla impide nuevas conversiones. No se puede borrar si la usa un trabajo o revisión.
+**[Fuentes](/app/fonts/)** Consulta el espacio usado. Selecciona un nombre para ver los estilos, la fecha de incorporación y la licencia. Antes de compartir, revisa las restricciones de incrustación de cada estilo.
 
-Antes de volver a convertir, comprueba en el menú de la revisión los nombres de archivo, las versiones y los ID de las fuentes guardadas.
+Elige una fuente permitida. Busca por nombre en Google Fonts y Fontsource o escribe parte del nombre del paquete de Debian. En Fontsource elige un subconjunto. Se usa la última versión en WOFF2. En GitHub Releases escribe `owner/repository` y elige un archivo. La última versión estable está preseleccionada. La carga de archivos tiene un permiso independiente.
 
-Antes de repetir la conversión, consulta los nombres de archivo, las versiones y los ID de las fuentes fijadas en el resultado o en el menú del historial. El PDF original se conserva y las versiones actuales no sustituyen a las que no se pueden verificar. Los detalles de la conversión también muestran la familia y el estilo de la fuente cuando están disponibles. Consulta los detalles de producción para ver las fuentes del PDF.
+Se añaden juntos todos los estilos y las familias vinculadas. Elígela en las opciones de conversión o al guardar una revisión en el editor. Se requiere LuaLaTeX o XeLaTeX. Las fuentes variables requieren LuaLaTeX. Elige hasta 16 grupos. El límite total para todos los estilos es de 64 archivos y 64 MiB. Guarda la revisión para usar estas fuentes en la próxima vista previa. Los trabajos existentes conservan esta versión. Desactivarla impide nuevas conversiones. No se puede borrar si la usa un trabajo o revisión. Al eliminar un proyecto, sus revisiones dejan de impedir que elimines la fuente.
 
-Para compartir una fuente por primera vez deben constar los permisos para compartirla y distribuir el original, entre otros. Las cargas y la importación de paquetes sin firma aún no registran estos permisos. Las fuentes ya compartidas siguen disponibles.
+Antes de repetir la conversión, consulta los nombres de archivo y las versiones de las fuentes fijadas en el resultado o en el menú del historial. El PDF original se conserva y las versiones actuales no sustituyen a las que no se pueden verificar. Los detalles de la conversión también muestran la familia y el estilo de la fuente cuando están disponibles. Consulta los detalles de producción para ver las fuentes del PDF.
+
+Las fuentes son privadas al subirlas. Solo los administradores pueden compartir las suyas. Otros usuarios pueden leer el original con TeX. Comparte solo si se permite redistribuirlo.
+
+Revisa las condiciones de cada archivo antes de compartirlo. Una prohibición indicada en pantalla no bloquea la acción. El administrador debe determinar si se permite compartirlo.
 
 ## Editar un documento en el navegador {#ブラウザーで文書を編集する}
 
@@ -64,6 +70,8 @@ El editor utiliza UTF-8. Abre los archivos Shift_JIS o EUC-JP en un editor de te
 Al principio solo se genera la vista previa PNG de la primera página. Las demás se generan cuando las abres. El PDF terminado se puede descargar mientras se preparan las vistas previas. Consulta [Obtener PDF, PNG y SVG](/es/docs/outputs/).
 
 ## Abrir documentos y resultados anteriores {#以前の文書や結果を開く}
+
+Las horas se muestran en la zona horaria del navegador. Si cambia el desfase horario, consulte bajo el título el valor que corresponde al ① o ② junto a la hora.
 
 - **[Historial](/app/history/)** muestra el progreso y los archivos resultantes. Puedes volver a la misma página de resultados después de cerrar el navegador.
 - **[Proyectos](/app/projects/)** muestra los documentos y revisiones guardados. Para convertir una entrada anterior, abre la revisión y pulsa **Convertir de nuevo**.

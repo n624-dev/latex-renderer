@@ -207,7 +207,12 @@ export function readLastRetentionRun(
   return readBackupState(path, { expectedUid, maxBytes: 1024 * 1024, fs });
 }
 
-export async function writeBackupState(path, record, fs = filesystem) {
+export async function writeBackupState(
+  path,
+  record,
+  fs = filesystem,
+  remaining,
+) {
   let gid;
   try {
     const group = execFileSync(
@@ -216,7 +221,8 @@ export async function writeBackupState(path, record, fs = filesystem) {
       {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
-        timeout: 5000,
+        timeout: remaining ? Math.min(5000, remaining()) : 5000,
+        ...(remaining && { killSignal: "SIGKILL" }),
       },
     );
     gid = Number(group.split(":")[2]);
@@ -236,6 +242,8 @@ export async function writeBackupState(path, record, fs = filesystem) {
     } finally {
       await file.close();
     }
+    // Never publish a late verification as the new recovery point.
+    remaining?.();
     await fs.rename(pending, path);
   } finally {
     await fs.rm(pending, { force: true });
@@ -359,14 +367,27 @@ export function planBackupRetention({
   return result;
 }
 
-export async function listBackupArchives(directory, fs = filesystem) {
+export async function listBackupArchives(
+  directory,
+  fs = filesystem,
+  { publication = false } = {},
+) {
   const archives = [];
   for (const name of await fs.readdir(directory)) {
     if (!archivePattern.test(name)) continue;
     try {
       const info = await fs.lstat(join(directory, name));
       if (info.isFile())
-        archives.push({ name, bytes: info.size, modifiedAt: info.mtime });
+        archives.push({
+          name,
+          bytes: info.size,
+          modifiedAt: info.mtime,
+          // Linking the finished ciphertext into the archive directory changes
+          // ctime after the last write. Later metadata changes are conservative.
+          ...(publication && {
+            publishedAt: Math.max(info.mtimeMs, info.ctimeMs),
+          }),
+        });
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }

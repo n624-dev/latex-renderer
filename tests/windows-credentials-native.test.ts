@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  copyFile,
   mkdir,
   mkdtemp,
   readFile,
@@ -223,6 +224,33 @@ it.runIf(process.platform === "win32")(
       await symlink(target, path, "junction");
       expect(check).toThrow("Cannot verify");
     } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);
+
+it.runIf(process.platform === "win32")(
+  "uses the system PowerShell when the current directory has the same file name",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "credential-powershell-"));
+    const env = { ...process.env, APPDATA: root };
+    const key = `lrk_${"a".repeat(32)}_${"B".repeat(43)}`;
+    const adminKey = key.replace("lrk_", "lra_");
+    const adminPath = join(root, "admin-credential.bin");
+    const previous = process.cwd();
+    try {
+      await copyFile(
+        join(process.env.SystemRoot ?? "C:\\Windows", "System32", "whoami.exe"),
+        join(root, "powershell.exe"),
+      );
+      process.chdir(root);
+      await saveCredential(key, { env });
+      expect(await loadCredential({ env })).toBe(key);
+      runWindowsCredential("save", adminPath, env, adminKey);
+      expect(runWindowsCredential("loadAdmin", adminPath, env)).toBe(adminKey);
+    } finally {
+      process.chdir(previous);
       await rm(root, { recursive: true, force: true });
     }
   },

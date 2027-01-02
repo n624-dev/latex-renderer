@@ -36,6 +36,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "formát uvedený v tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Použijte písmena, číslice, mezery a znaky . _ + - bez mezer na začátku a na konci.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Povolená složka nebyla nalezena. Vytvořte ji nebo připojte její disk a zkuste to znovu. Složka:",
     "The operation failed.": "Operace selhala.",
     "Check the status before retrying.": "Před opakováním ověřte stav.",
     "The client did not cancel this job.": "Klient tuto úlohu nezrušil.",
@@ -86,6 +88,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "formatet i tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Brug bogstaver, cifre, mellemrum og tegnene . _ + - uden mellemrum først eller sidst.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Den tilladte mappe blev ikke fundet. Opret mappen, eller tilslut dens drev, og prøv igen. Mappe:",
     "The operation failed.": "Handlingen mislykkedes.",
     "Check the status before retrying.": "Tjek status, før du prøver igen.",
     "The client did not cancel this job.":
@@ -138,6 +142,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "das in tools/list angegebene Format",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Verwenden Sie Buchstaben, Ziffern, Leerzeichen und die Zeichen . _ + - ohne Leerzeichen am Anfang oder Ende.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Der erlaubte Ordner wurde nicht gefunden. Erstellen Sie den Ordner oder schließen Sie sein Laufwerk an und versuchen Sie es erneut. Ordner:",
     "The operation failed.": "Der Vorgang ist fehlgeschlagen.",
     "Check the status before retrying.":
       "Prüfen Sie vor dem Wiederholen den Status.",
@@ -193,6 +199,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "el formato indicado en tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Use letras, dígitos, espacios y los signos . _ + - sin espacios al principio ni al final.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "No se encontró la carpeta permitida. Cree la carpeta o conecte su unidad e inténtelo de nuevo. Carpeta:",
     "The operation failed.": "La operación falló.",
     "Check the status before retrying.":
       "Compruebe el estado antes de reintentar.",
@@ -245,6 +253,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "tools/list-kohdassa kuvattu muoto",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Käytä kirjaimia, numeroita, välilyöntejä ja merkkejä . _ + - ilman välilyöntiä alussa tai lopussa.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Sallittua kansiota ei löytynyt. Luo kansio tai liitä sen asema ja yritä uudelleen. Kansio:",
     "The operation failed.": "Toimi epäonnistui.",
     "Check the status before retrying.": "Tarkista tila ennen uutta yritystä.",
     "The client did not cancel this job.": "Asiakas ei peruuttanut tätä työtä.",
@@ -297,6 +307,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "le format indiqué dans tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Utilisez des lettres, des chiffres, des espaces et les signes . _ + - sans espace au début ni à la fin.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Le dossier autorisé est introuvable. Créez le dossier ou connectez son lecteur, puis réessayez. Dossier :",
     "The operation failed.": "L’opération a échoué.",
     "Check the status before retrying.": "Vérifiez l’état avant de réessayer.",
     "The client did not cancel this job.":
@@ -348,6 +360,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "il formato indicato in tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Usa lettere, cifre, spazi e i segni . _ + - senza spazi iniziali o finali.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "La cartella consentita non è stata trovata. Crea la cartella o collega la sua unità, poi riprova. Cartella:",
     "The operation failed.": "Operazione non riuscita.",
     "Check the status before retrying.":
       "Verifica lo stato prima di riprovare.",
@@ -400,6 +414,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "tools/list に示された形式",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "文字、数字、空白、記号 . _ + - を使い、先頭と末尾に空白を入れないでください。",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "許可フォルダーが見つかりません。フォルダーを作るか、ドライブを接続してから、もう一度お試しください。フォルダー：",
     "The operation failed.": "処理に失敗しました。",
     "Check the status before retrying.":
       "再試行する前に状態を確認してください。",
@@ -453,6 +469,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "tools/list에 표시된 형식",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "글자, 숫자, 공백과 기호 . _ + - 를 사용하고 처음과 끝에는 공백을 넣지 마세요.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "허용된 폴더를 찾을 수 없습니다. 폴더를 만들거나 드라이브를 연결한 후 다시 시도하세요. 폴더:",
     "The operation failed.": "작업에 실패했습니다.",
     "Check the status before retrying.": "재시도 전에 상태를 확인하세요.",
     "The client did not cancel this job.":
@@ -506,6 +524,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "de indeling uit tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Gebruik letters, cijfers, spaties en de tekens . _ + - zonder spaties aan het begin of einde.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "De toegestane map is niet gevonden. Maak de map aan of sluit het station aan en probeer het opnieuw. Map:",
     "The operation failed.": "De bewerking is mislukt.",
     "Check the status before retrying.":
       "Controleer de status voordat u het opnieuw probeert.",
@@ -560,6 +580,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "formatet som vises i tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Bruk bokstaver, sifre, mellomrom og tegnene . _ + - uten mellomrom først eller sist.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Den tillatte mappen ble ikke funnet. Opprett mappen eller koble til stasjonen, og prøv igjen. Mappe:",
     "The operation failed.": "Handlingen mislyktes.",
     "Check the status before retrying.": "Sjekk status før du prøver igjen.",
     "The client did not cancel this job.": "Klienten avbrøt ikke denne jobben.",
@@ -610,6 +632,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "formatu podanego w tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Użyj liter, cyfr, spacji i znaków . _ + - bez spacji na początku ani na końcu.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Nie znaleziono dozwolonego folderu. Utwórz folder lub podłącz jego dysk i spróbuj ponownie. Folder:",
     "The operation failed.": "Operacja nie powiodła się.",
     "Check the status before retrying.": "Sprawdź stan przed ponowieniem.",
     "The client did not cancel this job.": "Klient nie anulował tego zadania.",
@@ -660,6 +684,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "o formato indicado em tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Use letras, dígitos, espaços e os sinais . _ + - sem espaços no início ou no fim.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "A pasta permitida não foi encontrada. Crie a pasta ou conecte a unidade e tente novamente. Pasta:",
     "The operation failed.": "A operação falhou.",
     "Check the status before retrying.":
       "Confira o estado antes de tentar novamente.",
@@ -711,6 +737,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "формат из tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Используйте буквы, цифры, пробелы и знаки . _ + - без пробелов в начале и в конце.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Разрешённая папка не найдена. Создайте папку или подключите её диск и повторите попытку. Папка:",
     "The operation failed.": "Операция не выполнена.",
     "Check the status before retrying.": "Перед повтором проверьте состояние.",
     "The client did not cancel this job.": "Клиент не отменял это задание.",
@@ -761,6 +789,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "formatet som visas i tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Använd bokstäver, siffror, blanksteg och tecknen . _ + - utan blanksteg i början eller slutet.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Den tillåtna mappen hittades inte. Skapa mappen eller anslut enheten och försök igen. Mapp:",
     "The operation failed.": "Åtgärden misslyckades.",
     "Check the status before retrying.":
       "Kontrollera status innan du försöker igen.",
@@ -812,6 +842,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "tools/list içinde gösterilen biçim",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Harf, rakam, boşluk ve . _ + - işaretlerini kullanın. Başta veya sonda boşluk bırakmayın.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "İzin verilen klasör bulunamadı. Klasörü oluşturun veya sürücüsünü bağlayın, ardından yeniden deneyin. Klasör:",
     "The operation failed.": "İşlem başarısız oldu.",
     "Check the status before retrying.":
       "Tekrar denemeden önce durumu kontrol edin.",
@@ -863,6 +895,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "tools/list 中所示的格式",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "请使用字母、数字、空格和符号 . _ + -，开头和结尾不能有空格。",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "找不到允许的文件夹。请创建该文件夹或连接其所在的驱动器，然后重试。文件夹：",
     "The operation failed.": "操作失败。",
     "Check the status before retrying.": "重试前请检查状态。",
     "The client did not cancel this job.": "此客户端未取消任务。",

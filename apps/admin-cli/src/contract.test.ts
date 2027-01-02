@@ -633,6 +633,67 @@ async function fixture(
   }
 }
 
+it("describes automatic checks and off-host keys without changing JSON", async ({
+  annotate,
+}) => {
+  const state = {
+    automaticVerification: "after_backup",
+    verification: { active: "failed", result: "exit-code" },
+    nextRuns: { verification: null },
+  };
+  await fixture(
+    async (env) => {
+      for (const [mode, expected, japanese] of [
+        [
+          "after_backup",
+          "Automatically after each backup",
+          "作成後に自動で検証",
+        ],
+        [
+          "no_key",
+          "decryption key is not on this server",
+          "サーバーに復号鍵がないため",
+        ],
+        ["waiting", "Waiting for a backup check", "バックアップの確認待ち"],
+        ["unknown", "Last verification: Unknown", "最終検証: 不明"],
+        [
+          "disabled",
+          "Automatically after each backup: Disabled",
+          "作成後に自動で検証: 無効",
+        ],
+      ] as const) {
+        state.automaticVerification = mode;
+        const text = await run(["backup", "status", "--format", "text"], env);
+        if (process.env.CI)
+          await annotate("backup-status-" + mode, {
+            body: text.stdout,
+            contentType: "text/plain",
+          });
+        expect(text.stdout).toContain(expected);
+        expect(text.stdout).not.toContain("Not scheduled");
+        expect(text.stdout).not.toContain("exit-code");
+        expect(text.stdout).not.toContain("Backup verification failed");
+        const ja = await run(["backup", "status", "--format", "text"], {
+          ...env,
+          LC_ALL: "ja_JP.UTF-8",
+          LANGUAGE: "ja",
+        });
+        if (process.env.CI)
+          await annotate("backup-status-ja-" + mode, {
+            body: ja.stdout,
+            contentType: "text/plain",
+          });
+        expect(ja.stdout).toContain(japanese);
+        expect(ja.stdout).not.toMatch(/exit-code|検証済み/);
+        expect(
+          JSON.parse((await run(["backup", "status", "--json"], env)).stdout),
+        ).toEqual(state);
+      }
+    },
+    (_call, res) => send(res, state),
+  );
+});
+
 it("shows backup timers in text and preserves the wire values in JSON", async () => {
   const state = {
     backup: { active: "inactive", result: "success" },
@@ -1603,7 +1664,28 @@ it("localizes font status and rejects unexpected fields before printing JSON", a
         LC_ALL: "ja_JP.UTF-8",
       });
       expect(result.code).toBe(0);
-      expect(result.stdout).toContain("配布元は未設定");
+      expect(result.stdout).toContain("外部からの取得は初期設定でオフです。");
+      expect(result.stdout).toContain(
+        "オフでも手元のファイルから追加できます。",
+      );
+      expect(result.stdout).toContain(
+        "管理者が配布元からの取得を許可し、所有者が対象と週次の通常更新を有効にします。",
+      );
+      expect(result.stdout).toContain(
+        "参照中の旧版は保護します。最後の参照がなくなってから30日以上たつと回収の対象になります。",
+      );
+      expect(result.stdout).toContain("書庫の作成、検査、公開");
+      expect(result.stdout).toContain("作成処理がフォントを読み終えた");
+      expect(result.stdout).toContain(
+        "現在の世代で同じ書庫の検証に成功した記録",
+      );
+      expect(result.stdout).toContain("回収は外部送信の完了を待ちません。");
+      expect(result.stdout).toContain(
+        "送信に失敗した場合は引き続き通知します。",
+      );
+      expect(result.stdout).not.toMatch(
+        /配布元は未設定|自動修復は無効|更新は実行されません|最大10件|最新10件|固定値|個別の許可|独立したバックアップ|更新対象を新しい順/,
+      );
       expect(result.stdout).toContain("7 / 10 / 3 B");
       expect(result.stdout).toContain("保存済みの設定");
       expect(result.stdout).toContain("notifications list");
@@ -1623,7 +1705,7 @@ it("localizes font status and rejects unexpected fields before printing JSON", a
         targets: [
           {
             id: 1,
-            provider: "official-pack",
+            provider: "debian-main",
             revision: 2,
             configured: {
               enabled: true,
@@ -1651,12 +1733,82 @@ it("localizes font status and rejects unexpected fields before printing JSON", a
   );
 });
 
+it("shows each font list limit only where that list was truncated", async () => {
+  const target = {
+    id: 1,
+    revision: 2,
+    provider: "google-fonts",
+    configured: savedPreferences.configured,
+    activeRevision: 2,
+    lastGoodRevision: 1,
+    historyTruncated: false,
+    history: [],
+  };
+  const view = {
+    ...fontUpdates,
+    fontsourcePaused: true,
+    truncated: true,
+    targets: [{ ...target, id: 2, historyTruncated: true }, target],
+  };
+  await fixture(
+    async (env, _path, requests) => {
+      const args = ["system", "font-updates", "--format", "text"];
+      const en = await run(args, { ...env, LC_ALL: "en_US.UTF-8" });
+      expect(en.code).toBe(0);
+      expect(en.stdout).toContain(
+        "External font downloads are off by default.",
+      );
+      expect(en.stdout).toContain(
+        "The owner enables the target and weekly normal updates.",
+      );
+      expect(en.stdout).toContain(
+        "Pinned versions and pauses after restore stay in place.",
+      );
+      expect(en.stdout).toContain(
+        "30 days after the last reference is removed",
+      );
+      expect(en.stdout).toContain("finished reading fonts");
+      expect(en.stdout).toContain(
+        "The same archive must pass verification in the current generation.",
+      );
+      expect(en.stdout).toContain(
+        "Retirement does not wait for upload to finish.",
+      );
+      expect(en.stdout).toContain(
+        "Upload failures still trigger notifications.",
+      );
+      expect(en.stdout).not.toMatch(
+        /separate authorization|independent backup verification/,
+      );
+      expect(en.stdout.match(/Up to 10 update targets/g)).toHaveLength(1);
+      expect(
+        en.stdout.match(/Operation history \(up to 10 latest entries\)/g),
+      ).toHaveLength(1);
+      expect(en.stdout).toContain("Operation history: -");
+      expect(en.stdout.match(/Saved settings:/g)).toHaveLength(2);
+      expect(en.stdout.match(/Fontsource/g)).toHaveLength(1);
+      expect(en.stdout).not.toMatch(
+        /Sources are not configured|updates are off|Only the newest|\{count\}/,
+      );
+      view.truncated = false;
+      const ja = await run(args, { ...env, LC_ALL: "ja_JP.UTF-8" });
+      expect(ja.code).toBe(0);
+      expect(ja.stdout.match(/操作履歴 \(最新10件まで\)/g)).toHaveLength(1);
+      expect(ja.stdout).not.toMatch(
+        /最大10件|最新の項目のみ|更新対象を新しい順/,
+      );
+      expect(requests).toEqual(Array(2).fill("GET /system/font-updates"));
+    },
+    (_call, res) => send(res, view),
+  );
+});
+
 it("prints a past font check once per target and keeps the optional fields in JSON", async () => {
   const checkedAt = "2026-12-29T01:02:03.004Z";
   const lastDeferral = { reason: "backup_running", checkedAt };
   const target = {
     id: 1,
-    provider: "official-pack",
+    provider: "debian-main",
     revision: 2,
     configured: savedPreferences.configured,
     activeRevision: null,
@@ -1688,13 +1840,38 @@ it("prints a past font check once per target and keeps the optional fields in JS
         LC_ALL: "ja_JP.UTF-8",
       });
       expect(text.code).toBe(0);
-      expect(text.stdout.match(/旧版の回収/g)).toHaveLength(2);
+      expect(text.stdout.match(/旧版の回収（固定値）: 無効/g)).toHaveLength(2);
+      expect(text.stdout).not.toContain("旧版の回収: 無効");
       expect(text.stdout.match(/前回の回収見送りの理由/g)).toHaveLength(1);
       expect(text.stdout).toContain("確認時にバックアップが実行中でした");
       expect(text.stdout.split(checkedAt)).toHaveLength(2);
       expect(text.stdout).not.toContain("backup_running");
       const json = await run([...args, "--json"], env);
       expect(JSON.parse(json.stdout)).toEqual(view);
+      lastDeferral.reason = "upload_protection_unknown";
+      for (const [language, reason] of [
+        [
+          "ja_JP.UTF-8",
+          "バックアップでフォントの読み取りが終わったか確認できませんでした",
+        ],
+        [
+          "en_US.UTF-8",
+          "Could not confirm that the backup had finished reading the fonts",
+        ],
+      ] as const) {
+        const status = await run([...args, "--format", "text"], {
+          ...env,
+          LC_ALL: language,
+        });
+        expect(status.code).toBe(0);
+        expect(status.stdout.split(reason)).toHaveLength(2);
+        expect(status.stdout).not.toMatch(
+          /upload_protection_unknown|送信が終わるまで|through the end of the upload/,
+        );
+      }
+      const raw = await run([...args, "--json"], env);
+      expect(raw.code).toBe(0);
+      expect(JSON.parse(raw.stdout)).toEqual(view);
       lastDeferral.reason = "private/path";
       for (const flags of [["--format", "text"], ["--json"]]) {
         const invalid = await run([...args, ...flags], env);
@@ -1729,7 +1906,7 @@ it("preserves font history in JSON and explains only recorded storage changes an
     targets: [
       {
         id: 1,
-        provider: "official-pack",
+        provider: "debian-main",
         revision: 8,
         configured: savedPreferences.configured,
         activeRevision: null,
@@ -1794,8 +1971,16 @@ it("validates preferences before sending and binds the receipt before printing",
         LC_ALL: "ja_JP.UTF-8",
       });
       expect(text.code).toBe(0);
-      expect(text.stdout).toContain("保存済みの設定");
-      expect(text.stdout).toContain("自動修復は無効");
+      expect(text.stdout).toContain("保存済みの設定:");
+      expect(text.stdout).toContain("通常更新（週次）: 無効");
+      expect(text.stdout).toContain("更新対象");
+      expect(text.stdout).toContain("設定を保存しても更新は始まりません。");
+      expect(text.stdout).toContain(
+        "管理者が配布元からの取得を許可し、所有者が対象と週次の通常更新を有効にします。",
+      );
+      expect(text.stdout).not.toMatch(
+        /更新は実行されません|自動修復は無効|配布元は未設定/,
+      );
       expect(requests.splice(0)).toEqual(["PATCH /system/font-updates"]);
       for (const patch of [
         { revision: 2 },

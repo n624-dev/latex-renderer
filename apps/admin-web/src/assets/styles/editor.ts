@@ -13,6 +13,10 @@ body[data-app-page="editor"] #main-content { margin:0; width:100%; max-width:non
 #editor-preview-version:empty,#editor-preview-version[data-state=currentPdf],#editor-connection:not(:has(span:not(:empty),a:not([hidden]))) { display:none; }
 #editor-build[aria-disabled=true] { color:var(--text); background:var(--bg-strong); border-color:var(--line-control); cursor:progress; }
 #editor-banner,#editor-message:not(:empty),#editor-connection { flex-wrap:wrap; border-radius:0; padding:.5rem .75rem; font-size:var(--font-sm); background:var(--bg-subtle); }
+#editor-connection { flex:none; overflow-wrap:anywhere; }
+#editor-connection-label { display:flex; flex-wrap:wrap; gap:.125rem .75rem; align-items:baseline; }
+#editor-connection-label .tz { margin:0; }
+#editor-connection-label time { white-space:nowrap; }
 #editor-banner { background:var(--danger-soft); align-items:center; }
 #editor-banner > div:first-child { flex:1 1 14rem; }
 #editor-layout { display:grid; grid-template-columns:13rem minmax(0,var(--editor-source-weight,1fr)) minmax(0,var(--editor-preview-weight,1fr)); flex:1; min-height:11rem; }
@@ -74,7 +78,8 @@ body[data-app-page="editor"] #main-content { margin:0; width:100%; max-width:non
 #editor-preview .actions { gap:.125rem; }
 #editor-template-field,#editor-view-menu .field { padding:.375rem; }
 .editor-preview-scroll { flex:1; overflow:auto; background:var(--canvas); padding:1rem; }
-.editor-preview-scroll .notice { margin-bottom:.75rem; }
+.editor-preview-scroll .notice,#editor-retry-preview { margin-bottom:.75rem; }
+#editor-pdf-error[hidden] + #editor-retry-preview { display:none; }
 @media (forced-colors: active) { #editor-source .editor-error-number::before { forced-color-adjust:none; background:CanvasText; } }
 #editor-canvas { display:block; width:100%; height:auto; margin-inline:auto; background:var(--paper); box-shadow:0 1px 3px rgb(0 0 0 / .18); }
 #editor-conflict-dialog { width:min(46rem,100% - 2rem); }

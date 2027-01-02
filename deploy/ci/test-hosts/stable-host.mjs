@@ -1,0 +1,322 @@
+// Disposable systemd guests only. Called after update-e2e verifies the host,
+// candidate provenance and immutable published Stable (including its seed).
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  appendFile,
+  cp,
+  lstat,
+  mkdir,
+  readFile,
+  realpath,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { parseEnv } from "node:util";
+import { sourceRef, workflowRef } from "../https-builds-policy.mjs";
+import { serverArchive } from "../../scripts/release-build-policy.mjs";
+import { readTrustedBuildReceipt } from "../../scripts/release-assembly.mjs";
+import { buildFileDigest } from "../../scripts/release-build-digest.mjs";
+import { replaceHostRuntimeLink } from "../../scripts/host-runtime-generation.mjs";
+import { serverToolchainStatus } from "../../scripts/server-toolchain-status.mjs";
+import {
+  parseEnvironmentFile,
+  validateProfileValues,
+} from "../../scripts/validate-production-profile.mjs";
+import { preparePackage, stage } from "./transition.mjs";
+import { checkFontRetirement } from "./stable-retirement.mjs";
+
+const app = "/opt/latex-renderer";
+const envFile = "/etc/latex-renderer/renderer.env";
+const profile = () => readFile(envFile, "utf8");
+const worker = "latex-renderer-worker.service";
+const ctl = (...args) =>
+  execFileSync("/usr/bin/systemctl", args, {
+    timeout: 30000,
+    encoding: "utf8",
+  }).trim();
+const show = (unit, key) => ctl("show", "-p", key, "--value", unit);
+
+function checkStableSettings(contents, mode) {
+  parseEnvironmentFile(contents); // Reject duplicate keys before parsing the timeout.
+  const settings = parseEnv(contents);
+  assert.equal(settings.RENDERER_JOB_TIMEOUT_SECONDS, "180");
+  assert.equal(settings.RENDERER_RUNTIME_MODE, mode);
+  if (mode === "compact") {
+    assert.equal(settings.WORKER_IDLE_ENABLED, "true");
+    assert.equal(settings.HTTP_IDLE_ENABLED, "true");
+  }
+}
+
+async function installed(release, slot, mode) {
+  const id = release.tag + "-" + release.commit.slice(0, 12);
+  const root = await realpath(app + "/current");
+  assert.equal(root, join(app, "releases", id));
+  const manifest = ".latex-renderer-release.json";
+  const bytes = await readFile(join(root, manifest));
+  assert(bytes.equals(await readFile(join(release.source, manifest))));
+  const identity = JSON.parse(bytes);
+  for (const key of ["version", "tag", "commit"])
+    assert.equal(identity[key], release[key]);
+  const receipt = await readTrustedBuildReceipt(root, id);
+  const digest = "sha256:" + receipt.archiveSha256;
+  assert.equal(digest, release.digest);
+  checkStableSettings(await profile(), mode);
+  assert.equal(
+    show("latex-renderer-update-manager.socket", "ActiveState"),
+    mode === "compact" ? "active" : "inactive",
+  );
+  ctl("start", worker);
+  const pid = show(worker, "MainPID");
+  assert.match(pid, /^[1-9]\d*$/);
+  assert.equal(await realpath("/proc/" + pid + "/cwd"), root);
+  assert.equal(show(worker, "User"), "latex-render-worker");
+  const settings = (await readFile("/proc/" + pid + "/environ", "utf8")).split(
+    "\0",
+  );
+  assert(settings.includes("RENDERER_JOB_TIMEOUT_SECONDS=180"));
+  assert(settings.includes("RENDERER_RUNTIME_MODE=" + mode));
+  return {
+    tag: identity.tag,
+    commit: identity.commit,
+    digest,
+    slot,
+    workerPid: pid,
+    timeoutSeconds: 180,
+  };
+}
+
+// Before the first installation only, put the pinned runner tools in the
+// direct managed layout. Independent launchers never enable the path unit.
+async function managedTools(run) {
+  const root = app + "/host-runtime";
+  await assert.rejects(lstat(app + "/current"), { code: "ENOENT" });
+  const guard = ["-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py"];
+  run("/usr/bin/python3", [...guard, "setup-check"]);
+  await mkdir(root);
+  await mkdir(root + "/bin");
+  await cp("/usr/local/bin/node", root + "/bin/node");
+  assert.equal(
+    await buildFileDigest(root + "/bin/node"),
+    await buildFileDigest("/usr/local/bin/latex-renderer-ci-node24"),
+  );
+  await cp("/usr/local/libexec/ci-corepack", root + "/corepack", {
+    recursive: true,
+  });
+  await replaceHostRuntimeLink("/usr/local/bin/node", root + "/bin/node");
+  await replaceHostRuntimeLink(
+    "/usr/local/bin/corepack",
+    root + "/corepack/dist/corepack.js",
+  );
+  for (const verb of ["setup-check", "corepack-check"])
+    run("/usr/bin/python3", [...guard, verb]);
+}
+
+// Keep the running standalone ingress. Exercise the installed Cloudflare
+// update script on a private directory (sed -i replaces the file by rename).
+async function prepareCloudflareProfile(run, original) {
+  const dir = "/run/ci-cloudflare";
+  await mkdir(dir, { mode: 0o700 });
+  const path = dir + "/renderer.env";
+  const text =
+    original
+      .replace(/^DEPLOYMENT_MODE=standalone$/m, "DEPLOYMENT_MODE=cloudflare")
+      .replace(/^AUTH_MODE=password$/m, "AUTH_MODE=cloudflare-access")
+      .replace(/^ADMIN_API_URL=.*\n/m, "")
+      .replace(/^CLIENT_DIST_ROOT=.*\n/m, "") +
+    "\nCLOUDFLARE_ACCESS_ISSUER=https://access.example.test\nCLOUDFLARE_ADMIN_AUDIENCE=offline_admin_fixture\nCLOUDFLARE_REMOTE_MCP_AUDIENCE=offline_remote_fixture\n";
+  const check = (contents) => {
+    const values = parseEnvironmentFile(contents);
+    const plan = validateProfileValues(values);
+    assert.equal(plan.deploymentMode, "cloudflare");
+    assert.equal(plan.authMode, "cloudflare-access");
+    assert(!Object.hasOwn(parseEnv(contents), "ADMIN_API_URL"));
+    return plan;
+  };
+  const before = check(text);
+  await writeFile(path, text, { flag: "wx", mode: 0o640 });
+  run("/usr/bin/chown", ["root:latex-renderer", path]);
+  return async () => {
+    assert((await readFile(path, "utf8")) === text);
+    run("/usr/bin/unshare", [
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "/bin/sh",
+      "-ec",
+      'mount --bind "$1" /etc/latex-renderer; exec /opt/latex-renderer/current/deploy/scripts/configure-host-access.sh',
+      "offline",
+      dir,
+    ]);
+    const after = await readFile(path, "utf8");
+    assert.deepEqual(check(after), before);
+    assert.equal(
+      parseEnv(after).CLIENT_DIST_ROOT,
+      app + "/current/client-dist",
+    );
+    return "offline-profile-admin-url-absent";
+  };
+}
+
+async function watchDpkg(run, maintenance, target) {
+  const path = "latex-renderer-host-runtime-refresh.path";
+  const service = "latex-renderer-host-runtime-refresh.service";
+  const timer = "latex-renderer-host-runtime-refresh.timer";
+  assert(maintenance.paused(path) && maintenance.paused(timer));
+  assert.equal(show(path, "UnitFileState"), "enabled");
+  assert.equal(show(path, "ActiveState"), "inactive");
+  assert(show(path, "Triggers").split(" ").includes(service));
+  assert.match(ctl("cat", path), /^PathChanged=\/var\/lib\/dpkg\/status$/m);
+  assert.match(
+    show(service, "ExecStart"),
+    /privileged-runtime\.py runtime-refresh/,
+  );
+  assert.match(show(service, "StartLimitIntervalUSec"), /^0s?$/);
+  // Install the signed native package while maintenance is paused. Only dpkg
+  // selection changes can trigger the subsequent probes, never the retry timer.
+  const install = await preparePackage(run, target);
+  install();
+  const tools = await serverToolchainStatus({
+    nodePath: "/usr/local/bin/node",
+  });
+  assert.equal(tools.node.source, "managed-copy");
+  assert.equal(tools.corepack.source, "managed-copy");
+  assert(tools.apt);
+  const status = "/var/lib/dpkg/status";
+  const change = async (selection) => {
+    const prior = await buildFileDigest(status);
+    run("/usr/bin/dpkg", ["--set-selections"], {
+      input: "n624-latex " + selection + "\n",
+      stdio: ["pipe", "ignore", "inherit"],
+      timeout: 15000,
+    });
+    assert.notEqual(await buildFileDigest(status), prior);
+  };
+  const last = () => {
+    const stamp = show(service, "ExecMainStartTimestampMonotonic");
+    assert.match(stamp, /^\d+$/);
+    return Number(stamp);
+  };
+  const check = async (prior) => {
+    const deadline = Date.now() + 60000;
+    for (;;) {
+      assert.equal(show(path, "ActiveState"), "active");
+      assert.equal(show(timer, "ActiveState"), "inactive");
+      const state = show(service, "ActiveState");
+      assert.notEqual(state, "failed");
+      const stamp = last();
+      if (
+        state === "inactive" &&
+        stamp > prior &&
+        show(path, "SubState") === "waiting"
+      ) {
+        await delay(500);
+        if (last() !== stamp || show(path, "SubState") !== "waiting") continue;
+        assert.equal(show(service, "Result"), "success");
+        assert.equal(show(service, "ExecMainStatus"), "0");
+        return stamp;
+      }
+      assert(
+        Date.now() < deadline,
+        "No fresh completed runtime refresh after dpkg",
+      );
+      await delay(100);
+    }
+  };
+  maintenance.resume([path]);
+  const initial = last();
+  for (let i = 0; i < 8; i++) await change(i % 2 ? "install" : "hold");
+  const burst = await check(initial);
+  await change("hold");
+  const followUp = await check(burst);
+  await change("install");
+  const restored = await check(followUp);
+  await maintenance.pause();
+  return {
+    changes: 10,
+    initial,
+    burst,
+    followUp,
+    restored,
+    node: tools.node.version,
+    apt: tools.apt.nodeVersion,
+    status: tools.apt.status,
+  };
+}
+
+export async function stableHostChecks({ run, target, baseline, maintenance }) {
+  const {
+    HOST_LABEL: image,
+    CI_ARCHITECTURE: arch,
+    TRANSITION_MODE: mode,
+  } = process.env;
+  const cell = [image, arch, mode].join("-");
+  assert(["debian-amd64-classic", "ubuntu-arm64-compact"].includes(cell));
+  assert.equal(process.env.GITHUB_WORKFLOW_REF, workflowRef);
+  assert.equal(process.env.INGRESS_REHEARSAL, "false");
+  assert.equal(target.sourceRef, sourceRef);
+  assert.equal(target.commit, process.env.GITHUB_SHA);
+  assert.match(target.tag, /^v1\.13\.0-rc\.[1-9]\d*$/);
+  assert.equal(baseline.commit, "84f1bcb17285e93b6c914054f87de7f823bcaeb5");
+  assert.notEqual(target.commit, baseline.commit);
+  assert.equal(process.arch, arch === "amd64" ? "x64" : arch);
+  assert(
+    (await readFile("/etc/os-release", "utf8"))
+      .split("\n")
+      .includes("ID=" + image),
+  );
+  baseline.digest =
+    "sha256:" +
+    (await buildFileDigest(
+      join(dirname(baseline.source), serverArchive(baseline.version)),
+    ));
+  await stage("stable-managed-tools");
+  await managedTools(run);
+  await stage("stable-seed-deploy");
+  async function record(phase, fields) {
+    const line = JSON.stringify({ phase, cell, ...fields });
+    assert(line.length < 2048);
+    await appendFile("/var/lib/transition.jsonl", line + "\n");
+    console.log(line);
+  }
+  let updateCloudflare;
+  return {
+    async configureBaseline() {
+      await stage("stable-timeout");
+      const settings = (await profile()).replace(
+        /^RENDERER_JOB_TIMEOUT_SECONDS=\d+$/m,
+        "RENDERER_JOB_TIMEOUT_SECONDS=180",
+      );
+      await writeFile(envFile, settings);
+      ctl("restart", worker);
+    },
+    async beforeApply(slot) {
+      await stage("stable-source");
+      // Compact reconciliation changes the mode after the first smoke run.
+      if (mode === "compact") ctl("restart", worker);
+      await record("stable-source", await installed(baseline, slot, mode));
+      if (image === "ubuntu")
+        updateCloudflare = await prepareCloudflareProfile(run, await profile());
+      await stage("stable-owner-apply");
+    },
+    async afterApply(slot, owner, recoveryPoint) {
+      await stage("stable-target");
+      await record("stable-target", {
+        ...(await installed(target, slot, mode)),
+        recoveryPoint,
+      });
+      if (image === "ubuntu") {
+        await stage("stable-cloudflare-offline");
+        await record("stable-cloudflare", { result: await updateCloudflare() });
+      }
+      await stage("stable-dpkg");
+      await record("stable-dpkg", await watchDpkg(run, maintenance, target));
+      await record(
+        "stable-retirement",
+        await checkFontRetirement(run, slot, owner, target, record),
+      );
+    },
+  };
+}

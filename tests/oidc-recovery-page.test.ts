@@ -34,7 +34,7 @@ it("serves the pairing form independently of sign-in and application availabilit
   const html = await response.text();
   expect(html).toContain('<html lang="ja">');
   expect(html).toContain('class="auth"');
-  expect(html).toContain('href="/assets/styles.css?v=');
+  expect(html).toMatch(/href="\/assets\/[a-f0-9]{24}\/styles\.css"/);
   expect(html).not.toMatch(/private-input|private-session|return_to|request=1/);
   expect(html).not.toMatch(
     /<script|<base|login-methods|\/auth\/(?:config|session)|\bon\w+=|formaction|formmethod/i,
@@ -97,7 +97,7 @@ it("keeps the native POST same-origin and scopes the referrer policy to recovery
     "script-src 'self'",
   );
   const html = await login.text();
-  expect(html).toContain('src="/assets/login.js"');
+  expect(html).toMatch(/src="\/assets\/[a-f0-9]{24}\/login\.js"/);
   expect(html).not.toContain('name="pairing"');
 });
 

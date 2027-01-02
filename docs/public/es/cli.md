@@ -4,10 +4,10 @@ category: CLI
 title: Convertir documentos y descargar resultados con la CLI
 description: Compila TeX en una terminal y descarga PDF, registros y vistas previas.
 navOrder: 30
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "1106b42c3144"
-translatedFrom: "969e5244dcf3"
+revision: "969915421f4d"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 En la carpeta que contiene `main.tex`, ejecuta `n624-latex main.tex` para guardar el PDF en esa misma carpeta. Si es tu primera vez, [instala la CLI](/es/docs/client/) y configura la conexión.
@@ -19,6 +19,8 @@ En una terminal, ejecuta `n624-latex` sin argumentos o usa `n624-latex menu` (`l
 En la terminal puedes omitir el ID en `n624-latex jobs download` o `n624-latex admin api-keys rotate`. Mueve `>` con las flechas y pulsa Enter o escribe un número. Comprueba el nombre antes de eliminar o rotar.
 
 En la CLI de administración, `api-keys get` muestra todas las claves, `revoke` incluye las caducadas sin revocar y `rotate` solo muestra las activas. Si la lista y los detalles devuelven 403, revisa el ID introducido antes de confirmar el cambio. Antes de aprobar el acceso, compruebe el nombre, el correo y el proveedor. Sin identificar al solicitante no se puede aprobar. Si vincula una cuenta existente, compruebe también su nombre y correo.
+
+Antes de aprobar o rechazar, la CLI compara los datos de la solicitud elegida con la lista. Compruebe el proveedor de acceso y el ID en ese proveedor. Para aprobar, compruebe si se creará o vinculará una cuenta, revise el rol y escriba y en minúscula.
 
 Elige un Project, una revisión, un Job o un Source de la lista. Pulsa **Ver más** para pasar de página. Filtra por estado los trabajos de la cuenta, incluidos los puntuales. Se excluyen las vistas previas de borradores. Selecciona un Source para ver sus archivos. Lo último que elegiste o creaste aparece primero hasta que cambies de conexión.
 
@@ -167,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - La ruta predeterminada es la carpeta actual y el valor predeterminado de `--entrypoint` es `main.tex`. La CLI prepara una entrada de hasta 500 archivos y espera al final. El punto de entrada puede ser una ruta relativa a un `.tex`. El servidor comprueba que sea segura y que el archivo exista.
-- Con `--svg` también se extraen las expresiones matemáticas más externas y los diagramas TikZ de nivel superior como SVG independientes.
+- Con `--svg` también se extraen las expresiones matemáticas más externas y los diagramas TikZ de nivel superior como SVG independientes. Si no hay fórmulas ni diagramas que extraer, la conversión se completa y la salida SVG solo contiene `manifest.json`.
 
 ### Reutilizar la entrada para varios documentos {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -315,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+En el terminal puedes omitir `--plan-hash` en `cleanup` y `set-retention`. Revisa el nuevo plan y escribe y para aplicarlo. Con `--plan-hash`, indica el ID del proyecto y de cada destino. En el menú, elige una limpieza solicitada en esta sesión. En otro caso, indica el `planHash` original.
+
 - **`storage`** muestra los bytes de fuentes, resultados y reservas, las revisiones, borradores y trabajos que usan cada fuente y el límite de tu cuenta. No mide el uso real del disco.
 - **`plan-cleanup`** solo comprueba las revisiones seleccionadas y no elimina nada. Se puede eliminar una revisión con `reasons` vacío. `estimatedSourceBytes` es el espacio que se podrá liberar más tarde. `sharedSourceBytes` se conserva porque otras revisiones, borradores o trabajos usan las mismas fuentes.
 - **Revisiones que se conservan.** No se pueden eliminar la última revisión ni la adoptada, las protegidas con `protect`, las que tienen una revisión de PDF registrada, la revisión inicial de un borrador ni las vinculadas al historial de trabajos.
@@ -397,8 +401,6 @@ Consulta el [formato JSON de la CLI](/es/docs/reference/#cliのjson形式) para 
 ## Fuentes adicionales {#追加フォント}
 
 Las fuentes son privadas al subirlas. Solo los administradores pueden compartir las suyas. Otros usuarios pueden leer el original con TeX. Comparte solo si se permite redistribuirlo.
-
-Para compartir una fuente por primera vez deben constar los permisos para compartirla y distribuir el original, entre otros. Las cargas y la importación de paquetes sin firma aún no registran estos permisos. Las fuentes ya compartidas siguen disponibles.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

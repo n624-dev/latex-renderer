@@ -67,7 +67,6 @@ it("binds the declaration, rights, charge and visibility to each registration ev
     record: null,
     share: "unknown",
     persist: "unknown",
-    officialPack: "unknown",
   });
   expect(Object.keys(unknown.rights)).toEqual(
     Object.keys(fontRightsSchema.shape),
@@ -75,13 +74,13 @@ it("binds the declaration, rights, charge and visibility to each registration ev
   expect(new Set(Object.values(unknown.rights))).toEqual(new Set(["unknown"]));
   unknown.rights.sharedUse = "allow";
   first.rights.sharedUse = "deny";
-  for (const row of [b, c, legacy])
-    expect(() => share(db, row.id, row.userId)).toThrow(
-      expect.objectContaining({ code: "FORBIDDEN" }),
-    );
   expect(() => share(db, a.id, "bob")).toThrow(/unavailable/);
   share(db, a.id);
   expect(db.fonts.list("reader").map((f) => f.id)).toEqual([a.id]);
+  for (const row of [b, c, legacy]) {
+    share(db, row.id, row.userId);
+    expect(db.fonts.inspect("reader", row.id).scope).toBe("shared");
+  }
   expect(db.fonts.inspect("bob", a.id)).not.toHaveProperty("record");
   expect(() => db.fonts.rights("bob", a.id)).toThrow(/unavailable/);
   expect(() => db.fonts.rights("alice", c.id)).toThrow(/unavailable/);
@@ -96,7 +95,7 @@ it.each([
   "distributeOriginal",
   "thirdPartyRender",
   "server",
-] as const)("requires an explicit %s grant before sharing", (key) => {
+] as const)("keeps %s as metadata when an administrator shares", (key) => {
   const db = fixture();
   for (const [id, value] of [
     ["1", "unknown"],
@@ -106,10 +105,9 @@ it.each([
     register(db, row, { [key]: value, redistributeInPack: "allow" });
     expect(db.fonts.rights("alice", row.id)).toMatchObject({
       share: value,
-      officialPack: "unknown",
     });
-    expect(() => share(db, row.id)).toThrow(/not permitted/);
-    expect(db.fonts.inspect("alice", row.id).scope).toBe("private");
+    share(db, row.id);
+    expect(db.fonts.inspect("alice", row.id).scope).toBe("shared");
   }
 });
 
@@ -135,16 +133,14 @@ it("retains the upstream pin, unpack options and supporting documents without li
     tool: { name: "unpacker", version: "3" },
     options: blob("{}"),
   };
-  expect(() => db.fonts.reserve(row, record)).toThrow(/evidence/);
   record.license.basis = "review";
   db.fonts.reserve(row, record);
   db.fonts.finish(row.id, "ready");
   expect(db.fonts.rights("alice", row.id)).toMatchObject({
     record,
-    officialPack: "allow",
     share: "deny",
   });
-  expect(() => share(db, row.id)).toThrow(/not permitted/);
+  share(db, row.id);
   expect(
     db.raw
       .prepare(
@@ -173,23 +169,17 @@ it("keeps the administrator requirement even with every sharing grant and distin
   register(db, row, { redistributeInPack: "allow" });
   expect(db.fonts.rights("reader", row.id)).toMatchObject({
     share: "allow",
-    officialPack: "unknown",
   });
   expect(() => share(db, row.id, "reader")).toThrow(/Administrator/);
   expect(() => share(db, row.id, "alice")).toThrow(/unavailable/);
   expect(db.fonts.list("bob")).toEqual([]);
 });
 
-it("rejects mismatched, incomplete or unauthorized records before reserving anything", () => {
+it("rejects mismatched or incomplete records before reserving anything", () => {
   const db = fixture();
   const row = registration();
   const record = evidenceFor(row);
   const license = record.license;
-  for (const use of ["backup", "restore"] as const)
-    for (const decision of ["deny", "unknown"] as const)
-      expect(() =>
-        db.fonts.reserve(row, evidenceFor(row, { [use]: decision })),
-      ).toThrow(/not permitted/);
   for (const change of [
     { fontId: registration("2").id },
     { ownerUserId: "bob" },
@@ -203,17 +193,21 @@ it("rejects mismatched, incomplete or unauthorized records before reserving anyt
     {
       original: blob("compressed"),
       unpack: {
-        format: "woff" as const,
+        format: "bad-codec",
         tool: { name: "tool", version: "1" },
         options: blob("{}"),
       },
     },
     { share: "allow" },
-  ])
-    expect(() => db.fonts.reserve(row, { ...record, ...change })).toThrow();
+  ]) {
+    // Corrupt one field after construction to exercise runtime validation.
+    const invalid = structuredClone(record);
+    Object.assign(invalid, change);
+    expect(() => db.fonts.reserve(row, invalid)).toThrow();
+  }
   expect(() =>
     db.fonts.reserve(
-      { ...row, faces: row.faces.replace('"fsType":0', '"fsType":2') },
+      { ...row, faces: row.faces.replace('"fsType":0', '"fsType":65536') },
       record,
     ),
   ).toThrow();

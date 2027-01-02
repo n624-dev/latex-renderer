@@ -1,6 +1,10 @@
 import { jobHistoryRetention } from "./artifact-availability.js";
 import { maintenanceMode } from "./maintenance.js";
-import { revisionFontIds, validateFontSelection } from "./font-selection.js";
+import {
+  releaseDeletedProjectFonts,
+  revisionFontIds,
+  validateFontSelection,
+} from "./font-selection.js";
 import { relative, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -280,6 +284,7 @@ export class ProjectOperations {
           409,
         );
       this.database.drafts.delete(id);
+      releaseDeletedProjectFonts(this.database.raw);
       new ProjectDocumentState(this.database).clearDeletedProjectContent(id);
       this.database.audit({
         actorType: actor.type,

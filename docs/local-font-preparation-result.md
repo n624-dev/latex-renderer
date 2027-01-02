@@ -16,7 +16,7 @@
 元 API が終了すれば未確定分はロールバックする。再起動後に引き継いで確定しない。
 試験の停止は同期取引内で時計を進め、別接続から観測する形で再現する。
 [接続更新の試験](personal-font-preparation.md#offline-local-mcp-connection-lifetime)の検査専用経路では、確定記録を試験側から供給する。
-[結合試験](../tests/helpers/local-font-registration.ts)では固定審査資料と使い捨ての SQLite を使う。
+[結合試験](../tests/helpers/local-font-registration.ts)では固定の配布元資料と使い捨ての SQLite を使う。
 元 API は承認消費、登録、確定行の挿入、dispatch の削除と同じ取引で接続の最終照合を一度だけ行う。
 失敗すれば追加分は staging に戻る。応答喪失後は別の読取専用接続で
 `readLocalPreparationCommit` を使い、元キーで認証した一件だけを照会する。

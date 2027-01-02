@@ -4,10 +4,10 @@ category: AI og MCP
 title: AI-forbindelser (Egen server)
 description: Slut ChatGPT eller Claude til din egen Renderer, og administrer adgang.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.9.0"
-revision: "cc7abd8d5b23"
-translatedFrom: "bad5ca51c41a"
+revision: "46f556bf76de"
+translatedFrom: "dfd0754ec736"
 ---
 
 Brug denne vejledning til at oprette forbindelse til din egen server via den offentlige gateway. [AI-forbindelser (Dette websted)](/da/docs/mcp/)
@@ -71,7 +71,7 @@ Med ældre Renderer via HTTPS viser gatewayen kun et tomt afkrydsningsfelt til a
 
 Hvis du bliver bedt om at vælge en tilladelse, skal du gå tilbage og vælge en. Når du opretter forbindelse med kode via en ældre agent, viser Renderer kun et tomt afkrydsningsfelt for annullering, hvis appen beder om det. Du kan ikke tillade sletning på denne måde.
 
-Kontrollér **Server**, **Konto** og **Tilladelser** på gatewayen. Vælg **Bekræft forbindelsen**.
+Kontrollér **Server**, **Konto** og **Tilladelser** på gatewayen. Hvis adressen eller kontonavnet mangler, kan du folde posten ud for at se dens id. Vælg **Tillad forbindelse**, hvis alt stemmer.
 
 **Første besked til at kontrollere forbindelsen**
 

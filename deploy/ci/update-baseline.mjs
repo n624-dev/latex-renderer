@@ -62,6 +62,12 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
     get "current-stable"() {
       return currentStableTag();
     },
+    get "stable-host"() {
+      const tag = currentStableTag();
+      if (process.env.CI_PROMOTION_STABLE || tag !== "v" + [1, 12, 2].join("."))
+        throw new Error("Unexpected published Stable for the disposable host");
+      return tag;
+    },
     "compact-origin": `v${[1, 5, 8].join(".")}`,
     predecessor: `v${[1, 7, 2].join(".")}`,
     "managed-predecessor": `v${[1, 7, 2].join(".")}`,
@@ -72,7 +78,7 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
   if (!Object.hasOwn(tags, variant))
     throw new Error("Unknown CI update baseline");
   if (
-    variant === "transition"
+    variant === "transition" || variant === "stable-host"
       ? !["x64", "arm64"].includes(architecture)
       : (variant === "native-arm64" ? "arm64" : "x64") !== architecture
   )
@@ -99,7 +105,8 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
 // v1.7.2 by setup or by an update, so predecessor hosts start from an earlier
 // stable release and apply the predecessor through its installed controller.
 export function predecessorSeedTag(variant) {
-  if (variant === "current-stable") return transitionBaselineTag("earliest");
+  if (variant === "current-stable" || variant === "stable-host")
+    return transitionBaselineTag("earliest");
   // The published policy predecessor supports direct initial deployment.
   if (variant === "policy-predecessor") return null;
   // The later host is an earlier one whose automatic policy applied Latest.
@@ -113,6 +120,7 @@ export function predecessorSeedTag(variant) {
 export function isPredecessorBaseline(variant) {
   return [
     "current-stable",
+    "stable-host",
     "transition",
     "predecessor",
     "managed-predecessor",

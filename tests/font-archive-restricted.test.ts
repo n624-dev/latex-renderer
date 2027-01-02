@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { planFetchedFont } from "@latex-renderer/database/font-handoff";
 import {
   absent,
   config,
@@ -10,6 +11,7 @@ import {
   worker,
 } from "./helpers/restricted-font.js";
 import { defined } from "./helpers/assert-defined.js";
+import { metadataFont, requiredNames } from "./helpers/fonts.js";
 import {
   zipSourceFiles,
   zipStoredFiles,
@@ -271,6 +273,49 @@ const changelog = gzipSync(
 );
 
 describe.skipIf(image === undefined)("restricted Debian data member", () => {
+  it("binds all fetched ZIP and Debian members to their validated archive", async () => {
+    const licenseText = "Example License\nTerms";
+    const optional = metadataFont([...requiredNames, [13, licenseText]], 0x102);
+    for (const [filename, input, member, original] of [
+      ["asset.zip", stored(inside), inside, axis],
+      ["package.deb", deb(data), path, axis],
+      [
+        "metadata.zip",
+        Buffer.from(zipStoredFiles([{ name: inside, bytes: optional }])),
+        inside,
+        optional,
+      ],
+    ] as const) {
+      const file = { filename, original: identity(input) };
+      try {
+        const reply = await worker.inspectFetchedFontIsolated(
+          config,
+          file,
+          input,
+          new AbortController().signal,
+        );
+        const plan = planFetchedFont(file);
+        const { files } = plan.verify(input, reply);
+        expect(files).toMatchObject([
+          { member, originalBytes: original, bytes: original },
+        ]);
+        if (original === optional)
+          expect(defined(files[0]).inspection.faces).toMatchObject([
+            {
+              version: "",
+              fsType: 0x102,
+              licenseName: "Example License",
+              licenseText,
+            },
+          ]);
+        expect(() => plan.verify(Buffer.alloc(input.length), reply)).toThrow();
+        expect(() => plan.verify(input, reply.subarray(32))).toThrow();
+      } finally {
+        await absent();
+      }
+    }
+  }, 90000);
+
   it("skips both Debian changelogs before and after the reviewed font", async () => {
     const archive = deb(
       Buffer.concat([

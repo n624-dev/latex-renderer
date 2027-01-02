@@ -1,7 +1,7 @@
 export const login = `
 /* Login */
 .auth { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; padding: clamp(2rem, 14vh, 8rem) 1.25rem 4rem; }
-.auth > div { inline-size: 100%; max-inline-size: 22rem; }
+.auth > div { min-inline-size:0; grid-template-columns:minmax(0,1fr); inline-size: 100%; max-inline-size: 22rem; }
 .auth .permissions { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-2); padding:0; }
 .auth .permission-choice input { align-self:flex-start; margin-block-start:0.125rem; min-block-size:0; }
 .auth .permission-choice small { font-weight:400; }
@@ -14,12 +14,24 @@ export const login = `
 .auth input { min-block-size: 2.75rem; font-size: 1rem; }
 .or { display: flex; align-items: center; gap: 0.75rem; margin-block: 1.25rem; color: var(--text-muted); font-size: var(--font-sm); }
 #login-methods .or::before, #login-methods .or::after { content: ""; flex: 1; border-block-start: var(--border); }
-.top.full .consent-account { gap: var(--space-2); font-size: var(--font-sm); overflow-wrap: anywhere; text-align: end; padding-block: var(--space-2); }
+.top.full .consent-account { max-inline-size:50%; min-inline-size:0; gap: var(--space-2); font-size: var(--font-sm); overflow-wrap: anywhere; text-align: end; padding-block: var(--space-2); }
 @media (max-width: 720px) {
   .top.full:has(> .consent-account) { padding-inline: 1.25rem; }
-  .consent-account bdi { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* The account already reserves its own width. */
+  .top.full:has(> .consent-account) .brand:has(bdi) { max-inline-size:100%; }
+  .consent-account bdi { min-inline-size:0; white-space:normal; overflow-wrap:anywhere; }
 }
-.auth #login-methods { display:grid; gap:.5rem; margin-block-start: 0; }
+.auth #login-methods { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; margin-block-start: 0; }
 .top.full:has(+ .auth) .menu > summary > .only-phone { display: none; }
 .top.full:has(+ .auth) .menu > summary > .not-phone { display: inline-flex; white-space: normal; }
+@media (max-width:480px) {
+  .top.full:has(+ .auth) { gap:var(--space-2); }
+  .top.full:has(+ .auth) .top-end { max-inline-size:55%; }
+  .top.full:has(+ .auth) .brand:not(:has(bdi)) { white-space:normal; min-inline-size:0; flex-shrink:1; }
+  .auth .links a { max-inline-size:100%; }
+}
+@media (max-width:360px) {
+  .auth .links { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .auth nav.links a { justify-content:flex-start; }
+}
 `;

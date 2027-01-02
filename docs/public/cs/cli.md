@@ -4,10 +4,10 @@ category: CLI
 title: Převod dokumentů a stažení výsledků v CLI
 description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy.
 navOrder: 30
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "a0b8b6997928"
-translatedFrom: "969e5244dcf3"
+revision: "ed9023eb0a7d"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
@@ -19,6 +19,8 @@ V terminálu spusťte `n624-latex` bez argumentů nebo použijte `n624-latex men
 V terminálu můžete u `n624-latex jobs download` a `n624-latex admin api-keys rotate` vynechat ID. Přesuňte `>` šipkami a stiskněte Enter nebo zadejte číslo. Před odstraněním nebo výměnou ověřte název.
 
 V CLI správce zobrazí `api-keys get` všechny klíče, `revoke` zahrnuje i neodvolané klíče s prošlou platností a `rotate` zobrazí jen aktivní klíče. Pokud seznam i podrobnosti vrátí kód 403, zkontrolujte před potvrzením změny zadané ID. Před schválením přihlášení ověřte jméno, e-mail a poskytovatele. Bez určení totožnosti žadatele nelze žádost schválit. Při propojení ověřte také jméno a e-mail stávajícího účtu.
+
+Před schválením nebo zamítnutím CLI porovná podrobnosti vybrané žádosti se seznamem. Ověřte poskytovatele přihlášení a ID u tohoto poskytovatele. Před schválením ověřte, zda se účet vytvoří nebo propojí. Zkontrolujte roli a zadejte malé y.
 
 Vyberte ze seznamu Project, verzi, Job nebo Source. Volbou **Další** přejdete na další stránku. Filtrujte úlohy účtu podle stavu včetně jednorázových úloh. Náhledy konceptů se nezobrazují. Výběrem Source zobrazíte soubory. Naposledy vybraná nebo vytvořená položka je první až do změny připojení.
 
@@ -167,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Výchozí cesta je aktuální složka a výchozí hodnota `--entrypoint` je `main.tex`. CLI připraví vstup s nejvýše 500 soubory a vyčká na dokončení. Hlavní dokument lze uvést relativní cestou k `.tex`. Server ověří bezpečnost cesty a existenci souboru.
-- S `--svg` se navíc extrahují vnější matematické výrazy a obrázky TikZ nejvyšší úrovně jako samostatná SVG.
+- S `--svg` se navíc extrahují vnější matematické výrazy a obrázky TikZ nejvyšší úrovně jako samostatná SVG. Pokud není co extrahovat, převod proběhne úspěšně a výstup SVG obsahuje pouze `manifest.json`.
 
 ### Opětovné použití vstupu pro více dokumentů {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -315,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+V terminálu můžete u `cleanup` a `set-retention` vynechat `--plan-hash`. Zkontrolujte nový plán a použijte jej zadáním y. S volbou `--plan-hash` zadejte ID projektu i všech cílů. V nabídce vyberte čištění zadané v této relaci. Jinak uveďte původní `planHash`.
+
 - **`storage`** zobrazí velikost zdrojů, výstupů a rezervací, revize, koncepty a úlohy, které každý zdroj používají, a limit vašeho účtu. Skutečné využití disku neměří.
 - **`plan-cleanup`** vybrané revize jen zkontroluje a nic neodstraní. Odstranit lze revizi s prázdným polem `reasons`. `estimatedSourceBytes` je místo, které lze později uvolnit. `sharedSourceBytes` zůstane obsazeno, protože stejné zdroje používají jiné revize, koncepty nebo úlohy.
 - **Zachované revize.** Nelze odstranit nejnovější a přijatou revizi, revize chráněné příkazem `protect`, revize se zaznamenanou kontrolou PDF, výchozí revizi konceptu ani revize, na které stále odkazuje historie úloh.
@@ -397,8 +401,6 @@ Schémata úspěchu a chyb a návratové kódy popisuje [formát JSON rozhraní 
 ## Další písma {#追加フォント}
 
 Nahraná písma jsou soukromá. Jen správci mohou sdílet svá písma. Ostatní mohou číst originál přes TeX. Sdílejte jen písma s povoleným dalším šířením.
-
-Nové sdílení vyžaduje záznam o právech včetně povolení ke sdílení a distribuci originálu. Při nahrávání ani importu nepodepsaných balíčků zatím nelze tato práva zaznamenat. Dříve sdílená písma zůstávají dostupná.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

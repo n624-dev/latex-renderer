@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Tämä sivusto)
 description: Yhdistä etä-MCP:hen OAuthilla tai käsittele paikallisia tiedostoja paikallisen MCP:n avulla.
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "6b0a19bdb298"
-translatedFrom: "14adf7f5886f"
+revision: "2e34492aff3f"
+translatedFrom: "6881d0cf72fe"
 ---
 
 Noudata näitä ohjeita, jos sinulla on tili tällä sivustolla. [Tekoäly-yhteydet (Oma palvelin)](/fi/docs/ai-connections/)
@@ -187,7 +187,7 @@ Anna `idempotencyKey` työkalulle `create_project`. Jos vastaus katoaa, yritä u
 
 Tarkista työkalut ja `get_renderer_capabilities`. Paikallisesti jokainen aktiivinen renderöintiavain näyttää saatavuuden ja vaihtoehdot. Ilman raporttia tukea ei voi varmistaa. Ympäristö ja ZIP-rajat vaativat oikeuden `render:create`. Katso oikeudet alta.
 
-`render:fonts:prepare` — Local MCP voi noutaa ja rekisteröidä vain avaimen omistajan yksityisiä fontteja. Ilman tätä valintaa työkalu ei näy luettelossa. Se ei ole vielä käytettävissä. Ylläpitäjän on valittava oikeus, kun hän luo uuden hahmonnuksen API-avaimen. Työkalu vaatii myös oikeudet `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Avaimen vaihto, päivitys tai yhteyden muodostaminen uudelleen ei lisää oikeutta nykyisiin avaimiin. [Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen](/fi/docs/updates/#permission-changes)
+`render:fonts:prepare` — Local MCP voi noutaa ja rekisteröidä vain avaimen omistajan yksityisiä fontteja. Ilman tätä valintaa työkalu ei näy luettelossa. Tämä oikeus ei näy avaimen myöntämiseen käytettävässä verkkolomakkeessa ennen kuin työkalu on saatavilla. Työkalu vaatii myös oikeudet `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Avaimen vaihto, päivitys tai yhteyden muodostaminen uudelleen ei lisää oikeutta nykyisiin avaimiin. [Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen](/fi/docs/updates/#permission-changes)
 
 ## Paikallisten tiedostojen käsitteleminen {#ローカルファイルを直接扱う}
 

@@ -299,6 +299,15 @@ describe("admin API cleanup", () => {
         scopes: ["render:create", "render:read:own"],
       }).success,
     ).toBe(true);
+    const expiry = createApiKeySchema.shape.expiresAt;
+    expect(expiry.parse("2030-01-01T18:00:00+09:00")).toBe(
+      "2030-01-01T09:00:00.000Z",
+    );
+    expect(expiry.parse("2030-01-01T09:00:00Z")).toBe(
+      "2030-01-01T09:00:00.000Z",
+    );
+    expect(expiry.parse(null)).toBeNull();
+    expect(expiry.safeParse("2030-01-01T09:00:00").success).toBe(false);
     expect(
       createApiKeySchema.safeParse({
         name: "unknown",
@@ -935,6 +944,24 @@ describe("admin API cleanup", () => {
       totalPages: 0,
       items: [],
     });
+    database.raw
+      .prepare(
+        `INSERT INTO audit_logs(id,actor_type,actor_id,action,target_type,target_id,result,metadata_json,created_at)
+         VALUES ('audit_boundary','system','test','test.boundary','test','test','success','{}','2026-01-01T00:00:00.000Z')`,
+      )
+      .run();
+    for (const [from, to, total] of [
+      ["2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", 1],
+      ["2026-01-01T09:00:00+09:00", "2025-12-31T16:00:00-08:00", 1],
+      ["2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z", 0],
+    ] as const) {
+      const found = await app.request(
+        "/admin/api/v1/audit-logs?" +
+          new URLSearchParams({ action: "test.boundary", from, to }).toString(),
+        { headers },
+      );
+      await expect(found.json()).resolves.toMatchObject({ total });
+    }
     const keys = await app.request("/admin/api/v1/system/ticket-keys", {
       headers,
     });
@@ -974,11 +1001,14 @@ describe("admin API cleanup", () => {
         headers,
         body: JSON.stringify({
           reason: "rotation",
-          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+          expiresAt: "2099-01-01T20:00:00-08:00",
         }),
       },
     );
     expect(old.status).toBe(200);
+    expect(
+      database.raw.prepare("SELECT expires_at FROM revoked_tickets").all(),
+    ).toEqual([{ expires_at: "2099-01-02T04:00:00.000Z" }]);
     await expect(
       (await app.request("/admin/api/v1/system/status", { headers })).json(),
     ).resolves.toMatchObject({ revokedTicketKids: ["v1"] });

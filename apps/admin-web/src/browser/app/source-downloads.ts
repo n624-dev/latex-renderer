@@ -33,8 +33,13 @@ export function loadSourceDownloads(
     panel.appendChild(document.createElement("p"));
   status.setAttribute("role", "status");
   status.className = "small muted";
-  if (resultPage)
-    status.insertAdjacentHTML("beforebegin", `<h2>${m("inputs")}</h2>`);
+  if (resultPage) {
+    panel.classList.add("source-downloads");
+    status.insertAdjacentHTML(
+      "beforebegin",
+      `<h2>${m("inputArchiveFiles")}</h2>`,
+    );
+  }
   const body = panel.appendChild(document.createElement("div")),
     actions = panel.querySelector<HTMLElement>(".head .actions");
   const project = projectId
@@ -79,6 +84,10 @@ export function loadSourceDownloads(
       paths = ready ? source.paths : [];
       onReady?.(archive, paths);
     }
+    const stamp =
+      ready && source.expiresAt !== null
+        ? formatDate(source.expiresAt, appLanguage())
+        : "";
     const text =
       availability === "not_eligible" && saved
         ? ""
@@ -88,7 +97,7 @@ export function loadSourceDownloads(
               ? ""
               : appMessage("sourceDownloadRetained")
             : appMessage("sourceDownloadExpiresAt", {
-                date: formatDate(source.expiresAt, appLanguage()),
+                date: stamp,
               })
           : appMessage(unavailable[availability]);
     if (
@@ -104,9 +113,11 @@ export function loadSourceDownloads(
       !patchReadout(
         status,
         text && reason ? `${text} (${reason})` : text || reason,
+        stamp,
       )
     )
       return false;
+    status.toggleAttribute("data-dated", ready && !!source.expiresAt);
     if (!resultPage && ready && source.paths.length) {
       const heading = panel.querySelector("h1");
       if (heading)

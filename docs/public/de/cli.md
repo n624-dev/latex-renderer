@@ -4,10 +4,10 @@ category: CLI
 title: Dokumente mit der CLI umwandeln und Ergebnisse herunterladen
 description: Kompilieren Sie TeX im Terminal und laden Sie PDF, Protokolle und Vorschauen herunter.
 navOrder: 30
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "40bd9896afb7"
-translatedFrom: "969e5244dcf3"
+revision: "3f099d1eb8a7"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 Führen Sie im Ordner mit `main.tex` den Befehl `n624-latex main.tex` aus, um das PDF dort zu speichern. Bei der ersten Verwendung [installieren Sie die CLI](/de/docs/client/) und richten die Verbindung ein.
@@ -19,6 +19,8 @@ Starten Sie `n624-latex` ohne Argumente oder `n624-latex menu` (`latex-render me
 Im Terminal können Sie bei `n624-latex jobs download` und `n624-latex admin api-keys rotate` die ID weglassen. Verschieben Sie `>` mit den Pfeiltasten und drücken Sie Enter oder geben Sie eine Nummer ein. Prüfen Sie vor dem Löschen oder Austauschen den Namen.
 
 In der Admin-CLI zeigt `api-keys get` alle Schlüssel an, `revoke` auch abgelaufene, noch nicht widerrufene Schlüssel und `rotate` nur aktive Schlüssel. Wenn Liste und Detailansicht den Fehler 403 melden, prüfen Sie vor der Bestätigung die eingegebene ID. Prüfen Sie vor der Genehmigung einer Anmeldung Name, E-Mail und Anbieter. Ohne eindeutige Identität ist keine Genehmigung möglich. Prüfen Sie bei einer Verknüpfung auch Name und E-Mail des bestehenden Kontos.
+
+Vor der Genehmigung oder Ablehnung gleicht die CLI die Details des gewählten Antrags mit der Liste ab. Prüfen Sie den Anmeldedienst und die dortige ID. Prüfen Sie vor der Freigabe, ob ein Konto erstellt oder verknüpft wird und welche Rolle es hat. Geben Sie zur Freigabe ein kleines y ein.
 
 Wählen Sie Project, Version, Job oder Source aus der Liste. **Mehr** öffnet die nächste Seite. Filtern Sie die Aufträge des Kontos einschließlich einmaliger Aufträge nach Status. Entwurfsvorschauen sind ausgenommen. Wählen Sie eine Source, um ihre Dateien zu sehen. Der zuletzt gewählte oder erstellte Eintrag steht bis zum Verbindungswechsel an erster Stelle.
 
@@ -167,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Standardpfad ist der aktuelle Ordner, der Standardwert von `--entrypoint` ist `main.tex`. Die CLI bereitet eine Eingabe aus bis zu 500 Dateien vor und wartet auf den Abschluss. Als Einstiegspunkt ist ein relativer Pfad zu einer `.tex` zulässig. Der Server prüft die Sicherheit des Pfads und die Existenz der Datei.
-- Mit `--svg` werden auch die äußersten mathematischen Ausdrücke und TikZ-Grafiken der obersten Ebene als einzelne SVGs extrahiert.
+- Mit `--svg` werden auch die äußersten mathematischen Ausdrücke und TikZ-Grafiken der obersten Ebene als einzelne SVGs extrahiert. Sind keine Formeln oder Diagramme zu extrahieren, gelingt die Konvertierung und die SVG-Ausgabe enthält nur `manifest.json`.
 
 ### Quellen für mehrere Dokumente wiederverwenden {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -315,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+Im Terminal können Sie bei `cleanup` und `set-retention` `--plan-hash` weglassen. Prüfen Sie den neuen Plan und geben Sie y ein, um ihn anzuwenden. Geben Sie mit `--plan-hash` die IDs des Projekts und aller Ziele an. Wählen Sie im Menü eine in dieser Sitzung angeforderte Bereinigung. Sonst ist der ursprüngliche `planHash` erforderlich.
+
 - **`storage`** zeigt die Größe von Quellen, Ausgaben und Reservierungen, die Revisionen, Entwürfe und Aufträge, die eine Quelle verwenden, sowie das Limit Ihres Kontos. Der tatsächliche Plattenverbrauch wird nicht gemessen.
 - **`plan-cleanup`** prüft die ausgewählten Revisionen nur und entfernt nichts. Eine Revision mit leeren `reasons` lässt sich entfernen. `estimatedSourceBytes` ist der Speicher, der später frei werden kann. `sharedSourceBytes` bleibt belegt, weil andere Revisionen, Entwürfe oder Aufträge dieselben Quellen verwenden.
 - **Behaltene Revisionen.** Nicht entfernen lassen sich die neueste und die übernommene Revision, mit `protect` geschützte Revisionen, Revisionen mit aufgezeichneter PDF-Prüfung, die Ausgangsrevision eines Entwurfs und Revisionen, auf die der Auftragsverlauf noch verweist.
@@ -397,8 +401,6 @@ Erfolgs- und Fehlerschemata sowie Exitcodes stehen unter [JSON-Format der CLI](/
 ## Zusätzliche Schriften {#追加フォント}
 
 Hochgeladene Schriften sind privat. Nur Administratoren können eigene Schriften freigeben. Andere Nutzer können das Original über TeX lesen. Geben Sie nur Schriften frei, deren Weitergabe erlaubt ist.
-
-Für neue Freigaben müssen unter anderem die Rechte zur Freigabe und zur Weitergabe des Originals erfasst sein. Beim Hochladen und beim Import unsignierter Pakete ist das derzeit nicht möglich. Bereits freigegebene Schriften bleiben verfügbar.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

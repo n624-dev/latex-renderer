@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
   mkdirSync,
@@ -82,7 +83,7 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
     const compressed = config
       .split("  location ")
       .filter((block) => block.includes("gzip on;"));
-    expect(compressed).toHaveLength(2);
+    expect(compressed).toHaveLength(3);
     for (const block of compressed) {
       expect(block.split("{")[0]).toContain("assets");
       expect(block).toContain(
@@ -451,6 +452,7 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
             body: string;
             bytes: Buffer;
             headers: import("node:http").IncomingHttpHeaders;
+            distinct: import("node:http").IncomingMessage["headersDistinct"];
           }>((resolve, reject) => {
             const call = request(
               {
@@ -493,6 +495,7 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
                     body: body.toString(),
                     bytes: body,
                     headers: response.headers,
+                    distinct: response.headersDistinct,
                   });
                 });
               },
@@ -669,6 +672,136 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         const health = await get({}, "/api/v1/health");
         expect(health.status).toBe(200);
         expect(JSON.parse(health.body)).toEqual({ status: "ok" });
+        const expectStaticSecurity = ({
+          distinct,
+        }: Awaited<ReturnType<typeof get>>) => {
+          expect(distinct["strict-transport-security"]).toEqual([
+            "max-age=63072000",
+          ]);
+          expect(distinct["content-security-policy"]).toEqual([
+            expect.stringContaining("frame-ancestors 'none'"),
+          ]);
+          expect(distinct["x-content-type-options"]).toEqual(["nosniff"]);
+          expect(distinct["x-frame-options"]).toEqual(["DENY"]);
+          expect(distinct["referrer-policy"]).toEqual(["no-referrer"]);
+        };
+        for (const path of ["/assets/site.js", "/docs/routing-fixture.html"]) {
+          const invalid = await get({ Range: "bytes=999999-" }, path);
+          expect(invalid.status).toBe(416);
+          expectStaticSecurity(invalid);
+          expect(invalid.headers["cache-control"] ?? "").not.toContain(
+            "immutable",
+          );
+        }
+        const digest = createHash("sha256")
+          .update(assetBody)
+          .digest("hex")
+          .slice(0, 24);
+        const directory = join(root, "assets", digest);
+        mkdirSync(directory);
+        for (const name of [...files, "login.js", "favicon.svg"]) {
+          const path = "/assets/" + digest + "/" + name;
+          writeFileSync(join(directory, name), assetBody);
+          const found = await get({}, path);
+          expect(found.status).toBe(200);
+          expectStaticSecurity(found);
+          expect(found.headers["cache-control"]).toBe(
+            "public, max-age=31536000, immutable",
+          );
+          expect(found.body).toBe(assetBody);
+          const absent = await get({}, path.replace(digest, "0".repeat(24)));
+          expect(absent.status).toBe(404);
+          expectStaticSecurity(absent);
+          expect(absent.headers["cache-control"]).toBeUndefined();
+        }
+        const fonts = join(root, "assets/fonts");
+        mkdirSync(fonts);
+        for (const ext of ["woff2", "css"]) {
+          const nameFor = (content: string) =>
+            "inter." +
+            createHash("sha256").update(content).digest("hex").slice(0, 16) +
+            "." +
+            ext;
+          const oldName = nameFor("old");
+          const newName = nameFor("new");
+          const url = (name: string) => "/assets/fonts/" + name;
+          writeFileSync(join(fonts, oldName), "old");
+          expect((await get({}, url(oldName))).body).toBe("old");
+          writeFileSync(join(fonts, newName), "new");
+          for (const name of [oldName, newName]) {
+            for (const method of ["GET", "HEAD"]) {
+              const response = await get({}, url(name), method);
+              expect(response.status).toBe(200);
+              expectStaticSecurity(response);
+              expect(response.body).toBe(
+                method === "HEAD" ? "" : name === oldName ? "old" : "new",
+              );
+              expect(response.headers["cache-control"]).toBe(
+                "public, max-age=31536000, immutable",
+              );
+              expect(response.headers["strict-transport-security"]).toBe(
+                "max-age=63072000",
+              );
+              expect(response.headers["content-security-policy"]).toContain(
+                "frame-ancestors 'none'",
+              );
+              expect(response.headers["x-content-type-options"]).toBe(
+                "nosniff",
+              );
+              expect(response.headers["x-frame-options"]).toBe("DENY");
+              expect(response.headers["referrer-policy"]).toBe("no-referrer");
+            }
+          }
+          const partial = await get({ Range: "bytes=0-1" }, url(oldName));
+          expect(partial.status).toBe(206);
+          expectStaticSecurity(partial);
+          expect(partial.body).toBe("ol");
+          expect(partial.headers["cache-control"]).toBeUndefined();
+          const error = await get({ Range: "bytes=1000-" }, url(oldName));
+          expect(error.status).toBe(416);
+          expectStaticSecurity(error);
+          expect(error.headers["content-range"]).toBe("bytes */3");
+          expect(error.headers["cache-control"]).toBeUndefined();
+          expect(error.headers["strict-transport-security"]).toBe(
+            "max-age=63072000",
+          );
+          expect(error.headers["content-security-policy"]).toContain(
+            "frame-ancestors 'none'",
+          );
+          const precondition = await get(
+            { "If-Match": '"unknown"' },
+            url(oldName),
+          );
+          expect(precondition.status).toBe(412);
+          expectStaticSecurity(precondition);
+          expect(precondition.headers["cache-control"]).toBeUndefined();
+          expect((await get({}, url(oldName))).headers["cache-control"]).toBe(
+            "public, max-age=31536000, immutable",
+          );
+          rmSync(join(fonts, oldName));
+          for (const method of ["GET", "HEAD"]) {
+            const missing = await get({}, url(oldName), method);
+            expect(missing.status).toBe(404);
+            expectStaticSecurity(missing);
+            expect(missing.headers["cache-control"]).toBeUndefined();
+            expect(missing.headers["strict-transport-security"]).toBe(
+              "max-age=63072000",
+            );
+          }
+          expect((await get({}, url(newName))).body).toBe("new");
+          for (const name of [
+            "inter." + ext,
+            "inter.0123456789abcde." + ext,
+            "inter.0123456789abcdef0." + ext,
+          ]) {
+            writeFileSync(join(fonts, name), "legacy");
+            const response = await get({}, url(name));
+            expect(response.headers["x-fixture-upstream"]).toBe("web");
+            expect(response.headers["cache-control"] ?? "").not.toContain(
+              "immutable",
+            );
+          }
+        }
         const gzip = { "Accept-Encoding": "gzip" };
         for (const file of files) {
           const response = await get(gzip, "/assets/" + file + "?v=previous");

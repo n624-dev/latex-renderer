@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { sha256Hex } from "@latex-renderer/shared";
 import { localFontCatalogue } from "../packages/renderer-core/src/font-catalogue.js";
 import { githubReleaseRecord } from "../packages/renderer-core/src/font-github-releases.js";
+import { releaseSnapshot } from "../packages/renderer-core/src/font-release-snapshot.js";
 import { fontsourceRecord } from "../packages/renderer-core/src/font-fontsource.js";
 import { blob } from "./helpers/font-evidence.js";
 import { defined } from "./helpers/assert-defined.js";
@@ -10,6 +11,8 @@ import {
   repository,
   redirectPath,
   encode,
+  observation,
+  otherRelease,
   record,
   release,
   fontsource,
@@ -18,6 +21,29 @@ import {
 function github(input: unknown, sha256 = sha256Hex(encode(input))) {
   return githubReleaseRecord(encode(input), { ...repository, sha256 }, now);
 }
+it("checks the whole release snapshot before exposing any matching font", () => {
+  const first = release();
+  const entries = [observation(first)];
+  const snapshot = (deadline = now + 1) =>
+    releaseSnapshot(
+      { now: () => now, current: () => ({ complete: true, entries }) },
+      () => "acquire",
+      deadline,
+    );
+  expect(snapshot()?.resolve(first.record.entry.source)).toBeDefined();
+  expect(snapshot(first.expiresAt + 1)).toBeUndefined();
+  for (const conflict of ["destination", "member"] as const) {
+    const second = otherRelease(conflict);
+    expect(github(second)).toBeDefined();
+    entries.push(observation(second));
+    expect(snapshot()).toBeUndefined();
+    entries.pop();
+  }
+  entries.push(observation(otherRelease("distinct")));
+  expect(snapshot()?.resolve(first.record.entry.source)).toBeDefined();
+  defined(entries[1]).bytes.fill(0);
+  expect(snapshot()).toBeUndefined();
+});
 it("preserves the approved ZIP member, charge and rights through B6", () => {
   const input = release();
   const row = defined(github(input));
@@ -42,7 +68,7 @@ it("preserves the approved ZIP member, charge and rights through B6", () => {
       complete: true,
       enabledSources: ["github-releases"],
     })(() => "acquire").reviewed(row.entry.source),
-  ).toBeUndefined();
+  ).toBeDefined();
 });
 it("pins the complete review independently of the injected observations", () => {
   const pin = sha256Hex(encode(release()));
@@ -87,6 +113,7 @@ it("rejects conflicting release evidence even with a matching digest", () => {
     { assets: [asset, asset] },
     { assets: [{ ...asset, name: "other.zip" }] },
     { assets: [{ ...asset, digest: "sha256:" + sha256Hex("wrong") }] },
+    { assets: [{ ...asset, size: asset.size + 1 }] },
     { assets: [{ ...asset, redirectPath: redirectPath + "?x" }] },
     { assets: [{ ...asset, redirectPath: redirectPath + "a" }] },
     { url: "https://example.invalid/demo.zip" },
@@ -99,7 +126,8 @@ it("rejects conflicting release evidence even with a matching digest", () => {
     { member: "../Exact.ttf" },
     { path: "https://github.com/" + row.path },
     { releaseAssetPath: null },
-    { entry: { ...row.entry, license: null } },
+    { entry: { ...row.entry, original: blob("different member") } },
+    { output: blob("different output") },
   ])
     expect(github({ ...input, record: { ...row, ...patch } })).toBeUndefined();
   const bytes = encode(input);
@@ -110,6 +138,16 @@ it("rejects conflicting release evidence even with a matching digest", () => {
       now,
     ),
   ).toBeUndefined();
+});
+it("accepts absent licence information only with consistent release evidence", () => {
+  const input = release();
+  const pinned = sha256Hex(encode(input));
+  input.record.entry.license = null;
+  expect(github(input, pinned)).toBeUndefined();
+  expect(github(input)).toEqual(input.record);
+  const asset = defined(input.metadata.assets[0]);
+  asset.digest = "sha256:" + sha256Hex("different archive");
+  expect(github(input)).toBeUndefined();
 });
 it("accepts a pinned direct release asset without a member", () => {
   const input = release();

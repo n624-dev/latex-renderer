@@ -46,6 +46,4 @@ export const keyWords = selected ?? {
   renderingKey: "Rendering key",
   adminKeyOwnersOnly: "Admin key (owners only)",
   advancedActions: "Advanced actions",
-  theOldKeyWillBeRevoked:
-    "The old key will be revoked and a new key issued. The old value will stop working immediately.",
 };

@@ -6,8 +6,7 @@ import { expect, it, onTestFinished } from "vitest";
 import { pinnedFontIds, revisionFontIds } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
 import { renderFonts } from "../apps/renderer-worker/src/render-fonts.js";
-import { packSwitchVerifier } from "../packages/renderer-core/src/font-pack-evidence.js";
-import { packGeneration } from "./fixtures/font-pack-generation.js";
+import { fontGeneration } from "./fixtures/font-generation.js";
 import { quiet, retirementObserver } from "./fixtures/font-retirement.js";
 import { day } from "./fixtures/scheduled-font-update.js";
 import { defined } from "./helpers/assert-defined.js";
@@ -32,15 +31,14 @@ async function setup() {
   const f = await sourcePipelineFixture({}, { listenForHttp: false });
   onTestFinished(f.close);
   const { database: db, renders, storage } = f;
-  const { start, updates, revision, target } = packGeneration(
+  const { start, updates, revision, target } = fontGeneration(
     db,
     storage,
     actor.userId,
-    true,
   );
   async function activate(version: number, expectedActive: string | null) {
     const bytes = Buffer.from(`offline font ${version}`);
-    const op = start(version, [], bytes);
+    const op = start(version, bytes);
     const id = defined((await op.stage())[0]);
     await updates.switchSelection(
       storage,
@@ -51,7 +49,6 @@ async function setup() {
         revision: revision(),
       },
       fontUpdateWorker(),
-      packSwitchVerifier(op.source),
     );
     return {
       operation: op.id,

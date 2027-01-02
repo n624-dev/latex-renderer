@@ -47,7 +47,7 @@ function candidateHtml(candidate: Report["candidates"][number] | undefined) {
       ].every((value) => typeof value === "string"),
   );
   const { face, filename, version, licenseName, scope, selected } = candidate;
-  return `<li><span><bdi>${escape(face.family)} ${escape(face.style)}</bdi> (${face.weight})<br>${escape(face.postScriptName)} #${face.index}</span><span>${escape(filename)} (${escape(version)})<br><code>${escape(candidate.id)}</code></span><span>${t(scope === "private" ? "fontPrivate" : "fontShared")}<br>${escape(licenseName)}</span><span>${selected ? `<strong>${t("fontSelected")}</strong>` : ""}${candidate.state === "ready" ? "" : `<br>${t("fontUnavailable")}`}</span></li>`;
+  return `<li><span><bdi>${escape(face.family)} ${escape(face.style)}</bdi> (${face.weight})<br>${escape(face.postScriptName)} #${face.index}</span><span>${escape(filename)} (${escape(version)})</span><span>${t(scope === "private" ? "fontPrivate" : "fontShared")}<br>${escape(licenseName)}</span><span>${selected ? `<strong>${t("fontSelected")}</strong>` : ""}${candidate.state === "ready" ? "" : `<br>${t("fontUnavailable")}`}</span></li>`;
 }
 
 function coverageHtml(finding: Finding, sample: string) {
@@ -120,7 +120,7 @@ export function fontFindings(raw: unknown, engine: string, sample: string) {
         issue &&
         Object.hasOwn(reasons, issue.reason),
     );
-    return `<p><code>${escape(id)}</code> ${t(reasons[issue.reason])}</p>`;
+    return `<p>${t("extraFonts")}: ${t(reasons[issue.reason])}</p>`;
   });
   const rows = items.map((item, index) => {
     const finding = diagnosis.items[index];

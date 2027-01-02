@@ -4,29 +4,15 @@ import { FontUpdates, type RendererDatabase } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
 import type { UpdateManagerClient } from "../apps/admin-api/src/services/update-manager.js";
 import { localFontCatalogue } from "../packages/renderer-core/src/font-catalogue.js";
-import { preparePackEvidence } from "../packages/renderer-core/src/font-pack-evidence.js";
-import { fontReviewStore } from "../packages/renderer-core/src/font-review-store.js";
 import {
   admitScheduledFontUpdate,
   reconcileScheduledFontUpdate,
 } from "../packages/renderer-core/src/font-update-admission.js";
 import { fixture } from "./fixtures/google-fonts.js";
-import {
-  contents,
-  decoded,
-  good,
-  runtime,
-  verifyFixture,
-} from "./fixtures/official-font-pack.js";
 import { defined } from "./helpers/assert-defined.js";
 import { authority } from "./helpers/fontsource.js";
 import { blob } from "./helpers/font-evidence.js";
-import {
-  approvalFor,
-  encode,
-  fontsource,
-  release,
-} from "./helpers/font-review.js";
+import { fontsource, release } from "./helpers/font-review.js";
 import {
   day,
   idle,
@@ -82,7 +68,6 @@ function setup(row = defined(fixture().review.styles[0]).record) {
     revision: 1,
     priority: "normal" as const,
     pin,
-    packFilesSha256: null,
     reviewSha256: defined(catalogue.repairBinding(pin)).review,
   };
   const state = vi.fn<UpdateManagerClient["state"]>().mockResolvedValue(idle);
@@ -426,29 +411,22 @@ it("rechecks cancellation and expiry after resolving the live grant under the wr
 });
 
 it.each(["github-releases", "fontsource"] as const)(
-  "checks live %s approval, expiry and revocation on an independent connection",
+  "checks live %s approval, expiry and revocation",
   async (source) => {
     const file = authority();
-    const peer = file.open();
-    onTestFinished(() => peer.close());
     const input = {
       ...(source === "fontsource" ? fontsource() : release()),
       observedAt: start,
       expiresAt: start + 8 * day,
     };
-    const approval = approvalFor(input);
-    const { pin, sha256 } = approval;
-    const approvals = [approval];
-    const trust = {
-      now: () => Date.now(),
-      current: () => ({ complete: true, approvals }),
-    };
-    const writer = fontReviewStore(file.db, trust);
-    writer.add(pin, encode(input));
-    const store = fontReviewStore(peer, trust).forActor(
-      () => "acquire",
-      [source],
-    );
+    const pin = input.record.entry.source;
+    let allowed = true;
+    const catalogue = localFontCatalogue({
+      records: [input.record],
+      complete: true,
+      enabledSources: [source],
+    })(() => (allowed ? "acquire" : "read"));
+    const sha256 = defined(catalogue.repairBinding(pin)).review;
     const updates = new FontUpdates(file.db.raw);
     const targetId = updates.create("owner", source, pin.itemId);
     updates.configure(targetId, 0, policy);
@@ -461,7 +439,6 @@ it.each(["github-releases", "fontsource"] as const)(
         revision,
         priority: "normal" as const,
         pin,
-        packFilesSha256: null,
         reviewSha256,
       };
       const state = () =>
@@ -479,8 +456,8 @@ it.each(["github-releases", "fontsource"] as const)(
         () => ({
           ...candidate,
           ...validity,
-          expiresAt: start + 9 * day,
-          store,
+          expiresAt: input.expiresAt,
+          catalogue,
         }),
         (id) => {
           updates.fail(id, "interrupted");
@@ -493,81 +470,22 @@ it.each(["github-releases", "fontsource"] as const)(
       await expect(run()).rejects.toThrow();
       file.db.raw.exec("UPDATE fontsource_continuity SET paused=0");
     }
-    await expect(
-      run(1, tick.id, sha256Hex(encode(input.record))),
-    ).rejects.toThrow();
-    // Matching archived bytes alone cannot replace the independent register.
-    approvals.pop();
+    await expect(run(1, tick.id, sha256Hex("changed"))).rejects.toThrow();
+    allowed = false;
     await expect(run()).rejects.toThrow();
-    approvals.push(approval);
+    allowed = true;
     vi.setSystemTime(input.expiresAt);
     await expect(run()).rejects.toThrow();
     vi.setSystemTime(start);
     expect(updates.history(targetId)).toEqual([]);
     checkId(await run());
     vi.setSystemTime(start + 7 * day);
-    expect(store.reviewed(pin)).toBeDefined();
-    writer.revoke(pin, sha256);
+    expect(catalogue.reviewed(pin)).toBeDefined();
+    allowed = false;
     await expect(run(2, "2".repeat(32))).rejects.toThrow();
     expect(updates.target(targetId).revision).toBe(2);
   },
 );
-
-it("binds the ordered pack plan to the reviewed release", async () => {
-  const file = authority();
-  const { db } = file;
-  const { evidence } = await preparePackEvidence(
-    {
-      pins: [good.pin],
-      packs: new Map([[good.pin.subject.id, good.detached]]),
-      runtimeDigest: runtime,
-      verify: verifyFixture,
-    },
-    (hash) => Buffer.from(defined(contents.get(hash))),
-    () => {},
-  );
-  const updates = new FontUpdates(db.raw);
-  const pin = good.pin.subject;
-  const targetId = updates.create("owner", "official-pack", pin.id);
-  updates.configure(targetId, 0, policy);
-  const candidate = {
-    targetId,
-    ownerId: "owner",
-    revision: 1,
-    securityVersion: 1,
-    priority: "normal" as const,
-    operationId,
-    pin,
-    packFilesSha256: evidence.filesSha256,
-    reviewSha256: sha256Hex(JSON.stringify(evidence)),
-  };
-  for (const changed of ["files", "digest", "review", ""]) {
-    const files = structuredClone(decoded.files);
-    if (changed === "files") defined(files[0]).filename = "Other.ttf";
-    const attempt = { ...candidate };
-    if (changed === "digest")
-      attempt.packFilesSha256 = blob("wrong plan").sha256;
-    if (changed === "review")
-      attempt.reviewSha256 = blob("other evidence").sha256;
-    const run = admitScheduledFontUpdate(
-      {
-        database: db,
-        root: dirname(file.path),
-        updateManager: { state: () => Promise.resolve(idle) },
-      },
-      attempt,
-      () => ({
-        ...attempt,
-        ...validity,
-        evidence,
-        files,
-      }),
-      cancelWork(db),
-    );
-    if (changed) await expect(run).rejects.toThrow();
-    else checkId(await run);
-  }
-});
 
 it("checks Debian approval against the full review including the archive member", async () => {
   const { candidate, row, view, updates, targetId, deps, run } = setup(

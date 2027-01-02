@@ -4,9 +4,9 @@ category: AIとMCP
 title: AI連携（このサイト）
 description: OAuthで接続するRemote MCPと、ローカルファイルを扱うLocal MCPの使い分けです。
 navOrder: 45
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "14adf7f5886f"
+revision: "6881d0cf72fe"
 ---
 
 このサイトのアカウントで連携する方は、以下の手順で接続します。 [AI連携（自分のサーバー）](/docs/ai-connections/)
@@ -193,7 +193,7 @@ AI に文書のテキストを送って PDF や SVG に変換し、エラー診�
 
 対応サーバーでは、Local MCPの `get_renderer_capabilities` がツールごとの利用可否と、利用できない操作の代替手順を返します。レポートは有効な描画用APIキーで閲覧できます。描画環境と実効ZIP上限の確認には `render:create` が必要です。レポートが省略された場合、接続先での操作の対応状況は未確認です。
 
-`render:fonts:prepare`：Local MCP で本人の個人用フォントだけを取得して登録します。ツールは未提供です。提供後も選択しなければ一覧に出ません。新しい描画用 API キーの発行時に管理者が明示的に選びます。ほかに `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` が必要です。既存のキーには、交換、更新、再接続でも追加されません。 [v1.12.2 Stable からの権限変更](/docs/updates/#permission-changes)
+`render:fonts:prepare`：Local MCP で本人の個人用フォントだけを取得して登録します。提供開始まで、管理画面のキー発行時にこの権限は表示されません。ほかに `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` が必要です。既存のキーには、交換、更新、再接続でも追加されません。 [v1.12.2 Stable からの権限変更](/docs/updates/#permission-changes)
 
 ## ローカルファイルを直接扱う
 

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { sha256Hex } from "@latex-renderer/shared";
+import { maxFamilyMembers } from "./font-family.js";
 import { readEvidence } from "./font-evidence.js";
 
 function check(value: unknown): asserts value {
@@ -13,11 +14,10 @@ export function retirementSnapshot(
   id: string,
   retiredAt: string,
   original: string,
-  pack: string | null,
 ) {
   const operation = db
     .prepare(
-      `SELECT id,target_id,revision,type,requested_version,pin_json,pack_files_sha256,
+      `SELECT id,target_id,revision,type,requested_version,pin_json,
        started_at,directory_id,finished_at,status,role,registrations_sha256
      FROM font_update_operations WHERE id=?`,
     )
@@ -34,7 +34,7 @@ export function retirementSnapshot(
   return {
     members,
     digest: sha256Hex(
-      JSON.stringify([operation, retiredAt, original, pack, members]),
+      JSON.stringify([operation, retiredAt, original, members]),
     ),
   };
 }
@@ -42,29 +42,27 @@ export function retirementSnapshot(
 export function readRetirement(db: DatabaseSync, id: string) {
   const row = db
     .prepare(
-      `SELECT retired_at,original_sha256,pack_json,snapshot_sha256
+      `SELECT retired_at,original_sha256,snapshot_sha256
      FROM font_generation_retirements WHERE operation_id=?`,
     )
     .get(id);
   if (!row) return;
-  const { retired_at: at, original_sha256: original, pack_json: pack } = row;
+  const { retired_at: at, original_sha256: original } = row;
   check(
     typeof at === "string" &&
       at.length === 24 &&
       new Date(at).toISOString() === at &&
-      typeof original === "string" &&
-      (pack === null || typeof pack === "string"),
+      typeof original === "string",
   );
-  const snapshot = retirementSnapshot(db, id, at, original, pack);
+  const snapshot = retirementSnapshot(db, id, at, original);
   check(
     snapshot.digest === row.snapshot_sha256 &&
       snapshot.members.length > 0 &&
-      snapshot.members.length <= 16,
+      snapshot.members.length <= maxFamilyMembers,
   );
 
   // A pending cleanup row may disappear independently of its siblings.
-  // While present it must be an exact, unavailable copy, including the
-  // first member's pack index. Nothing here requires any file to exist.
+  // While present it must be an exact, unavailable copy.
   check(
     !db
       .prepare(
@@ -74,8 +72,6 @@ export function readRetirement(db: DatabaseSync, id: string) {
        EXISTS (SELECT 1 FROM font_update_registrations WHERE font_id=r.font_id)
        OR EXISTS (SELECT 1 FROM job_fonts WHERE font_id=r.font_id)
        OR EXISTS (SELECT 1 FROM revision_fonts WHERE font_id=r.font_id)
-       OR EXISTS (SELECT 1 FROM font_pack_evidence WHERE font_id=r.font_id
-          AND (operation_id<>r.operation_id OR r.position<>0))
        OR (f.id IS NOT NULL AND (f.state<>'deleting' OR f.expires_at IS NOT NULL OR NOT EXISTS (
          SELECT * FROM font_retention_declarations WHERE font_id=r.font_id
          INTERSECT SELECT r.font_id,r.owner_user_id,r.scope,r.origin,r.version,
@@ -86,17 +82,6 @@ export function readRetirement(db: DatabaseSync, id: string) {
   );
   const first = snapshot.members[0]?.id;
   check(typeof first === "string");
-  const pending = db
-    .prepare(
-      "SELECT font_id,record_json FROM font_pack_evidence WHERE operation_id=?",
-    )
-    .get(id);
-  if (
-    pack !== null &&
-    db.prepare("SELECT 1 FROM font_versions WHERE id=?").get(first)
-  )
-    check(pending?.font_id === first && pending.record_json === pack);
-  else check(!pending);
   check(
     !db
       .prepare("SELECT 1 FROM font_generation_retention WHERE operation_id=?")
@@ -119,5 +104,5 @@ export function readRetirement(db: DatabaseSync, id: string) {
       decisions: evidence.result,
     };
   });
-  return { at, original, pack, members };
+  return { at, original, members };
 }

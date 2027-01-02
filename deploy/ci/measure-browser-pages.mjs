@@ -35,13 +35,6 @@ const pages = [
     error: "#error",
   },
   {
-    name: "Admin render",
-    area: "web",
-    path: "/admin/render/",
-    ready: ['#render-target option[value="fixture-key"]'],
-    error: "#render-error",
-  },
-  {
     name: "App render",
     area: "web",
     path: "/app/",
@@ -158,18 +151,6 @@ const api = new Map(
     },
     "/admin/api/v1/jobs": { items: [], total: 0 },
     "/admin/api/v1/users": { items: [], total: 0 },
-    "/admin/api/v1/jobs/render-targets": {
-      items: [
-        {
-          apiKeyId: "fixture-key",
-          apiKeyName: "Fixture Key",
-          serviceAccountId: "fixture-account",
-          serviceAccountName: "Fixture Account",
-          userId: "fixture-user",
-          userLabel: "Fixture Owner",
-        },
-      ],
-    },
     "/app/api/v1/me": { isAdmin: false, displayLocale: "ja" },
     "/app/api/v1/projects": {
       items: [{ id: "fixture-project", displayName: "Fixture Project" }],
@@ -201,14 +182,6 @@ async function startWeb(directory, path) {
     "apps/admin-web/dist/app.js",
   );
   const app = createWebApp({ archive: new Uint8Array() });
-  // The pinned Web revision served render.js, but redirected the old render
-  // page to App. Serve its existing template under the historical response's
-  // headers. Generate the HTML during the GET in both revisions.
-  const historicalRenderPage =
-    directory !== root && path === "/admin/render/"
-      ? (await importFrom(directory, "apps/admin-web/dist/templates-admin.js"))
-          .adminRenderPage
-      : undefined;
   const server = createAdaptorServer({
     async fetch(request) {
       const pathname = new URL(request.url).pathname;
@@ -217,17 +190,7 @@ async function startWeb(directory, path) {
         return globalThis.Response.json(fixture, {
           headers: { "Cache-Control": "no-store" },
         });
-      const response = await app.fetch(request);
-      if (
-        historicalRenderPage === undefined ||
-        request.method !== "GET" ||
-        pathname !== path
-      )
-        return response;
-      const headers = new globalThis.Headers(response.headers);
-      headers.delete("location");
-      headers.set("Content-Type", "text/html; charset=utf-8");
-      return new globalThis.Response(historicalRenderPage("ja"), { headers });
+      return app.fetch(request);
     },
     overrideGlobalObjects: false,
   });

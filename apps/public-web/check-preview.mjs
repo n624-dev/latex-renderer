@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readdirSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import process from "node:process";
@@ -96,7 +97,7 @@ async function assertPreview(baseUrl) {
     "/ja/downloads/",
     200,
     "text/html",
-    "コマンドラインクライアントのインストール",
+    '<h2 id="install">コマンドライン版をインストール</h2>',
   );
   await assertAsset("/docs/cli/", 200, "text/html", "レンダリング");
   await assertAsset("/fr/docs/cli/", 200, "text/html", '<html lang="fr">');
@@ -129,8 +130,56 @@ async function assertPreview(baseUrl) {
   await assertAsset("/openapi/gateway.openapi.yaml", 200, "application/yaml");
   await assertAsset("/definitely-not-present", 404, "text/html");
 
+  const icon = await globalThis.fetch(baseUrl + "/favicon.svg");
+  const etag = icon.headers.get("etag");
+  if (!etag || icon.status !== 200)
+    throw new Error("Missing favicon validator");
+  const conditional = await globalThis.fetch(baseUrl + "/favicon.svg", {
+    headers: { "If-None-Match": etag },
+  });
+  if (conditional.status !== 304 || (await conditional.text()) !== "")
+    throw new Error("Expected conditional favicon response");
+  const immutable = "public, max-age=31536000, immutable";
+  const fonts = readdirSync(
+    new URL("./dist/assets/fonts/", import.meta.url),
+  ).filter((name) => /\.[0-9a-f]{16}\.(?:woff2|css)$/.test(name));
+  const home = await (await globalThis.fetch(baseUrl + "/")).text();
+  const assets = new Set(
+    Array.from(
+      home.matchAll(/(?:src|href)="(\/assets\/[0-9a-f]{24}\/[^"]+)"/g),
+      (match) => match[1],
+    ),
+  );
+  const iconPath = [...assets].find((path) => path.endsWith("/favicon.svg"));
+  if (assets.size < 3 || !fonts.length || !iconPath)
+    throw new Error("Missing versioned assets");
+  if (
+    (await icon.text()) !==
+    (await (await globalThis.fetch(baseUrl + iconPath)).text())
+  )
+    throw new Error("Versioned favicon differs from the original");
   for (const method of ["GET", "HEAD"]) {
     for (const [path, status, policy] of [
+      ...fonts.map((name) => ["/assets/fonts/" + name, 200, immutable]),
+      ...Array.from(assets, (path) => [path, 200, immutable]),
+      ["/assets/fonts/Inter-OFL.txt", 200, "no-store, no-transform"],
+      ["/assets/fonts/inter.css", 404, "no-store, no-transform"],
+      [
+        "/assets/fonts/missing.0123456789abcdef.woff2",
+        404,
+        "no-store, no-transform",
+      ],
+      [
+        "/assets/fonts/missing.0123456789abcdef.css",
+        404,
+        "no-store, no-transform",
+      ],
+      [
+        "/assets/000000000000000000000000/favicon.svg",
+        404,
+        "no-store, no-transform",
+      ],
+      ["/favicon.svg", 200, "public, max-age=300, must-revalidate"],
       ["/docs/", 200, "no-store, no-transform"],
       ["/assets/styles.css", 200, "public, max-age=60, must-revalidate"],
       [
@@ -159,6 +208,7 @@ async function assertPreview(baseUrl) {
       ) {
         throw new Error([method, path, response.status, cache].join(" "));
       }
+      await response.body?.cancel();
     }
   }
 

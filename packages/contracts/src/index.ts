@@ -326,9 +326,11 @@ export const fontDetailSchema = fontSummarySchema
         colorTables: z.array(z.string()).optional(),
         math: z.boolean().optional(),
         verticalMetrics: z.boolean().optional(),
-        version: z.string(),
+        version: z.string().default(""),
+        licenseName: z.string().max(128).exactOptional(),
+        licenseText: z.string().max(12288).exactOptional(),
         weight: z.number(),
-        fsType: z.number(),
+        fsType: z.int().min(0).max(65535),
         outlines: z.enum(["truetype", "cff"]),
       }),
     ),
@@ -1237,6 +1239,8 @@ export const previewRecoverySchema = z.object({
 export type PreviewRecovery = z.infer<typeof previewRecoverySchema>;
 
 export {
+  generatedFileNote,
+  texFileError,
   publicRenderMessage,
   renderFailureMessage,
   splitWarnings,
@@ -1471,6 +1475,11 @@ export const apiKeyScopeSchema = z.enum([
   ...adminApiScopes,
 ]);
 
+/** Accept an explicit UTC offset and keep one UTC form that sorts by time. */
+export const utcTimestampSchema = z.iso
+  .datetime({ offset: true })
+  .transform((value) => new Date(value).toISOString());
+
 export const createApiKeySchema = z
   .object({
     name: z
@@ -1492,7 +1501,7 @@ export const createApiKeySchema = z
           scopes.every((scope) => scope.startsWith("admin:")),
         "Render and admin scopes cannot be mixed",
       ),
-    expiresAt: z.iso.datetime().nullable().optional(),
+    expiresAt: utcTimestampSchema.nullable().optional(),
   })
   .strict();
 
@@ -1532,6 +1541,7 @@ export const structuredErrorsSchema = z.object({
   coverage: diagnosticCoverageSchema.optional(),
   errors: z.array(
     z.object({
+      type: z.string().optional(),
       file: z.string(),
       line: z.number().int().nullable(),
       message: z.string(),

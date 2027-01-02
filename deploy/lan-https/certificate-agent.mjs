@@ -257,8 +257,9 @@ export async function runLanHttpsCertificateAgent({
         cleanupPending: result.cleanupPending.length,
       });
     } catch (error) {
-      // Invalid/expired orders are released only after the CA's terminal state
-      // was checked. Network failure alone must never clear a pending order.
+      // Release an order that the CA ended or no longer has, or whose lookup
+      // failed after its expiry. Before then, a network failure keeps it. The
+      // next attempt orders again, after the usual backoff.
       if (error instanceof LanHttpsIssuanceError && error.orderTerminal)
         journal?.clear();
       const failed = schedule.failed(

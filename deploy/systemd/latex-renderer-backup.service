@@ -1,4 +1,5 @@
 [Unit]
+OnSuccess=latex-renderer-backup-verify.service
 Description=Encrypted LaTeX renderer database backup
 Requires=latex-renderer-sqlite-wal-reader.service
 After=latex-renderer-sqlite-wal-reader.service

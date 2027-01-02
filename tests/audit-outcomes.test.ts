@@ -6,6 +6,7 @@ import { RendererDatabase } from "@latex-renderer/database";
 import { ApiKeyService } from "@latex-renderer/auth";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { recordOperations } from "../apps/admin-api/src/services/audit-operations.js";
+import { recordPolicyEvents } from "../apps/admin-api/src/services/update-manager.js";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import { describeAudit } from "@latex-renderer/shared/audit";
 import { auditLabels } from "@latex-renderer/shared/audit-messages";
@@ -469,6 +470,122 @@ it("only exposes scheduled creation details to owners with both read permissions
       expect(JSON.stringify(await read(view, token))).not.toMatch(
         /backupFailure|data_growth/,
       );
+});
+
+const daysAgo = (days: number, seconds = 0) =>
+  new Date(Date.now() - days * 86_400_000 + seconds * 1000).toISOString();
+const finishedRun = (id: string, days: number, seconds = 0) => ({
+  id,
+  type: "apply",
+  status: "succeeded",
+  startedAt: daysAgo(days, seconds),
+  finishedAt: daysAgo(days, seconds + 60),
+});
+const refreshed = (letter: string, days: number) => ({
+  id: letter.repeat(32),
+  at: daysAgo(days),
+  result: "success",
+});
+const switched = (letter: string, days: number) => ({
+  id: letter.repeat(32),
+  at: daysAgo(days),
+  cause: "preflight",
+  oldMode: "automatic",
+  newMode: "notify",
+});
+const keepFor = (days: number) =>
+  db.settings.upsert("audit_log_retention_days", days, "owner", startedAt);
+const markPruned = (before: string) =>
+  db.settings.upsert("audit_pruned_before", before, "system", startedAt);
+const recordedIds = () =>
+  db.raw
+    .prepare("SELECT id FROM audit_logs ORDER BY id")
+    .all()
+    .map((row) => row.id);
+
+it("applies the saved retention period when replaying manager history", () => {
+  start();
+  const replay = () => {
+    recordOperations(db, "application_update", {
+      auditOperations: [
+        finishedRun("updop_recent", 1),
+        finishedRun("updop_old", 60),
+      ],
+      refreshEvents: [refreshed("a", 1), refreshed("b", 60)],
+    });
+    recordPolicyEvents(db, {
+      policyEvents: [switched("c", 1), switched("d", 60)],
+    });
+  };
+  const recent = [
+    "audit_" + "c".repeat(32),
+    "audit_end_audit_manager_updop_recent",
+    "audit_manager_updop_recent",
+    "audit_refresh_" + "a".repeat(32),
+  ];
+  keepFor(30);
+  replay();
+  expect(recordedIds()).toEqual(recent);
+  keepFor(90);
+  replay();
+  expect(recordedIds()).toHaveLength(recent.length * 2);
+});
+
+it("leaves out a run whose earlier request was already pruned", () => {
+  start();
+  markPruned(daysAgo(30));
+  const run = (letter: string, seconds: number) => ({
+    ...finishedRun("backup_create_" + letter.repeat(32), 30, seconds),
+    type: "create",
+  });
+  recordOperations(db, "backup", {
+    auditOperations: [run("b", 16 * 60), run("a", 10 * 60)],
+  });
+  expect(recordedIds()).toEqual([
+    "audit_end_audit_manager_backup_create_" + "b".repeat(32),
+    "audit_manager_backup_create_" + "b".repeat(32),
+  ]);
+});
+
+it("does not recreate entries pruned while the history is being replayed", () => {
+  start();
+  const prepare = db.raw.prepare.bind(db.raw);
+  const exec = db.raw.exec.bind(db.raw);
+  const before = daysAgo(30);
+  let prunes = 0;
+  // Commit the cutoff after the first read and just before the write.
+  const prune = () => {
+    prunes++;
+    prepare(
+      `INSERT OR REPLACE INTO system_settings(key,value_json,updated_by,updated_at)
+       VALUES ('audit_pruned_before',?,'system',?)`,
+    ).run(JSON.stringify(before), before);
+  };
+  const spies = [
+    vi.spyOn(db.raw, "prepare").mockImplementation((sql) => {
+      if (sql.includes("INSERT INTO audit_logs")) prune();
+      return prepare(sql);
+    }),
+    vi.spyOn(db.raw, "exec").mockImplementation((sql) => {
+      if (sql === "BEGIN IMMEDIATE") prune();
+      exec(sql);
+    }),
+  ];
+  try {
+    recordOperations(db, "application_update", {
+      auditOperations: [finishedRun("updop_old", 60)],
+    });
+    expect(prunes).toBe(1);
+    db.settings.delete("audit_pruned_before");
+    recordOperations(db, "application_update", {
+      auditOperations: [],
+      refreshEvents: [refreshed("a", 60)],
+    });
+    expect(prunes).toBe(2);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+  expect(recordedIds()).toEqual([]);
 });
 
 it("waits for the caller before recording an operation as scheduled", () => {

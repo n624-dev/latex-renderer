@@ -136,6 +136,14 @@ it.each(displayLocales)(
       const [row] = matches;
       const docs = entry["x-admin-docs"];
       if (!row || !docs) throw new Error(request);
+      expect(row).toContain(`data-label="HTTP"><code>${request}</code></td>`);
+      if (
+        row.includes("<code>Idempotency-Key</code>") ||
+        row.includes("<code>ETag</code>")
+      )
+        expect(row).toContain(
+          `data-label="${escapeHtml(catalog.httpHeaders)}"><code>`,
+        );
       expect(row).toContain(escapeHtml(catalog[docs.purpose]));
       if (docs.owner) expect(row).toContain(escapeHtml(catalog[docs.owner]));
       for (const permission of [docs.permission].flat())

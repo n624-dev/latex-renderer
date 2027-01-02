@@ -112,6 +112,27 @@ const retention = z.object({
 });
 
 export function backupSignals(value: unknown): Observations {
+  const { automaticVerification, verificationOutcome, latestVerification } = z
+    .object({
+      automaticVerification: z.unknown().optional(),
+      verificationOutcome: z.unknown().optional(),
+      latestVerification: z
+        .object({ verifiedAt: z.iso.datetime() })
+        .nullish()
+        .catch(undefined),
+    })
+    .parse(value);
+  const signals = creationSignals(value);
+  if (automaticVerification === "no_key" || automaticVerification === "unknown")
+    return signals;
+  if (verificationOutcome === "failed" || verificationOutcome === "succeeded")
+    signals.verificationFailed = verificationOutcome === "failed";
+  if (verificationOutcome === "succeeded" && latestVerification)
+    signals.verifiedAt = latestVerification.verifiedAt;
+  return signals;
+}
+
+function creationSignals(value: unknown): Observations {
   const { backup } = z.object({ backup: backupUnit }).parse(value);
   if (["activating", "active", "deactivating"].includes(backup.active)) {
     // Only the classification confirms a previous failure during a retry.
@@ -170,7 +191,7 @@ export function createNotificationMonitor(deps: AdminDependencies) {
   let pending: Promise<void> | undefined;
   let lastStart = -Infinity;
 
-  async function poll() {
+  async function poll(catchUp: boolean) {
     const version = store.beginPoll();
     // Persist independent results as they arrive. A slow or unsupported
     // controller cannot delay other observations or imply recovery.
@@ -234,6 +255,18 @@ export function createNotificationMonitor(deps: AdminDependencies) {
         sample(async () => {
           const value = await backupControls.status();
           if (!stopped) observeStatus(deps, "backup", value);
+          // Only scheduled polls and startup reconcile missed starts. Reading
+          // notifications never submits work. A transport error leaves the
+          // archive pending for the next poll, without opening an incident.
+          if (
+            catchUp &&
+            !stopped &&
+            "automaticVerification" in value &&
+            value.automaticVerification === "waiting"
+          )
+            await backupControls.verifyLatest().catch(() => {
+              console.warn("Could not start pending backup verification.");
+            });
           return backupSignals(value);
         }),
       backupControls &&
@@ -241,11 +274,11 @@ export function createNotificationMonitor(deps: AdminDependencies) {
     ]);
   }
 
-  function refresh() {
+  function refresh(catchUp = false) {
     if (pending) return pending;
     if (stopped || Date.now() - lastStart < 60_000) return Promise.resolve();
     lastStart = Date.now();
-    pending = poll()
+    pending = poll(catchUp)
       .catch(() => {
         console.warn("Could not start administrator notification checks.");
       })
@@ -258,7 +291,7 @@ export function createNotificationMonitor(deps: AdminDependencies) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   function start() {
     if (stopped) return;
-    void refresh();
+    void refresh(true);
     // Match cleanup.timer's calendar boundary. A service already running at
     // the scheduled wake can otherwise go idle just before its next poll.
     const now = new Date();

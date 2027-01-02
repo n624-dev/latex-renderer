@@ -12,12 +12,12 @@ import {
 } from "../apps/renderer-worker/src/font-pack-load.js";
 import {
   generateVerifiedCache,
-  type FontPackPreparation,
+  type FontLoadAdapter,
 } from "../packages/renderer-core/src/font-pack-cache.js";
 import { defined } from "./helpers/assert-defined.js";
 import { blob, registration } from "./helpers/font-evidence.js";
 
-type Generate = FontPackPreparation["generateAndLoad"];
+type Generate = FontLoadAdapter["generateAndLoad"];
 const image = "sha256:" + "a".repeat(64);
 const recipeSha256 = "b".repeat(64);
 const face = defined(
@@ -126,6 +126,14 @@ it("returns only the challenged cache and ordered loads through generateVerified
   await expect(f.run()).rejects.toThrow();
   expect(replay.writes[1]).not.toEqual(peer.writes[1]);
   expect(f.cleanup).toHaveBeenCalledTimes(2);
+});
+
+it("accepts newly read licence text on a later face without changing the stored inspection", async () => {
+  const f = fixture();
+  const peer = reader(f);
+  defined(defined(peer.observed[0]).faces[1]).licenseText = "Embedded terms";
+  expect((await f.run()).bytes).toEqual(peer.warmed);
+  expect(defined(f.inspections[0]).faces[1]).not.toHaveProperty("licenseText");
 });
 
 it("binds the caller nonce as well as the fresh XeLaTeX load", async () => {
@@ -237,30 +245,40 @@ it.each([
   expect(f.journal.clear).toHaveBeenCalledOnce();
 });
 
-it.each(["cache", "missing", "face", "cancel", "revoke", "stale", "cleanup"])(
-  "discards an incomplete or stale probe after warmup (%s)",
-  async (fault) => {
-    const f = fixture();
-    const peer = reader(f, {
-      changeCache: fault === "cache",
-      afterToken() {
-        if (fault === "cancel") f.caller.abort();
-        if (fault === "revoke") f.revoked.abort();
-      },
+it.each([
+  "cache",
+  "missing",
+  "face",
+  "license",
+  "cancel",
+  "revoke",
+  "stale",
+  "cleanup",
+])("discards an incomplete or stale probe after warmup (%s)", async (fault) => {
+  const f = fixture();
+  if (fault === "license")
+    defined(defined(f.inspections[0]).faces[1]).licenseText = "Embedded terms";
+  const peer = reader(f, {
+    changeCache: fault === "cache",
+    afterToken() {
+      if (fault === "cancel") f.caller.abort();
+      if (fault === "revoke") f.revoked.abort();
+    },
+  });
+  if (fault === "missing") peer.observed.pop();
+  if (fault === "face")
+    defined(defined(peer.observed[0]).faces[1]).weight = 500;
+  if (fault === "license")
+    defined(defined(peer.observed[0]).faces[1]).licenseText = "Other terms";
+  if (fault === "stale")
+    f.journal.clear.mockImplementation(() => {
+      f.current.mockReturnValue(undefined);
+      return Promise.resolve();
     });
-    if (fault === "missing") peer.observed.pop();
-    if (fault === "face")
-      defined(defined(peer.observed[0]).faces[1]).weight = 500;
-    if (fault === "stale")
-      f.journal.clear.mockImplementation(() => {
-        f.current.mockReturnValue(undefined);
-        return Promise.resolve();
-      });
-    if (fault === "cleanup")
-      f.cleanup.mockRejectedValue(new Error("removal failed"));
-    await expect(f.run()).rejects.toThrow();
-    expect(peer.writes).toHaveLength(2);
-    expect(f.cleanup).toHaveBeenCalledOnce();
-    expect(f.journal.clear).toHaveBeenCalledTimes(fault === "cleanup" ? 0 : 1);
-  },
-);
+  if (fault === "cleanup")
+    f.cleanup.mockRejectedValue(new Error("removal failed"));
+  await expect(f.run()).rejects.toThrow();
+  expect(peer.writes).toHaveLength(2);
+  expect(f.cleanup).toHaveBeenCalledOnce();
+  expect(f.journal.clear).toHaveBeenCalledTimes(fault === "cleanup" ? 0 : 1);
+});

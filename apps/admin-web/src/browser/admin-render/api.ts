@@ -277,6 +277,7 @@ export async function createAdminSourceRenderTicket(
   csrfToken: string,
   outputs: RenderOutput[] = ["pdf"],
   engine?: RenderEngine,
+  fontIds?: readonly string[],
 ): Promise<BrowserSourceRenderTicket> {
   const response = await fetcher(
       new URL("/admin/api/v1/jobs/render-tickets", origin),
@@ -293,6 +294,7 @@ export async function createAdminSourceRenderTicket(
           entrypoint,
           outputs,
           engine,
+          fontIds,
         }),
         cache: "no-store",
         credentials: "same-origin",

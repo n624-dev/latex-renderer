@@ -87,37 +87,7 @@ it("never parses or accepts an artifact after signature verification fails", asy
   ).rejects.toThrow("untrusted signature");
 });
 
-it("binds the exact empty ledger bytes to the attested server archive", async () => {
-  const bytes = await readFile(
-    "packages/renderer-core/font-review-ledger.json",
-  );
-  expect(JSON.parse(bytes.toString())).toEqual({
-    schemaVersion: 1,
-    complete: false,
-    entries: [],
-  });
-  const original = await fixture();
-  const changed = await fixture(
-    {},
-    { tag, commit },
-    Buffer.concat([bytes, Buffer.from(" ")]),
-  );
-  const verify = vi.fn();
-  await expect(
-    verifyCiReleaseArtifact({ ...changed, digest: original.digest }, verify),
-  ).rejects.toThrow("digest");
-  expect(verify).not.toHaveBeenCalled();
-  // Even a successful mock verifier and a recomputed archive pin cannot
-  // substitute JSON-equivalent bytes, or omit the file.
-  await expect(verifyCiReleaseArtifact(changed, verify)).rejects.toThrow(
-    "ledger",
-  );
-  expect(verify).toHaveBeenCalledWith(releaseAttestationArgs(changed));
-  const missing = await fixture({}, { tag, commit }, null);
-  await expect(verifyCiReleaseArtifact(missing, verify)).rejects.toThrow();
-});
-
-it("includes the installed ledger in the existing sealed tree receipt", async () => {
+it("includes the installed source in the existing sealed tree receipt", async () => {
   const pin = await fixture();
   await verifyCiReleaseArtifact(pin, vi.fn());
   const releaseId = tag + "-" + commit.slice(0, 12);
@@ -127,10 +97,7 @@ it("includes the installed ledger in the existing sealed tree receipt", async ()
     signerSha256: null,
   });
   await assertTrustedBuild(pin.source, releaseId);
-  await writeFile(
-    join(pin.source, "packages/renderer-core/font-review-ledger.json"),
-    "{}\n",
-  );
+  await writeFile(join(pin.source, "package.json"), "{}\n");
   await expect(assertTrustedBuild(pin.source, releaseId)).rejects.toThrow(
     "recorded build tree",
   );

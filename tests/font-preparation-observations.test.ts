@@ -1,19 +1,16 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
-import { RendererDatabase } from "@latex-renderer/database";
 import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
 import { checkFonts } from "../packages/renderer-core/src/font-check.js";
 import { buildPreparationObservations } from "../packages/renderer-core/src/font-preparation-observations.js";
 import { createFontPreparationViews } from "../packages/renderer-core/src/font-preparation-view.js";
 import { planFor } from "../packages/renderer-core/src/font-preparation.js";
-import { fontReviewStore } from "../packages/renderer-core/src/font-review-store.js";
 import { RendererFontStore } from "../packages/renderer-core/src/font-store.js";
 import { RendererSourceStore } from "../packages/renderer-core/src/source-store.js";
 import { defined } from "./helpers/assert-defined.js";
 import {
-  approvalFor,
-  encode,
+  observation,
   now,
   otherRelease,
   release,
@@ -40,10 +37,6 @@ async function fixture(text = String.raw`\setmainfont{Demo}`) {
   );
   onTestFinished(f.close);
   const { database } = f;
-  const reviews = new RendererDatabase(defined(database.raw.location()), {
-    readonly: true,
-  });
-  onTestFinished(() => reviews.close());
   const sources = new RendererSourceStore(
     database,
     f.storage,
@@ -102,15 +95,12 @@ async function fixture(text = String.raw`\setmainfont{Demo}`) {
   };
   const row = release();
   defined(row.record.entry.license).rights.subsetPdf = "allow";
-  const approval = approvalFor(row);
-  const state = { complete: true, approvals: [approval], time: now };
+  const approval = observation(row);
+  const state = { complete: true, entries: [approval], time: now };
   const register = { now: () => state.time, current: () => state };
-  const store = fontReviewStore(database, register);
-  store.add(approval.pin, encode(row));
   const owner: Owner = {
     database,
-    reviews,
-    register,
+    source: register,
     rendererVersion: runtime,
     environmentRoot,
     current: () => live,
@@ -133,7 +123,6 @@ async function fixture(text = String.raw`\setmainfont{Demo}`) {
     input,
     build,
     approval,
-    store,
     state,
     inventory,
     upload,
@@ -330,19 +319,19 @@ it("keeps selection and candidate positions bound to live usable evidence", asyn
   expect(current()).toBeUndefined();
 });
 
-it("drops incomplete, conflicting, withdrawn and expired independent reviews", async () => {
-  const { build, state, owner, store, approval } = await fixture();
+it("drops incomplete, conflicting, withdrawn and expired provider observations", async () => {
+  const { build, state, owner, approval } = await fixture();
   const { current } = defined(await build());
-  const register = owner.register;
-  owner.register = { now: () => register.now(), current: () => undefined };
+  const provider = owner.source;
+  owner.source = { now: () => provider.now(), current: () => undefined };
   expect(await build()).toBeUndefined();
-  owner.register = register;
+  owner.source = provider;
   state.complete = false;
   expect(current()).toBeUndefined();
   state.complete = true;
-  state.approvals = [];
+  state.entries = [];
   expect(current()).toBeUndefined();
-  state.approvals = [approval];
+  state.entries = [approval];
   owner.authorize = () => "read";
   expect(current()).toBeUndefined();
   owner.authorize = () => "acquire";
@@ -353,15 +342,11 @@ it("drops incomplete, conflicting, withdrawn and expired independent reviews", a
   state.time = now;
   expect(current()).toBeDefined();
   const conflict = otherRelease("distinct");
-  const other = approvalFor(conflict);
-  state.approvals.push(other);
+  state.entries.push(observation(conflict));
   expect(current()).toBeUndefined();
-  store.add(other.pin, encode(conflict));
-  expect(current()).toBeUndefined();
-  state.approvals.pop();
-  store.revoke(other.pin, other.sha256);
+  state.entries.pop();
   expect(current()).toBeDefined();
-  store.revoke(approval.pin, approval.sha256);
+  state.entries = [{ ...approval, sha256: "0".repeat(64) }];
   expect(current()).toBeUndefined();
 });
 

@@ -1,6 +1,18 @@
 import { liveOperations } from "./audit-operations.js";
-import { AppError, newId, nowIso } from "@latex-renderer/shared";
+import {
+  brandingKey,
+  publicBrand,
+  storedBrand,
+  type StoredBrand,
+  AppError,
+  newId,
+  nowIso,
+} from "@latex-renderer/shared";
 import type { MaintenanceMode } from "@latex-renderer/contracts";
+import type {
+  FontFetchPolicyView,
+  SaveFontFetchPolicy,
+} from "@latex-renderer/contracts/font-supply";
 import {
   rendererOutputReportedState,
   rendererOutputStatus,
@@ -22,6 +34,9 @@ import type { AdminActor, AdminDependencies } from "../types.js";
 import { createReverseProxyStatus } from "./reverse-proxy-status.js";
 import {
   maintenanceMode,
+  fontFetchPolicyKey,
+  fontsourceContinuity,
+  readFontFetchPolicy,
   draftRetentionPolicyRevisionKey,
   pinningKey,
   userLimitKeys,
@@ -600,17 +615,111 @@ export class AdminSystemService {
     );
   }
 
+  setBrand(
+    actor: AdminActor,
+    reason: string,
+    expected: SettingRow | undefined,
+    name?: string,
+    images?: StoredBrand["images"] | null,
+  ) {
+    const { database } = this.deps;
+    return database.transaction(() => {
+      const current = database.settings.get(brandingKey);
+      if (
+        current?.updated_at !== expected?.updated_at ||
+        current?.updated_by !== expected?.updated_by ||
+        current?.value_json !== expected?.value_json
+      )
+        throw new AppError(
+          "BRANDING_CONFLICT",
+          "Server name or icon changed during inspection",
+          409,
+        );
+      const previous = storedBrand(database);
+      const selected = images === undefined ? previous.images : images;
+      if (name === undefined) database.settings.delete(brandingKey);
+      else
+        database.settings.upsert(
+          brandingKey,
+          { name, ...(selected && { images: selected }) },
+          actor.id,
+          nowIso(),
+        );
+      const next = publicBrand(storedBrand(database));
+      this.auditConfigChange(
+        actor,
+        name === undefined ? "system.config.reset" : "system.config_updated",
+        brandingKey,
+        {
+          reason,
+          oldValue: JSON.stringify(publicBrand(previous)),
+          newValue: JSON.stringify(next),
+        },
+      );
+      return next;
+    });
+  }
+
+  fontFetchPolicy(): FontFetchPolicyView {
+    const { database } = this.deps;
+    return database.readSnapshot(() => ({
+      ...readFontFetchPolicy(database),
+      fontsourcePaused: fontsourceContinuity(database.raw).paused,
+    }));
+  }
+
+  saveFontFetchPolicy(
+    actor: AdminActor,
+    { expectedRevision, enabled, providers, allowUsers }: SaveFontFetchPolicy,
+    current: () => boolean,
+  ): FontFetchPolicyView {
+    const { database } = this.deps;
+    return database.transaction(() => {
+      const user = database.users.get(actor.userId);
+      if (!current() || user?.status !== "active" || user.role !== actor.role)
+        throw new AppError(
+          "ADMIN_FORBIDDEN",
+          "Admin access is not permitted",
+          403,
+        );
+      const previous = readFontFetchPolicy(database);
+      if (expectedRevision !== previous.revision)
+        throw new AppError(
+          "FONT_FETCH_POLICY_CONFLICT",
+          "Check the status before retrying.",
+          409,
+        );
+      const next = {
+        enabled,
+        providers,
+        allowUsers,
+        revision: expectedRevision + 1,
+      };
+      database.settings.upsert(fontFetchPolicyKey, next, actor.id, nowIso());
+      this.auditConfigChange(
+        actor,
+        "system.config_updated",
+        fontFetchPolicyKey,
+        {
+          oldValue: JSON.stringify(previous),
+          newValue: JSON.stringify(next),
+        },
+      );
+      return this.fontFetchPolicy();
+    });
+  }
+
   private auditConfigChange(
     actor: AdminActor,
     action: "system.config_updated" | "system.config.reset",
-    key: RuntimeSettingKey,
+    key: RuntimeSettingKey | typeof brandingKey | typeof fontFetchPolicyKey,
     metadata: {
       userId?: string;
       oldOverride?: number | null;
       newOverride?: number | null;
-      oldValue: PsiLimit;
-      newValue: PsiLimit;
-      reason: string;
+      oldValue: number | string;
+      newValue: number | string;
+      reason?: string;
       existingItemsChanged?: number;
     },
   ): void {

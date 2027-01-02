@@ -21,7 +21,7 @@ import {
   type RefreshOptions,
   type RefreshSource,
 } from "@latex-renderer/client-core/browser-refresh";
-import { formatDate, timeZoneLabel } from "../format.js";
+import { dateHtml, formatDate } from "../format.js";
 import { escape } from "../html.js";
 import { statusBadge } from "../status.js";
 import { siteCopy } from "../site-copy.js";
@@ -139,7 +139,7 @@ export function formText(
 
 type Translate = AdminInput["adminMessage"];
 export const listDate = (value: string | null | undefined) =>
-  formatDate(value, document.documentElement.lang || "en", "list");
+  formatDate(value, document.documentElement.lang || "en");
 export const shortId = (value: string) =>
   `<code title="${escape(value)}">${escape(value.length > 14 ? value.slice(0, 12) + "…" : value)}</code>`;
 
@@ -198,14 +198,17 @@ export function connectionNotice(
   const bar =
     document.querySelector<HTMLElement>("[data-connection]") ??
     document.createElement("div");
+  const showOnPage = () => {
+    const content = main.querySelector("#content");
+    if (content) content.before(bar);
+    else main.prepend(bar);
+  };
   bar.dataset.connection = "";
+  bar.removeAttribute("data-dated");
   bar.className = "livebar";
   bar.setAttribute("role", "status");
   const time = lastSuccess
-    ? formatDate(
-        new Date(lastSuccess).toISOString(),
-        document.documentElement.lang,
-      )
+    ? formatDate(lastSuccess, document.documentElement.lang)
     : "—";
   if (state === "fresh") {
     bar.remove();
@@ -235,21 +238,22 @@ export function connectionNotice(
         "close",
         () => {
           if (dialog.contains(bar) && bar.dataset.connection !== "recovered")
-            main.append(bar);
+            showOnPage();
         },
         { once: true },
       );
       bar.dataset.connection = state;
-      dialog.append(bar);
+      dialog.prepend(bar);
       return;
     }
   } else {
     bar.classList.add("stale");
-    bar.innerHTML = `<div class="notice warn" data-icon="warning"><div>${escape(t(state === "conflict" ? "dailyChanged" : "dailyLost", { time }))}</div></div>`;
+    if (lastSuccess && state !== "conflict") bar.dataset.dated = "";
+    bar.innerHTML = `<div class="notice warn" data-icon="warning"><div>${dateHtml(time, () => t(state === "conflict" ? "dailyChanged" : "dailyLost", { time }))}</div></div>`;
     if (state === "stale") bar.removeAttribute("role");
   }
   bar.dataset.connection = state;
-  if (!bar.isConnected) main.append(bar);
+  if (!bar.isConnected) showOnPage();
 }
 
 let reading: ReturnType<typeof startRefresh> | undefined;
@@ -259,6 +263,7 @@ export function registerAdminSession(
   renew: (token: string) => void,
 ) {
   recover = sessionRecovery(me, "/admin/api/v1/me", renew);
+  return recover;
 }
 
 export function afterSignIn(resume: () => void, denied?: () => void) {
@@ -376,6 +381,7 @@ type Column<T> = readonly [
   label: string,
   style: string,
   html: (item: T) => string,
+  headerClass?: string,
 ];
 export function dailyList<T extends { id: string }>(
   t: Translate,
@@ -385,7 +391,6 @@ export function dailyList<T extends { id: string }>(
     classes?: string;
     empty?: string;
     dates?: boolean;
-    locale?: string;
     complete?: boolean;
     newLabel?: AdminMessage;
   } = {},
@@ -400,7 +405,7 @@ export function dailyList<T extends { id: string }>(
         return `<td role="cell" data-label="${escape(label)}" class="${style}${value === "—" ? " absent" : ""}">${value}</td>`;
       })
       .join("")}</tr>`;
-  const html = `${options.dates === false ? "" : `<p class="tz">${escape(t("dailyZone", { zone: timeZoneLabel(options.locale || document.documentElement.lang || "en") }))}</p>`}<table role="table" class="list stack ${options.classes ?? ""}" data-daily ${items.length ? "" : "hidden"}><thead role="rowgroup"><tr role="row">${columns.map(([label, style]) => `<th scope="col" role="columnheader" class="${style.includes("jid") ? "jid" : style.includes(" r ") ? "r" : ""}">${style === "act" || style === "pick" ? `<span class="sr">${escape(label)}</span>` : escape(label)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${items.map(row).join("")}</tbody></table><p class="empty" data-empty ${items.length ? "hidden" : ""}>${escape(options.empty ?? t("noData"))}</p>`;
+  const html = `<table role="table" class="list stack ${options.classes ?? ""}" data-daily${options.dates === false ? "" : " data-dated"} ${items.length ? "" : "hidden"}><thead role="rowgroup"><tr role="row">${columns.map(([label, style, , headerClass]) => `<th scope="col" role="columnheader" class="${headerClass ?? (style.includes("jid") ? "jid" : style.includes(" r ") ? "r" : "")}">${style === "act" || style === "pick" ? `<span class="sr">${escape(label)}</span>` : escape(label)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${items.map(row).join("")}</tbody></table><p class="empty" data-empty ${items.length ? "hidden" : ""}>${escape(options.empty ?? t("noData"))}</p>`;
   function update(incoming: T[], complete = options.complete) {
     const table = requireElement<HTMLTableElement>(
       document,
@@ -568,7 +573,7 @@ export function copyText(
         return;
       }
       const result = source ?? document.createElement("code");
-      result.tabIndex = -1;
+      if (!result.hasAttribute("tabindex")) result.tabIndex = -1;
       const error = requireElement<HTMLElement>(document, "#error");
       error.textContent = t("copyFailedSelectTheTextIn");
       if (!source) {
@@ -589,7 +594,7 @@ export function showReference(
 ) {
   const dialog = document.createElement("dialog");
   dialog.setAttribute("aria-label", labels.title);
-  dialog.innerHTML = `<h2>${escape(labels.title)}</h2><pre class="key" tabindex="-1"></pre><p>${escape(formatDate(ref.expiresAt, document.documentElement.lang))}</p><p role="status"></p><div class="dialog-actions"><button>${escape(labels.close)}</button><button class="primary" autofocus>${escape(labels.copy)}</button></div>`;
+  dialog.innerHTML = `<h2>${escape(labels.title)}</h2><pre class="key" tabindex="-1"></pre><p><time>${escape(formatDate(ref.expiresAt, document.documentElement.lang))}</time></p><p role="status"></p><div class="dialog-actions"><button>${escape(labels.close)}</button><button class="primary" autofocus>${escape(labels.copy)}</button></div>`;
   const code = requireElement<HTMLElement>(dialog, "pre");
   code.textContent = ref.sourceRef;
   requireElement<HTMLButtonElement>(dialog, "button").onclick = () =>

@@ -21,6 +21,7 @@ import {
   terminalWidth,
   wrapTerminal,
 } from "../packages/server-setup-core/src/text-view.mjs";
+import { actionQuestion } from "../packages/server-setup-core/src/terminal-picker.mjs";
 import { pickerMessages } from "../apps/admin-cli/src/picker-messages.js";
 import { adminKeys } from "../apps/admin-cli/src/web-keys.js";
 import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
@@ -71,6 +72,16 @@ it.each(displayLocales)(
       catalog.includeInput,
     ])
       expect(line).toMatch(/[.。]$/u);
+    const setup = setupTexts(locale);
+    for (const key of ["backupConfirm", "relayDisable", "relayEnable"]) {
+      const label = setup[key];
+      if (!label) throw Error("Missing " + key);
+      if (locale !== "en") expect(label).not.toBe(setupTexts("en")[key]);
+      expect(actionQuestion(label, locale).match(/[?？]/gu)).toHaveLength(1);
+    }
+    expect(
+      actionQuestion(catalog.applySettings, locale).match(/[?？]/gu),
+    ).toHaveLength(1);
     const prompts = pickerMessages[locale];
     expect(Object.keys(prompts).sort()).toEqual(
       Object.keys(pickerMessages.en).sort(),
@@ -79,6 +90,8 @@ it.each(displayLocales)(
       const words: readonly string[] = prompts[operation];
       const reference: readonly string[] = pickerMessages.en[operation];
       expect(words.map(slots), operation).toEqual(reference.map(slots));
+      if (words[1])
+        expect(words[1].match(/[?？]/gu), operation).toHaveLength(1);
       for (const text of words) {
         expect(text.trim(), operation).not.toBe("");
         expect(text, operation).not.toMatch(separators);
@@ -193,14 +206,42 @@ it.each(["en", "ja"] as const)(
       [
         document,
         ["projects", "set-retention"],
-        ["cleanup", t.immediateCleanup, t.outputHours, t.reviewedPlanHash],
+        [
+          "cleanup",
+          t.immediateCleanup,
+          t.outputHours,
+          t.reviewedPlanHash,
+          formatTerminal(t.planHelp, { option: "--plan-hash" }),
+        ],
+      ],
+      [
+        document,
+        ["projects", "cleanup"],
+        [formatTerminal(t.planHelp, { option: "--plan-hash" })],
       ],
       [
         admin,
         ["system", "set-font-updates"],
-        [adminCatalog(locale).fontPreferences, adminCatalog(locale).fontWeekly],
+        [
+          adminCatalog(locale).fontPreferences,
+          adminCatalog(locale).fontWeekly,
+          adminCatalog(locale).fontSaveOnly,
+          adminCatalog(locale).fontAuthorization,
+        ],
       ],
-      [admin, ["system", "font-updates"], [adminCatalog(locale).fontUpdates]],
+      [
+        admin,
+        ["system", "font-updates"],
+        [
+          adminCatalog(locale).fontUpdates,
+          adminCatalog(locale).fontUpdatesOff,
+          adminCatalog(locale).fontAuthorization,
+          adminCatalog(locale).fontSafety,
+          adminCatalog(locale).fontRetirementCheck,
+          adminCatalog(locale).fontArchiveCheck,
+          adminCatalog(locale).fontDelivery,
+        ],
+      ],
       [admin, ["system", "plan-retention"], [t.planRetention]],
       [
         admin,

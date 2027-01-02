@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 자체 서버에서 운영하기
 description: 지원되는 서버 구성과 준비 사항을 확인하고 초기 설정, 업데이트 및 백업을 수행합니다.
 navOrder: 63
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "52f6dec300e7"
-translatedFrom: "177a5a6c6278"
+revision: "13295b523a44"
+translatedFrom: "59e725762d10"
 ---
 
 ## 설치 옵션 {#現在の提供状況}
@@ -143,7 +143,7 @@ OpenAI는 파일 전송 호스트를 명시하지 않습니다. 호스트가 바
 
 - [첨부 파일 한도](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), 에이전트 중계 (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - 일반 호출은 `GATEWAY_MAX_OPERATIONS` (프로세스당 256건)과 `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (보통 프로필당 32건) 한도를 공유합니다. 각각 `0` 으로 제한을 해제할 수 있습니다. 기존 `GATEWAY_MAX_OPERATIONS=2` 설정이 있으면 값을 높이거나 삭제해야 두 건을 넘길 수 있습니다.
-- `GATEWAY_QUEUE_WAIT_MS` 는 보통 10000밀리초까지 대기하며 `0` 이면 즉시 거부합니다. 대기 건수는 `GATEWAY_MAX_QUEUED` (전체 16건)와 `GATEWAY_MAX_QUEUED_PER_PROFILE` (보통 프로필당 4건)로 제한합니다. 대기열이 가득 차거나 대기 시간이 지나면 게이트웨이가 `gateway_busy`를 반환합니다.
+- `GATEWAY_QUEUE_WAIT_MS` 는 보통 10000밀리초까지 대기하며 `0` 이면 즉시 거부합니다. 대기 건수는 `GATEWAY_MAX_QUEUED` (전체 16건)와 `GATEWAY_MAX_QUEUED_PER_PROFILE` (보통 프로필당 4건)로 제한합니다. 대기열이 가득 차거나 대기 시간이 지나면 게이트웨이가 `gateway_busy`를 반환합니다. 다운로드 시작 전 대기 시간에도 이 제한이 적용됩니다.
 - `GATEWAY_ORDINARY_RESPONSE_BYTES`(기본 160 KiB)를 넘는 응답은 전체 크기를 `GATEWAY_LARGE_BUDGET_BYTES`(기본 48 MiB)에 포함합니다. `GATEWAY_MAX_RESPONSE_BYTES`는 응답 하나의 한도입니다(예시 24 MiB). 전체 한도 또는 프로필별 한도(`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`)에 도달하면 새 호출과 HTTPS 및 에이전트 파일 채널의 읽기가 대기합니다. 취소는 계속 가능합니다. 슬롯이나 메모리를 점유하는 응답은 크기에 관계없이 전송 준비가 끝난 시점부터 기본 60초 이내에 전송을 마쳐야 합니다(`GATEWAY_REPLY_DELIVERY_MS`). [서비스 메모리 한도](#service-memory-limits)와 [전체 설정표](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md)를 확인하세요.
 
 기본값 `GATEWAY_NATIVE_UPLOADS=off` 에서는 직접 업로드를 숨깁니다. `test` 는 목록의 프로필에, `on` 은 모든 프로필에 제공하며 두 경우 모두 `mcp:render` 권한이 필요합니다. 모든 권한을 부여하면 기본 74개, 업로드 허용 시 77개 도구를 사용할 수 있습니다. 다운로드와 URL 가져오기는 별개입니다.

@@ -154,9 +154,7 @@ if [ "$renderer_env_preexisting" = true ] && [ ! -f /var/lib/latex-renderer-imag
   chmod 0640 /var/lib/latex-renderer-image-manager/migrate-legacy-languages
 fi
 sed -i "s|REPLACE_WORKER_UID|$worker_uid|g" /etc/latex-renderer/renderer.env
-if grep -Eq '^RENDERER_JOB_TIMEOUT_SECONDS=(180|300)$' /etc/latex-renderer/renderer.env; then
-  sed -Ei 's/^RENDERER_JOB_TIMEOUT_SECONDS=(180|300)$/RENDERER_JOB_TIMEOUT_SECONDS=420/' /etc/latex-renderer/renderer.env
-elif ! grep -q '^RENDERER_JOB_TIMEOUT_SECONDS=' /etc/latex-renderer/renderer.env; then
+if ! grep -q '^RENDERER_JOB_TIMEOUT_SECONDS=' /etc/latex-renderer/renderer.env; then
   printf '%s\n' 'RENDERER_JOB_TIMEOUT_SECONDS=420' >> /etc/latex-renderer/renderer.env
 fi
 sed -i '/^RENDERER_APPARMOR_PROFILE=/d' /etc/latex-renderer/renderer.env
@@ -203,14 +201,18 @@ if [ -f /etc/latex-renderer/ticket-keys/v1.key ] ||
   chmod 0440 /etc/latex-renderer/ticket-keys/v1.key
 fi
 
-if [ ! -f /etc/latex-renderer/secrets/backup-age-identity ]; then
+# An existing recipient can belong to a key held off the server.
+if [ ! -f /etc/latex-renderer/secrets/backup-age-identity ] &&
+   [ ! -f /etc/latex-renderer/secrets/backup-age-recipient ]; then
   (umask 077; age-keygen -o /etc/latex-renderer/secrets/backup-age-identity)
 fi
 if [ ! -f /etc/latex-renderer/secrets/backup-age-recipient ]; then
   age-keygen -y /etc/latex-renderer/secrets/backup-age-identity > /etc/latex-renderer/secrets/backup-age-recipient
 fi
-chown root:root /etc/latex-renderer/secrets/backup-age-identity
-chmod 0400 /etc/latex-renderer/secrets/backup-age-identity
+if [ -f /etc/latex-renderer/secrets/backup-age-identity ]; then
+  chown root:root /etc/latex-renderer/secrets/backup-age-identity
+  chmod 0400 /etc/latex-renderer/secrets/backup-age-identity
+fi
 chown root:latex-renderer /etc/latex-renderer/secrets/backup-age-recipient
 chmod 0440 /etc/latex-renderer/secrets/backup-age-recipient
 
@@ -254,6 +256,11 @@ fi
 for unit in "$source_root"/deploy/systemd/*.service "$source_root"/deploy/systemd/*.timer "$source_root"/deploy/systemd/*.socket; do
   case "${unit##*/}" in
     latex-renderer-sqlite-wal-reader.service) continue ;;
+    latex-renderer-backup.timer)
+      target=/etc/systemd/system/latex-renderer-backup.timer
+      if [ -e "$target" ] || [ -L "$target" ]; then continue; fi ;;
+    latex-renderer-backup-verify.service|latex-renderer-backup.service)
+      if [ -L "/etc/systemd/system/${unit##*/}" ]; then continue; fi ;;
     latex-renderer-ingress-completion.service|latex-renderer-ingress-completion.timer)
       if [ "$application_rollback" = 1 ]; then continue; fi
       target=/etc/systemd/system/${unit##*/}

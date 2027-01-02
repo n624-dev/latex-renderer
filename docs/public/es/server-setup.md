@@ -4,10 +4,10 @@ category: Alojamiento propio
 title: Asistente de configuración del servidor
 description: Configura la autenticación, HTTPS y los límites de ejecución en un servidor preparado desde un navegador o una terminal.
 navOrder: 64
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "a5aa212100fd"
-translatedFrom: "1984f47ddbe9"
+revision: "d8c91a4eca3c"
+translatedFrom: "8f4209d9a7de"
 ---
 
 ## Elegir un procedimiento {#どの手順を使うか}
@@ -268,17 +268,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Recuperación pendiente — `sudo n624-latex server config recover`
 
-## Estado de las actualizaciones de fuentes {#font-status}
+## Configuración y requisitos de las fuentes {#font-status}
 
-En un servidor ya instalado, el resumen del navegador y el menú del terminal muestran la política común de esta versión.
+En un servidor ya instalado, la opción **Configuración y requisitos de las fuentes** del menú del terminal indica cómo consultar las actualizaciones.
 
-No hay orígenes configurados. Las descargas, actualizaciones, activación y reparación automática están desactivadas. Se desconoce si hay fuentes listas o actualizaciones disponibles.
+**Inicia sesión como administrador → [Fuentes](/admin/fonts/) → Descarga de fuentes externas**
 
-El asistente no puede verificar tu identidad de administrador, por lo que no consulta tus objetivos, cuota ni historial.
+Las descargas y el acceso de usuarios normales están desactivados por defecto, también en servidores existentes. Solo Google Fonts está preseleccionado. Guardar no inicia descargas ni actualizaciones automáticas. Puede añadir archivos aunque las descargas estén desactivadas.
 
-- **Inicia sesión como administrador → [Sistema](/admin/system/) → Consultar tus actualizaciones de fuentes**
-- Usa la CLI con tu propia clave de administrador (`admin:system:read`)
-  `n624-latex admin system font-updates --format text`
+Seleccione las fuentes de descarga, permita las descargas y guarde los cambios. El acceso de los usuarios normales se autoriza por separado.
+
+Un administrador permite descargar desde la fuente. El propietario activa el destino y las actualizaciones normales semanales. La seguridad se comprueba automáticamente. Se mantienen las versiones fijas y las pausas tras la restauración.
+
+Las versiones antiguas quedan protegidas hasta que pasen 30 días sin referencias. El servidor comprueba que se haya terminado de crear, inspeccionar y publicar el archivo y que el proceso de copia haya terminado de leer las fuentes. El mismo archivo debe superar la verificación en la generación actual.
+
+La eliminación no espera a que termine el envío. Los fallos de envío se siguen notificando.
+
+Para consultar sus propios destinos de actualización y su historial, ejecute este comando con su propia clave de administrador. Necesita permiso para leer información del sistema `admin:system:read`. El valor fijo de la retirada de versiones no indica si está en marcha.
+
+`n624-latex admin system font-updates --format text`
 
 ## Envío de notificaciones {#notification-delivery}
 

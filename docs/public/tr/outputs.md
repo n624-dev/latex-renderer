@@ -4,10 +4,10 @@ category: Web ve CLI
 title: PDF, PNG ve SVG alma
 description: PDF’yi kaydedin, sayfa görüntülerini indirin ve denklemlerle TikZ çizimlerini SVG olarak dışa aktarın veya yeniden çıkarın.
 navOrder: 55
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.5.0"
-revision: "03b1101ae5b2"
-translatedFrom: "5274f6fc75d9"
+revision: "1f63c4552982"
+translatedFrom: "f1ff3601a6e2"
 ---
 
 ## PDF açma ve kaydetme {#pdf-を開く-保存する}
@@ -50,7 +50,7 @@ Varsayılan sınırlar 1.200 DPI, kenar başına 8.192 px ve görüntü başına
 
 ## Denklemleri ve TikZ’yi SVG olarak kaydetme {#数式と-tikz-を-svg-で保存する}
 
-En dıştaki matematik ifadelerini ve üst düzey TikZ çizimlerini bağımsız vektör görüntüleri olarak çıkarabilirsiniz.
+En dıştaki matematik ifadelerini ve üst düzey TikZ çizimlerini bağımsız vektör görüntüleri olarak çıkarabilirsiniz. Çıkarılacak formül veya diyagram yoksa dönüştürme başarıyla tamamlanır ve SVG çıktısında yalnızca `manifest.json` bulunur.
 
 - **Web uygulaması.** Dönüştürmeden önce **Hedef ve çıktı seçenekleri** bölümünü açıp **Denklemleri ve TikZ'yi SVG olarak da dışa aktar** seçeneğini işaretleyin. Çıkarma tamamlanınca SVG dosyalarını sonuç sayfasından indirin.
 - **CLI.** Belgeyi `--svg` ile dönüştürün. SVG dosyaları `.render/svg/objects/` içine kaydedilir. Özgün `.tex` dosyasındaki satırların PDF koordinatlarına karşılıkları `.render/svg/manifest.json` içinde bulunur.

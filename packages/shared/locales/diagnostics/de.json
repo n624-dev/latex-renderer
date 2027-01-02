@@ -399,11 +399,19 @@
   "a string matching the pattern in tools/list": "eine Zeichenfolge nach dem Muster in tools/list",
   "the format shown in tools/list": "das in tools/list angegebene Format",
   "Use letters, digits, spaces and . _ + - without a leading or trailing space": "Verwenden Sie Buchstaben, Ziffern, Leerzeichen und die Zeichen . _ + - ohne Leerzeichen am Anfang oder Ende.",
+  "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:": "Der erlaubte Ordner wurde nicht gefunden. Erstellen Sie den Ordner oder schließen Sie sein Laufwerk an und versuchen Sie es erneut. Ordner:",
   "The operation failed.": "Der Vorgang ist fehlgeschlagen.",
   "Check the status before retrying.": "Prüfen Sie vor dem Wiederholen den Status.",
   "If acceptance is uncertain, repeat the same request with the same key within 24 hours.": "Falls die Annahme unklar ist, wiederholen Sie dieselbe Anfrage mit demselben Schlüssel innerhalb von 24 Stunden.",
   "The client did not cancel this job.": "Der Client hat diesen Auftrag nicht abgebrochen.",
   "This resource is invalid or unavailable.": "Die Ressource ist ungültig oder nicht verfügbar.",
   "Use the protected download link.": "Verwenden Sie den geschützten Download-Link.",
-  "The files changed or expired. Request a new link with {tool}.": "Die Dateien wurden geändert oder sind abgelaufen. Fordern Sie mit {tool} einen neuen Link an."
+  "The files changed or expired. Request a new link with {tool}.": "Die Dateien wurden geändert oder sind abgelaufen. Fordern Sie mit {tool} einen neuen Link an.",
+  "Cannot reach the font provider. Try again later.": "Anbieter nicht erreichbar. Versuchen Sie es später erneut.",
+  "Font downloads are busy. Try again later.": "Zu viele Anfragen. Versuchen Sie es später erneut.",
+  "Font not found. Choose another font.": "Schrift nicht gefunden. Wählen Sie eine andere.",
+  "The font download is too large.": "Download zu groß. Wählen Sie eine kleinere Schrift.",
+  "The font failed safety checks.": "Sicherheitsprüfung fehlgeschlagen. Wählen Sie eine andere Schrift.",
+  "Font downloads are not allowed.": "Dieses Konto darf keine Schriften herunterladen.",
+  "Two files have the same name. Choose files with different names.": "Zwei Dateien haben denselben Namen. Wählen Sie Dateien mit unterschiedlichen Namen."
 }

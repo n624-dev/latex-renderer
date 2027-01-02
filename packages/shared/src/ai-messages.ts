@@ -799,22 +799,19 @@ export function permissionChoice(
   return `<label class="check permission-choice"><input name="${field}" type="checkbox" value="1" autocomplete="off" aria-labelledby="${field}-label" aria-describedby="${field}-hint"><span class="field"><span id="${field}-label">${escape(label)}</span><small id="${field}-hint">${escape(hint)}</small></span></label>`;
 }
 
-export function permissionList(
+// Keep the existing call signature. Both views now show the same explanations.
+export const permissionList: (
   scopes: readonly (keyof typeof permissions)[],
   locale: DisplayLocale,
   escape: (value: string) => string,
   view: "approval" | "overview",
-) {
+) => string = (scopes, locale, escape) => {
   const items = scopes.map((scope) => {
     const { label, hint } = permissionText(locale, scope);
-    const explanation =
-      view === "approval" || scope === "mcp:delete"
-        ? `<small>${escape(hint)}</small>`
-        : "";
-    return `<li class="field"><span>${escape(label)}</span>${explanation}</li>`;
+    return `<li class="field"><span>${escape(label)}</span><small>${escape(hint)}</small></li>`;
   });
   return items.length ? `<ul class="permissions">${items.join("")}</ul>` : "";
-}
+};
 
 export function downloadState(messages: Catalog, availability: unknown) {
   switch(availability) {

@@ -4,20 +4,22 @@ category: 自托管
 title: 更新服务器或回滚到上一版本
 description: 应用正式版本、验证更新，并在失败时选择恢复或回滚步骤。
 navOrder: 68
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "415ff48592dd"
-translatedFrom: "0197dee4d0f3"
+revision: "76dd0d73e737"
+translatedFrom: "ca25b516d907"
 ---
 
 ## 自 v1.12.2 Stable 以来的权限变更 {#permission-changes}
 
 新增两项可选权限，仅用于获取和注册自己的私有字体，不包括共享字体或他人的字体。两项默认均关闭。更新、重新连接或轮换密钥都不会将其自动添加到已有授权、旧版 `mcp` 授权或现有密钥中。
 
-- 使用 Remote MCP 或公共 MCP 时，请重新连接，在 Renderer 同意页面勾选 `mcp:fonts:prepare`，批准后刷新工具列表。
-- 使用 Local MCP 时，请管理员签发含 `render:fonts:prepare` 和原有四项权限（`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`）的新渲染 API 密钥，并将其填入连接设置。
+- 使用 Remote MCP 或公共 MCP 时，请重新连接，在 Renderer 同意页面勾选 **允许获取和注册个人字体** (`mcp:fonts:prepare`)，批准后刷新工具列表。
+- `render:fonts:prepare`：Local MCP 仅获取并注册密钥所有者的个人字体。不勾选时，工具不会出现在列表中。该工具推出前，管理网页的密钥签发表单中不会显示此权限。该工具还需要 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`。轮换密钥、更新或重新连接不会为现有密钥添加此权限。
 
-未勾选时，即使工具发布后也不会出现在列表中。目前只保存选择。生产环境仍禁用该功能的字体获取、注册、旧版本清理和工具发布。
+未勾选时，即使工具发布后也不会出现在列表中。目前只保存选择。
+
+管理员可通过管理 API 一次保存所有外部字体设置。即使是现有服务器，外部下载和普通用户访问也默认关闭。初始只选中 Google Fonts。保存不会启动下载或自动更新。
 
 为方便服务器管理员查看下次自动备份时间，仅为 `backup request` 增加了读取 `latex-renderer-backup.timer` 四个属性（`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`）的权限。不能修改计时器、查询其他计时器或列出作业。旧策略下可能无法显示时间。
 
@@ -25,27 +27,31 @@ translatedFrom: "0197dee4d0f3"
 
 ## 更新前的准备 {#更新する前に}
 
-管理员可以查看自己的字体更新设置、存储空间和近期操作。
+在[管理页面](/admin/fonts/)选择字体来源，查看共享字体和上次更新结果。在应用的[字体](/app/fonts/)页面查看个人存储用量。
 
-**[系统](/admin/system/) → 查看自己的字体更新**
+如需停用或删除共享字体，请打开行末的菜单。展开字体名称即可查看关闭自动更新的原因。手动添加的字体不参与自动更新。
 
-选择目标旁的“编辑”，分别设置三个选项。禁用目标后仍会保留两项更新偏好。固定版本只读。请输入不超过 500 个字符的原因以供审计，然后保存。如有冲突或无法确认保存结果，请检查重新加载后的设置。
+即使关闭下载，也能从文件添加字体。账户用量包括已预留的空间。剩余配额不保证磁盘有可用空间。
 
-尚未配置来源。下载、更新、启用和自动修复均已禁用。尚未确认字体是否可用或是否有更新。账户用量包括已预留的空间。剩余配额不保证磁盘有可用空间。
+管理员允许从指定来源下载，所有者启用目标和每周常规更新。系统自动进行安全检查。固定版本和恢复后的暂停状态保持不变。
 
 如果因存储位置更改而取消更新，操作历史记录会显示这一原因。
 
 更新成功的记录会保留。如果版本已回收，操作历史记录会显示无法回退到该版本的原因。
 
-旧版本回收已禁用。即使历史记录被截断，每个目标仍可显示上次有记录的暂缓原因和检查时间（UTC）。这不代表当前的备份状态。没有记录时，无法判断是否暂缓过回收或回收是否安全。
+仍被引用的旧版本会受到保护。连续 30 天没有引用后才可移除。服务器会确认备份归档已创建、检查并发布，且创建备份的进程已读完字体数据。同一归档还必须在当前代中通过验证。
+
+移除旧版本无需等待外部传输完成。传输失败时仍会发送通知。
+
+即使历史记录被截断，每个目标仍可显示上次有记录的暂缓原因和检查时间。这不代表当前的备份状态。没有记录时，无法判断是否暂缓过回收或回收是否安全。
+
+以下命令最多显示 10 个更新目标，每个目标最多显示最近 10 条操作记录。返回的回收设置是固定值，不能说明回收功能是否正在运行。
 
 `n624-latex admin system font-updates --format text`
 
-只能选择自己已有的目标。示例启用目标和安全更新，关闭每周常规更新。三项默认均关闭。请替换 ID、修订号和原因。发生冲突时请重新查看。保存不会启动更新。
+只能选择自己已有的目标。示例启用目标和每周常规更新，关闭安全更新。三项默认均关闭。请替换 ID、修订号和原因。发生冲突时请重新查看。保存不会启动更新。只有每周常规更新可以自动运行。保存需要 `admin:system:write` 权限。
 
-`admin:system:write`
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | 更改内容 | 操作位置 |
 | --- | --- |

@@ -1,5 +1,15 @@
 import { fontCheckFixture, own, shared } from "../fixtures/fonts.js";
 import type { Browser } from "playwright";
+import {
+  checkActionMenu,
+  checkSingleLine,
+  checkStatusAlignment,
+  checkTextReflow,
+} from "../helpers/browser-layout.js";
+import {
+  displayLocales,
+  displayTime,
+} from "../../packages/shared/src/locale.js";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type {
   ProjectFinalVersion,
@@ -17,6 +27,7 @@ import {
 const origin = "https://renderer.invalid";
 const projectId = `project_${"a".repeat(32)}`;
 const revisionId = `revision_${"b".repeat(32)}`;
+const revisionCreatedAt = "2026-12-01T00:00:00.000Z";
 const jobs = {
   first: `job_${"1".repeat(32)}`,
   second: `job_${"2".repeat(32)}`,
@@ -58,8 +69,16 @@ function selection(number: number, jobId: string | null): ProjectFinalVersion {
   };
 }
 
-async function projectPage(fontIds?: string[]) {
-  const page = await newTestPage(browser, { locale: "en" });
+async function projectPage(
+  fontIds?: string[],
+  locale = "en",
+  revisionTitle = "Submission",
+  timezoneId?: string,
+) {
+  const page = await newTestPage(
+    browser,
+    timezoneId ? { locale, timezoneId } : { locale },
+  );
   const updates: ProjectFinalVersionUpdate[] = [];
   let current: ProjectFinalVersion = {
     projectId,
@@ -87,10 +106,10 @@ async function projectPage(fontIds?: string[]) {
               id: revisionId,
               fontIds,
               revisionNumber: 4,
-              displayName: "Submission",
+              displayName: revisionTitle,
               originalFilename: "main.tex",
               entrypoint: "main.tex",
-              createdAt: "2026-12-01T00:00:00.000Z",
+              createdAt: revisionCreatedAt,
               jobCount: 3,
               jobs: [
                 job(jobs.first, "succeeded"),
@@ -126,7 +145,7 @@ async function projectPage(fontIds?: string[]) {
     if (url.pathname.startsWith("/app/api/"))
       return route.fulfill({ json: { isAdmin: false } });
     const response = await web.request(url.href, {
-      headers: { "Accept-Language": "en" },
+      headers: { "Accept-Language": locale },
     });
     return route.fulfill({
       status: response.status,
@@ -179,7 +198,7 @@ it("shares a single saved selection with history and keeps it after a switch", a
     const menu = page.locator("#revisions details");
     await menu.locator("summary").click();
     await menu.getByText("Earlier.ttf").waitFor();
-    expect(await menu.innerText()).toContain(own.id);
+    expect(await menu.innerText()).not.toContain(own.id);
     expect(await menu.innerText()).toContain("Version v1");
     expect(reads).toEqual(["?pageSize=1&includeFonts=true"]);
     if (process.env.CI)
@@ -260,7 +279,7 @@ it("ignores a late menu read and distinguishes old, absent and empty selections"
   }
 });
 
-it("keeps only known IDs when the owner read is denied", async () => {
+it("hides registration IDs when the owner read is denied", async () => {
   const { page } = await projectPage([own.id]);
   try {
     let lookups = 0;
@@ -278,7 +297,7 @@ it("keeps only known IDs when the owner read is denied", async () => {
     await expect
       .poll(() => section.innerText())
       .toContain(text.fontVersionsUnknown);
-    expect(await section.innerText()).toContain(own.id);
+    expect(await section.innerText()).not.toContain(own.id);
     expect(await section.innerText()).not.toContain("Earlier.ttf");
     expect(lookups).toBe(0);
   } finally {
@@ -347,6 +366,181 @@ it("checks saved fonts using only the revision identity and sample", async ({
     await page.close();
   }
 });
+
+it.each(["ja", "en"] as const)(
+  "keeps the full revision name above the status and save time on phones in %s",
+  async (locale) => {
+    const title =
+      "ConferenceProceedingsSupplementaryMaterialsWithAppendicesAndIllustrations";
+    const zone = locale === "ja" ? "Asia/Tokyo" : "UTC";
+    const { page } = await projectPage(undefined, locale, title, zone);
+    try {
+      const row = page.locator("#revisions tr");
+      const state = row.locator(".latest .state > span");
+      const saved = row.locator(".when");
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        await checkTextReflow(row.locator(".main"));
+        expect(await row.locator(".main a").innerText()).toContain(title);
+        expect(await state.innerText()).toBe(appCatalog(locale).succeeded);
+        expect((await saved.innerText()).replace(/\s/g, " ")).toBe(
+          displayTime(revisionCreatedAt, locale, zone)?.replace(/\s/g, " "),
+        );
+        await checkSingleLine(state);
+        await checkSingleLine(saved);
+        if (width === 1280) {
+          const edges = (nodes: Element[]) =>
+            nodes.map((node) => node.getBoundingClientRect().left);
+          const headings = await page
+            .locator("#revision-list thead th")
+            .evaluateAll(edges);
+          expect(headings).toHaveLength(4);
+          expect(await row.locator("td").evaluateAll(edges)).toEqual(headings);
+          continue;
+        }
+        const { bounds, name, status, date, menu } = await row.evaluate(
+          (tr) => {
+            const box = (selector?: string) => {
+              const node = selector ? tr.querySelector(selector) : tr;
+              if (!node) throw new Error("Missing revision field");
+              const { top, bottom, left, right, width, height } =
+                node.getBoundingClientRect();
+              return { top, bottom, left, right, width, height };
+            };
+            return {
+              bounds: box(),
+              name: box(".main a"),
+              status: box(".latest"),
+              date: box(".when"),
+              menu: box(".act summary"),
+            };
+          },
+        );
+        expect(menu.width).toBeGreaterThanOrEqual(44);
+        expect(menu.height).toBeGreaterThanOrEqual(44);
+        expect(menu.right).toBeLessThanOrEqual(width);
+        expect(menu.top).toBeLessThan(name.bottom);
+        expect(menu.bottom).toBeGreaterThan(name.top);
+        expect(name.left).toBe(bounds.left);
+        expect(name.right).toBeLessThanOrEqual(menu.left);
+        expect(menu.left - name.right).toBeLessThanOrEqual(10);
+        expect(status.left).toBe(bounds.left);
+        expect(date.right).toBe(bounds.right);
+        expect(Math.min(status.top, date.top)).toBeGreaterThanOrEqual(
+          Math.max(name.bottom, menu.bottom) - 1,
+        );
+        expect(date.left).toBeGreaterThanOrEqual(status.right);
+        expect(Math.max(status.top, date.top)).toBeLessThan(
+          Math.min(status.bottom, date.bottom),
+        );
+      }
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+it.each(displayLocales)(
+  "fits revision results and final version controls in %s",
+  async (locale) => {
+    const title = "Submission".repeat(12);
+    const { page } = await projectPage(undefined, locale, title);
+    try {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      const revision = page.locator("#revisions");
+      await checkTextReflow(revision.locator(".main"));
+      expect(await revision.locator(".main a").innerText()).toContain(title);
+      if (locale === "en" || locale === "ja") {
+        await checkSingleLine(revision.locator(".latest .state > span"));
+        await checkSingleLine(revision.locator(".when"));
+      }
+      await page.locator("#revisions summary").click();
+      await page.locator("[data-history]").click();
+      const dialog = page.locator("dialog[open]");
+      const result = dialog.locator(".attributes > li").first();
+      await result.locator("[data-final-job]").waitFor();
+      expect(await dialog.locator(".foot button").allTextContents()).toEqual([
+        appCatalog(locale).fontClose,
+      ]);
+      for (const width of [1280, 390, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await checkTextReflow(dialog);
+        const buttons = dialog.locator("[data-final-job]");
+        const positions = await buttons.evaluateAll((nodes) =>
+          nodes.map((node) => node.getBoundingClientRect().left),
+        );
+        expect(positions).toHaveLength(2);
+        expect(positions[0]).toBe(positions[1]);
+        if (locale === "en" || locale === "ja") {
+          await checkSingleLine(result.locator(".state > span"));
+          if (width === 1280) {
+            await checkStatusAlignment(result, ":scope > span:nth-child(2)");
+            await checkStatusAlignment(result, "a[data-dated]");
+          }
+          await checkSingleLine(result.locator("a[data-dated]"));
+          await checkSingleLine(buttons.first());
+        }
+      }
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+it.each(["ja", "en"] as const)(
+  "shows the final revision, file and retained file count separately in %s",
+  async (locale) => {
+    const { page } = await projectPage(undefined, locale);
+    await page.locator("#revisions summary").click();
+    await page.locator("[data-history]").click();
+    await page.locator(`[data-final-job="${jobs.first}"]`).click();
+    const section = page.locator("#app-project-detail .fin");
+    await section.locator("a[download]").waitFor();
+    const fields = section.locator(":scope > p");
+    expect(await fields.count()).toBe(3);
+    expect(await fields.nth(1).innerText()).toBe("result.pdf");
+    expect(await fields.last().innerText()).toContain("1");
+    await checkActionMenu(
+      page.locator("#app-project-detail .head details.menu"),
+    );
+    await checkActionMenu(section.locator("details.menu"));
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(
+        await section.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      const actions = await page
+        .locator("#app-project-detail .head > .actions")
+        .locator(":scope > a, :scope > details > summary")
+        .evaluateAll((nodes) =>
+          nodes.map((el) => {
+            const { top, height, width, left, right } =
+              el.getBoundingClientRect();
+            return { top, height, width, left, right };
+          }),
+        );
+      expect(actions).toHaveLength(3);
+      const tops = actions.map(({ top }) => top);
+      expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+      if (width <= 390) {
+        for (const action of actions) {
+          expect(Math.min(action.width, action.height)).toBeGreaterThanOrEqual(
+            44,
+          );
+          expect(action.left).toBeGreaterThanOrEqual(0);
+          expect(action.right).toBeLessThanOrEqual(width);
+        }
+      }
+      if (width === 1280) {
+        const left = await fields.evaluateAll((nodes) =>
+          nodes.map((n) => n.getBoundingClientRect().left),
+        );
+        expect(new Set(left).size).toBe(3);
+      }
+    }
+    await page.close();
+  },
+);
 
 it("sets, replaces and clears the Project final version only after showing the effect", async () => {
   const { page, updates, changeElsewhere } = await projectPage();

@@ -11,6 +11,8 @@ import {
 } from "@latex-renderer/auth";
 import {
   FontUpdates,
+  fontFetchAccess,
+  fontFetchPolicyKey,
   bindInspectedFontsource,
   checkFontsourcePin,
   fontsourceContinuity,
@@ -19,8 +21,7 @@ import {
 import { sha256Hex } from "@latex-renderer/shared";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { beginFontRetirementCheck } from "../packages/database/src/font-retirement-deferral.js";
-import { packSwitchVerifier } from "../packages/renderer-core/src/font-pack-evidence.js";
-import { packGeneration } from "./fixtures/font-pack-generation.js";
+import { fontGeneration } from "./fixtures/font-generation.js";
 import { retireFixture } from "./fixtures/font-retirement.js";
 import { fontUpdateWorker, registration } from "./helpers/font-evidence.js";
 import { responseContract } from "./helpers/openapi-response.js";
@@ -194,6 +195,180 @@ function fixture() {
     audits,
   };
 }
+
+function policyFixture() {
+  const f = fixture();
+  const route = "/admin/api/v1/system/font-fetch-policy";
+  const read = (headers: Headers = f.reader.headers) =>
+    f.app.request(route, { headers });
+  const save = (body: object, headers: Headers = f.writer.headers) =>
+    f.app.request(route, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify(body),
+    });
+  const changes = () =>
+    f.db.raw
+      .prepare(
+        "SELECT actor_type,actor_id,metadata_json FROM audit_logs WHERE action='system.config_updated' AND target_type='system_setting' AND target_id=?",
+      )
+      .all(fontFetchPolicyKey);
+  return { ...f, read, save, changes };
+}
+const policyInput = {
+  expectedRevision: 0,
+  enabled: true,
+  providers: ["google-fonts", "debian-main", "github-releases", "fontsource"],
+  allowUsers: true,
+};
+
+it("reads without initializing existing servers and saves the entire policy with a single audit", async () => {
+  const f = policyFixture();
+  const original = {
+    enabled: false,
+    providers: ["google-fonts"],
+    allowUsers: false,
+    revision: 0,
+  };
+  const old = await f.read();
+  const tag = old.headers.get("ETag") ?? "";
+  const conditional = { ...f.reader.headers, "If-None-Match": tag };
+  expect(await old.json()).toEqual({ ...original, fontsourcePaused: true });
+  expect((await f.read(conditional)).status).toBe(304);
+  expect(f.db.settings.get(fontFetchPolicyKey)).toBeUndefined();
+  const scopes = () =>
+    f.db.raw.prepare("SELECT id,scopes_json FROM api_keys ORDER BY id").all();
+  const before = scopes();
+  const attempts = await Promise.all([
+    f.save(policyInput),
+    f.save(policyInput),
+  ]);
+  expect(attempts.map((r) => r.status).sort()).toEqual([200, 409]);
+  const next = {
+    enabled: true,
+    providers: policyInput.providers,
+    allowUsers: true,
+    revision: 1,
+  };
+  const view = { ...next, fontsourcePaused: true };
+  expect(await (await f.read(conditional)).json()).toEqual(view);
+  expect(f.db.settings.value(fontFetchPolicyKey, null)).toEqual(next);
+  expect(f.changes()).toMatchObject([
+    { actor_type: "admin_key", actor_id: f.writer.id },
+  ]);
+  expect(JSON.parse(String(f.changes()[0]?.metadata_json))).toEqual({
+    oldValue: JSON.stringify(original),
+    newValue: JSON.stringify(next),
+    restartRequired: false,
+  });
+  expect(scopes()).toEqual(before);
+  const updates = await f.app.request(updatePath, {
+    headers: f.reader.headers,
+  });
+  expect(await updates.json()).toMatchObject({
+    targets: [],
+    effective: {
+      acquisition: "disabled",
+      normalUpdates: "disabled",
+      securityUpdates: "disabled",
+    },
+  });
+  const web = {
+    kind: "web",
+    scope: "private",
+    userId: "user_admin",
+    securityVersion: 1,
+    connectionId: "session",
+  } as const;
+  const access = fontFetchAccess(f.db, () => web);
+  expect(access.enabled).toEqual(policyInput.providers.slice(0, 3));
+  expect(access.current("fontsource")).toBe(false);
+  expect(access.current("google-fonts")).toBe(true);
+  expect(
+    (await f.save({ ...policyInput, expectedRevision: 1, allowUsers: false }))
+      .status,
+  ).toBe(200);
+  expect(access.current("google-fonts")).toBe(false);
+});
+
+it("requires separate read and write permissions and rechecks the page actor before returning cached policy", async () => {
+  const f = policyFixture();
+  const session = await f.session();
+  const mismatched = {
+    ...session,
+    "X-Expected-Admin-Actor": "admin:user_owner",
+  };
+  const tag = (await f.read(session)).headers.get("ETag") ?? "";
+  for (const headers of [
+    f.key("user", "admin:system:read").headers,
+    f.writer.headers,
+    { ...mismatched, "If-None-Match": tag },
+    f.key("admin", "render:create", "render").headers,
+  ])
+    expect((await f.read(headers)).status).toBe(403);
+  for (const headers of [
+    f.key("user").headers,
+    f.reader.headers,
+    mismatched,
+    { ...session, "X-CSRF-Token": "wrong" },
+    f.key("admin", "render:create", "render").headers,
+  ])
+    expect((await f.save(policyInput, headers)).status).toBe(403);
+  expect((await f.read({})).status).toBe(401);
+  expect((await f.save(policyInput, {})).status).toBe(401);
+  for (const fields of [
+    { providers: ["google-fonts", "google-fonts"] },
+    { providers: [] },
+    { providers: ["https://example.test"] },
+    { allowUsers: 1 },
+    { enabled: "false" },
+    { allowUsers: undefined },
+    { expectedRevision: -1 },
+    { fontsourcePaused: false },
+    { scopes: ["mcp:fonts:prepare", "render:fonts:prepare"] },
+  ])
+    expect((await f.save({ ...policyInput, ...fields })).status).toBe(400);
+  expect(f.changes()).toEqual([]);
+  expect(f.db.settings.get(fontFetchPolicyKey)).toBeUndefined();
+  expect((await f.save(policyInput, session)).status).toBe(200);
+  expect(f.changes()).toMatchObject([
+    { actor_type: "user", actor_id: "user_owner" },
+  ]);
+});
+
+it("revalidates write authority under lock and rolls back on audit failure", async () => {
+  const f = policyFixture();
+  const authenticate = f.apiKeys.authenticate.bind(f.apiKeys);
+  const auth = vi
+    .spyOn(f.apiKeys, "authenticate")
+    .mockImplementation((token, scope, options) => {
+      if (options?.recordUsage === false) {
+        expect(f.db.inWriteTransaction).toBe(true);
+        f.db.raw
+          .prepare("UPDATE api_keys SET scopes_json='[]' WHERE id=?")
+          .run(f.writer.id);
+      }
+      return authenticate(token, scope, options);
+    });
+  expect((await f.save(policyInput)).status).toBe(403);
+  auth.mockRestore();
+  f.db.raw.exec(
+    "CREATE TEMP TRIGGER deny_log BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT,'audit failure'); END",
+  );
+  expect((await f.save(policyInput)).status).toBe(500);
+  f.db.raw.exec("DROP TRIGGER deny_log");
+  for (const mode of ["read-only", "lockdown"]) {
+    f.db.settings.upsert(
+      "maintenance_mode",
+      mode,
+      "test",
+      new Date().toISOString(),
+    );
+    expect((await f.save(policyInput)).status).toBe(503);
+  }
+  expect(f.db.settings.get(fontFetchPolicyKey)).toBeUndefined();
+  expect(f.changes()).toEqual([]);
+});
 
 it("requires an active administrator with write scope or a CSRF-protected session for each step", async () => {
   const f = fixture();
@@ -382,7 +557,7 @@ it("scopes the snapshot to the administrator even for owners and conditional rea
   const { app, db, reader, writer, key, session, deps } = fixture();
   const get = (headers: Headers) => app.request(updatePath, { headers });
   const updates = new FontUpdates(db.raw);
-  const target = updates.create("user_admin", "official-pack", "personal");
+  const target = updates.create("user_admin", "debian-main", "personal");
   updates.create("user_owner", "fontsource", "other");
   expect((await get({})).status).toBe(401);
   for (const headers of [
@@ -399,7 +574,7 @@ it("scopes the snapshot to the administrator even for owners and conditional rea
     targets: [
       {
         id: target,
-        provider: "official-pack",
+        provider: "debian-main",
         activeRevision: null,
         lastGoodRevision: null,
         retirement: { collection: "disabled", lastDeferral: null },
@@ -471,13 +646,13 @@ it("uses the enforced account quota including only live holds, even over the lim
   });
 });
 
-async function retainedPack() {
+async function retainedSource() {
   const context = fixture();
   const { db, deps } = context;
   const root = deps.storageRoot;
   writeFileSync(join(root, "snapshot.lock"), "");
-  const pack = packGeneration(db, root, "user_admin");
-  const { updates, start, revision, target } = pack;
+  const provider = fontGeneration(db, root, "user_admin");
+  const { updates, start, revision, target } = provider;
   let expectedActive: string | null = null;
   for (const version of [1, 2, 3]) {
     const op = start(version);
@@ -486,19 +661,18 @@ async function retainedPack() {
       root,
       { id: op.id, revision: revision(), expectedActive, action: "activate" },
       fontUpdateWorker(),
-      packSwitchVerifier(op.source),
     );
     expectedActive = op.id;
   }
   const old = updates.history(target)[2];
   if (!old || old.role !== "retained")
     throw new Error("Missing retained generation");
-  return { ...context, ...pack, root, old, id: String(old.id) };
+  return { ...context, ...provider, root, old, id: String(old.id) };
 }
 
 it("revalidates only the caller's target when a check outside recent history changes", async () => {
   const { app, db, reader, session, updates, prepare, revision, target, id } =
-    await retainedPack();
+    await retainedSource();
   const { request } = prepare(4);
   for (let i = 0; i < 10; i++) {
     const retry = `updop_retry_${i}`;
@@ -568,7 +742,7 @@ it("revalidates only the caller's target when a check outside recent history cha
 
 it("revalidates a retired generation only for the administrator who owns it", async () => {
   const { app, db, reader, session, updates, root, target, old, id } =
-    await retainedPack();
+    await retainedSource();
   const digest = db.raw
     .prepare(
       "SELECT registrations_sha256 FROM font_update_operations WHERE id=?",
@@ -610,7 +784,7 @@ it("revalidates a retired generation only for the administrator who owns it", as
     expect.objectContaining({ role: "last_good", status: "succeeded" }),
     { ...success, retired: true },
   ]);
-  // Only the public policy key may match the private pack name.
+  // Only the public policy key may match the private provider name.
   expect(view).toHaveProperty("targets.0.retirement.collection", "disabled");
   expect(
     JSON.stringify(view).replace('"collection":"disabled"', ""),
@@ -888,7 +1062,7 @@ it("saves one revision and audit across races and retries, then reloads the paus
 it("rejects invalid inputs and unauthorized callers without exposing other targets", async () => {
   const f = fixture();
   const updates = new FontUpdates(f.db.raw);
-  const id = updates.create("user_owner", "official-pack", "private_pack");
+  const id = updates.create("user_owner", "debian-main", "private_pack");
   const body = { id, ...choice };
   const owner = await f.session();
   expect((await f.patch(body, {})).status).toBe(401);
@@ -934,7 +1108,7 @@ it("rejects invalid inputs and unauthorized callers without exposing other targe
       },
     });
     expect(JSON.stringify(value)).not.toMatch(
-      /private_pack|official-pack|user_owner|configured/,
+      /private_pack|debian-main|user_owner|configured/,
     );
   }
   f.deps.writeEnabled = false;
@@ -1040,7 +1214,7 @@ it("checks write scope inside the transaction before configuring the target", as
 it("binds a Web save to the session and rejects a stale second editor before any further audit", async () => {
   const f = fixture();
   const updates = new FontUpdates(f.db.raw);
-  const id = updates.create("user_owner", "official-pack", "private_pack");
+  const id = updates.create("user_owner", "debian-main", "private_pack");
   const headers = {
     ...(await f.session()),
     "X-Expected-Admin-Actor": "owner:user_owner",

@@ -2,9 +2,8 @@ import { serverDirectory } from "./release-build-policy.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, readFile } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
-import { URL } from "node:url";
 import { releaseAttestationArgs } from "./release-attestation.mjs";
 import { validateReleaseArchive } from "./release-archive.mjs";
 import { assertValidatedCandidateTag } from "./release-version.mjs";
@@ -129,22 +128,6 @@ async function verifyCiArtifact(
   )
     throw new Error("CI artifact metadata does not match pinned release");
   assertValidatedCandidateTag(manifest.validatedCandidateTag, version);
-  // Release CI checks out this exact tag. Branch validation also verifies
-  // predecessor archives from other commits, which may predate the ledger.
-  if (!validationOnly) {
-    const name = "packages/renderer-core/font-review-ledger.json";
-    const expected = await readFile(new URL(`../../${name}`, import.meta.url));
-    const member = execFileSync(
-      "tar",
-      ["-xOzf", artifact, `${topLevel}/${name}`],
-      {
-        maxBuffer: 8 * 1024 ** 2,
-        timeout: 30_000,
-      },
-    );
-    if (!member.length || !member.equals(expected))
-      throw new Error("Font review ledger differs from the release source");
-  }
   if ((await digestOf(artifact)) !== digest)
     throw new Error("Release artifact changed during verification");
   return { tag, commit, digest };

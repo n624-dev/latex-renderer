@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { RendererDatabase } from "@latex-renderer/database";
-import { nowIso } from "@latex-renderer/shared";
+import { storedBrand, standardName, nowIso } from "@latex-renderer/shared";
 import { z } from "zod";
 import {
   channels,
@@ -27,9 +27,12 @@ const eventFields = z.object({
   state: z.enum(["opened", "resolved", "test"]),
   time: z.iso.datetime(),
   severity: z.enum(["warning", "critical", "info"]),
+  verification: z.literal(true).optional().catch(undefined),
   ...backupFields,
 });
 function scopeDetails<T extends DeliveryEvent>(event: T) {
+  if (event.kind !== "backup_failed" || !event.verification)
+    delete event.verification;
   const allowed = isBackupOpening(event);
   if (!allowed || !event.backupFailure) delete event.backupFailure;
   if (!allowed || !event.nextBackupAt) delete event.nextBackupAt;
@@ -67,12 +70,23 @@ async function send(
   channel: Channel,
   event: DeliveryEvent,
   origin: string,
+  name = standardName,
 ) {
-  const message = deliveryMessage(event, origin, settings[channel]?.locale);
+  const message = deliveryMessage(
+    event,
+    origin,
+    settings[channel]?.locale,
+    name,
+  );
   if (channel === "webhook" && settings.webhook)
     return postWebhook(settings.webhook.destination, message);
   if (channel === "smtp" && settings.smtp)
-    return sendMail(settings.smtp.destination, message, settings.smtp.locale);
+    return sendMail(
+      settings.smtp.destination,
+      message,
+      settings.smtp.locale,
+      name,
+    );
   throw new Error("No destination");
 }
 
@@ -100,7 +114,12 @@ export class NotificationDelivery {
   private read(channel: Channel, target: string): Queue {
     const value = this.database.settings.value<unknown>(key(channel), null);
     const parsed = queue.safeParse(value);
-    if (parsed.success && parsed.data.target === target) return parsed.data;
+    if (parsed.success && parsed.data.target === target) {
+      const q = parsed.data;
+      // Deselecting a kind can remove the last event awaiting a retry.
+      if (!q.pending.length) q.failed = false;
+      return q;
+    }
     return { target, failed: value !== null && !parsed.success, pending: [] };
   }
 
@@ -287,6 +306,7 @@ export class NotificationDelivery {
         channel,
         eventSchema.parse(claimed),
         this.origin,
+        storedBrand(this.database).name,
       );
       ok = true;
     } catch {

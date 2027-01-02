@@ -4,10 +4,10 @@ category: Komentorivityökalu
 title: Asiakirjojen muuntaminen ja tulosten lataaminen komentoriviltä
 description: Käännä TeX-tiedostoja päätteessä ja lataa PDF:t, lokit ja esikatselukuvat.
 navOrder: 30
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "c631a2b1817c"
-translatedFrom: "969e5244dcf3"
+revision: "f4a33f75bcd4"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 Aja tiedoston `main.tex` sisältävässä kansiossa `n624-latex main.tex`, niin PDF tallentuu samaan kansioon. [Asenna komentorivityökalu](/fi/docs/client/) ja määritä yhteys ennen ensimmäistä käyttökertaa.
@@ -19,6 +19,8 @@ Suorita päätteessä `n624-latex` ilman argumentteja tai käytä komentoa `n624
 Päätteessä voit jättää tunnuksen pois komennoista `n624-latex jobs download` ja `n624-latex admin api-keys rotate`. Siirrä merkkiä `>` nuolinäppäimillä ja paina Enter tai anna numero. Tarkista nimi ennen poistamista tai vaihtamista.
 
 Ylläpidon komentorivillä `api-keys get` näyttää kaikki avaimet, `revoke` myös vanhentuneet avaimet, joita ei ole mitätöity, ja `rotate` vain aktiiviset avaimet. Jos sekä luettelo että tiedot palauttavat koodin 403, tarkista syöttämäsi tunnus ennen muutoksen vahvistamista. Tarkista nimi, sähköposti ja tunnistautumispalvelu ennen kirjautumispyynnön hyväksymistä. Jos hakijaa ei voi tunnistaa, pyyntöä ei voi hyväksyä. Tarkista myös liitettävän tilin nimi ja sähköposti.
+
+Ennen hyväksymistä tai hylkäämistä CLI vertaa valitun pyynnön tietoja luetteloon. Tarkista kirjautumispalvelu ja tunnus siinä. Tarkista, luodaanko uusi tili vai liitetäänkö kirjautuminen nykyiseen tiliin. Tarkista rooli ja hyväksy kirjoittamalla pieni y.
 
 Valitse luettelosta Project, versio, Job tai Source. **Näytä lisää** avaa seuraavan sivun. Suodata tilin työt tilan mukaan. Mukana ovat myös kertaluonteiset työt. Luonnosten esikatselut jäävät pois. Näet tiedostot valitsemalla kohdan Source. Viimeksi valittu tai luotu kohde näkyy ensimmäisenä, kunnes vaihdat yhteyttä.
 
@@ -167,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Oletuspolku on nykyinen kansio, ja asetuksen `--entrypoint` oletusarvo on `main.tex`. Komentorivityökalu valmistelee enintään 500 tiedoston syötteen ja odottaa työn päättymistä. Aloitustiedosto voi olla suhteellinen polku `.tex`-tiedostoon. Palvelin tarkistaa polun turvallisuuden ja tiedoston olemassaolon.
-- Valitsin `--svg` tallentaa myös uloimmat matemaattiset lausekkeet ja ylätason TikZ-kaaviot erillisiksi SVG-tiedostoiksi.
+- Valitsin `--svg` tallentaa myös uloimmat matemaattiset lausekkeet ja ylätason TikZ-kaaviot erillisiksi SVG-tiedostoiksi. Jos poimittavia kaavoja tai kaavioita ei ole, muunnos onnistuu ja SVG-tuloksena syntyy vain `manifest.json`.
 
 ### Saman syötteen käyttäminen usealle asiakirjalle {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -315,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+Päätteessä voit jättää valitsimen `--plan-hash` pois komennoista `cleanup` ja `set-retention`. Tarkista uusi suunnitelma ja ota se käyttöön kirjoittamalla y. Anna valitsimen `--plan-hash` kanssa projektin ja kaikkien kohteiden tunnukset. Valitse valikosta tässä istunnossa pyydetty siivous. Muulloin tarvitaan alkuperäinen `planHash`.
+
 - **`storage`** näyttää lähteiden, tulosten ja varausten koon, kutakin lähdettä käyttävät versiot, luonnokset ja työt sekä tilisi rajan. Todellista levynkäyttöä ei mitata.
 - **`plan-cleanup`** vain tarkistaa valitut versiot eikä poista mitään. Version voi poistaa, jos sen `reasons` on tyhjä. `estimatedSourceBytes` on tila, joka voidaan vapauttaa myöhemmin. `sharedSourceBytes` jää käyttöön, koska muut versiot, luonnokset tai työt käyttävät samoja lähteitä.
 - **Säilytettävät versiot.** Uusinta ja käyttöön otettua versiota, `protect`-komennolla suojattuja versioita, versioita, joilla on kirjattu PDF-tarkistus, luonnoksen lähtöversiota ja työhistoriaan yhä liittyviä versioita ei voi poistaa.
@@ -397,8 +401,6 @@ Katso onnistumisten ja virheiden skeemat sekä paluuarvot kohdasta [komentorivit
 ## Lisäfontit {#追加フォント}
 
 Ladatut fontit ovat yksityisiä. Vain ylläpitäjät voivat jakaa omia fonttejaan. Muut voivat lukea alkuperäisen tiedoston TeXillä. Jaa vain, jos edelleenjakelu on sallittu.
-
-Uusi jakaminen edellyttää, että muun muassa oikeus jakaa fontti ja levittää alkuperäistä tiedostoa on kirjattu. Näitä oikeuksia ei vielä voi kirjata latauksen tai allekirjoittamattoman paketin tuonnin yhteydessä. Aiemmin jaetut fontit ovat edelleen käytettävissä.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

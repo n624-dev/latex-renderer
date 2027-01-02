@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { withQuery } from "./query.js";
 import {
   retentionCode,
   retentionOptions,
@@ -7,7 +8,6 @@ import {
 } from "../../../packages/server-setup-core/src/retention-options.mjs";
 import { humanText, notificationLabel } from "./messages.js";
 import { randomUUID } from "node:crypto";
-import { spawnSync } from "node:child_process";
 import { createWriteStream, realpathSync } from "node:fs";
 import {
   chmod,
@@ -69,13 +69,19 @@ import {
   fontUpdatesOutput,
 } from "./font-updates.js";
 import { fontsourceLabels, systemStatusOutput } from "./system-status.js";
-import { installPicker, cancelled, type PickerContext } from "./picker.js";
+import {
+  installPicker,
+  cancelled,
+  validPreview,
+  type PickerContext,
+} from "./picker.js";
 import {
   terminalIO,
   menuBack,
   interrupted,
 } from "../../../packages/server-setup-core/src/terminal-picker.mjs";
 import { openAdminMenu } from "./menu.js";
+import { loadWindowsKey, saveWindowsKey } from "./windows-key.js";
 import {
   pollUpdateOperation,
   UpdateOperationUnconfirmedError,
@@ -1259,8 +1265,6 @@ system
     },
   );
 
-const validPreview = (value: unknown): value is string =>
-  typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 system.command("preview-fontsource").action(async () => {
   const { previewToken } = asRecord(
     await request("POST", "/system/fontsource/preview", {}),
@@ -1310,22 +1314,62 @@ function requestBackup(method: string, path: string, body?: unknown) {
 }
 
 function printBackupStatus(value: unknown) {
-  const { nextRuns, ...status } = asRecord(value);
+  const { nextRuns, automaticVerification, verificationOutcome, ...status } =
+    asRecord(value);
   if (
-    !nextRuns ||
+    (!nextRuns && !automaticVerification && !verificationOutcome) ||
     jsonOutput() ||
     (!inMenu && program.opts<{ format?: string }>().format !== "text")
   )
     return print(value);
-  const runs = asRecord(nextRuns);
+  // The unit can still show a previous invocation's failure. Keep that
+  // diagnostic in JSON and use the archive-specific outcome for display.
   const fields: Record<string, string> = {};
+  if (automaticVerification === "disabled")
+    fields[humanText("backupAutomatic")] = humanText("disabled");
+  if (automaticVerification || verificationOutcome) {
+    const unit = asRecord(status.verification ?? {});
+    delete status.verification;
+    if (automaticVerification === "unknown")
+      fields[humanText("lastVerification")] = humanText("unknown");
+    else if (automaticVerification !== "no_key") {
+      if (
+        ["activating", "active", "deactivating"].includes(String(unit.active))
+      )
+        process.stdout.write(humanText("backupChecking") + "\n");
+      else if (verificationOutcome === "failed")
+        process.stdout.write(humanText("backupCheckFailed") + "\n");
+      else if (verificationOutcome === "succeeded")
+        process.stdout.write(humanText("latestVerified") + "\n");
+    }
+  }
+  const runs = asRecord(nextRuns ?? {});
   for (const [key, label] of [
     ["backup", "nextBackup"],
     ["verification", "nextBackupVerification"],
     ["cleanup", "nextSystemCleanup"],
   ] as const) {
     const run = runs[key];
-    if (run === null) fields[humanText(label)] = humanText("notScheduled");
+    if (
+      key === "verification" &&
+      (automaticVerification === "unknown" ||
+        automaticVerification === "disabled") &&
+      !run
+    )
+      continue;
+    if (key === "verification" && automaticVerification === "no_key")
+      fields[humanText(label)] = humanText("backupNoKey");
+    else if (key === "verification" && automaticVerification === "waiting")
+      fields[humanText(label)] = humanText("cleanupBackupPending");
+    else if (
+      key === "verification" &&
+      automaticVerification === "after_backup" &&
+      run !== "waiting"
+    )
+      fields[humanText(label)] =
+        humanText("backupAutomatic") +
+        (typeof run === "string" ? " " + run : "");
+    else if (run === null) fields[humanText(label)] = humanText("notScheduled");
     else if (typeof run === "string")
       fields[humanText(label)] =
         run === "waiting" ? humanText("workWaiting") : run;
@@ -1966,14 +2010,6 @@ function addReadCommands(
   });
 }
 
-function withQuery(
-  path: string,
-  filters: Readonly<Record<string, string>>,
-): string {
-  const query = new URLSearchParams(filters).toString();
-  return query ? `${path}?${query}` : path;
-}
-
 interface BackupRetentionOptions {
   maxAgeDays?: string;
   maxGenerations?: string;
@@ -2408,31 +2444,18 @@ function sleep(ms: number): Promise<void> {
 async function saveKey(key: string): Promise<void> {
   const credentialPath = adminCredentialPath();
   await mkdir(dirname(credentialPath), { recursive: true, mode: 0o700 });
-  if (process.platform !== "win32") {
-    const temporary = `${credentialPath}.part-${randomUUID()}`;
-    try {
+  const temporary = `${credentialPath}.part-${randomUUID()}`;
+  try {
+    if (process.platform === "win32") saveWindowsKey(temporary, key);
+    else {
       await writeFile(temporary, key, { mode: 0o600, flag: "wx" });
       await chmod(temporary, 0o600);
-      await rename(temporary, credentialPath);
-    } catch (error) {
-      await rm(temporary, { force: true }).catch(() => undefined);
-      throw error;
     }
-    return;
+    await rename(temporary, credentialPath);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
   }
-  const script = `$b=[Text.Encoding]::UTF8.GetBytes([Console]::In.ReadToEnd().Trim());$e=[Security.Cryptography.ProtectedData]::Protect($b,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);[IO.File]::WriteAllBytes($env:LR_PATH,$e)`;
-  if (
-    spawnSync(
-      "powershell.exe",
-      ["-NoProfile", "-NonInteractive", "-Command", script],
-      {
-        input: key,
-        timeout: REQUEST_TIMEOUT_MS,
-        env: { ...process.env, LR_PATH: credentialPath },
-      },
-    ).status !== 0
-  )
-    throw new AppError("CREDENTIAL_FAILED", "DPAPI storage failed");
 }
 // Forgets the key on this computer only. api-keys revoke ends its validity.
 async function removeKey(): Promise<boolean> {
@@ -2478,18 +2501,9 @@ async function loadKey(): Promise<string> {
     if (!key) throw missing();
     return key;
   }
-  const script = `$e=[IO.File]::ReadAllBytes($env:LR_PATH);$b=[Security.Cryptography.ProtectedData]::Unprotect($e,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);[Console]::Out.Write([Text.Encoding]::UTF8.GetString($b))`;
-  const result = spawnSync(
-    "powershell.exe",
-    ["-NoProfile", "-NonInteractive", "-Command", script],
-    {
-      encoding: "utf8",
-      timeout: REQUEST_TIMEOUT_MS,
-      env: { ...process.env, LR_PATH: credentialPath },
-    },
-  );
-  if (result.status !== 0 || !result.stdout.trim()) throw missing();
-  return result.stdout;
+  const key = loadWindowsKey(credentialPath);
+  if (key === undefined) throw missing();
+  return key;
 }
 async function readStdin(): Promise<string> {
   if (terminalSecret !== undefined) {

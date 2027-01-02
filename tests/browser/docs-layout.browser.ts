@@ -26,7 +26,10 @@ it.each([320, 390, 768, 821, 960, 1100, 1200])(
     });
     try {
       await page.route("https://renderer.invalid/**", (route) => {
-        const path = new URL(route.request().url()).pathname;
+        const path = new URL(route.request().url()).pathname.replace(
+          /\/assets\/[a-f0-9]{24}\//,
+          "/assets/",
+        );
         const resource =
           path === "/assets/site.js"
             ? { contentType: "text/javascript", body: readBrowserAsset("site") }
@@ -96,7 +99,10 @@ it("opens relocated technical details for an existing heading fragment", async (
   });
   try {
     await page.route("https://renderer.invalid/**", (route) => {
-      const path = new URL(route.request().url()).pathname;
+      const path = new URL(route.request().url()).pathname.replace(
+        /\/assets\/[a-f0-9]{24}\//,
+        "/assets/",
+      );
       return route.fulfill(
         path === "/assets/site.js"
           ? { contentType: "text/javascript", body: readBrowserAsset("site") }
@@ -143,7 +149,10 @@ it("keeps dense API examples usable and searchable on a small screen", async () 
       });
     });
     await page.route("https://renderer.invalid/**", (route) => {
-      const path = new URL(route.request().url()).pathname;
+      const path = new URL(route.request().url()).pathname.replace(
+        /\/assets\/[a-f0-9]{24}\//,
+        "/assets/",
+      );
       if (path === "/assets/site.js")
         return route.fulfill({
           contentType: "text/javascript",
@@ -275,7 +284,10 @@ it("searches after a pause and announces only the result count", async () => {
       };
     });
     await page.route("https://renderer.invalid/**", async (route) => {
-      const path = new URL(route.request().url()).pathname;
+      const path = new URL(route.request().url()).pathname.replace(
+        /\/assets\/[a-f0-9]{24}\//,
+        "/assets/",
+      );
       if (path === "/assets/site.js")
         return route.fulfill({
           contentType: "text/javascript",
@@ -285,7 +297,10 @@ it("searches after a pause and announces only the result count", async () => {
         return route.fulfill({ contentType: "text/css", body: styles });
       if (path === "/en/assets/docs-search.json") {
         await indexReady;
-        return route.fulfill({ json: index });
+        return route.fulfill({
+          json: index,
+          headers: { "Cache-Control": "no-store" },
+        });
       }
       return route.fulfill({
         contentType: "text/html",
@@ -323,6 +338,12 @@ it("searches after a pause and announces only the result count", async () => {
       .poll(() => links.allTextContents())
       .toEqual(["Beta — About Beta"]);
     expect(await status.textContent()).toBe("Pages shown: 1");
+
+    expect(
+      await page.evaluate(() =>
+        sessionStorage.getItem("latex-renderer.docs-index"),
+      ),
+    ).toBeNull();
 
     // Engines differ in the events sent by fill. Each search event should
     // normalize its query once, without revisiting any article.

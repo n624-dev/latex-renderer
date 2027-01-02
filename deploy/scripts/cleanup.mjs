@@ -12,7 +12,10 @@ import {
   collectionFiles,
   recordCollection,
 } from "../../packages/database/dist/reviewed-retention.js";
-import { installAuditOutcomes } from "../../packages/database/dist/audit-outcomes.js";
+import {
+  auditPrunedKey,
+  installAuditOutcomes,
+} from "../../packages/database/dist/audit-outcomes.js";
 import { SecurityRepository } from "../../packages/database/dist/repositories/security.js";
 import {
   ArtifactsRepository,
@@ -46,6 +49,7 @@ import { reclaimZipIntake } from "../../packages/zip-validation/dist/intake.js";
 import { JobsRepository } from "../../packages/database/dist/repositories/jobs.js";
 import { expireSignInRequests } from "../../packages/database/dist/sign-in-requests.js";
 import { collectFonts } from "../../packages/database/dist/font-cleanup.js";
+import { releaseDeletedProjectFonts } from "../../packages/database/dist/font-selection.js";
 import { collectSourceTrees } from "./source-tree-gc.mjs";
 import {
   claimUnprotectedSources,
@@ -55,6 +59,7 @@ import {
 import {
   cleanupRecords,
   createStartCheck,
+  verificationIsRunning,
   decideStart,
   readWorkRecords,
   saveWorkRecord,
@@ -210,7 +215,11 @@ db.prepare(
 db.prepare(
   "DELETE FROM source_upload_nonces WHERE expires_at<? AND state!='claimed'",
 ).run(now);
-db.prepare("DELETE FROM revoked_tickets WHERE expires_at<?").run(now);
+// Older records can use a UTC offset, so compare times instead of text.
+db.function("timestamp_ms", (value) => Date.parse(value));
+db.prepare("DELETE FROM revoked_tickets WHERE timestamp_ms(expires_at)<?").run(
+  Date.parse(now),
+);
 db.exec("BEGIN IMMEDIATE");
 try {
   expireSignInRequests(db, now);
@@ -285,6 +294,13 @@ for (const row of selectDeletedProjectBatch.all(cleanupBatchSize)) {
     if (db.isTransaction) db.exec("ROLLBACK");
     recordFailure("deleted-project-scrub", id, error);
   }
+}
+
+// Releases before this cleanup left these pins behind on deletion.
+try {
+  releaseDeletedProjectFonts(db);
+} catch (error) {
+  recordFailure("deleted-project-fonts", "revisions", error);
 }
 
 const jobCleanupParameters = (timestamp) => ({
@@ -812,6 +828,16 @@ try {
         .run(auditCutoff, BigInt(checkpoint.sequence), auditPruneBatchSize)
         .changes,
     );
+    if (auditCutoff)
+      db.prepare(
+        `INSERT INTO system_settings(key,value_json,updated_by,updated_at) VALUES (?,?,'system',?)
+         ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at
+         WHERE excluded.value_json>system_settings.value_json`,
+      ).run(
+        auditPrunedKey,
+        JSON.stringify(auditCutoff),
+        new Date().toISOString(),
+      );
     // Retain the one checkpoint anchor even after deleting its audit row. Its
     // random token detects a restored/forked DB that reused the same sequence.
     auditSequenceEntriesDeleted = Number(
@@ -963,6 +989,7 @@ function postponeFollowUp(followUp) {
       databasePath,
       storagePath: storageRoot,
       previous,
+      otherWork: verificationIsRunning,
     })(work);
     const { outcome, since, until } = decideStart(
       work,

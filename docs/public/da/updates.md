@@ -4,20 +4,22 @@ category: Egen server
 title: Opdater serveren, eller gå tilbage til en tidligere version
 description: Installér en stabil version, kontroller resultatet, og vælg en gendannelsesmetode ved fejl.
 navOrder: 68
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "88339d365b0e"
-translatedFrom: "0197dee4d0f3"
+revision: "7826f4231454"
+translatedFrom: "ca25b516d907"
 ---
 
 ## Ændrede tilladelser siden v1.12.2 Stable {#permission-changes}
 
 To valgfrie tilladelser gælder kun hentning og registrering af dine egne private skrifttyper. Delte skrifttyper og andres skrifttyper er udelukket. Begge er som standard slået fra. Opdatering, ny forbindelse og nøgleskift føjer dem ikke automatisk til eksisterende samtykker, gamle `mcp`-tilladelser eller nøgler.
 
-- For Remote MCP og offentlig MCP skal du oprette forbindelse igen, markere `mcp:fonts:prepare` på Renderers samtykkeside, godkende og opdatere værktøjslisten.
-- For Local MCP skal du bede administratoren om en ny API-nøgle til gengivelse med `render:fonts:prepare` og de fire eksisterende tilladelser (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Angiv nøglen i forbindelsen.
+- For Remote MCP og offentlig MCP skal du oprette forbindelse igen, markere **Tillad hentning og registrering af personlige skrifttyper** (`mcp:fonts:prepare`) på Renderers samtykkeside, godkende og opdatere værktøjslisten.
+- `render:fonts:prepare` — Local MCP må kun hente og registrere nøgleejerens private skrifttyper. Uden dette valg vises værktøjet ikke på listen. Indtil værktøjet er tilgængeligt, vises denne tilladelse ikke i webformularen til udstedelse af nøgler. Værktøjet kræver også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøgler får ikke tilladelsen ved nøgleskift, opdatering eller genoprettelse af forbindelsen.
 
-Uden tilladelsen forbliver værktøjet skjult efter udgivelsen. Kun dit valg gemmes. Hentning, registrering, oprydning i gamle versioner og udgivelse af værktøjet er stadig deaktiveret i produktion.
+Uden tilladelsen forbliver værktøjet skjult efter udgivelsen. Kun dit valg gemmes.
+
+Administratorer kan gemme alle indstillinger for eksterne skrifttyper med én anmodning til administrations-API’et. Download og adgang for almindelige brugere er som standard slået fra, også på eksisterende servere. Kun Google Fonts er valgt på forhånd. Når du gemmer, starter der ingen downloads eller automatiske opdateringer.
 
 For serveradministratorer får kun `backup request` læseadgang til fire egenskaber for `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) for at vise tidspunktet for næste automatiske sikkerhedskopi. Den kan ikke ændre timere, læse andre timere eller vise en jobliste. Ældre regler kan skjule tidspunktet.
 
@@ -25,27 +27,31 @@ Efter opstart kontrollerer `latex-renderer-ingress-completion.service` HTTPS-gen
 
 ## Før opdatering {#更新する前に}
 
-Administratorer kan se egne indstillinger for skrifttypeopdateringer, lagerplads og seneste handlinger.
+Vælg kilder, og se delte skrifttyper og resultatet af den seneste opdatering i [Administration](/admin/fonts/). Se dit lagerforbrug under [Skrifttyper](/app/fonts/).
 
-**[System](/admin/system/) → Tjek dine skrifttypeopdateringer**
+Åbn menuen sidst på rækken for at deaktivere eller slette en delt skrifttype. Fold navnet ud for at se, hvorfor automatiske opdateringer er slået fra. Manuelt tilføjede skrifttyper opdateres ikke automatisk.
 
-Vælg Rediger ved målet. Indstil hvert valg separat. Begge opdateringsvalg bevares, når målet slås fra. Den fastlåste version kan ikke ændres. Angiv en grund til loggen på højst 500 tegn, og gem. Ved konflikt eller tvivl skal du tjekke indstillingerne efter genindlæsning.
+Du kan tilføje filer, selv når download er slået fra. Kontoens forbrug omfatter reservationer. Den resterende kvote garanterer ikke ledig diskplads.
 
-Ingen kilder er konfigureret. Download, opdatering, aktivering og automatisk reparation er slået fra. Det er uvist, om skrifttyperne kan bruges, eller om der findes opdateringer. Kontoens forbrug omfatter reservationer. Den resterende kvote garanterer ikke ledig diskplads.
+En administrator tillader download fra kilden. Ejeren aktiverer målet og normale ugentlige opdateringer. Sikkerheden kontrolleres automatisk. Fastlåste versioner og pauser efter gendannelse bevares.
 
 Hvis en opdatering blev annulleret på grund af en ændret lagerplacering, vises årsagen i historikken.
 
 En vellykket opdatering bliver i historikken. Hvis versionen er fjernet, viser historikken, at du ikke kan gå tilbage til den.
 
-Fjernelse af gamle versioner er slået fra. Selv med forkortet historik kan hvert mål vise den senest registrerede årsag til udsættelse og kontroltidspunktet (UTC). Den aktuelle status for sikkerhedskopiering er ukendt. En manglende registrering viser hverken, at fjernelsen blev udsat, eller at den er sikker.
+Gamle versioner er beskyttet, indtil der er gået 30 dage uden referencer. Serveren kontrollerer, at arkivet er oprettet, kontrolleret og gjort tilgængeligt, og at sikkerhedskopieringen er færdig med at læse skrifttyperne. Det samme arkiv skal være verificeret i den aktuelle generation.
+
+Fjernelse venter ikke på, at overførslen afsluttes. Du får stadig besked, hvis overførslen mislykkes.
+
+Selv med forkortet historik kan hvert mål vise den senest registrerede årsag til udsættelse og kontroltidspunktet. Den aktuelle status for sikkerhedskopiering er ukendt. En manglende registrering viser hverken, at fjernelsen blev udsat, eller at den er sikker.
+
+Kommandoen viser op til 10 mål og de seneste 10 handlinger for hvert mål. Den faste værdi for fjernelse af gamle versioner viser ikke, om fjernelsen er aktiv.
 
 `n624-latex admin system font-updates --format text`
 
-Vælg et eksisterende mål, du ejer. Eksemplet aktiverer målet og sikkerhedsopdateringer og deaktiverer almindelige ugentlige opdateringer. Alle tre er som standard slået fra. Udskift id, revision og årsag. Tjek igen ved konflikt. Når du gemmer, starter ingen opdateringer.
+Vælg et eksisterende mål, du ejer. Eksemplet aktiverer målet og normale ugentlige opdateringer og deaktiverer sikkerhedsopdateringer. Alle tre er som standard slået fra. Udskift id, revision og årsag. Tjek igen ved konflikt. Når du gemmer, starter ingen opdateringer. Kun almindelige ugentlige opdateringer kan køre automatisk. Det kræver `admin:system:write` at gemme.
 
-`admin:system:write`
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Hvad vil du ændre? | Hvor? |
 | --- | --- |

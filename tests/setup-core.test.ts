@@ -16,6 +16,7 @@ import { join, relative } from "node:path";
 import { Writable } from "node:stream";
 import {
   completeLauncherUpdate,
+  configurePackageIntegrations,
   doctorSetup,
   fetchDistribution,
   inspectSetup,
@@ -269,6 +270,120 @@ describe("setup-core", () => {
       expect(warning).toHaveBeenCalledWith(expect.stringContaining(alias));
     },
   );
+
+  it("selects both integrations on a first installation and for a state without a saved choice", async () => {
+    const paths = testPaths(await temporaryRoot());
+    const options = {
+      ...(await clientDistribution()),
+      ...paths,
+      runner: () => ({ status: null, stdout: "", stderr: "" }),
+      output: sink,
+      warning: sink,
+    };
+    const both = { skillTarget: "both", mcpTarget: "both" };
+    const first = await installDistribution(options);
+    expect(first.status.state).toMatchObject(both);
+    await writeFile(
+      first.status.paths.statePath,
+      JSON.stringify({
+        format: 1,
+        version: "0.1.0",
+        platform: "linux",
+        installedAt: "2026-01-01T00:00:00.000Z",
+      }),
+      { mode: 0o600 },
+    );
+    const updated = await installDistribution(options);
+    expect(updated.action).toBe("updated");
+    expect(updated.status.state).toMatchObject(both);
+  });
+
+  it("does not replace an unreadable saved choice with the initial one", async () => {
+    const paths = testPaths(await temporaryRoot());
+    const options = { ...paths, output: sink, warning: sink };
+    const distribution = await clientDistribution();
+    const { status } = await installDistribution({
+      ...distribution,
+      ...options,
+      skillTarget: "none",
+      mcpTarget: "none",
+    });
+    const broken = JSON.stringify({ ...status.state, skillTarget: "other" });
+    await writeFile(status.paths.statePath, broken);
+    await expect(
+      installDistribution({ ...distribution, ...options }),
+    ).rejects.toMatchObject({ code: "UNMANAGED_INSTALLATION" });
+    await expect(repairSetup(options)).rejects.toMatchObject({
+      code: "MANAGED_STATE_REQUIRED",
+    });
+    expect(await readFile(status.paths.statePath, "utf8")).toBe(broken);
+  });
+
+  it("configures package integrations with the choice saved by an earlier client", async () => {
+    const root = await temporaryRoot();
+    const directory = join(root, "package");
+    await mkdir(join(directory, "skill", "scripts"), { recursive: true });
+    await writeFile(
+      join(directory, "skill", "scripts", "install-skill.mjs"),
+      'import { appendFile } from "node:fs/promises"; export async function installSkillTargets({ home, target }) { await appendFile(home + "/skills.txt", target + "\\n"); return []; }',
+    );
+    let added: string[] = [];
+    const runner: CommandRunner = (client, args) => {
+      if (args[0] === "--version")
+        return { status: 0, stdout: "fixture", stderr: "" };
+      if (args[1] === "get")
+        return { status: 1, stdout: "not found", stderr: "" };
+      if (args[1] === "add") added.push(client);
+      return { status: 0, stdout: "", stderr: "" };
+    };
+    const options = {
+      platform: "linux" as const,
+      home: root,
+      env: {},
+      runner,
+      output: sink,
+      warning: sink,
+    };
+    const configure = async (
+      targets: Partial<
+        Pick<
+          Parameters<typeof configurePackageIntegrations>[0],
+          "skillTarget" | "mcpTarget"
+        >
+      > = {},
+    ) => {
+      added = [];
+      await rm(join(root, "skills.txt"), { force: true });
+      await configurePackageIntegrations({
+        ...options,
+        ...targets,
+        systemPackage: {
+          manager: "homebrew",
+          version: "0.2.0",
+          directory,
+          binDirectory: join(root, "package-bin"),
+        },
+      });
+      const skills = await readFile(join(root, "skills.txt"), "utf8").catch(
+        () => "",
+      );
+      return { added, skills };
+    };
+    expect(await configure()).toEqual({
+      added: ["codex", "claude"],
+      skills: "both\n",
+    });
+    await installDistribution({
+      ...(await clientDistribution()),
+      ...options,
+      skillTarget: "none",
+      mcpTarget: "codex",
+    });
+    expect(await configure()).toEqual({ added: ["codex"], skills: "" });
+    expect(
+      await configure({ skillTarget: "claude", mcpTarget: "none" }),
+    ).toEqual({ added: [], skills: "claude\n" });
+  });
 
   it("removes new links when a skill update restores the previous payload", async () => {
     const paths = testPaths(await temporaryRoot());

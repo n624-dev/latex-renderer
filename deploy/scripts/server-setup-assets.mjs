@@ -18,7 +18,7 @@ export const disclosureIcon = `<!-- @license lucide-static v1.89.0 - ISC -->
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { standalonePageStyle } from "./standalone-page-style.mjs";
-import { fontStatusCommand, setupTexts } from "./setup-messages.mjs";
+import { setupTexts } from "./setup-messages.mjs";
 
 const escapeSetupHtml = (value) =>
   value
@@ -49,6 +49,8 @@ export function serverSetupHtml(locale, deliveryAvailable = true) {
 <main><button id="home" type="button" class="quiet" hidden>${label("serverSettings")}</button>
 <h1 id="title" tabindex="-1">${label("serverSettings")}</h1>
 <p id="deadline" class="help"></p>
+<div class="livebar" id="expiry" hidden><span id="remaining"></span> <button id="continue" type="button">${label("continue")}</button></div>
+<div class="livebar" id="connection" hidden><span role="status" id="last-read"></span> <button id="reconnect" type="button">${label("reconnect")}</button></div>
 <ol id="steps" hidden>${["publicExposure", "loginOwner", "advancedSettings", "installReview", "backups"].map((key) => `<li>${label(key)}</li>`).join("")}</ol>
 <p id="scope" hidden></p>
 <p id="status" role="status" aria-live="polite">${label("connecting")}</p>
@@ -61,15 +63,7 @@ export function serverSetupHtml(locale, deliveryAvailable = true) {
 <section id="hostname-return" hidden></section>
 <section><h2>${label("settings")}</h2>
 <div class="line" id="https-policy" hidden><strong>${label("httpsUpdates")}</strong><button type="button" id="open-httpsUpdates">${label("open")}</button></div>
-${["network", "authentication", "runtime", "idle", "relayHttps", "agent", "points", "ticketKeys", "delivery"].map((key) => `<div class="line"${key === "delivery" && !deliveryAvailable ? " hidden" : ""}><div><strong>${label(key === "agent" ? "optionalChatGptConnection" : key === "authentication" ? "signInMethod" : key)}</strong><small id="hint-${key}"></small></div><button type="button" id="open-${key}">${label(["relayHttps", "agent", "points", "ticketKeys"].includes(key) ? "open" : "change")}</button></div>`).join("")}
-</section>
-<section id="font-status">
-<h2>${label("fontStatus")}</h2>
-<p>${label("fontPolicy")}</p>
-<p>${label("fontAccount")}</p>
-<p>${label("fontAdmin")}</p>
-<p>${label("fontCli")}</p>
-<div class="cmd"><code>${escapeSetupHtml(fontStatusCommand)}</code></div>
+${["network", "authentication", "runtime", "idle", "relayHttps", "agent", "points", "ticketKeys", "delivery"].map((key) => `<div class="line"${key === "delivery" && !deliveryAvailable ? " hidden" : ""}><div><strong>${label(key === "agent" ? "optionalChatGptConnection" : key === "authentication" ? "signInMethod" : key)}</strong>${key === "runtime" || key === "idle" ? "" : `<small id="hint-${key}"></small>`}</div><button type="button" id="open-${key}">${label(["relayHttps", "agent", "points", "ticketKeys"].includes(key) ? "open" : "change")}</button></div>`).join("")}
 </section>
 </div>
 <section id="tools" hidden></section>
@@ -127,18 +121,18 @@ ${secretField("notify-password", "password")}`
 <label>${escapeSetupHtml(t("ownerLoginName").replace(/\s*[:：]$/, ""))}<input id="prepare-login" autocomplete="off"></label>
 ${secretField("prepare-password", "ownerPassword")}
 ${secretField("prepare-confirm", "confirmPassword")}
-<label>${escapeSetupHtml(t("exactProviderSubjectNotEmail").replace(/\s*[:：]$/, ""))}<input id="prepare-subject" autocomplete="off"></label>
+<label>${label("externalUserIdentifier")}<input id="prepare-subject" autocomplete="off"></label>
 ${secretField("prepare-secret", "oidcClientSecret", "Secret")}
 </section>
 <section id="initial" hidden><h2 id="credentials-heading">${escapeSetupHtml(t("administratorAndCredentials"))}</h2>
 <p>${escapeSetupHtml(t("secretsAreExcludedFromTheReview"))}</p>
 <label>${escapeSetupHtml(t("ownerDisplayName"))}<input id="owner-name" autocomplete="off"></label>
-<label>${escapeSetupHtml(t("existingNonRootUserForUpdater"))}<input id="deployment-user" autocomplete="off"></label>
-<label>${escapeSetupHtml(t("ownerEmailOptionalNeverUsedFor"))}<input id="owner-email" type="email" autocomplete="off"></label>
-<label>${escapeSetupHtml(t("loginNameWhenUsingPasswordAuthentication"))}<input id="owner-login" autocomplete="off"></label>
+<label><span>${escapeSetupHtml(t("existingNonRootUserForUpdater"))}</span><input id="deployment-user" autocomplete="off"></label>
+<label><span>${escapeSetupHtml(t("ownerEmailOptionalNeverUsedFor"))}</span><input id="owner-email" type="email" autocomplete="off"></label>
+<label>${escapeSetupHtml(t("ownerLoginName").replace(/\s*[:：]$/, ""))}<input id="owner-login" autocomplete="off"></label>
 ${secretField("owner-password", "ownerPassword")}
 ${secretField("owner-confirm", "confirmPassword")}
-<label>${escapeSetupHtml(t("exactIdpSubjectOidcOnlyOr"))}<input id="owner-subject" autocomplete="off"></label>
+<label>${label("externalUserIdentifier")}<input id="owner-subject" autocomplete="off"></label>
 ${secretField("oidc-secret", "oidcClientSecret", "Secret")}
 </section><section id="certificates" hidden><h2>${label("httpsCertificate")}</h2>${secretField("lan-invitation", "customServerInvitationCodeOnlyIf", "Code", true)}
 <p id="reuse-tls" hidden>${escapeSetupHtml(t("reuseTlsHelp"))}</p>
@@ -174,8 +168,7 @@ ${["maxAgeDays", "maxGenerations", "maxTotalBytes"]
   <button id="register-agent" type="button">${label("register")}</button>
 </section>
 <button id="recover" type="button" hidden>${label("recoverInterruptedSetup")}</button>
-<div class="livebar" id="expiry" hidden><span id="remaining"></span> <button id="continue" type="button">${label("continue")}</button></div>
-<div class="livebar" id="connection" hidden><span role="status" id="last-read"></span> <button id="reconnect" type="button">${label("reconnect")}</button></div>
+<div id="recovery-log"></div>
 <dialog id="decision" closedby="any" aria-labelledby="question"><form method="dialog"><h2 id="question"></h2><div id="impact"></div><div class="dialog-actions"><button value="cancel" autofocus>${label("cancel")}</button><button class="primary" id="confirm" value="confirm"></button></div></form></dialog>
 </main><script type="application/json" id="setup-messages">${messageData}</script><script src="/script.js" defer></script></html>`;
 }
@@ -245,8 +238,10 @@ label { max-width:28rem; font-weight:500; margin-block-start:.75rem }
 #controls label + :is(input,select) {display:block}
 #legacy p + button {margin-block-start:var(--space-3)}
 input,select,textarea { min-width:0; max-width:100%; font:400 1rem/1.5 var(--font-ui) }
-label > input[type=checkbox] { order:-1 }
-label:has(input[type=checkbox]),label:has(input[type=radio]) { display:flex; align-items:center; gap:.5rem; min-height:var(--control); cursor:pointer }
+#initial label > span, #delivery label { text-wrap:balance }
+label > input[type=checkbox] { order:-1; font:inherit; margin-block-start:max(0px, (1lh - 1.125rem) / 2) }
+label:has(> input[type=checkbox]) { display:grid; grid-template-columns:auto minmax(0,1fr); align-content:center; align-items:start }
+label:has(input[type=radio]) { display:flex; align-items:center; gap:.5rem; min-height:var(--control); cursor:pointer }
 summary { color:var(--text); min-block-size:var(--control); cursor:pointer; align-content:center }
 summary:hover { text-decoration:underline }
 small,dt { color:var(--text-muted) }
@@ -311,9 +306,20 @@ summary::-webkit-details-marker {display:none}
 summary svg { width:18px;height:18px;stroke-width:1.5;flex:none;vertical-align:middle }
 summary svg * {vector-effect:non-scaling-stroke}
 details[open] > summary svg {transform:rotate(90deg)}
-.livebar { position:sticky;bottom:1rem;background:var(--bg);box-shadow:var(--shadow-overlay);border-radius:var(--radius);padding:.75rem;max-height:40vh;overflow:auto }
+#certificates:not(:has(> :not(h2,[hidden]))),#recovery-log:empty,.stale #health {display:none}
+#delivery h2 > span {display:inline-block;max-inline-size:100%;font-size:var(--font-md);font-weight:400}
+.livebar { display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;background:var(--bg);box-shadow:var(--shadow-overlay);border-radius:var(--radius);padding:.75rem;max-height:40vh;overflow:auto }
+.livebar > span {flex:1 1 15rem;min-inline-size:0}
+.line > div {min-inline-size:0}
+.line strong,.line small,#steps li,h1,h2,button,.livebar {text-wrap:pretty}
+@media(max-width:24rem){
+ .line {display:grid;grid-template-columns:minmax(0,1fr) fit-content(45%);gap:.25rem .75rem}
+ .line > div {display:contents}
+ .line button {grid-area:1/2;max-width:100%}
+ .line small {grid-column:1/-1}
+}
 .cmd {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-block:.5rem}
-.cmd code {flex:1 1 16rem;min-width:0;overflow:auto;overflow-wrap:normal;user-select:all;padding:.5rem .75rem;border:var(--border);background:var(--bg-subtle);border-radius:var(--radius)}
+.cmd code {flex:1 1 16rem;min-width:0;overflow-x:auto;white-space:pre;user-select:all;padding:.5rem .75rem;border:var(--border);background:var(--bg-subtle);border-radius:var(--radius)}
 #limits > details {border-bottom:var(--border);padding-bottom:.75rem}
 #limits summary {font-size:var(--font-lg);font-weight:600;color:var(--text)}
 #limits summary small {margin-inline-start:auto;max-inline-size:45%;overflow-wrap:break-word;font-weight:400;text-align:end}
@@ -329,11 +335,16 @@ details[open] > summary svg {transform:rotate(90deg)}
 #settings .actions,#confirmation .actions {justify-content:flex-end}
 #checks [data-icon] {display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);padding-block:.5rem;border-bottom:var(--border)}
 #readings dd,.line small {white-space:pre-line}
+#readings #read-expires,#read-retentionLatestLocalBackup > span {white-space:nowrap}
+#backup-deletions {white-space:pre}
+#tools .ticket-key:has(time) {flex-wrap:wrap}
+@media(max-width:360px){#read-summary time {font-size:var(--font-md)}}
 #home {margin-inline-start:-.5rem; padding-inline-start:.5rem; text-align:start}
 #backup-plan, #decision #impact > p {white-space:pre-line}
 #backup-preview, #legacy button {margin-block-start:var(--space-2)}
 :is(#outcome, #issues, #problem, .terms) > a {display:inline-flex; align-items:center; min-block-size:var(--control); min-inline-size:var(--control)}
 #issues button + a {margin-inline-start:var(--space-2)}
+#decision .tz, #decision .tz + #impact {margin-block-start:0}
 #impact dl + p {margin-block-start:var(--space-3)}
 @media(min-width:541px){#impact dl {grid-template-columns:fit-content(50%) minmax(0,1fr)}}
 .setting > .terms {margin-block-start:var(--space-2)}

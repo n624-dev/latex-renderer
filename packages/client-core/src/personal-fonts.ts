@@ -10,7 +10,10 @@ import {
   type localFontPreview,
   type personalFontCancelled,
 } from "@latex-renderer/contracts/font-preparation";
-import { matchDisplayLocale } from "@latex-renderer/shared/locale";
+import {
+  matchDisplayLocale,
+  terminalFontExpiry,
+} from "@latex-renderer/shared/locale";
 import { personalFontMessages } from "./personal-font-messages.js";
 
 export interface PersonalFontClient {
@@ -43,6 +46,7 @@ function planLines(
   view: FontPreparationView,
   m: typeof personalFontMessages.en,
   locale: string,
+  expiry?: (value: number) => string,
 ) {
   const d = fontPreparationViewSchema.parse(view).details;
   if (d.thirdPartyRender) throw new TypeError();
@@ -102,17 +106,9 @@ function planLines(
   }
   field(
     m.expiry,
-    new Intl.DateTimeFormat(locale, {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      fractionalSecondDigits: 3,
-      timeZoneName: "short",
-      timeZone: "UTC",
-    }).format(view.expiresAt),
+    expiry
+      ? expiry(view.expiresAt)
+      : terminalFontExpiry(view.expiresAt, locale),
   );
   return lines;
 }
@@ -124,6 +120,7 @@ export function reviewPersonalFonts(
   language: string,
   read: () => unknown,
   show: (review: FontReview) => void,
+  expiry?: (value: number) => string,
 ) {
   const locale = matchDisplayLocale(language) ?? "en";
   const m = personalFontMessages[locale];
@@ -215,7 +212,7 @@ export function reviewPersonalFonts(
       if (reply.status !== "confirmation_required") return render([m.stopped]);
       reference = reply.reference;
       view = reply;
-      const lines = planLines(reply, m, locale);
+      const lines = planLines(reply, m, locale, expiry);
       reviewed = JSON.stringify(reply);
       if (!current()) return stop(m.stopped);
       expire();

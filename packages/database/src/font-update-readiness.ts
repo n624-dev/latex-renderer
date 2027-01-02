@@ -195,6 +195,7 @@ export async function verifyFontUpdate(
   ids: string[],
   worker: FontUpdateWorker,
   action: "activate" | "rollback",
+  caller?: AbortSignal,
 ) {
   const { check, confirm } = await verifyLoad(
     db,
@@ -203,6 +204,7 @@ export async function verifyFontUpdate(
     ids,
     worker,
     action,
+    caller,
   );
   // Recheck durable inputs after the asynchronous load. Never keep a SQLite
   // cursor or write lock open across storage or Worker I/O.

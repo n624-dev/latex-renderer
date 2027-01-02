@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 백업 생성, 검증 및 복구
 description: 정기 백업과 업데이트 복구 지점을 구분하고 백업을 검증한 뒤 데이터를 복구합니다.
 navOrder: 69
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.3.6"
-revision: "7a4535e65012"
-translatedFrom: "55bbddd07aed"
+revision: "eba301994261"
+translatedFrom: "264d62cac203"
 ---
 
 ## 백업에 포함되는 내용 {#何が保存されるか}
@@ -28,8 +28,8 @@ translatedFrom: "55bbddd07aed"
 
 1. 소유자로 로그인하여 **[관리 → 백업](/admin/backups/)**을 엽니다.
 2. **백업 생성**을 선택하고 확인합니다. **최신 백업**에서 시각과 크기를 확인합니다.
-3. **최신 백업 검증**을 선택합니다. 서버에 복호화 키가 있어야 합니다. **마지막 검증 성공 시각**에서 검증 시각과 최신 백업을 검증했는지 확인합니다.
-4. **다음 정리**에서 삭제할 백업의 날짜를 확인합니다. 호스트에서 복원하려면 해당 행의 **파일 이름**을 펼쳐 이름을 복사합니다.
+3. 서버에 복호화 키가 있으면 기본적으로 새 백업을 자동으로 검증합니다. 다시 검증하려면 **최신 백업 검증**을 선택합니다. **마지막 검증 성공 시각**에서 검증 시각을 확인합니다. **저장된 백업**에서 **검증 완료**로 표시된 백업의 생성 시각을 확인합니다.
+4. **다음 정리**에서 삭제할 백업의 날짜를 확인합니다. 한도를 저장하기 전에 **삭제할 백업**과 **보관할 백업**의 날짜를 확인합니다.
 
 ### 명령줄에서 생성 및 검증 {#コマンドで作成-検証する}
 
@@ -40,7 +40,7 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-관리 페이지와 터미널에서 systemd가 예약한 다음 백업, 검증 및 시스템 정리 시간을 확인할 수 있습니다. 기본적으로 검증은 수동으로 실행합니다. [v1.12.2 Stable 이후 권한 변경](/ko/docs/updates/#permission-changes)
+관리 페이지와 터미널에서 systemd가 예약한 다음 백업, 검증 및 시스템 정리 시간을 확인할 수 있습니다. [v1.12.2 Stable 이후 권한 변경](/ko/docs/updates/#permission-changes)
 
 소유자는 백업 화면과 미해결 알림에서 실패 사유를 확인할 수 있습니다. 다음 백업이 대기 중이거나 실행 중이어도 이전 실패가 표시되며 성공하면 사라집니다. 다음 자동 실행 시각은 확인된 경우에만 표시됩니다.
 
@@ -54,7 +54,7 @@ n624-latex admin backup status
 | `data_growth` | 백업 중에 데이터가 늘어났습니다. |
 | `other` | 다른 이유로 백업에 실패했습니다. |
 
-생성이 끝나면 `n624-latex admin backup verify`를 실행합니다. `n624-latex admin backup status`의 `latestVerification`에서 파일 이름과 시각을 확인하세요. 서버는 백업을 `BACKUP_DIRECTORY`에 저장하며 기본값은 `/var/lib/latex-renderer/backups`입니다. `backup` 명령이 없는 이전 클라이언트에서는 위의 관리 페이지를 사용하세요.
+다시 검증하려면 `n624-latex admin backup verify`를 실행합니다. `n624-latex admin backup status`의 `latestVerification`에서 파일 이름과 시각을 확인하세요. 서버는 백업을 `BACKUP_DIRECTORY`에 저장하며 기본값은 `/var/lib/latex-renderer/backups`입니다. `backup` 명령이 없는 이전 클라이언트에서는 위의 관리 페이지를 사용하세요.
 
 서버 설정의 **용량 및 시간 제한** 항목에서 매일 02:15(기본값), 12시간마다 02:15와 14:15, 매주 일요일 02:15 중에서 선택합니다. 모든 시각은 서버의 시간대를 따릅니다.
 
@@ -142,7 +142,7 @@ sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 
 백업 이후 생성된 기록이 누락되었을 수 있습니다. 특정 버전의 파일에 남은 기록이 없으면 다음에 검사를 통과한 다운로드가 첫 다운로드로 처리됩니다. 남은 해시값은 모두 계속 일치해야 합니다.
 
-관리 화면의 시스템에서 저장된 파일을 검사하거나 `n624-latex admin system preview-fontsource` 명령을 실행하세요. 검사를 통과하면 같은 인터페이스에서 한 번만 확인하세요. CLI에서는 반환된 토큰을 `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` 명령에 넣으세요. 불일치하면 확인할 수 없습니다.
+관리 화면의 [글꼴](/admin/fonts/)에서 저장된 파일을 검사하거나 `n624-latex admin system preview-fontsource` 명령을 실행하세요. 검사를 통과하면 같은 인터페이스에서 한 번만 확인하세요. CLI에서는 반환된 토큰을 `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` 명령에 넣으세요. 불일치하면 확인할 수 없습니다.
 
 `BACKUP_INPUT_UNAVAILABLE` — 백업에 입력 파일이 없어 작업이 취소되었습니다.
 

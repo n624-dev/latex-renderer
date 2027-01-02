@@ -1,4 +1,3 @@
-import { allowNextFontShare } from "./helpers/font-evidence.js";
 import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,6 +8,7 @@ import {
   assertDistinctFontFaces,
   artifactStoragePath,
   registerReadyRender,
+  registerWholeRenderRetry,
 } from "@latex-renderer/database";
 import type { RenderEngine } from "../packages/contracts/src/index.js";
 import { parsePdfFontRow } from "../packages/renderer-core/src/pdf-inspection.js";
@@ -26,6 +26,7 @@ import {
   pinnedFontIds,
   pinRenderFonts,
 } from "../packages/database/src/font-selection.js";
+import { collectFonts } from "../packages/database/src/font-cleanup.js";
 import { defined } from "./helpers/assert-defined.js";
 import { fontRoot, testFont } from "./helpers/fonts.js";
 
@@ -339,6 +340,76 @@ it("pins a revision and its Jobs, rejects conflicts and only mounts the chosen c
   expect(() => store.change(userId, font.id, "delete")).toThrow(/revision/);
 });
 
+it("deletes a font after its Project and the Jobs that pinned it are gone", async () => {
+  const { f, db, store, userId, actor, projectId, source, queue, font } =
+    await setup();
+  const projects = new ProjectOperations(db);
+  const sourceId = await source(font.filename);
+  const job = queue(sourceId, "lualatex", [font.id]);
+  const blocked = () =>
+    db.fonts.families(userId, "private", "", 50)[0]?.deleteBlocked;
+  db.raw.prepare("UPDATE users SET role='admin' WHERE id=?").run(userId);
+
+  // A revision of another Project keeps its own pin.
+  const other = projects.create(actor, "Other").id;
+  const kept = projects.attachRevision(actor, {
+    projectId: other,
+    sourceId,
+    entrypoint: "main.tex",
+    displayName: "Kept",
+    originalFilename: "test.zip",
+    outputs: ["pdf"],
+    engine: "lualatex",
+    fontIds: [font.id],
+  });
+  projects.delete(actor, projectId);
+  expect(revisionFontIds(db, kept.id)).toEqual([font.id]);
+  projects.delete(actor, other);
+  expect(
+    db.raw.prepare("SELECT count(*) AS n FROM revision_fonts").get()?.n,
+  ).toBe(0);
+  expect(
+    db.raw
+      .prepare("SELECT font_selection FROM project_revisions WHERE id=?")
+      .get(job.revision)?.font_selection,
+  ).toBe(font.id);
+
+  // The accepted Job and its retry still use and protect the font.
+  expect(blocked()).toBe("in-use");
+  expect(() => store.change(userId, font.id, "delete")).toThrow(/job/);
+  await expect(renderFonts(db, f.storage, job.id)).resolves.toHaveLength(1);
+  db.raw.prepare("UPDATE jobs SET status='failed' WHERE id=?").run(job.id);
+  const { id: retry } = db.transaction(() =>
+    registerWholeRenderRetry(
+      db,
+      {
+        rendererVersion: f.config.image,
+        maxOutputBytes: 1024 ** 2,
+        maxQueueLength: 10,
+        maxUserStorageBytes: 20000000,
+      },
+      {
+        originalId: job.id,
+        timestamp: nowIso(),
+        notRetryable: "Not retryable",
+        sourceUnavailable: () => new Error("Source unavailable") as never,
+      },
+    ),
+  );
+  await expect(renderFonts(db, f.storage, retry)).resolves.toHaveLength(1);
+  expect((await store.diagnose(userId)).findings).toEqual([]);
+
+  db.raw.prepare("DELETE FROM jobs WHERE id=?").run(retry);
+  db.raw.prepare("DELETE FROM jobs WHERE id=?").run(job.id);
+  expect(blocked()).toBeUndefined();
+  store.change(userId, font.id, "delete");
+  const before = db.jobs.storageUsageForUser(userId);
+  collectFonts(db.raw, f.storage, new Set(), nowIso(), 100);
+  expect(db.jobs.storageUsageForUser(userId)).toBeLessThan(before);
+  expect(db.raw.prepare("SELECT 1 FROM font_versions").get()).toBeUndefined();
+  expect((await store.diagnose(userId)).findings).toEqual([]);
+});
+
 it("selects a shared family with four static styles and checks each face on retry", async () => {
   const { f, db, store, userId, font, declaration, source, queue } =
     await setup();
@@ -347,7 +418,6 @@ it("selects a shared family with four static styles and checks each face on retr
     .run();
   const family = [font];
   for (const style of ["Bold", "Italic", "BoldItalic"]) {
-    allowNextFontShare(db, "pipeline_other");
     const sibling = await store.upload(
       "pipeline_other",
       { ...declaration, filename: style + ".ttf" },
@@ -633,9 +703,7 @@ it.skipIf(!extended).each(["lualatex", "xelatex"] as const)(
     for (const file of ["Features.otf", "Pair.ttc"])
       fonts.push(await fixture(file));
     // Neither engine opens a collection by an .otc name.
-    await expect(fixture("Pair.otc")).rejects.toMatchObject({
-      code: "INVALID_FONT",
-    });
+    expect((await fixture("Pair.otc")).filename).toBe("Pair.ttc");
     fonts.push(await fixture("Pair.otc", "PairCFF.ttc"));
     const sourceId = await document(String.raw`\documentclass{article}
 \usepackage{fontspec,unicode-math}

@@ -1,8 +1,15 @@
+export { debianVerifier } from "./font-debian-verifier.js";
+export { scheduledCheck, type FamilyGrant } from "./font-update-admission.js";
 export {
   confirmFontsourceContinuity,
   previewFontsourceConfirmation,
   type FontsourceConfirmation,
 } from "./fontsource-continuity.js";
+export { dispatchServerIcon, encodeServerIcon } from "./server-icon.js";
+export { externalFontFetch, type FontAcquisition } from "./font-fetch.js";
+export { dispatchFetchedFont } from "./font-family-dispatch.js";
+export { fetchFailure, isFetchFailure } from "./font-https.js";
+export type { DebianFetchPolicy } from "./font-fetch-providers.js";
 export { checkFonts } from "./font-check.js";
 export { bindPersonalFontPreparation } from "./personal-font-preparation.js";
 export {
@@ -13,6 +20,7 @@ export type { FontRecheck } from "./font-repair.js";
 export {
   checkFontSelection,
   fontStoreForRequest,
+  fontShareTerms,
   requireFontId,
   RendererFontStore,
   type FontVersion,

@@ -3,8 +3,10 @@ export function terminalMessages(locale: string): Readonly<{
   pickDownload: string;
   pickTarget: string;
   deleteTarget: string;
-  deleteQuestion: string;
-  irreversible: string;
+  cannotUndo: string;
+  signInSource: string;
+  signInSourceId: string;
+  email: string;
   publicAddress: string;
   plannedAction: string;
   hostnameInput: string;
@@ -75,6 +77,8 @@ export function terminalMessages(locale: string): Readonly<{
   pngSize: string;
   pngTarget: string;
   engine: string;
+  keyUnreadable: string;
+  keyPowerShell: string;
   noCredential: string;
   origin: string;
   logoutFailed: string;
@@ -263,7 +267,7 @@ export function terminalMessages(locale: string): Readonly<{
   next: string;
   keyInUse: string;
   planHelp: string;
-  applyQuestion: string;
+  retentionQuestion: string;
   approvalHelp: string;
   archiveHelp: string;
   pickHelp: string;

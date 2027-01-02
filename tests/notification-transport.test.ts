@@ -106,6 +106,28 @@ it("adds only the two approved fields to the webhook and explains them in each m
   }
 });
 
+it("keeps verification separate from creation details in webhook and mail messages", () => {
+  const creation = deliveryMessage({ ...opening, ...details }, origin);
+  const unmarked: DeliveryEvent = {
+    ...opening,
+    ...details,
+    verification: undefined,
+  };
+  expect(deliveryMessage(unmarked, origin)).toStrictEqual(creation);
+  expect(mailBody({ ...creation, ...unmarked })).toBe(mailBody(creation));
+  for (const state of ["opened", "resolved"] as const) {
+    const event = { ...opening, state, verification: true } as const;
+    const verification = deliveryMessage(event, origin);
+    expect(verification).toHaveProperty("verification", true);
+    expect(deliveryMessage({ ...event, ...details }, origin)).toStrictEqual(
+      verification,
+    );
+    expect(mailBody({ ...verification, ...details })).toBe(
+      mailBody(verification),
+    );
+  }
+});
+
 it("rejects mixed and malformed details even at final message formatting", () => {
   for (const event of [
     { ...opening, state: "resolved" },

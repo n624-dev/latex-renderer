@@ -15,6 +15,8 @@ import { humanText, humanDiagnostic } from "./messages.js";
 const locale = terminalDisplayLocale(process.env);
 const t = terminalMessages(locale);
 export const documentHelp = {
+  planHelp: format(t.planHelp, { option: "--plan-hash" }),
+  retentionQuestion: t.retentionQuestion,
   pick: t.pickHelp + "\n" + format(t.pickKeys, { keys: "▲▼" }),
   deniedList: t.deniedList,
   untitled: t.untitled,

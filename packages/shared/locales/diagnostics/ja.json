@@ -394,11 +394,19 @@
   "a string matching the pattern in tools/list": "tools/list のパターンに合う文字列",
   "the format shown in tools/list": "tools/list に示された形式",
   "Use letters, digits, spaces and . _ + - without a leading or trailing space": "文字、数字、空白、記号 . _ + - を使い、先頭と末尾に空白を入れないでください。",
+  "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:": "許可フォルダーが見つかりません。フォルダーを作るか、ドライブを接続してから、もう一度お試しください。フォルダー：",
   "The operation failed.": "処理に失敗しました。",
   "Check the status before retrying.": "再試行する前に状態を確認してください。",
   "If acceptance is uncertain, repeat the same request with the same key within 24 hours.": "受け付けたか不明な場合は、24時間以内に同じキーで同じ要求を再送してください。",
   "The client did not cancel this job.": "このクライアントは変換を中止していません。",
   "This resource is invalid or unavailable.": "このリソースは無効か利用できません。",
   "Use the protected download link.": "保護されたダウンロードリンクを使ってください。",
-  "The files changed or expired. Request a new link with {tool}.": "ファイルが変わったか期限切れです。{tool} でリンクを取得し直してください。"
+  "The files changed or expired. Request a new link with {tool}.": "ファイルが変わったか期限切れです。{tool} でリンクを取得し直してください。",
+  "Cannot reach the font provider. Try again later.": "配布元に接続できません。時間をおいてお試しください。",
+  "Font downloads are busy. Try again later.": "混み合っています。時間をおいてお試しください。",
+  "Font not found. Choose another font.": "フォントが見つかりません。別のフォントを選んでください。",
+  "The font download is too large.": "容量の上限を超えています。小さいフォントを選んでください。",
+  "The font failed safety checks.": "安全の検査に通りませんでした。別のフォントを選んでください。",
+  "Font downloads are not allowed.": "このアカウントではフォントの取得が許可されていません。",
+  "Two files have the same name. Choose files with different names.": "ファイル名が重複しています。名前の異なるファイルを選んでください。"
 }

@@ -4,10 +4,10 @@ category: Yapay zekâ ve MCP
 title: Yapay zekâ bağlantıları (Kendi sunucunuz)
 description: ChatGPT veya Claude’u kendi Renderer sunucunuza bağlayın ve erişimi yönetin.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-01"
 since: "v1.9.0"
-revision: "08459a703b3b"
-translatedFrom: "bad5ca51c41a"
+revision: "de7a891cbbfa"
+translatedFrom: "dfd0754ec736"
 ---
 
 Bu kılavuz, ortak ağ geçidi üzerinden kendi sunucunuza bağlanmanız içindir. [Yapay zekâ bağlantıları (Bu site)](/tr/docs/mcp/)
@@ -71,7 +71,7 @@ Eski Renderer sürümlerine HTTPS ile bağlanırken ağ geçidi yalnızca uygula
 
 Bir izin seçmeniz istenirse geri dönüp birini seçin. Eski bir aracıyla kod üzerinden bağlandığınızda Renderer, iptal kutusunu yalnızca uygulama isterse gösterir. Kutu başlangıçta işaretli değildir. Bu yolla silme izni veremezsiniz.
 
-Ağ geçidinde **Sunucu**, **Hesap** ve **İzinler** bilgilerini kontrol edip **Bağlantıyı onayla** seçeneğini kullanın.
+Ağ geçidinde **Sunucu**, **Hesap** ve **İzinler** bilgilerini kontrol edin. Adres veya hesap adı yoksa kimliği görmek için ilgili satırı genişletin. Bilgiler doğruysa **Bağlantıya izin ver** seçeneğini kullanın.
 
 **Bağlantıyı kontrol etmek için ilk mesaj**
 

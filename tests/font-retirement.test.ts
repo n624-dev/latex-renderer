@@ -1,3 +1,14 @@
+import { open } from "node:fs/promises";
+import { startFontServices } from "../apps/admin-api/src/services/font-startup.js";
+import { fontInputs } from "../apps/admin-api/src/services/font-inputs.js";
+import { UpdateManagerClient } from "../apps/admin-api/src/services/update-manager.js";
+import * as backupHost from "../apps/admin-api/src/services/font-backup.js";
+import { createBackupControls } from "../apps/admin-api/src/routes/backups.js";
+import { idle } from "./fixtures/scheduled-font-update.js";
+import {
+  fontRetirementStatus,
+  lockdownGeneration,
+} from "@latex-renderer/database";
 import {
   copyFileSync,
   chmodSync,
@@ -14,12 +25,11 @@ import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { FontUpdates, RendererDatabase } from "@latex-renderer/database";
 import { sha256Hex } from "@latex-renderer/shared";
-import {
-  fontBackupRows,
-  verifyBackupPacks,
-} from "../deploy/scripts/backup-boundary.mjs";
+import { fontBackupRows } from "../deploy/scripts/backup-boundary.mjs";
 import {
   acquireBackupRun,
+  backupCompletion,
+  creationReadersExited,
   withExclusiveBackupRun,
 } from "../deploy/scripts/backup-run-lock.mjs";
 import {
@@ -38,21 +48,15 @@ import type {
   OfflineBackupEvidence,
 } from "../packages/database/src/font-retirement-exclusion.js";
 import { FontGenerationRetention } from "../packages/database/src/font-generation-retention.js";
-import {
-  parsePackEvidence,
-  preparePackReservation,
-} from "../packages/database/src/font-pack-evidence.js";
 import { retirementSnapshot } from "../packages/database/src/font-retirement.js";
 import { validateFontUpdates } from "../packages/database/src/font-updates.js";
-import { packSwitchVerifier } from "../packages/renderer-core/src/font-pack-evidence.js";
-import {
-  additionalPackMember,
-  packGeneration,
-} from "./fixtures/font-pack-generation.js";
+import { connectFontRuntime } from "../apps/admin-api/src/services/font-runtime.js";
+import { fontGeneration } from "./fixtures/font-generation.js";
 import {
   quiet,
   retireFixture,
   retirementObserver,
+  retirementDirectory,
 } from "./fixtures/font-retirement.js";
 import { defined } from "./helpers/assert-defined.js";
 import {
@@ -94,7 +98,7 @@ function fixture() {
 async function generations() {
   const f = fixture();
   const { db, root } = f;
-  const { start, prepare, updates, revision, target } = packGeneration(
+  const { start, prepare, updates, revision, target } = fontGeneration(
     db,
     root,
   );
@@ -116,10 +120,9 @@ async function generations() {
         action,
       },
       fontUpdateWorker(),
-      packSwitchVerifier(op.source),
     );
   const apply = async (version: number) => {
-    const op = start(version, [additionalPackMember()]);
+    const op = start(version);
     const ids = await op.stage();
     await select(op, "activate");
     return { ...op, ids, original: f.digest(op.id) };
@@ -162,17 +165,7 @@ function checkDatabase(db: RendererDatabase) {
   validateFontUpdates(db.raw);
 }
 
-it.each([
-  "checked",
-  "copy0",
-  "copy1",
-  "detach0",
-  "mark0",
-  "detach1",
-  "mark1",
-  "seal",
-  "validated",
-])(
+it.each(["checked", "copy0", "detach0", "mark0", "seal", "validated"])(
   "keeps the previous complete set on interruption at %s and retries exactly once",
   async (stop) => {
     const { db, root, path, first, retire } = await generations();
@@ -281,8 +274,8 @@ it("aborts on a short write, a missing role or damage visible only after sealing
   const { raw } = db;
   const before = fontBackupRows(raw);
   for (const trigger of [
-    "BEFORE INSERT ON font_retired_registrations WHEN NEW.position=1 BEGIN SELECT RAISE(IGNORE); END",
-    "BEFORE DELETE ON font_update_registrations WHEN OLD.position=1 BEGIN SELECT RAISE(IGNORE); END",
+    "BEFORE INSERT ON font_retired_registrations WHEN NEW.position=0 BEGIN SELECT RAISE(IGNORE); END",
+    "BEFORE DELETE ON font_update_registrations WHEN OLD.position=0 BEGIN SELECT RAISE(IGNORE); END",
     "BEFORE UPDATE OF state ON font_versions WHEN NEW.state='deleting' BEGIN SELECT RAISE(IGNORE); END",
     "BEFORE INSERT ON font_generation_retirements BEGIN SELECT RAISE(IGNORE); END",
     `AFTER INSERT ON font_generation_retirements BEGIN
@@ -304,16 +297,16 @@ it("aborts on a short write, a missing role or damage visible only after sealing
   // Hide one occurrence after the successful observation. Other registrations
   // can still supply the same bytes.
   raw.exec(`CREATE TEMP VIEW font_storage_blobs AS
-     SELECT * FROM main.font_storage_blobs WHERE role<>'pack'`);
+     SELECT * FROM main.font_storage_blobs WHERE role<>'original'`);
   await expect(retention.retireOffline(quiet)).rejects.toThrow();
   raw.exec("DROP VIEW temp.font_storage_blobs");
   expect(fontBackupRows(raw)).toEqual(before);
   checkDatabase(db);
 });
 
-it("preserves the entire pack for another owner's saved selection of its second member", async () => {
+it("protects a disabled registration pinned by another owner's saved selection", async () => {
   const { db, first, retire } = await generations();
-  const font = defined(first.ids[1]);
+  const font = defined(first.ids[0]);
   db.users.insertInvitation({
     id: "bob",
     displayName: "Bob",
@@ -342,8 +335,29 @@ it("preserves the entire pack for another owner's saved selection of its second 
   expect(
     raw.prepare("SELECT 1 FROM font_generation_retention").get(),
   ).toBeUndefined();
-  raw.exec("DELETE FROM project_revisions WHERE id='rev'");
+  raw.exec(`UPDATE projects SET deleted_at='date' WHERE id='other';
+    INSERT INTO service_accounts(id,owner_user_id,name,client_type,created_at,updated_at)
+      VALUES ('account','bob','Test','generic','date','date');
+    INSERT INTO api_keys(id,service_account_id,name,prefix,secret_hash,pepper_id,scopes_json,created_at,created_by)
+      VALUES ('key','account','Test','prefix','hash','v1','[]','date','test');
+    INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,source_size,source_sha256,created_at,updated_at,source_id,queued_at,project_revision_id)
+      VALUES ('job','bob','account','key','queued','test',0,printf('%064d',0),'date','date','src','date','rev')`);
+  raw.prepare("INSERT INTO job_fonts VALUES ('job',?)").run(font);
+  expect(await retire()).toBe("blocked");
+  expect(
+    raw.prepare("SELECT font_id FROM job_fonts WHERE job_id='job'").get()
+      ?.font_id,
+  ).toBe(font);
+  raw.exec("DELETE FROM jobs WHERE id='job'");
   expect(await retire()).toBe("retired");
+  expect(
+    raw
+      .prepare("SELECT font_selection FROM project_revisions WHERE id='rev'")
+      .get()?.font_selection,
+  ).toBe(font);
+  expect(
+    raw.prepare("SELECT 1 FROM revision_fonts WHERE revision_id='rev'").get(),
+  ).toBeUndefined();
   checkDatabase(db);
 });
 
@@ -399,41 +413,14 @@ it("skips retired successes across several rollbacks, including a retired rollba
     retired: false,
   });
   expect(history().at(-1)).toMatchObject({ id: first.id, role: "last_good" });
-  expect(updates.recheckBinding("alice", defined(next.ids[1]))?.ids).toEqual(
-    next.ids,
-  );
+  expect(updates.repairBinding(defined(next.ids[0]))?.op.id).toBe(next.id);
   expect(() =>
     updates.start(target, updates.target(target).revision, {
-      ...prepare(2, [additionalPackMember()]).request,
+      ...prepare(2).request,
       id: "updop_again",
     }),
   ).toThrow();
   checkDatabase(db);
-});
-
-it("keeps a retired pack pin after the first registration disappears and rejects conflicting reuse", async () => {
-  const { db, first, retire, discard } = await generations();
-  const pack = parsePackEvidence(
-    db.raw
-      .prepare(
-        "SELECT record_json FROM font_pack_evidence WHERE operation_id=?",
-      )
-      .get(first.id)?.record_json,
-  );
-  expect(await retire()).toBe("retired");
-  discard();
-  expect(await retire()).toBe("already-retired");
-  expect(
-    db.raw
-      .prepare("SELECT 1 FROM font_pack_evidence WHERE operation_id=?")
-      .get(first.id),
-  ).toBeUndefined();
-  expect(() => preparePackReservation(db.raw, pack, [])).not.toThrow();
-  defined(pack.releases.at(-1)).pin.sourceCommit = "d".repeat(40);
-  expect(() => parsePackEvidence(JSON.stringify(pack))).not.toThrow();
-  expect(() => preparePackReservation(db.raw, pack, [])).toThrow(
-    /pack evidence/,
-  );
 });
 
 it("restores the earlier bodies with fresh clocks and only the later history after retirement", async () => {
@@ -459,6 +446,26 @@ it("restores the earlier bodies with fresh clocks and only the later history aft
       copyFileSync(join(root, file.storagePath), join(dir, file.storagePath));
     return dir;
   };
+  const release = {
+    codename: "fixture",
+    release_date: Date.UTC(2026, 11, 29),
+    release_sha256: sha256Hex("release"),
+  };
+  const observation = {
+    identity: sha256Hex(first.id),
+    artifact: sha256Hex(JSON.stringify(first.request.pin)),
+    inspection: sha256Hex("inspection"),
+  };
+  db.raw
+    .prepare(
+      "INSERT INTO font_debian_releases (codename,release_date,release_sha256) VALUES (?,?,?)",
+    )
+    .run(release.codename, release.release_date, release.release_sha256);
+  db.raw
+    .prepare(
+      "INSERT INTO font_fetch_observations (identity,artifact,inspection) VALUES (?,?,?)",
+    )
+    .run(observation.identity, observation.artifact, observation.inspection);
   const before = save("before");
   expect(await retire()).toBe("retired");
   const pending = fontBackupRows(db.raw);
@@ -470,15 +477,20 @@ it("restores the earlier bodies with fresh clocks and only the later history aft
     const restored = new RendererDatabase(join(dir, "db"));
     try {
       const retired = dir === after;
-      const files = fontBackupRows(restored.raw);
       expect(
-        files.some((row) => row.sha256 === first.current.pin.bundle.sha256),
-      ).toBe(!retired);
+        restored.raw.prepare("SELECT * FROM font_debian_releases").all(),
+      ).toEqual([release]);
+      expect(
+        restored.raw.prepare("SELECT * FROM font_fetch_observations").all(),
+      ).toEqual([observation]);
+      const files = fontBackupRows(restored.raw);
+      expect(files.some((row) => row.sha256 === first.evidence.sha256)).toBe(
+        !retired,
+      );
       for (const file of files)
         expect(sha256Hex(readFileSync(join(dir, file.storagePath)))).toBe(
           file.sha256,
         );
-      await verifyBackupPacks(restored.raw, dir);
       checkDatabase(restored);
       const observer = observe(restored, dir);
       expect(await observer.observe()).toBe(false);
@@ -498,7 +510,6 @@ it("restores the earlier bodies with fresh clocks and only the later history aft
           expectedActive: third.id,
         },
         fontUpdateWorker(),
-        packSwitchVerifier(second.source),
       );
       expect(updates.history(target).at(-1)?.role).toBe(
         retired ? "retained" : "last_good",
@@ -510,7 +521,7 @@ it("restores the earlier bodies with fresh clocks and only the later history aft
   }
 });
 
-it("replays a standalone declaration and unpack rights without a pack or surviving registration", async () => {
+it("replays registration metadata and unpack options after removal", async () => {
   const { db, root, digest } = fixture();
   const updates = new FontUpdates(db.raw);
   const target = updates.create("alice", "google-fonts", "sample");
@@ -648,7 +659,6 @@ it("rejects mixed, incomplete or altered history even after guards are restored"
           first.id,
           String(row.retired_at),
           String(row.original_sha256),
-          row.pack_json === null ? null : String(row.pack_json),
         );
         raw
           .prepare("UPDATE font_generation_retirements SET snapshot_sha256=?")
@@ -668,9 +678,6 @@ it("rejects mixed, incomplete or altered history even after guards are restored"
   damage("UPDATE font_versions SET state='ready' WHERE state='deleting'", [
     "font_retention_state",
   ]);
-  damage("DELETE FROM font_pack_evidence WHERE operation_id='updop_pack_1'", [
-    "retain_font_pack_evidence",
-  ]);
   damage(
     "DELETE FROM font_registration_evidence WHERE font_id IN (SELECT font_id FROM font_retired_registrations)",
     ["retain_font_registration_evidence"],
@@ -678,7 +685,7 @@ it("rejects mixed, incomplete or altered history even after guards are restored"
   discard();
   damage("DELETE FROM font_generation_retirements", ["font_retention_keep"]);
   damage(
-    "DELETE FROM font_retired_registrations WHERE position=1",
+    "DELETE FROM font_retired_registrations WHERE position=0",
     ["font_retention_keep_member", "font_retention_freeze"],
     true,
   );
@@ -691,7 +698,7 @@ it("rejects mixed, incomplete or altered history even after guards are restored"
     [],
   );
   damage(
-    "DELETE FROM font_update_registrations WHERE operation_id='updop_pack_2'",
+    "DELETE FROM font_update_registrations WHERE operation_id='updop_source_2'",
     [],
   );
   damage("UPDATE font_retired_registrations SET filename='Other.ttf'", [
@@ -706,7 +713,6 @@ it("rejects mixed, incomplete or altered history even after guards are restored"
     "record_json=json_set(record_json,'$.license.rights.redistributeInPack','deny')",
     "record_json=json_set(record_json,'$.license.rights.embedPdf','deny')",
     "record_json=' '||record_json",
-    "scope='shared'",
     "license_text='changed'",
     "owner_user_id='bob'",
     "faces_json='[]'",
@@ -719,11 +725,6 @@ it("rejects mixed, incomplete or altered history even after guards are restored"
     );
   for (const change of [
     "original_sha256=printf('%064d',0)",
-    "pack_json=NULL",
-    "pack_json=' '||pack_json",
-    "pack_json=json_remove(pack_json,'$.releases[0]')",
-    "pack_json=json_set(pack_json,'$.releases[1].pin.sourceCommit',printf('%040d',1))",
-    "pack_json=json_set(pack_json,'$.releases[0].pin.sourceCommit',printf('%040d',1))",
     "retired_at='2000-01-01T00:00:00.000Z'",
   ])
     damage(
@@ -843,7 +844,7 @@ it("never promotes a count, a clear lease scan or elapsed time to rollout eviden
   expect(report.mock.calls).toEqual([["writers_unknown"]]);
   expect(
     await attempt({
-      uploadProtected: () => {
+      creationReadersExited: () => {
         throw new Error("private");
       },
     }),
@@ -975,10 +976,10 @@ it.each([
   ["running", "backup_running"],
   ["legacy", "legacy_writers_unknown"],
   ["writers", "writers_unknown"],
-  ["upload", "upload_protection_unknown"],
+  ["reader", "upload_protection_unknown"],
   ["lease", "lease_unknown"],
 ])(
-  "rolls back a sealed pack on loss of %s before commit",
+  "rolls back a sealed generation on loss of %s before commit",
   async (change, reason) => {
     const { raw, directory, guard, records, attempt, report, intact } =
       await readyForRetirement();
@@ -1014,7 +1015,7 @@ it.each([
         {
           legacyWritersExited: () => !sealed || change !== "legacy",
           allWritersParticipate: () => !sealed || change !== "writers",
-          uploadProtected: () => !sealed || change !== "upload",
+          creationReadersExited: () => !sealed || change !== "reader",
           latestFinished: () => lstatSync(records, { bigint: true }),
         },
         { activeBackups: disturb },
@@ -1043,7 +1044,7 @@ it("reports only once after rollback and release, even when reporting fails", as
   expect(
     await attempt(
       {
-        uploadProtected: () =>
+        creationReadersExited: () =>
           !raw.prepare("SELECT 1 FROM font_generation_retirements").get(),
       },
       { onBackupDeferral: notify },
@@ -1068,3 +1069,454 @@ it("rechecks rendering after sealing and never reports an interrupted transactio
   expect(raw.prepare("SELECT 1 FROM document_probes").get()).toBeUndefined();
   intact();
 });
+
+it("keeps retirement witnesses live only within one runtime and waits for independent backup evidence", async () => {
+  const { db, root, history } = await generations();
+  db.raw
+    .prepare("INSERT INTO font_debian_releases VALUES (?,?,?)")
+    .run("stable", 1, "a".repeat(64));
+  const coordination = retirementDirectory(root);
+  let trusted = false;
+  const deps = {
+    database: db,
+    storageRoot: root,
+    writeEnabled: true,
+    maxUserStorageBytes: 2 ** 24,
+    minFreeStorageBytes: 0,
+  };
+  const start = () => {
+    const runtime = defined(
+      connectFontRuntime(
+        deps,
+        {
+          retirement: {
+            ...quiet,
+            backupEvidence: (directory) =>
+              trusted
+                ? quiet.backupEvidence(directory)
+                : Promise.resolve(undefined),
+          },
+        },
+        coordination,
+      ),
+    );
+    runtime.start();
+    onTestFinished(async () => {
+      await runtime.stop();
+    });
+    return runtime;
+  };
+  const month = 30 * 86400000;
+  let utc = Date.now(),
+    elapsed = process.hrtime.bigint();
+  const wall = vi.spyOn(Date, "now").mockImplementation(() => utc);
+  const monotonic = vi
+    .spyOn(process.hrtime, "bigint")
+    .mockImplementation(() => elapsed);
+  onTestFinished(() => {
+    wall.mockRestore();
+    monotonic.mockRestore();
+  });
+  function advance() {
+    utc += month;
+    elapsed += BigInt(month) * 1000000n;
+  }
+  const first = start();
+  await first.tick();
+  await first.stop();
+  advance();
+  trusted = true;
+  const second = start();
+  await second.tick();
+  expect(history().some((item) => item.retired)).toBe(false);
+  trusted = false;
+  advance();
+  await second.tick();
+  expect(history().some((item) => item.retired)).toBe(false);
+  trusted = true;
+  await second.tick();
+  expect(history().map(({ role, retired }) => [role, retired])).toEqual([
+    ["active", false],
+    ["last_good", false],
+    ["retained", true],
+  ]);
+  expect(
+    db.raw.prepare("SELECT release_sha256 FROM font_debian_releases").get()
+      ?.release_sha256,
+  ).toBe("a".repeat(64));
+  checkDatabase(db);
+});
+
+it("checks creation children before upload and verification children at retirement", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "backup-slice-"));
+  onTestFinished(() => rmSync(parent, { recursive: true, force: true }));
+  const creator = join(parent, "latex-renderer-backup.service");
+  mkdirSync(creator);
+  expect(await creationReadersExited(creator)).toBe(false);
+  const procs = join(creator, "cgroup.procs");
+  const stats = join(creator, "cgroup.stat");
+  writeFileSync(stats, "nr_descendants 0\n");
+  writeFileSync(procs, `${process.pid}\n${process.ppid}\n`);
+  expect(await creationReadersExited(creator)).toBe(false);
+  writeFileSync(procs, `${process.pid}\n1\n`);
+  expect(await creationReadersExited(creator)).toBe(false);
+  writeFileSync(procs, `${process.pid}\n`);
+  expect(await creationReadersExited(creator)).toBe(true);
+  writeFileSync(stats, "nr_descendants 1\n");
+  expect(await creationReadersExited(creator)).toBe(false);
+  // Once published, a sender under the same UID and service can remain.
+  writeFileSync(join(creator, "cgroup.events"), "populated 1\n");
+  const drained = () => backupHost.verificationDrained(parent);
+  expect(drained).toThrow();
+  writeFileSync(join(parent, "cgroup.events"), "populated 1\n");
+  expect(drained()).toBe(true);
+  {
+    const group = join(parent, "latex-renderer-backup-verify.service");
+    mkdirSync(group);
+    const events = join(group, "cgroup.events");
+    expect(drained).toThrow();
+    for (const value of ["frozen 0", "populated 1", "populated 01"]) {
+      writeFileSync(events, value + "\n");
+      expect(drained()).toBe(false);
+    }
+    writeFileSync(events, "populated 0\nfrozen 0\n");
+    expect(drained()).toBe(true);
+  }
+});
+
+it("recognizes the installed creation service and the privileged runtime override only with child exclusion", () => {
+  const unit = readFileSync(
+    "deploy/systemd/latex-renderer-backup.service",
+    "utf8",
+  );
+  const lines = unit.split("\n");
+  const command = defined(
+    lines.find((line) => line.startsWith("ExecStart=")),
+  ).slice("ExecStart=".length);
+  const directory = "/run/latex-renderer-backup-coordination";
+  for (const argv of [
+    command,
+    "/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py backup --create-only",
+  ]) {
+    const output = [
+      ...lines.filter((line) => /^(User|Group|WorkingDirectory)=/.test(line)),
+      "Environment=" +
+        lines
+          .filter((line) => line.startsWith("Environment="))
+          .map((line) => line.slice("Environment=".length))
+          .join(" "),
+      "LoadState=loaded",
+      "NeedDaemonReload=no",
+      "KillMode=control-group",
+      "Slice=system.slice",
+      "ExecStart={ path=" +
+        defined(argv.split(" ")[0]) +
+        " ; argv[]=" +
+        argv +
+        " ; ignore_errors=no ; }",
+    ].join("\n");
+    const accepted = (text: string) =>
+      backupHost.coordinatedBackupUnit(text, directory);
+    expect(accepted(output)).toBe(true);
+    expect(
+      accepted(
+        output.replace(
+          "Environment=",
+          "Environment=BACKUP_UPLOAD_EXECUTABLE=/usr/local/bin/send ",
+        ),
+      ),
+    ).toBe(true);
+    expect(accepted(output.replace(/path=\S+/, "path=/usr/bin/other"))).toBe(
+      false,
+    );
+    for (const change of [
+      "KillMode=control-group",
+      "NeedDaemonReload=no",
+      "--create-only",
+      directory,
+      "User=latex-renderer-backup",
+    ])
+      expect(accepted(output.replace(change, "other"))).toBe(false);
+    expect(accepted(output + "\nExecStart=other")).toBe(false);
+  }
+});
+
+it.each(["succeeded", "failed", "running"])(
+  "retires through startup after verified creation with upload %s",
+  checkStartupRetirement,
+);
+
+async function checkStartupRetirement(upload: string) {
+  const { db, root, history, target } = await generations();
+  const reason = () =>
+    fontRetirementStatus(db, "alice", target)?.lastDeferral?.reason;
+  const directory = retirementDirectory(root);
+  const info = lstatSync(directory);
+  const manager = new UpdateManagerClient(
+    "/run/latex-renderer/test.sock",
+    "x".repeat(32),
+  );
+  const state = vi.spyOn(manager, "state").mockResolvedValue(idle);
+  const backupControls = createBackupControls(0);
+  let response: object = {};
+  const guard = { current: vi.fn(() => true), release: vi.fn() };
+  const status = vi
+    .spyOn(backupControls, "status")
+    .mockImplementation((hold) => {
+      hold?.(guard);
+      return Promise.resolve(response);
+    });
+  const archive = "latex-renderer-2026-01-02T00-00-00.000Z.tar.age";
+  const id = "a".repeat(32);
+  const handle = await open(directory, "r");
+  onTestFinished(() => handle.close());
+  writeFileSync(join(root, archive), "encrypted", { mode: 0o600 });
+  const publication = () =>
+    defined(
+      backupCompletion(
+        handle.fd,
+        id,
+        join(root, archive),
+        defined(lockdownGeneration(db)),
+        true,
+        idle.updater.selectedSlotId,
+      ),
+    );
+  let archiveReady = publication();
+  const host = {
+    archives: root,
+    uid: info.uid,
+    release: archiveReady.release,
+    deployedAt: 0,
+    verificationDrained: vi.fn(() => true),
+    current: vi.fn(() => true),
+  };
+  const installed = vi
+    .spyOn(backupHost, "installedBackup")
+    .mockResolvedValue(host);
+  let wall = Date.now(),
+    mono = process.hrtime.bigint();
+  const time = vi.spyOn(Date, "now").mockImplementation(() => wall);
+  const elapsed = vi
+    .spyOn(process.hrtime, "bigint")
+    .mockImplementation(() => mono);
+  const runtime = defined(
+    await startFontServices(
+      {
+        database: db,
+        storageRoot: root,
+        writeEnabled: true,
+        maxUserStorageBytes: 2 ** 24,
+        minFreeStorageBytes: 0,
+        updateManager: manager,
+        backupControls,
+      },
+      directory,
+      info.uid,
+      fontInputs(root, info.uid),
+    ),
+  );
+  onTestFinished(async () => {
+    await runtime.stop();
+    elapsed.mockRestore();
+    time.mockRestore();
+    installed.mockRestore();
+    status.mockRestore();
+    state.mockRestore();
+  });
+  runtime.start();
+  await runtime.tick();
+  wall += 30 * 86400000;
+  mono += BigInt(30 * 86400000) * 1000000n;
+  await runtime.tick();
+  expect(history().some((item) => item.retired)).toBe(false);
+  const path = backupRecords(directory);
+  const original = defined(readWorkRecords(path).backup);
+  const t = new Date().getTime();
+  const at = (seconds: number) => new Date(t + seconds * 1000).toISOString();
+  const create = {
+    id: "backup_create_" + id,
+    type: "create",
+    status: "succeeded",
+    startedAt: at(-5),
+    finishedAt: at(60),
+  };
+  const verify = {
+    id: "backup_verify_" + "b".repeat(32),
+    type: "verify",
+    status: "succeeded",
+    startedAt: at(61),
+    finishedAt: at(63),
+  };
+  const success = { active: "inactive", result: "success" };
+  const valid = {
+    backup: success,
+    verification: success,
+    verificationOutcome: "succeeded",
+    latestPairIds: { create: create.id, verify: verify.id },
+    latestVerification: { archive, verifiedAt: at(62) },
+    auditOperations: [verify, create],
+  };
+  const skipped = async () => {
+    await runtime.tick();
+    expect(history().some((item) => item.retired)).toBe(false);
+  };
+  response = valid;
+  await skipped(); // Legacy finished, without a bound archive.
+  expect(reason()).toBe("run_record_unknown");
+  for (const invalid of [
+    { invocationId: "c".repeat(32) },
+    { archive: "old" },
+    { generation: "previous" },
+    { slotId: "d".repeat(64) },
+    { slotId: null },
+    { readersExited: false },
+    { readyAt: at(64) },
+    { published: ["replaced"] },
+    { release: ["old"] },
+    { directory: ["other"] },
+  ]) {
+    expect(
+      saveWorkRecord(path, "backup", {
+        ...original,
+        archiveReady: { ...archiveReady, ...invalid },
+      }),
+    ).toBe(true);
+    await skipped();
+    expect(reason()).toBe(
+      "readersExited" in invalid
+        ? "upload_protection_unknown"
+        : "run_record_unknown",
+    );
+  }
+  expect(saveWorkRecord(path, "backup", { ...original, archiveReady })).toBe(
+    true,
+  );
+  for (const invalid of [
+    { backup: { active: "activating", invocationId: id } },
+    { backup: { ...success, invocationId: "d".repeat(32) } },
+    { verification: { ...success, invocationId: "d".repeat(32) } },
+    { verification: { active: "activating", result: "success" } },
+    { verificationOutcome: "failed" },
+    { latestPairIds: undefined },
+    { auditOperations: [verify, { ...create, status: "unconfirmed" }] },
+    { latestVerification: { archive, verifiedAt: at(-1) } },
+  ]) {
+    response = { ...valid, ...invalid };
+    await skipped();
+    expect(reason()).toBe("run_record_unknown");
+  }
+  response = valid;
+  renameSync(join(root, archive), join(root, archive + ".hidden"));
+  await skipped();
+  expect(reason()).toBe("run_record_unknown");
+  renameSync(join(root, archive + ".hidden"), join(root, archive));
+  archiveReady = publication();
+  expect(saveWorkRecord(path, "backup", { ...original, archiveReady })).toBe(
+    true,
+  );
+  host.verificationDrained.mockReturnValue(false);
+  await skipped();
+  expect(reason()).toBe("legacy_writers_unknown");
+  host.verificationDrained.mockReturnValue(true);
+  host.current.mockReturnValue(false);
+  await skipped();
+  host.current.mockReturnValue(true);
+  host.deployedAt = t;
+  await skipped();
+  expect(reason()).toBe("run_record_unknown");
+  host.deployedAt = 0;
+  state.mockResolvedValueOnce({
+    ...idle,
+    updater: { ...idle.updater, pending: true },
+  });
+  await skipped();
+  status.mockClear();
+  status.mockRejectedValueOnce(new Error("Busy"));
+  await skipped();
+  expect(reason()).toBe("exclusion_unavailable");
+  guard.current.mockReturnValueOnce(false);
+  await skipped();
+  expect(reason()).toBe("exclusion_unavailable");
+  // A lost socket holder after the seal was inserted must roll back the
+  // whole transaction, including the seal. A later pass can try again.
+  let lost = false;
+  guard.current.mockImplementation(() => {
+    if (db.raw.prepare("SELECT 1 FROM font_generation_retirements").get())
+      lost = true;
+    return !lost;
+  });
+  guard.release.mockClear();
+  await skipped();
+  expect(lost).toBe(true);
+  expect(guard.release).toHaveBeenCalledOnce();
+  expect(
+    db.raw.prepare("SELECT 1 FROM font_generation_retirements").get(),
+  ).toBeUndefined();
+  guard.current.mockReturnValue(true);
+  state.mockResolvedValueOnce(idle).mockResolvedValueOnce({
+    ...idle,
+    updater: { ...idle.updater, pending: true },
+  });
+  await skipped();
+  status.mockClear();
+  const run = await acquireBackupRun(directory);
+  try {
+    await skipped();
+    expect(status).not.toHaveBeenCalled();
+    expect(reason()).toBe("exclusion_unavailable");
+  } finally {
+    await run.release();
+  }
+  if (upload === "running") {
+    response = {
+      ...valid,
+      backup: { active: "activating", invocationId: id },
+      auditOperations: [
+        verify,
+        { ...create, status: "running", finishedAt: undefined },
+      ],
+    };
+    expect(
+      saveWorkRecord(path, "backup", { ...original, state: "running" }),
+    ).toBe(true);
+    await skipped();
+    expect(
+      saveWorkRecord(path, "backup", {
+        ...original,
+        state: "running",
+        archiveReady,
+      }),
+    ).toBe(true);
+  } else if (upload === "failed") {
+    response = {
+      ...valid,
+      backup: { active: "failed", result: "exit-code", invocationId: id },
+      auditOperations: [
+        verify,
+        { ...create, status: "failed", finishedAt: at(65) },
+      ],
+    };
+    expect(
+      saveWorkRecord(path, "backupFailure", {
+        invocationId: id,
+        reason: "other",
+      }),
+    ).toBe(true);
+  }
+  const afterUpload = response;
+  response = { ...afterUpload, verificationOutcome: "failed" };
+  await skipped();
+  response = afterUpload;
+  await runtime.tick();
+  if (upload === "failed")
+    expect(readWorkRecords(path).backupFailure).toEqual({
+      invocationId: id,
+      reason: "other",
+    });
+  expect(status).toHaveBeenCalledWith(expect.any(Function));
+  expect(guard.release).toHaveBeenCalled();
+  expect(reason()).toBeUndefined();
+  expect(history().map((item) => item.retired)).toEqual([false, false, true]);
+  checkDatabase(db);
+}

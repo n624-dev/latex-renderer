@@ -4,17 +4,17 @@ category: Solução de problemas e segurança
 title: Solução de problemas
 description: Diagnostique falhas de login, instalação, conversão e download.
 navOrder: 60
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "f17f1cf05f86"
-translatedFrom: "f40fa9b80af6"
+revision: "0f08228b0204"
+translatedFrom: "ff0af188ed88"
 ---
 
 ## Por onde começar {#確認する順序}
 
 1. **Consulte o [estado do serviço](/status/)** para verificar se há incidente geral ou manutenção.
 2. **Confira o trabalho existente.** Se já iniciou uma conversão, abra o mesmo trabalho no **Histórico** ou execute `n624-latex jobs get <jobId>` na CLI.
-3. **Consulte os diagnósticos e o registro.** Na web, abra os diagnósticos na página de resultados. Na CLI, consulte `.render/errors.json` e o registro detalhado `.render/compile.log`.
+3. **Consulte os diagnósticos e o registro.** Na web, abra os diagnósticos na página de resultados. Na CLI, consulte `.render/errors.json` e o registro detalhado `.render/compile.log`. Se houver um erro em um arquivo gerado, corrija o arquivo de origem indicado no diagnóstico.
 
 Abra [Notificações](/admin/notifications/) no menu de administração para ver os problemas em aberto e o histórico. O número indica quantas notificações em aberto ainda não foram lidas. Use o link de cada uma para investigar. Marcar como lida para todos não encerra o problema.
 
@@ -95,6 +95,8 @@ No gateway MCP público e no agente, verifique também se `GATEWAY_MAX_*` ou `RE
 
 Um trabalho que aguarda recursos do servidor permanece na fila e começa automaticamente quando as condições são atendidas. A espera por si só não o faz falhar. Você pode cancelá-lo se não precisar mais dele.
 
+Quando o Worker está em repouso e não há trabalhos na fila, é normal que a última medição seja antiga. Os recursos serão medidos novamente antes da próxima conversão.
+
 Os administradores podem ver as condições não atendidas, os valores medidos e necessários e o horário da medição em **Condição de início** na [página Sistema](/admin/system/) ou em `rendering.admission` de `n624-latex admin system status --json`. Para examinar o servidor, execute estes comandos.
 
 ```sh
@@ -106,7 +108,7 @@ df -i
 
 - **Há pouca RAM livre.** Pare os serviços desnecessários ou adicione RAM. Se a RAM livre necessária exceder a RAM do servidor, nenhum trabalho poderá começar. Nesse caso aparece um aviso; revise a configuração.
 - **A pressão está alta.** Procure backups, cópias grandes e uso de swap com `vmstat 5`. Descubra a causa antes de aumentar um limite.
-- **Uma medição falha.** Se não for possível ler o PSI, os trabalhos aguardam até 30 segundos e depois começam sem essa verificação. A página mostra **não verificada**.
+- **Uma medição falha.** Se não for possível ler o PSI, os trabalhos aguardam até 30 segundos e depois começam sem essa verificação. A página mostra **Sem medição**.
 
 ## Solicitar ajuda {#問い合わせ}
 

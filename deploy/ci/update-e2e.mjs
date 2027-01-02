@@ -102,7 +102,8 @@ const transitionHost = variant === "transition";
 const servingGuest = process.env.HTTPS_PREDECESSOR_GUEST;
 if (servingGuest !== undefined)
   assert(transitionHost && ["true", "false"].includes(servingGuest));
-const currentStable = variant === "current-stable";
+const stableHost = variant === "stable-host";
+const currentStable = variant === "current-stable" || stableHost;
 const predecessorTag = process.env.CI_UPDATE_PREDECESSOR_TAG;
 const predecessor = isPredecessorBaseline(variant);
 const legacy = variant === "legacy";
@@ -283,9 +284,10 @@ async function runUpdate() {
   await probe.body?.cancel();
   assert.equal(probe.status, 403);
   assert.equal(probe.headers.get("x-ci-relay"), "denied");
-  const stage = transitionHost
-    ? (await import("./test-hosts/transition.mjs")).stage
-    : async () => {};
+  const stage =
+    transitionHost || stableHost
+      ? (await import("./test-hosts/transition-stage.mjs")).stage
+      : async () => {};
   await stage("candidate-verification");
   const attestationBundle = join(root, "candidate-attestation.jsonl");
   for (const [path, maximum] of [
@@ -587,6 +589,16 @@ async function runUpdate() {
   if (predecessor) await seedPredecessorSettings();
   await stage("classic-deploy");
   await maintenance.pause();
+  const hostChecks = stableHost
+    ? await (
+        await import("./test-hosts/stable-host.mjs")
+      ).stableHostChecks({
+        run,
+        target,
+        maintenance,
+        baseline: { ...baseline, tag: baselineTag },
+      })
+    : undefined;
   await deploy(
     (seed ?? baseline).source,
     seed ? { ...seed, tag: seedTag } : { ...baseline, tag: baselineTag },
@@ -754,6 +766,7 @@ async function runUpdate() {
     ]);
   }
   await stage("baseline-smoke");
+  await hostChecks?.configureBaseline();
   // Persist a real owner, DB record and storage data before candidate update.
   const password = "/etc/latex-renderer/ci/password";
   await writeFile(password, randomBytes(32).toString("base64url"), {
@@ -791,30 +804,14 @@ async function runUpdate() {
     ? readPredecessorFixture(await expectedSchema(baseline.source))
     : null;
   if (fixture) await verifyPredecessorFixture(fixture, fixture.schema);
-  if (currentStable) {
-    const { updateFromCurrentStable } = await import("./current-stable.mjs");
-    return updateFromCurrentStable({
-      root,
-      run,
-      slots,
-      target,
-      maintenance,
-      completeDeferredRuntimeRebuild,
-      baseline: { ...baseline, tag: baselineTag },
-      activationDropIn,
-      fixture,
-      passwordFile: password,
-      data,
-      sentinel,
-    });
-  }
   const compactOrigin = variant === "compact-origin";
   let compactControllerPid;
   let compactControllerReady;
   let originalIdleLines = [];
   if (
     compactOrigin ||
-    (transitionHost && process.env.TRANSITION_MODE === "compact")
+    (transitionHost && process.env.TRANSITION_MODE === "compact") ||
+    (stableHost && process.env.TRANSITION_MODE === "compact")
   ) {
     await stage("compact-reconcile");
     const path = "/etc/latex-renderer/renderer.env";
@@ -872,6 +869,24 @@ async function runUpdate() {
           "Compact baseline must retain both the live controller and listener",
         );
     compactControllerPid = readCompactControllerPid();
+  }
+  if (currentStable) {
+    const { updateFromCurrentStable } = await import("./current-stable.mjs");
+    return updateFromCurrentStable({
+      root,
+      run,
+      slots,
+      target,
+      maintenance,
+      completeDeferredRuntimeRebuild,
+      baseline: { ...baseline, tag: baselineTag },
+      activationDropIn,
+      fixture,
+      passwordFile: password,
+      data,
+      sentinel,
+      hostChecks,
+    });
   }
   if (transitionHost) {
     const { pauseTransition } = await import("./test-hosts/transition.mjs");

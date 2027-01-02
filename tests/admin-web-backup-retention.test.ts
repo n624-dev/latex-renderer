@@ -4,10 +4,8 @@ import {
   createAdminMessage,
   validateAdminCatalogs,
 } from "../apps/admin-web/src/admin-messages.js";
-import {
-  archiveTime,
-  createBackups,
-} from "../apps/admin-web/src/browser/admin/backups.js";
+import { createBackups } from "../apps/admin-web/src/browser/admin/backups.js";
+import { archiveTime } from "../apps/admin-web/src/browser/format.js";
 import { createControls } from "../apps/admin-web/src/browser/admin/controls.js";
 
 vi.mock(
@@ -19,6 +17,17 @@ vi.mock(
     managementRefresh: () => ({ watch: vi.fn() }),
   }),
 );
+
+it.each([
+  [0, 0],
+  [1, 1],
+  [12, 1],
+])("labels %i shorter deadlines and %i immediate expirations", (count, now) => {
+  const t = createAdminMessage(adminCatalog("en"));
+  expect(t("cleanupImpact", { count, now, size: "1 KiB" })).toBe(
+    `Deadlines to shorten: ${count}. Items expiring immediately: ${now}. Estimated space freed at cleanup: 1 KiB.`,
+  );
+});
 
 const retentionStatus = {
   schedule: "custom",
@@ -93,11 +102,85 @@ it.each([
     expect(root.innerHTML).toContain('data-icon="failure"');
     expect(root.innerHTML).not.toContain('data-icon="success"');
     expect(root.innerHTML).toContain(previous.verifiedAt);
-    expect(root.innerHTML).toContain(labels.backupOther);
-    expect(root.innerHTML).toContain(labels.backupNotVerified);
+    expect(root.innerHTML).not.toContain("A different backup");
+    expect(root.innerHTML.includes(labels.backupNotVerified)).toBe(
+      operation === "backup",
+    );
+    expect(root.innerHTML).not.toContain("exit-code");
     expect(root.innerHTML).not.toContain(labels.latestVerified);
   },
 );
+
+it.each([
+  ["waiting", undefined, "failed", "backupVerificationWaiting", "waiting"],
+  ["after_backup", undefined, "active", "backupChecking", "processing"],
+  ["unknown", undefined, "failed", "backupVerificationUnknown", "info"],
+  ["no_key", undefined, "failed", "backupNoKey", "info"],
+  ["after_backup", "failed", "failed", "backupCheckFailed", "failure"],
+  ["after_backup", "succeeded", "failed", "latestVerified", "success"],
+  ["disabled", undefined, "inactive", "backupNotVerified", "info"],
+] as const)(
+  "uses the shared outcome for %s, %s, %s even with an earlier receipt",
+  async (automaticVerification, verificationOutcome, active, key, icon) => {
+    const archive = "latex-renderer-2026-01-01T00-00-00.000Z.tar.age";
+    const root = await renderBackups((path) =>
+      Promise.resolve(
+        path === "/backups/status"
+          ? {
+              backup: { active: "inactive", result: "success" },
+              verification: { active, result: "exit-code" },
+              automaticVerification,
+              verificationOutcome,
+              latestVerification: {
+                archive,
+                verifiedAt: "2026-01-01T01:00:00.000Z",
+              },
+            }
+          : {
+              ...retentionStatus,
+              latestBackup: { archive, modifiedAt: "2026-01-01T00:01:00.000Z" },
+            },
+      ),
+    );
+    expect(root.innerHTML).toContain(adminCatalog("en")[key]);
+    expect(root.innerHTML).toContain(`data-icon="${icon}"`);
+    expect(root.innerHTML).not.toContain(archive);
+    if (icon !== "failure")
+      expect(root.innerHTML).not.toMatch(
+        /data-icon="(?:failure|partial|warning)"/,
+      );
+  },
+);
+
+it("does not apply a successful outcome for a previous archive to a newer inventory", async () => {
+  const idle = { active: "inactive", result: "success" };
+  const root = await renderBackups((path) =>
+    Promise.resolve(
+      path === "/backups/status"
+        ? {
+            backup: idle,
+            verification: idle,
+            automaticVerification: "after_backup",
+            verificationOutcome: "succeeded",
+            latestVerification: {
+              archive: "latex-renderer-2026-01-01T00-00-00.000Z.tar.age",
+              verifiedAt: "2026-01-01T01:00:00.000Z",
+            },
+          }
+        : {
+            ...retentionStatus,
+            latestBackup: {
+              archive: "latex-renderer-2026-01-02T00-00-00.000Z.tar.age",
+              modifiedAt: "2026-01-02T00:00:00.000Z",
+            },
+          },
+    ),
+  );
+  expect(root.innerHTML).toContain(
+    adminCatalog("en").backupVerificationUnknown,
+  );
+  expect(root.innerHTML).not.toContain(adminCatalog("en").latestVerified);
+});
 
 it.each([false, true])(
   "keeps backup actions usable without suggested limits (retention unavailable=%s)",

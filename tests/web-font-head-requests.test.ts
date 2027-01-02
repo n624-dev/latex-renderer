@@ -32,6 +32,42 @@ const largestFonts = publicWebFontFiles
   .slice(0, 2);
 
 describe("bundled web font delivery", () => {
+  it("only caches successful requests for registered hash names for a year", async () => {
+    const app = createWebApp(dist);
+    const stylesheet = publicWebFontFiles.find((file) =>
+      file.path.endsWith(".css"),
+    );
+    if (!stylesheet) throw new Error("Missing font stylesheet");
+    const rejected = await app.request("/" + stylesheet.path, {
+      method: "POST",
+    });
+    expect(rejected.status).toBeGreaterThanOrEqual(400);
+    expect(rejected.headers.get("cache-control")).toContain("no-store");
+    for (const method of ["GET", "HEAD"]) {
+      for (const { path } of publicWebFontFiles) {
+        const response = await app.request("/" + path, { method });
+        expect(response.status).toBe(200);
+        expect(response.headers.get("cache-control")).toBe(
+          path.endsWith(".txt")
+            ? "public, max-age=0, must-revalidate"
+            : "public, max-age=31536000, immutable",
+        );
+        await response.arrayBuffer();
+      }
+      for (const name of [
+        "inter.css",
+        "inter.woff2",
+        "removed.0123456789abcdef.css",
+        "removed.0123456789abcdef.woff2",
+        "manifest.json",
+      ]) {
+        const response = await app.request("/assets/fonts/" + name, { method });
+        expect(response.status).toBe(404);
+        expect(response.headers.get("cache-control")).toContain("no-store");
+      }
+    }
+  });
+
   it("has bundled fonts larger than one stream read", () => {
     expect(largestFonts.length).toBeGreaterThan(0);
   });

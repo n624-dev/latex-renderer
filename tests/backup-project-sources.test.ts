@@ -53,7 +53,10 @@ import {
 } from "../deploy/scripts/backup-source-protection.mjs";
 import {
   applyBackupRetention,
+  backupRetentionPreviewToken,
+  backupRetentionSettingKey,
   readVerificationReceipt,
+  runPostBackupRetention,
 } from "../deploy/scripts/backup-retention.mjs";
 import {
   backupRecords,
@@ -71,7 +74,7 @@ import {
   registration,
   unpackedRegistration,
 } from "./helpers/font-evidence.js";
-import { packGeneration } from "./fixtures/font-pack-generation.js";
+import { fontGeneration } from "./fixtures/font-generation.js";
 import { fontDeclaration, fontFile } from "./helpers/fonts.js";
 
 const roots: string[] = [];
@@ -752,15 +755,42 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       );
     });
 
-    it("round-trips the official dependency closure and rejects damaged detached evidence", async () => {
+    it("rejects a development font database even with a matching archive digest", () => {
+      const fixture = backupFixture();
+      const backup = runBackup(fixture);
+      expect(backup.status, backup.stderr).toBe(0);
+      const live = readFileSync(fixture.databasePath);
+      const work = decryptBackup(fixture);
+      const databasePath = join(work, "renderer.sqlite3");
+      updateDatabase(
+        { ...fixture, databasePath },
+        "ALTER TABLE font_registration_evidence DROP COLUMN record_sha256",
+      );
+      const bytes = readFileSync(databasePath);
+      const manifest = readManifest(work);
+      manifest.database = {
+        size: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+      };
+      writeFileSync(join(work, "manifest.json"), JSON.stringify(manifest));
+      const restored = runRestore(fixture, encryptBackup(fixture, work));
+      expect(restored.status).not.toBe(0);
+      expect(restored.stderr).toContain("development build");
+      expect(restored.stderr).toContain(
+        "same verified v1.12.x backup (schema 063)",
+      );
+      expect(readFileSync(fixture.databasePath).equals(live)).toBe(true);
+    });
+
+    it("round-trips a staged source registration and rejects damaged evidence", async () => {
       const fixture = backupFixture();
       const db = new RendererDatabase(fixture.databasePath);
       const { storageRoot } = fixture;
       let proof: string;
       try {
-        const op = packGeneration(db, storageRoot, backupActor.userId).start();
+        const op = fontGeneration(db, storageRoot, backupActor.userId).start();
         await op.stage();
-        proof = op.current.pin.bundle.sha256;
+        proof = op.evidence.sha256;
       } finally {
         db.close();
       }
@@ -2623,6 +2653,121 @@ syncBuiltinESMExports();
       30000,
     );
 
+    it.each([
+      ["upload", ["--create-only"]],
+      ["upload", []],
+      ["publication", ["--create-only"]],
+    ] as const)(
+      "keeps the failure and prunes local archives only after creation completes, on %s failure with %j",
+      async (stage, args) => {
+        const { fixture, environment, name, receipt, checkPrevious } =
+          verifiedGeneration();
+        const limits = {
+          maxAgeDays: 36_500,
+          maxGenerations: 2,
+          maxTotalBytes: Number.MAX_SAFE_INTEGER,
+        };
+        const database = new RendererDatabase(fixture.databasePath);
+        try {
+          const confirmedAt = new Date().toISOString();
+          database.settings.upsert(
+            backupRetentionSettingKey,
+            {
+              ...limits,
+              confirmedAt,
+              confirmedBy: "owner",
+              previewToken: backupRetentionPreviewToken(limits, { delete: [] }),
+            },
+            backupActor.userId,
+            confirmedAt,
+          );
+        } finally {
+          database.close();
+        }
+        const state = join(dirname(receipt), "retention.json");
+        const activated = await runPostBackupRetention({
+          databasePath: fixture.databasePath,
+          directory: fixture.backupDirectory,
+          receiptPath: receipt,
+          log: () => {},
+          writeState: (path, run) => {
+            writeFileSync(path, JSON.stringify(run), { mode: 0o640 });
+            return Promise.resolve();
+          },
+        });
+        expect(activated).toMatchObject({ status: "succeeded", deleted: [] });
+        const unverified = [
+          "latex-renderer-2025-01-02T00-00-00.000Z.tar.age",
+          "latex-renderer-2025-01-03T00-00-00.000Z.tar.age",
+        ];
+        for (const copy of unverified)
+          copyFileSync(
+            join(fixture.backupDirectory, name),
+            join(fixture.backupDirectory, copy),
+          );
+        // The installed state belongs to root.
+        const rootState = `
+          import fs from "node:fs/promises";
+          import { syncBuiltinESMExports } from "node:module";
+          const { lstat } = fs;
+          fs.lstat = async (path, ...args) => {
+            const info = await lstat(path, ...args);
+            if (${JSON.stringify([receipt, state])}.includes(path)) info.uid = 0;
+            return info;
+          };
+          syncBuiltinESMExports();
+        `;
+        const coordination = join(fixture.root, "coordination");
+        mkdirSync(coordination);
+        const invocationId = "a".repeat(32);
+        const result = runBackup(
+          fixture,
+          {
+            ...environment,
+            NODE_OPTIONS: `${environment.NODE_OPTIONS} --import=data:text/javascript,${encodeURIComponent(rootState)}`,
+            INVOCATION_ID: invocationId,
+            BACKUP_SOURCE_COORDINATION_DIR: coordination,
+            ...(stage === "upload"
+              ? { BACKUP_UPLOAD_EXECUTABLE: "/bin/false" }
+              : { FAIL_BACKUP_LINK: "ENOSPC" }),
+          },
+          undefined,
+          undefined,
+          [...args],
+        );
+        expect(result.status, result.stderr).toBe(1);
+        expect(result.stdout).toBe("");
+        const records = readWorkRecords(backupRecords(coordination));
+        if (stage === "upload" && args.length > 0) {
+          expect(records.backup?.archiveReady?.invocationId).toBe(invocationId);
+          expect(readdirSync(fixture.backupDirectory)).toContain(
+            records.backup?.archiveReady?.archive,
+          );
+        } else expect(records.backup?.archiveReady).toBeUndefined();
+        expect(records).toMatchObject({
+          backup: { state: "finished" },
+          backupFailure: {
+            invocationId,
+            reason: stage === "upload" ? "other" : "insufficient_space",
+          },
+        });
+        const remaining = readdirSync(fixture.backupDirectory).sort();
+        if (stage === "upload") {
+          expect(result.stderr).toContain("/bin/false failed");
+          // The new archive and the last verified one fill both generations.
+          expect(remaining).toHaveLength(2);
+          expect(remaining).toContain(name);
+          for (const copy of unverified) expect(remaining).not.toContain(copy);
+        } else {
+          expect(result.stderr).not.toContain("backup.retention");
+          expect(remaining).toEqual([name, ...unverified]);
+        }
+        rmSync(state);
+        checkPrevious();
+      },
+      30000,
+    );
+
     it("fails verify-latest when the check passes but ENOSPC prevents recording it", () => {
       const { fixture, name, verify, checkPrevious } = verifiedGeneration();
       const newer = "latex-renderer-2025-01-02T00-00-00.000Z.tar.age";
@@ -2641,6 +2786,7 @@ syncBuiltinESMExports();
     it.each([
       ["FAIL_CHILD_AFTER_REPORT", "Injected verifier cleanup failure"],
       ["FAIL_ARCHIVE_CLOSE", "Injected archive close failure"],
+      ["EXPIRE_RECEIPT", "Backup verification timed out"],
     ])(
       "discards the buffered report on %s",
       (fault, diagnostic) => {
@@ -3889,10 +4035,11 @@ function runBackup(
   environment: NodeJS.ProcessEnv = {},
   cwd = process.cwd(),
   timeout = 15_000,
+  args: string[] = [],
 ) {
   return spawnSync(
     process.execPath,
-    [join(process.cwd(), "deploy/scripts/backup.mjs")],
+    [join(process.cwd(), "deploy/scripts/backup.mjs"), ...args],
     {
       cwd,
       encoding: "utf8",

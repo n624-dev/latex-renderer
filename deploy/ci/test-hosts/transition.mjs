@@ -284,7 +284,7 @@ export async function verifyPassiveInstall(
   }, maintenance.resume);
 }
 
-async function installPackage(run, target, maintenance) {
+export async function preparePackage(run, target) {
   const version = target.version.replace("-rc.", "~rc.");
   await writeFile(
     "/etc/apt/sources.list.d/transition.list",
@@ -292,6 +292,22 @@ async function installPackage(run, target, maintenance) {
     { flag: "wx" },
   );
   run("/usr/bin/apt-get", ["update", "--error-on=any"]);
+  return () => {
+    run("/usr/bin/apt-get", [
+      "install",
+      "--no-install-recommends",
+      "-y",
+      "n624-latex=" + version,
+    ]);
+    assert.equal(
+      output("/usr/bin/dpkg-query", "-W", "-f=${Version}", "n624-latex"),
+      version,
+    );
+  };
+}
+
+async function installPackage(run, target, maintenance) {
+  const install = await preparePackage(run, target);
   const before = await verifyPassiveInstall(
     maintenance,
     passiveSnapshot,
@@ -301,16 +317,7 @@ async function installPackage(run, target, maintenance) {
       assert.equal(active(listener), mode === "compact");
       assert(active(manager) && active(timer));
       assert.equal(show(timer, "UnitFileState"), "enabled");
-      run("/usr/bin/apt-get", [
-        "install",
-        "--no-install-recommends",
-        "-y",
-        "n624-latex=" + version,
-      ]);
-      assert.equal(
-        output("/usr/bin/dpkg-query", "-W", "-f=${Version}", "n624-latex"),
-        version,
-      );
+      install();
     },
     async () => {
       await stage("lock-contention");
@@ -668,7 +675,7 @@ async function verifyLegacyServices(run) {
   await verifyBackup(run);
 }
 
-async function verifyBackup(run) {
+export async function verifyBackup(run, automatic = false) {
   const directory = "/var/lib/latex-renderer/backups";
   const before = await listBackupArchives(directory);
   const started = Date.now();
@@ -677,9 +684,31 @@ async function verifyBackup(run) {
   assert.equal(show(create, "Result"), "success");
   const after = await listBackupArchives(directory);
   const verify = "latex-renderer-backup-verify.service";
-  run("/usr/bin/systemctl", ["start", verify]);
+  if (automatic) {
+    // A manual start would hide a missing or broken OnSuccess link.
+    assert(show(create, "OnSuccess").split(/\s+/).includes(verify));
+    const deadline = Date.now() + 10 * 60_000;
+    for (;;) {
+      const state = show(verify, "ActiveState");
+      assert.notEqual(state, "failed");
+      if (state === "inactive") {
+        const receipt = await json(verificationReceiptPath).catch((error) => {
+          if (error.code !== "ENOENT") throw error;
+          return null;
+        });
+        if (Date.parse(receipt?.verifiedAt) >= started) break;
+      }
+      assert(Date.now() < deadline, "Automatic verification did not finish");
+      await delay(500);
+    }
+  } else {
+    // After recovery the predecessor still requires a manual start.
+    run("/usr/bin/systemctl", ["start", verify]);
+  }
   assert.equal(show(verify, "Result"), "success");
-  verifyNewBackup(before, after, started, await json(verificationReceiptPath));
+  const receipt = await json(verificationReceiptPath);
+  verifyNewBackup(before, after, started, receipt);
+  return receipt;
 }
 
 // Exercise both the predecessor backup during Apply and the installed
@@ -787,7 +816,98 @@ with socket.socket(socket.AF_UNIX) as client:
     }
   }
   const resume = await idleDatabase(run);
-  await withRestoration(() => verifyBackup(run), resume);
+  await withRestoration(() => verifyBackup(run, true), resume);
+}
+
+// Use the installed client and the actual socket policy. Never grant the
+// application account access to the host lock just to test contention.
+export function verifyRetirementBackup(run, slot, archive = "") {
+  const client = String.raw`
+import assert from "node:assert/strict";
+import { open } from "node:fs/promises";
+import { readSync, writeSync } from "node:fs";
+import { createBackupControls } from "./apps/admin-api/dist/routes/backups.js";
+import { installedBackup, confirmedBackup } from "./apps/admin-api/dist/services/font-backup.js";
+import { RendererDatabase, lockdownGeneration } from "./packages/database/dist/index.js";
+import { backupCoordinationDirectory as directory, backupRecords, readWorkRecords } from "./deploy/scripts/management-work.mjs";
+import { withExclusiveBackupRun } from "./deploy/scripts/backup-run-lock.mjs";
+import { withBackupLeaseState } from "./deploy/scripts/backup-source-protection.mjs";
+
+assert(process.getuid() > 0);
+const db = new RendererDatabase("/var/lib/latex-renderer/renderer.sqlite3", { readonly: true });
+const handle = await open(directory, "r");
+try {
+  const host = await installedBackup(directory, db.raw.location(), "/var/lib/latex-renderer/storage");
+  assert(host?.current() && host.verificationDrained());
+  const records = readWorkRecords(backupRecords(directory), host.uid);
+  if (process.argv[2]) assert.equal(records.backup?.archiveReady?.archive, process.argv[2]);
+  assert.equal(records.backup?.archiveReady?.readersExited, true, "The installed launcher must leave only the coordinator before upload");
+  assert.equal(records.backupFailure, undefined);
+  const pin = { handle, rootUid: 0, gid: process.getgid() };
+  assert.equal(await withExclusiveBackupRun(directory, pin, async current => {
+    let guard;
+    try {
+      const status = await createBackupControls(0).status(value => { guard = value });
+      assert(guard.current());
+      const check = confirmedBackup(directory, host, lockdownGeneration(db), process.argv[1], status);
+      assert(check?.(), "Automatic verification must match this deployment and work record");
+      return await withBackupLeaseState(directory, (state, held) => {
+        assert.equal(state.hasActiveLease, false);
+        writeSync(1, "held\n");
+        assert.equal(readSync(0, Buffer.alloc(1)), 1);
+        return current() && held() && guard.current() && host.current() && host.verificationDrained() && !!check();
+      });
+    } finally {
+      guard?.release();
+    }
+  }), true);
+} finally {
+  await handle.close();
+  db.close();
+}
+`;
+  run(
+    "/usr/bin/python3",
+    [
+      "-I",
+      "-B",
+      "-S",
+      "-c",
+      String.raw`
+import fcntl, os, pwd, subprocess, sys
+account = pwd.getpwnam("latex-renderer")
+with subprocess.Popen(
+    ["/usr/local/bin/node", "--input-type=module", "--eval", *sys.argv[1:]],
+    cwd="/opt/latex-renderer/current", user=account.pw_uid, group=account.pw_gid,
+    extra_groups=[], env={"PATH": "/usr/local/bin:/usr/bin:/bin"},
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+) as child:
+    try:
+        assert child.stdout.readline() == b"held\n"
+        for path in ("/run/latex-renderer-backup-coordination",
+                     "/run/latex-renderer-backup-coordination/snapshot.lock",
+                     "/run/latex-renderer-mutation/mutation.lock",
+                     "/var/lib/latex-renderer-backup-verification"):
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                raise AssertionError(path)
+            except BlockingIOError:
+                pass
+            finally:
+                os.close(fd)
+        child.communicate(b"1", timeout=15)
+        assert child.returncode == 0
+    finally:
+        if child.poll() is None:
+            child.kill()
+`,
+      client,
+      slot,
+      archive,
+    ],
+    { timeout: 90000 },
+  );
 }
 
 export function verifyNewBackup(before, after, started, receipt) {
@@ -983,7 +1103,10 @@ export async function resumeTransition({
     }
     return rehearseIngress(baselineRoot, stage, fixture.owner.id);
   }
-  if (idleBackup) await verifyIdleBackup(run);
+  if (idleBackup) {
+    await verifyIdleBackup(run);
+    if (target.sourceRef) verifyRetirementBackup(run, slot);
+  }
   await stage("recovery-point");
   const store = new RecoveryStore("/var/lib/latex-renderer-update-recovery");
   const { recovered, retained } = await verifyUpdateRecoveryPoint({

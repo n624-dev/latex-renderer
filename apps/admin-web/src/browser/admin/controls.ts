@@ -1,4 +1,5 @@
 import { retentionAudit } from "../../../../../packages/server-setup-core/src/retention-options.mjs";
+import { keyPermissions } from "../../key-permissions.js";
 import { siteCopy } from "../site-copy.js";
 import { openDialog, requestDialogClose } from "../dialogs.js";
 import { formatDate, formatBytes } from "../format.js";
@@ -19,7 +20,7 @@ interface PagedChoices<Item> {
   initialCursor: string | null | undefined;
   prefix: string;
   select: HTMLSelectElement;
-  label: (item: Item) => string;
+  label: (item: Item, page: readonly Item[]) => string;
   emptyLabel: string;
   include?: (item: Item) => boolean;
   clearOnLoad?: boolean;
@@ -81,7 +82,8 @@ export function createControls({
   }
   const esc = (v: unknown) =>
     textValue(v).replace(/[&<>"']/g, (c) => htmlEntities[c] ?? c);
-  function tableValue(v: unknown) {
+  function tableValue(v: unknown, kind?: "date") {
+    if (kind === "date") return `<time>${esc(v)}</time>`;
     const value = textValue(v);
     return /^(?:[a-z]+_[a-f0-9]{32}|[a-f0-9]{64}|[a-f0-9-]{36})$/.test(value)
       ? '<details class="identifier"><summary>' +
@@ -120,7 +122,7 @@ export function createControls({
   function table<Item extends object>(
     items: readonly Item[],
     cols: ReadonlyArray<
-      readonly [string, keyof Item | ((item: Item) => unknown)]
+      readonly [string, keyof Item | ((item: Item) => unknown), "date"?]
     >,
     actions: "" | ((item: Item) => string) = "",
     select = false,
@@ -159,7 +161,10 @@ export function createControls({
                   '<td role="cell" data-label="' +
                   esc(c[0]) +
                   '">' +
-                  tableValue(typeof c[1] === "function" ? c[1](x) : x[c[1]]) +
+                  tableValue(
+                    typeof c[1] === "function" ? c[1](x) : x[c[1]],
+                    c[2],
+                  ) +
                   "</td>",
               )
               .join("") +
@@ -185,10 +190,18 @@ export function createControls({
       args[0]?.preventDefault();
       if (pending) return;
       pending = true;
+      // The page behind an open modal dialog cannot be read or reached.
+      const target = args[0]?.target;
+      const dialog =
+        target && target instanceof Element
+          ? target.closest<HTMLDialogElement>("dialog[open]")
+          : null;
+      const localError = dialog?.querySelector(".dialog-error");
+      if (localError) localError.textContent = "";
       try {
         await fn(...args);
       } catch (error) {
-        err.textContent =
+        (dialog?.open && localError ? localError : err).textContent =
           error instanceof Error ? error.message : String(error);
       } finally {
         pending = false;
@@ -266,7 +279,7 @@ export function createControls({
     let cursor = initialCursor || null,
       currentQuery = "",
       loading = false;
-    next.disabled = !cursor;
+    next.hidden = next.disabled = !cursor;
 
     const isOpen = () => dialog.open;
     const load = async (reset: boolean) => {
@@ -299,7 +312,7 @@ export function createControls({
         );
         const selectedItem = page.items.find((item) => item.id === value);
         const options = accounts.map(
-          (item) => new Option(label(item), item.id),
+          (item) => new Option(label(item, accounts), item.id),
         );
         if (value && !selectedItem && selected)
           options.push(selected.cloneNode(true) as HTMLOptionElement);
@@ -320,7 +333,7 @@ export function createControls({
         loading = false;
         if (isOpen()) {
           search.disabled = false;
-          next.disabled = !cursor;
+          next.hidden = next.disabled = !cursor;
         }
       }
     };
@@ -436,11 +449,12 @@ export function createControls({
         (description
           ? '<p class="dialog-description">' + esc(description) + "</p>"
           : "") +
-        body,
-      parsed = new DOMParser().parseFromString(markup, "text/html");
+        body;
     d.className = "admin-dialog" + (wide ? " wide" : "");
     d.setAttribute("aria-labelledby", heading);
-    d.replaceChildren(...parsed.body.childNodes);
+    // Parse in the dialog's own document so mixed-direction text participates
+    // in bidi layout from the first reflow, before showModal moves focus.
+    d.innerHTML = markup;
     const credential = Boolean(d.querySelector("[data-issued-credential]"));
     requireElement<HTMLButtonElement>(d, ".dialog-close").onclick = () =>
       credential ? closeAdminDialog(d) : requestDialogClose(d);
@@ -463,7 +477,9 @@ export function createControls({
         ? "#copy-issued"
         : d.querySelector("button[type=submit].danger")
           ? "[data-dialog-cancel]"
-          : "[autofocus]",
+          : d.querySelector(".request-info")
+            ? ".dialog-close"
+            : "[autofocus]",
     });
     return { dialog: d, restore };
   }
@@ -556,7 +572,8 @@ export function createControls({
             Boolean(
               dialog.dataset.blocked ||
               dialog.dataset.changed ||
-              dialog.dataset.stale,
+              dialog.dataset.stale ||
+              button.hasAttribute("data-invalid"),
             );
       }
     };
@@ -641,15 +658,15 @@ export function createControls({
   }
   function userDetails(user: UserRow) {
     return {
-      id: user.id,
-      email: user.email ?? adminMessage("notSet"),
       display_name: user.display_name,
+      email: user.email ?? adminMessage("none"),
       role: user.role,
       status: user.status,
       authentication: linkageLabel(user),
       identities: user.identities ?? [],
-      login_name: user.credential?.login_name ?? "—",
+      login_name: user.credential?.login_name ?? null,
       last_login_at: user.last_login_at ?? adminMessage("none"),
+      id: user.id,
     };
   }
   type DetailValue = string | number | boolean | readonly unknown[];
@@ -658,19 +675,21 @@ export function createControls({
     if (!item || typeof item !== "object")
       return esc(displayLabel(textValue(item)));
     const record = item as Record<string, unknown>,
-      parts = ["name", "prefix", "provider", "issuer", "subject"].flatMap(
-        (key) => {
-          const part = record[key];
-          return typeof part === "string" && part
-            ? [key === "provider" ? displayLabel(part) : part]
-            : [];
-        },
+      parts = ["name", "prefix", "provider", "issuer"].flatMap((key) => {
+        const part = record[key];
+        return typeof part === "string" && part
+          ? [
+              `<span>${esc(key === "provider" ? displayLabel(part) : part)}</span>`,
+            ]
+          : [];
+      });
+    if (typeof record.subject === "string" && record.subject)
+      parts.push(
+        `<span><span class="muted">${esc(adminMessage("signInSourceId"))}</span> <bdi dir="ltr">${esc(record.subject)}</bdi></span>`,
       );
     if (typeof record.revoked_at === "string" && record.revoked_at)
-      parts.push(adminMessage("revokedState"));
-    return parts.length
-      ? parts.map((part) => `<span>${esc(part)}</span>`).join("")
-      : esc(textValue(record.id) || "—");
+      parts.push(`<span>${esc(adminMessage("revokedState"))}</span>`);
+    return parts.length ? parts.join("") : esc(textValue(record.id) || "—");
   }
   function detailValue(item: DetailValue) {
     if (!Array.isArray(item))
@@ -702,7 +721,7 @@ export function createControls({
     const labels: Readonly<Record<string, string>> = {
         id: adminMessage("identifier"),
         kind: adminMessage("keyType"),
-        scopes: adminMessage("scopes"),
+        scopes: adminMessage("keyPermissions"),
         owner: adminMessage("owner"),
         serviceAccount: adminMessage("serviceAccount"),
         display_name: adminMessage("displayName"),
@@ -711,7 +730,7 @@ export function createControls({
         role: adminMessage("role"),
         status: adminMessage("status"),
         authentication: adminMessage("authentication"),
-        identities: adminMessage("linkedExternalIdentities"),
+        identities: adminMessage("loginMethods"),
         login_name: adminMessage("loginName"),
         last_login_at: adminMessage("lastSignIn"),
         apiKeys: adminMessage("apiKeys"),
@@ -721,6 +740,11 @@ export function createControls({
         prefix: adminMessage("keyPrefix"),
         sourceRef: adminMessage("inputFileReference"),
         expiresAt: adminMessage("expires"),
+        openedAt: adminMessage("started"),
+        seenAt: adminMessage("notificationSeen"),
+        closedAt: adminMessage("finished"),
+        nextBackupAt: adminMessage("nextAutomaticBackup"),
+        completed_at: adminMessage("finished"),
         expires_at: adminMessage("expires"),
         created_at: adminMessage("created"),
         last_used_at: adminMessage("lastUsed"),
@@ -730,29 +754,75 @@ export function createControls({
         target_type: adminMessage("target"),
         actor_id: adminMessage("actor") + " ID",
         target_id: adminMessage("target") + " ID",
-        action: adminMessage("actions"),
+        action: adminMessage("auditEvent"),
         result: adminMessage("result"),
         reason: adminMessage("reason"),
         oldValue: adminMessage("oldValue"),
         newValue: adminMessage("newValue"),
       },
+      hasScopes = value && typeof value === "object" && "scopes" in value,
+      hasOwner = value && typeof value === "object" && "owner" in value,
+      hasAccount =
+        value && typeof value === "object" && "serviceAccount" in value,
+      // Preserve identifiers in the full JSON for diagnostics.
+      hideId =
+        value &&
+        typeof value === "object" &&
+        ("cause" in value || "apiKeys" in value || "scopes" in value),
+      hasIdentities =
+        value && typeof value === "object" && "identities" in value,
+      hasPassword =
+        value &&
+        typeof value === "object" &&
+        "login_name" in value &&
+        typeof value.login_name === "string",
       entries =
         value && typeof value === "object" && !Array.isArray(value)
-          ? Object.entries(value as Record<string, unknown>).filter(
-              (entry): entry is [string, DetailValue] => {
+          ? Object.entries(value as Record<string, unknown>)
+              .map(([key, item]): [string, unknown] => {
+                if (key === "kind" && hasScopes) {
+                  if (item === "render")
+                    return [key, adminMessage("renderingKey")];
+                  if (item === "admin")
+                    return [key, adminMessage("auditAdminKey")];
+                }
+                if (key === "scopes" && Array.isArray(item)) {
+                  const { renderScopes, adminScopes } =
+                    keyPermissions(adminMessage);
+                  const grants = [...renderScopes, ...adminScopes];
+                  return [
+                    key,
+                    item.map(
+                      (scope: unknown) =>
+                        grants.find(([id]) => scope === id)?.[1] ?? scope,
+                    ),
+                  ];
+                }
+                if (key === "identities" && Array.isArray(item) && hasPassword)
+                  return [key, ["password", ...(item as unknown[])]];
+                return [key, item];
+              })
+              .filter((entry): entry is [string, DetailValue] => {
                 const [key, item] = entry;
                 return (
+                  !(key === "owner_user_id" && hasOwner) &&
+                  !(key === "service_account_id" && hasAccount) &&
+                  !(key === "id" && hideId) &&
+                  !(
+                    hasIdentities &&
+                    (key === "authentication" || key === "id")
+                  ) &&
                   Boolean(labels[key] || /[^a-zA-Z0-9_]/.test(key)) &&
                   (typeof item === "string" ||
                     typeof item === "number" ||
                     typeof item === "boolean" ||
                     Array.isArray(item))
                 );
-              },
-            )
+              })
           : [],
       record = value as {
         action?: string;
+        completion?: { created_at?: unknown };
         metadata_json?: string;
         metadata?: unknown;
       } | null;
@@ -794,6 +864,9 @@ export function createControls({
         // The original record remains available for older log formats.
       }
     }
+    const auditPage = document.body.dataset.page === "audit";
+    if (auditPage && typeof record?.completion?.created_at === "string")
+      entries.push(["completed_at", record.completion.created_at]);
     const summary = entries.length
         ? '<dl class="details">' +
           entries
@@ -803,9 +876,9 @@ export function createControls({
                 esc(labels[key] || key) +
                 "</dt><dd>" +
                 (typeof item === "string" &&
-                key.endsWith("_at") &&
+                /(?:_at|At)$/.test(key) &&
                 Number.isFinite(Date.parse(item))
-                  ? esc(fmt(item))
+                  ? `<time>${esc(formatDate(item, document.documentElement.lang || "en", auditPage && (key === "created_at" || key === "completed_at") ? "log" : "minute"))}</time>`
                   : detailValue(item)) +
                 "</dd>",
             )
@@ -821,8 +894,6 @@ export function createControls({
             esc(adminMessage("detailedDataJson")) +
             '"></pre></details><div class="dialog-actions"><button type="button" data-detail-copy>' +
             esc(adminMessage("copyAllFields")) +
-            '</button><button type="button" data-dialog-close>' +
-            esc(adminMessage("close")) +
             "</button></div>"),
         { wide: true },
       ),
@@ -848,8 +919,6 @@ export function createControls({
           document.getSelection()?.selectAllChildren(pre);
         }
       })();
-    requireElement<HTMLButtonElement>(d, "[data-dialog-close]").onclick = () =>
-      closeAdminDialog(d);
     return d;
   }
   function clearIssuedCredential(dialog: HTMLDialogElement | null) {

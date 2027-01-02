@@ -4,10 +4,10 @@ category: Web und CLI
 title: PDF, PNG und SVG abrufen
 description: Speichern Sie das PDF, laden Sie Seitenbilder herunter und exportieren Sie Formeln und TikZ-Grafiken als SVG oder wiederholen Sie deren Extraktion.
 navOrder: 55
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.5.0"
-revision: "82ca2665b69c"
-translatedFrom: "5274f6fc75d9"
+revision: "fa663cf76392"
+translatedFrom: "f1ff3601a6e2"
 ---
 
 ## PDF öffnen und speichern {#pdf-を開く-保存する}
@@ -50,7 +50,7 @@ Standardmäßig gelten 1.200 DPI, 8.192 px pro Seite und 16 Millionen Pixel pro 
 
 ## Formeln und TikZ als SVG speichern {#数式と-tikz-を-svg-で保存する}
 
-Äußerste mathematische Ausdrücke und TikZ-Grafiken der obersten Ebene lassen sich als einzelne Vektorgrafiken extrahieren.
+Äußerste mathematische Ausdrücke und TikZ-Grafiken der obersten Ebene lassen sich als einzelne Vektorgrafiken extrahieren. Sind keine Formeln oder Diagramme zu extrahieren, gelingt die Konvertierung und die SVG-Ausgabe enthält nur `manifest.json`.
 
 - **Webanwendung.** Öffnen Sie vor der Umwandlung **Ziel und Ausgabeoptionen** und aktivieren Sie **Formeln und TikZ auch als SVG exportieren**. Laden Sie nach Abschluss der Extraktion die SVG-Dateien von der Ergebnisseite herunter.
 - **CLI.** Wandeln Sie das Dokument mit `--svg` um. Die SVGs liegen in `.render/svg/objects/`. Die Zuordnung der Zeilen in der ursprünglichen `.tex` zu den Koordinaten im PDF steht in `.render/svg/manifest.json`.

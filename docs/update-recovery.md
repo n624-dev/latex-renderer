@@ -328,17 +328,27 @@ If migration 041 ran, verify it stored that retention value on existing Jobs.
 Confirm the saved image selection, active Runtime, and configured schedule of
 the running `latex-renderer-backup.timer`.
 
-The verifier selects the newest completed backup. Identify the intended archive
-and wait for any current verification to finish. Before the request, save the
-current `latestVerification` from `n624-latex admin backup status`, then record
-the validation host's UTC time with millisecond precision
-(`node -p 'new Date().toISOString()'`) immediately before running
-`n624-latex admin backup verify`. The command queues the service asynchronously.
-Poll `n624-latex admin backup status` until `latestVerification` differs from
-the saved receipt, `latestVerification.archive` names the intended archive, and
-`latestVerification.verifiedAt` is strictly later than the recorded request time.
-If verification fails or never produces a fresh matching receipt, the release
-check fails.
+On a validation host with a local identity, record the current
+`latestVerification` and the UTC time before requesting a new backup.
+Wait for creation to succeed. Poll `n624-latex admin backup status` until
+the receipt changes, names the newest completed archive and shows a
+`verifiedAt` later than the request. Let automatic verification run first.
+The release check fails if the service fails or there is no fresh matching
+receipt. To exercise manual retries separately, run
+`n624-latex admin backup verify` and require another fresh receipt.
+
+The pre-update backup uses the installed service under exclusive host
+admission. The verifier releases work locks between attempts. Recovery
+drains creation, cleanup and audit export and can proceed while verification
+waits. The recovery point still requires its own synchronous check and local
+keys. An ordinary verification failure does not change the update result.
+
+On the first upgrade the previous service may lack the success trigger.
+The Admin API checks for a missed start at startup.
+Check the effective `OnSuccess` and the local timer calendar after deployment.
+Restoring the predecessor restores its service definitions. It needs no new
+timer or request files. Follow the existing rollback policy. The public
+gateway keeps its own backup service and keys.
 
 ## リリースコピーの中断と再試行
 

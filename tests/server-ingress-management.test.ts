@@ -1,3 +1,4 @@
+import { immutableLocation } from "../packages/server-setup-core/src/public-static-nginx.mjs";
 import {
   inspectOnlineIngress,
   ingressPolicy,
@@ -96,7 +97,7 @@ describe.each([custom, lan])("$tlsProvider ingress management", (ingress) => {
     )
     .replace(unversionedLocations, oldLocations);
 
-  it("adds only versioned zones, private OIDC locations and the local challenge to frozen standalone bytes", () => {
+  it("adds only versioned zones, immutable assets, private OIDC locations and the local challenge to frozen standalone bytes", () => {
     expect(renderGatewayRateZones(peer)).toBe(gateway);
     expect(renderPublicLocations()).toBe(unversionedLocations);
     expect(renderLegacyIngressNginx(ingress)).toBe(legacyConfig);
@@ -118,6 +119,14 @@ describe.each([custom, lan])("$tlsProvider ingress management", (ingress) => {
   }`,
     );
     const production = legacyConfig
+      .replaceAll(
+        " @latex_renderer_web;\n    add_header Strict-Transport-Security",
+        " @latex_renderer_web;\n    error_page 416 = @latex_renderer_static_range_error;\n    add_header Strict-Transport-Security",
+      )
+      .replace(
+        "\n  location / { proxy_pass",
+        immutableLocation + "\n  location / { proxy_pass",
+      )
       .replace(
         /latex_renderer_(connections|login|api_client|api_probe)(?=[: ])/g,
         "$&_v1_13_0",

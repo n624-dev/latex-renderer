@@ -58,8 +58,7 @@ export function reviewFiles(
       const answer = await io.ask();
       if (answer === null) throw exit;
       if (answer === undefined) throw back;
-      if (!/^y(es)?$/i.test(answer.trim()))
-        throw new AppError("CANCELED", t.back, 400);
+      if (answer !== "y") throw new AppError("CANCELED", t.back, 400);
     };
   if (!options.checkFiles && !options.addFile) return;
   const pending = (options.addFile ?? []).map((value) => {

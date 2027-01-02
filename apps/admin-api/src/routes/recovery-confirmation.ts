@@ -1,3 +1,4 @@
+import { brandLinks, isolatedName, type Brand } from "@latex-renderer/shared";
 import { createHash } from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
@@ -79,11 +80,12 @@ const messages: Record<DisplayLocale, { title: string; action: string }> = {
 const style =
   standalonePageStyle +
   `
-header { display:flex; align-items:center; min-block-size:var(--header); border-bottom:var(--border); padding-inline:var(--gutter); font-weight:600 }
+header { overflow-wrap:anywhere;gap:var(--space-2);display:flex; align-items:center; min-block-size:var(--header); border-bottom:var(--border); padding-inline:var(--gutter); font-weight:600 }
 main { display:grid; gap:var(--space-4); max-inline-size:calc(22rem + 2 * var(--gutter)); margin-inline:auto; padding:var(--space-6) var(--gutter) }
 main .btn { min-block-size:2.75rem }
 `;
 
+const withIcon = new WeakSet<Request>();
 const recoveryConfirmationPolicy = [
   "default-src 'none'",
   `style-src 'sha256-${createHash("sha256").update(style).digest("base64")}'`,
@@ -104,7 +106,11 @@ export const recoveryConfirmationHeaders: MiddlewareHandler = async (
     c.res.status === 200 &&
     c.res.headers.get("Content-Type")?.startsWith("text/html;")
   ) {
-    c.header("Content-Security-Policy", recoveryConfirmationPolicy);
+    c.header(
+      "Content-Security-Policy",
+      recoveryConfirmationPolicy +
+        (withIcon.has(c.req.raw) ? "; img-src 'self'" : ""),
+    );
     c.header("X-Robots-Tag", "noindex, nofollow");
     c.res.headers.append(
       "Vary",
@@ -135,7 +141,12 @@ export function wantsRecoveryPage(headers: Headers): boolean {
   );
 }
 
-export function recoveryConfirmation(c: Context, authorizationUrl: string) {
+export function recoveryConfirmation(
+  c: Context,
+  authorizationUrl: string,
+  brand: Brand,
+) {
+  if (brand.icon) withIcon.add(c.req.raw);
   const locale = resolveDisplayLocale({
     saved: getCookie(c, "latex_renderer_locale"),
     preferred: preferredDisplayLanguages(c.req.header("Accept-Language")),
@@ -144,8 +155,8 @@ export function recoveryConfirmation(c: Context, authorizationUrl: string) {
   const provider = new URL(authorizationUrl).origin;
   return html`<!doctype html><html lang="${locale}"><head>
     <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>${title} | LaTeX Renderer</title><style>${raw(style)}</style>
-    </head><body><header>LaTeX Renderer</header>
+    <title>${title} | ${isolatedName(brand.name)}</title>${brand.icon ? raw(brandLinks(brand)) : ""}<style>${raw(style)}</style>
+    </head><body><header>${brand.icon ? html`<img width="22" height="22" alt="" src="${brand.icon}">` : ""}<bdi>${brand.name}</bdi></header>
     <main><h1>${title}</h1><p id="provider"><bdi>${provider}</bdi></p>
     <a class="btn primary" href="${authorizationUrl}" rel="noreferrer noopener" referrerpolicy="no-referrer" aria-describedby="provider">${action}</a>
     </main></body></html>`;

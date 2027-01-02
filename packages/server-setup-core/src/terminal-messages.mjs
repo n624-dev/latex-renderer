@@ -4,9 +4,11 @@ const catalogs = {
     pickKeys: "Use {keys} and Enter, or type a number",
     pickDownload: "Choose a document to download",
     pickTarget: "Choose a target",
-    deleteTarget: "This will delete {target}. This cannot be undone.",
-    deleteQuestion: "Delete?",
-    irreversible: "{action} — {target}. This cannot be undone.",
+    deleteTarget: "Delete {target}? This cannot be undone.",
+    cannotUndo: "This cannot be undone.",
+    signInSource: "Sign-in provider",
+    signInSourceId: "ID at provider",
+    email: "Email",
     publicAddress: "Public address",
     plannedAction: "Action",
     empty: "None",
@@ -15,7 +17,7 @@ const catalogs = {
     keyInUse: "In use. Cannot remove.",
     planHelp:
       "In a terminal, omit {option} to review the plan and type y to apply.",
-    applyQuestion: "Apply these changes?",
+    retentionQuestion: "Apply these retention settings?",
     approvalHelp:
       "In a terminal, omit --approval to review and type y to apply.",
     archiveHelp:
@@ -131,6 +133,10 @@ const catalogs = {
       "Set at most one PNG size option ({options}) to a positive integer within its range.",
     pngTarget: "To set the PNG size, specify {option}.",
     engine: "The default engine is LuaLaTeX.",
+    keyUnreadable:
+      "The saved admin key could not be read. Save it again with {command}.",
+    keyPowerShell:
+      "Windows PowerShell could not save or read the admin key. Check that {program} runs on this computer, or set the key in {variable}.",
     noCredential: "No admin key is available. Save one with {command}.",
     origin:
       "The Admin API origin is not trusted. Check the URL and the allowed origins in {variable}.",
@@ -400,9 +406,11 @@ const catalogs = {
     pickKeys: "{keys}で選んでEnter、または番号を入力",
     pickDownload: "ダウンロードする文書を選んでください",
     pickTarget: "対象を選んでください",
-    deleteTarget: "{target}を削除します。元に戻せません。",
-    deleteQuestion: "削除しますか？",
-    irreversible: "{target}に「{action}」を実行します。元に戻せません。",
+    deleteTarget: "{target}を削除しますか？ 元に戻せません。",
+    cannotUndo: "元に戻せません。",
+    signInSource: "ログイン元",
+    signInSourceId: "ログイン元のID",
+    email: "メール",
     publicAddress: "公開アドレス",
     plannedAction: "行うこと",
     empty: "なし",
@@ -410,7 +418,7 @@ const catalogs = {
     next: "続きを見る",
     keyInUse: "使用中のため削除できません。",
     planHelp: "端末では {option} を省くと計画が表示され、y で適用できます。",
-    applyQuestion: "この内容で変更しますか？",
+    retentionQuestion: "この保存設定を適用しますか？",
     approvalHelp:
       "端末で --approval を省くと、内容を確認して y で適用できます。",
     archiveHelp:
@@ -531,6 +539,10 @@ const catalogs = {
       "PNG のサイズ指定は {options} のうち1つまでです。範囲内の正の整数を指定してください。",
     pngTarget: "PNG のサイズを指定するには {option} が必要です。",
     engine: "既定のエンジンは LuaLaTeX です。",
+    keyUnreadable:
+      "保存した管理用キーを読み込めませんでした。{command} でキーを保存し直してください。",
+    keyPowerShell:
+      "Windows PowerShell で管理用キーを保存または読み込みできませんでした。このPCで {program} が動くか確認するか、{variable} にキーを設定してください。",
     noCredential:
       "管理用のキーがありません。{command} でキーを保存してください。",
     origin:
@@ -825,9 +837,11 @@ const catalogs = {
     pickKeys: "用{keys}选择后按 Enter，或输入编号",
     pickDownload: "请选择要下载的文档",
     pickTarget: "请选择目标",
-    deleteTarget: "将删除{target}。无法撤销。",
-    deleteQuestion: "删除吗？",
-    irreversible: "将对{target}执行“{action}”。无法撤销。",
+    deleteTarget: "是否删除{target}？ 无法撤销。",
+    cannotUndo: "无法撤销。",
+    signInSource: "登录来源",
+    signInSourceId: "登录来源的 ID",
+    email: "电子邮箱",
     publicAddress: "公开地址",
     plannedAction: "操作",
     empty: "无",
@@ -835,7 +849,7 @@ const catalogs = {
     next: "更多",
     keyInUse: "正在使用，无法删除。",
     planHelp: "在终端中省略 {option} 可查看计划，输入 y 应用。",
-    applyQuestion: "应用这些更改吗？",
+    retentionQuestion: "是否应用这些保留设置？",
     approvalHelp: "在终端中省略 --approval 可查看更改，输入 y 应用。",
     archiveHelp: "在终端中省略 --approval 后，准确输入备份名称即可恢复。",
     pickHelp: "在终端中省略 ID，用 上下方向键 和 Enter 选择。按 Esc 取消。",
@@ -938,6 +952,9 @@ const catalogs = {
       "PNG 尺寸选项（{options}）最多只能指定一项。请输入允许范围内的正整数。",
     pngTarget: "要设置 PNG 尺寸，请指定 {option}。",
     engine: "默认引擎为 LuaLaTeX。",
+    keyUnreadable: "无法读取已保存的管理密钥。请用 {command} 重新保存。",
+    keyPowerShell:
+      "Windows PowerShell 无法保存或读取管理密钥。请检查此电脑能否运行 {program}，或在 {variable} 中设置密钥。",
     noCredential: "没有可用的管理密钥。请用 {command} 保存密钥。",
     origin:
       "管理 API 的来源不受信任。请检查服务器网址和 {variable} 中允许的来源。",
@@ -1164,9 +1181,11 @@ const catalogs = {
     pickKeys: "{keys}로 선택 후 Enter 또는 번호 입력",
     pickDownload: "다운로드할 문서를 선택하세요",
     pickTarget: "대상을 선택하세요",
-    deleteTarget: "{target}을 삭제합니다. 되돌릴 수 없습니다.",
-    deleteQuestion: "삭제할까요?",
-    irreversible: "{target}에 {action} 작업을 실행합니다. 되돌릴 수 없습니다.",
+    deleteTarget: "{target}을 삭제할까요? 되돌릴 수 없습니다.",
+    cannotUndo: "되돌릴 수 없습니다.",
+    signInSource: "로그인 제공자",
+    signInSourceId: "로그인 제공자의 ID",
+    email: "이메일",
     publicAddress: "공개 주소",
     plannedAction: "작업",
     empty: "없음",
@@ -1174,7 +1193,7 @@ const catalogs = {
     next: "더 보기",
     keyInUse: "사용 중이어서 삭제할 수 없습니다.",
     planHelp: "터미널에서 {option} 없이 계획을 확인하고 y를 입력해 적용하세요.",
-    applyQuestion: "이 변경을 적용할까요?",
+    retentionQuestion: "이 보관 설정을 적용할까요?",
     approvalHelp: "터미널에서 --approval을 생략하면 검토 후 y로 적용합니다.",
     archiveHelp:
       "터미널에서 --approval을 생략한 뒤 백업 이름을 정확히 입력하면 복원합니다.",
@@ -1290,6 +1309,10 @@ const catalogs = {
       "PNG 크기 옵션({options})은 하나만 쓸 수 있습니다. 허용 범위의 양의 정수를 입력하세요.",
     pngTarget: "PNG 크기를 설정하려면 {option} 옵션을 지정하세요.",
     engine: "기본 엔진은 LuaLaTeX입니다.",
+    keyUnreadable:
+      "저장된 관리 키를 읽지 못했습니다. {command} 명령으로 키를 다시 저장하세요.",
+    keyPowerShell:
+      "Windows PowerShell에서 관리 키를 저장하거나 읽지 못했습니다. 이 컴퓨터에서 {program} 파일이 실행되는지 확인하거나 {variable}에 키를 설정하세요.",
     noCredential: "관리 키가 없습니다. {command} 명령으로 키를 저장하세요.",
     origin:
       "관리 API 출처를 신뢰할 수 없습니다. URL과 {variable}에 지정한 허용 출처를 확인하세요.",
@@ -1568,9 +1591,11 @@ const catalogs = {
     pickKeys: "Usa {keys} y Enter o escribe un número",
     pickDownload: "Elige un documento para descargar",
     pickTarget: "Elige un elemento",
-    deleteTarget: "Se eliminará {target}. No se puede deshacer.",
-    deleteQuestion: "¿Eliminar?",
-    irreversible: "{action} — {target}. No se puede deshacer.",
+    deleteTarget: "¿Eliminar {target}? No se puede deshacer.",
+    cannotUndo: "No se puede deshacer.",
+    signInSource: "Proveedor de acceso",
+    signInSourceId: "ID en el proveedor",
+    email: "Correo electrónico",
     publicAddress: "Dirección pública",
     plannedAction: "Acción",
     empty: "Ninguno",
@@ -1579,7 +1604,7 @@ const catalogs = {
     keyInUse: "En uso. No se puede eliminar.",
     planHelp:
       "En la terminal, omita {option} para revisar el plan y escriba y para aplicarlo.",
-    applyQuestion: "¿Aplicar estos cambios?",
+    retentionQuestion: "¿Aplicar estos ajustes de conservación?",
     approvalHelp:
       "En la terminal, omite --approval para revisar y escribe y para aplicar.",
     archiveHelp:
@@ -1699,6 +1724,10 @@ const catalogs = {
       "Usa como máximo una opción de tamaño PNG ({options}) con un entero positivo válido.",
     pngTarget: "Para ajustar el tamaño del PNG, indica {option}.",
     engine: "El motor predeterminado es LuaLaTeX.",
+    keyUnreadable:
+      "No se pudo leer la clave de administración guardada. Vuelve a guardarla con {command}.",
+    keyPowerShell:
+      "Windows PowerShell no pudo guardar ni leer la clave de administración. Comprueba que {program} funciona en este equipo o define la clave en {variable}.",
     noCredential: "No hay clave de administración. Guarda una con {command}.",
     origin:
       "El origen de la API de administración no es de confianza. Revisa la URL y los orígenes permitidos en {variable}.",
@@ -1990,9 +2019,11 @@ const catalogs = {
     pickKeys: "Use {keys} e Enter ou digite um número",
     pickDownload: "Escolha um documento para baixar",
     pickTarget: "Escolha um item",
-    deleteTarget: "{target} será excluído. Não é possível desfazer.",
-    deleteQuestion: "Excluir?",
-    irreversible: "{action} — {target}. Não é possível desfazer.",
+    deleteTarget: "Excluir {target}? Não é possível desfazer.",
+    cannotUndo: "Não é possível desfazer.",
+    signInSource: "Provedor de login",
+    signInSourceId: "ID no provedor",
+    email: "Email",
     publicAddress: "Endereço público",
     plannedAction: "Ação",
     empty: "Nenhum",
@@ -2001,7 +2032,7 @@ const catalogs = {
     keyInUse: "Em uso. Não é possível remover.",
     planHelp:
       "No terminal, omita {option} para rever o plano e digite y para aplicar.",
-    applyQuestion: "Aplicar estas alterações?",
+    retentionQuestion: "Aplicar estas configurações de retenção?",
     approvalHelp:
       "No terminal, omita --approval para revisar e digite y para aplicar.",
     archiveHelp:
@@ -2121,6 +2152,10 @@ const catalogs = {
       "Use no máximo uma opção de tamanho PNG ({options}) com um inteiro positivo válido.",
     pngTarget: "Para definir o tamanho do PNG, informe {option}.",
     engine: "O mecanismo padrão é LuaLaTeX.",
+    keyUnreadable:
+      "Não foi possível ler a chave administrativa salva. Salve-a novamente com {command}.",
+    keyPowerShell:
+      "O Windows PowerShell não conseguiu salvar nem ler a chave administrativa. Verifique se {program} funciona neste computador ou defina a chave em {variable}.",
     noCredential: "Não há chave de administração. Salve uma com {command}.",
     origin:
       "A origem da API administrativa não é confiável. Verifique a URL e as origens permitidas em {variable}.",
@@ -2406,9 +2441,11 @@ const catalogs = {
     pickKeys: "Utilisez {keys} et Entrée ou tapez un numéro",
     pickDownload: "Choisissez un document à télécharger",
     pickTarget: "Choisissez une cible",
-    deleteTarget: "{target} sera supprimé. Cette action est irréversible.",
-    deleteQuestion: "Supprimer ?",
-    irreversible: "{action} — {target}. Cette action est irréversible.",
+    deleteTarget: "Supprimer {target} ? Cette action est irréversible.",
+    cannotUndo: "Cette action est irréversible.",
+    signInSource: "Fournisseur de connexion",
+    signInSourceId: "Identifiant chez le fournisseur",
+    email: "Adresse e-mail",
     publicAddress: "Adresse publique",
     plannedAction: "Action prévue",
     empty: "Aucun",
@@ -2417,7 +2454,7 @@ const catalogs = {
     keyInUse: "Clé utilisée. Suppression impossible.",
     planHelp:
       "Dans le terminal, omettez {option} pour vérifier le plan et tapez y pour appliquer.",
-    applyQuestion: "Appliquer ces changements ?",
+    retentionQuestion: "Appliquer ces paramètres de conservation ?",
     approvalHelp:
       "Dans le terminal, omettez --approval pour vérifier puis tapez y pour appliquer.",
     archiveHelp:
@@ -2542,6 +2579,10 @@ const catalogs = {
       "Utilisez au plus une option de taille PNG ({options}) avec un entier positif dans la plage autorisée.",
     pngTarget: "Pour régler la taille du PNG, indiquez {option}.",
     engine: "Le moteur par défaut est LuaLaTeX.",
+    keyUnreadable:
+      "Impossible de lire la clé d’administration enregistrée. Enregistrez-la de nouveau avec {command}.",
+    keyPowerShell:
+      "Windows PowerShell n’a pas pu enregistrer ou lire la clé d’administration. Vérifiez que {program} fonctionne sur cet ordinateur ou définissez la clé dans {variable}.",
     noCredential:
       "Aucune clé d’administration disponible. Enregistrez-en une avec {command}.",
     origin:
@@ -2848,10 +2889,12 @@ const catalogs = {
     pickKeys: "Mit {keys} und Enter wählen oder Nummer eingeben",
     pickDownload: "Dokument zum Herunterladen wählen",
     pickTarget: "Ziel auswählen",
-    deleteTarget: "{target} wird unwiderruflich gelöscht.",
-    deleteQuestion: "Löschen?",
-    irreversible:
-      "{action} — {target}. Dies kann nicht rückgängig gemacht werden.",
+    deleteTarget:
+      "{target} löschen? Dies kann nicht rückgängig gemacht werden.",
+    cannotUndo: "Dies kann nicht rückgängig gemacht werden.",
+    signInSource: "Anmeldedienst",
+    signInSourceId: "ID beim Anmeldedienst",
+    email: "E-Mail",
     publicAddress: "Öffentliche Adresse",
     plannedAction: "Aktion",
     empty: "Keine",
@@ -2859,7 +2902,7 @@ const catalogs = {
     next: "Mehr",
     keyInUse: "In Gebrauch. Löschen nicht möglich.",
     planHelp: "Im Terminal {option} weglassen, Plan prüfen und mit y anwenden.",
-    applyQuestion: "Änderungen übernehmen?",
+    retentionQuestion: "Diese Aufbewahrungseinstellungen anwenden?",
     approvalHelp:
       "Im Terminal --approval weglassen, Änderungen prüfen und mit y übernehmen.",
     archiveHelp:
@@ -2986,6 +3029,10 @@ const catalogs = {
       "Geben Sie höchstens eine PNG-Größenoption ({options}) mit einer positiven ganzen Zahl im zulässigen Bereich an.",
     pngTarget: "Geben Sie zum Festlegen der PNG-Größe {option} an.",
     engine: "Die Standard-Engine ist LuaLaTeX.",
+    keyUnreadable:
+      "Der gespeicherte Administrationsschlüssel konnte nicht gelesen werden. Speichern Sie ihn mit {command} erneut.",
+    keyPowerShell:
+      "Windows PowerShell konnte den Administrationsschlüssel nicht speichern oder lesen. Prüfen Sie, ob {program} auf diesem Computer läuft, oder legen Sie den Schlüssel in {variable} fest.",
     noCredential:
       "Es fehlt ein Administrationsschlüssel. Speichern Sie einen mit {command}.",
     origin:
@@ -3305,9 +3352,11 @@ const catalogs = {
     pickKeys: "Usa {keys} e Invio o digita un numero",
     pickDownload: "Scegli un documento da scaricare",
     pickTarget: "Scegli un elemento",
-    deleteTarget: "{target} verrà eliminato. Non puoi annullare questa azione.",
-    deleteQuestion: "Eliminare?",
-    irreversible: "{action} — {target}. Operazione irreversibile.",
+    deleteTarget: "Eliminare {target}? Operazione irreversibile.",
+    cannotUndo: "Operazione irreversibile.",
+    signInSource: "Provider di accesso",
+    signInSourceId: "ID presso il provider",
+    email: "Email",
     publicAddress: "Indirizzo pubblico",
     plannedAction: "Azione",
     empty: "Nessuno",
@@ -3316,7 +3365,7 @@ const catalogs = {
     keyInUse: "In uso. Impossibile rimuovere.",
     planHelp:
       "Nel terminale ometti {option} per esaminare il piano e digita y per applicarlo.",
-    applyQuestion: "Applicare le modifiche?",
+    retentionQuestion: "Applicare queste impostazioni di conservazione?",
     approvalHelp:
       "Nel terminale ometti --approval per verificare e digita y per applicare.",
     archiveHelp:
@@ -3435,6 +3484,10 @@ const catalogs = {
       "Usa al massimo un’opzione di dimensione PNG ({options}) con un intero positivo valido.",
     pngTarget: "Per impostare le dimensioni del PNG, specifica {option}.",
     engine: "Il motore predefinito è LuaLaTeX.",
+    keyUnreadable:
+      "Impossibile leggere la chiave amministrativa salvata. Salvala di nuovo con {command}.",
+    keyPowerShell:
+      "Windows PowerShell non è riuscito a salvare o leggere la chiave amministrativa. Controlla che {program} funzioni su questo computer oppure imposta la chiave in {variable}.",
     noCredential: "Manca la chiave amministrativa. Salvane una con {command}.",
     origin:
       "L’origine dell’API amministrativa non è attendibile. Controlla l’URL e le origini consentite in {variable}.",
@@ -3724,9 +3777,11 @@ const catalogs = {
     pickKeys: "Выберите с помощью {keys} и Enter или введите номер",
     pickDownload: "Выберите документ для скачивания",
     pickTarget: "Выберите объект",
-    deleteTarget: "Будет удалено {target}. Отменить это действие нельзя.",
-    deleteQuestion: "Удалить?",
-    irreversible: "{action} — {target}. Отменить это действие нельзя.",
+    deleteTarget: "Удалить {target}? Отменить это действие нельзя.",
+    cannotUndo: "Отменить это действие нельзя.",
+    signInSource: "Сервис входа",
+    signInSourceId: "ID в сервисе входа",
+    email: "Электронная почта",
     publicAddress: "Публичный адрес",
     plannedAction: "Действие",
     empty: "Нет",
@@ -3735,7 +3790,7 @@ const catalogs = {
     keyInUse: "Используется. Удаление невозможно.",
     planHelp:
       "В терминале опустите {option}, проверьте план и введите y для применения.",
-    applyQuestion: "Применить изменения?",
+    retentionQuestion: "Применить эти настройки хранения?",
     approvalHelp:
       "В терминале опустите --approval для проверки и введите y для применения.",
     archiveHelp:
@@ -3855,6 +3910,10 @@ const catalogs = {
       "Задайте не более одного параметра размера PNG ({options}) целым положительным числом в допустимых пределах.",
     pngTarget: "Чтобы задать размер PNG, укажите {option}.",
     engine: "По умолчанию используется LuaLaTeX.",
+    keyUnreadable:
+      "Не удалось прочитать сохранённый ключ администратора. Сохраните его заново командой {command}.",
+    keyPowerShell:
+      "Windows PowerShell не удалось сохранить или прочитать ключ администратора. Проверьте, что {program} запускается на этом компьютере, или задайте ключ в {variable}.",
     noCredential: "Нет ключа администратора. Сохраните его командой {command}.",
     origin:
       "Источник API администрирования не является доверенным. Проверьте URL и разрешённые источники в {variable}.",
@@ -4144,9 +4203,11 @@ const catalogs = {
     pickKeys: "{keys} ve Enter ile seçin veya numara girin",
     pickDownload: "İndirilecek belgeyi seçin",
     pickTarget: "Hedefi seçin",
-    deleteTarget: "{target} silinecek. Bu işlem geri alınamaz.",
-    deleteQuestion: "Silinsin mi?",
-    irreversible: "{action} — {target}. Bu işlem geri alınamaz.",
+    deleteTarget: "{target} silinsin mi? Bu işlem geri alınamaz.",
+    cannotUndo: "Bu işlem geri alınamaz.",
+    signInSource: "Oturum açma sağlayıcısı",
+    signInSourceId: "Sağlayıcıdaki kimlik",
+    email: "E-posta",
     publicAddress: "Genel adres",
     plannedAction: "İşlem",
     empty: "Yok",
@@ -4155,7 +4216,7 @@ const catalogs = {
     keyInUse: "Kullanımda. Silinemez.",
     planHelp:
       "Terminalde {option} olmadan planı inceleyin ve uygulamak için y yazın.",
-    applyQuestion: "Değişiklikler uygulansın mı?",
+    retentionQuestion: "Bu saklama ayarları uygulansın mı?",
     approvalHelp:
       "Terminalde --approval seçeneğini atlayın, inceleyin ve uygulamak için y yazın.",
     archiveHelp:
@@ -4276,6 +4337,10 @@ const catalogs = {
       "En fazla bir PNG boyutu seçeneğine ({options}) izin verilen aralıkta pozitif bir tam sayı girin.",
     pngTarget: "PNG boyutunu ayarlamak için {option} belirtin.",
     engine: "Varsayılan motor LuaLaTeX’tir.",
+    keyUnreadable:
+      "Kayıtlı yönetici anahtarı okunamadı. Anahtarı {command} ile yeniden kaydedin.",
+    keyPowerShell:
+      "Windows PowerShell yönetici anahtarını kaydedemedi veya okuyamadı. Bu bilgisayarda {program} programının çalıştığını kontrol edin ya da anahtarı {variable} içinde ayarlayın.",
     noCredential: "Yönetici anahtarı yok. {command} ile bir anahtar kaydedin.",
     origin:
       "Yönetim API’sinin kaynağı güvenilir değil. URL’yi ve {variable} içindeki izin verilen kaynakları kontrol edin.",
@@ -4555,10 +4620,11 @@ const catalogs = {
     pickKeys: "Użyj {keys} i Enter lub wpisz numer",
     pickDownload: "Wybierz dokument do pobrania",
     pickTarget: "Wybierz element",
-    deleteTarget:
-      "Element {target} zostanie usunięty. Tej operacji nie można cofnąć.",
-    deleteQuestion: "Usunąć?",
-    irreversible: "{action} — {target}. Tej operacji nie można cofnąć.",
+    deleteTarget: "Usunąć {target}? Tej operacji nie można cofnąć.",
+    cannotUndo: "Tej operacji nie można cofnąć.",
+    signInSource: "Dostawca logowania",
+    signInSourceId: "Identyfikator u dostawcy",
+    email: "E-mail",
     publicAddress: "Adres publiczny",
     plannedAction: "Działanie",
     empty: "Brak",
@@ -4567,7 +4633,7 @@ const catalogs = {
     keyInUse: "W użyciu. Nie można usunąć.",
     planHelp:
       "W terminalu pomiń {option}, sprawdź plan i wpisz y, aby go zastosować.",
-    applyQuestion: "Zastosować zmiany?",
+    retentionQuestion: "Zastosować te ustawienia przechowywania?",
     approvalHelp:
       "W terminalu pomiń --approval, sprawdź zmiany i wpisz y, aby je zastosować.",
     archiveHelp:
@@ -4687,6 +4753,10 @@ const catalogs = {
       "Podaj najwyżej jedną opcję rozmiaru PNG ({options}) z dodatnią liczbą całkowitą w dozwolonym zakresie.",
     pngTarget: "Aby ustawić rozmiar PNG, podaj {option}.",
     engine: "Domyślny silnik to LuaLaTeX.",
+    keyUnreadable:
+      "Nie można odczytać zapisanego klucza administratora. Zapisz go ponownie poleceniem {command}.",
+    keyPowerShell:
+      "Windows PowerShell nie może zapisać ani odczytać klucza administratora. Sprawdź, czy {program} działa na tym komputerze, lub ustaw klucz w {variable}.",
     noCredential: "Brak klucza administratora. Zapisz go poleceniem {command}.",
     origin:
       "Źródło API administracji nie jest zaufane. Sprawdź adres URL i dozwolone źródła w {variable}.",
@@ -4967,9 +5037,11 @@ const catalogs = {
     pickKeys: "Vyberte pomocí {keys} a Enter nebo zadejte číslo",
     pickDownload: "Vyberte dokument ke stažení",
     pickTarget: "Vyberte položku",
-    deleteTarget: "Položka {target} bude odstraněna. Akci nelze vrátit zpět.",
-    deleteQuestion: "Odstranit?",
-    irreversible: "{action} — {target}. Akci nelze vrátit zpět.",
+    deleteTarget: "Odstranit {target}? Akci nelze vrátit zpět.",
+    cannotUndo: "Akci nelze vrátit zpět.",
+    signInSource: "Poskytovatel přihlášení",
+    signInSourceId: "ID u poskytovatele",
+    email: "E-mail",
     publicAddress: "Veřejná adresa",
     plannedAction: "Akce",
     empty: "Žádné",
@@ -4978,7 +5050,7 @@ const catalogs = {
     keyInUse: "Používá se. Nelze odstranit.",
     planHelp:
       "V terminálu vynechte {option}, zkontrolujte plán a potvrďte klávesou y.",
-    applyQuestion: "Použít změny?",
+    retentionQuestion: "Použít tato nastavení uchovávání?",
     approvalHelp:
       "V terminálu vynechte --approval, zkontrolujte změny a potvrďte je zadáním y.",
     archiveHelp:
@@ -5095,6 +5167,10 @@ const catalogs = {
       "Použijte nejvýše jednu volbu velikosti PNG ({options}) s kladným celým číslem v povoleném rozsahu.",
     pngTarget: "Pro nastavení velikosti PNG zadejte {option}.",
     engine: "Výchozí engine je LuaLaTeX.",
+    keyUnreadable:
+      "Uložený klíč správce nelze přečíst. Uložte ho znovu příkazem {command}.",
+    keyPowerShell:
+      "Windows PowerShell nemohl uložit ani přečíst klíč správce. Ověřte, že na tomto počítači funguje {program}, nebo nastavte klíč v {variable}.",
     noCredential: "Chybí klíč správce. Uložte ho příkazem {command}.",
     origin:
       "Původ rozhraní API správce není důvěryhodný. Zkontrolujte URL a povolené zdroje v {variable}.",
@@ -5370,9 +5446,11 @@ const catalogs = {
     pickKeys: "Gebruik {keys} en Enter of typ een nummer",
     pickDownload: "Kies een document om te downloaden",
     pickTarget: "Kies een doel",
-    deleteTarget: "{target} wordt definitief verwijderd.",
-    deleteQuestion: "Verwijderen?",
-    irreversible: "{action} — {target}. Dit kan niet ongedaan worden gemaakt.",
+    deleteTarget: "{target} verwijderen? Dit kan niet ongedaan worden gemaakt.",
+    cannotUndo: "Dit kan niet ongedaan worden gemaakt.",
+    signInSource: "Aanmeldprovider",
+    signInSourceId: "ID bij de provider",
+    email: "E-mail",
     publicAddress: "Openbaar adres",
     plannedAction: "Actie",
     empty: "Geen",
@@ -5381,7 +5459,7 @@ const catalogs = {
     keyInUse: "In gebruik. Verwijderen kan niet.",
     planHelp:
       "Laat {option} weg in de terminal, controleer het plan en typ y om toe te passen.",
-    applyQuestion: "Wijzigingen toepassen?",
+    retentionQuestion: "Deze bewaarinstellingen toepassen?",
     approvalHelp:
       "Laat in de terminal --approval weg, controleer en typ y om toe te passen.",
     archiveHelp:
@@ -5503,6 +5581,10 @@ const catalogs = {
       "Gebruik hoogstens één PNG-formaatoptie ({options}) met een positief geheel getal binnen het bereik.",
     pngTarget: "Geef {option} op om het PNG-formaat te bepalen.",
     engine: "De standaardengine is LuaLaTeX.",
+    keyUnreadable:
+      "De opgeslagen beheersleutel kon niet worden gelezen. Sla hem opnieuw op met {command}.",
+    keyPowerShell:
+      "Windows PowerShell kon de beheersleutel niet opslaan of lezen. Controleer of {program} op deze computer werkt of stel de sleutel in via {variable}.",
     noCredential: "Er is geen beheersleutel. Sla er een op met {command}.",
     origin:
       "De herkomst van de beheer-API is niet vertrouwd. Controleer de URL en de toegestane herkomsten in {variable}.",
@@ -5797,9 +5879,11 @@ const catalogs = {
     pickKeys: "Använd {keys} och Enter eller ange ett nummer",
     pickDownload: "Välj ett dokument att ladda ned",
     pickTarget: "Välj ett objekt",
-    deleteTarget: "{target} tas bort. Det går inte att ångra.",
-    deleteQuestion: "Ta bort?",
-    irreversible: "{action} — {target}. Det går inte att ångra.",
+    deleteTarget: "Ta bort {target}? Det går inte att ångra.",
+    cannotUndo: "Det går inte att ångra.",
+    signInSource: "Inloggningstjänst",
+    signInSourceId: "ID hos tjänsten",
+    email: "E-post",
     publicAddress: "Offentlig adress",
     plannedAction: "Åtgärd",
     empty: "Inga",
@@ -5808,7 +5892,7 @@ const catalogs = {
     keyInUse: "Används. Kan inte tas bort.",
     planHelp:
       "Utelämna {option} i terminalen, granska planen och skriv y för att tillämpa den.",
-    applyQuestion: "Tillämpa ändringarna?",
+    retentionQuestion: "Använd dessa lagringsinställningar?",
     approvalHelp:
       "Utelämna --approval i terminalen för att granska och skriv y för att tillämpa.",
     archiveHelp:
@@ -5927,6 +6011,10 @@ const catalogs = {
       "Ange högst ett storleksalternativ för PNG ({options}) med ett positivt heltal inom intervallet.",
     pngTarget: "Ange {option} för att ställa in PNG-storleken.",
     engine: "Standardmotorn är LuaLaTeX.",
+    keyUnreadable:
+      "Det gick inte att läsa den sparade administratörsnyckeln. Spara den igen med {command}.",
+    keyPowerShell:
+      "Windows PowerShell kunde inte spara eller läsa administratörsnyckeln. Kontrollera att {program} fungerar på den här datorn eller ange nyckeln i {variable}.",
     noCredential: "Administratörsnyckel saknas. Spara en med {command}.",
     origin:
       "Administrations-API:ets ursprung är inte betrott. Kontrollera webbadressen och tillåtna ursprung i {variable}.",
@@ -6209,9 +6297,11 @@ const catalogs = {
     pickKeys: "Bruk {keys} og Enter eller skriv inn et nummer",
     pickDownload: "Velg et dokument å laste ned",
     pickTarget: "Velg et element",
-    deleteTarget: "{target} slettes. Dette kan ikke angres.",
-    deleteQuestion: "Slette?",
-    irreversible: "{action} — {target}. Dette kan ikke angres.",
+    deleteTarget: "Slette {target}? Dette kan ikke angres.",
+    cannotUndo: "Dette kan ikke angres.",
+    signInSource: "Innloggingstjeneste",
+    signInSourceId: "ID hos tjenesten",
+    email: "E-post",
     publicAddress: "Offentlig adresse",
     plannedAction: "Handling",
     empty: "Ingen",
@@ -6220,7 +6310,7 @@ const catalogs = {
     keyInUse: "I bruk. Kan ikke fjernes.",
     planHelp:
       "Utelat {option} i terminalen, se gjennom planen og skriv y for å bruke den.",
-    applyQuestion: "Bruke endringene?",
+    retentionQuestion: "Bruke disse lagringsinnstillingene?",
     approvalHelp:
       "Utelat --approval i terminalen for å se gjennom og skriv y for å bruke endringene.",
     archiveHelp:
@@ -6338,6 +6428,10 @@ const catalogs = {
       "Angi høyst ett størrelsesvalg for PNG ({options}) med et positivt heltall innenfor intervallet.",
     pngTarget: "Angi {option} for å velge PNG-størrelse.",
     engine: "Standardmotoren er LuaLaTeX.",
+    keyUnreadable:
+      "Kunne ikke lese den lagrede administratornøkkelen. Lagre den på nytt med {command}.",
+    keyPowerShell:
+      "Windows PowerShell kunne ikke lagre eller lese administratornøkkelen. Sjekk at {program} fungerer på denne datamaskinen, eller angi nøkkelen i {variable}.",
     noCredential: "Administratornøkkel mangler. Lagre en med {command}.",
     origin:
       "Administrasjons-API-ets opphav er ikke klarert. Sjekk adressen og tillatte opphav i {variable}.",
@@ -6617,9 +6711,11 @@ const catalogs = {
     pickKeys: "Brug {keys} og Enter eller indtast et nummer",
     pickDownload: "Vælg et dokument at hente",
     pickTarget: "Vælg et element",
-    deleteTarget: "{target} slettes. Dette kan ikke fortrydes.",
-    deleteQuestion: "Slet?",
-    irreversible: "{action} — {target}. Dette kan ikke fortrydes.",
+    deleteTarget: "Slet {target}? Dette kan ikke fortrydes.",
+    cannotUndo: "Dette kan ikke fortrydes.",
+    signInSource: "Logintjeneste",
+    signInSourceId: "ID hos tjenesten",
+    email: "Mail",
     publicAddress: "Offentlig adresse",
     plannedAction: "Handling",
     empty: "Ingen",
@@ -6628,7 +6724,7 @@ const catalogs = {
     keyInUse: "I brug. Kan ikke fjernes.",
     planHelp:
       "Udelad {option} i terminalen, gennemgå planen, og skriv y for at anvende den.",
-    applyQuestion: "Anvend ændringerne?",
+    retentionQuestion: "Anvend disse opbevaringsindstillinger?",
     approvalHelp:
       "Udelad --approval i terminalen for at gennemgå ændringerne og skriv y for at anvende dem.",
     archiveHelp:
@@ -6746,6 +6842,10 @@ const catalogs = {
       "Angiv højst én størrelsesindstilling for PNG ({options}) med et positivt heltal i intervallet.",
     pngTarget: "Angiv {option} for at vælge PNG-størrelse.",
     engine: "Standardmotoren er LuaLaTeX.",
+    keyUnreadable:
+      "Den gemte administratornøgle kunne ikke læses. Gem den igen med {command}.",
+    keyPowerShell:
+      "Windows PowerShell kunne ikke gemme eller læse administratornøglen. Tjek, at {program} fungerer på denne computer, eller angiv nøglen i {variable}.",
     noCredential: "Administratornøglen mangler. Gem en med {command}.",
     origin:
       "Administrations-API’ets oprindelse er ikke betroet. Tjek adressen og de tilladte oprindelser i {variable}.",
@@ -7022,9 +7122,11 @@ const catalogs = {
     pickKeys: "Valitse näppäimillä {keys} ja Enter tai anna numero",
     pickDownload: "Valitse ladattava asiakirja",
     pickTarget: "Valitse kohde",
-    deleteTarget: "Kohde {target} poistetaan. Tätä ei voi kumota.",
-    deleteQuestion: "Poistetaanko?",
-    irreversible: "{action} — {target}. Tätä ei voi kumota.",
+    deleteTarget: "Poistetaanko {target}? Tätä ei voi kumota.",
+    cannotUndo: "Tätä ei voi kumota.",
+    signInSource: "Kirjautumispalvelu",
+    signInSourceId: "Tunnus palvelussa",
+    email: "Sähköposti",
     publicAddress: "Julkinen osoite",
     plannedAction: "Toiminto",
     empty: "Ei mitään",
@@ -7033,7 +7135,7 @@ const catalogs = {
     keyInUse: "Käytössä. Ei voi poistaa.",
     planHelp:
       "Jätä {option} pois päätteessä, tarkista suunnitelma ja ota se käyttöön kirjoittamalla y.",
-    applyQuestion: "Otetaanko muutokset käyttöön?",
+    retentionQuestion: "Otetaanko nämä säilytysasetukset käyttöön?",
     approvalHelp:
       "Jätä --approval pois päätteessä, tarkista muutokset ja hyväksy kirjoittamalla y.",
     archiveHelp:
@@ -7157,6 +7259,10 @@ const catalogs = {
       "Anna enintään yksi PNG-kokovalinta ({options}) ja sille sallittu positiivinen kokonaisluku.",
     pngTarget: "Määritä PNG-kuvan koko antamalla {option}.",
     engine: "Oletusmoottori on LuaLaTeX.",
+    keyUnreadable:
+      "Tallennettua ylläpitoavainta ei voitu lukea. Tallenna se uudelleen komennolla {command}.",
+    keyPowerShell:
+      "Windows PowerShell ei voinut tallentaa tai lukea ylläpitoavainta. Tarkista, että {program} toimii tässä tietokoneessa, tai aseta avain muuttujaan {variable}.",
     noCredential: "Ylläpitoavain puuttuu. Tallenna se komennolla {command}.",
     origin:
       "Hallinta-API:n alkuperään ei luoteta. Tarkista URL-osoite ja muuttujan {variable} sallitut alkuperät.",

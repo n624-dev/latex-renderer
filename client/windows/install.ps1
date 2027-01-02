@@ -3,7 +3,7 @@ param(
   [string] $BaseUri = 'https://latex-render.n624.jp/downloads/client/',
   [string] $InstallDirectory = (Join-Path $env:LOCALAPPDATA 'LaTeXRenderer'),
   [ValidateSet('Both', 'Codex', 'Claude', 'None')]
-  [string] $SkillTarget = 'Both',
+  [string] $SkillTarget,
   [switch] $SkipCredential
 )
 
@@ -29,13 +29,14 @@ $temporaryInstaller = Join-Path ([IO.Path]::GetTempPath()) (
   Invoke-WebRequest -UseBasicParsing `
     -Uri ([Uri]::new($base, "install.mjs?fresh=$fresh")) `
     -OutFile $temporaryInstaller
-  $normalizedSkillTarget = $SkillTarget.ToLowerInvariant()
   $arguments = @(
     $temporaryInstaller,
     '--base-uri', $BaseUri,
-    '--install-directory', $InstallDirectory,
-    '--skill-target', $normalizedSkillTarget
+    '--install-directory', $InstallDirectory
   )
+  if ($SkillTarget) {
+    $arguments += @('--skill-target', $SkillTarget.ToLowerInvariant())
+  }
   if ($SkipCredential) {
     & node @arguments
   } else {

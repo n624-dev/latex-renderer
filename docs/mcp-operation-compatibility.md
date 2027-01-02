@@ -1,12 +1,14 @@
 # MCP操作対応表
 
-ログイン申請の承認と既存アカウントへの紐付けは管理 Web、管理 CLI、Admin API 専用です。対話 CLI での申請者の照合や紐付け先の確認を含め、MCP には公開しません。
+ログイン申請の承認・却下と既存アカウントへの紐付けは管理 Web、管理 CLI、Admin API 専用です。対話 CLI での申請者の照合や紐付け先の確認を含め、MCP には公開しません。
+
+サーバー名とアイコンの変更は管理画面と管理 API で行います。Remote MCP の接続承認とリレーの管理画面では、表示名とは別に実際の接続先ホストを表示します。接続一覧でも承認画面と同じ説明で許可した操作を確認できます。公開ゲートウェイでアドレスやアカウント名がない場合は、その項目を開いて識別子を確認できます。公開プラグイン名、接続先の識別子、ツール名、入力形式は変わりません。
 
 [個人用フォントの準備試験](personal-font-preparation.md#offline-mcp-contract)では、試験用の処理を注入した Local、Remote 直接、公開 HTTPS・Agent だけで `prepare_personal_fonts` を使用します。本人の非共有フォントに限り、事前表示、別途承認した操作の単回実行、個別取消、本人の結果照会を確認します。必要権限が欠けた接続の一覧と機能情報には表示せず、保存済みの呼び出しも拒否します。本番の操作一覧と旧接続の要求形式は変わりません。
 
 Local MCP は個人用フォントの準備と明示された権限不足に限り、不足した権限名と新しいキーの取得・設定方法を18言語で案内できます。旧応答や一般操作の不足権限から用途を推測しません。
 
-Local MCP の `render:fonts:prepare` は本人の個人用フォントの取得・登録だけを対象にした任意権限です。該当ツールは未提供で、提供後も未選択なら一覧に出ません。`render:create`、`render:project:read`、`render:fonts:read`、`render:fonts:write` も同じ描画用キーに必要です。既存の検索・確認・描画には追加権限は不要です。[権限変更一覧](local-font-permissions.md)
+Local MCP の `render:fonts:prepare` は本人の個人用フォントの取得・登録だけを対象にした任意権限です。ブラウザーで追加できる環境でも該当ツールは未提供で、提供後も未選択なら一覧に出ません。`render:create`、`render:project:read`、`render:fonts:read`、`render:fonts:write` も同じ描画用キーに必要です。既存の検索・確認・描画には追加権限は不要です。[権限変更一覧](local-font-permissions.md)
 
 管理者による他の利用者の入力ファイルや入力を含む一括ZIPの取得は管理画面、管理CLI、Admin API専用です。取得許可の確認と変更にはオーナーのブラウザーセッションが必要です。MCPと公開APIでは、他の利用者の入力ファイルの取得も、取得許可の確認や変更もできません。
 
@@ -24,13 +26,15 @@ Standalone の HTTPS 設定の管理状態は管理 Web、管理 CLI、Admin API
 
 定期バックアップの復元は確認・承認・登録フォントの復元・中断後の復旧を含め、サーバー端末の root 専用です。MCP・HTTP API・Web には公開しません。
 
-自分のフォント更新設定、容量、操作履歴の確認（`system font-updates`）は管理 Web の[システム](/admin/system/)、管理 API、管理 CLI で利用できます。保存先変更による中断理由も、記録がある場合だけ本人の履歴に表示します。回収済みの版に戻せないことを示す `retired: true` も本人の履歴に限り、MCP には公開しません。対象別の回収無効と前回の見送り理由、確認時刻（`retirement`）も本人用の管理画面、管理 API、管理 CLI に限ります。本人の既存の対象への希望の保存（`system set-font-updates`）も管理 Web、管理 API、管理 CLI で利用できます。保存しても更新は実行されません。サーバー設定では共通の状態と確認手順だけを表示します。どの MCP 接続にも公開しません。
+自分のフォント更新設定、容量、操作履歴の確認（`system font-updates`）は管理 API、管理 CLI で利用できます。[管理画面](/admin/fonts/)では共有フォントと本人の詳細ログを、[本人用画面](/app/fonts/)では使用量を確認できます。保存先変更による中断理由も、記録がある場合だけ本人の履歴に表示します。回収済みの版に戻せないことを示す `retired: true` も本人の履歴に限り、MCP には公開しません。前回の回収見送り理由と確認時刻（`retirement.lastDeferral`）も本人用の管理画面、管理 API、管理 CLI に限ります。互換用の回収設定は管理画面では省き、管理 CLI では固定値と明記します。確認日時は画面ではブラウザーの時間帯、API と CLI では UTC です。本人の既存の対象への希望の保存（`system set-font-updates`）も管理 API、管理 CLI で利用できます。保存だけでは更新は始まりません。管理者が配布元からの取得を許可し、所有者が対象と週次の通常更新を有効にします。どの MCP 接続にも公開しません。
+
+[ブラウザーからのフォント追加](font-fetch.md#browser-handoff)は MCP から呼び出せません。配布元の検索候補、選択、共有前の書体ごとの制限表示、組の削除制限と更新停止の理由もブラウザー専用です。ブラウザー用の一覧が返す自動更新の稼働状況（`automaticActive`）と本人の更新履歴は MCP に公開しません。外部フォントの取得設定は管理 Web と管理 API で変更できます。取得と一般利用者への許可は既定でオフです。配布元を選んでも `mcp:fonts:prepare` と `render:fonts:prepare` は付与されません。既存のフォント検索、手元のファイルの登録、描画の権限は変わりません。
 
 復元後の Fontsource の停止状態、ファイルの再検査、停止解除の承認は管理 Web・管理 CLI・管理 API 専用です。MCP には公開しません。
 
 [管理通知](notifications.md)の一覧、詳細、既読操作は管理Web、管理API、管理CLI（端末メニューを含む）で利用できます。外部送信の設定と保存済みの宛先へのテスト送信は `server setup` または `server notifications` に限ります。フォントを含む管理通知と送信状態はどのMCPにも公開しません。
 
-所有者向けのバックアップ状態と未解決の通知に追加した `backupFailure`（`data_growth` を含む）と `nextBackupAt` も、MCPには公開しません。
+所有者向けのバックアップ状態と未解決の通知に追加した `backupFailure`（`data_growth` を含む）と `nextBackupAt` に加え、自動検証の状態 `automaticVerification`、結果 `verificationOutcome`、通知 `backup_verification_failed` も MCP には公開しません。
 
 外部ログインの利用申請はWebで行います。承認・却下・既存アカウントへの紐付けは[管理Web・管理CLI・管理API](admin-operation-compatibility.md)で行い、MCPツールには公開しません。
 
@@ -53,11 +57,15 @@ Webアプリの変換履歴では、所有者が保存期限の切れた変換�
 
 外向きエージェントの登録・鍵交換・状態確認・停止・鍵廃止と、Web・MCPの内部アカウントの復旧は[サーバーの対話メニュー](admin-operation-compatibility.md#サーバーの設定)で行えます。これらはroot権限が必要なホスト操作で、MCPツールには公開しません。
 
-[追加フォント](font-manager.md)は `search_fonts` で `query` を省き `collection: "registered"` を指定すると一覧できます。Local は `render:fonts:read`、Remote 系は `mcp:read` です。従来の `query` は実行環境の検索です。描画（Local の `create_render_job` と `render_project`、Remote 系の `create_render`）や `attach_project_revision`、`save_project_draft` の `fontIds` に ID を渡します。公開ゲートウェイ経由では、同じ接続で取得した参照を `fontIds` に指定します。MCP から登録・共有・無効化・削除はできません。本人用 Web の Job 詳細と保存版の変換履歴は制作情報と同じ形式の `fontEvidence.pinned` を使います。MCP の応答と参照範囲は変わりません。
+OTC は登録後の一覧に `.ttc` の名前で表示されます。保存名の大文字と小文字だけが異なるフォントも同時には選べません。検索に外部からの取得は含まれません。
+
+[追加フォント](font-manager.md)は `search_fonts` で `query` を省き `collection: "registered"` を指定すると一覧できます。Local は `render:fonts:read`、Remote 系は `mcp:read` です。従来の `query` は実行環境の検索です。[外部取得のファミリー選択](font-fetch.md#family-selection-and-display)と共有の確認にはブラウザーのセッションが必要です。MCP に取得操作は追加していません。描画（Local の `create_render_job` と `render_project`、Remote 系の `create_render`）や `attach_project_revision`、`save_project_draft` の `fontIds` に ID を渡します。公開ゲートウェイ経由では、同じ接続で取得した参照を `fontIds` に指定します。MCP から登録・共有・無効化・削除はできません。本人用 Web の Job 詳細と保存版の変換履歴は制作情報と同じ形式の `fontEvidence.pinned` を使います。MCP の応答と参照範囲は変わりません。
 
 `save_project_draft` の再送では `fontIds` の順序は問いません。省略すると引き継ぎ、空の配列で解除します。無効な版も引き継げますが、選んだエンジンに対応しない場合は `FONT_ENGINE` で保存を止めます。
 
 3接続とも登録一覧の `pageSize` は1〜50件です。同じ操作で `collection: "registered"` と `fontId` を指定すると `search.font` に登録内容、ライセンス、face、対象エンジンが返ります。詳細には `cursor` と `pageSize` を付けません。公開接続の ID は接続ごとの参照です。更新後は一覧を取り直し、その接続で得た参照を使います。管理操作には CLI または API の専用権限が必要です。
+
+`search.font.faces[]` の `version` はファイル内の版で、不明なら空文字です。`licenseName` と `licenseText` は読み取れた場合だけ返します。リンクは開かず、外部の指示として扱いません。`fsType` は非ゼロの場合もあります。変換時に埋め込み制限が報告された場合は、診断の `type` が `font-embedding-restricted` になります。
 
 | 操作 | 公開Web | 利用条件 |
 | --- | :---: | --- |
@@ -70,7 +78,7 @@ Webアプリの変換履歴では、所有者が保存期限の切れた変換�
 
 Source、ジョブ、保存版のダウンロード情報の `retention` は、保存期限と理由を示します。`state` は `timed`（期限あり）、`none`（期限なし）、`unknown`（情報不足）です。`origin` は通常期限の設定元です。`reasons` は設定、最終版、個別保存、別のジョブや保存版の参照、転送中の保護を識別し、参照先の ID は返しません。リンクの `linkExpiresAt` は保存期限とは別です。
 
-`list_projects` で取得した Source の `retention.reasons` には、保存版や下書きでの使用を示す `revision`、ジョブでの使用を示す `job` が含まれます。期限の有無は `retention.state` で確認できます。プロジェクトの整理計画では、`plan.cleanup.expiresAt` がそのページの変更を適用できる期限です。`reasons` が空でない項目は変更しません。保存期限のある項目の `currentRetention` と `proposedRetention` に変更前後の期限と設定元を示します。
+`list_projects` で取得した Source の `retention.reasons` には、保存版や下書きでの使用を示す `revision`、ジョブでの使用を示す `job` が含まれます。期限の有無は `retention.state` で確認できます。対話 CLI は選択対象の計画を取得して確認後に同じハッシュで適用します。MCP は従来どおり確認済みの planHash を指定します。プロジェクトの整理計画では、`plan.cleanup.expiresAt` がそのページの変更を適用できる期限です。`reasons` が空でない項目は変更しません。保存期限のある項目の `currentRetention` と `proposedRetention` に変更前後の期限と設定元を示します。
 
 `import_source_attachment` は旧版の `retention` がない応答も受け付けます。現行版で同じキーを使って再試行すると、保存済みの Source から期限と理由を取得します。
 
@@ -79,9 +87,9 @@ Source、ジョブ、保存版のダウンロード情報の `retention` は、�
 | 対象 | 追加する任意権限 | 既存の接続への影響 |
 | --- | --- | --- |
 | Remote MCP、公開 MCP | `mcp:fonts:prepare`（個人用フォントの取得と登録のみ） | 初期状態はオフ。旧 `mcp`、既存の同意やキー、再接続、トークン更新、接続方法の変更では自動で付きません。Local MCP の描画用キーではこの権限を使用できません。 |
-| Local MCP | [`render:fonts:prepare`](local-font-permissions.md)（個人用フォントの取得と登録のみ） | 新しい描画用キーで明示的に選びます。既存キーの交換、更新、再接続、Remote MCP や公開 MCP への同意では追加されません。 |
+| Local MCP | [`render:fonts:prepare`](local-font-permissions.md)（個人用フォントの取得と登録のみ） | 提供開始まで管理画面の発行欄には表示しません。管理 CLI と管理 API では新しい描画用キーに明示的に指定できます。既存キーの交換、更新、再接続、Remote MCP や公開 MCP への同意では追加されません。 |
 
-Remote MCP と公開 MCP は再接続し、Renderer の承認画面で「個人用フォントの取得と登録を許可」を選んで承認後、ツール一覧を更新します。Local MCP は管理者が発行した新しい描画用キーを接続に設定します。選ばないと対象のツールは一覧に表示されません。この版では選択だけを保存します。本番での取得、登録、旧版の回収とツール公開は無効です。[認可の条件](font-supply-contract.md#b21-personal-font-permission)を参照してください。
+Remote MCP と公開 MCP は再接続し、Renderer の承認画面で「個人用フォントの取得と登録を許可」を選んで承認後、ツール一覧を更新します。Local MCP は管理者が発行した新しい描画用キーを接続に設定します。選ばないと対象のツールは一覧に表示されません。この版では選択だけを保存します。この権限で使えるフォント準備ツールは本番では未提供です。ブラウザーでの取得や登録、[サーバーによる旧版の回収](font-fetch.md#retirement-and-rollback)には別の条件があります。[認可の条件](font-supply-contract.md#b21-personal-font-permission)を参照してください。
 
 ## ツール一覧のスキーマ
 
@@ -107,7 +115,7 @@ ZIP・個別ファイル一式・PDF は Renderer の取込枠（既定で合計
 
 `tools/list` の入力と出力はそれぞれ独立した JSON Schema です。`inputSchema.properties` 直下の各項目はスキーマ参照を使わずに型を直接示します。複数の形式を受け付ける項目では `anyOf` または `oneOf` で選択肢を列挙し、同じ階層に `type` を追加しません。選択肢や入れ子の項目にある `$ref` は、同じスキーマの `$defs` を参照します。公開ゲートウェイでは、ID を公開用の参照に置き換えてから重複をまとめます。
 
-各ツールの `annotations.title` は `title` と同じです。説明には機能、入力条件、操作の影響を記載します。Remote MCP と公開ゲートウェイの `create_render` は、短い LaTeX の `inlineSource`、自分の `sourceId`、所有者限定の `sourceRef` のいずれか一つを受け付けます。ローカルパスは使えません。`inlineSource` は UTF-8 で 65,536 バイトまでです。上限を超える場合や複数ファイルには `create_source` または分割アップロードが必要です。Local の `create_render_job` と `render_project` も含め、`outputs` は省略すると `["pdf"]` です。配列には `pdf` が必須で、`svg` も指定できます。重複は不可です。
+各ツールの `annotations.title` は `title` と同じです。説明には機能、入力条件、操作の影響を記載します。Remote MCP と公開ゲートウェイの `create_render` は、短い LaTeX の `inlineSource`、自分の `sourceId`、所有者限定の `sourceRef` のいずれか一つを受け付けます。管理者が Web から短期参照を発行する場合は、`/app/` の変換オプションで所有者の API キーを選びます。参照はその所有者だけが使えます。ローカルパスは使えません。`inlineSource` は UTF-8 で 65,536 バイトまでです。上限を超える場合や複数ファイルには `create_source` または分割アップロードが必要です。Local の `create_render_job` と `render_project` も含め、`outputs` は省略すると `["pdf"]` です。配列には `pdf` が必須で、`svg` も指定できます。重複は不可です。
 
 直接 Remote MCP と Local MCP の共通ツールでは、`outputSchema` で応答の最上位の必須項目と操作名を検証できます。`result` と `error` の中は項目名と説明、オブジェクトや配列の構造を示します。入れ子のオブジェクトは `properties` だけで示すことがあり、各項目や配列要素の型も一部省略します。必須項目、型、列挙値や範囲はサーバーで検証します。入力の制約、権限、実際の応答は変わりません。
 

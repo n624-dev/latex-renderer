@@ -26,8 +26,8 @@ async function main(): Promise<void> {
   const baseUri = option(args, "--base-uri") ?? DEFAULT_DISTRIBUTION_URI;
   const installDirectory = option(args, "--install-directory");
   const binDirectory = option(args, "--bin-directory");
-  const skillTarget = target(option(args, "--skill-target") ?? "both");
-  const mcpTarget = target(option(args, "--mcp-target") ?? "both");
+  const skillTarget = target(option(args, "--skill-target"));
+  const mcpTarget = target(option(args, "--mcp-target"));
   phase = "distribution";
   const distribution = await fetchDistribution({ baseUri });
   phase = "install";
@@ -35,8 +35,8 @@ async function main(): Promise<void> {
     ...distribution,
     ...(installDirectory ? { installDirectory } : {}),
     ...(binDirectory ? { binDirectory } : {}),
-    skillTarget,
-    mcpTarget,
+    ...(skillTarget ? { skillTarget } : {}),
+    ...(mcpTarget ? { mcpTarget } : {}),
     ...(json ? { output: quietWriter, warning: quietWriter } : {}),
   });
   let credentialStored = false;
@@ -72,8 +72,11 @@ function option(args: readonly string[], name: string): string | undefined {
   return value;
 }
 
-function target(value: string): SkillTarget & McpTarget {
+function target(
+  value: string | undefined,
+): (SkillTarget & McpTarget) | undefined {
   if (
+    value === undefined ||
     value === "both" ||
     value === "codex" ||
     value === "claude" ||

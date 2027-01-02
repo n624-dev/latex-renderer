@@ -10,7 +10,6 @@ import {
 import { createMcpOperations } from "../packages/mcp-core/src/index.js";
 import { RendererFontStore } from "../packages/renderer-core/src/font-store.js";
 import { defined } from "./helpers/assert-defined.js";
-import { allowNextFontShare } from "./helpers/font-evidence.js";
 import { fontDeclaration, testFont } from "./helpers/fonts.js";
 import { responseContract } from "./helpers/openapi-response.js";
 import { sourcePipelineFixture } from "./helpers/source-pipeline.js";
@@ -30,7 +29,6 @@ async function setup(shared: boolean) {
   const uploader = "pipeline_other";
   async function share() {
     db.raw.prepare("UPDATE users SET role='admin' WHERE id=?").run(uploader);
-    allowNextFontShare(db, uploader);
     const font = await store.upload(uploader, fontDeclaration, testFont());
     store.change(uploader, font.id, "share");
     return font.id;

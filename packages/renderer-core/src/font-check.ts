@@ -123,6 +123,7 @@ function registrations(
   })[] = [];
   const byName = new Map<string, number[]>();
   const seen = new Set<string>();
+  const representatives = new Map<string, string>();
   const incompatible = new Set<string>();
   let incomplete = false;
   function add(font: ReturnType<typeof db.fonts.inspect>) {
@@ -142,6 +143,9 @@ function registrations(
       const matches = [...aliases].filter((alias) => names.has(alias));
       if (!matches.length) continue;
       if (candidates.length >= 64) return false;
+      // A report can list 64 candidates. Keep licence bodies in font details.
+      const summary = { ...face };
+      delete summary.licenseText;
       const index =
         candidates.push({
           id,
@@ -152,8 +156,8 @@ function registrations(
           scope,
           state,
           sha256,
-          face,
-          selected: ids.includes(id),
+          face: summary,
+          selected: representatives.has(id),
         }) - 1;
       for (const alias of matches) {
         const list = byName.get(alias) ?? [];
@@ -165,15 +169,21 @@ function registrations(
   }
   const selected = [];
   for (const id of new Set(ids)) {
-    let font;
+    let files;
     try {
-      font = pins ? pins.get(id) : db.fonts.inspect(userId, id);
+      const first = pins ? pins.get(id) : db.fonts.inspect(userId, id);
+      if (first) files = db.fonts.selectionFiles(userId, first, !!pins);
     } catch (error) {
       if (!(error instanceof AppError && error.code === "FONT_NOT_FOUND"))
         throw error;
     }
-    selected.push({ id, font });
-    if (font && !add(font)) incomplete = true;
+    if (!files) selected.push({ id, font: undefined });
+    else
+      for (const font of files) {
+        representatives.set(font.id, id);
+        selected.push({ id, font });
+        if (!add(font)) incomplete = true;
+      }
   }
   let after = "";
   while (names.size && !incomplete) {
@@ -189,7 +199,14 @@ function registrations(
     }
     after = page.at(-1)?.id ?? "";
   }
-  return { selected, candidates, byName, incompatible, incomplete };
+  return {
+    selected,
+    candidates,
+    byName,
+    incompatible,
+    incomplete,
+    representatives,
+  };
 }
 
 export async function inspectDocumentFonts(
@@ -261,20 +278,25 @@ export async function inspectDocumentFonts(
   );
   const { metrics, definitions } = await inventory.texFontFiles();
   const readRegistrations = () =>
-    registrations(db, userId, input, engine, names);
+    db.readSnapshot(() => registrations(db, userId, input, engine, names));
   const observed = readRegistrations();
   const { candidates, byName, incompatible, incomplete } = observed;
   const selectionIssues: Report["selectionIssues"] = [];
-  let total = 0;
+  let total = 0,
+    files = 0;
   for (const { id, font } of observed.selected) {
+    if (font) {
+      total += font.size;
+      files++;
+    }
+    if (selectionIssues.some((issue) => issue.id === id)) continue;
     if (!font) {
       selectionIssues.push({ id, reason: "missing_or_inaccessible" });
       continue;
     }
-    total += font.size;
     if (font.state !== "ready")
       selectionIssues.push({ id, reason: "disabled" });
-    else if (total > 64 * 1024 ** 2)
+    else if (files > 64 || total > 64 * 1024 ** 2)
       selectionIssues.push({ id, reason: "size_limit" });
     else {
       try {
@@ -284,7 +306,7 @@ export async function inspectDocumentFonts(
           font,
           "Font",
         );
-        if (incompatible.has(id))
+        if (incompatible.has(font.id))
           selectionIssues.push({ id, reason: "unsupported_engine" });
       } catch {
         selectionIssues.push({ id, reason: "missing_or_damaged" });
@@ -355,7 +377,11 @@ export async function inspectDocumentFonts(
         return "unsupported_engine";
       if (selected.some((c) => incompatible.has(c.id)))
         return "unsupported_engine";
-      if (selected.some((c) => unavailable.includes(c.id)))
+      if (
+        selected.some((c) =>
+          unavailable.includes(observed.representatives.get(c.id) ?? c.id),
+        )
+      )
         return "no_permission";
       if (installed && usable.length) return "ambiguous";
       if (installed) return "available";
@@ -411,8 +437,10 @@ export async function inspectDocumentFonts(
     }
   }
   return {
-    selected: observed.selected.flatMap(({ id, font }) =>
-      font ? [{ id, output: { sha256: font.sha256, size: font.size } }] : [],
+    selected: observed.selected.flatMap(({ font }) =>
+      font
+        ? [{ id: font.id, output: { sha256: font.sha256, size: font.size } }]
+        : [],
     ),
     report,
     local: { runtimeDigest: inventory.configuredDigest, requests },

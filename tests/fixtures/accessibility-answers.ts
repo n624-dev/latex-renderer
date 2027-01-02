@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
-import { fontUpdateFixture } from "../helpers/font-update-view.js";
-import { fontPage } from "./fonts.js";
+import {
+  fontUpdateFixture,
+  initialFontPolicy,
+} from "../helpers/font-update-view.js";
+import { fontPage, familyFixture } from "./fonts.js";
 
 const hex = (letter: string) => letter.repeat(32);
 export const projectId = `project_${hex("a")}`;
@@ -12,7 +15,10 @@ const date = "2026-01-02T03:04:05.000Z";
 const newestBackup = "latex-renderer-2026-01-02T03-04-05.000Z.tar.age";
 const checkedBackup = "latex-renderer-2026-01-01T03-04-05.000Z.tar.age";
 const expiringBackup = "latex-renderer-2025-11-01T03-04-05.000Z.tar.age";
-const lastCheck = { archive: checkedBackup, verifiedAt: date };
+const lastCheck = {
+  archive: checkedBackup,
+  verifiedAt: "2026-01-01T03:05:00.000Z",
+};
 const later = "2099-01-02T03:04:05.000Z";
 const list = (...items: unknown[]) => ({
   items,
@@ -35,6 +41,7 @@ const usage = {
 const appApi: Record<string, unknown> = {
   "/me": { isAdmin: true },
   "/fonts": fontPage,
+  "/fonts/families": familyFixture(),
   "/storage-usage": {
     ...usage,
     items: [
@@ -399,11 +406,13 @@ const adminApi: Record<string, unknown> = {
       setting("source_retention_hours", "hours", 168),
     ],
   },
+  "/system/font-fetch-policy": initialFontPolicy,
   "/system/font-updates": { ...fontUpdateFixture(), fontsourcePaused: false },
   "/system/ticket-keys": { activeKid: "first", verificationKids: ["second"] },
   "/backups/status": {
     backup: { active: "inactive", result: "success" },
-    verification: { active: "failed", result: "timeout" },
+    verification: { active: "inactive", result: "success" },
+    automaticVerification: "waiting",
     latestVerification: lastCheck,
   },
   "/backups/retention": {
@@ -509,6 +518,14 @@ const rendererApi = {
 };
 
 /** Every answer by its path. A string is sent as it is, anything else as JSON. */
+const signInRequest = {
+  id: "request_fixture",
+  email: "person@example.test",
+  displayName: "New applicant",
+  provider: "oidc",
+  emailConflict: true,
+  requestedAt: "2026-12-26T12:00:00.000Z",
+};
 export const requestAnswers = {
   "/admin/api/v1/me": {
     userId,
@@ -518,16 +535,12 @@ export const requestAnswers = {
   },
   "/admin/api/v1/users/requests": {
     count: 1,
-    items: [
-      {
-        id: "request_fixture",
-        email: "person@example.test",
-        displayName: "New applicant",
-        provider: "oidc",
-        emailConflict: true,
-        requestedAt: "2026-12-26T12:00:00.000Z",
-      },
-    ],
+    items: [signInRequest],
+  },
+  "/admin/api/v1/users/requests/request_fixture": {
+    ...signInRequest,
+    issuer: "https://id.example.test",
+    subject: "P2",
   },
   "/auth/request": { state: "available" },
 };

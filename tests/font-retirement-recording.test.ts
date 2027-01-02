@@ -148,7 +148,10 @@ it("publishes once after rolling back the seal and releasing both locks", async 
     await retention.retireOffline({
       ...quiet,
       backupEvidence: () =>
-        Promise.resolve({ ...evidence, uploadProtected: () => !sealed() }),
+        Promise.resolve({
+          ...evidence,
+          creationReadersExited: () => !sealed(),
+        }),
       onBackupDeferral: notify,
     }),
   ).toBe("blocked");

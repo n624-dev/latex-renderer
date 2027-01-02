@@ -19,6 +19,8 @@ import {
 } from "@latex-renderer/contracts";
 import { readBoundedBody } from "@latex-renderer/shared/bounded-body";
 import {
+  dateZone,
+  displayTime,
   preferredDisplayLanguages,
   resolveDisplayLocale,
   type DisplayLocale,
@@ -84,6 +86,8 @@ export interface PendingFlow {
   session: ConsentSession;
   peer: string | undefined;
   expiresAt: number;
+  /** The saved revocation of the current unconfirmed HTTPS approval. */
+  stagedId?: string;
   view:
     | { kind: "choose" }
     | { kind: "pair"; code: string }
@@ -159,6 +163,28 @@ export function createBrowserConsent(options: BrowserOptions) {
     const now = tokens.clock();
     for (const [id, entry] of pending)
       if (entry.expiresAt <= now) pending.delete(id);
+  }
+
+  function stage(
+    entry: Pending | PendingReauthentication,
+    mcpUrl: string,
+    credentials: HttpsCredentials,
+  ): Promise<void> {
+    // A retry within the same flow receives a separate Renderer grant.
+    const id = randomBytes(consentIdBytes).toString("base64url");
+    entry.stagedId = id;
+    return switches.stage(
+      entry,
+      id,
+      entry.purpose === "reauthenticate" ? entry.authorizationId : id,
+      mcpUrl,
+      credentials,
+    );
+  }
+
+  /** Revokes an unconfirmed approval without delaying the browser. */
+  function retire(entry: Pending | PendingReauthentication): void {
+    if (entry.stagedId) void switches.cleanup(tokens.clock(), entry.stagedId);
   }
 
   /** Every kind of unfinished flow counts toward the caller's share. */
@@ -245,7 +271,7 @@ export function createBrowserConsent(options: BrowserOptions) {
         ? form(
             "confirm",
             review(
-              reviewed.instanceId,
+              { instanceId: reviewed.instanceId },
               reviewed.localProfileId,
               reviewed.scopes,
             ),
@@ -265,7 +291,7 @@ export function createBrowserConsent(options: BrowserOptions) {
       return form(
         "confirm",
         review(
-          new URL(attempt.connection.issuer).hostname,
+          new URL(attempt.connection.issuer).host,
           identity.profile,
           legacyCancel
             ? credentials.scopes.filter((scope) => scope !== "mcp:cancel")
@@ -330,6 +356,7 @@ export function createBrowserConsent(options: BrowserOptions) {
         : page("requestExpired", "", 400);
     if (action === "deny") {
       pending.delete(entry.session.id);
+      retire(entry);
       return redirect(tokens.denyConsent(entry.session, entry.authorization));
     }
     if (action === "status") return show(request, entry);
@@ -436,6 +463,7 @@ export function createBrowserConsent(options: BrowserOptions) {
       },
       now,
       (id) => options.keys.seal(id, credentials),
+      entry.stagedId,
     );
     let issued: { location: URL; grant: ConnectionAuthorization };
     try {
@@ -448,6 +476,12 @@ export function createBrowserConsent(options: BrowserOptions) {
       );
     } catch (error) {
       options.store.revokeAuthorization(authorization.id, now);
+      // The same Renderer grant cannot be saved for a second authorization.
+      pending.delete(entry.session.id);
+      await stage(entry, attempt.connection.resource, credentials).then(
+        () => retire(entry),
+        () => {},
+      );
       throw error;
     }
     recordHttpsContact(options.store, transport.id, contactedAt);
@@ -632,12 +666,14 @@ export function createBrowserConsent(options: BrowserOptions) {
         localGrantId: identity.grant,
         scopes: credentials.scopes,
         envelope: options.keys.seal(authorization.id, credentials),
+        ...(entry.stagedId ? { stagedId: entry.stagedId } : {}),
       },
       tokens.clock(),
     );
     if (renewed)
       recordHttpsContact(options.store, authorization.transportId, contactedAt);
     pending.delete(entry.session.id);
+    if (!renewed) retire(entry);
     return renewed
       ? redirect(`${tokens.issuer}/oauth/connection`)
       : page("cannotRenew", connectionsLink, 409);
@@ -719,10 +755,16 @@ export function createBrowserConsent(options: BrowserOptions) {
           attempt,
           url,
           signal,
-          entry.purpose === "switch"
-            ? (received) =>
-                switches.stage(entry, attempt.connection.resource, received)
-            : undefined,
+          (received) =>
+            entry.purpose === "switch"
+              ? switches.stage(
+                  entry,
+                  entry.session.id,
+                  entry.original.id,
+                  attempt.connection.resource,
+                  received,
+                )
+              : stage(entry, attempt.connection.resource, received),
         );
         const identity = await verifyHttpsRenderer(
           attempt.connection.issuer,
@@ -749,14 +791,17 @@ export function createBrowserConsent(options: BrowserOptions) {
         if (
           get(request, entry.session.id) !== entry ||
           entry.view !== verifying
-        )
+        ) {
+          retire(entry);
           return page("requestExpired", "", 400);
+        }
         const existing =
           entry.purpose === "reauthenticate"
             ? currentReauthentication(request, entry)
             : undefined;
         if (entry.purpose === "reauthenticate" && !existing) {
           pending.delete(entry.session.id);
+          retire(entry);
           return page("requestExpired", "", 400);
         }
         const savedProfile =
@@ -771,6 +816,7 @@ export function createBrowserConsent(options: BrowserOptions) {
             ))
         ) {
           pending.delete(entry.session.id);
+          retire(entry);
           return page(
             "wrongAccount",
             paragraph("useOriginalAccount") + connectionsLink,
@@ -789,13 +835,13 @@ export function createBrowserConsent(options: BrowserOptions) {
           ? show(request, entry)
           : page(
               "confirmRendererSignIn",
-              `${review(new URL(attempt.connection.issuer).hostname, identity.profile, credentials.scopes, profile.displayName ?? savedProfile?.displayName)}<form method="post" action="/oauth/connection"><input type="hidden" name="id" value="${entry.authorizationId}"><input type="hidden" name="flow" value="${entry.session.id}">${button("confirm-reauthentication", "confirmSignIn")}</form>${connectionsLink}`,
+              `${review(new URL(attempt.connection.issuer).host, identity.profile, credentials.scopes, profile.displayName ?? savedProfile?.displayName)}<form method="post" action="/oauth/connection"><input type="hidden" name="id" value="${entry.authorizationId}"><input type="hidden" name="flow" value="${entry.session.id}">${button("confirm-reauthentication", "confirmSignIn")}</form>${connectionsLink}`,
             );
       } catch (error) {
         if (entry.purpose === "switch") {
           const failure = await switches.failed(request, entry, error);
           if (failure) return failure;
-        }
+        } else retire(entry);
         if (entry.purpose === "connect") {
           if (get(request, entry.session.id) !== entry)
             return page("requestExpired", "", 400);
@@ -832,7 +878,9 @@ export function createBrowserConsent(options: BrowserOptions) {
       permissions,
       connectionsLink,
       formatDate,
+      zoneLabel,
       accountLabel,
+      privateServer,
     } = browserView(request);
     if (request.method === "GET") {
       const names = [
@@ -840,11 +888,13 @@ export function createBrowserConsent(options: BrowserOptions) {
           /(?:^|;\s*)relay_manage_(authorization_[a-f0-9]{32})=/g,
         ),
       ];
-      const entries = names.slice(0, options.capacity).flatMap((match) => {
+      let dated = false;
+      const entries: string[] = [];
+      for (const match of names.slice(0, options.capacity)) {
         const authorization = managedAuthorization(request, match[1] ?? "");
         const transport =
           authorization && options.store.transport(authorization.transportId);
-        if (!authorization || !transport) return [];
+        if (!authorization || !transport) continue;
         const client = options.store.authorizationClient(authorization.id);
         const clientHost = client && URL.parse(client.id)?.hostname;
         const registration =
@@ -873,8 +923,8 @@ export function createBrowserConsent(options: BrowserOptions) {
         const profile = options.store.profile(authorization.profileId);
         const server =
           transport.endpoint.kind === "https"
-            ? new URL(transport.endpoint.mcpUrl).hostname
-            : authorization.instanceId;
+            ? escape(new URL(transport.endpoint.mcpUrl).host)
+            : privateServer(authorization.instanceId);
         const expired = authorization.expiresAt <= tokens.clock();
         const disconnected =
           authorization.revokedAt !== null || transport.disabledAt !== null;
@@ -902,8 +952,9 @@ export function createBrowserConsent(options: BrowserOptions) {
           transport.lastContactAt === null
             ? null
             : new Date(transport.lastContactAt).toISOString();
+        if (contact) dated = true;
         const rows = [
-          row("installation", escape(server)),
+          row("installation", server),
           row(
             "account",
             profile
@@ -920,7 +971,7 @@ export function createBrowserConsent(options: BrowserOptions) {
           row(
             "lastContact",
             contact
-              ? `<time datetime="${contact}" title="${contact}">${formatDate(contact)} UTC</time>`
+              ? `<time datetime="${contact}">${formatDate(contact)}</time>`
               : text("unavailable"),
           ),
           row("permissions", permissions(authorization.scopes, "overview")),
@@ -936,13 +987,16 @@ export function createBrowserConsent(options: BrowserOptions) {
             ? `<details><summary>${text("disconnect")}</summary><p>${text("disconnectImpact")}</p>${button("disconnect", "disconnect")}</details>`
             : button("forget", "forget"),
         ];
-        return [
+        entries.push(
           `<section class="connection"><dl>${rows.join("")}</dl><form method="post"><input name="id" type="hidden" value="${authorization.id}">${actions.join("")}</form></section>`,
-        ];
-      });
+        );
+      }
+      if (!entries.length)
+        return page("connections", paragraph("noConnections"));
       return page(
         "connections",
-        entries.join("") || paragraph("noConnections"),
+        (dated ? `<p class="tz small muted">${zoneLabel}</p>` : "") +
+          entries.join(""),
       );
     }
     if (
@@ -1129,35 +1183,34 @@ function browserView(request: Request) {
     view: "approval" | "overview",
   ) => permissionList(scopes, locale, escape, view);
   const formatDate = (iso: string) =>
-    escape(
-      new Intl.DateTimeFormat(locale, {
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        timeZone: "UTC",
-      }).format(new Date(iso)),
-    );
+    escape(displayTime(iso, locale, "UTC") ?? "—");
+  const identifier = (
+    label: "privateRenderer" | "signedInAccount",
+    id: string,
+  ) =>
+    `<details><summary>${text(label)}</summary> <small><bdi>${escape(id)}</bdi></small></details>`;
+  const privateServer = (id: string) => identifier("privateRenderer", id);
   const accountLabel = (id: string, name?: string | null) =>
     name && name !== id
       ? `<bdi>${escape(name)}</bdi>`
-      : `${text("signedInAccount")} <small><bdi>${escape(id)}</bdi></small>`;
+      : identifier("signedInAccount", id);
   return {
     row,
     accountLabel,
+    privateServer,
     cancelChoice: () =>
       permissionChoice("allow_cancel", "mcp:cancel", locale, escape),
     permissions,
     formatDate,
+    zoneLabel: escape(dateZone(locale, "UTC")),
     addressError,
     review: (
-      server: string,
+      server: string | { instanceId: string },
       account: string,
       scopes: readonly RendererMcpScope[],
       displayName?: string | null,
     ) =>
-      `<dl>${row("installation", escape(server))}${row("account", accountLabel(account, displayName))}${row("permissions", permissions(scopes, "approval"))}</dl>`,
+      `<dl>${row("installation", typeof server === "string" ? escape(server) : privateServer(server.instanceId))}${row("account", accountLabel(account, displayName))}${row("permissions", permissions(scopes, "approval"))}</dl>`,
     codePanel: (code: string, expiresAt: number, now: number) => {
       const iso = new Date(expiresAt).toISOString();
       const minutes = Math.ceil((expiresAt - now) / 60_000);
@@ -1167,7 +1220,7 @@ function browserView(request: Request) {
         unitDisplay: "long",
       }).format(minutes);
       const time = `<time datetime="${iso}">${escape(locale === "ja" ? duration.replace(/\s+/gu, "") : duration)}</time>`;
-      return `<p class="code">${code.slice(0, 4)}<span>${code.slice(4)}</span></p><p>${text("enterCode")}</p><p class="small muted">${text("validUntil").replace("{time}", time)}</p>`;
+      return `<p class="code">${code.slice(0, 4)}<span>${code.slice(4)}</span></p><p>${text("enterCode").replace("/oauth/relay", '<span class="nowrap">/oauth/relay</span>')}</p><p class="small muted">${text("validUntil").replace("{time}", time)}</p>`;
     },
     addressField: (address = "", error?: BrowserMessage) =>
       `<div class="field"><label for="renderer">${text("httpsUrl")}</label><small id="address-hint">${text("addressHint")}</small><input id="renderer" type="text" inputmode="url" autocapitalize="none" spellcheck="false" autocomplete="off" name="renderer" value="${escape(address)}" aria-describedby="${error ? "address-hint address-error" : "address-hint"}"${error ? ' aria-invalid="true"' : ""}>${error ? `<p id="address-error" role="alert">${text(error)}</p>` : ""}</div>`,

@@ -1,10 +1,12 @@
 import type { HostnameStatus } from "../../deploy/scripts/server-setup-hostname.mjs";
 import { publish } from "../fixtures/installation-return.js";
 import {
+  checkInlineNotice,
   checkScreenSpacing,
+  checkSingleLine,
   checkTextReflow,
 } from "../helpers/browser-layout.js";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import {
   afterAll,
@@ -40,6 +42,10 @@ import {
   type ServerSetupSessionHost,
 } from "../../packages/server-setup-core/src/index.mjs";
 import { ingressTlsFixture } from "../fixtures/server-ingress.js";
+import {
+  displayLocales,
+  type DisplayLocale,
+} from "../../packages/shared/src/locale.js";
 
 let browser: Browser;
 const fixtures: {
@@ -122,7 +128,7 @@ async function fixture(
   return { apply, preview, web, page, errors };
 }
 
-async function changeLanguage(page: Page, locale: "en" | "ja" | "de") {
+async function changeLanguage(page: Page, locale: DisplayLocale) {
   const menu = page.locator("header summary");
   await menu.click();
   await page.locator("header select").selectOption(locale);
@@ -130,12 +136,33 @@ async function changeLanguage(page: Page, locale: "en" | "ja" | "de") {
   await menu.click();
 }
 
+async function checkCommand(line: Locator, width: number) {
+  const code = line.locator("code");
+  await checkSingleLine(code);
+  await checkTextReflow(line);
+  expect(
+    await code.evaluate((node) => node.scrollWidth > node.clientWidth),
+  ).toBe(width <= 390);
+  if (width <= 390) {
+    await code.focus();
+    await code.press("ArrowRight");
+    await expect
+      .poll(() => code.evaluate((node) => node.scrollLeft))
+      .toBeGreaterThan(0);
+  }
+}
+
 for (const [locale, width] of [
   ["de", 320],
+  ["ja", 320],
   ["ja", 390],
+  ["ja", 1280],
+  ["en", 320],
+  ["en", 390],
   ["en", 1200],
+  ["en", 1280],
 ] as const) {
-  it(`shows only shared font status on the ${locale} overview at ${width}px`, async ({
+  it(`keeps terminal guidance and ambiguous hints off the ${locale} overview at ${width}px`, async ({
     annotate,
   }) => {
     const preview = vi.fn(),
@@ -166,30 +193,85 @@ for (const [locale, width] of [
       return route.abort();
     });
     await openSetup(page, web);
-    const box = page.locator("#overview #font-status");
-    await box.waitFor();
-    const labels = setupTexts(locale);
-    expect(await box.locator("h2, p, code").allTextContents()).toEqual([
-      labels.fontStatus,
-      labels.fontPolicy,
-      labels.fontAccount,
-      labels.fontAdmin,
-      labels.fontCli,
-      "n624-latex admin system font-updates --format text",
-    ]);
-    expect(await box.locator("button,a,input,details,form").count()).toBe(0);
-    expect(
-      await box.evaluate((node) => node.scrollWidth <= node.clientWidth),
-    ).toBe(true);
-    await checkTextReflow(box);
-    if (process.env.CI === "true" || process.env.CI === "1")
-      await annotate(`setup-font-status-${locale}-${width}`, {
-        contentType: "image/png",
-        body: await box.screenshot(),
-      });
+    const box = page.locator("#overview");
+    await page.locator("#read-publicUrl").waitFor();
+    await checkSingleLine(page.locator("#deadline time"));
+    await checkTextReflow(page.locator("#deadline"));
     const next = locale === "ja" ? "en" : "ja";
-    await changeLanguage(page, next);
-    expect(await box.textContent()).toContain(setupTexts(next).fontAccount);
+    for (const language of [locale, next] as const) {
+      if (language !== locale) await changeLanguage(page, next);
+      const labels = setupTexts(language);
+      expect(
+        await box.locator("#font-status, #hint-runtime, #hint-idle").count(),
+      ).toBe(0);
+      const text = await box.textContent();
+      for (const omitted of [
+        labels.fontStatus,
+        labels.fontPolicy,
+        labels.fontAuthorization,
+        labels.fontSafety,
+        labels.fontRetirementCheck,
+        labels.fontArchiveCheck,
+        labels.fontDelivery,
+        labels.fontAccount,
+        labels.fontAdmin,
+        labels.fontCli,
+        "n624-latex admin system font-updates --format text",
+      ])
+        expect(text).not.toContain(omitted);
+      expect(await box.locator("#hint-delivery").textContent()).toBe(
+        new Intl.ListFormat(language).format(["Webhook", "SMTP"]),
+      );
+      for (const key of ["runtime", "idle"])
+        expect(await box.locator("#open-" + key).isEnabled()).toBe(true);
+      await checkTextReflow(box);
+      await checkSingleLine(box.locator("#hint-relayHttps"));
+      if (
+        language === locale &&
+        (process.env.CI === "true" || process.env.CI === "1")
+      )
+        await annotate(`setup-overview-${locale}-${width}`, {
+          contentType: "image/png",
+          body: await box.screenshot(),
+        });
+    }
+    const refresh = () =>
+      page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+    await page.route(
+      "**/api/overview",
+      (route) => route.fulfill({ status: 503, json: {} }),
+      { times: 2 },
+    );
+    await refresh();
+    const bar = page.locator("#connection");
+    await page.locator("#reconnect").waitFor();
+    expect(await page.locator("#health").isVisible()).toBe(false);
+    expect(await page.locator("#open-runtime").isDisabled()).toBe(true);
+    expect(await page.locator("#open-idle").isDisabled()).toBe(true);
+    expect(await box.locator(".line button:enabled").count()).toBe(0);
+    await checkInlineNotice(bar, box);
+    await page.locator("#reconnect").click();
+    await page.locator("#decision[open]").waitFor();
+    expect(await page.locator("#impact code").allTextContents()).toEqual([
+      expect.stringContaining("ssh -N -L"),
+      "sudo n624-latex server setup --web",
+    ]);
+    await page.locator("#decision [value=cancel]").click();
+    await refresh();
+    await page.locator('#connection[data-connection="offline"]').waitFor();
+    expect(await box.locator(".line button:enabled").count()).toBe(0);
+    expect(await page.locator("#reconnect").isEnabled()).toBe(true);
+    await refresh();
+    await expect
+      .poll(() => page.locator("#last-read").textContent())
+      .toBe(setupTexts(next).connectedAgain);
+    await checkInlineNotice(bar, box);
+    expect(await page.locator("#health").isVisible()).toBe(true);
+    expect(await page.locator("#open-runtime").isEnabled()).toBe(true);
+    expect(await page.locator("#open-idle").isEnabled()).toBe(true);
+    expect(await page.locator("#reconnect").isVisible()).toBe(false);
     expect(unexpected).toEqual([]);
     expect(preview).not.toHaveBeenCalled();
     expect(apply).not.toHaveBeenCalled();
@@ -197,6 +279,62 @@ for (const [locale, width] of [
 }
 
 describe("real server-settings Web flow", () => {
+  it("keeps settings locked until an interrupted setup is recovered after reconnecting", async () => {
+    const recover = vi.fn(() => ({ committed: true }));
+    const apply = vi.fn();
+    const web = await startServerSetupWeb(
+      { current: model, preview: vi.fn(), apply, recover },
+      {
+        dashboard: {
+          setupOverview: () => Promise.resolve({ recovery: "existing" }),
+          setupOwners: () => [],
+          setupTerms: () => Promise.resolve(""),
+          setupPoints: () => Promise.resolve({}),
+          setupAction: vi.fn(),
+        },
+      },
+    );
+    const page = await newTestPage(browser, { locale: "en" });
+    fixtures.push({ page, web });
+    const refresh = () =>
+      page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+    const failRead = () =>
+      page.route(
+        web.origin + "/api/overview",
+        (route) => route.fulfill({ status: 503, json: {} }),
+        { times: 1 },
+      );
+    const settings = page.locator("#overview .line button:enabled");
+    const recovery = page.locator("#recover");
+    await failRead();
+    await openSetup(page, web);
+    await page.locator("#reconnect").waitFor();
+    expect(await settings.count()).toBe(0);
+    await refresh();
+    await recovery.waitFor();
+    expect(await settings.count()).toBe(0);
+    expect(await recovery.isEnabled()).toBe(true);
+    await failRead();
+    await refresh();
+    await page.locator("#reconnect").waitFor();
+    expect(await recovery.isDisabled()).toBe(true);
+    expect(await settings.count()).toBe(0);
+    await refresh();
+    await page.locator("#connection").waitFor({ state: "hidden" });
+    expect(await settings.count()).toBe(0);
+    expect(await recovery.isEnabled()).toBe(true);
+    await recovery.click();
+    await page.locator("#decision[open]").waitFor();
+    expect(recover).not.toHaveBeenCalled();
+    await page.locator("#confirm").click();
+    await expect
+      .poll(() => page.locator("#status").textContent())
+      .toBe(setupTexts("en").recoveredAndVerified);
+    expect(recover).toHaveBeenCalledOnce();
+    expect(apply).not.toHaveBeenCalled();
+  });
   it.each([320, 1200])(
     "masks multiline keys and credentials across setup steps at %ipx",
     async (width) => {
@@ -662,6 +800,45 @@ describe("real server-settings Web flow", () => {
     },
   );
 
+  it("shows the lower start memory warning once in each setup review", async () => {
+    const host: ServerSetupSessionHost = {
+      current: model,
+      preview: (review) => ({ review }),
+      apply: vi.fn(),
+    };
+    const { page } = await fixture(false, host);
+    await page
+      .locator('[data-group="memoryGroup"]')
+      .evaluate((d: HTMLDetailsElement) => {
+        d.open = true;
+      });
+    await page
+      .locator('[id="setting-runtime.minimumAvailableMemoryBytes"]')
+      .fill("500");
+    await page.locator("#review").click();
+    await page.locator("#confirmation").waitFor();
+    const key = "resourceStartMemoryBelowRenderLimit";
+    expect(
+      (await page.locator("#summary").innerText()).split(setupText("ja")(key)),
+    ).toHaveLength(2);
+    const lines: string[] = [];
+    const select = (label: string) => () =>
+      menu(lines, terminalSetupText(label));
+    await runServerSetupCui(host, {
+      ask: answerPrompts([
+        select("runtime"),
+        select("freeRam"),
+        "500",
+        "",
+        select("reviewMenu"),
+        "",
+      ]),
+      print: (line) => lines.push(line),
+    });
+    expect(lines.join("\n").split(terminalSetupText(key))).toHaveLength(2);
+    expect(host.apply).not.toHaveBeenCalled();
+  });
+
   it("reviews distinct MiB memory limits, a backup preset and destination reserve", async () => {
     const f = await fixture();
     for (const group of ["backups", "memoryGroup"])
@@ -759,9 +936,15 @@ describe("real server-settings Web flow", () => {
         preview: (candidate) => ({ candidate }),
         apply: () => {},
       });
+      expect(await f.page.locator("#certificates").isVisible()).toBe(
+        !cloudflare,
+      );
       expect(await f.page.locator("#tls-key").isVisible()).toBe(!cloudflare);
       await f.page.locator("#review").click();
       expect(await f.page.locator("#owner-subject").isVisible()).toBe(true);
+      expect(
+        await f.page.locator("#owner-subject").locator("..").innerText(),
+      ).toBe(setupTexts("ja").externalUserIdentifier);
       expect(await f.page.locator("#owner-password").isVisible()).toBe(false);
       expect(await f.page.locator("#oidc-secret").isVisible()).toBe(
         !cloudflare,
@@ -1115,6 +1298,43 @@ describe("real server-settings Web flow", () => {
     expect(await f.page.locator("#status").textContent()).not.toContain(
       "private-host-detail",
     );
+    const line = f.page.locator("#recovery-log .cmd");
+    const journal = "sudo journalctl -u 'latex-renderer-*' -n 50";
+    await f.page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: (text: string) => {
+            document.body.dataset.copied = text;
+          },
+        },
+      });
+    });
+    for (const locale of ["en", "ja"] as const) {
+      await changeLanguage(f.page, locale);
+      expect(
+        await f.page
+          .locator("#recover + #recovery-log > p:first-child")
+          .innerText(),
+      ).toBe(setupTexts(locale).recoveryLog);
+      expect(await line.locator("code").textContent()).toBe(journal);
+      for (const width of [1280, 320, 390]) {
+        await f.page.setViewportSize({ width, height: 844 });
+        await checkCommand(line, width);
+      }
+      await line.locator("code").press("Tab");
+      expect(
+        await line
+          .locator("button")
+          .evaluate((button) => button.matches(":focus")),
+      ).toBe(true);
+      await f.page.keyboard.press("Enter");
+      expect(await f.page.locator("body").getAttribute("data-copied")).toBe(
+        journal,
+      );
+      await f.page.evaluate(() => {
+        delete document.body.dataset.copied;
+      });
+    }
     await f.page
       .getByRole("button", { name: "中断した設定を復旧する", exact: true })
       .click();
@@ -1337,7 +1557,23 @@ it.each(["success", "before preparation", "after preparation"] as const)(
       return { host, prepare, writes };
     }
     const web = ownerFixture();
-    const f = await fixture(false, web.host);
+    const f = await fixture(
+      false,
+      web.host,
+      scenario === "success"
+        ? {
+            dashboard: {
+              setupOwners: () => [
+                { id: ownerId, name: "Demo Owner", login: "demo" },
+              ],
+              setupAction: vi.fn(),
+              setupOverview: () => Promise.resolve({ pending: false }),
+              setupTerms: () => Promise.resolve(""),
+              setupPoints: () => Promise.resolve({}),
+            },
+          }
+        : undefined,
+    );
     const page = f.page;
     await page.locator("#home").click();
     await page.locator("#open-authentication").click();
@@ -1373,7 +1609,12 @@ it.each(["success", "before preparation", "after preparation"] as const)(
     );
     expect(await page.locator("#confirmation").isVisible()).toBe(false);
     expect(await page.locator("#prepare-subject").isVisible()).toBe(false);
-    await page.locator("#prepare-id").fill(ownerId);
+    if (scenario === "success") {
+      await page.locator("#owners").selectOption({ label: "Demo Owner, demo" });
+      expect(await page.locator("#prepare-id").isVisible()).toBe(false);
+      expect(await page.locator("#owner-command").isVisible()).toBe(false);
+      expect(await page.locator("#owners").innerText()).not.toContain(ownerId);
+    } else await page.locator("#prepare-id").fill(ownerId);
     await page.locator("#prepare-login").fill("owner");
     await page.locator("#prepare-password").fill(password);
     await page.locator("#prepare-confirm").fill(password);
@@ -1391,6 +1632,12 @@ it.each(["success", "before preparation", "after preparation"] as const)(
       "latex-renderer-admin-api.service",
     );
     expect(await page.locator("#summary").textContent()).toContain("Access");
+    if (scenario === "success") {
+      expect(await page.locator("#summary").innerText()).toContain(
+        "Demo Owner, demo",
+      );
+      expect(await page.locator("#summary").innerText()).not.toContain(ownerId);
+    }
     expect(await page.locator("#prepare-password").inputValue()).toBe("");
     expect(await page.locator("#prepare-password").getAttribute("type")).toBe(
       "password",
@@ -1903,9 +2150,9 @@ it("carries the managed image through setup and reviews retention after Web appl
   expect(await page.locator("#maxAgeDays").inputValue()).toBe("7");
   await page.locator("#backup-preview").click();
   await page.locator("#backup-confirm").waitFor();
-  expect(await page.locator("#backup-deletions").textContent()).toContain(
-    archive,
-  );
+  const deletion = page.locator("#backup-deletions");
+  expect(await deletion.textContent()).toContain("2026");
+  expect(await deletion.textContent()).not.toContain(archive);
   await page.locator("#maxAgeDays").fill("8");
   expect(await page.locator("#backup-confirm").isHidden()).toBe(true);
   await page.locator("#backup-preview").click();
@@ -2259,6 +2506,10 @@ it("keeps the open status details and entered limits on background reads", async
     setupOverview: () =>
       Promise.resolve({
         diagnostics: {
+          credentials: [
+            { id: "password-pepper", ready: true },
+            { id: "https-private-key", ready: true },
+          ],
           services: [
             {
               service: "worker.service",
@@ -2314,6 +2565,10 @@ it("keeps the open status details and entered limits on background reads", async
     .locator("#checks")
     .getByText(/worker.service/)
     .waitFor();
+  const checks = await page.locator("#checks").innerText();
+  expect(checks).not.toMatch(/password-pepper|https-private-key/);
+  expect(checks).toContain(setupTexts("ja").passwordAuthentication);
+  expect(checks).toContain(setupTexts("ja").privateKey);
   await checkScreenSpacing(page);
   active = false;
   await page.evaluate(() =>
@@ -2330,6 +2585,75 @@ it("keeps the open status details and entered limits on background reads", async
   expect(await page.locator("#overview").isVisible()).toBe(true);
   expect(errors).toEqual([]);
 });
+
+for (const locale of ["ja", "en"] as const)
+  it(
+    "keeps missing keys, pending and unknown checks out of setup warnings in " +
+      locale,
+    async ({ annotate }) => {
+      const backup: Record<string, unknown> = {
+        latest: {
+          archive: "latex-renderer-2030-01-01T00-00-00.000Z.tar.age",
+          modifiedAt: "2030-01-01T00:00:00Z",
+        },
+        verified: false,
+        automaticVerification: "no_key",
+      };
+      const { page, errors } = await fixture(false, undefined, {
+        dashboard: {
+          setupOverview: () => Promise.resolve({ backup }),
+          setupOwners: () => [],
+          setupTerms: () => Promise.resolve(""),
+          setupPoints: () => Promise.resolve({}),
+          setupAction: async () => {},
+        },
+      });
+      await page.locator("#home").click();
+      if (locale === "en") await changeLanguage(page, locale);
+      const labelFor = setupText(locale);
+      const field = page.locator("#read-retentionLatestLocalBackup");
+      const issues = page.locator("#issues");
+      for (const [mode, label] of [
+        ["no_key", labelFor("backupNoKey")],
+        ["waiting", labelFor("backupVerificationWaiting")],
+        ["unknown", labelFor("couldNotVerify")],
+        ["disabled", labelFor("healthUnverified")],
+        ["after_backup", labelFor("backup_verification_failed")],
+      ] as const) {
+        backup.automaticVerification = mode;
+        if (mode === "after_backup") backup.verificationOutcome = "failed";
+        await page.evaluate(() =>
+          document.dispatchEvent(new Event("visibilitychange")),
+        );
+        await expect.poll(() => field.textContent()).toContain(label);
+        expect(await field.textContent()).toContain("2030");
+        expect(await field.textContent()).not.toContain(".tar.age");
+        if (mode === "after_backup")
+          expect(await issues.textContent()).toContain(label);
+        else
+          expect(await issues.textContent()).not.toContain(
+            labelFor("retentionLatestLocalBackup"),
+          );
+        if (process.env.CI)
+          await annotate("setup-backup-" + locale + "-" + mode, {
+            body: await page.screenshot({ fullPage: true }),
+            contentType: "image/png",
+          });
+      }
+      backup.verified = true;
+      backup.verificationOutcome = "succeeded";
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+      await expect
+        .poll(() => field.textContent())
+        .toContain(labelFor("backupKeepVerified"));
+      expect(await issues.textContent()).not.toContain(
+        labelFor("backup_verification_failed"),
+      );
+      expect(errors).toEqual([]);
+    },
+  );
 
 it("offers scheduled backup restore only in the host terminal", async () => {
   const host = { current: model, preview: vi.fn(), apply: vi.fn() };
@@ -3187,6 +3511,139 @@ it.each(["rotate", "remove"])(
   },
 );
 
+function setupWidths(locale: DisplayLocale) {
+  return locale === "ja" || locale === "en" ? [320, 390, 1280] : [320];
+}
+
+it.each(displayLocales)("fits owner labels in %s", async (locale) => {
+  const current = patchServerSetupReview(
+    initialServerSetupDefaults(`sha256:${"b".repeat(64)}`),
+    {
+      deploymentMode: "cloudflare",
+      publicOrigin: "https://prepared.example.test",
+    },
+    "initial",
+  );
+  const { page, errors } = await fixture(true, {
+    scope: "initial-prepared-host",
+    current: () => current,
+    preview: vi.fn(),
+    apply: vi.fn(),
+  });
+  await page.locator("#review").click();
+  await page.locator("#deployment-user").waitFor();
+  if (locale !== "ja") await changeLanguage(page, locale);
+  const name = page.locator("label:has(#deployment-user) > span");
+  expect(await name.innerText()).toBe(
+    setupTexts(locale).existingNonRootUserForUpdater,
+  );
+  for (const width of setupWidths(locale)) {
+    await page.setViewportSize({ width, height: 844 });
+    await checkTextReflow(page.locator("#initial"));
+    if (locale === "ja") {
+      const lastWord = await name.evaluate((node) => {
+        const text = node.firstChild as Text;
+        const range = document.createRange();
+        range.setStart(text, text.length - "ユーザー".length);
+        range.setEnd(text, text.length);
+        return (
+          range.getBoundingClientRect().height /
+          parseFloat(getComputedStyle(node).lineHeight)
+        );
+      });
+      expect(lastWord).toBeLessThan(1.5);
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
+it.each(displayLocales)(
+  "keeps delivery choices and recovery dates readable in %s",
+  async (locale) => {
+    const id = "rp-1782279060000-3f9a1c2b4d5e";
+    const setupAction = vi.fn();
+    const { page, errors } = await fixture(true, undefined, {
+      dashboard: {
+        setupAction,
+        setupTerms: () => Promise.resolve(""),
+        setupOwners: () => [],
+        setupOverview: () => Promise.resolve({ pending: true }),
+        setupNotifications: () => Promise.resolve(deliveryReview({})),
+        setupPoints: () =>
+          Promise.resolve({
+            pending: { id },
+            points: [{ id, createdAt: 1782279060000, bytes: 1000 }],
+            bytes: 1000,
+          }),
+      },
+    });
+    await page.locator("#home").click();
+    await page.locator("#open-delivery").click();
+    await page.locator("#kinds-smtp input").first().waitFor();
+    if (locale !== "ja") await changeLanguage(page, locale);
+    for (const width of setupWidths(locale)) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const channel of ["webhook", "smtp"]) {
+        const choices = page.locator("#kinds-" + channel);
+        await checkTextReflow(choices);
+        const offsets = await choices.locator("label").evaluateAll((labels) =>
+          labels.map((label) => {
+            const text = label.querySelector("span");
+            const input = label.querySelector("input");
+            if (!text || !input) throw new Error("Missing delivery choice");
+            const box = input.getBoundingClientRect();
+            return Math.abs(
+              box.top +
+                box.height / 2 -
+                text.getBoundingClientRect().top -
+                parseFloat(getComputedStyle(text).lineHeight) / 2,
+            );
+          }),
+        );
+        expect(offsets.length).toBeGreaterThan(0);
+        expect(Math.max(...offsets)).toBeLessThan(2);
+      }
+    }
+    await page.locator("#home").click();
+    await page.locator("#open-points").click();
+    const created = page.locator("#tools dd").first();
+    const date = await created.innerText();
+    if (locale === "en") expect(date).toMatch(/\d{2}:\d{2}\s*[AP]M/);
+    const zone = await page.locator("main > .tz").innerText();
+    expect(zone).toBeTruthy();
+    await page.locator("#tools button").click();
+    const dialog = page.locator("#decision[open]");
+    expect(await dialog.locator("dt").innerText()).toBe(
+      setupTexts(locale).pointCreated,
+    );
+    expect(await dialog.locator("time").innerText()).toBe(date);
+    expect(await dialog.locator(".tz").count()).toBe(1);
+    expect(await dialog.locator(".tz").innerText()).toBe(zone);
+    expect(await dialog.innerText()).toContain(setupTexts(locale).pointWarning);
+    expect(await dialog.innerText()).not.toContain(id);
+    for (const width of setupWidths(locale)) {
+      await page.setViewportSize({ width, height: 844 });
+      await checkSingleLine(created);
+      await checkSingleLine(dialog.locator("time"));
+      expect(await dialog.locator(".tz").isVisible()).toBe(true);
+      await checkTextReflow(dialog);
+    }
+    await dialog.locator("[value=cancel]").click();
+    await page.locator("#close").click();
+    expect(await dialog.locator("#question").innerText()).toBe(
+      setupTexts(locale).webExit,
+    );
+    expect(await dialog.locator("time, .tz").count()).toBe(0);
+    await dialog.locator("[value=cancel]").click();
+    await page.locator("#tools button").click();
+    expect(await dialog.locator(".tz").allInnerTexts()).toEqual([zone]);
+    await checkSingleLine(dialog.locator("time"));
+    await dialog.locator("[value=cancel]").click();
+    expect(setupAction).not.toHaveBeenCalled();
+    expect(errors).toEqual([]);
+  },
+);
+
 it("requires confirmation for a pending recovery point and invalidates an outdated decision", async () => {
   const id = "rp-1782279060000-3f9a1c2b4d5e";
   let pending = true;
@@ -3218,15 +3675,21 @@ it("requires confirmation for a pending recovery point and invalidates an outdat
     labels.pointCreated,
     labels.status,
     labels.pointSize,
-    "ID",
     labels.pointTotal,
   ]);
   expect(await page.locator("#tools dd").first().innerText()).toMatch(
-    /UTC|GMT|JST/,
+    /\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}\s*[AP]M/,
+  );
+  expect(await page.locator("main .tz").innerText()).toMatch(
+    /^Times in .*(UTC|GMT|JST)/,
   );
   expect(await page.locator("#tools dd").last().innerText()).toBe("1000 B");
   await page.locator("#tools button").click();
-  expect(await page.locator("#impact").textContent()).toContain(id);
+  expect(await page.locator("#tools").textContent()).not.toContain(id);
+  expect(await page.locator("#impact").textContent()).not.toContain(id);
+  expect(await page.locator("#impact").textContent()).toContain(
+    await page.locator("#tools dd").first().textContent(),
+  );
   pending = false;
   await page.evaluate(() =>
     document.dispatchEvent(new Event("visibilitychange")),
@@ -3363,7 +3826,7 @@ for (const [locale, width] of [
   });
 }
 
-it("offers eight independent font events and the existing availability warning with delivery off", async ({
+it("offers seven font events and the existing availability warning with delivery off", async ({
   annotate,
 }) => {
   const { page, settings } = await deliveryFixture();
@@ -3375,7 +3838,20 @@ it("offers eight independent font events and the existing availability warning w
       "#kinds-" + channel + ' input[value^="font_"]',
     );
     await choices.first().waitFor({ state: "attached" });
-    expect(await choices.count()).toBe(9);
+    expect(
+      await choices.evaluateAll((inputs) =>
+        inputs.map((input) => input.getAttribute("value")),
+      ),
+    ).toEqual([
+      "font_unavailable",
+      "font_update_available",
+      "font_license_changed",
+      "font_security_issue",
+      "font_original_damaged",
+      "font_compatibility_changed",
+      "font_auto_update_failed",
+      "font_auto_repair_failed",
+    ]);
     for (const choice of await choices.all()) {
       const key = await choice.inputValue();
       expect(

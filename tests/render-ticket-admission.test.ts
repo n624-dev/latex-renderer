@@ -995,6 +995,25 @@ describe("render ticket admission", () => {
     await expect(next.verify(fresh, "status", jobId)).resolves.toMatchObject({
       job_id: jobId,
     });
+    // Earlier releases saved the offset as entered.
+    const saveExpiry = (minutes: number, offsetHours: number) => {
+      const local = Date.now() + minutes * 60_000 + offsetHours * 3_600_000;
+      const offset =
+        (offsetHours < 0 ? "-" : "+") +
+        String(Math.abs(offsetHours)).padStart(2, "0") +
+        ":00";
+      f.database.raw
+        .prepare("UPDATE revoked_tickets SET expires_at=?")
+        .run(new Date(local).toISOString().replace("Z", offset));
+    };
+    saveExpiry(60, -8);
+    await expect(next.verify(jobTicket, "status", jobId)).rejects.toMatchObject(
+      { code: "TICKET_REVOKED" },
+    );
+    saveExpiry(-60, 9);
+    await expect(
+      next.verify(jobTicket, "status", jobId),
+    ).resolves.toMatchObject({ job_id: jobId });
   });
   it.each(["legacy", "source"] as const)(
     "binds the %s creation ticket to render:create for a create-only key",

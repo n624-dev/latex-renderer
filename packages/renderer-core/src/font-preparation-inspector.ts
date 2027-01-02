@@ -2,10 +2,11 @@ import { writeFile } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { fontEngines } from "@latex-renderer/contracts";
-import type {
-  FontBlob,
-  FontInspection,
-  ReviewedFontRecord,
+import {
+  texFontFilename,
+  type FontBlob,
+  type FontInspection,
+  type ReviewedFontRecord,
 } from "@latex-renderer/contracts/font-supply";
 import { fontUploadTimeoutMs } from "@latex-renderer/contracts/font-upload";
 import {
@@ -23,7 +24,7 @@ import { withBufferedIntake } from "@latex-renderer/zip-validation";
 import type { PreparationInspector } from "./durable-font-preparation.js";
 import { validFontSnapshot } from "./font-catalogue.js";
 import { dispatchFontFrames } from "./font-dispatch.js";
-import { requiredFontPackBlobs } from "./font-pack-inventory.js";
+import { fontContentBudget, licenseBlobs } from "./font-content.js";
 import {
   fontPreparationDigest,
   type FontPreparationPlan,
@@ -64,28 +65,35 @@ function directBatch(plan: FontPreparationPlan, supply: Supply) {
       approved.record.member !== null ||
       file.archive ||
       file.memberSha256 !== undefined ||
-      !/\.(ttf|otf)$/i.test(entry.filename) ||
+      !/\.(ttf|otf|otc)$/i.test(entry.filename) ||
       (entry.source.source !== "google-fonts" &&
         entry.source.source !== "github-releases") ||
-      entry.license?.basis !== "review" ||
       !isDeepStrictEqual(approved.record.entry, entry) ||
       approved.record.chargedBytes !== file.chargedBytes ||
       !isDeepStrictEqual(approved.record.output, output) ||
       !inspection ||
       inspection.unpack !== null ||
-      inspection.filename !== entry.filename ||
+      inspection.filename !== texFontFilename(entry.filename) ||
+      inspection.originalFilename !==
+        (/\.otc$/i.test(entry.filename) ? entry.filename : undefined) ||
       !isDeepStrictEqual(inspection.original, entry.original) ||
       !isDeepStrictEqual(inspection.output, output) ||
       !isDeepStrictEqual(approved.inspection, inspection) ||
       !matchesFontReview(entry, inspection.faces, fontEngines(inspection.faces))
     )
       throw unavailable();
-    return { ...entry, license: entry.license };
+    return entry;
   });
 
   // For direct files the artifact, original and output are identical.
   // Reuse the 64 MiB distinct-content limit including all licence documents.
-  const { required, total } = requiredFontPackBlobs([{ files }]);
+  const budget = fontContentBudget();
+  for (const entry of files) {
+    budget.record(entry.original);
+    for (const blob of licenseBlobs(entry.license)) budget.record(blob);
+  }
+  const { required } = budget;
+  const total = budget.total();
   if (total > plan.charge) throw unavailable();
   return { files, required, total };
 }
@@ -137,6 +145,9 @@ export function directPreparationInspector(
       },
     );
     const files = results.map(({ inspection, frame }, index) => {
+      const entry = plan.files[index]?.entry;
+      if (entry && /\.otc$/i.test(entry.filename))
+        inspection.originalFilename = entry.filename;
       if (!isDeepStrictEqual(inspection, plan.files[index]?.inspection))
         throw unavailable();
       return { inspection, frame, member: null };
@@ -145,9 +156,8 @@ export function directPreparationInspector(
   };
 }
 
-// B11 and B14 own their admission and private snapshots. Neither can split
-// the selection across slots or extend the B3 deadline between files.
-export async function inspectDirectBatch(
+// A selection shares one slot and one deadline.
+async function inspectDirectBatch(
   workerUid: number,
   caller: AbortSignal,
   authorize: () => void,
@@ -201,7 +211,7 @@ export async function inspectDirectBatch(
       const inputs = files.map(({ filename, original }) => {
         const bytes = blobs.get(original.sha256);
         if (!bytes || bytes.length !== original.size) throw unavailable();
-        return { declaration: { filename }, bytes };
+        return { declaration: { filename: texFontFilename(filename) }, bytes };
       });
       check();
       const directory = await openFontWorkspace(

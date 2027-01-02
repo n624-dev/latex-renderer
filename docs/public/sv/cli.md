@@ -4,10 +4,10 @@ category: CLI
 title: Konvertera dokument och hämta resultat med CLI
 description: Kompilera TeX i terminalen och hämta PDF-filer, loggar och förhandsvisningar.
 navOrder: 30
-updated: "2026-12-31"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "470f479706dc"
-translatedFrom: "969e5244dcf3"
+revision: "43098d7f3ec1"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 I mappen med `main.tex` kör du `n624-latex main.tex` för att spara PDF-filen i samma mapp. Om du är ny användare, [installera CLI](/sv/docs/client/) och ställ in anslutningen.
@@ -19,6 +19,8 @@ Kör `n624-latex` utan argument eller använd `n624-latex menu` (`latex-render m
 I terminalen kan du utelämna ID för `n624-latex jobs download` och `n624-latex admin api-keys rotate`. Flytta `>` med piltangenterna och tryck på Enter eller ange ett nummer. Kontrollera namnet före borttagning eller byte.
 
 I administratörens CLI visar `api-keys get` alla nycklar, `revoke` även utgångna nycklar som inte har återkallats och `rotate` bara aktiva nycklar. Om både listan och detaljerna ger 403 ska du kontrollera angivet ID innan du bekräftar ändringen. Kontrollera namn, e-post och leverantör innan du godkänner inloggningen. Om sökanden inte kan identifieras går det inte att godkänna begäran. Kontrollera även namn och e-post för ett befintligt konto som ska länkas.
+
+Före godkännande eller avslag jämför CLI uppgifterna i den valda begäran med listan. Kontrollera inloggningsleverantören och ID:t hos leverantören. Kontrollera om kontot skapas eller länkas och vilken roll det har. Skriv ett litet y för att godkänna.
 
 Välj Project, version, Job eller Source i listan. **Visa fler** öppnar nästa sida. Filtrera kontots jobb efter status, även engångsjobb. Förhandsvisningar av utkast ingår inte. Välj en Source för att se filerna. Det du senast valde eller skapade visas först tills du byter anslutning.
 
@@ -167,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Standardsökvägen är aktuell mapp och standardvärdet för `--entrypoint` är `main.tex`. CLI förbereder ett underlag med högst 500 filer och väntar tills jobbet är klart. Startfilen kan anges som relativ sökväg till en `.tex`. Servern kontrollerar att sökvägen är säker och att filen finns.
-- Med `--svg` extraheras även de yttersta matematiska uttrycken och TikZ-bilder på översta nivån som separata SVG-filer.
+- Med `--svg` extraheras även de yttersta matematiska uttrycken och TikZ-bilder på översta nivån som separata SVG-filer. Om det inte finns några formler eller diagram att extrahera lyckas konverteringen och SVG-resultatet innehåller bara `manifest.json`.
 
 ### Återanvänd ett underlag för flera dokument {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -315,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+I terminalen kan du utelämna `--plan-hash` för `cleanup` och `set-retention`. Granska den nya planen och skriv y för att tillämpa den. Ange projektets och alla måls ID med `--plan-hash`. Välj i menyn en rensning som begärts under den här sessionen. Ange annars ursprungligt `planHash`.
+
 - **`storage`** visar storleken på källor, utdata och reservationer, de versioner, utkast och jobb som använder varje källa samt gränsen för ditt konto. Den faktiska diskanvändningen mäts inte.
 - **`plan-cleanup`** kontrollerar bara de valda versionerna och tar inte bort något. En version med tomt `reasons` kan tas bort. `estimatedSourceBytes` är det utrymme som kan frigöras senare. `sharedSourceBytes` finns kvar eftersom andra versioner, utkast eller jobb använder samma källor.
 - **Versioner som behålls.** Den senaste och den antagna versionen, versioner som skyddats med `protect`, versioner med en registrerad PDF-granskning, ett utkasts startversion och versioner som fortfarande hör till jobbhistoriken kan inte tas bort.
@@ -397,8 +401,6 @@ Se [CLI:s JSON-format](/sv/docs/reference/#cliのjson形式) för scheman vid fr
 ## Extra teckensnitt {#追加フォント}
 
 Uppladdade teckensnitt är privata. Endast administratörer kan dela sina egna. Andra kan läsa originalet via TeX. Dela bara om vidare spridning är tillåten.
-
-Ny delning kräver registrerade rättigheter att bland annat dela och distribuera originalet. Vid uppladdning och import av osignerade paket går det ännu inte att registrera dessa rättigheter. Redan delade teckensnitt är fortfarande tillgängliga.
 
 ```sh
 n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt

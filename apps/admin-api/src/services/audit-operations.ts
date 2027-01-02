@@ -92,26 +92,27 @@ export function recordOperations(
   const { auditOperations, items, activeOperationId } = parsed.data;
   // Respect the same retention window as the audit export cleanup. Replaying
   // a long-lived manager journal must not resurrect pruned entries.
-  const days = Number(process.env.AUDIT_LOG_RETENTION_DAYS);
-  const cutoff =
-    Date.now() -
-    (Number.isSafeInteger(days) && days > 0 ? days : 365) * 86400000;
+  const cutoff = database.settings.auditLogCutoff();
   if (manager === "application_update") {
-    for (const item of parsed.data.refreshEvents ?? []) {
+    const events = (parsed.data.refreshEvents ?? []).flatMap((item) => {
       const event = refreshEvent.safeParse(item);
-      if (event.success && Date.parse(event.data.at) >= cutoff)
-        database.audit(
-          {
-            actorType: "system",
-            actorId: "update-manager",
-            targetType: "application_update",
-            targetId: "stable",
-            action: "application_update.refresh_requested",
-            result: event.data.result,
-          },
-          { id: "refresh_" + event.data.id, at: event.data.at },
-        );
-    }
+      return event.success
+        ? [{ ...event.data, id: "refresh_" + event.data.id }]
+        : [];
+    });
+    database.replayAudit(events, ({ id, at, result }) =>
+      database.audit(
+        {
+          actorType: "system",
+          actorId: "update-manager",
+          targetType: "application_update",
+          targetId: "stable",
+          action: "application_update.refresh_requested",
+          result,
+        },
+        { id, at },
+      ),
+    );
   }
   const batch: AuditOperation[] = [];
   const live = new Set<string>();

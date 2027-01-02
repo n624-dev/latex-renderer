@@ -4,20 +4,22 @@ category: Egen server
 title: Uppdatera servern eller återgå till föregående version
 description: Installera en stabil version, verifiera resultatet och välj en återställningsmetod vid fel.
 navOrder: 68
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "f2f722260946"
-translatedFrom: "0197dee4d0f3"
+revision: "9a494ce4a9dd"
+translatedFrom: "ca25b516d907"
 ---
 
 ## Ändrade behörigheter sedan v1.12.2 Stable {#permission-changes}
 
 Två valfria behörigheter gäller bara hämtning och registrering av dina egna privata teckensnitt. Delade teckensnitt och andras teckensnitt ingår inte. Båda är avstängda som standard. Uppdateringar, återanslutning och nyckelbyten lägger inte automatiskt till dem i befintliga samtycken, äldre `mcp`-behörigheter eller nycklar.
 
-- För Remote MCP och offentlig MCP ansluter du igen, markerar `mcp:fonts:prepare` på Renderers samtyckessida, godkänner och uppdaterar verktygslistan.
-- För Local MCP ber du administratören om en ny API-nyckel för rendering med `render:fonts:prepare` och de fyra befintliga behörigheterna (`render:create`, `render:project:read`, `render:fonts:read`, `render:fonts:write`). Ange nyckeln i anslutningen.
+- För Remote MCP och offentlig MCP ansluter du igen, markerar **Tillåt hämtning och registrering av personliga typsnitt** (`mcp:fonts:prepare`) på Renderers samtyckessida, godkänner och uppdaterar verktygslistan.
+- `render:fonts:prepare` — Local MCP får bara hämta och registrera nyckelägarens privata teckensnitt. Utan detta val visas inte verktyget i listan. Tills verktyget blir tillgängligt visas inte den här behörigheten i webbformuläret för att utfärda nycklar. Även `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` krävs. Befintliga nycklar får inte behörigheten vid nyckelbyte, uppdatering eller återanslutning.
 
-Utan behörigheten förblir verktyget dolt även efter lanseringen. Bara ditt val sparas. Hämtning, registrering, rensning av gamla versioner och publicering av verktyget är fortfarande avstängda i produktion.
+Utan behörigheten förblir verktyget dolt även efter lanseringen. Bara ditt val sparas.
+
+Administratörer kan spara alla inställningar för externa teckensnitt med en enda begäran till administrations-API:t. Hämtning och åtkomst för vanliga användare är avstängda som standard även på befintliga servrar. Endast Google Fonts är förvalt. Inga hämtningar eller automatiska uppdateringar startar när du sparar.
 
 För serveradministratörer får bara `backup request` läsåtkomst till fyra egenskaper för `latex-renderer-backup.timer` (`LoadState`, `UnitFileState`, `ActiveState`, `NextElapseUSecRealtime`) för att visa tiden för nästa automatiska säkerhetskopiering. Den kan inte ändra tidtagare, läsa andra tidtagare eller lista jobb. Med äldre regler kan tiden saknas.
 
@@ -25,27 +27,31 @@ Efter start kontrollerar `latex-renderer-ingress-completion.service` HTTPS-åter
 
 ## Före uppdateringen {#更新する前に}
 
-Administratörer kan granska sina egna inställningar för teckensnittsuppdateringar, lagringsutrymme och senaste åtgärder.
+Välj källor och kontrollera delade typsnitt och resultatet av den senaste uppdateringen i [Administration](/admin/fonts/). Se din lagringsanvändning under [Typsnitt](/app/fonts/).
 
-**[System](/admin/system/) → Kontrollera dina teckensnittsuppdateringar**
+Öppna menyn i slutet av raden för att inaktivera eller ta bort ett delat typsnitt. Fäll ut namnet för att se varför automatiska uppdateringar är avstängda. Manuellt tillagda typsnitt uppdateras inte automatiskt.
 
-Välj Redigera vid målet. Ställ in varje alternativ för sig. Båda uppdateringsvalen behålls när målet stängs av. Den låsta versionen kan inte ändras. Ange en orsak för loggen på högst 500 tecken och spara. Kontrollera inställningarna efter omladdning vid konflikt eller osäkerhet.
+Du kan lägga till filer även när hämtning är avstängd. Kontots användning inkluderar reservationer. Återstående kvot garanterar inte ledigt diskutrymme.
 
-Inga källor har konfigurerats. Hämtning, uppdatering, aktivering och automatisk reparation är avstängda. Det är okänt om teckensnitten kan användas eller om uppdateringar finns. Kontots användning inkluderar reservationer. Återstående kvot garanterar inte ledigt diskutrymme.
+En administratör tillåter hämtning från källan. Ägaren aktiverar målet och vanliga veckovisa uppdateringar. Säkerheten kontrolleras automatiskt. Låsta versioner och pauser efter återställning behålls.
 
 Om en uppdatering avbröts för att lagringsplatsen ändrades visas orsaken i historiken.
 
 En lyckad uppdatering finns kvar i historiken. Om versionen har tagits bort visar historiken att det inte går att gå tillbaka till den.
 
-Borttagning av gamla versioner är avstängd. Även med förkortad historik kan varje mål visa den senast registrerade orsaken till uppskov och kontrolltiden (UTC). Aktuell status för säkerhetskopiering är okänd. En saknad post visar varken att borttagningen sköts upp eller att den är säker.
+Äldre versioner skyddas tills det har gått 30 dagar utan referenser. Servern kontrollerar att arkivet har skapats, granskats och publicerats och att säkerhetskopieringen har läst klart teckensnitten. Samma arkiv måste ha verifierats i den aktuella generationen.
+
+Borttagningen väntar inte på att uppladdningen ska slutföras. Du får fortfarande en avisering om uppladdningen misslyckas.
+
+Även med förkortad historik kan varje mål visa den senast registrerade orsaken till uppskov och kontrolltiden. Aktuell status för säkerhetskopiering är okänd. En saknad post visar varken att borttagningen sköts upp eller att den är säker.
+
+Kommandot visar upp till 10 mål och de senaste 10 åtgärderna per mål. Det fasta värdet för borttagning av gamla versioner visar inte om borttagningen är aktiv.
 
 `n624-latex admin system font-updates --format text`
 
-Välj ett befintligt mål som du äger. Exemplet aktiverar målet och säkerhetsuppdateringar och stänger av vanliga veckovisa uppdateringar. Alla tre är avstängda som standard. Byt ut id, revision och orsak. Kontrollera igen vid konflikt. Inga uppdateringar startar när du sparar.
+Välj ett befintligt mål som du äger. Exemplet aktiverar målet och vanliga veckovisa uppdateringar och stänger av säkerhetsuppdateringar. Alla tre är avstängda som standard. Byt ut id, revision och orsak. Kontrollera igen vid konflikt. Inga uppdateringar startar när du sparar. Endast vanliga veckovisa uppdateringar kan köras automatiskt. För att spara krävs `admin:system:write`.
 
-`admin:system:write`
-
-`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates off --security-updates on --reason Review --yes`
+`n624-latex admin system set-font-updates <id> --expected-revision <revision> --enabled on --normal-updates on --security-updates off --reason Review --yes`
 
 | Vad vill du ändra? | Var? |
 | --- | --- |

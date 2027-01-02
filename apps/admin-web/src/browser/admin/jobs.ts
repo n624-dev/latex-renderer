@@ -26,7 +26,7 @@ import {
 } from "./reviewed-download.js";
 import { browserFetch } from "../request-error.js";
 import { jobFailure } from "../job-failure.js";
-import { formatDate, formatEngine, formatBytes } from "../format.js";
+import { dateHtml, formatDate, formatEngine, formatBytes } from "../format.js";
 import { runBoundedBatch } from "../render/batch.js";
 import { statusBadge as badge } from "../status.js";
 import type {
@@ -81,6 +81,8 @@ interface AdminArtifact {
 export interface JobRow {
   user_id?: string;
   user_display_name?: string;
+  job_user_name?: string | null;
+  job_user_deleted?: boolean;
   error_code?: string | null;
   id: string;
   status: string;
@@ -156,6 +158,8 @@ export const isJobRow = (v: unknown): v is JobRow =>
   relatedJob(v) &&
   nullable(v.user_id, isString) &&
   nullable(v.user_display_name, isString) &&
+  nullable(v.job_user_name, isString) &&
+  optional(v.job_user_deleted, isBoolean) &&
   nullable(v.source_id, isString) &&
   optional(v.source_size, isNumber) &&
   optional(v.artifacts_available, isBoolean) &&
@@ -357,6 +361,19 @@ export function jobState(
       ) + reason;
 }
 
+function jobUser(job: JobRow, t: AdminInput["adminMessage"]) {
+  if (job.job_user_deleted === true) return escape(t("deleted"));
+  if (job.job_user_name !== undefined)
+    return escape(job.job_user_name?.trim() || t("unknown"));
+  const name = job.user_display_name?.trim();
+  if (name) return escape(name);
+  const id = job.user_id;
+  const unknown = escape(t("unknown"));
+  return id?.trim()
+    ? `<span data-user="${escape(id)}">${unknown}</span>`
+    : unknown;
+}
+
 export function jobTable(
   t: AdminInput["adminMessage"],
   items: JobRow[],
@@ -374,6 +391,7 @@ export function jobTable(
               "pick",
               (job: JobRow) =>
                 `<label class="check"><input type="checkbox" data-select="${escape(job.id)}" aria-label="${escape(t("selectRow", { id: job.id }))}"></label>`,
+              "pick",
             ] as const,
           ]
         : []),
@@ -383,19 +401,20 @@ export function jobTable(
         (job) =>
           `<a href="/admin/jobs/?job=${encodeURIComponent(job.id)}">${escape(job.entrypoint || job.id)}</a>`,
       ],
-      [t("status"), "", (job) => jobState(t, job)],
-      [
-        t("user"),
-        "sub named",
-        (job) =>
-          `<span data-user="${escape(job.user_id)}">${escape(job.user_display_name || job.user_id || "")}</span>`,
-      ],
+      [t("status"), "", (job) => jobState(t, job), "job-status"],
+      [t("user"), "sub named job-user", (job) => jobUser(job, t), "job-user"],
       [
         t("dailyEngine"),
         "sub hide",
         (job) => escape(formatEngine(job.engine ?? "—")),
+        "job-engine",
       ],
-      [t("inputSize"), "sub r hide num", (job) => formatBytes(job.source_size)],
+      [
+        t("inputSize"),
+        "sub r hide num",
+        (job) => formatBytes(job.source_size),
+        "r job-size",
+      ],
       ...(actions
         ? [
             [
@@ -408,17 +427,23 @@ export function jobTable(
       [
         t("created"),
         "sub when num",
-        (job) => escape(formatDate(job.created_at, locale, "list")),
+        (job) => escape(formatDate(job.created_at, locale)),
+        "job-created",
       ],
-      ...(actions ? [[t("actions"), "act", actions] as const] : []),
+      ...(actions
+        ? [[t("actions"), "act", actions, "job-actions"] as const]
+        : []),
     ],
-    { locale, classes: "jobs", newLabel: "dailyNewJobs" },
+    { classes: "jobs", newLabel: "dailyNewJobs" },
   );
   return list;
 }
 
-// Read only names needed by this page, including users outside the first page.
-export function jobNames(request: AdminInput["request"], out: HTMLElement) {
+// Older responses only identify the owner. Never overwrite a resolved credential label.
+export function legacyJobNames(
+  request: AdminInput["request"],
+  out: HTMLElement,
+) {
   const names = new Map<string, { name: string; expiresAt: number }>();
   let pending = Promise.resolve();
   async function fill() {
@@ -442,7 +467,11 @@ export function jobNames(request: AdminInput["request"], out: HTMLElement) {
           },
           redirect: "error",
         }).catch(() => null);
-        if (hasText(user, "display_name", "id") && user.id === id) {
+        if (
+          hasText(user, "display_name", "id") &&
+          user.id === id &&
+          user.display_name.trim()
+        ) {
           cached = {
             name: user.display_name,
             expiresAt: Date.now() + 5 * 60_000,
@@ -465,6 +494,20 @@ export function jobNames(request: AdminInput["request"], out: HTMLElement) {
   // A list refresh can arrive while the previous page is still resolving.
   return () => (pending = pending.then(fill));
 }
+
+function deadlineHtml(
+  value: string | null | undefined,
+  retention: Parameters<typeof retentionLabel>[0],
+) {
+  const stamp =
+    !retention || retention.state === "timed" ? listDate(value) : "";
+  return dateHtml(stamp, (date) =>
+    [date, retentionLabel(retention, document.documentElement.lang)]
+      .filter(Boolean)
+      .join(": "),
+  );
+}
+
 export function createJobs({
   adminMessage,
   bindAction,
@@ -507,7 +550,7 @@ export function createJobs({
       "rejected",
       "expired",
     ]);
-  const names = jobNames(request, out);
+  const names = legacyJobNames(request, out);
   // Kept while the same Job is refreshed.
   let pngSize: ReturnType<typeof pngSizeControl> | undefined;
   const jobLabel = (status: string) =>
@@ -541,6 +584,8 @@ export function createJobs({
     targetOptions: string,
   ) {
     const engineLabel = document.body.dataset.renderEngineLabel ?? "Engine";
+    // Sending the same choices again after a lost reply must not start another Job.
+    let sent: { body: string; key: string } | undefined;
     const dialog = formDialog({
       title: adminMessage("convertInputFiles"),
       description: sourceId,
@@ -549,20 +594,23 @@ export function createJobs({
 <label>${esc(adminMessage("renderingKey"))}<select name="apiKeyId">${targetOptions}</select></label><label class="check"><input name="svg" type="checkbox">${esc(adminMessage("includeSvgOutput"))}</label>`,
       submitLabel: adminMessage("startRendering"),
       reload: false,
-      onSubmit: (form) =>
-        request(`/sources/${encodeURIComponent(sourceId)}/render`, {
+      onSubmit: (form) => {
+        const body = JSON.stringify({
+          entrypoint: form.get("entrypoint"),
+          apiKeyId: form.get("apiKeyId"),
+          engine: form.get("engine"),
+          outputs: form.has("svg") ? ["pdf", "svg"] : ["pdf"],
+        });
+        if (sent?.body !== body) sent = { body, key: crypto.randomUUID() };
+        return request(`/sources/${encodeURIComponent(sourceId)}/render`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "Idempotency-Key": crypto.randomUUID(),
+            "Idempotency-Key": sent.key,
           },
-          body: JSON.stringify({
-            entrypoint: form.get("entrypoint"),
-            apiKeyId: form.get("apiKeyId"),
-            engine: form.get("engine"),
-            outputs: form.has("svg") ? ["pdf", "svg"] : ["pdf"],
-          }),
-        }) as Promise<SourceRenderResponse>,
+          body,
+        }) as Promise<SourceRenderResponse>;
+      },
       afterSuccess: (result) =>
         location.assign(`/admin/jobs/?job=${encodeURIComponent(result.jobId)}`),
     });
@@ -662,8 +710,9 @@ export function createJobs({
         : (bundle ? "> " : "") +
           (size % (1024 * 1024) === 0
             ? bytes(size)
-            : size.toLocaleString(document.documentElement.lang || undefined) +
-              " B");
+            : new Intl.NumberFormat(
+                document.documentElement.lang || undefined,
+              ).format(size) + " B");
     const summary =
       `<p><code>${esc(id)}</code></p><p>${esc(name)}</p><p>${esc(adminMessage("size"))} ${esc(amount)}</p>` +
       (fallback
@@ -770,6 +819,7 @@ export function createJobs({
         throw new Error(adminMessage("artifactRetentionHasExpired"));
       if (details.id !== id || !svgRetryAvailable(details))
         throw new Error(adminMessage("dailyChanged"));
+      const key = crypto.randomUUID();
       confirmDialog({
         title: adminMessage("retrySvgOnly"),
         description: b.dataset.jSvgRetry,
@@ -788,7 +838,7 @@ export function createJobs({
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
-                "Idempotency-Key": crypto.randomUUID(),
+                "Idempotency-Key": key,
               },
               body: "{}",
             },
@@ -852,7 +902,8 @@ export function createJobs({
           }),
       }),
     );
-    bindAction("[data-j-retry]", (b) =>
+    bindAction("[data-j-retry]", (b) => {
+      const key = crypto.randomUUID();
       confirmDialog({
         title: adminMessage("retryJob"),
         description: b.dataset.jRetry,
@@ -865,7 +916,7 @@ export function createJobs({
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              "Idempotency-Key": crypto.randomUUID(),
+              "Idempotency-Key": key,
             },
             body: "{}",
           }) as Promise<JobRetryResponse | null>,
@@ -873,8 +924,8 @@ export function createJobs({
           if (v?.id)
             location.assign("/admin/jobs/?job=" + encodeURIComponent(v.id));
         },
-      }),
-    );
+      });
+    });
     bindAction("[data-j-delete]", (b) =>
       confirmDialog({
         title: adminMessage("deleteJob"),
@@ -920,7 +971,7 @@ export function createJobs({
     const filter = `<label class="field"><span>${esc(adminMessage("status"))}</span><select class="input" name="status"><option value="">${esc(adminMessage("all"))}</option>${[...jobActive, ...jobTerminal].map((v) => `<option value="${v}" ${status === v ? "selected" : ""}>${esc(jobLabel(v))}</option>`).join("")}</select></label>`;
     dailyHeader(
       out,
-      `<a data-primary class="btn primary" href="/admin/render/">${esc(adminMessage("newJob"))}</a>`,
+      `<a data-primary class="btn primary" href="/app/">${esc(adminMessage("newJob"))}</a>`,
     );
     const list = jobTable(
       adminMessage,
@@ -997,13 +1048,30 @@ export function createJobs({
       const boxes = selected(),
         ids = boxes.map((box) => String(box.dataset.select));
       if (!ids.length || ids.length > 100) return;
+      // Keep same-name jobs distinguishable even within one displayed minute.
+      const selectedJobs = ids.map((id) =>
+        d.items.find((item) => item.id === id),
+      );
+      const dates = selectedJobs.map((job) => fmt(job?.created_at));
       const dialog = confirmDialog({
-        title: adminMessage("bulkDeleteSelectedJobs"),
-        description: adminMessage("markJobsForDeletion", { count: ids.length }),
-        summary: `<div class="notice warn" data-icon="warning">${esc(adminMessage("markTheInputAndArtifactsFor"))}</div><ul class="attributes">${ids.map((id) => `<li><span>${esc(d.items.find((x) => x.id === id)?.entrypoint)}</span><code>${esc(id)}</code></li>`).join("")}</ul>`,
+        title: adminMessage(
+          ids.length === 1 ? "deleteOneJob" : "markJobsForDeletion",
+          { count: ids.length },
+        ),
+        summary: `<div class="notice warn" data-icon="warning">${esc(adminMessage("markTheInputAndArtifactsFor"))}</div><ul class="attributes job-selection">${selectedJobs
+          .map((job, i) => {
+            const duplicate = selectedJobs.some(
+              (other, j) =>
+                i !== j &&
+                job?.entrypoint === other?.entrypoint &&
+                dates[i] === dates[j],
+            );
+            return `<li><bdi>${esc(job?.entrypoint || "—")}</bdi><span><time datetime="${esc(job?.created_at)}">${esc(dates[i])}</time>${duplicate ? " #" + String(i + 1) : ""}</span></li>`;
+          })
+          .join("")}</ul>`,
         danger: true,
         reload: false,
-        submitLabel: adminMessage("deleteSelectedJobs", { count: ids.length }),
+        submitLabel: adminMessage("delete"),
         onSubmit: () =>
           request("/jobs/bulk-delete", {
             method: "POST",
@@ -1357,12 +1425,12 @@ export function createJobs({
     const artifactRows = [...job.artifacts, ...job.previews];
     if (!existing) {
       displayedPreview = displayedLogs = "";
-      out.innerHTML = `<div class="head"><div><a class="crumb" data-icon="back" href="/admin/jobs/">${esc(adminMessage("jobs"))}</a><h1>${esc(job.entrypoint || job.id)}</h1><div class="meta"><span id="job-state" role="status"></span><span data-user="${esc(job.user_id)}">${esc(job.user_display_name ?? job.user_id)}</span><span>${esc(fmt(job.created_at))}</span></div></div><div id="job-actions" class="actions"></div></div>
+      out.innerHTML = `<div class="head"><div><a class="crumb" data-icon="back" href="/admin/jobs/">${esc(adminMessage("jobs"))}</a><h1>${esc(job.entrypoint || job.id)}</h1><div class="meta"><span id="job-state" role="status"></span><span id="job-user"></span><time>${esc(fmt(job.created_at))}</time></div></div><div id="job-actions" class="actions"></div></div>
       <div class="job-result"><div class="stack"><div id="job-message"></div><div id="errors-view"></div><div id="job-paper"></div></div>
       <div class="stack"><h2>${esc(adminMessage("jobDetails"))}</h2><dl class="kv" id="job-info"></dl><div id="relation"></div></div></div>
       <div class="sec"><div id="job-log"></div><details id="job-technical"><summary>${esc(adminMessage("technicalInformation"))}</summary><dl class="kv"><dt>${esc(adminMessage("jobId2"))}</dt><dd>${shortId(id)} <button class="btn quiet icon" data-icon="copy" id="copy-job-id" aria-label="${esc(adminMessage("copyId"))}"></button></dd>
       <dt>${esc(adminMessage("inputFiles"))}</dt><dd>${job.source_id ? `<a href="/admin/sources/?source=${encodeURIComponent(job.source_id)}">${esc(job.source_id)}</a>` : "—"}</dd>
-      <dt>${esc(adminMessage("targetFile"))}</dt><dd><code>${esc(job.entrypoint || "—")}</code></dd><dt>${esc(adminMessage("dailyEngine"))}</dt><dd><code>${esc(job.engine || "—")}</code></dd><dt>${esc(adminMessage("result"))}</dt><dd id="job-code"></dd></dl></details>
+      <dt>${esc(adminMessage("targetFile"))}</dt><dd><code>${esc(job.entrypoint || "—")}</code></dd><dt>${esc(adminMessage("dailyEngine"))}</dt><dd><code>${esc(job.engine || "—")}</code></dd><dt>${esc(adminMessage("result"))}</dt><dd id="job-code"></dd><dt id="job-reason-label" hidden>${esc(adminMessage("reason"))}</dt><dd id="job-reason" hidden></dd></dl></details>
       <details id="artifact-panel"><summary>${esc(adminMessage("allFilesAndVerificationDetails"))}</summary><div id="artifact-list"></div></details></div>`;
       slot("copy-job-id").onclick = () =>
         copyText(slot("copy-job-id"), id, adminMessage);
@@ -1380,17 +1448,23 @@ export function createJobs({
       const element = slot(key);
       if (element.innerHTML !== value) element.innerHTML = value;
     };
+    const user = jobUser(job, adminMessage);
+    update("job-user", user);
     update("job-state", jobState(adminMessage, job, true));
     const buttons =
       (job.source_id && job.status !== "expired"
         ? `<button class="item" data-job-reference="${esc(job.source_id)}">${esc(adminMessage("issueAReferenceForAiIntegration"))}</button>`
         : "") + jobActionButtons(job);
+    const sourceActions =
+      sourceLink(job, "btn") +
+      (buttons
+        ? `<details class="menu"><summary class="btn">${esc(adminMessage("other"))}<span data-icon="expand"></span></summary><div>${buttons}</div></details>`
+        : "");
     update(
       "job-actions",
       links.join("") +
-        sourceLink(job, "btn") +
-        (buttons
-          ? `<details class="menu"><summary class="btn">${esc(adminMessage("other"))}<span data-icon="expand"></span></summary><div>${buttons}</div></details>`
+        (sourceActions
+          ? `<div class="actions-group">${sourceActions}</div>`
           : ""),
     );
     update(
@@ -1404,44 +1478,29 @@ export function createJobs({
             : ""),
     );
     update("relation", relation);
-    update(
-      "job-code",
-      [job.error_code, job.error_message]
-        .filter(Boolean)
-        .map(esc)
-        .join("<br>") || "—",
-    );
+    update("job-code", esc(job.error_code || job.error_message || "—"));
+    const reason = job.error_code && job.error_message;
+    update("job-reason", esc(reason || ""));
+    slot("job-reason-label").hidden = !reason;
+    slot("job-reason").hidden = !reason;
     update(
       "job-info",
-      [
+      `<dt>${esc(adminMessage("user"))}</dt><dd>${user}</dd>` +
         [
-          adminMessage("user"),
-          out.querySelector("[data-user]")?.textContent || "—",
-        ],
-        [adminMessage("dailyEngine"), formatEngine(job.engine ?? "—")],
-        [adminMessage("inputSize"), bytes(job.source_size)],
-        [adminMessage("started"), fmt(job.started_at)],
-        [adminMessage("finished"), fmt(job.completed_at)],
-        [adminMessage("duration"), duration(job.duration_ms)],
-        [
-          adminMessage("retentionDeadline2"),
+          [adminMessage("dailyEngine"), esc(formatEngine(job.engine ?? "—"))],
+          [adminMessage("inputSize"), esc(bytes(job.source_size))],
+          [adminMessage("started"), dateHtml(fmt(job.started_at))],
+          [adminMessage("finished"), dateHtml(fmt(job.completed_at))],
+          [adminMessage("duration"), esc(duration(job.duration_ms))],
           [
-            (!job.retention || job.retention.state === "timed") &&
-              fmt(job.retention_expires_at),
-            retentionLabel(job.retention, document.documentElement.lang),
-          ]
-            .filter(Boolean)
-            .join(": "),
-        ],
-      ]
-        .map(([key, value]) => `<dt>${esc(key)}</dt><dd>${esc(value)}</dd>`)
-        .join(""),
+            adminMessage("retentionDeadline2"),
+            deadlineHtml(job.retention_expires_at, job.retention),
+          ],
+        ]
+          .map(([key, value]) => `<dt>${esc(key)}</dt><dd>${value ?? ""}</dd>`)
+          .join(""),
     );
-    const owner = slot("job-info").querySelector("dd");
-    if (owner && job.user_id) {
-      owner.dataset.user = job.user_id;
-      void names();
-    }
+    void names();
     const paper = slot("job-paper");
     if (displayedPreview !== previewStamp || verifiedPreview) {
       const page = Number(
@@ -1742,7 +1801,7 @@ export function createJobs({
     const d = parse(await request(path));
     dailyHeader(
       out,
-      `<a class="btn primary" data-primary href="/admin/render/">${esc(adminMessage("registerInputFiles"))}</a>`,
+      `<a class="btn primary" data-primary href="/app/">${esc(adminMessage("registerInputFiles"))}</a>`,
     );
     const list = dailyList(
       adminMessage,
@@ -1765,16 +1824,7 @@ export function createJobs({
         [
           adminMessage("retentionDeadline2"),
           "sub num named",
-          (x) =>
-            esc(
-              [
-                (!x.retention || x.retention.state === "timed") &&
-                  listDate(x.expires_at),
-                retentionLabel(x.retention, document.documentElement.lang),
-              ]
-                .filter(Boolean)
-                .join(": "),
-            ),
+          (x) => deadlineHtml(x.expires_at, x.retention),
         ],
       ],
       { empty: adminMessage("dailyNoSources") },
@@ -1915,10 +1965,10 @@ export function createJobs({
       { newLabel: "dailyNewJobs", empty: adminMessage("dailyUnused") },
     );
     const meta = (x: SourceDetail) =>
-      `${statusBadge(x.status)}<span>${bytes(x.size)}</span><span>${esc(adminMessage("retentionDeadline2"))} ${esc([(!x.retention || x.retention.state === "timed") && fmt(x.expires_at), retentionLabel(x.retention, document.documentElement.lang)].filter(Boolean).join(": "))}</span>`;
+      `${statusBadge(x.status)}<span>${bytes(x.size)}</span><span>${esc(adminMessage("retentionDeadline2"))} ${deadlineHtml(x.expires_at, x.retention)}</span>`;
     out.innerHTML = `<div class="head"><div><a class="crumb" data-icon="back" href="/admin/sources/">${esc(adminMessage("inputFiles"))}</a><h1>${esc(sourceName(adminMessage, source))}</h1><div class="meta" id="source-meta">${meta(source)}</div></div>
-    <div class="actions"><button hidden id="source-zip">${esc(adminMessage("download"))} ZIP</button><button class="primary" id="source-render" ${!entryOptions || !targetOptions ? "disabled" : ""}>${esc(adminMessage("convertThisInput"))}</button>
-    <details class="menu"><summary class="btn">${esc(adminMessage("other"))}<span data-icon="expand"></span></summary><div><button class="item" id="source-ref" ${targetOptions ? "" : "disabled"}>${esc(adminMessage("issueAReferenceForAiIntegration"))}</button><button class="item danger" id="source-delete">${esc(adminMessage("delete"))}</button></div></details></div></div>
+    <div class="actions"><button hidden id="source-zip">${esc(adminMessage("download"))} ZIP</button><div class="actions-group"><button class="primary" id="source-render" ${!entryOptions || !targetOptions ? "disabled" : ""}>${esc(adminMessage("convertThisInput"))}</button>
+    <details class="menu"><summary class="btn">${esc(adminMessage("other"))}<span data-icon="expand"></span></summary><div><button class="item" id="source-ref" ${targetOptions ? "" : "disabled"}>${esc(adminMessage("issueAReferenceForAiIntegration"))}</button><button class="item danger" id="source-delete">${esc(adminMessage("delete"))}</button></div></details></div></div></div>
     ${!targetOptions ? `<p class="notice warn" data-icon="warning">${esc(adminMessage("noSourceOwnerKeys"))}</p>` : ""}
     <section class="sec"><h2>${esc(adminMessage("relatedConversions"))}</h2>${list.html}${nextPage(source.jobsNextCursor)}<p id="source-used">${esc(adminMessage("dailyInUse"))}</p></section>
     <section class="sec"><h2>${esc(adminMessage("file"))} <span class="small muted">${source.paths.length}</span></h2><ul class="source-tree">${source.paths.map((x) => `<li><code>${esc(x)}</code> <button hidden class="secondary" data-source-file="${esc(x)}">${esc(adminMessage("download"))}</button></li>`).join("")}</ul></section>
@@ -1931,7 +1981,7 @@ export function createJobs({
           `<dt>${esc(label)}</dt><dd>${shortId(value ?? "")} <button class="btn quiet icon" data-icon="copy" aria-label="${esc(adminMessage("copyCredential") + ": " + String(label))}" data-copy-source="${esc(value)}"></button></dd>`,
       )
       .join("")}
-    <dt>${esc(adminMessage("created"))}</dt><dd>${esc(fmt(source.created_at))}</dd><dt>${esc(adminMessage("uploadedAt"))}</dt><dd id="source-uploaded">${esc(fmt(source.uploaded_at))}</dd></dl></details>`;
+    <dt>${esc(adminMessage("created"))}</dt><dd><time>${esc(fmt(source.created_at))}</time></dd><dt>${esc(adminMessage("uploadedAt"))}</dt><dd id="source-uploaded">${esc(fmt(source.uploaded_at))}</dd></dl></details>`;
     bindAction("#source-zip", () =>
       reviewDownload(
         "sources",

@@ -38,7 +38,9 @@ it("isolates inherited module paths without mutating the caller or exposing stdi
   if (call === undefined)
     throw new Error("PowerShell invocation was not captured");
   const [command, args, options] = call;
-  expect(command).toBe("powershell.exe");
+  expect(command).toMatch(
+    /^[A-Z]:\\.+\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i,
+  );
   expect(args).toContain("-NoProfile");
   expect(args).toContain("-NonInteractive");
   expect(JSON.stringify(args)).not.toContain(secret);
