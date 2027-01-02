@@ -6,8 +6,8 @@ description: Apply a stable release, verify the update, and choose a recovery or
 navOrder: 68
 updated: "2027-01-02"
 since: "v1.3.6"
-revision: "6d52afa24013"
-translatedFrom: "c2a9b7521c4b"
+revision: "60ec113f658d"
+translatedFrom: "49634797d95c"
 ---
 
 ## Permission changes since v1.12.2 Stable {#permission-changes}
@@ -103,7 +103,7 @@ Weekly updates cover only fonts owned by administrators and server owners. An ad
 
 An old version can be removed only after 30 consecutive days without references and once the server confirms a completed, verified backup for the current installation.
 
-Retirement does not wait for upload to finish. Upload failures still trigger notifications.
+The server does not wait for the upload to finish before removing old versions. Upload failures still trigger notifications.
 
 Check your update targets and history (`admin:system:read`).
 
