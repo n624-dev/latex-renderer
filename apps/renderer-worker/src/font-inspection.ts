@@ -288,6 +288,10 @@ function exchange(
     });
     child.once("close", (code, killed) => {
       signal.removeEventListener("abort", stop);
+      if (code === 70 && (!challenge || challenged))
+        console.warn(
+          challenge ? "font-ci probe-exit70" : "font-ci inspect-exit70",
+        );
       if (challenge && !sent) {
         // Verification branch only. Never relay child output or arbitrary statuses.
         let stage = "warm-exit";

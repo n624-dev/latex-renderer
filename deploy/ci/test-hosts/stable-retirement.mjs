@@ -10,7 +10,11 @@ import {
 } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { URL, fileURLToPath } from "node:url";
-import { canDiagnose, diagnose } from "./stable-font-diagnostic.mjs";
+import {
+  canDiagnose,
+  diagnose,
+  readerEvidence,
+} from "./stable-font-diagnostic.mjs";
 import { monitor, scheduledRefresh } from "./stable-weekly.mjs";
 import {
   readVerificationReceipt,
@@ -33,7 +37,7 @@ const file = (hash) => "/var/lib/latex-renderer/storage/fonts/" + hash;
 // events of the fixed reader. Never emit a container command or its stderr.
 function readerEvents(run, uid, since) {
   try {
-    return run(
+    const events = run(
       "/usr/sbin/runuser",
       [
         "-u",
@@ -62,10 +66,10 @@ function readerEvents(run, uid, since) {
       .map((line) => line.trim())
       .filter((line) =>
         /^(create|start|die [0-9]{1,3}|destroy|oom)$/.test(line),
-      )
-      .slice(-12);
+      );
+    return readerEvidence(events);
   } catch {
-    return null;
+    return { events: null };
   }
 }
 const read = (query) =>
@@ -232,10 +236,13 @@ export async function checkFontRetirement(
   assert.equal(access.seccomp, true);
   assert.equal(access.apparmor, false);
   assert.equal(access.timeout, 180);
-  const fixture = await readFile(
-    new URL("./stable-fonts.mjs", import.meta.url),
-    "utf8",
-  );
+  const fixture = (
+    await Promise.all(
+      ["./stable-font-operation.mjs", "./stable-fonts.mjs"].map((file) =>
+        readFile(new URL(file, import.meta.url), "utf8"),
+      ),
+    )
+  ).join("\n");
   const inputs = {};
   for (const name of ["Axis.ttf", "Features.otf"])
     inputs[name] = await readFile(
@@ -310,7 +317,7 @@ export async function checkFontRetirement(
     await record("stable-font-handoff", {
       ...probe,
       registered: false,
-      events: readerEvents(run, access.worker, since),
+      ...readerEvents(run, access.worker, since),
       daemonMapping: observed.daemonMapping,
     });
     if (canDiagnose(diagnostic, cell, observed, original, probe)) {
@@ -349,7 +356,7 @@ export async function checkFontRetirement(
       operations,
       registered: !!operations,
       daemonMapping: observed.daemonMapping,
-      ...(!operations && { events: readerEvents(run, access.worker, since) }),
+      ...(!operations && readerEvents(run, access.worker, since)),
     });
   }
   const rows = registrations();

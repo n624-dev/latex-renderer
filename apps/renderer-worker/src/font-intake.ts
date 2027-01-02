@@ -208,17 +208,23 @@ async function runFontRequest(
           stop.signal,
           AbortSignal.timeout(Math.max(0, request.expires - Date.now())),
         ]);
-        const checkClaim = () => {
+        // Only the synchronous readiness check sets a detailed reason.
+        // A concurrent workspace watch must not overwrite it.
+        const checkClaim = (step?: (reason: string) => void) => {
+          step?.("ready-source");
           bound?.check();
           assertSourceWritable(db);
-          if (
-            generation !== lockdownGeneration(db) ||
-            !workerClaimsAllowed(db) ||
-            db.previews.busy() ||
-            db.pdfInspections.hasRunning() ||
-            db.documentProbes.running()
-          )
-            throw unavailable();
+          step?.("ready-generation");
+          if (generation !== lockdownGeneration(db)) throw unavailable();
+          step?.("ready-claims");
+          if (!workerClaimsAllowed(db)) throw unavailable();
+          step?.("ready-preview");
+          if (db.previews.busy()) throw unavailable();
+          step?.("ready-pdf");
+          if (db.pdfInspections.hasRunning()) throw unavailable();
+          step?.("ready-document");
+          if (db.documentProbes.running()) throw unavailable();
+          step?.("ready-abort");
           signal.throwIfAborted();
         };
 
@@ -325,16 +331,21 @@ async function runFontRequest(
               const { image: runtimeDigest, workerId, storageRoot } = config;
               const generation = runtimeGeneration(config);
               if (!leaseId) throw unavailable();
-              const check = () => {
-                checkClaim();
-                if (
-                  fontLeaseId(config, lease) !== leaseId ||
-                  config.image !== runtimeDigest ||
-                  config.workerId !== workerId ||
-                  config.storageRoot !== storageRoot ||
-                  !Object.is(config.fontInspection?.familyIntake, true) ||
-                  runtimeGeneration(config) !== generation
-                )
+              const check = (step?: (reason: string) => void) => {
+                checkClaim(step);
+                step?.("ready-lease");
+                if (fontLeaseId(config, lease) !== leaseId) throw unavailable();
+                step?.("ready-image");
+                if (config.image !== runtimeDigest) throw unavailable();
+                step?.("ready-worker");
+                if (config.workerId !== workerId) throw unavailable();
+                step?.("ready-storage");
+                if (config.storageRoot !== storageRoot) throw unavailable();
+                step?.("ready-intake");
+                if (!Object.is(config.fontInspection?.familyIntake, true))
+                  throw unavailable();
+                step?.("ready-runtime");
+                if (runtimeGeneration(config) !== generation)
                   throw unavailable();
               };
               phase = "runtime";
@@ -354,9 +365,11 @@ async function runFontRequest(
                 signal,
                 lease,
                 async (cache) => {
-                  phase = "ready-check";
-                  check();
-                  const ready = fontProbeLeaseSchema.parse({
+                  check((reason) => {
+                    phase = reason;
+                  });
+                  phase = "ready-schema";
+                  const parsed = fontProbeLeaseSchema.safeParse({
                     workerId,
                     leaseId,
                     expiresAt: request.expires,
@@ -364,6 +377,20 @@ async function runFontRequest(
                     engine: "lualatex",
                     cacheSha256: sha256Hex(cache),
                   });
+                  if (!parsed.success) {
+                    const field = parsed.error.issues[0]?.path[0];
+                    if (field === "runtimeDigest")
+                      phase = "ready-schema-runtime";
+                    else if (field === "workerId")
+                      phase = "ready-schema-worker";
+                    else if (field === "leaseId") phase = "ready-schema-lease";
+                    else if (field === "expiresAt")
+                      phase = "ready-schema-expiry";
+                    else if (field === "cacheSha256")
+                      phase = "ready-schema-cache";
+                    throw parsed.error;
+                  }
+                  const ready = parsed.data;
                   phase = "warming";
                   await writeFile(
                     path + "font-warming",
@@ -498,6 +525,7 @@ async function runFontRequest(
                 );
               }
           } catch (error) {
+            if (phase.startsWith("ready-")) console.warn("font-ci ready-check");
             console.warn("font-ci " + phase);
             frames.length = 0;
             frames.push(

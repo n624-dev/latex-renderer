@@ -1,3 +1,4 @@
+/* global runFixtureUpdate */
 // Run by the application account in the installed candidate, with local
 // test fonts only. The actual Worker must inspect and load each generation.
 import assert from "node:assert/strict";
@@ -125,39 +126,52 @@ try {
       const version = String(index + 1);
       const pin = { source, itemId, version, artifact: original };
       const id = "updop_ci_" + version;
-      updates.start(target, revision(), {
-        id,
-        type: "apply",
-        priority: "normal",
-        pin,
-      });
-      await store.stageUpdate(
-        userId,
-        id,
-        [{ source: pin, inspection, version, license: null }],
-        (hash) => {
-          assert.equal(hash, original.sha256);
-          return Buffer.from(bytes);
+      await runFixtureUpdate(
+        database,
+        updates,
+        target,
+        revision(),
+        {
+          id,
+          type: "apply",
+          priority: "normal",
+          pin,
         },
-        signal,
-        () => {
-          authorize();
-          return true;
-        },
-      );
-      console.error("stable-font load", index);
-      await withFamilyWorker(
-        dispatch,
-        [{ filename, bytes, faces: inspection.faces }],
-        signal,
-        (worker) =>
-          updates.switchSelection(
-            storageRoot,
-            { id, revision: revision(), expectedActive, action: "activate" },
-            worker,
-            undefined,
+        async () => {
+          await store.stageUpdate(
+            userId,
+            id,
+            [{ source: pin, inspection, version, license: null }],
+            (hash) => {
+              assert.equal(hash, original.sha256);
+              return Buffer.from(bytes);
+            },
             signal,
-          ),
+            () => {
+              authorize();
+              return true;
+            },
+          );
+          console.error("stable-font load", index);
+          await withFamilyWorker(
+            dispatch,
+            [{ filename, bytes, faces: inspection.faces }],
+            signal,
+            (worker) =>
+              updates.switchSelection(
+                storageRoot,
+                {
+                  id,
+                  revision: revision(),
+                  expectedActive,
+                  action: "activate",
+                },
+                worker,
+                undefined,
+                signal,
+              ),
+          );
+        },
       );
       loaded++;
       expectedActive = id;

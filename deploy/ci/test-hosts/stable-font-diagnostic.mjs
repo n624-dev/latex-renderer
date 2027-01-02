@@ -123,6 +123,18 @@ export async function diagnose({
   }
 }
 
+// Classify only an intact sequence from the initial Axis inspection,
+// fetched inspection and first activation. A truncated tail is ambiguous.
+export function readerEvidence(events) {
+  const axis =
+    "create,start,die 0,destroy,create,start,die 0,destroy,create,start,die 70,destroy";
+  return {
+    events: events.slice(-12),
+    ...(events.length === 12 &&
+      events.join(",") === axis && { readerFailure: "axis-load-exit70" }),
+  };
+}
+
 // Verification branch only. Follow this boot across the weekly Worker restart.
 // Never forward journal text, including diagnostics from journalctl itself.
 const stages = new Set(
@@ -133,7 +145,11 @@ const stages = new Set(
   warm-short warm-exit lease workspace pending claim
   running request transfer dispatch probe-lease runtime
   probe-check load ready-check warming ready wait
-  receipt recheck publish
+  receipt recheck publish inspect-exit70 probe-exit70
+  ready-source ready-generation ready-claims ready-preview ready-pdf
+  ready-document ready-abort ready-lease ready-image ready-worker ready-storage
+  ready-intake ready-runtime ready-schema ready-schema-runtime
+  ready-schema-worker ready-schema-lease ready-schema-expiry ready-schema-cache
 `
     .trim()
     .split(/\s+/),
