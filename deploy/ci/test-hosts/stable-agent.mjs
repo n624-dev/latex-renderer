@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import {
@@ -35,6 +35,28 @@ const privateFile = (path, body) =>
   writeFile(path, body, { flag: "wx", mode: 0o600 });
 const absent = (path) => assert.rejects(lstat(path), { code: "ENOENT" });
 
+// Record only fixed enrollment labels and numeric statuses in the private guest directory.
+export const enrollmentLog = `map $uri $enrollment {
+  default 0;
+  /agent/enrollments challenge;
+  /agent/enrollments/complete proof;
+}
+log_format enrollment_status '$enrollment $status';`;
+
+export function enrollmentFailure(log, status) {
+  const result = { operation: "setup-connect" };
+  if (Number.isInteger(status) && status >= 0 && status <= 255)
+    result.exit = status;
+  const match = /^(challenge|proof) ([1-5]\d\d)$/.exec(
+    log.trim().split("\n").at(-1),
+  );
+  if (match) {
+    result.operation = match[1];
+    result.status = Number(match[2]);
+  }
+  return result;
+}
+
 export async function gatewayProxy() {
   const proxy = (
     await template("reverse-proxy/public-mcp-gateway.nginx.conf.example")
@@ -43,7 +65,11 @@ export async function gatewayProxy() {
     .replace("gateway.example.com", ciHostname)
     .replace("/etc/ssl/gateway/fullchain.pem", ciCertificate)
     .replace("/etc/ssl/gateway/privkey.pem", ciPrivateKey)
-    .replace("Host $host;", "Host $http_host;");
+    .replace("Host $host;", "Host $http_host;")
+    .replace(
+      "location / {",
+      "location / {\n    access_log enrollment.status enrollment_status if=$enrollment;",
+    );
   assert.deepEqual(proxy.match(/\blisten\s+[^;]+;/g), [
     "listen 127.0.0.1:14443 ssl;",
   ]);
@@ -51,7 +77,11 @@ export async function gatewayProxy() {
     "proxy_pass http://127.0.0.1:3120;",
   ]);
   assert(
-    proxy.includes("Host $http_host;") && proxy.includes("access_log off;"),
+    proxy.includes("Host $http_host;") &&
+      proxy.includes("access_log off;") &&
+      proxy.includes(
+        "access_log enrollment.status enrollment_status if=$enrollment;",
+      ),
   );
   return proxy;
 }
@@ -119,17 +149,27 @@ async function service(kind, root) {
     );
 }
 
-function setup(...args) {
-  execFileSync(
+async function setup(progress, root, ...args) {
+  const { status, error } = spawnSync(
     "/usr/local/bin/node",
     ["apps/public-mcp-agent/dist/setup.js", ...args],
     {
       cwd: "/opt/latex-renderer/current",
       env: { PATH: "/usr/local/bin:/usr/bin:/bin", NODE_USE_SYSTEM_CA: "1" },
       timeout: 65000,
-      stdio: "pipe",
+      stdio: "ignore",
     },
   );
+  if (status === 0 && !error) return;
+  if (args[0] === "--connect") {
+    const log = await readFile(root + "/enrollment.status", "utf8").catch(
+      () => "",
+    );
+    progress.request = enrollmentFailure(log, status);
+  } else if (!progress.request) {
+    progress.request = { operation: "setup-retire", exit: status };
+  }
+  throw new Error("Agent setup failed");
 }
 
 async function ready(url, check, headers) {
@@ -228,6 +268,7 @@ export async function withAgent({ ctl, show, progress }, run) {
     step("gateway");
     // nginx otherwise changes ownership of the host proxy's shared temp paths.
     const scratch = "/run/ci-font-tls";
+    await privateFile(root + "/enrollment.status", "");
     await privateFile(
       root + "/nginx.conf",
       [
@@ -241,6 +282,7 @@ export async function withAgent({ ctl, show, progress }, run) {
         ...["client_body", "proxy", "fastcgi", "uwsgi", "scgi"].map(
           (kind) => kind + "_temp_path " + scratch + "/" + kind + ";",
         ),
+        enrollmentLog,
         await gatewayProxy(),
         "}",
         "",
@@ -253,6 +295,7 @@ export async function withAgent({ ctl, show, progress }, run) {
         "RuntimeDirectory=ci-font-tls",
         "RuntimeDirectoryMode=0711",
         "ProtectSystem=strict",
+        "ReadWritePaths=" + root + "/enrollment.status",
         "NoNewPrivileges=true",
         "PrivateTmp=true",
         "ProtectHome=true",
@@ -276,7 +319,7 @@ export async function withAgent({ ctl, show, progress }, run) {
       (body) => body.issuer === gatewayOrigin,
     );
     step("enrollment");
-    setup("--connect", gatewayOrigin, config);
+    await setup(progress, root, "--connect", gatewayOrigin, config);
     const limits = await template("public-mcp/agent-limits.env.example");
     assert.match(limits, /^RENDERER_RELAY_AGENT_PORT=3111$/m);
     await privateFile(config + "/agent-limits.env", limits);
@@ -306,7 +349,7 @@ export async function withAgent({ ctl, show, progress }, run) {
     changed = true;
     ctl("stop", remote);
     ctl("daemon-reload");
-    ctl("start", socket);
+    // Keep the installed listener mode. Classic binds directly, compact inherits its socket.
     started.unshift(agent);
     ctl("start", remote, agent);
     const secret = (await readFile(config + "/local-secret", "utf8")).trim();
@@ -336,11 +379,12 @@ export async function withAgent({ ctl, show, progress }, run) {
       try {
         await action();
       } catch (error) {
-        step("cleanup");
+        if (!failures.length) progress.step = "mcp-agent-cleanup";
         failures.push(error);
       }
     };
-    if (online) await cleanup(() => setup("--retire-key", config));
+    if (online)
+      await cleanup(() => setup(progress, root, "--retire-key", config));
     for (const unit of started) await cleanup(() => ctl("stop", unit));
     if (changed) await cleanup(() => ctl("stop", socket, remote));
     for (const file of files) await cleanup(() => rm(file));

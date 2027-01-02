@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed Fontsource selections and updates failing before inspection for fonts such as Abel. Downloads still use the exact npm version and verified file hash.
+
+- Fixed a 400 response when an Agent started registration with an empty POST through the Gateway HTTP adapter.
+
 - Font lists show the source and separate disabled status from the name. Regular users see which fonts are excluded from automatic updates. Admin history shows result icons, aligned dates and what happens after a deferred deletion, without repeating the typefaces.
 
 - PDF comparison now distinguishes conversions made in the same minute and keeps the selection when loading more results. Changed page links have one underline. Conversion errors, history and editor messages have more consistent spacing on phones.

@@ -396,6 +396,7 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
         run,
         baselineSource: baselineRoot,
       });
+      assert(host.walReader, "Stable baseline must ship the WAL reader");
       // Include triggers that CI paused, without firing them during Apply.
       for (const unit of ctl(
         "list-unit-files",
@@ -521,7 +522,7 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
         run,
         retained,
       });
-      await restorePredecessor({
+      const reader = await restorePredecessor({
         run,
         root,
         recovered,
@@ -556,6 +557,7 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
         updaterCommit: target.commit,
         recoveryPoint: retained.id,
         ciphertext: retained.sha256,
+        reader,
         route: "full-recovery",
         schemaRefused: true,
         ownerLogin: true,

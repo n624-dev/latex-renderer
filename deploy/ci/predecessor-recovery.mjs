@@ -16,6 +16,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual, parseEnv } from "node:util";
 import { acquireMutationLock } from "../scripts/mutation-lock.mjs";
@@ -36,8 +37,10 @@ const databasePath = "/var/lib/latex-renderer/renderer.sqlite3";
 const settingsPath = "/etc/latex-renderer/renderer.env";
 const imageManagerRoot = "/var/lib/latex-renderer/image-manager";
 const systemdRoot = "/etc/systemd";
+const backupSocket = "latex-renderer-backup-control.socket";
+const walReader = "latex-renderer-sqlite-wal-reader.service";
 const requiredPredecessorUnits = [
-  "latex-renderer-backup-control.socket",
+  backupSocket,
   "latex-renderer-update-refresh.timer",
 ];
 const hostClient = {
@@ -390,6 +393,72 @@ function missingUnits(expected, active) {
   return expected.filter((unit) => !activeSet.has(unit));
 }
 
+function readerProperty(run, property) {
+  return run(
+    "/usr/bin/systemctl",
+    ["show", "-p", property, "--value", walReader],
+    systemctlOutput,
+  ).trim();
+}
+
+// The accepted control instance Wants the reader. A successful status alone
+// cannot prove the reader started. Hold the connection open until READY.
+export async function verifyWalReader(run) {
+  assert.equal(readerProperty(run, "StopWhenUnneeded"), "yes");
+  assert.equal(readerProperty(run, "Type"), "notify");
+  assert.match(readerProperty(run, "StartLimitIntervalUSec"), /^0s?$/);
+  const idle = async () => {
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      const state = readerProperty(run, "ActiveState");
+      if (state === "inactive") break;
+      assert(
+        ["activating", "active", "deactivating"].includes(state),
+        "Unexpected WAL reader state: " + state,
+      );
+      assert(Date.now() < deadline, "Reader did not return to idle");
+      await delay(100);
+    }
+    assert.equal(readerProperty(run, "Result"), "success");
+    assert(
+      activeRendererUnits(run).includes(backupSocket),
+      "Inactive backup control socket",
+    );
+  };
+  await idle();
+  const reply = run(
+    "/usr/bin/python3",
+    [
+      "-I",
+      "-B",
+      "-S",
+      "-c",
+      String.raw`
+import json, socket, subprocess, sys, time
+with socket.socket(socket.AF_UNIX) as client:
+    client.settimeout(15)
+    client.connect("/run/latex-renderer-backup-control.sock")
+    deadline = time.monotonic() + 15
+    show = ["/usr/bin/systemctl", "show", "-p", "ActiveState", "--value", sys.argv[1]]
+    while subprocess.check_output(show).strip() != b"active":
+        if time.monotonic() >= deadline:
+            raise TimeoutError("WAL reader did not activate")
+        time.sleep(0.1)
+    client.sendall(b"status\n")
+    status = json.loads(client.makefile().readline())
+    print(json.dumps({"active": status["backup"]["active"], "error": status.get("error")}))
+`,
+      walReader,
+    ],
+    { ...systemctlOutput, timeout: 35000 },
+  );
+  const status = JSON.parse(reply);
+  assert.equal(status.error, null);
+  assert.match(status.active, /^(active|activating|deactivating|inactive)$/);
+  await idle();
+  return { socket: backupSocket, activated: true, status: true, idle: true };
+}
+
 function verifyPredecessorUnits(host, run) {
   const stopped = missingUnits(host.activeUnits, activeRendererUnits(run));
   assert.equal(
@@ -448,6 +517,23 @@ export async function capturePredecessorHost({
       !/^latex-renderer-(?:status|backup-control|output-quota)@/.test(unit) &&
       canRestoreUnit(run, unit),
   );
+  // Older releases do not ship the reader. Only classify it as on-demand
+  // when both the release and the deployed systemd policy say so.
+  const reader = await lstat(
+    join(baselineSource, "deploy/systemd", walReader),
+  ).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  if (reader) {
+    assert(reader.isFile());
+    assert.equal(readerProperty(run, "StopWhenUnneeded"), "yes");
+    assert(
+      activeUnits.includes(backupSocket),
+      "Inactive baseline backup control socket",
+    );
+    const index = activeUnits.indexOf(walReader);
+    if (index >= 0) activeUnits.splice(index, 1);
+  }
   if (pinnedBaseline) {
     const missing = missingUnits(requiredPredecessorUnits, activeUnits);
     assert.equal(
@@ -482,6 +568,7 @@ export async function capturePredecessorHost({
     client: await installedClientIdentity(paths),
     proxy,
     systemd,
+    walReader: !!reader,
     activeUnits,
   };
 }
@@ -1076,6 +1163,7 @@ export async function restorePredecessor({
   assert.equal(await realpath(current), baselineRoot);
   await verifyPredecessorFixture(fixture, fixture.schema);
   verifyPredecessorSchema(fixture);
+  const reader = host.walReader ? await verifyWalReader(run) : undefined;
   await verifyPredecessorHost({ host, run });
   await verifyHostMutationLayout();
   assert.equal(
@@ -1106,8 +1194,10 @@ export async function restorePredecessor({
       version: baseline.version,
       commit: baseline.commit,
       schema: fixture.schema,
+      reader,
     }),
   );
+  return reader;
 }
 
 export async function extractPredecessorRecovery(

@@ -364,24 +364,14 @@ async function legacyPolicy(admin, user, ctl, show, record) {
   });
 }
 
+function webFamily(source, scope) {
+  assert(["fontsource", "google-fonts"].includes(source));
+  return source === "google-fonts" && scope === "shared" ? "Allerta" : "Abel";
+}
+
 export async function transfer({ api, scope }, source) {
-  const local = source === "local";
-  const filename = scope === "shared" ? "Features.otf" : "Axis.ttf";
-  const bytes = local
-    ? await readFile("tests/fixtures/managed-fonts/" + filename)
-    : undefined;
-  const request = local
-    ? {
-        source,
-        files: [
-          {
-            filename,
-            size: bytes.length,
-            sha256: createHash("sha256").update(bytes).digest("hex"),
-          },
-        ],
-      }
-    : { source, query: "Abel" };
+  const query = webFamily(source, scope);
+  const request = { source, query };
   const { transferId } = await api(transfers, "POST", { scope, request }, 202);
   assert.match(transferId, /^[0-9a-f-]{36}$/);
   const path = transfers + "/" + transferId;
@@ -393,11 +383,11 @@ export async function transfer({ api, scope }, source) {
     assert.equal(view.transferId, transferId);
     switch (view.state) {
       case "choose": {
-        assert(!local && !progress.selected);
-        const index = view.candidates.findIndex((c) => c.name === "Abel");
-        assert(index >= 0, "Missing exact Abel candidate");
+        assert(!progress.selected);
+        const index = view.candidates.findIndex((c) => c.name === query);
+        assert(index >= 0, `Missing exact ${query} candidate`);
         const { subsets } = view.candidates[index];
-        if (subsets) assert(subsets.includes("latin"));
+        if (source === "fontsource") assert(subsets?.includes("latin"));
         await api(
           path + "/selection",
           "POST",
@@ -407,19 +397,15 @@ export async function transfer({ api, scope }, source) {
         progress.selected = true;
         break;
       }
-      case "upload":
-        assert(local);
-        await api(path + "/files", "POST", bytes, 202);
-        break;
       case "confirm":
         assert(scope === "shared" && !progress.confirmed);
         assert(view.sharing.shareTerms.length && view.sharing.names.length);
-        if (!local) assert.deepEqual(view.sharing.names, ["Abel"]);
+        assert.deepEqual(view.sharing.names, [query]);
         await api(path + "/selection", "POST", { confirm: true }, 202);
         progress.confirmed = true;
         break;
       case "added":
-        assert.equal(progress.selected, !local);
+        assert.equal(progress.selected, true);
         assert.equal(progress.confirmed, scope === "shared");
         assert.match(view.fontId, /^font_[0-9a-f]{32}$/);
         return { ...progress, result: "added", fontId: view.fontId };
@@ -440,64 +426,57 @@ export async function transfer({ api, scope }, source) {
   }
 }
 
-async function add(actor, other, source, record) {
+export function rejectedFontsource(attempt) {
+  return (
+    attempt.scope === "shared" &&
+    attempt.source === "fontsource" &&
+    attempt.family === "Abel" &&
+    attempt.search === "FONT_FETCH_UNSAFE" &&
+    attempt.selected === true &&
+    attempt.confirmed === false &&
+    attempt.receipt === null
+  );
+}
+
+async function add(actor, other, source, record, fontsourceFailure) {
   const { scope, role, families } = actor;
   await stage("stable-font-" + role);
-  let remote;
+  let added;
   const receipt = await monitor("search", async () => {
-    remote = await transfer(actor, source);
+    added = await transfer(actor, source);
   });
-  const fetched = remote.result === "added";
   const evidence = {
     scope,
     source,
-    search: remote.result,
-    selected: remote.selected,
+    family: webFamily(source, scope),
+    search: added.result,
+    selected: added.selected,
+    confirmed: added.confirmed,
     receipt,
+    fontsourceFailure,
   };
   console.log("stable-font search", role, evidence);
-  if (!fetched) {
-    console.log("QUESTION", role, source, remote);
-    if (
-      remote.confirmed ||
-      ![
-        "empty",
-        "FONT_FETCH_BUSY",
-        "FONT_FETCH_MISSING",
-        "FONT_FETCH_CONNECTION",
-        "FONT_FETCH_UNSAFE",
-        "FONT_FETCH_SIZE",
-      ].includes(remote.result)
-    ) {
-      await record("stable-font-" + role, { ...evidence, registered: null });
-      throw new Error("Remote font processing failed for " + role);
-    }
-  }
-  const added = fetched ? remote : await transfer(actor, "local");
   if (added.result !== "added") {
-    await record("stable-font-" + role, {
-      ...evidence,
-      registered: null,
-      manual: added.result,
-    });
+    // Abel metadata can advertise a CDN alias outside the pinned npm path.
+    // Never rewrite that URL or retry a denial, inspection or sharing failure.
+    if (rejectedFontsource(evidence)) return { rejected: evidence };
+    await record("stable-font-" + role, { ...evidence, registered: null });
+    throw new Error("Remote font processing failed for " + role);
   }
-  assert.equal(added.result, "added");
+  assert(receipt && !receipt.error, "Missing successful Worker receipt");
   const item = (await families()).items.find((i) => i.id === added.fontId);
   assert.equal(item?.scope, scope);
   assert.equal(item.state, "ready");
-  assert.equal(item.source, fetched ? source : "manual");
+  assert.equal(item.source, source);
   assert.equal(item.automaticActive, false);
-  assert.equal(item.automaticReason, fetched ? "disabled" : "manual");
+  assert.equal(item.automaticReason, "disabled");
   const row = await registration(actor, item.id, item.source);
-  if (fetched && source === "google-fonts") {
+  if (source === "google-fonts") {
     assert.match(row.version, /^[a-f0-9]{40}$/);
     evidence.googleCommit = row.version;
-    assert(receipt, "Missing Worker receipt for the Google font");
   }
-  if (fetched && receipt) {
-    assert.equal(receipt.original, row.original);
-    assert.equal(receipt.output, row.sha256);
-  }
+  assert.equal(receipt.original, row.original);
+  assert.equal(receipt.output, row.sha256);
   const visible = await other.api("/app/api/v1/fonts");
   assert.equal(visible.hasMore, false);
   assert.equal(
@@ -506,7 +485,7 @@ async function add(actor, other, source, record) {
   );
   // A duplicate registration is evidence for intake failure only. A failed
   // automatic switch needs a separate operation tied to a refresh event.
-  const failure = await transfer(actor, fetched ? source : "local");
+  const failure = await transfer(actor, source);
   assert.equal(failure.result, "FONT_CONFLICT");
   assert.equal(failure.confirmed, added.confirmed);
   assert.equal(failure.selected, added.selected);
@@ -515,7 +494,6 @@ async function add(actor, other, source, record) {
     ...evidence,
     visibleToOther: scope === "shared",
     registered: item.source,
-    confirmed: added.confirmed,
     fontId: item.id,
     sha256: row.sha256,
     automaticReason: item.automaticReason,
@@ -623,38 +601,52 @@ async function runWeb(
     }
     progress.step = "policy";
   });
-  // The two real providers can fail at different boundaries. Finish both
-  // attempts and retain every failure, including a failed local fallback.
   progress.step = "fontsource";
-  const shared = await add(admin, user, "fontsource", record).catch(capture);
+  const first = await add(admin, user, "fontsource", record).catch(capture);
   assert.equal(show(unit, "MainPID"), pid);
-  // Only the product's Google Fonts reader needs direct access to
-  // google/fonts. Restore the relay view before any scheduled refresh.
-  await stage("stable-font-google");
-  progress.step = "google";
-  delete progress.request;
+  let shared = first?.rejected ? undefined : first;
   let personal;
+  const weekly = async () => {
+    progress.step = "weekly";
+    delete progress.request;
+    await checkWeekly({
+      admin,
+      user,
+      personal,
+      shared,
+      slot,
+      target,
+      record,
+      show,
+      ctl,
+      worker,
+    }).catch(capture);
+  };
+  await stage("stable-font-google");
+  delete progress.request;
+  progress.step = "google";
   const google = await googleAttempt({ ctl, show, record }, async () => {
+    if (first?.rejected) {
+      progress.step = "admin-google";
+      shared = await add(
+        admin,
+        user,
+        "google-fonts",
+        record,
+        first.rejected,
+      ).catch(capture);
+    }
+    progress.step = "google";
     personal = await add(user, admin, "google-fonts", record).catch(capture);
+    // Scheduled Google lookups also read git trees in the admin service.
+    // The update controller keeps its original relay view throughout.
+    if (first?.rejected) await weekly();
   });
   if (!google.freshIndex)
     console.log(
       "QUESTION Google Fonts returned no fresh index. Check the user transfer result.",
     );
-  progress.step = "weekly";
-  delete progress.request;
-  await checkWeekly({
-    admin,
-    user,
-    personal,
-    shared,
-    slot,
-    target,
-    record,
-    show,
-    ctl,
-    worker,
-  }).catch(capture);
+  if (!first?.rejected) await weekly();
   assert.equal(show(unit, "MainPID"), google.restoredPid);
   for (const options of mcp) await checkMcp(options).catch(capture);
   progress.step = "mcp-public";

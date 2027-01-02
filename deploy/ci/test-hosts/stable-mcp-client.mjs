@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -12,24 +13,54 @@ const origin = "https://" + ciHostname;
 const version = "2025-11-25";
 const nonce = () => randomBytes(32).toString("base64url");
 
-async function http(path, options, status = 200, base = origin) {
+// Keep the reporting context across RPC callbacks without retaining request data.
+const diagnostics = new AsyncLocalStorage();
+export function withMcpDiagnostics(progress, run) {
+  delete progress.request;
+  return diagnostics.run(progress, run);
+}
+
+async function http(operation, path, options, status = 200, base = origin) {
+  const progress = diagnostics.getStore();
+  const request = { operation, expected: status };
+  if (progress) progress.request = request;
   const response = await globalThis.fetch(base + path, {
     ...options,
     redirect: "manual",
     signal: globalThis.AbortSignal.timeout(210000),
   });
+  if (
+    Number.isInteger(response.status) &&
+    response.status >= 100 &&
+    response.status <= 599
+  )
+    request.status = response.status;
   assert.equal(response.status, status);
+  if (progress?.request === request) delete progress.request;
   return response;
+}
+
+export async function remoteMetadata() {
+  const metadata = await (
+    await http("discovery", "/.well-known/oauth-authorization-server", {})
+  ).json();
+  assert(
+    metadata.issuer === origin &&
+      metadata.registration_endpoint === origin + "/oauth/register" &&
+      metadata.authorization_endpoint === origin + "/oauth/authorize" &&
+      metadata.token_endpoint === origin + "/oauth/token",
+  );
 }
 
 // Same PKCE and loopback callback as the hostname guest. Do not follow the redirect.
 export async function grant(session, prepare, agent = false) {
   const redirect = callback;
   const issuer = agent ? gatewayOrigin : origin;
-  const request = (path, options, status) =>
-    http(path, options, status, issuer);
+  const request = (operation, path, options, status) =>
+    http(operation, path, options, status, issuer);
   const { client_id } = await (
     await request(
+      "register",
       "/oauth/register",
       {
         method: "POST",
@@ -67,6 +98,7 @@ export async function grant(session, prepare, agent = false) {
     code_challenge: createHash("sha256").update(verifier).digest("base64url"),
   };
   const consent = await request(
+    "authorize",
     "/oauth/authorize?" + new URLSearchParams(query),
     {
       headers: agent ? {} : { Cookie: session },
@@ -84,7 +116,7 @@ export async function grant(session, prepare, agent = false) {
       location.searchParams.get("state") === state,
   );
   const token = await (
-    await request("/oauth/token", {
+    await request("token", "/oauth/token", {
       method: "POST",
       body: new URLSearchParams({
         client_id,
@@ -129,6 +161,7 @@ async function approve(consent, session, prepare, query) {
   const csrf = cookies[0][1];
   assert(page.includes('name="csrf" value="' + csrf + '"'));
   return http(
+    "consent",
     "/oauth/authorize",
     {
       method: "POST",
@@ -149,7 +182,7 @@ async function approve(consent, session, prepare, query) {
 
 async function relay(session) {
   const path = "/oauth/relay";
-  const response = await http(path, { headers: { Cookie: session } });
+  const response = await http("relay", path, { headers: { Cookie: session } });
   const page = await response.text();
   const csrf = response.headers
     .getSetCookie()
@@ -160,6 +193,11 @@ async function relay(session) {
     page,
     post: (fields, status) =>
       http(
+        fields.action === "claim"
+          ? "claim"
+          : fields.action === "approve"
+            ? "relay-approve"
+            : "revoke",
         path,
         {
           method: "POST",
@@ -178,6 +216,7 @@ async function pair(consent, session, prepare) {
   // The two origins share a test hostname. Keep the two cookie jars separate.
   const submit = (action, status) =>
     http(
+      action === "pair" ? "pair" : "gateway-approve",
       "/oauth/authorize",
       {
         method: "POST",
@@ -255,6 +294,13 @@ export async function direct(token, target, agent = false) {
     status = message.id === undefined ? 202 : 200,
   ) => {
     const response = await http(
+      status === 401
+        ? "revoked"
+        : message.method === "initialize"
+          ? "initialize"
+          : status === 202
+            ? "initialized"
+            : "rpc",
       "/mcp",
       { method: "POST", headers, body: JSON.stringify(message) },
       status,

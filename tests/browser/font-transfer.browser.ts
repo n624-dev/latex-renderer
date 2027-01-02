@@ -1,8 +1,5 @@
 import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
-import {
-  holdResponse,
-  triggerRefreshAndWaitForBody,
-} from "../helpers/browser-engine.js";
+import { triggerRefreshAndWaitForBody } from "../helpers/browser-engine.js";
 import { expect, it } from "vitest";
 import { appCatalog } from "../../apps/admin-web/src/app-messages.js";
 import { familyFixture, own, shared } from "../fixtures/fonts.js";
@@ -1186,39 +1183,65 @@ for (const failure of [
 it("abandons a delayed transfer reply when the admin account changes", async () => {
   const identity = { role: "owner", userId: "user_one" };
   const { page, origin } = await open({ "/admin/api/v1/me": identity }, "en");
-  const gate = holdResponse();
   try {
-    await page.route("**" + path, async (route) => {
-      await gate.wait;
-      await route
-        .fulfill({
-          json: {
-            transferId,
-            state: "choose",
-            candidates: [{ name: "Private result" }],
-            total: 1,
-          },
-        })
-        .catch(() => {});
-    });
+    await page.route("**" + path, (route) =>
+      route.fulfill({
+        json: {
+          transferId,
+          state: "choose",
+          candidates: [{ name: "Private result" }],
+          total: 1,
+        },
+      }),
+    );
     await page.goto(origin + "/admin/fonts/?locale=en");
+    // Switching accounts aborts fetch. Hold the parsed reply so the old
+    // transfer still resumes with real candidate data after teardown.
+    const reply = await page.evaluateHandle((path) => {
+      const state = { ready: false, release: () => {} };
+      const gate = new Promise<void>((resolve) => {
+        state.release = resolve;
+      });
+      // eslint-disable-next-line @typescript-eslint/unbound-method
+      const read = Response.prototype.json;
+      Response.prototype.json = async function (this: Response) {
+        if (!this.url || new URL(this.url).pathname !== path) {
+          const other: unknown = await read.call(this);
+          return other;
+        }
+        Response.prototype.json = read;
+        const body: unknown = await read.call(this);
+        state.ready = true;
+        await gate;
+        return body;
+      };
+      return state;
+    }, path);
     await page.locator("#font-search").click();
     await page.locator("[name=query]").fill("Test");
     await page.locator(".font-entry [type=submit]").click();
     await page.getByText(labels.fontGetting).waitFor();
+    await page.waitForFunction((state) => state.ready, reply);
+    const dialog = page.locator("dialog.font-entry");
+    await dialog.waitFor();
     identity.userId = "user_two";
-    await triggerRefreshAndWaitForBody(
-      page,
-      "/admin/api/v1/me",
-      "visibilitychange",
+    // Any active reader can observe the new identity and stop the others.
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
     );
     await page.locator("#font-intake").waitFor({ state: "detached" });
-    gate.release();
+    await reply.evaluate(async (state) => {
+      state.release();
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      );
+    });
+    await reply.dispose();
+    expect(await dialog.count()).toBe(0);
     expect(await page.locator("main").textContent()).not.toContain(
       "Private result",
     );
   } finally {
-    gate.release();
     await page.close();
   }
 });

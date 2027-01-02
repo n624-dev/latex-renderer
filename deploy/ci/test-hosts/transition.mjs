@@ -32,6 +32,7 @@ import {
   restorePredecessor,
   verifyPredecessorFixture,
   verifyUpdateRecoveryPoint,
+  verifyWalReader,
 } from "../predecessor-recovery.mjs";
 import {
   maintenancePause,
@@ -792,29 +793,7 @@ for suffix in ("-wal", "-shm"):
 
 async function verifyIdleBackup(run) {
   await stage("idle-backup");
-  const reader = "latex-renderer-sqlite-wal-reader.service";
-  assert.match(show(reader, "StartLimitIntervalUSec"), /^0s?$/);
-  for (let i = 0; i < 6; i++) {
-    run("/usr/bin/python3", [
-      "-I",
-      "-B",
-      "-S",
-      "-c",
-      String.raw`
-import json, socket
-with socket.socket(socket.AF_UNIX) as client:
-    client.settimeout(15)
-    client.connect("/run/latex-renderer-backup-control.sock")
-    client.sendall(b"status\n")
-    assert "backup" in json.loads(client.makefile().readline())
-`,
-    ]);
-    const deadline = Date.now() + 15_000;
-    while (show(reader, "ActiveState") !== "inactive") {
-      assert(Date.now() < deadline, "Reader did not return to idle");
-      await delay(100);
-    }
-  }
+  for (let i = 0; i < 6; i++) await verifyWalReader(run);
   const resume = await idleDatabase(run);
   await withRestoration(() => verifyBackup(run, true), resume);
 }

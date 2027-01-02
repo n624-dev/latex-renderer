@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { inspect } from "node:util";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  rejectedFontsource,
   transfer,
   webFailure,
 } from "../deploy/ci/test-hosts/stable-web-fonts.mjs";
@@ -497,6 +498,74 @@ it("selects the exact family and subset and requires consent before accepting a 
   ).rejects.toThrow();
 });
 
+const fontsourceFailure = {
+  scope: "shared",
+  source: "fontsource",
+  family: "Abel",
+  selected: true,
+  confirmed: false,
+  search: "FONT_FETCH_UNSAFE",
+  receipt: null,
+};
+
+it("limits the second provider to a pre-inspection rejection and confirms a distinct shared family", async () => {
+  expect(rejectedFontsource(fontsourceFailure)).toBe(true);
+  for (const change of [
+    { scope: "private" },
+    { source: "google-fonts" },
+    { family: "Other" },
+    { search: "FONT_FETCH_DENIED" },
+    { selected: false },
+    { confirmed: true },
+    { receipt: { error: "INVALID_FONT" } },
+  ])
+    expect(rejectedFontsource({ ...fontsourceFailure, ...change })).toBe(false);
+  const transferId = "c".repeat(36);
+  const api = vi
+    .fn()
+    .mockResolvedValueOnce({ transferId })
+    .mockResolvedValueOnce({
+      transferId,
+      state: "choose",
+      candidates: [{ name: "Abel" }, { name: "Allerta" }],
+    })
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({
+      transferId,
+      state: "confirm",
+      sharing: { names: ["Allerta"], shareTerms: [{}] },
+    })
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({
+      transferId,
+      state: "added",
+      fontId: "font_" + "d".repeat(32),
+    });
+  await expect(
+    transfer({ api, scope: "shared" }, "google-fonts"),
+  ).resolves.toMatchObject({
+    selected: true,
+    confirmed: true,
+    result: "added",
+  });
+  const path = "/app/api/v1/fonts/transfers";
+  expect(api).toHaveBeenNthCalledWith(
+    1,
+    path,
+    "POST",
+    { scope: "shared", request: { source: "google-fonts", query: "Allerta" } },
+    202,
+  );
+  expect(api).toHaveBeenNthCalledWith(
+    3,
+    path + "/" + transferId + "/selection",
+    "POST",
+    { index: 1 },
+    202,
+  );
+  await expect(transfer({ api, scope: "shared" }, "local")).rejects.toThrow();
+});
+
 it("keeps a failed user search separate from a private registration", async () => {
   const transferId = "b".repeat(36);
   const api = vi
@@ -715,6 +784,7 @@ function evidence(cell: string) {
     },
     {
       phase: "stable-font-admin",
+      family: "Abel",
       scope: "shared",
       visibleToOther: true,
       source: "fontsource",
@@ -738,6 +808,7 @@ function evidence(cell: string) {
     },
     {
       phase: "stable-font-user",
+      family: "Abel",
       scope: "private",
       visibleToOther: false,
       source: "google-fonts",
@@ -771,6 +842,7 @@ function evidence(cell: string) {
     },
     {
       phase: "stable-font-weekly",
+      provider: "fontsource",
       personal: {
         fontId: "font_" + "b".repeat(32),
         preserved: proof.digest,
@@ -872,6 +944,12 @@ function evidence(cell: string) {
     },
     {
       phase: "stable-restored",
+      reader: {
+        socket: "latex-renderer-backup-control.socket",
+        activated: true,
+        status: true,
+        idle: true,
+      },
       tag: stable,
       commit: "84f1bcb17285e93b6c914054f87de7f823bcaeb5",
       digest: "sha256:" + "0".repeat(64),
@@ -1005,6 +1083,60 @@ it.each(cells)(
         }),
       ),
     ).toBe(false);
+    const googleCommit = "b".repeat(40);
+    const secondProvider = (admin: object = {}, weekly: object = {}) => {
+      const alternate = replace("stable-font-admin", {
+        source: "google-fonts",
+        registered: "google-fonts",
+        family: "Allerta",
+        googleCommit,
+        fontsourceFailure,
+        ...admin,
+      }).map((row) =>
+        row.phase === "stable-font-weekly"
+          ? {
+              ...row,
+              provider: "google-fonts",
+              previousVersion: googleCommit,
+              activeVersion: googleCommit,
+              ...weekly,
+            }
+          : row,
+      );
+      const i = alternate.findIndex(
+        (row) => row.phase === "stable-font-google",
+      );
+      // The admin reader must keep the isolated resolver until the scheduled fetch ends.
+      return [
+        ...alternate.slice(0, i),
+        alternate[i + 1],
+        alternate[i],
+        ...alternate.slice(i + 2),
+      ];
+    };
+    expect(accepts(secondProvider())).toBe(false);
+    for (const change of [
+      { fontsourceFailure: undefined },
+      {
+        fontsourceFailure: {
+          ...fontsourceFailure,
+          search: "FONT_FETCH_DENIED",
+        },
+      },
+      { fontsourceFailure: { ...fontsourceFailure, confirmed: true } },
+      { fontsourceFailure: { ...fontsourceFailure, receipt: {} } },
+      { googleCommit: "c".repeat(40) },
+      { family: "Abel" },
+      { receipt: null },
+    ])
+      expect(accepts(secondProvider(change))).toBe(false);
+    for (const change of [
+      { provider: "fontsource" },
+      { previousVersion: "c".repeat(40) },
+      { execution: "no-eligible-family" },
+      { probe: undefined },
+    ])
+      expect(accepts(secondProvider({}, change))).toBe(false);
     const local = replace("stable-font-admin", {
       registered: "manual",
       receipt: null,
@@ -1071,6 +1203,7 @@ it.each(cells)(
       ["stable-font-google", { restoredPid: "456" }],
       ["stable-font-policy", { adminOnlyDeniedUser: false }],
       ["stable-font-admin", { confirmed: false }],
+      ["stable-font-admin", { receipt: null }],
       ["stable-font-admin", { receipt: { error: "FONT_UNAVAILABLE" } }],
       ["stable-font-user", { visibleToOther: true }],
       ["stable-font-admin", { preserved: "0".repeat(64) }],
@@ -1116,6 +1249,18 @@ it.each(cells)(
       ["stable-restart", { workerPid: "110" }],
       ["stable-restart", { workerUid: 106 }],
       ["stable-restart", { heartbeatPolls: 0 }],
+      ["stable-restored", { reader: undefined }],
+      [
+        "stable-restored",
+        {
+          reader: {
+            socket: "latex-renderer-backup-control.socket",
+            activated: true,
+            status: true,
+            idle: false,
+          },
+        },
+      ],
       ["stable-restored", { heartbeatPolls: undefined }],
       ["stable-restart", { publicationVerified: false }],
       ["stable-restored", { commit: sha }],

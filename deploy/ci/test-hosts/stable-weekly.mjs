@@ -29,7 +29,7 @@ async function stored(hash) {
 
 export async function registration(actor, id, source) {
   const [font] = rows(
-    "SELECT id,sha256 FROM font_versions WHERE id=? AND owner_user_id=? AND scope=? AND state='ready' AND origin=?",
+    "SELECT id,sha256,origin AS provider FROM font_versions WHERE id=? AND owner_user_id=? AND scope=? AND state='ready' AND origin=?",
     id,
     actor.id,
     actor.scope,
@@ -37,7 +37,7 @@ export async function registration(actor, id, source) {
   );
   assert(font);
   await stored(font.sha256);
-  if (source === "manual") return font;
+  assert(["fontsource", "google-fonts"].includes(source));
   const [active] = rows(
     `SELECT o.id AS operation, t.id AS targetId, o.type,
     json_extract(o.pin_json,'$.version') AS version,
@@ -48,6 +48,8 @@ export async function registration(actor, id, source) {
     JOIN font_registration_evidence e ON e.font_id=r.font_id
     JOIN font_family_lookups l ON l.operation_id=o.id
     WHERE r.position=0 AND r.font_id=? AND o.status='succeeded' AND o.role='active'
+      AND json_extract(o.pin_json,'$.source')=t.provider
+      AND json_extract(o.pin_json,'$.version')=o.requested_version
       AND t.owner_user_id=? AND t.provider=? AND json_extract(l.lookup_json,'$.source')=?`,
     id,
     actor.id,
@@ -177,7 +179,7 @@ async function outcome(admin, shared, event, probe) {
       ON r.operation_id=o.id WHERE o.target_id=? AND o.role='active' AND r.position=0`,
       shared.targetId,
     );
-    const active = await registration(admin, current.font_id, "fontsource");
+    const active = await registration(admin, current.font_id, shared.provider);
     assert.equal(active.targetId, shared.targetId);
     const item = (await admin.families()).items.find((i) => i.id === active.id);
     assert(item);
@@ -254,7 +256,7 @@ export async function checkWeekly({
       saved: false,
       execution: "admin-registration-unverified",
     });
-    return;
+    throw new Error("Missing admin provider registration");
   }
   const view = await admin.api(updates);
   assert.equal(view.truncated, false);
@@ -272,7 +274,9 @@ export async function checkWeekly({
   }
   const [before] = view.targets;
   assert.equal(before.id, shared.targetId);
-  assert.equal(before.provider, "fontsource");
+  assert(["fontsource", "google-fonts"].includes(shared.provider));
+  assert.equal(before.provider, shared.provider);
+  context.provider = before.provider;
   assert.deepEqual(before.configured, {
     enabled: true,
     normalUpdates: false,
@@ -334,7 +338,7 @@ export async function checkWeekly({
       verifyControllerIdentity(state, target, slot);
       assert.deepEqual(state.refreshEvents.at(-1), event);
       assert.deepEqual(
-        await registration(admin, shared.id, "fontsource"),
+        await registration(admin, shared.id, shared.provider),
         shared,
       );
       assert.equal(
@@ -366,16 +370,16 @@ export async function checkWeekly({
     verifyControllerIdentity(current, target, slot);
     assert.deepEqual(current.refreshEvents.at(-1), context.event);
     if (personal) {
-      const source = personal.targetId ? "google-fonts" : "manual";
-      assert.deepEqual(await registration(user, personal.id, source), personal);
+      assert(personal.targetId);
+      assert.deepEqual(
+        await registration(user, personal.id, "google-fonts"),
+        personal,
+      );
       const family = (await user.families()).items.find(
         (item) => item.id === personal.id,
       );
       assert.equal(family?.automaticActive, false);
-      assert.equal(
-        family.automaticReason,
-        personal.targetId ? "disabled" : "manual",
-      );
+      assert.equal(family.automaticReason, "disabled");
       assert.equal(
         rows(
           "SELECT o.id FROM font_update_operations o JOIN font_update_targets t ON t.id=o.target_id WHERE t.owner_user_id=? AND o.type='automatic-apply'",
@@ -383,41 +387,39 @@ export async function checkWeekly({
         ).length,
         0,
       );
-      if (personal.targetId) {
-        const [targetRow] = rows(
+      const [targetRow] = rows(
+        "SELECT revision,normal_updates FROM font_update_targets WHERE id=? AND owner_user_id=?",
+        personal.targetId,
+        user.id,
+      );
+      assert.equal(targetRow.normal_updates, 0);
+      await user.api(
+        updates,
+        "PATCH",
+        {
+          id: personal.targetId,
+          enabled: true,
+          normalUpdates: true,
+          securityUpdates: false,
+          expectedRevision: targetRow.revision,
+          reason: "Verify user cannot enable weekly updates",
+        },
+        403,
+      );
+      assert.deepEqual(
+        rows(
           "SELECT revision,normal_updates FROM font_update_targets WHERE id=? AND owner_user_id=?",
           personal.targetId,
           user.id,
-        );
-        assert.equal(targetRow.normal_updates, 0);
-        await user.api(
-          updates,
-          "PATCH",
-          {
-            id: personal.targetId,
-            enabled: true,
-            normalUpdates: true,
-            securityUpdates: false,
-            expectedRevision: targetRow.revision,
-            reason: "Verify user cannot enable weekly updates",
-          },
-          403,
-        );
-        assert.deepEqual(
-          rows(
-            "SELECT revision,normal_updates FROM font_update_targets WHERE id=? AND owner_user_id=?",
-            personal.targetId,
-            user.id,
-          ),
-          [targetRow],
-        );
-      }
+        ),
+        [targetRow],
+      );
       context.personal = {
         fontId: personal.id,
         preserved: personal.sha256,
         automaticOperations: 0,
         reason: family.automaticReason,
-        writeDenied: !!personal.targetId,
+        writeDenied: true,
       };
     }
     await record("stable-font-weekly", { ...context, ...checked });

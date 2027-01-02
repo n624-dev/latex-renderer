@@ -366,7 +366,17 @@ async function fontsourceDetail(session: FetchSession, id: string) {
         packages.variable === api.npmVersion,
     );
   }
-  return { detail, api, variableOnly, license: response.license };
+  const staticVersion =
+    variableOnly || response.packages === undefined
+      ? undefined
+      : record(response.packages).static;
+  return {
+    detail,
+    api,
+    variableOnly,
+    staticVersion,
+    license: response.license,
+  };
 }
 async function fontsourceManifest(session: FetchSession, pkg: string) {
   const manifest = await session.get(
@@ -471,11 +481,12 @@ export async function fontsourceFile(
     Object.is(format, "woff2") || (!variable && Object.is(format, "woff")),
   );
   const pkg = `@fontsource${variable ? "-variable" : ""}/${id}@${version}`;
-  const name = `${id}-${subset}-${weight}-${style}.${format}`;
+  const variantName = `${subset}-${weight}-${style}.${format}`;
+  const name = `${id}-${variantName}`;
   const path = "/files/" + name;
   const identity = pkg + path;
   const generation = requireFontsourceContinuity(db);
-  const { detail, api, variableOnly } =
+  const { detail, api, variableOnly, staticVersion } =
     shared ?? (await fontsourceDetail(session, id));
   requireSource(
     api.id === id &&
@@ -483,15 +494,20 @@ export async function fontsourceFile(
       api.subsets.filter((s) => s === subset).length === 1 &&
       api.styles.filter((s) => s === style).length === 1,
   );
+  // The short CDN path identifies a static variant only. Never fetch it.
+  const npmUrl = "https://cdn.jsdelivr.net/npm/" + identity;
+  const staticUrl = `https://cdn.jsdelivr.net/fontsource/fonts/${id}@${version}/${variantName}`;
   const variants =
     variable && variableOnly
       ? api.weights
-      : api.weights.filter(
-          (w) =>
-            (variable || w === weight) &&
-            api.variants[String(w)]?.[style]?.[subset]?.url[format] ===
-              "https://cdn.jsdelivr.net/npm/" + identity,
-        );
+      : api.weights.filter((w) => {
+          if (!variable && w !== weight) return false;
+          const url = api.variants[String(w)]?.[style]?.[subset]?.url[format];
+          return (
+            url === npmUrl ||
+            (!variable && staticVersion === version && url === staticUrl)
+          );
+        });
   requireSource(
     variants.length &&
       new Set(variants).size === variants.length &&

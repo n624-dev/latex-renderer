@@ -45,6 +45,7 @@ import {
   verifyRecoveryContents,
   verifyRestoredOwnerLogin,
   verifyUpdateRecoveryPoint,
+  verifyWalReader,
 } from "../deploy/ci/predecessor-recovery.mjs";
 import { stageLegacyUnitPolicy } from "../deploy/scripts/host-mutation-policy.mjs";
 import {
@@ -374,6 +375,68 @@ it("checks each hop against its pre-apply schema, migration ledger, owner, crede
   }
 });
 
+it("requires a listening backup socket, a real status reply and successful WAL reader shutdown", async () => {
+  const socket = "latex-renderer-backup-control.socket";
+  const reader = "latex-renderer-sqlite-wal-reader.service";
+  function probe({
+    listening = true,
+    active = "inactive",
+    result = "success",
+    reply = JSON.stringify({ active: "inactive", error: null }),
+    launch = true,
+  } = {}) {
+    let requested = false;
+    return verifyWalReader((command: string, args: string[]) => {
+      if (command === "/usr/bin/python3") {
+        expect(args.at(-1)).toBe(reader);
+        if (!launch) throw new Error("WAL reader did not activate");
+        requested = true;
+        return reply;
+      }
+      expect(command).toBe("/usr/bin/systemctl");
+      if (args[0] === "list-units") return listening ? socket : "";
+      expect(args.at(-1)).toBe(reader);
+      switch (args[2]) {
+        case "StopWhenUnneeded":
+          return "yes";
+        case "Type":
+          return "notify";
+        case "StartLimitIntervalUSec":
+          return "0s";
+        case "ActiveState":
+          return requested ? active : "inactive";
+        case "Result":
+          return requested ? result : "success";
+        default:
+          throw new Error("Unexpected reader property");
+      }
+    });
+  }
+  await expect(probe()).resolves.toEqual({
+    socket,
+    activated: true,
+    status: true,
+    idle: true,
+  });
+  await expect(probe({ listening: false })).rejects.toThrow(/socket/);
+  await expect(probe({ launch: false })).rejects.toThrow(/activate/);
+  await expect(
+    probe({ reply: JSON.stringify({ error: "BACKUP_CONTROL_FAILED" }) }),
+  ).rejects.toThrow();
+  await expect(
+    probe({ reply: JSON.stringify({ active: "unknown", error: null }) }),
+  ).rejects.toThrow();
+  await expect(probe({ active: "failed" })).rejects.toThrow(/reader state/);
+  await expect(probe({ result: "exit-code" })).rejects.toThrow();
+  let now = 0;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 16000));
+  try {
+    await expect(probe({ active: "active" })).rejects.toThrow(/return to idle/);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
 it("restores predecessor ingress, systemd configuration and active units, client programs and Image Manager state", async () => {
   const root = await mkdtemp(join(tmpdir(), "predecessor-host-"));
   roots.push(root);
@@ -399,6 +462,8 @@ it("restores predecessor ingress, systemd configuration and active units, client
   const socket = "latex-renderer-backup-control.socket";
   const pathUnit = "latex-renderer-host-runtime-refresh.path";
   const service = "latex-renderer-worker.service";
+  const reader = "latex-renderer-sqlite-wal-reader.service";
+  let onDemand = false;
   const transient = "latex-renderer-updater-cutover-123.timer";
   const collected = "latex-renderer-job-456.service";
   const connection = "latex-renderer-status@1.service";
@@ -464,6 +529,8 @@ it("restores predecessor ingress, systemd configuration and active units, client
             .join("");
         if (args[0] === "show") {
           const unit = args.at(-1) ?? "";
+          if (unit === reader && args[2] === "StopWhenUnneeded")
+            return onDemand ? "yes" : "no";
           expect(args).toEqual([
             "show",
             "--property=LoadState,Transient",
@@ -533,6 +600,19 @@ it("restores predecessor ingress, systemd configuration and active units, client
     "systemctl show failed",
   );
   properties.delete(service);
+  await mkdir(join(baselineRoot, "deploy/systemd"));
+  await writeFile(
+    join(baselineRoot, "deploy/systemd", reader),
+    "[Unit]\nStopWhenUnneeded=yes\n",
+  );
+  active.add(reader);
+  await expect(capturePredecessorHost(hostOptions)).rejects.toThrow();
+  onDemand = true;
+  active.delete(socket);
+  await expect(capturePredecessorHost(hostOptions)).rejects.toThrow(
+    /backup control socket/,
+  );
+  active.add(socket);
   run.mockClear();
   const host = await capturePredecessorHost(hostOptions);
   for (const unit of [collected, transient, service]) {
@@ -542,6 +622,7 @@ it("restores predecessor ingress, systemd configuration and active units, client
       ),
     ).toHaveLength(1);
   }
+  expect(host.walReader).toBe(true);
   const quota = "latex-renderer-output-quota.socket";
   expect(host.activeUnits).toEqual([socket, pathUnit, quota, timer, service]);
   const options = { ...hostOptions, host };
@@ -742,6 +823,11 @@ it("restores predecessor ingress, systemd configuration and active units, client
     ["start", pathUnit, timer],
   ]);
   await expect(verifyPredecessorHost(options)).resolves.toBeUndefined();
+  active.delete(service);
+  await expect(verifyPredecessorHost(options)).rejects.toThrow(
+    `Predecessor units are inactive: ${service}`,
+  );
+  active.add(service);
   active.delete(socket);
   await expect(verifyPredecessorHost(options)).rejects.toThrow(
     `Predecessor units are inactive: ${socket}`,

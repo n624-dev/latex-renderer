@@ -854,6 +854,99 @@ function fontsourceDownload() {
   return { name, file, api, output, response };
 }
 
+it("rejects a Fontsource CDN alias without packages.static before dispatch even with a matching npm manifest", async () => {
+  const f = await transferFixture("admin");
+  f.policy();
+  const { api, file } = fontsourceDownload();
+  api.variants["400"].normal.latin.url.woff2 =
+    "https://cdn.jsdelivr.net/fontsource/fonts/demo@1.2.3/latin-400-normal.woff2";
+  replies.push(json([api]), json(api), json({ files: [file] }));
+  const response = await f.request("POST", "transfers", {
+    scope: "shared",
+    request: { source: "fontsource", query: "Test" },
+  });
+  const { transferId } = (await response.json()) as { transferId: string };
+  await f.status(transferId, "choose");
+  const selected = await f.request(
+    "POST",
+    "transfers/" + transferId + "/selection",
+    { index: 0, subset: "latin" },
+  );
+  expect(selected.status).toBe(202);
+  expect(await f.status(transferId, "failed")).toMatchObject({
+    error: "FONT_FETCH_UNSAFE",
+  });
+  expect(sent).toEqual([
+    "/v1/fonts",
+    "/v1/fonts/demo",
+    "/v1/package/npm/@fontsource/demo@1.2.3/flat",
+  ]);
+  expect(f.fetched).not.toHaveBeenCalled();
+});
+
+it("binds the Abel CDN variant to its static package and downloads only the pinned npm file", async () => {
+  const actor = owner();
+  const service = externalFontFetch({
+    enabled,
+    fontsource: authority().db.raw,
+  });
+  const input = { ...fontsource, id: "abel", version: "6.0.0" };
+  const { api, file, response } = fontsourceDownload();
+  const url =
+    "https://cdn.jsdelivr.net/fontsource/fonts/abel@6.0.0/latin-400-normal.woff2";
+  const detail = (woff2: string, packages: object | undefined) => ({
+    ...api,
+    id: "abel",
+    family: "Abel",
+    version: "Version 1.003",
+    npmVersion: input.version,
+    packages,
+    subsets: ["extra", "latin"],
+    variants: { "400": { normal: { latin: { url: { woff2 } } } } },
+  });
+  const pkg = { static: input.version };
+  for (const invalid of [
+    detail(url, undefined),
+    detail(url, { variable: input.version }),
+    detail(url, { static: "6.0.1" }),
+    ...[
+      url.replace("https:", "http:"),
+      url.replace(".net/", ".net.example/"),
+      url.replace("fontsource/", "fontsource-variable/"),
+      url.replace("abel@", "other@"),
+      url.replace("6.0.0", "6.0.1"),
+      url.replace("6.0.0", "latest"),
+      url.replace("latin", "extra"),
+      url.replace("400", "700"),
+      url.replace("normal", "italic"),
+      url.replace("woff2", "woff"),
+      url.replace("latin", "%6catin"),
+      url + "?download",
+      url + "#file",
+    ].map((value) => detail(value, pkg)),
+  ]) {
+    const start = sent.length;
+    replies.push(json(invalid));
+    await expect(service.acquire(actor, input)).rejects.toMatchObject({
+      code: "FONT_FETCH_UNSAFE",
+    });
+    expect(sent.slice(start)).toEqual(["/v1/fonts/abel"]);
+  }
+  expect(actor.inspect).not.toHaveBeenCalled();
+  const name = "/files/abel-latin-400-normal.woff2";
+  replies.push(json(detail(url, pkg)), json({ files: [{ ...file, name }] }), {
+    body: data,
+  });
+  actor.inspect.mockResolvedValueOnce(
+    Buffer.from(response.toString().replaceAll("Test", "Abel")),
+  );
+  await service.acquire(actor, input);
+  expect(sent.slice(-2)).toEqual([
+    "/v1/package/npm/@fontsource/abel@6.0.0/flat",
+    "/npm/@fontsource/abel@6.0.0" + name,
+  ]);
+});
+
 it("matches the exact Fontsource package file hash before isolated WOFF2 unpacking", async () => {
   const actor = owner();
   const store = authority();
@@ -1658,7 +1751,7 @@ const fontsourceCases = [
     legacy: false,
   },
 ].flatMap((row) =>
-  (row.variableOnly ? ["direct", "search"] : ["direct"]).map((mode) => ({
+  (!row.legacy ? ["direct", "search"] : ["direct"]).map((mode) => ({
     ...row,
     mode,
   })),
@@ -1741,7 +1834,9 @@ it.each(
         },
         latin: {
           url: {
-            woff2: "https://cdn.jsdelivr.net/npm/@fontsource/demo@1.2.3" + name,
+            woff2: legacy
+              ? "https://cdn.jsdelivr.net/npm/@fontsource/demo@1.2.3" + name
+              : `https://cdn.jsdelivr.net/fontsource/fonts/${id}@${version}/${subset}-400-${style}.woff2`,
           },
         },
       };
@@ -1865,7 +1960,7 @@ it.each(
     expect(sent.filter((path) => path.endsWith("/flat"))).toHaveLength(
       variableOnly ? 4 : 3,
     );
-    if (!variableOnly) return;
+    if (!variableOnly && mode !== "search") return;
     const f = await transferFixture("admin");
     f.policy();
     if (mode === "search")
@@ -1919,7 +2014,12 @@ it.each(
       (await f.request("GET", "families?scope=shared")).json();
     expect(await page()).toMatchObject({
       items: [
-        { fileCount: 2, faceCount: 2, count: 16, automaticActive: false },
+        {
+          fileCount: 2,
+          faceCount: 2,
+          count: variableOnly ? 16 : 2,
+          automaticActive: false,
+        },
       ],
     });
     expect(savedLookups(f.db)).toEqual([
@@ -3702,7 +3802,12 @@ it("uses the selected Fontsource subset, checks WOFF2 and returns the registered
   const f = await personalTransfer();
   f.policy();
   const { api, file, response, output } = fontsourceDownload();
-  replies.push(json([api]), json(api), json({ files: [file] }), { body: data });
+  api.variants["400"].normal.latin.url.woff2 =
+    "https://cdn.jsdelivr.net/fontsource/fonts/demo@1.2.3/latin-400-normal.woff2";
+  const detail = { ...api, packages: { static: api.npmVersion } };
+  replies.push(json([api]), json(detail), json({ files: [file] }), {
+    body: data,
+  });
   f.fetched.mockResolvedValueOnce(response);
   const page = await f.call({
     action: "search",

@@ -11,7 +11,14 @@ import {
   setupDatabasePath,
 } from "../../scripts/server-setup-state.mjs";
 import { stage } from "./transition-stage.mjs";
-import { direct, grant, local, revokeAgent } from "./stable-mcp-client.mjs";
+import {
+  direct,
+  grant,
+  local,
+  revokeAgent,
+  remoteMetadata,
+  withMcpDiagnostics,
+} from "./stable-mcp-client.mjs";
 import { withAgent } from "./stable-agent.mjs";
 import { googleAttempt } from "./stable-google.mjs";
 import { monitor, registration } from "./stable-weekly.mjs";
@@ -102,7 +109,47 @@ async function withKey(owner, user, prepare, run) {
   }
 }
 
+export async function withRemote({ ctl, show, progress, route }, run) {
+  const unit = "latex-renderer-remote-mcp.service";
+  const socket = "latex-renderer-remote-mcp.socket";
+  const before = show(unit, "ActiveState");
+  const listener = show(socket, "ActiveState");
+  assert(
+    ["active", "inactive"].includes(before) &&
+      ["active", "inactive"].includes(listener),
+  );
+  const previous = progress.step;
+  progress.step = "mcp-" + route + "-startup";
+  try {
+    // A classic guest may have neither listener running. Compact uses its installed socket.
+    if (before === "inactive" && listener === "inactive") ctl("start", unit);
+    await remoteMetadata();
+    progress.step = previous;
+    return await run();
+  } finally {
+    if (before === "inactive") ctl("stop", unit);
+    assert.equal(show(socket, "ActiveState"), listener);
+    assert.equal(show(unit, "ActiveState"), before);
+  }
+}
+
+function routeCheck(options, run) {
+  if (options.route === "local") return run();
+  return withMcpDiagnostics(options.progress, () =>
+    options.route === "agent"
+      ? withAgent(options, async () => {
+          await remoteMetadata();
+          return run();
+        })
+      : withRemote(options, run),
+  );
+}
+
 export async function disabledMcp(options) {
+  return routeCheck(options, () => checkDisabled(options));
+}
+
+async function checkDisabled(options) {
   const { owner, user, target, route } = options;
   if (route === "local") {
     await withKey(owner, user, true, (key) =>
@@ -112,16 +159,14 @@ export async function disabledMcp(options) {
       }),
     );
   } else if (route === "agent") {
-    await withAgent(options, async () => {
-      const connection = await direct(
-        await grant(user.session, true, true),
-        target,
-        true,
-      );
-      await denied(connection.rpc, search(agentFamily));
-      await revokeAgent(user.session);
-      await connection.revoked();
-    });
+    const connection = await direct(
+      await grant(user.session, true, true),
+      target,
+      true,
+    );
+    await denied(connection.rpc, search(agentFamily));
+    await revokeAgent(user.session);
+    await connection.revoked();
   } else {
     const { rpc } = await direct(await grant(user.session, true), target);
     await denied(rpc, search("Alata"));
@@ -277,9 +322,8 @@ export async function checkMcp(options) {
   const { route, record } = options;
   await stage("stable-mcp-" + route);
   const agent = route === "agent";
-  const proof = agent
-    ? await withAgent(options, () => exerciseMcp(options))
-    : await exerciseMcp(options);
+  options.progress.step = "mcp-" + route;
+  const proof = await routeCheck(options, () => exerciseMcp(options));
   await record("stable-mcp-" + route, {
     ...proof,
     ...(agent && {

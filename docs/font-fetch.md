@@ -273,7 +273,10 @@ For a single file use `fontsource` with `id`, exact npm `version`, `subset`, `we
 and `format`. For a family omit `weight` and `style` so all styles are
 checked together. Variable files use `wght` and WOFF2. For static distributions match the variant from
 `api.fontsource.org` to the exact [versioned npm file](https://www.jsdelivr.com/)
-on `cdn.jsdelivr.net`. Check the length and SHA-256 from the
+on `cdn.jsdelivr.net`. The short path
+`/fontsource/fonts/{id}@{version}/{subset}-{weight}-{style}.{format}`
+also requires `packages.static` to match the exact npm version. Always download
+from the pinned npm path. Check the length and SHA-256 from the
 [file list](https://www.jsdelivr.com/docs/data.jsdelivr.com) on `data.jsdelivr.com`.
 This is an unsigned distribution. Supply a durable database handle in
 `fontsource`. The existing continuity check and first inspected file pin

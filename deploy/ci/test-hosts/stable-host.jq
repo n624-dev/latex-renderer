@@ -42,23 +42,26 @@ def added($provider; $scope):
   .scope == $scope and .source == $provider and .confirmed == ($scope == "shared") and .visibleToOther == .confirmed and
   (.fontId | test("^font_[0-9a-f]{32}$")) and (.sha256 | hash) and
   .duplicate == "FONT_CONFLICT" and .preserved == .sha256 and
-  (if .search == "added" then
-    .registered == $provider and .selected == true and .automaticReason == "disabled" and
-    (.original | hash) and (.targetId | positive) and
-    (.receipt == null or (.receipt.original == .original and .receipt.output == .sha256 and
-      (.receipt.request | hash) and .receipt.error == null))
-  else
-    .registered == "manual" and .automaticReason == "manual" and
-    .original == null and .targetId == null and (.selected | type == "boolean") and
-    (.search | IN("empty","FONT_FETCH_BUSY","FONT_FETCH_MISSING","FONT_FETCH_CONNECTION","FONT_FETCH_UNSAFE","FONT_FETCH_SIZE"))
-  end);
+  .search == "added" and .registered == $provider and .selected == true and .automaticReason == "disabled" and
+  (.original | hash) and (.targetId | positive) and
+  .receipt.original == .original and .receipt.output == .sha256 and
+  (.receipt.request | hash) and .receipt.error == null;
 
-# Missing external coverage is explicit. A local upload can never supply a
-# scheduled target, and a saved preference is never proof of execution.
+def sharedFont:
+  if .source == "fontsource" then
+    added("fontsource";"shared") and .family == "Abel" and .fontsourceFailure == null
+  else
+    added("google-fonts";"shared") and .family == "Allerta" and
+    (.googleCommit | test("^[a-f0-9]{40}$")) and
+    .fontsourceFailure == {scope:"shared",source:"fontsource",family:"Abel",search:"FONT_FETCH_UNSAFE",
+      selected:true,confirmed:false,receipt:null}
+  end;
+
 def weekly($admin; $slot):
   .slot == $slot and .weekElapsed == false and .event.result == "success" and
   (.event.id | test("^[a-f0-9]{32}$")) and (.event.at | timestamp) and
-    $admin.registered == "fontsource" and
+    .provider == $admin.registered and
+    (.provider != "google-fonts" or (.previousVersion == $admin.googleCommit and (.activeVersion | test("^[a-f0-9]{40}$")))) and
     .saved == true and .id == $admin.targetId and (.revision | positive) and
     .normal == true and .security == false and
     (.automaticActive == true or (.execution == "failed-preserved" and has("automaticActive") and (.automaticActive == null or .automaticActive == false))) and
@@ -93,7 +96,8 @@ def restored:
     .digest == $new.digest and .slot == $new.slot and .timeoutSeconds == 180 and .publicationVerified == true and
     (.previousPid | test("^[1-9][0-9]*$")) and .workerPid != .previousPid) and
   .[-2].workerPid == ($access.pid | tostring) and
-  (.[-1] | .phase == "stable-restored" and .route == "full-recovery" and .schemaRefused == true and
+  (.[-1] | .reader == {socket:"latex-renderer-backup-control.socket",activated:true,status:true,idle:true} and
+    .phase == "stable-restored" and .route == "full-recovery" and .schemaRefused == true and
     .tag == $old.tag and .commit == $old.commit and .digest == $old.digest and .timeoutSeconds == 180 and
     .slot == $new.slot and .updaterCommit == $new.commit and (.workerPid | test("^[1-9][0-9]*$")) and
     .recoveryPoint == $new.recoveryPoint and (.ciphertext | hash) and .ciphertext == $new.ciphertext and .ownerLogin == true and .render == true);
@@ -115,7 +119,8 @@ def mcp:
   .[-4].loopbackRejected==true;
 
 restored and mcp and (.[:-7] |
-.[-2] as $google | del(.[-2]) | .[-2] as $user |
+(if .[-4].source == "google-fonts" then -1 else -2 end) as $restore |
+.[$restore] as $google | del(.[$restore]) | .[-2] as $user |
 .[-3] as $admin | .[1].slot as $slot | .[-8].worker as $worker | .[-6].refresh.id as $prior |
 ($google | .phase == "stable-font-google" and .cell == $cell and .relayUnchanged == true and .restored == true and
   (.adminPid | test("^[1-9][0-9]*$")) and (.restoredPid | test("^[1-9][0-9]*$")) and .adminPid != .restoredPid and
@@ -130,10 +135,12 @@ all(.[-4:][]; .cell == $cell) and
   .adminOnlyDeniedUser == true and .admin == ["fontsource","google-fonts"] and .user == ["google-fonts"] and
   .userSharedDenied == true and .userUpdatesDenied == true and .debian == "inputs-absent-and-denied" and
   (.rejections | length == 2 and all(.[]; IN("FONT_FETCH_DENIED","INVALID_REQUEST")))) and
-($admin | added("fontsource";"shared") and (.receipt == null or .receipt.worker == $worker)) and
-(.[-2] | added("google-fonts";"private") and .fontId != $admin.fontId and
-  (if .search == "added" then .receipt.worker == $worker and .targetId != $admin.targetId and
-    (.googleCommit | test("^[a-f0-9]{40}$")) else .googleCommit == null end)) and
+($admin | .source == "fontsource" and sharedFont and .receipt.worker == $worker and
+  (.source != "google-fonts" or .googleCommit == $user.googleCommit)) and
+($user | added("google-fonts";"private") and .family == "Abel" and .fontId != $admin.fontId and
+  .receipt.worker == $worker and .targetId != $admin.targetId and
+  .original != $admin.original and .receipt.request != $admin.receipt.request and
+  (.googleCommit | test("^[a-f0-9]{40}$"))) and
 (.[-1] | weekly($admin; $slot) and .probe.worker == $worker and
   .personal.fontId == $user.fontId and .personal.preserved == $user.sha256 and .personal.writeDenied == true and
   .personal.automaticOperations == 0 and .personal.reason == "disabled" and
