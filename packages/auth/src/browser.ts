@@ -26,7 +26,7 @@ import {
   type BrowserAuthenticationSelection,
 } from "@latex-renderer/server-setup-core";
 import type { AccessJwtVerifier, ExternalIdentity } from "./access.js";
-import { OidcClient, safeReturnTo } from "./oidc.js";
+import { OidcClient, OidcStartLimit, safeReturnTo } from "./oidc.js";
 import {
   DEFAULT_SCRYPT_LOG_N,
   derivePassword,
@@ -117,6 +117,8 @@ export class BrowserAuthenticationService {
   private readonly database: RendererDatabase;
   private readonly access?: AccessJwtVerifier | undefined;
   private readonly oidc?: OidcClient | undefined;
+  private readonly recoveryStarts = new OidcStartLimit();
+  private recoveryDeadline = 0;
   private readonly passwordPepper?: Buffer | undefined;
   private readonly sessionIdleMs: number;
   private readonly sessionAbsoluteMs: number;
@@ -543,7 +545,15 @@ export class BrowserAuthenticationService {
   idleBlockedUntil(): number {
     return Math.max(
       this.oidc?.idleBlockedUntil() ?? 0,
+      this.recoveryDeadline > this.now().getTime() ? this.recoveryDeadline : 0,
       ...Array.from(this.offers.values(), (offer) => offer.expires),
+    );
+  }
+
+  consumeRecoveryStart(clientAddress: string): void {
+    this.recoveryDeadline = Math.max(
+      this.recoveryDeadline,
+      this.recoveryStarts.consume(clientAddress, this.now().getTime()),
     );
   }
 

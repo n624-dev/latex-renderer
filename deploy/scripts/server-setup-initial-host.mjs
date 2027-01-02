@@ -1,11 +1,13 @@
 import { requireInitialRuntimeInventory } from "./manager-demand.mjs";
+import { selectInstallationHostname } from "./public-address-return-store.mjs";
+import { installationDestinationObserver } from "./public-address-return-observer.mjs";
 import { readSettingsInventory } from "./server-settings-inventory.mjs";
 import {
   freshImageUpdatePolicy,
   initialImageUpdateEnvironment,
   installedImageUpdatePolicy,
 } from "./image-update-policy.mjs";
-import { parseEnv } from "node:util";
+import { isDeepStrictEqual, parseEnv } from "node:util";
 import { operatorSettingsEnvironment } from "../../packages/server-setup-core/src/operator-settings.mjs";
 import { readSetupRuntimeOverrides } from "./server-setup-state.mjs";
 import { prepareRendererOutputIfChanged } from "./prepare-renderer-output.mjs";
@@ -23,7 +25,12 @@ import {
 } from "./http-services.mjs";
 import { createPrivateKey, createPublicKey } from "node:crypto";
 import { parseCertificateChain } from "../../packages/server-setup-core/src/ingress-tls.mjs";
-import { wrapManagedIngressNginx } from "../../packages/server-setup-core/src/ingress-nginx.mjs";
+import {
+  generateManagedIngressFiles,
+  matchingIngressRecord,
+  decodeIngressManagementRecord,
+  disableIngressRecord,
+} from "../../packages/server-setup-core/src/ingress-management.mjs";
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -37,7 +44,10 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { constants } from "node:fs";
+import { constants, lstatSync, realpathSync } from "node:fs";
+import { readAuditDatabaseId } from "./audit-checkpoint.mjs";
+import { authenticationOwnerBinding } from "./authentication-owner-readiness.mjs";
+import { databaseIdentity } from "./oidc-confirmation.mjs";
 import { dirname, resolve } from "node:path";
 import { auditSetupChange, auditSetupRecovery } from "./server-setup-audit.mjs";
 import { runServerSetupChild } from "./server-setup-child.mjs";
@@ -52,8 +62,6 @@ import {
   sameServerSetupReview,
   serverIdleChanged,
   serverIdleReviewEnvironment,
-  renderServerIngressNginx,
-  renderLanHttpsBackendNginx,
   INGRESS_PROFILE_KEYS,
   SERVER_INGRESS_TLS_PATHS,
   checkServerSetupOidc,
@@ -74,12 +82,19 @@ import {
 
 import {
   inspectInstallation,
+  installationSnapshotDigest,
   applyInstallation,
   recoverInstallation,
   installationReadyForConsumerStart,
   installationUnitActive,
 } from "./server-install-transaction.mjs";
-import { acquireMutationLock } from "./mutation-lock.mjs";
+import {
+  acquireMutationLock,
+  HOST_MUTATION_DIRECTORY,
+  openHostMutationLockForPath,
+  readMutationIdentity,
+  sameInode,
+} from "./mutation-lock.mjs";
 import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
 import { prepareBackupSchedule } from "./backup-schedule.mjs";
 import { backupScheduleChanged } from "../../packages/server-setup-core/src/backup-schedule.mjs";
@@ -111,13 +126,22 @@ import {
   installationJournalRoot,
 } from "./server-install-files.mjs";
 import { readSetupDatabase } from "./server-setup-state.mjs";
-import { validateLanHttpsClientConfiguration } from "../lan-https/configuration.mjs";
+import {
+  lanConfiguration as installationLanConfiguration,
+  lanStateRoot,
+  validateInstallationLanFiles,
+} from "./ingress-lan-configuration.mjs";
 import {
   productionAuthenticationPlan,
   parseEnvironmentFile,
 } from "../../packages/server-setup-core/src/index.mjs";
 
-export { requireInitialRuntimeInventory, restoreRuntimeInventory };
+export {
+  ordinarySetupHost as createInitialServerSetupHost,
+  requireInitialRuntimeInventory,
+  restoreRuntimeInventory,
+  validateInstallationLanFiles,
+};
 
 const databasePath = "/var/lib/latex-renderer/renderer.sqlite3";
 const journalRoot = installationJournalRoot;
@@ -126,7 +150,6 @@ const lanUnit = "latex-renderer-lan-https.service";
 const lanTimer = "latex-renderer-lan-renew.timer";
 const lanRenew = "latex-renderer-lan-renew.service";
 const lanConfigPath = "/etc/latex-renderer/lan-https-client.json";
-const lanStateRoot = "/var/lib/latex-renderer-lan";
 const nginxPath = "/etc/latex-renderer/ingress-nginx.conf";
 const childEnvironment = {
   PATH: "/usr/local/bin:/usr/bin:/bin",
@@ -427,6 +450,347 @@ function account(name) {
     throw new Error("Prepared non-root account required");
   return value;
 }
+
+// Use the host's prepared database, never a path supplied by a candidate.
+// Ordinary activity can change the WAL and timestamps during confirmation.
+function returnDatabaseIdentity(identity) {
+  const [dev, ino, birth] = databaseIdentity(identity);
+  const info = lstatSync(identity.databasePath, { bigint: true });
+  if (
+    !sameInode(info, { dev, ino }) ||
+    info.gid !== BigInt(identity.gid) ||
+    ![0o640n, 0o660n].includes(info.mode & 0o7777n)
+  )
+    throw new Error("Unsafe installation return database");
+  return [dev, ino, birth, info.uid, info.gid, info.mode].map(String);
+}
+
+function returnOwnerEvidence(identity, before, after, ownerIdSha256) {
+  const current = importServerSetupReview(before);
+  const destination = importServerSetupReview(after);
+  for (const review of [current, destination])
+    if (
+      review.runtime.databasePath !== identity.databasePath ||
+      review.deployment.ingress?.mode !== "standalone" ||
+      review.deployment.ingress.tlsProvider !== "custom"
+    )
+      throw new Error("Invalid installation return deployment");
+  const source = productionAuthenticationPlan(parseEnvironmentFile(before));
+  const target = productionAuthenticationPlan(parseEnvironmentFile(after));
+  if (
+    source.publicOrigin === target.publicOrigin ||
+    !isDeepStrictEqual(
+      { ...source, publicOrigin: target.publicOrigin },
+      target,
+    ) ||
+    !isDeepStrictEqual(
+      current.deployment.authentication.authentication,
+      destination.deployment.authentication.authentication,
+    )
+  )
+    throw new Error("Installation return authentication policy changed");
+
+  const file = returnDatabaseIdentity(identity);
+  const evidence = readSetupDatabase(identity.databasePath, (db) => {
+    db.exec("BEGIN");
+    const databaseId = readAuditDatabaseId(db);
+    const owners = authenticationOwnerBinding(db, source, ownerIdSha256);
+    if (owners !== authenticationOwnerBinding(db, target, ownerIdSha256))
+      throw new Error("Installation return owner changed");
+    return installationSnapshotDigest({ file, databaseId, owners });
+  });
+  if (!isDeepStrictEqual(file, returnDatabaseIdentity(identity)))
+    throw new Error("Installation return database changed");
+  return evidence;
+}
+
+// This adapter is scoped to one acquired lock. No pre-journal owner proof
+// is needed for initial setup or when resuming a durable transaction.
+export function lockedInstallationHost(adapter, store, lock, identity) {
+  async function assertReturnLock(setup) {
+    if (adapter.kind !== "ingress" || setup !== store)
+      throw new Error("Invalid installation return adapter");
+    const handle = await openHostMutationLockForPath(
+      HOST_MUTATION_DIRECTORY,
+      0,
+    );
+    try {
+      const held = await readMutationIdentity("self", lock.fd);
+      if (!held || !sameInode(held, await handle.stat({ bigint: true })))
+        throw new Error("Missing exclusive installation lock");
+    } finally {
+      await handle.close();
+    }
+  }
+  const host = { ...adapter, assertReturnLock };
+  if (adapter.kind === "ingress") {
+    // Only the dedicated hostname terminal provides a reader.
+    if (adapter.attestReturnDestination !== undefined) {
+      if (adapter.returnDestination !== undefined)
+        throw new Error("Ambiguous installation destination observer");
+      host.returnDestination = installationDestinationObserver(
+        store,
+        assertReturnLock,
+        identity,
+        adapter.attestReturnDestination,
+      );
+    }
+    host.returnReaderEvidence = async (setup) => {
+      await assertReturnLock(setup);
+      const { installedReturnReaders } =
+        await import("./public-address-return-readers.mjs");
+      return installedReturnReaders(
+        identity.release,
+        account("latex-renderer-update"),
+        systemctl,
+      );
+    };
+    host.returnOwnerEvidence = async (setup, before, after, ownerIdSha256) => {
+      await assertReturnLock(setup);
+      return returnOwnerEvidence(identity, before, after, ownerIdSha256);
+    };
+  }
+  return host;
+}
+
+async function attestationAvailable(available, review) {
+  const controller = new globalThis.AbortController();
+  const until = globalThis.performance.now() + 10000;
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = globalThis.setTimeout(() => {
+      reject(new Error());
+      controller.abort();
+    }, 10000);
+  });
+  try {
+    const target = Object.freeze({
+      origin: review.destinationOrigin,
+      generation: review.generation,
+    });
+    const ready = await Promise.race([
+      available(target, controller.signal),
+      timeout,
+    ]);
+    return ready === true && globalThis.performance.now() < until;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
+function hostnameConfirmation(
+  host,
+  provider,
+  selection,
+  plan,
+  credentials,
+  confirm,
+) {
+  const { reviewed, before, after } = plan;
+  const { current, envelope, units, overrides } = reviewed;
+  const { candidate } = envelope;
+  const { attest, available } = provider ?? {};
+  const observer = host.returnDestination;
+  const supported = () =>
+    typeof attest === "function" &&
+    typeof available === "function" &&
+    provider.attest === attest &&
+    provider.available === available &&
+    observer === host.returnDestination &&
+    typeof observer?.open === "function" &&
+    observer.attest === attest;
+  const managed = (review, files) => {
+    const generated = generateManagedIngressFiles(review.deployment.ingress);
+    return (
+      files.nginx === generated.nginx &&
+      files.ingressManagement === generated.ingressManagement
+    );
+  };
+  if (
+    !supported() ||
+    typeof confirm !== "function" ||
+    reviewed.unchanged ||
+    reviewed.pendingId !== null ||
+    !managed(current, before) ||
+    !managed(candidate, after)
+  )
+    throw new Error("Invalid public address return state");
+
+  const planSha256 = installationSnapshotDigest({ after, units });
+  const overridesSha256 = installationSnapshotDigest(overrides);
+  return {
+    operation: selection.operation,
+    planSha256,
+    async compatibility(review) {
+      if (!supported()) throw new Error();
+      // Availability is only an admission check. The independent challenge
+      // still has to pass against the actual serving worker before commit.
+      if (!(await attestationAvailable(available, review))) throw new Error();
+      await selection.recheck(review, before);
+      await host.validateReview?.(candidate);
+      const checked = await host.validateCredentials(
+        candidate,
+        credentials,
+        before,
+      );
+      const files = await host.files(candidate, checked, before, null);
+      if (
+        !supported() ||
+        installationSnapshotDigest({
+          after: files,
+          units: host.units(candidate, before, files),
+        }) !== planSha256 ||
+        installationSnapshotDigest(await readSetupRuntimeOverrides(current)) !==
+          overridesSha256
+      )
+        throw new Error();
+      return { destinationHealth: true };
+    },
+    async approve(review) {
+      const details = {
+        ...review,
+        accessScope: candidate.deployment.ingress.accessScope,
+        previousOrigin: selection.previousOrigin,
+        units: Object.freeze([...units]),
+        credentialChanges: Object.freeze([...reviewed.credentialChanges]),
+        generatedConfigChanges: Object.freeze([
+          ...reviewed.generatedConfigChanges,
+        ]),
+      };
+      const reviewSha256 = installationSnapshotDigest({
+        details,
+        overridesSha256,
+      });
+      const answer = await confirm(Object.freeze({ ...details, reviewSha256 }));
+      if (answer !== reviewSha256) throw new Error();
+      return review.reviewSha256;
+    },
+  };
+}
+
+// The ordinary setup factory below supplies no provider. Only an internal
+// composition can select the hostname-only confirmation contract.
+export function installationConfirmation(store, adapter, locked, provider) {
+  const { kind } = adapter;
+  async function inspectPlan(candidate, credentials) {
+    const { envelope, before, pending } = await inspectInstallation(
+      store,
+      adapter,
+      candidate,
+      {
+        readOnly: true,
+      },
+    );
+    const checked = await adapter.validateCredentials(
+      candidate,
+      credentials,
+      before,
+    );
+    const after = await adapter.files(candidate, checked, before, pending);
+    const unchanged =
+      kind === "ingress" && (await adapter.unchanged(before, after));
+    const current =
+      kind === "ingress" ? importServerSetupReview(before.environment) : null;
+    const reviewed = {
+      envelope,
+      pendingId: pending?.id ?? null,
+      ...(kind === "initial"
+        ? {
+            imageUpdatePolicy: installedImageUpdatePolicy(
+              parseEnv(after.environment),
+            ),
+          }
+        : {}),
+      ...(current
+        ? {
+            current,
+            overrides: await readSetupRuntimeOverrides(current),
+          }
+        : {}),
+      unchanged,
+      units: unchanged
+        ? []
+        : (pending?.units ?? [
+            ...adapter.units(candidate, before, after),
+            ...(current?.deployment.ingress?.tlsProvider === "automatic" ||
+            candidate.deployment.ingress.tlsProvider === "automatic"
+              ? [lanUnit, lanTimer, lanRenew]
+              : []),
+          ]),
+      credentialChanges: installationCredentialChanges(before, after),
+      generatedConfigChanges: installationGeneratedConfigChanges(before, after),
+    };
+    return { reviewed, before, after };
+  }
+  const inspect = async (candidate, credentials) =>
+    (await inspectPlan(candidate, credentials)).reviewed;
+
+  const applyConfirmed = (candidate, credentials, confirm, { reason } = {}) =>
+    locked(async (lockedHost) => {
+      const selection =
+        provider === undefined
+          ? null
+          : await selectInstallationHostname(store, lockedHost, candidate);
+      if (selection) candidate = selection.candidate;
+      const plan = await inspectPlan(candidate, credentials);
+      const { reviewed } = plan;
+      const request = selection
+        ? hostnameConfirmation(
+            lockedHost,
+            provider,
+            selection,
+            plan,
+            credentials,
+            confirm,
+          )
+        : undefined;
+      if (!request) await confirm(reviewed);
+      if (
+        ((await store.journal({ forSetup: true }))?.id ?? null) !==
+        reviewed.pendingId
+      )
+        throw Object.assign(new Error("Installation review is stale"), {
+          code: "STALE_APPROVAL",
+        });
+      if (!reviewed.unchanged && !request)
+        await prepareServerSetupDirectory(journalRoot, 0, 0o700);
+      const operation = () =>
+        applyInstallation(
+          store,
+          lockedHost,
+          reviewed.envelope,
+          credentials,
+          kind === "ingress"
+            ? async (before) => {
+                const current = importServerSetupReview(before.environment);
+                const overrides = await readSetupRuntimeOverrides(current);
+                if (
+                  JSON.stringify(overrides) !==
+                  JSON.stringify(reviewed.overrides)
+                )
+                  throw Object.assign(
+                    new Error("Ingress settings changed after review"),
+                    {
+                      code: "SETTINGS_CHANGED",
+                    },
+                  );
+              }
+            : undefined,
+          ...(request ? [request] : []),
+        );
+      // First-time setup records the Owner it creates.
+      return kind === "ingress"
+        ? auditSetupChange(
+            { scope: kind, candidate, reviewed, reason },
+            operation,
+          )
+        : operation();
+    });
+  return Object.freeze(
+    provider === undefined ? { inspect, applyConfirmed } : { applyConfirmed },
+  );
+}
+
 function ownerState(id, path = databasePath) {
   return readSetupDatabase(path, (db) => {
     if (
@@ -548,52 +912,52 @@ export function serverSetupIngressCheckArgs(
     configuration,
   ];
 }
-function lanConfiguration(ingress) {
-  return {
-    format: 1,
-    role: "client",
-    stateDirectory: lanStateRoot,
-    provider: ingress.lanHttps.provider,
-    issuerId: ingress.lanHttps.issuerId,
-    termsAccepted: ingress.lanHttps.termsAccepted,
-    allowedNetworks: ingress.allowedNetworks,
-    invitationFile: lanStateRoot + "/invitation.json",
-  };
+export function lanConfiguration(ingress) {
+  return installationLanConfiguration(ingress);
 }
 
-function renderIngressConfiguration(ingress) {
-  return wrapManagedIngressNginx(
-    ingress.tlsProvider === "automatic"
-      ? renderLanHttpsBackendNginx(ingress, ingress.lanHttps.provider)
-      : renderServerIngressNginx(ingress),
-  );
-}
-
-function validateInstallationLanFiles(files) {
-  const { ingress } = importServerSetupReview(files.environment).deployment;
-  if (ingress.tlsProvider === "automatic") {
-    const config = validateLanHttpsClientConfiguration(
-      JSON.parse(files.lanConfig),
-    );
-    const expected = validateLanHttpsClientConfiguration(
-      lanConfiguration(ingress),
-    );
-    if (JSON.stringify(config) !== JSON.stringify(expected))
-      throw new Error("LAN configuration differs from the reviewed deployment");
-  } else if (files.lanConfig != null) {
-    throw new Error("Unexpected LAN HTTPS configuration");
+// The trusted transaction snapshot determines both provenance and slot set.
+// Old pending journals must reproduce their approved files without a new key.
+export function installationIngressFiles(kind, ingress, before) {
+  const generated = generateManagedIngressFiles(ingress);
+  if (!Object.hasOwn(before, "ingressManagement"))
+    return { nginx: generated.nginx };
+  if (
+    kind === "initial" &&
+    before.environment === null &&
+    before.nginx === null &&
+    before.ingressManagement === null &&
+    before.lanConfig === null
+  )
+    return generated;
+  if (typeof before.ingressManagement === "string") {
+    try {
+      const { disabledId } = decodeIngressManagementRecord(
+        before.ingressManagement,
+      );
+      // Even a reviewed repair must keep the administrator’s opt-out.
+      if (disabledId)
+        return {
+          ...generated,
+          ingressManagement: disableIngressRecord(
+            generated.ingressManagement,
+            disabledId,
+          ),
+        };
+      if (
+        kind === "ingress" &&
+        matchingIngressRecord(
+          validateInstallationLanFiles(before),
+          before.nginx,
+        ) === before.ingressManagement
+      )
+        return generated;
+    } catch {
+      // Setup can repair a broken baseline, but cannot prove ownership.
+    }
   }
-  if (files.lanInvitation != null) {
-    const invitation = JSON.parse(files.lanInvitation);
-    if (
-      !invitation ||
-      Object.keys(invitation).join(",") !== "invitationCode" ||
-      typeof invitation.invitationCode !== "string" ||
-      (invitation.invitationCode !== "" &&
-        !/^[A-Za-z0-9_-]{43}$/.test(invitation.invitationCode))
-    )
-      throw new Error("Invalid LAN HTTPS invitation");
-  }
+  // A repair must not make a stale record valid again.
+  return { nginx: generated.nginx, ingressManagement: null };
 }
 
 async function verifyInstallationIngressTrust(ingress, files) {
@@ -645,7 +1009,7 @@ export async function preflightIngressRecovery(
   // A syntactically valid Nginx file can still bind a different listener.
   const rollback = {
     ...before,
-    nginx: renderIngressConfiguration(previous),
+    ...installationIngressFiles("ingress", previous, before),
     lanConfig:
       previous.tlsProvider === "automatic"
         ? JSON.stringify(lanConfiguration(previous)) + "\n"
@@ -774,6 +1138,16 @@ async function runOwner(release, input) {
   );
 }
 
+// Keep terminal callbacks outside the ordinary factory's options and
+// the Web and CUI setup sessions built from that factory.
+function ordinarySetupHost(kind, options) {
+  return createInitialServerSetupHost(kind, options);
+}
+
+export function runInstalledHostname(command, terminal) {
+  return createInitialServerSetupHost("ingress", {}, { command, terminal });
+}
+
 function preflightInitialRuntime(release, image, confirm = false) {
   // Collect a scratch inventory during preflight and gate the publication
   // separately, immediately before the first renderer.env write.
@@ -832,9 +1206,10 @@ function restoreRuntimeInventory(release, recoveryArgs) {
 /** Fresh application setup on prepared infrastructure. No OS installer, user
  * creation, Docker reconfiguration, downloads, Cloudflare API or shell input.
  */
-export async function createInitialServerSetupHost(
+async function createInitialServerSetupHost(
   kind = "initial",
-  { readOnly = false, bootRecovery = false, recoveryRoot } = {},
+  { bootRecovery = false, recoveryRoot } = {},
+  hostname,
 ) {
   if (!["initial", "ingress", "auto"].includes(kind))
     throw new Error("Invalid setup scope");
@@ -862,7 +1237,6 @@ export async function createInitialServerSetupHost(
       ),
       (action === "replace" ? 67 : 7) * 60_000,
     );
-  if (!readOnly) await prepareServerSetupDirectory(journalRoot, 0, 0o700);
   const file = (path, mode, maximum, group = gid) => ({
     path,
     mode,
@@ -870,7 +1244,7 @@ export async function createInitialServerSetupHost(
     gid: group,
   });
   const store = installationStore(gid);
-  const existingJournal = await store.journal();
+  const existingJournal = await store.journal({ forSetup: true });
   if (kind === "auto") kind = existingJournal?.kind ?? "initial";
   if (existingJournal && existingJournal.kind !== kind)
     throw new Error("Recover using the matching setup scope");
@@ -1526,7 +1900,7 @@ export async function createInitialServerSetupHost(
           privateKey: automatic
             ? before.privateKey
             : credentials.tls.privateKey,
-          nginx: renderIngressConfiguration(ingress),
+          ...installationIngressFiles(kind, ingress, before),
         });
       if (automatic) {
         result.lanConfig = JSON.stringify(lanConfiguration(ingress)) + "\n";
@@ -1741,10 +2115,29 @@ export async function createInitialServerSetupHost(
   };
   // A file on disk alone cannot prove this installation committed.
   let initialComplete = false;
-  async function locked(operation) {
+  async function locked(operation, recovery = false, web = false) {
     const lock = await acquireMutationLock();
     try {
-      const result = await operation();
+      const pending = await store.journal({ forSetup: true });
+      if (
+        pending &&
+        (pending.kind !== kind ||
+          (web && Object.hasOwn(pending, "publicAddressReturn")) ||
+          (!recovery && (kind !== "initial" || pending.phase !== "pending")))
+      )
+        throw Object.assign(
+          new Error("Recover the pending setup transaction first"),
+          { code: "RECOVERY_REQUIRED" },
+        );
+      const result = await operation(
+        lockedInstallationHost(adapter, store, lock, {
+          release,
+          databasePath,
+          uid: rendererUid,
+          gid,
+        }),
+        pending,
+      );
       if (kind === "initial" && (result.installed || result.committed))
         initialComplete = true;
       return result;
@@ -1752,91 +2145,72 @@ export async function createInitialServerSetupHost(
       await lock.release();
     }
   }
-  async function inspect(candidate, credentials) {
-    const { envelope, before, pending } = await inspectInstallation(
+  if (hostname) {
+    const { hostnameOperation, requireHostnameAdmission } =
+      await import("./public-address-return-host.mjs");
+    const identity = { uid: rendererUid, gid, databasePath, release };
+    const provider = hostnameOperation(store, identity, hostname.terminal);
+    adapter.attestReturnDestination = provider.attest;
+    adapter.confirmReturnDestination = hostname.terminal.confirm;
+    const checkRelease = () => {
+      if (realpathSync("/opt/latex-renderer/current") !== release)
+        throw new Error("Installation release changed");
+    };
+    adapter.checkReturnConfirmation = () => {
+      checkRelease();
+      hostname.terminal.checkCommit();
+    };
+    const { command } = hostname;
+    const bind = (operation, recovery = false) =>
+      locked(async (host) => {
+        checkRelease();
+        hostname.terminal.check();
+        let stage;
+        if (!recovery) {
+          await host.assertReturnLock(store);
+          await requireHostnameAdmission(store, release, command, () => {
+            host.activationStage = (name) => {
+              if (stage !== null) stage = name;
+            };
+          });
+        }
+        provider.bind(host);
+        try {
+          return await operation(host);
+        } catch (error) {
+          // Only the admitted disposable pair can record a pre-login failure.
+          if (stage)
+            await writeFile("/run/hostname-activation-stage", stage, {
+              flag: "wx",
+              mode: 0o600,
+            }).catch(() => undefined);
+          throw error;
+        }
+      }, recovery);
+    if (command.operation === "recover") {
+      return bind(async (host) => {
+        const pending = await store.journal({ forSetup: true });
+        if (!pending?.publicAddressReturn)
+          throw new Error("Expected hostname recovery");
+        await host.assertReturnLock(store);
+        return auditSetupRecovery(kind, () => recoverInstallation(store, host));
+      }, true);
+    }
+    // Reject unsupported sign-in policies before even acquiring the mutation
+    // lock. Admission is repeated against the locked installation above.
+    await requireHostnameAdmission(store, release, command);
+    return installationConfirmation(
       store,
       adapter,
-      candidate,
-      {
-        readOnly: true,
-      },
-    );
-    const checked = await adapter.validateCredentials(
-      candidate,
-      credentials,
-      before,
-    );
-    const after = adapter.files(candidate, checked, before, pending);
-    const unchanged = kind === "ingress" && adapter.unchanged(before, after);
-    const current =
-      kind === "ingress" ? importServerSetupReview(before.environment) : null;
-    return {
-      envelope,
-      pendingId: pending?.id ?? null,
-      ...(kind === "initial"
-        ? {
-            imageUpdatePolicy: installedImageUpdatePolicy(
-              parseEnv(after.environment),
-            ),
-          }
-        : {}),
-      ...(current
-        ? {
-            current,
-            overrides: await readSetupRuntimeOverrides(current),
-          }
-        : {}),
-      unchanged,
-      units: unchanged
-        ? []
-        : (pending?.units ?? [
-            ...adapter.units(candidate, before, after),
-            ...(current?.deployment.ingress?.tlsProvider === "automatic" ||
-            candidate.deployment.ingress.tlsProvider === "automatic"
-              ? [lanUnit, lanTimer, lanRenew]
-              : []),
-          ]),
-      credentialChanges: installationCredentialChanges(before, after),
-      generatedConfigChanges: installationGeneratedConfigChanges(before, after),
-    };
+      bind,
+      provider,
+    ).applyConfirmed(command, {}, hostname.terminal.approve);
   }
-  const applyConfirmed = (candidate, credentials, confirm, { reason } = {}) =>
-    locked(async () => {
-      const reviewed = await inspect(candidate, credentials);
-      await confirm(reviewed);
-      if (!reviewed.unchanged)
-        await prepareServerSetupDirectory(journalRoot, 0, 0o700);
-      const operation = () =>
-        applyInstallation(
-          store,
-          adapter,
-          reviewed.envelope,
-          credentials,
-          kind === "ingress"
-            ? async (before) => {
-                const current = importServerSetupReview(before.environment);
-                const overrides = await readSetupRuntimeOverrides(current);
-                if (
-                  JSON.stringify(overrides) !==
-                  JSON.stringify(reviewed.overrides)
-                )
-                  throw Object.assign(
-                    new Error("Ingress settings changed after review"),
-                    {
-                      code: "SETTINGS_CHANGED",
-                    },
-                  );
-              }
-            : undefined,
-        );
-      // First-time setup records the Owner it creates.
-      return kind === "ingress"
-        ? auditSetupChange(
-            { scope: kind, candidate, reviewed, reason },
-            operation,
-          )
-        : operation();
-    });
+  const { inspect, applyConfirmed } = installationConfirmation(
+    store,
+    adapter,
+    locked,
+  );
   return Object.freeze({
     scope:
       kind === "initial" ? "initial-prepared-host" : "ingress-prepared-host",
@@ -1894,46 +2268,71 @@ export async function createInitialServerSetupHost(
             };
           },
           apply: ({ envelope }, credentials) =>
-            locked(() =>
-              applyInstallation(store, adapter, envelope, credentials),
-            ),
+            locked(async (lockedHost) => {
+              await prepareServerSetupDirectory(journalRoot, 0, 0o700);
+              return applyInstallation(
+                store,
+                lockedHost,
+                envelope,
+                credentials,
+              );
+            }),
         }),
     applyConfirmed,
-    recover: async (beforeStart = false, activationOnly = false) => {
-      try {
-        const operation = () =>
-          recoverInstallation(store, adapter, beforeStart, activationOnly);
-        // Boot recovery runs before the application and does not write to it.
-        return await locked(() =>
-          kind === "ingress" && !beforeStart && !activationOnly
-            ? auditSetupRecovery(kind, operation)
-            : operation(),
-        );
-      } catch (error) {
-        // Reactivating a failed boot guard during initial apply must not acquire
-        // its parent's live lock or start consumers recursively. Only verify
-        // the exact owner-ready published state; keep journal until health.
-        if (
-          beforeStart &&
-          error.code === "MUTATION_LOCK_BUSY" &&
-          (await installationReadyForConsumerStart(store, adapter))
-        ) {
-          const journal = await store.journal();
-          const review = importServerSetupReview(journal.after.environment);
-          if (review.deployment.ingress.mode === "standalone")
-            verifyProductionIngressTls(review.deployment.ingress, gid);
-          for (const name of [
-            "api-key-pepper",
-            "auth-password-pepper",
-            "image-manager-token",
-            "update-manager-token",
-          ])
-            (await keys.read(name)).fill(0);
-          (await tickets.read("v1.key")).fill(0);
-          return { recovered: true, pendingHealth: true };
-        }
-        throw error;
-      }
-    },
+    recover,
+    recoverWeb: () => recover(false, false, true),
   });
+
+  async function recover(
+    beforeStart = false,
+    activationOnly = false,
+    web = false,
+  ) {
+    try {
+      return await locked(
+        (lockedHost, pending) => {
+          // Bind the transaction read to the journal admitted under this lock,
+          // including a verified absence.
+          const operation = () =>
+            recoverInstallation(
+              store,
+              lockedHost,
+              beforeStart,
+              activationOnly,
+              web ? pending : undefined,
+            );
+          // Boot recovery runs before the application and does not write to it.
+          return kind === "ingress" && !beforeStart && !activationOnly
+            ? auditSetupRecovery(kind, operation)
+            : operation();
+        },
+        true,
+        web,
+      );
+    } catch (error) {
+      // Reactivating a failed boot guard during initial apply must not acquire
+      // its parent's live lock or start consumers recursively. Only verify
+      // the exact owner-ready published state; keep journal until health.
+      if (
+        beforeStart &&
+        error.code === "MUTATION_LOCK_BUSY" &&
+        (await installationReadyForConsumerStart(store, adapter))
+      ) {
+        const journal = await store.journal({ forSetup: true });
+        const review = importServerSetupReview(journal.after.environment);
+        if (review.deployment.ingress.mode === "standalone")
+          verifyProductionIngressTls(review.deployment.ingress, gid);
+        for (const name of [
+          "api-key-pepper",
+          "auth-password-pepper",
+          "image-manager-token",
+          "update-manager-token",
+        ])
+          (await keys.read(name)).fill(0);
+        (await tickets.read("v1.key")).fill(0);
+        return { recovered: true, pendingHealth: true };
+      }
+      throw error;
+    }
+  }
 }

@@ -4,10 +4,10 @@ category: KI og MCP
 title: KI-tilkoblinger (Dette nettstedet)
 description: Koble til Remote MCP med OAuth eller arbeid direkte med lokale filer via Local MCP.
 navOrder: 45
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "6a6083e28a15"
-translatedFrom: "604efe4c6957"
+revision: "bf38d1e8e174"
+translatedFrom: "62b7e0f30181"
 ---
 
 Følg disse trinnene hvis du har en konto på dette nettstedet. [KI-tilkoblinger (Egen server)](/no/docs/ai-connections/)
@@ -33,6 +33,7 @@ Standardvalgene er `mcp:read` og `mcp:render`.
 - **Opprette, redigere og konvertere dokumenter** (`mcp:render`) — Appen kan også legge til og fjerne filer i dokumentet.
 - **Tillat å stoppe konverteringer** (`mcp:cancel`) — Appen kan stoppe konverteringer i kø og under behandling.
 - **Tillat sletting av prosjekter og konverteringsresultater** (`mcp:delete`) — Appen kan også slette revisjoner, endre hvor lenge resultatene lagres og velge endelig versjon.
+- **Tillat nedlasting og registrering av personlige skrifttyper** (`mcp:fonts:prepare`) — Appen kan finne skrifttyper på Google Fonts og andre nettsteder og legge dem til for personlig bruk. Hvis du ikke merker av, vises ikke de aktuelle verktøyene i listen. Av som standard.
 
 I Renderer velger du separat om appen kan avbryte jobber eller slette lagrede prosjekter og resultater. Begge valgene er av som standard. Sletting krever lese- eller renderingstilgang som du kan gi samtidig. Koble til på nytt for å legge til tillatelser. Bare tillatte verktøy vises. Oppdater listen i appen hvis den er utdatert. Hvis du blir bedt om å velge en tillatelse, går du tilbake og velger en.
 
@@ -156,6 +157,7 @@ Send teksten til assistenten for å generere PDF og SVG, diagnostisere feil, se 
 > - **Identitet og rettigheter.** `get_profile` returnerer bare en stabil, ugjennomsiktig ID for den autentiserte brukeren. Den er uendret ved tokenfornyelse og ny tilkobling og inneholder ikke e-post eller visningsnavn. Hvert verktøy oppgir sine OAuth-tilgangsomfang i listen og kontrollerer dem ved kjøring.
 > - **Prosjekter og versjoner.** Opprett målprosjektet med `create_project` og lagre klargjorte inndata som en fast versjon med `attach_project_revision`. Rediger med `update_project_file` eller `delete_project_file` for å registrere nye inndata og en ny versjon sammen og beholde den gamle. `render_project_revision` lager en konvertering som knyttes til historikken. Prosjektene til en bruker deles med nettappen, CLI og det offentlige API-et. Dette kan kombineres med midlertidige inndata og jobber. Slett bare på uttrykkelig forespørsel fra brukeren.
 > - **Tidlig PDF og nye SVG-forsøk.** Last ned PDF-filen så snart den er ferdig. `stages.pdf` og `stages.svg` viser de enkelte fasene, mens jobbstatusen viser samlet resultat. Mislykkes bare SVG, prøver `retry_svg_render` uthentingen på nytt og beholder PDF, jobb-ID og inndata. Bruk samme `idempotencyKey` ved ny sending av samme forespørsel og en annen for et nytt forsøk. Grensen er 8 forsøk inkludert det første, uten at lagringstiden for PDF forlenges. For eldre jobber uten kontrollpunkt, bruk `retry_render`. I `get_render_diagnostics` setter du `stage` til `pdf` eller `svg` for å lese loggen for en fase. Uten verdi prioriteres SVG-feilen.
+> - **`create_render`** Gjengir `inlineSource` (kort LaTeX). Egen `sourceId` eller eierbegrenset `sourceRef` godtas også. Lokale filsystemstier godtas ikke. `inlineSource` tar imot opptil 65 536 byte TeX i UTF-8. Større inndata eller flere filer krever `create_source` eller opplasting i deler. `outputs` er en valgfri liste, som standard `["pdf"]`. `pdf` er obligatorisk og `svg` er valgfritt. Ingen duplikater.
 > - For `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` kan du hente resultatet med samme inndata og `idempotencyKey` innen 24 timer. Deretter får du `IDEMPOTENCY_EXPIRED` frem til dag sju. Bruk ny nøkkel for nye handlinger. `retry_render` fungerer for utløpte jobber med tilgjengelig kilde. Frigjør plass ved `STORAGE_PRESSURE` (`503`).
 > - **Forhåndsvisninger og ressurser.** Første side genereres til å begynne med. Be om andre sider med `get_render_preview` eller via forhåndsvisningsressursen. Hvis en side klargjøres, be om samme jobb og side igjen. Eldre jobber med alle sider ferdig generert støttes også. `previewPages` og PDF-filens `pageCount` viser totalantallet. Fillisten returnerer faktiske størrelser og SHA-256 bare for filer som finnes. Klienter med støtte kan hente fullstendige PDF-filer, logger og SVG-er som ressurser. Se [MCP-resultater og ressurser](/no/docs/reference/#mcpの結果とresource).
 > - **Arbeidsflyt og miljøsøk.** Uten å åpne nettappen kan du følge `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` eller `get_render_preview` → rette inndata → `retry_render` eller ny konvertering → lese ressursen. Nettlenken er til manuell kontroll. Se tilgjengelige motorer og utdataformater med `get_renderer_capabilities`. Standardmotoren er `lualatex`. Søk etter pakker og skrifter returnerer høyst 50 treff og en markør bare hvis det finnes flere.
@@ -184,6 +186,8 @@ Oppgi `idempotencyKey` i `create_project`. Hvis svaret uteblir, prøv igjen inne
 | [KI-tilkoblinger](/no/docs/ai-connections/) | Godkjenning per tilkobling | Opprette, gjengi og laste ned |
 
 Sjekk verktøyene og `get_renderer_capabilities`. Lokalt viser rapporten tilgjengelighet og alternativer med alle aktive gjengivelsesnøkler. Uten rapport er støtten ukjent. Miljø og ZIP-grenser krever `render:create`. Se rettighetene nedenfor.
+
+`render:fonts:prepare` — Local MCP kan bare hente og registrere nøkkeleierens private skrifter. Uten dette valget vises ikke verktøyet i listen. Verktøyet krever også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøkler får ikke tillatelsen ved nøkkelbytte, oppdatering eller ny tilkobling. [Endrede tillatelser siden v1.12.2 Stable](/no/docs/updates/#permission-changes)
 
 ## Arbeid med lokale filer {#ローカルファイルを直接扱う}
 
@@ -278,6 +282,14 @@ Les `get_authoring_guide`, `local`. Sjekk diagnostikk og alle sider (`get_render
 
 ## Ekstra skrifter {#追加フォント}
 
+**`prepare_personal_fonts`** — `search` søker etter navn eller eier/kodelager på GitHub. `select` sjekker indeks fra 0 og `subset` for Fontsource. `confirm` registrerer for privat bruk med siste `reference` og `digest`. `result` gir `fontIds` for konvertering.
+
+Remote MCP og offentlig MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Nedlasting krever administratorens tillatelse og ditt uttrykkelige valg. Du kan bare legge til skrifter til eget bruk. Etter tilkobling trenger du ikke godkjenne på en egen side.
+
+Google Fonts, GitHub Releases, Fontsource — [Innstillinger og krav for skrifter](/no/docs/server-setup/#font-status)
+
 I Local MCP viser `operationAvailability` om du kan søke i kjøremiljøet (`search_fonts`), se listen og detaljene for registrerte skrifter (`search_fonts.registered`) og kontrollere avhengigheter (`search_fonts.check`). Kall `search_fonts` i alle tre tilfellene.
 
 Bruk collection=registered uten query for å vise ID-er for fontIds. `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). Bruk referanser fra samme tilkobling i `fontIds` på den offentlige gatewayen.
@@ -293,6 +305,8 @@ Regular og Bold i samme familie kan ha egne filer. Bruk unike filnavn og stilnav
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 Kontroller skrifter ved å kalle `search_fonts` med `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` eller `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` og lese `report`.
+
+Legg til `"diagnosis":{"characters":"A字"}` i `check`. Resultatene vises i samme rekkefølge i `report.diagnosis.items`. Eksempelteksten er valgfri (maksimalt 32 UTF-16-kodeenheter). Sjekk TeX-miljøet hvis du ser `tex_environment`. Ingen skrifter lastes ned eller velges. `check_fonts` sjekker bare navn på installerte skrifter.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

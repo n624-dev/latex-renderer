@@ -7,10 +7,11 @@ import { required } from "../admin/view.js";
 import type { SourceDownloadPage } from "@latex-renderer/contracts";
 import type { RefreshSource } from "@latex-renderer/client-core/browser-refresh";
 import type { AppMessage } from "../../app-messages.js";
-import { formatBytes as bytes, formatDate, timeZoneLabel } from "../format.js";
+import { dateHtml, formatBytes as bytes } from "../format.js";
 import { json, type Fetcher } from "./api.js";
 import { showError } from "./errors.js";
 import { escape, messageHtml as t } from "./html.js";
+import { projectCount } from "./project-count.js";
 import { appLanguage, appMessage as msg } from "./messages.js";
 import {
   busy,
@@ -23,7 +24,6 @@ import {
   rows,
   table,
   watchProjects,
-  zone,
   type Project,
   type Revision,
 } from "./project-view.js";
@@ -88,6 +88,7 @@ interface Choice {
   reasons: string[];
   project?: string;
   expires?: string;
+  expiryDate?: string;
   oneOff?: boolean;
 }
 
@@ -128,12 +129,13 @@ const explanations: Record<string, AppMessage> = {
 const api = "/app/api/v1";
 const sum = (items: Choice[]) =>
   items.reduce((total, item) => total + item.size, 0);
-const estimate = (size: number) =>
-  `<dt>${t("storageEstimate")}</dt><dd>${bytes(size)}</dd>`;
+const estimate = (size: number, shared = 0) =>
+  `<dt>${t("storageEstimate")}</dt><dd>${bytes(size)}</dd>` +
+  (shared > 0 ? `<dt>${t("storageShared")}</dt><dd>${bytes(shared)}</dd>` : "");
 const crumb = (url: string, title: string) =>
   `<a class="crumb" data-icon="back" href="${escape(url)}">${escape(title)}</a>`;
 const summary = (project = false) =>
-  `<section class="usage" aria-label="${t("storageTitle")}"><div><p class="left"><span></span></p><progress aria-label="${t("storageTitle")}"></progress><p class="num"></p><p class="small job-limit"></p><p class="small need"></p><p class="small muted stamp"></p></div><div><dl class="kv">${project ? `<dt>${t("project")}</dt><dd class="total"></dd>` : ""}<dt>${t("conversionResult")}</dt><dd class="output"></dd><dt class="inputs"></dt><dd class="source-size"></dd><dt class="reserved"></dt><dd class="reserve"></dd><dt class="other">${t("storageOther")}</dt><dd class="other"></dd></dl></div></section><p class="after-block wait-note"></p>`;
+  `<section class="usage" aria-label="${t("storageTitle")}"><div><p class="left"><span></span></p><progress aria-label="${t("storageTitle")}"></progress><p class="num"></p><p class="small job-limit"></p><p class="small need"></p></div><div><dl class="kv">${project ? `<dt>${t("project")}</dt><dd class="total"></dd>` : ""}<dt>${t("conversionResult")}</dt><dd class="output"></dd><dt class="inputs"></dt><dd class="source-size"></dd><dt class="reserved"></dt><dd class="reserve"></dd><dt class="other">${t("storageOther")}</dt><dd class="other"></dd></dl></div></section><p class="after-block wait-note"></p>`;
 const heading = (id: string, label: AppMessage) =>
   `<div class="sec-head"><h2 id="${id}">${t(label)} <span class="small muted"></span></h2></div>`;
 
@@ -184,10 +186,6 @@ function showUsage(
     ".need":
       (level === "full" ? msg("storageFull") + " " : "") +
       msg("storageNeeded", { size: bytes(reservation) }),
-    ".stamp": formatDate(
-      usage?.measuredAt ?? new Date().toISOString(),
-      appLanguage(),
-    ),
     ...(project
       ? {
           ".total":
@@ -201,7 +199,7 @@ function showUsage(
     ".inputs":
       msg("storageInputs") +
       (project
-        ? ` (${msg("projectRevisionCount", { count: project.revisionCount })})`
+        ? ` (${projectCount("projectRevisionCount", project.revisionCount)})`
         : ""),
     ".source-size": bytes(data.sourceBytes),
     ".reserved": msg("storageReserved", {
@@ -225,12 +223,12 @@ function choiceTable(project: boolean) {
       : [t("conversionResult"), t("project")]),
     t("storageWhy"),
     t(project ? "projectSaved" : "date"),
+    ...(project ? [] : [t("storageInputs")]),
     t(project ? "storageInputs" : "storageSize"),
     ...(project ? [`<span class="sr">${t("actions")}</span>`] : []),
   ];
   return (
-    zone() +
-    table("sel stack", headers, "storage-rows", project ? 4 : 5) +
+    table("sel stack", headers, "storage-rows", project ? 4 : 6) +
     `<p id="storage-empty" hidden>${t(project ? "noRevisionsYet" : "noConversionHistory")}</p><div class="sum"><span role="status"></span><button class="btn primary" disabled>${t("storageReview")}</button></div><div class="pager"><span class="muted small" id="result-status" role="status"></span><a id="storage-next" class="btn" hidden>${t("nextPage")}</a></div>`
   );
 }
@@ -245,19 +243,16 @@ function choices(root: HTMLElement, project: string | undefined) {
   );
   let dialog: HTMLDialogElement | null = null,
     submitting = false;
-  const projectCell = (item: Choice) =>
-    escape(item.project) +
-    (item.expires ? `<p class="small">${escape(item.expires)}</p>` : "");
   const render = (item: Choice) => {
     const id = escape(item.id),
       reason = escape(reasons(item.reasons));
     const actions = project
       ? menu(
-          msg("actions") + ": " + item.name + " (" + item.id.slice(-8) + ")",
+          msg("actions") + ": " + item.name + " (" + date(item.createdAt) + ")",
           `<button class="item" data-protect>${t(item.reasons.includes("protected") ? "storageUnprotect" : "storageProtect")}</button><a class="item" href="/app/projects/${project}/edit/?revision=${encodeURIComponent(item.id)}">${t("editFromThisRevision")}</a>`,
         )
       : "";
-    return `<td class="ck"><label class="check"><input type="checkbox" id="pick-${id}" ${reason ? "disabled" : ""} aria-describedby="why-${id}"></label></td><td class="main"><label for="pick-${id}">${escape(item.name)}</label></td>${project ? "" : `<td class="sub">${projectCell(item)}</td>`}<td class="sub why" id="why-${id}">${reason ? `<span class="phone-only">${t("storageWhy")}<br></span>${reason}` : ""}</td><td class="sub">${escape(date(item.createdAt))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>${project ? `<td class="act">${actions}</td>` : ""}`;
+    return `<td class="ck"><label class="check"><input type="checkbox" id="pick-${id}" ${reason ? "disabled" : ""} aria-describedby="why-${id}"></label></td><td class="main"><label for="pick-${id}">${escape(item.name)}</label></td>${project ? "" : `<td class="sub">${escape(item.project)}</td>`}<td class="sub why" id="why-${id}">${reason ? `<span class="phone-only">${t("storageWhy")}<br></span>${reason}` : ""}</td><td class="sub"><time>${escape(date(item.createdAt))}</time></td>${project ? "" : `<td class="sub source-expiry">${dateHtml(item.expiryDate ?? "", () => item.expires ?? "")}</td>`}<td class="r1 r num nowrap">${bytes(item.size)}</td>${project ? `<td class="act">${actions}</td>` : ""}`;
   };
   const entries = rows<Choice>(body, render, (row, item) => {
     const box = required(row.querySelector("input"), "input");
@@ -283,8 +278,11 @@ function choices(root: HTMLElement, project: string | undefined) {
           ? "storageUnprotect"
           : "storageProtect",
       );
-    if (!project)
-      required(row.cells[2], "row.cells").innerHTML = projectCell(item);
+    if (!project) {
+      required(row.cells[2], "project").textContent = item.project ?? "";
+      required(row.querySelector(".source-expiry"), "source expiry").innerHTML =
+        dateHtml(item.expiryDate ?? "", () => item.expires ?? "");
+    }
     required(row.querySelector(".r1"), ".r1").textContent = bytes(item.size);
     return true;
   });
@@ -297,8 +295,31 @@ function choices(root: HTMLElement, project: string | undefined) {
         "value",
       ),
     );
+  const resultNumbers = new Map<string, string>();
   function update() {
     const chosen = selected();
+    if (!project && !dialog?.open) {
+      resultNumbers.clear();
+      const counts = new Map<string, number>();
+      for (const item of entries.current.values())
+        counts.set(item.name, (counts.get(item.name) ?? 0) + 1);
+      for (const row of body.rows) {
+        const item = entries.current.get(row.dataset.id ?? "");
+        const label = row.querySelector(".main label");
+        if (!item || !label) continue;
+        const marker = label.querySelector(".result-number");
+        if ((counts.get(item.name) ?? 0) < 2) marker?.remove();
+        else {
+          const number =
+            marker ?? label.appendChild(document.createElement("span"));
+          number.className = "result-number muted";
+          const text = "#" + String(row.sectionRowIndex + 1);
+          resultNumbers.set(item.id, text);
+          if (number.textContent !== text) number.textContent = text;
+        }
+      }
+    }
+
     review.disabled =
       submitting ||
       !chosen.length ||
@@ -334,6 +355,7 @@ function choices(root: HTMLElement, project: string | undefined) {
     entries,
     review,
     selected,
+    resultNumbers,
     setDialog(value: HTMLDialogElement) {
       dialog = value;
     },
@@ -401,7 +423,7 @@ function nextPage(
   if (document.activeElement !== next) next.hidden = !cursor;
 }
 const names = (items: Choice[]) =>
-  `<ul class="planlist">${items.map((item) => `<li>${escape(item.name)} (${escape(date(item.createdAt))})</li>`).join("")}</ul>`;
+  `<ul class="planlist">${items.map((item) => `<li><bdi>${escape(item.name)}</bdi> <time class="muted">${escape(date(item.createdAt))}</time></li>`).join("")}</ul>`;
 function installInputs(
   root: HTMLElement,
   fetcher: Fetcher,
@@ -423,26 +445,13 @@ function installInputs(
   }
   const locale = resolveDisplayLocale({ selected: appLanguage() });
   const day = query.get("date") ?? "";
-  const labels = new Set<string>();
-  const label = (instant: Date) =>
-    timeZoneLabel(appLanguage(), instant).replace("GMT", "UTC");
   // Local midnights can be 23 or 25 hours apart.
   const localDay = (instant: Date) => {
     const start = new Date(instant);
     start.setHours(0, 0, 0, 0);
     const end = new Date(start);
     end.setHours(24, 0, 0, 0);
-    return { start, end, last: new Date(end.getTime() - 1) };
-  };
-  const createdTime = (value: string) => {
-    const text = date(value);
-    // A search without a date filter can span several local days.
-    const instant = new Date(value);
-    if (!Number.isFinite(instant.getTime())) return text;
-    const { start, last } = localDay(instant);
-    return start.getTimezoneOffset() === last.getTimezoneOffset()
-      ? text
-      : `${text} ${label(instant)}`;
+    return { start, end };
   };
   if (day) {
     searching = true;
@@ -452,25 +461,24 @@ function installInputs(
       Number.isFinite(midnight.getTime()) &&
       new Date(day + "T00:00:00Z").toISOString().startsWith(day)
     ) {
-      const { start, end, last } = localDay(midnight);
+      const { start, end } = localDay(midnight);
       params.set("createdFrom", start.toISOString());
       params.set("createdBefore", end.toISOString());
-      labels.add(label(start));
-      labels.add(label(last));
     } else params.set("date", day);
   }
-  if (!labels.size) labels.add(label(new Date()));
-  const created = t("createdTime");
+  const showPath = params.has("fileName");
+  const headers = [t("createdTime"), t("storageStatus"), t("storageSize")];
+  if (showPath) headers.unshift(t("sourceFileNameColumn"));
   root.innerHTML = `<div class="head"><div>${crumb("/app/storage/", msg("storageTitle"))}<h1>${t("storageInputs")}</h1></div></div>
   <form method="get" class="filter-bar">
     <input type="hidden" name="inputs" value="true">
     <label class="field"><span>${t("sourceFileName")}</span><input type="search" name="fileName" maxlength="2560"></label>
     <label class="field"><span>${t("sourceProject")}</span><input type="search" name="project" maxlength="200"></label>
-    <label class="field"><span>${t("sourceDate")}</span><input type="date" name="date"></label>
+    <label class="field"><span>${t("sourceDate")}</span><input data-dated type="date" name="date"></label>
     <button class="btn primary">${t("search")}</button>
   </form>
-  <div class="after-block">${searching ? "" : `<h2>${t("storageUnassigned")}</h2>`}${zone([...labels].join(" / "))}</div>
-  ${table("stack", [params.has("fileName") ? t("sourceFileName") + " / " + created : created, "ID", t("storageStatus"), t("storageSize")], "inputs", 3)}<p id="search-notice" role="status"></p><p id="no-inputs" hidden>${t("noMatchingItems")}</p><p id="unassigned"></p><div class="pager"><a class="btn" id="inputs-next" hidden>${t("nextPage")}</a></div>`;
+  <div class="after-block">${searching ? "" : `<h2>${t("storageUnassigned")}</h2>`}</div>
+  ${table("stack", headers, "inputs", headers.length - 1)}<p id="search-notice" role="status"></p><p id="no-inputs" hidden>${t("noMatchingItems")}</p><p id="unassigned"></p><div class="pager"><a class="btn" id="inputs-next" hidden>${t("nextPage")}</a></div>`;
   // The address may hold any text, so it never becomes part of the markup.
   for (const [name, value] of Object.entries({
     fileName: params.get("fileName"),
@@ -502,11 +510,19 @@ function installInputs(
       .join(": ");
   const files = rows<SourceDownloadPage["items"][number]>(
     required(root.querySelector("#inputs"), "inputs"),
-    (item) =>
-      `<td class="main"><a href="/app/sources/${encodeURIComponent(item.id)}/">${item.matchedPath ? escape(item.matchedPath) + "<br>" : ""}${escape(createdTime(item.createdAt))}<span class="sr"> (${escape(item.id.slice(-8))})</span></a></td><td>${escape(item.id.slice(-8))}</td><td class="sub">${escape(availability(item))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>`,
+    (item) => {
+      const created = dateHtml(date(item.createdAt));
+      const path = showPath && item.matchedPath;
+      const link = `<a href="/app/sources/${encodeURIComponent(item.id)}/">${path ? escape(path) : created}</a>`;
+      return `${showPath ? `<td class="main">${path ? link : ""}</td>` : ""}<td class="${path ? "sub" : "main"}">${path ? created : link}</td><td class="sub availability">${dateHtml(item.expiresAt ? date(item.expiresAt) : "", () => availability(item))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>`;
+    },
     (row, item) =>
-      readout(row, ".sub", availability(item)) &&
-      readout(row, ".r1", bytes(item.size)),
+      readout(
+        row,
+        ".availability",
+        availability(item),
+        item.expiresAt ? date(item.expiresAt) : "",
+      ) && readout(row, ".r1", bytes(item.size)),
   );
   watchProjects(
     root,
@@ -552,23 +568,18 @@ function installInputs(
     fetcher,
   );
 }
-function resultReview(items: Choice[]) {
-  const suffixes = items.map((item) => item.id.slice(-8));
+function resultReview(items: Choice[], numbers: ReadonlyMap<string, string>) {
   function row(item: Choice) {
-    const suffix = item.id.slice(-8);
-    const id =
-      suffixes.indexOf(suffix) === suffixes.lastIndexOf(suffix)
-        ? suffix
-        : item.id;
-    const project = item.oneOff ? "" : `<bdi>${escape(item.project)}</bdi> — `;
-    return `<li>${project}<bdi>${escape(item.name)}</bdi> <br><span class="muted">${escape(date(item.createdAt))} (ID <bdi>${escape(id)}</bdi>)</span></li>`;
+    const number = numbers.get(item.id);
+    const project = item.oneOff ? "" : `<bdi>${escape(item.project)}</bdi> `;
+    return `<li>${project}<bdi>${escape(item.name)}</bdi> <span class="muted"><time>${escape(date(item.createdAt))}</time>${number ? ` <bdi>${escape(number)}</bdi>` : ""}</span></li>`;
   }
   function group(oneOff: boolean) {
     const jobs = items.filter((item) => !!item.oneOff === oneOff);
     if (!jobs.length) return "";
     const label = oneOff ? "storage-lose-tex" : "storage-keep-tex";
     const warning = oneOff
-      ? `<strong>${t("storageLoseTex", { count: jobs.length })}</strong>`
+      ? `<strong>${escape(projectCount("storageLoseTex", jobs.length))}</strong>`
       : t("storageKeepTex");
     return `<div><p id="${label}">${warning}</p><ul class="planlist" aria-labelledby="${label}">${jobs.map(row).join("")}</ul></div>`;
   }
@@ -590,13 +601,13 @@ function installAccount(
   const projects = rows<Account["items"][number]>(
     required(root.querySelector("#storage-projects"), "#storage-projects"),
     (item) =>
-      `<td class="main"><a href="/app/projects/${encodeURIComponent(item.id)}/storage/">${escape(item.displayName)}</a></td><td class="sub num"><span class="phone-only">${escape(msg("projectRevisionCount", { count: item.revisionCount }))}</span><span class="wide-count">${item.revisionCount}</span></td><td class="r1 r num nowrap">${bytes(item.sourceBytes)}</td>`,
+      `<td class="main"><a href="/app/projects/${encodeURIComponent(item.id)}/storage/">${escape(item.displayName)}</a></td><td class="sub num"><span class="phone-only">${escape(projectCount("projectRevisionCount", item.revisionCount))}</span><span class="wide-count">${item.revisionCount}</span></td><td class="r1 r num nowrap">${bytes(item.sourceBytes)}</td>`,
     (row, item) =>
       readout(row, "a", item.displayName) &&
       readout(
         row,
         ".phone-only",
-        msg("projectRevisionCount", { count: item.revisionCount }),
+        projectCount("projectRevisionCount", item.revisionCount),
       ) &&
       readout(row, ".wide-count", String(item.revisionCount)) &&
       readout(row, ".r1", bytes(item.sourceBytes)),
@@ -654,11 +665,12 @@ function installAccount(
         return selection.show(
           page.items.map((job) => ({
             id: job.id,
-            name: job.entrypoint || job.id,
+            name: job.entrypoint || msg("conversionResult"),
             createdAt: job.createdAt,
             size: job.outputBytes,
             oneOff: !job.projectId,
             project: job.projectName ?? msg("storageNoProject"),
+            expiryDate: job.sourceExpiresAt ? date(job.sourceExpiresAt) : "",
             expires:
               job.projectName == null && job.sourceExpiresAt
                 ? [
@@ -705,11 +717,11 @@ function installAccount(
   window.addEventListener("popstate", changeOrder);
   selection.review.onclick = () => {
     const items = selection.selected();
-    const title = msg("storageDeleteResults", { count: items.length });
+    const title = projectCount("storageDeleteResults", items.length);
     selection.setDialog(
       projectDialog(
-        msg("projectQuestion", { action: title }),
-        `${resultReview(items)}<dl class="kv end">${estimate(sum(items))}</dl><p>${t("storageEffect")}</p>`,
+        projectCount("storageResultsQuestion", items.length),
+        `${resultReview(items, selection.resultNumbers)}<dl class="kv end">${estimate(sum(items))}</dl><p>${t("storageEffect")}</p>`,
         title,
         async () => {
           selection.sending(true);
@@ -866,7 +878,8 @@ function installCleanup(
     notice.focus();
   }
   const name = (items: Choice[], revisionId: string) =>
-    items.find((item) => item.id === revisionId)?.name ?? revisionId;
+    items.find((item) => item.id === revisionId)?.name ??
+    msg("projectRevisions");
   function outcome(message: string, icon: string, body = "") {
     controller.stop();
     root.innerHTML = `<div class="head"><div>${crumb(location.pathname, msg("projectStorage"))}<h1>${t("storageRevisions")}</h1></div></div><div class="notice" role="status" data-icon="${icon}"><div><strong>${escape(message)}</strong></div></div>${body}<div class="actions after-block"><a class="btn" href="${escape(location.pathname)}">${t("projectRevisions")}</a></div>`;
@@ -884,7 +897,7 @@ function installCleanup(
           .join("")}</tbody></table></section>`
       : "";
     outcome(
-      msg("storageDone", { count: result.removed.length }),
+      projectCount("storageDone", result.removed.length),
       "success",
       report +
         `<dl class="kv after-block">${estimate(result.estimatedSourceBytes)}</dl>`,
@@ -910,7 +923,7 @@ function installCleanup(
   async function apply(items: Choice[], plan: Plan) {
     selection.sending(true);
     selection.body.inert = true;
-    report(msg("storageWorking", { count: items.length }), "processing");
+    report(projectCount("storageWorking", items.length), "processing");
     try {
       const result = (await post(cleanup + "/apply", {
         revisionIds: items.map((item) => item.id),
@@ -981,11 +994,11 @@ function installCleanup(
         }
         if (JSON.stringify(selection.selected()) !== JSON.stringify(items))
           return;
-        const title = msg("storageDeleteRevisions", { count: items.length });
+        const title = projectCount("storageDeleteRevisions", items.length);
         selection.setDialog(
           projectDialog(
-            msg("projectQuestion", { action: title }),
-            `${names(items)}<dl class="kv end">${estimate(plan.estimatedSourceBytes)}<dt>${t("storageShared")}</dt><dd>${bytes(plan.sharedSourceBytes)}</dd></dl><p>${t("storageDelay")}</p>`,
+            projectCount("storageRevisionsQuestion", items.length),
+            `${names(items)}<dl class="kv end">${estimate(plan.estimatedSourceBytes, plan.sharedSourceBytes)}</dl><p>${t("storageDelay")}</p>`,
             title,
             () => {
               void apply(items, plan);

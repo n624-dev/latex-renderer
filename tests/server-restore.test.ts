@@ -9,15 +9,137 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { RendererDatabase } from "@latex-renderer/database";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  bindInspectedFontsource,
+  checkFontsourcePin,
+  fontsourceContinuity,
+  RendererDatabase,
+} from "@latex-renderer/database";
+import {
+  fontSupplyGeneration,
+  preparationCandidate,
+  startPreparationApi,
+} from "@latex-renderer/database/font-handoff";
+import { encodePasswordHash } from "../packages/auth/src/password-kdf.mjs";
+import { restoreOwnerMethods } from "../deploy/scripts/restore-preview.mjs";
+import { extractVerifiedBackup } from "../deploy/scripts/restore-test.mjs";
+import {
+  productionAuthenticationPlan,
+  parseEnvironmentFile,
+} from "../packages/server-setup-core/src/index.mjs";
 import { guardHostMutation } from "../deploy/scripts/mutation-lock.mjs";
 import { acquireInheritedMutationLockForPath } from "../deploy/scripts/inherited-mutation-lock.mjs";
+import {
+  blob,
+  fontUpdateWorker,
+  unpackedRegistration,
+} from "./helpers/font-evidence.js";
+import { fontGeneration } from "./fixtures/font-generation.js";
+import { retirementArchives } from "./fixtures/font-retirement-restore.js";
+import {
+  checkFontRestore,
+  prepareFontRestore,
+} from "./fixtures/font-update-restore.js";
+import { defined } from "./helpers/assert-defined.js";
+import { FontGenerationRetention } from "../packages/database/src/font-generation-retention.js";
+import {
+  beginFontRetirementCheck,
+  fontRetirementStatus,
+} from "../packages/database/src/font-retirement-deferral.js";
+import { fontBackupRows } from "../deploy/scripts/backup-boundary.mjs";
+import { FontUpdates } from "../packages/database/src/font-updates.js";
+import {
+  confirmFontsourceContinuity,
+  previewFontsourceConfirmation,
+} from "../packages/renderer-core/src/fontsource-continuity.js";
+
+const ownerCredential = {
+  user_id: "user_owner",
+  login_name: "owner",
+  password_hash: encodePasswordHash(17, Buffer.alloc(16), Buffer.alloc(32)),
+  password_updated_at: "2026-01-01T00:00:00.000Z",
+};
+
+it("checks the candidate against enabled methods and rejects a changed readiness report", () => {
+  const root = mkdtempSync(join(tmpdir(), "restore-owner-"));
+  const path = join(root, "candidate.sqlite3");
+  const db = new RendererDatabase(path);
+  const values = parseEnvironmentFile(
+    [
+      "PUBLIC_ORIGIN=https://renderer.example.test",
+      "RENDERER_PUBLIC_URL=https://renderer.example.test",
+      "DEPLOYMENT_MODE=standalone",
+      "AUTH_BACKEND=native",
+      "AUTH_PASSWORD_ENABLED=false",
+      "AUTH_OIDC_ENABLED=true",
+      "OIDC_ISSUER=https://issuer.example.test",
+      "OIDC_CLIENT_ID=fixture",
+    ].join("\n"),
+  );
+  const oidc = productionAuthenticationPlan(values);
+  values.set("AUTH_PASSWORD_ENABLED", "true");
+  const dual = productionAuthenticationPlan(values);
+  const unavailable = { code: "OWNER_NOT_READY" };
+  try {
+    db.migrate();
+    const timestamp = ownerCredential.password_updated_at;
+    db.users.insertInvitation({
+      id: ownerCredential.user_id,
+      displayName: "Owner",
+      role: "owner",
+      createdBy: "fixture",
+      timestamp,
+    });
+    expect(() => restoreOwnerMethods(path, dual)).toThrow(
+      expect.objectContaining(unavailable),
+    );
+    db.browserAuth.upsertCredential(ownerCredential);
+    expect(() => restoreOwnerMethods(path, oidc)).toThrow(
+      expect.objectContaining(unavailable),
+    );
+    db.browserAuth.insertIdentity({
+      id: "identity_owner",
+      user_id: ownerCredential.user_id,
+      provider: "oidc",
+      issuer: "https://other.example.test",
+      subject: "registered",
+      preferred_username: null,
+      email_at_provider: null,
+      linked_at: timestamp,
+      last_seen_at: timestamp,
+    });
+    expect(() => restoreOwnerMethods(path, oidc)).toThrow(
+      expect.objectContaining(unavailable),
+    );
+    const approved = { password: true, oidc: false };
+    expect(restoreOwnerMethods(path, dual)).toStrictEqual(approved);
+    db.raw
+      .prepare("UPDATE user_identities SET issuer=?")
+      .run(oidc.externalIssuer);
+    expect(restoreOwnerMethods(path, oidc)).toStrictEqual({ oidc: true });
+    expect(() => restoreOwnerMethods(path, dual, approved)).toThrow(
+      expect.objectContaining({ code: "RESTORE_CHANGED" }),
+    );
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 const enabled =
   process.platform === "linux" &&
@@ -43,8 +165,45 @@ describe.skipIf(!enabled)(
     const before = "before restore";
     const saved = "saved revision";
     const font = createHash("sha256").update(saved).digest("hex");
+    const file = (patch: number) =>
+      `@fontsource/demo@1.2.${patch}/files/demo-latin-400-normal.woff2`;
+    const bind = (db: DatabaseSync, patch: number, bytes: string) =>
+      bindInspectedFontsource(
+        db,
+        file(patch),
+        blob(bytes),
+        blob("review").sha256,
+        () => true,
+      );
     const time = "2026-01-01T00:00:00.000Z";
     const data = () => join(dir, "data");
+    function createBackup(
+      base: string,
+      backups: string,
+      coordination?: string,
+    ) {
+      execFileSync(
+        process.execPath,
+        [resolve("deploy/scripts/backup.mjs"), "--create-only"],
+        {
+          cwd: base,
+          timeout: 15000,
+          env: {
+            PATH: "/usr/bin:/bin",
+            TMPDIR: root,
+            DATABASE_PATH: join(base, "data", database),
+            STORAGE_ROOT: join(base, "data/storage"),
+            BACKUP_DIRECTORY: backups,
+            BACKUP_AGE_RECIPIENT_FILE: join(base, "recipient"),
+            BACKUP_SOURCE_COORDINATION_DIR: coordination,
+          },
+        },
+      );
+      const archive =
+        readdirSync(backups).find((file) => file.endsWith(".tar.age")) ?? "";
+      expect(archive).toBeTruthy();
+      return archive;
+    }
     beforeAll(() => {
       root = mkdtempSync(join(tmpdir(), "restore-test-"));
       template = join(root, "template");
@@ -59,6 +218,18 @@ describe.skipIf(!enabled)(
       const path = join(template, "data", database);
       const db = new RendererDatabase(path);
       db.migrate();
+      db.settings.upsert(
+        "server_branding",
+        { name: "Example School" },
+        "test",
+        ownerCredential.password_updated_at,
+      );
+      db.raw
+        .prepare(
+          "INSERT INTO revoked_tickets VALUES ('kid','v0','rotation',?,?)",
+        )
+        .run("2099-01-01T01:00:00+09:00", time);
+      const generation = fontSupplyGeneration(db);
       version = Number(
         db.raw.prepare("SELECT max(version) AS v FROM schema_migrations").get()
           ?.v,
@@ -71,6 +242,7 @@ describe.skipIf(!enabled)(
         createdBy: "test",
         timestamp: time,
       });
+      db.browserAuth.upsertCredential(ownerCredential);
       db.raw
         .prepare(
           "INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at) VALUES(?,'user_owner',?,?,?,'ready',?,?,?)",
@@ -160,30 +332,28 @@ describe.skipIf(!enabled)(
         execFileSync("/usr/bin/age-keygen", ["-y", identity]),
       );
       const backups = join(template, "backups");
-      const backup = () => {
-        execFileSync(
-          process.execPath,
-          [resolve("deploy/scripts/backup.mjs"), "--create-only"],
-          {
-            cwd: template,
-            timeout: 15000,
-            env: {
-              PATH: "/usr/bin:/bin",
-              TMPDIR: root,
-              DATABASE_PATH: path,
-              STORAGE_ROOT: storage,
-              BACKUP_DIRECTORY: backups,
-              BACKUP_AGE_RECIPIENT_FILE: recipient,
-            },
-          },
-        );
-        name =
-          readdirSync(backups).find((file) => file.endsWith(".tar.age")) ?? "";
-        expect(name).toBeTruthy();
-      };
-      backup();
+      name = createBackup(template, backups);
       renameSync(join(backups, name), join(template, "legacy.age"));
       const registered = new DatabaseSync(path);
+      bind(registered, 0, saved);
+      // Keep an outstanding receipt in the snapshot until offline startup.
+      registered.exec(`
+        INSERT INTO font_preparation_claims
+          (preparation_hash,plan_hash,owner_user_id,reserved_bytes,lockdown_generation,expires_at,released,exchanged,dispatched)
+          VALUES (hex(zeroblob(32)),hex(zeroblob(32)),'user_owner',1,'',30000,1,1,1);
+        INSERT INTO font_preparation_epochs VALUES ('api',hex(zeroblob(18)));
+      `);
+      registered
+        .prepare(
+          `INSERT INTO font_preparation_dispatches
+          (preparation_hash,request_id,api_id,epoch,generation,deadline,expires_at,request_json,request_hash,worker_id,lease_id,session_binding,session_expires_at,result_id)
+          VALUES (hex(zeroblob(32)),hex(zeroblob(18)),'api',hex(zeroblob(18)),?,30000,15000,'{}',hex(zeroblob(32)),'worker',hex(zeroblob(18)),hex(zeroblob(32)),15000,'00000000-0000-4000-8000-000000000001')`,
+        )
+        .run(generation);
+      registered.exec(`
+        INSERT INTO font_preparation_approvals
+          VALUES (hex(zeroblob(32)),'api',hex(zeroblob(18)),hex(zeroblob(32)),15000,15000,'inspected',hex(zeroblob(32)));
+      `);
       registered
         .prepare(
           `INSERT INTO font_versions
@@ -194,7 +364,7 @@ describe.skipIf(!enabled)(
       registered.close();
       mkdirSync(join(storage, "fonts"));
       writeFileSync(join(storage, "fonts", font), saved);
-      backup();
+      name = createBackup(template, backups);
       rmSync(join(storage, "fonts", font));
       writeFileSync(join(storage, "fonts/current"), before);
       writeFileSync(join(storage, key), before);
@@ -239,8 +409,8 @@ describe.skipIf(!enabled)(
       else expect(child.status, child.stderr).toBe(0);
       return child.stdout;
     }
-    function preview() {
-      return JSON.parse(run("preview")) as {
+    function preview(scenario = "preview") {
+      return JSON.parse(run(scenario)) as {
         approval: string;
         projectInputs: number;
         replace: string[];
@@ -301,6 +471,7 @@ describe.skipIf(!enabled)(
       const plan = preview();
       expect(plan.replace).toContain("storage/fonts");
       expect(plan).toMatchObject({
+        ownerReadiness: { password: true, oidc: false },
         projectInputs: 1,
         finalFiles: 1,
         restoreFonts: true,
@@ -400,6 +571,12 @@ describe.skipIf(!enabled)(
       live
         .prepare("INSERT INTO revoked_tickets VALUES ('kid','v1','leak',?,?)")
         .run("2099-01-01T00:00:00.000Z", time);
+      // This is later than the archived 01:00 at UTC+9.
+      live
+        .prepare(
+          "UPDATE revoked_tickets SET reason='leak',expires_at=? WHERE selector_value='v0'",
+        )
+        .run("2099-01-01T00:00:00.000Z");
       live.close();
       const plan = preview();
       expect(plan.lostOrChanged.revoked_tickets).toBeUndefined();
@@ -408,16 +585,99 @@ describe.skipIf(!enabled)(
       expect(
         db
           .prepare(
-            "SELECT reason FROM revoked_tickets WHERE selector_type='kid' AND selector_value='v1'",
+            "SELECT selector_value,reason FROM revoked_tickets WHERE selector_type='kid' ORDER BY selector_value",
           )
-          .get(),
-      ).toEqual({ reason: "leak" });
+          .all(),
+      ).toEqual([
+        { selector_value: "v0", reason: "leak" },
+        { selector_value: "v1", reason: "leak" },
+      ]);
       db.close();
+    });
+    function checkPreparationRestore(
+      directory: string,
+      mode: "lockdown" | "normal",
+    ) {
+      const restored = new RendererDatabase(join(directory, database));
+      // Keep the archived request within its lease throughout reconciliation.
+      const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
+      try {
+        const db = restored.raw;
+        const request = defined(
+          db
+            .prepare(
+              "SELECT generation,expires_at,result_id FROM font_preparation_dispatches",
+            )
+            .get(),
+        );
+        expect(Number(request.expires_at)).toBeGreaterThan(Date.now());
+        expect(request.result_id).toBe("00000000-0000-4000-8000-000000000001");
+        expect(restored.settings.value("server_branding", null)).toEqual({
+          name: "Example School",
+        });
+        expect(restored.settings.value("maintenance_mode", null)).toBe(mode);
+        const start = () =>
+          startPreparationApi(
+            restored,
+            join(directory, "storage"),
+            "other-api",
+          );
+        if (mode === "lockdown") {
+          expect(() => preparationCandidate(restored)).toThrow();
+          expect(start).toThrow();
+          restored.settings.upsert(
+            "maintenance_mode",
+            "normal",
+            "user_owner",
+            time,
+          );
+        }
+        expect(fontSupplyGeneration(restored)).not.toBe(request.generation);
+        expect(preparationCandidate(restored)).toBeUndefined();
+        expect(
+          db
+            .prepare("SELECT state,result_hash FROM font_preparation_approvals")
+            .get(),
+        ).toEqual({
+          state: "inspected",
+          result_hash: "0".repeat(64),
+        });
+        start();
+        expect(
+          db.prepare("SELECT * FROM font_preparation_dispatches").all(),
+        ).toEqual([]);
+        expect(
+          db
+            .prepare("SELECT state,result_hash FROM font_preparation_approvals")
+            .get(),
+        ).toEqual({ state: "revoked", result_hash: null });
+        expect(
+          db
+            .prepare(
+              "SELECT released,exchanged,dispatched FROM font_preparation_claims",
+            )
+            .get(),
+        ).toEqual({ released: 1, exchanged: 1, dispatched: 1 });
+      } finally {
+        clock.mockRestore();
+        restored.close();
+      }
+    }
+    it("discards archived preparation receipts at startup after manual extraction", async () => {
+      const work = mkdtempSync(join(dir, "manual-"));
+      await extractVerifiedBackup({
+        archive: join(dir, "backups", name),
+        identity: join(dir, "identity"),
+        work,
+        beforeExtract: undefined,
+      });
+      checkPreparationRestore(work, "normal");
     });
     it("preserves original fonts alongside the previous database", () => {
       const { approval } = preview();
       run("apply", approval);
       check(true);
+      checkPreparationRestore(data(), "lockdown");
       expect(
         readFileSync(
           join(dir, "state", approval, "storage/fonts/current"),
@@ -437,6 +697,33 @@ describe.skipIf(!enabled)(
       writeFileSync(join(data(), "storage/fonts/current"), "changed");
       run("stale", approval);
       expect(existsSync(join(dir, "stopped"))).toBe(false);
+    });
+    it.each([
+      "authSettings",
+      "authSecret",
+      "authBeforeStop",
+      "authMissing",
+      "authOverride",
+      "authNoEvidence",
+    ])("rejects %s without stopping writers", (scenario) => {
+      const plan = preview();
+      expect(JSON.stringify(plan)).not.toMatch(
+        /authentication|binding|fixture-oidc-secret|issuer\.example/,
+      );
+      run(scenario, plan.approval);
+      expect(existsSync(join(dir, "stopped"))).toBe(false);
+      check(false);
+    });
+    it.each(["authAfterStage", "authMissingAfterStage"])(
+      "resumes unchanged live data on %s",
+      (scenario) => {
+        run(scenario, preview().approval);
+        check(false);
+      },
+    );
+    it("accepts unchanged dual credentials after runtime OIDC trimming", () => {
+      run("authUnchanged", preview().approval);
+      check(true);
     });
     it.each(["space", "fontSpace", "version", "schema", "busy"])(
       "fails closed for %s",
@@ -493,21 +780,15 @@ describe.skipIf(!enabled)(
         tar,
       ]);
     }
-    it("also reconciles Jobs in archives published before snapshot cancellation", () => {
+    function editDatabase(edit: (db: DatabaseSync) => void) {
       editArchive((contents) => {
         const path = join(contents, database);
         const db = new DatabaseSync(path);
-        expect(
-          db
-            .prepare(
-              "SELECT count(*) AS n FROM jobs WHERE error_code='BACKUP_INPUT_UNAVAILABLE'",
-            )
-            .get()?.n,
-        ).toBe(2);
-        db.exec(
-          "UPDATE jobs SET status='queued',render_status=NULL,error_code=NULL,error_message=NULL,completed_at=NULL WHERE status='canceled'",
-        );
-        db.close();
+        try {
+          edit(db);
+        } finally {
+          db.close();
+        }
         const file = join(contents, "manifest.json");
         const manifest = JSON.parse(readFileSync(file, "utf8")) as {
           database: { size: number; sha256: string };
@@ -518,6 +799,551 @@ describe.skipIf(!enabled)(
           .update(bytes)
           .digest("hex");
         writeFileSync(file, JSON.stringify(manifest));
+      });
+    }
+    it("preserves later pins, resumes one committed pause and fences a repeated restore", async () => {
+      const path = join(data(), database);
+      const live = new DatabaseSync(path);
+      bind(live, 1, "later");
+      live.close();
+      run("verified", preview().approval, true);
+      expect(JSON.parse(run("recover"))).toMatchObject({ phase: "rolledBack" });
+      const undone = new DatabaseSync(path);
+      expect(fontsourceContinuity(undone).paused).toBe(false);
+      expect(checkFontsourcePin(undone, file(1), blob("later"))).toBe(true);
+      undone.close();
+      const { approval } = preview();
+      run("committed", approval, true);
+      const result = JSON.parse(run("recoverNotice")) as { message: string };
+      expect(result).toMatchObject({
+        phase: "committed",
+        fontsourcePaused: true,
+      });
+      expect(result.message.match(/Fontsource/g)).toHaveLength(1);
+      expect(JSON.parse(run("recover"))).toEqual({ phase: "idle" });
+      check(true);
+      const operation = (db: RendererDatabase) => ({
+        db,
+        root: join(data(), "storage"),
+        signal: new AbortController().signal,
+        current: () => ({
+          type: "user" as const,
+          id: "user_owner",
+          userId: "user_owner",
+          securityVersion: 1,
+        }),
+      });
+      const first = new RendererDatabase(path);
+      const stale = await previewFontsourceConfirmation(
+        operation(first),
+      ).finally(() => first.close());
+      expect(JSON.parse(run("apply", preview().approval))).toMatchObject({
+        fontsourcePaused: true,
+      });
+      const restored = new RendererDatabase(path);
+      try {
+        restored.migrate();
+        const request = operation(restored);
+        expect(fontsourceContinuity(restored.raw).paused).toBe(true);
+        expect(() => bind(restored.raw, 2, "new")).toThrow(/paused/);
+        await expect(
+          confirmFontsourceContinuity(request, stale),
+        ).rejects.toThrow();
+        const token = await previewFontsourceConfirmation(request);
+        await confirmFontsourceContinuity(request, token);
+        bind(restored.raw, 2, "new");
+        for (const [index, bytes] of [saved, "later", "new"].entries()) {
+          expect(
+            checkFontsourcePin(restored.raw, file(index), blob(bytes)),
+          ).toBe(true);
+          expect(() => bind(restored.raw, index, "different")).toThrow(
+            /Changed Fontsource artifact/,
+          );
+        }
+      } finally {
+        restored.close();
+      }
+      check(true);
+    }, 30000);
+    it.each(["guided", "manual"])(
+      "cancels an interrupted font update at startup after %s restore of a scheduled backup",
+      async (route) => {
+        const origin = join(dir, "origin");
+        const source = join(origin, "data");
+        mkdirSync(source, { recursive: true });
+        for (const file of [".latex-renderer-release.json", "recipient"])
+          cpSync(join(dir, file), join(origin, file));
+        const savedUpdate = await prepareFontRestore(
+          join(source, database),
+          join(source, "storage"),
+          ownerCredential,
+        );
+        const backups = join(origin, "backups");
+        const archive = join(backups, createBackup(origin, backups));
+        if (route === "guided") {
+          renameSync(archive, join(dir, "backups", name));
+          const plan = preview();
+          expect(plan.replace).toContain("storage/fonts");
+          run("apply", plan.approval);
+          await checkFontRestore(data(), savedUpdate, "lockdown");
+        } else {
+          const work = mkdtempSync(join(dir, "manual-"));
+          const { report } = await extractVerifiedBackup({
+            archive,
+            identity: join(dir, "identity"),
+            work,
+            beforeExtract: undefined,
+          });
+          expect(report.event).toBe("restore_test.completed");
+          const storage = join(work, "storage");
+          mkdirSync(storage);
+          renameSync(join(work, "fonts"), join(storage, "fonts"));
+          renameSync(join(work, "project-sources"), join(storage, "sources"));
+          await checkFontRestore(work, savedUpdate, "normal");
+        }
+      },
+      30000,
+    );
+    it("backs up and reinstalls the retained font and proof byte for byte with fresh grace", async () => {
+      const storage = join(data(), "storage");
+      const coordination = join(dir, "coordination");
+      mkdirSync(coordination);
+      writeFileSync(join(coordination, "snapshot.lock"), "");
+      // The live restore fixture normally has changed or missing files.
+      for (const path of [key, pdf, join("fonts", font)])
+        writeFileSync(join(storage, path), saved);
+      const path = join(data(), database);
+      const db = new RendererDatabase(path);
+      const grace = 30 * 86_400_000;
+      let elapsed = 0;
+      const clock = () => ({
+        utc: Date.parse(time) + elapsed,
+        monotonic: BigInt(elapsed) * 1_000_000n,
+      });
+      const generations: Array<{
+        id: string;
+        registration: string;
+        bytes: Buffer;
+        proof: Uint8Array;
+        hash: string;
+        bundle: string;
+      }> = [];
+      const files = new Map<string, Buffer>();
+      const archive = join(dir, "backups", name);
+      const owner = "user_font";
+      let target: number;
+      try {
+        db.users.insertInvitation({
+          id: owner,
+          displayName: "Font owner",
+          role: "admin",
+          createdBy: "test",
+          timestamp: time,
+        });
+        const provider = fontGeneration(db, storage, owner);
+        target = provider.target;
+        let active: string | null = null;
+        for (const version of [1, 2, 3]) {
+          const bytes = Buffer.from(`font revision ${version}`);
+          const op = provider.start(version, bytes);
+          const registration = defined((await op.stage())[0]);
+          await provider.updates.switchSelection(
+            storage,
+            {
+              action: "activate",
+              id: op.id,
+              expectedActive: active,
+              revision: provider.revision(),
+            },
+            fontUpdateWorker(),
+          );
+          active = op.id;
+          generations.push({
+            id: op.id,
+            registration,
+            bytes,
+            proof: op.proof,
+            hash: createHash("sha256").update(bytes).digest("hex"),
+            bundle: op.evidence.sha256,
+          });
+        }
+        const old = defined(generations[0]);
+        const retention = new FontGenerationRetention(
+          db.raw,
+          coordination,
+          old.id,
+          clock,
+        );
+        expect(await retention.observe()).toBe(false);
+        elapsed += grace;
+        expect(await retention.observe()).toBe(true);
+        beginFontRetirementCheck(db, owner, target, old.id)("writers_unknown");
+        expect(
+          fontRetirementStatus(db, owner, target)?.lastDeferral?.reason,
+        ).toBe("writers_unknown");
+        for (const { storagePath } of fontBackupRows(db.raw))
+          files.set(storagePath, readFileSync(join(storage, storagePath)));
+        const destination = join(dir, "provider-backups");
+        const full = createBackup(dir, destination, coordination);
+        renameSync(join(destination, full), archive);
+        expect(await retention.observe()).toBe(true);
+      } finally {
+        db.close();
+      }
+      const old = defined(generations[0]);
+      const current = defined(generations[2]);
+      expect(old.hash).not.toBe(current.hash);
+      expect(old.bundle).not.toBe(current.bundle);
+      // A genuine newer proof cannot replace the one bound to the retained ID.
+      const intact = join(dir, "intact.age");
+      cpSync(archive, intact);
+      editArchive((work) =>
+        writeFileSync(join(work, "fonts", old.bundle), current.proof),
+      );
+      run("invalid");
+      expect(existsSync(join(dir, "stopped"))).toBe(false);
+      renameSync(intact, archive);
+      writeFileSync(join(storage, "fonts", old.hash), current.bytes);
+      rmSync(join(storage, "fonts", old.bundle));
+      const plan = preview();
+      expect(plan).toMatchObject({ fontFiles: files.size });
+      run("apply", plan.approval);
+      const restored = new RendererDatabase(path);
+      try {
+        // The guided restore changes the generation. Even after reopening
+        // ordinary access, the archived report no longer describes this host.
+        restored.raw.exec("BEGIN");
+        try {
+          restored.settings.upsert("maintenance_mode", "normal", "test", time);
+          expect(fontRetirementStatus(restored, owner, target)).toEqual({
+            collection: "disabled",
+            lastDeferral: null,
+          });
+        } finally {
+          restored.raw.exec("ROLLBACK");
+        }
+        expect(
+          restored.raw
+            .prepare(
+              `SELECT role,font_id,sha256 FROM font_update_operations o
+          JOIN font_update_registrations r ON r.operation_id=o.id
+          JOIN font_versions f ON f.id=r.font_id WHERE o.id=?`,
+            )
+            .get(old.id),
+        ).toEqual({
+          role: "retained",
+          font_id: old.registration,
+          sha256: old.hash,
+        });
+        expect(readFileSync(join(storage, "fonts", old.hash))).toEqual(
+          old.bytes,
+        );
+        expect(readFileSync(join(storage, "fonts", old.bundle))).toEqual(
+          Buffer.from(old.proof),
+        );
+        for (const [relative, bytes] of files)
+          expect(readFileSync(join(storage, relative))).toEqual(bytes);
+        elapsed += grace;
+        const recovery = new FontGenerationRetention(
+          restored.raw,
+          coordination,
+          old.id,
+          clock,
+        );
+        expect(await recovery.observe()).toBe(false);
+        elapsed += grace - 1;
+        expect(await recovery.observe()).toBe(false);
+        elapsed++;
+        expect(await recovery.observe()).toBe(true);
+      } finally {
+        restored.close();
+      }
+    }, 30000);
+    it.each(["sealed", "partial", "collected"] as const)(
+      "restores the pre-retirement archive after collection, then the %s archive",
+      async (point) => {
+        const storage = join(data(), "storage");
+        for (const path of [key, pdf, join("fonts", font)])
+          writeFileSync(join(storage, path), saved);
+        rmSync(join(storage, "fonts/current"));
+        const { earlier, later, oldHash, sharedHash, verifyRestore } =
+          await retirementArchives(
+            join(data(), database),
+            storage,
+            dir,
+            jobId,
+            point,
+            (label, coordination) => {
+              const destination = join(dir, label);
+              return join(
+                destination,
+                createBackup(dir, destination, coordination),
+              );
+            },
+          );
+        const archive = join(dir, "backups", name);
+        cpSync(point === "sealed" ? earlier : later, archive);
+        if (point === "collected") {
+          // Replace the manifest digest too, and leave the schema intact.
+          editDatabase((db) => {
+            const trigger = defined(
+              db
+                .prepare(
+                  "SELECT sql FROM sqlite_schema WHERE name='font_retention_freeze'",
+                )
+                .get()?.sql,
+            );
+            db.exec("DROP TRIGGER font_retention_freeze");
+            expect(
+              db
+                .prepare(
+                  "UPDATE font_generation_retirements SET snapshot_sha256=printf('%064d',0)",
+                )
+                .run().changes,
+            ).toBe(1);
+            db.exec(String(trigger));
+          });
+        } else {
+          const missing = point === "sealed" ? oldHash : sharedHash;
+          editArchive((work) => rmSync(join(work, "fonts", missing)));
+        }
+        await expect(
+          extractVerifiedBackup({
+            archive,
+            identity: join(dir, "identity"),
+            work: mkdtempSync(join(dir, "invalid-")),
+            beforeExtract: undefined,
+          }),
+        ).rejects.toThrow(
+          point === "collected"
+            ? /Invalid font retirement/
+            : /missing files listed in its manifest/,
+        );
+        run("invalid");
+        expect(existsSync(join(dir, "stopped"))).toBe(false);
+        await verifyRestore("original");
+        expect(readFileSync(join(storage, pdf), "utf8")).toBe(saved);
+
+        cpSync(earlier, archive);
+        const plan = preview();
+        expect(plan.lostOrChanged).toMatchObject({
+          font_generation_retirements: 1,
+          font_retired_registrations: 1,
+        });
+        if (point === "sealed") {
+          run("install:storage/fonts", plan.approval, true);
+          expect(JSON.parse(run("recover"))).toMatchObject({
+            phase: "rolledBack",
+          });
+          await verifyRestore("original");
+          expect(readFileSync(join(storage, pdf), "utf8")).toBe(saved);
+        }
+        run("apply", point === "sealed" ? preview().approval : plan.approval);
+        await verifyRestore("earlier");
+        expect(readFileSync(join(storage, pdf), "utf8")).toBe(saved);
+
+        // Replace a now usable generation, including its files, with history.
+        cpSync(later, archive);
+        const { approval } = preview();
+        if (point === "partial") {
+          run("committed", approval, true);
+          expect(JSON.parse(run("recover"))).toMatchObject({
+            phase: "committed",
+            approval,
+          });
+          expect(JSON.parse(run("recover"))).toEqual({ phase: "idle" });
+        } else run("apply", approval);
+        await verifyRestore("later");
+        expect(readFileSync(join(storage, pdf), "utf8")).toBe(saved);
+      },
+      60000,
+    );
+    it("rejects an archive missing font retention triggers before stopping services", () => {
+      editDatabase((db) => db.exec("DROP TRIGGER font_retention_revision"));
+      run("invalid");
+      expect(existsSync(join(dir, "stopped"))).toBe(false);
+      check(false);
+    });
+    it("refuses conflicting archived and live pins before stopping services", () => {
+      editDatabase((db) => bind(db, 1, "archive"));
+      const live = new DatabaseSync(join(data(), database));
+      bind(live, 1, "live");
+      live.close();
+      run("invalid");
+      expect(existsSync(join(dir, "stopped"))).toBe(false);
+      check(false);
+    });
+    it.each([
+      "complete",
+      "with Fontsource pin",
+      "omitted document",
+      "staged update",
+      "lost update reference",
+    ])(
+      "restores registration evidence only from a complete archive (%s)",
+      (variant) => {
+        const { row, record, contents } = unpackedRegistration("user_owner");
+        const packagePath =
+          "@fontsource/test@1.2.3/files/test-latin-400-normal.woff2";
+        const original = blob("independent inspected file");
+        editArchive((work) => {
+          const path = join(work, database);
+          const db = new RendererDatabase(path);
+          try {
+            if (
+              variant === "staged update" ||
+              variant === "lost update reference"
+            ) {
+              const pin = record.source;
+              if (!pin) throw new Error("Missing source pin");
+              const updates = new FontUpdates(db.raw);
+              const target = updates.create(row.userId, pin.source, pin.itemId);
+              updates.configure(target, 0, {
+                enabled: true,
+                normal: false,
+                security: false,
+                pin,
+              });
+              updates.start(target, 1, {
+                id: "updop_restore",
+                type: "apply",
+                priority: "normal",
+                pin,
+              });
+              updates.stage("updop_restore", [{ row, record }]);
+              updates.finishStage("updop_restore", [row.id]);
+              if (variant === "lost update reference")
+                db.raw.exec("DELETE FROM font_update_registrations");
+            } else {
+              db.fonts.reserve(row, record);
+              db.fonts.finish(row.id, "ready");
+            }
+            if (variant === "with Fontsource pin")
+              bindInspectedFontsource(
+                db.raw,
+                packagePath,
+                original,
+                blob("review").sha256,
+                () => true,
+              );
+          } finally {
+            db.close();
+          }
+          const file = join(work, "manifest.json");
+          const manifest = JSON.parse(readFileSync(file, "utf8")) as {
+            database: { size: number; sha256: string };
+            fonts: { sha256: string; size: number; storagePath: string }[];
+          };
+          const bytes = readFileSync(path);
+          manifest.database.size = bytes.length;
+          manifest.database.sha256 = createHash("sha256")
+            .update(bytes)
+            .digest("hex");
+          for (const text of contents) {
+            if (variant === "omitted document" && text === "Terms") continue;
+            const storagePath = "fonts/" + blob(text).sha256;
+            writeFileSync(join(work, storagePath), text);
+            manifest.fonts.push({ ...blob(text), storagePath });
+          }
+          manifest.fonts.sort((a, b) => a.sha256.localeCompare(b.sha256));
+          writeFileSync(file, JSON.stringify(manifest));
+        });
+        if (
+          variant === "omitted document" ||
+          variant === "lost update reference"
+        ) {
+          run("invalid");
+          expect(existsSync(join(dir, "stopped"))).toBe(false);
+          check(false);
+          return;
+        }
+        const plan = preview();
+        expect(plan).toMatchObject({ fontFiles: contents.length + 1 });
+        run("apply", plan.approval);
+        const restored = new RendererDatabase(join(data(), database));
+        try {
+          if (variant === "with Fontsource pin") {
+            expect(
+              checkFontsourcePin(restored.raw, packagePath, original),
+            ).toBe(true);
+            expect(() =>
+              checkFontsourcePin(restored.raw, packagePath, blob("changed")),
+            ).toThrow(/Changed Fontsource artifact/);
+          }
+          if (variant === "staged update") {
+            expect(() => restored.fonts.inspect(row.userId, row.id)).toThrow(
+              /unavailable/,
+            );
+            expect(
+              restored.raw
+                .prepare(
+                  "SELECT status,role,stage_prepared,font_id,state FROM font_update_operations o JOIN font_update_registrations r ON r.operation_id=o.id JOIN font_versions f ON f.id=r.font_id",
+                )
+                .all(),
+            ).toEqual([
+              {
+                status: "running",
+                role: "staged",
+                stage_prepared: 1,
+                font_id: row.id,
+                state: "staging",
+              },
+            ]);
+            expect(
+              JSON.parse(
+                String(
+                  restored.raw
+                    .prepare(
+                      "SELECT record_json FROM font_registration_evidence WHERE font_id=?",
+                    )
+                    .get(row.id)?.record_json,
+                ),
+              ),
+            ).toEqual(record);
+          } else
+            expect(restored.fonts.rights(row.userId, row.id).record).toEqual(
+              record,
+            );
+          for (const text of contents)
+            expect(
+              readFileSync(
+                join(data(), "storage/fonts", blob(text).sha256),
+                "utf8",
+              ),
+            ).toBe(text);
+        } finally {
+          restored.close();
+        }
+      },
+    );
+
+    it("refuses an archive with an active owner but no credentials even when the live owner is ready", () => {
+      editDatabase((db) => db.exec("DELETE FROM local_credentials"));
+      run("ownerMissing");
+      expect(existsSync(join(dir, "stopped"))).toBe(false);
+      check(false);
+    });
+    it("rejects a credential for a disabled method before stopping", () => {
+      run("ownerDisabledMethod");
+      expect(existsSync(join(dir, "stopped"))).toBe(false);
+      check(false);
+    });
+    it("rejects a staged candidate that loses its only owner credential before replacement", () => {
+      run("ownerLost", preview().approval);
+      check(false);
+    });
+    it("also reconciles Jobs in archives published before snapshot cancellation", () => {
+      editDatabase((db) => {
+        expect(
+          db
+            .prepare(
+              "SELECT count(*) AS n FROM jobs WHERE error_code='BACKUP_INPUT_UNAVAILABLE'",
+            )
+            .get()?.n,
+        ).toBe(2);
+        db.exec(
+          "UPDATE jobs SET status='queued',render_status=NULL,error_code=NULL,error_message=NULL,completed_at=NULL WHERE status='canceled'",
+        );
       });
       const plan = preview();
       expect(plan.lostOrChanged.jobs).toBe(2);
@@ -553,7 +1379,15 @@ describe.skipIf(!enabled)(
       run("stale", approval);
       expect(existsSync(join(dir, "stopped"))).toBe(false);
     });
-    it.each(["cli", "menu", "concurrent", "resumeFailure"])(
+    it.each([
+      "cli",
+      "interactive",
+      "pick",
+      "menu",
+      "menuRecovery",
+      "concurrent",
+      "resumeFailure",
+    ])(
       "confirms exactly once via %s",
       async (scenario) => {
         const { approval } = preview();
@@ -588,6 +1422,169 @@ describe.skipIf(!enabled)(
       "storage/jobs",
       "storage/fonts",
     ];
+    function targetInodes(root: string) {
+      return paths.map((path) => statSync(join(root, path)).ino);
+    }
+    function liveSnapshot() {
+      return {
+        inodes: targetInodes(data()),
+        bytes: [
+          database,
+          database + "-wal",
+          database + "-shm",
+          join("storage", key),
+          join("storage", pdf),
+          "storage/fonts/current",
+        ].map((path) =>
+          createHash("sha256")
+            .update(readFileSync(join(data(), path)))
+            .digest("hex"),
+        ),
+      };
+    }
+    const journals = () =>
+      join(dir, "host/etc/latex-renderer/installation-transaction");
+    it("blocks restore preview on either transaction or staging file and releases the lock for retry", () => {
+      const original = liveSnapshot();
+      expect(preview("admission").approval).toMatch(/^[0-9a-f]{64}$/);
+      expect(liveSnapshot()).toEqual(original);
+      expect(existsSync(join(dir, "state.stage"))).toBe(false);
+      expect(existsSync(join(dir, "state"))).toBe(false);
+      expect(existsSync(join(dir, "stopped"))).toBe(false);
+    }, 30000);
+    it("refuses a reload appearing during the final unit probe and retries the same approval", () => {
+      const { approval } = preview();
+      const original = liveSnapshot();
+      run("late", approval);
+      expect(liveSnapshot()).toEqual(original);
+      expect(readdirSync(journals())).toEqual(["ingress-reload.json"]);
+      rmSync(join(journals(), "ingress-reload.json"));
+      expect(JSON.parse(run("apply", approval))).toEqual({
+        approval,
+        phase: "committed",
+      });
+      check(true);
+    }, 30000);
+    it.each(["scratch", "stopped", "release"])(
+      "keeps conflicting journals and an interrupted restore at %s intact until retry",
+      (step) => {
+        const { approval } = preview();
+        run(step, approval, true);
+        const transaction = journals();
+        mkdirSync(transaction, { mode: 0o700 });
+        const entries = [
+          "journal.json",
+          "ingress-reload.json.server-setup-tmp",
+        ].map((file) => join(transaction, file));
+        for (const entry of entries)
+          writeFileSync(entry, "private transaction", { mode: 0o600 });
+        const work = join(dir, "state.stage");
+        const files = [...entries];
+        if (step !== "scratch") {
+          files.push(
+            join(
+              dir,
+              "state",
+              step === "release" ? "resume.json" : "pending.json",
+            ),
+            join(dir, "stopped"),
+          );
+        }
+        const snapshot = () => ({
+          files: files.map((file) => [statSync(file).ino, readFileSync(file)]),
+          scratch: [statSync(work).ino, readdirSync(work)],
+          // A committed switch can already have retired both WAL sidecars.
+          data: paths.map(
+            (path) =>
+              statSync(join(data(), path), { throwIfNoEntry: false })?.ino,
+          ),
+        });
+        const original = snapshot();
+        run("conflict");
+        expect(snapshot()).toEqual(original);
+        for (const entry of entries) rmSync(entry);
+        expect(JSON.parse(run("recover"))).toMatchObject({
+          phase:
+            step === "scratch"
+              ? "idle"
+              : step === "release"
+                ? "committed"
+                : "rolledBack",
+        });
+        expect(existsSync(work)).toBe(false);
+        check(step === "release");
+      },
+      30000,
+    );
+    it("keeps writers stopped when ENOSPC prevents both commit and rollback records", async () => {
+      const { approval } = preview();
+      const pending = join(dir, "state/pending.json");
+      const original = targetInodes(data());
+      run("commitFull", approval);
+      expect(JSON.parse(readFileSync(pending, "utf8"))).toMatchObject({
+        approval,
+        phase: "switching",
+      });
+      expect(existsSync(join(dir, "state/last.json"))).toBe(false);
+      expect(JSON.parse(run("recover"))).toEqual({
+        approval,
+        phase: "rolledBack",
+      });
+      expect(targetInodes(data())).toEqual(original);
+      expect(readFileSync(join(dir, "stopped"), "utf8")).toBe("resumed");
+      await checkAdmission(false);
+      check(false);
+    }, 30000);
+    it.each([
+      ["verified", "rolledBack"],
+      ["committed", "committed"],
+    ] as const)(
+      "survives repeated restarts during recovery from %s",
+      async (step, phase) => {
+        const { approval } = preview();
+        const restored = phase === "committed";
+        const state = join(dir, "state");
+        const previous = join(state, approval);
+        const original = targetInodes(data());
+        run(step, approval, true);
+        // Recovery must work even if the encrypted input is no longer available.
+        rmSync(join(dir, "backups", name));
+        if (!restored) {
+          run("recover:reject:storage/fonts", "", true);
+          run("recover:undo:storage/jobs", "", true);
+          expect(readFileSync(join(dir, "stopped"), "utf8")).toBe("stopped");
+        }
+        run("recover:release", "", true);
+        await checkAdmission(true);
+        const decision = readFileSync(join(state, "resume.json"), "utf8");
+        expect(JSON.parse(decision)).toMatchObject({
+          approval,
+          phase,
+          archive: name,
+        });
+        expect(existsSync(join(state, "pending.json"))).toBe(false);
+        expect(targetInodes(restored ? previous : data())).toEqual(original);
+        run("recover:resumed", "", true);
+        await checkAdmission(true);
+        expect(readFileSync(join(dir, "stopped"), "utf8")).toBe("resumed");
+        // A resumed writer's work must survive another restart.
+        const afterResume = join(data(), "storage/sources/after-resume");
+        writeFileSync(afterResume, "new input");
+        expect(JSON.parse(run("recover"))).toEqual({ approval, phase });
+        const checkResult = async () => {
+          await checkAdmission(false);
+          expect(readFileSync(join(state, "last.json"), "utf8")).toBe(decision);
+          expect(existsSync(previous)).toBe(restored);
+          expect(existsSync(join(dir, "state.stage"))).toBe(false);
+          expect(readFileSync(afterResume, "utf8")).toBe("new input");
+          check(restored);
+        };
+        await checkResult();
+        expect(JSON.parse(run("recover"))).toEqual({ phase: "idle" });
+        await checkResult();
+      },
+      30000,
+    );
     it.each(["scratch", "previewed"])(
       "reclaims private scratch after SIGKILL at %s",
       (step) => {

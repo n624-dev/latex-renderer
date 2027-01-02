@@ -4,10 +4,10 @@ category: Drift och utveckling
 title: Referens för drift och utveckling
 description: Läs om lagring och återställning i klienten, MCP-autentisering och migreringsprocedurer.
 navOrder: 90
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "e74b5d317180"
-translatedFrom: "f43191573d43"
+revision: "4241e47696ed"
+translatedFrom: "568277fbfeac"
 ---
 
 ## Lagra och återställ resultat {#成果物の保存-復旧の仕様}
@@ -228,6 +228,8 @@ Redigeraren stöder engelska, japanska, förenklad kinesiska, koreanska, spanska
 ## Granskningslogg {#監査ログ}
 
 Administrationen visar aktör, mål och resultat för varje åtgärd. Detaljerna visar båda tiderna. Ett saknat resultat betyder inte att ett fel inträffat.
+
+Som ägare kan du filtrera granskningsloggen på misslyckade säkerhetskopieringar. Om servern har bekräftat att datamängden ökade under säkerhetskopieringen visas orsaken bredvid resultatet.
 
 `GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
 

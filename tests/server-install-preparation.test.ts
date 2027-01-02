@@ -7,14 +7,12 @@ const source = readFileSync(
     new URL("../deploy/scripts/server-install-store.mjs", import.meta.url),
     "utf8",
   ),
-  start = source.indexOf("  async write(slot, contents, beforeRename) {"),
+  start = source.indexOf("  async removeTemporary(slot) {"),
   end = source.indexOf("\n  journalSlot()", start);
 if (start < 0 || end < start)
   throw new Error("Missing installation write method");
-const writeSource = source
-  .slice(start, end)
-  .trim()
-  .replace(/^async write/, "async function");
+const writeSource =
+  "Object.assign(new class {" + source.slice(start, end) + "}, context)";
 
 it.each([
   { name: "pre-chown", gid: 10, mode: 0o640, size: 0, safe: true },
@@ -80,7 +78,8 @@ it.each([
         mode: 0o640,
         maximum: 1024,
       };
-    const write = new Script("(" + writeSource + ")").runInNewContext({
+    const store = new Script(writeSource).runInNewContext({
+      context,
       constants,
       Buffer,
       dirname,
@@ -97,13 +96,9 @@ it.each([
           mode: fixture.mode,
           size: fixture.size,
         }),
-    }) as (
-      this: typeof context,
-      target: typeof slot,
-      contents: string,
-    ) => Promise<void>;
+    }) as { write(target: typeof slot, contents: string): Promise<void> };
     if (fixture.safe) {
-      await write.call(context, slot, "recovered");
+      await store.write(slot, "recovered");
       expect(unlink).toHaveBeenCalledExactlyOnceWith(
         slot.path + ".server-setup-tmp",
       );
@@ -115,7 +110,7 @@ it.each([
         slot.path,
       );
     } else {
-      await expect(write.call(context, slot, "recovered")).rejects.toThrow(
+      await expect(store.write(slot, "recovered")).rejects.toThrow(
         "Unsafe installation temporary entry",
       );
       expect(unlink).not.toHaveBeenCalled();

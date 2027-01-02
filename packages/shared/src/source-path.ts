@@ -5,6 +5,19 @@ export interface SourcePathLimits {
   maxNameLength: number;
 }
 
+// Shared by the file-backed ZIP validator and the isolated in-memory reader.
+export function zipEntryTypeIssue(
+  flags: number,
+  attributes: number,
+  directory: boolean,
+) {
+  if (flags & 1) return "ZIP_ENCRYPTED";
+  const type = (attributes >>> 16) & 0o170000;
+  if (type && type !== (directory ? 0o040000 : 0o100000))
+    return "ZIP_SPECIAL_FILE";
+  return undefined;
+}
+
 export const SOURCE_PATH_LIMITS: Readonly<SourcePathLimits> =
   /* @__PURE__ */ Object.freeze({
     maxDepth: 10,

@@ -4,10 +4,10 @@ category: Web uygulaması
 title: Belgeleri tarayıcıda dönüştürme
 description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönüşümlerin sonuçlarını görüntüleyin.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "f0db83f3dde2"
-translatedFrom: "c5350b2aeec2"
+revision: "65f0d50f8ce2"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -28,9 +28,27 @@ Bir klasör veya ZIP seçin ve **Dönüştürmeden yükle** düğmesine basın. 
 
 Durumu bilinmeyen işler de üç iş sınırına dahildir. Bekleyen belgeler varsa bağlantı geri geldiğinde **Tekrar gönder** seçeneğini kullanın. Tarayıcı kabul edilen işleri izlemeye devam eder.
 
-LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri → Motor** bölümünden seçin. [İşleme ortamında](/app/environment/) kullanılabilen motorları ve PDF, SVG, SVG konumları için doğrulama durumunu görebilirsiniz. pLaTeX ve upLaTeX için sunucuda Japonca koleksiyonu gerekir.
+Telefonda birden çok belgeyi ayrı ayrı dönüştürürken dönüştürmenin başarısız olduğu satırda **Diğer işlemler** menüsünü açın ve **Düzeltilen dosyaları seç** seçeneğine dokunun.
 
-**[Ek yazı tipleri](/app/fonts/)** — Yüklerken sürümü, lisans adını ve tam metni girin. Yazı tiplerini dönüştürme seçeneklerinde veya düzenleyicide sürüm kaydederken seçin. Yalnızca yöneticiler paylaşabilir. LuaLaTeX veya XeLaTeX gerekir. Değişken yazı tipleri için LuaLaTeX gerekir. En fazla 16 dosya ve toplam 64 MiB. Sonraki önizlemede kullanmak için sürümü kaydedin. Mevcut işler bu sürümü korur. Devre dışı bırakmak yeni dönüştürmeleri engeller. Bir iş veya kayıtlı sürüm kullanıyorsa silinemez.
+LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri → Motor** bölümünden seçin. [İşleme ortamında](/app/environment/) kullanılabilen motorları ve PDF ve SVG için doğrulama durumunu görebilirsiniz. pLaTeX ve upLaTeX için sunucuda Japonca koleksiyonu gerekir.
+
+**Yazı tiplerini kontrol et** Yüklenen kaynağı veya kayıtlı bir sürümün menüsünü açın. Denetim seçilen motoru ve yazı tiplerini kullanır. Yazı tiplerini indirmez veya değiştirmez. Değişiklikleri yeni bir sürüm olarak kaydedin. **Örnek metin (isteğe bağlı)** En fazla 32 karakter girin. Emoji gibi bazı karakterler iki karakter sayılır. Kayıt tek başına yüklemeyi, glif biçimlendirmeyi veya PDF’ye gömmeyi doğrulamaz. Günlüğü ve PDF’yi kontrol edin.
+
+**[Yazı tipleri](/app/fonts/)** Depolama kullanımını kontrol edin. Stilleri, eklenme tarihini ve lisansı görmek için adı seçin. Paylaşmadan önce her stilin gömme kısıtlamalarını kontrol edin.
+
+[Yazı tipi yönetiminde](/admin/fonts/) otomatik güncelleme satırını genişleterek eklediğiniz paylaşılan yazı tipinin geçmişini görebilirsiniz. Diğer güncelleme geçmişleriniz listenin altındadır. Normal kullanıcıların sahip olduğu yazı tipleri haftalık olarak güncellenmez.
+
+**Silme ertelendiyse** Sunucu eski sürümü sakladı. Bir sonraki silme denemesinden önce silmenin güvenli olup olmadığını yeniden kontrol edecek.
+
+İzin verilen bir kaynak seçin. Google Fonts ve Fontsource’ta ada göre arayın. Fontsource için bir alt küme seçin. En son sürüm WOFF2 biçiminde kullanılır. GitHub Releases için `owner/repository` girip bir dosya seçin. En son kararlı sürüm önceden seçilidir. Dosya yükleme izni ayrıdır.
+
+Tüm stiller ve bağlantılı aileler birlikte eklenir. Yazı tiplerini dönüştürme seçeneklerinde veya düzenleyicide sürüm kaydederken seçin. LuaLaTeX veya XeLaTeX gerekir. Değişken yazı tipleri için LuaLaTeX gerekir. En fazla 16 grup seçin. Tüm stiller için toplam sınır 64 dosya ve 64 MiB’tır. Sonraki önizlemede kullanmak için sürümü kaydedin. Mevcut işler bu sürümü korur. Devre dışı bırakmak yeni dönüştürmeleri engeller. Bir iş veya kayıtlı sürüm kullanıyorsa silinemez. Projeyi sildiğinizde kayıtlı sürümleri artık yazı tipini silmenizi engellemez.
+
+Yeniden dönüştürmeden önce sonuçta veya geçmiş menüsünde sabitlenen yazı tiplerinin dosya adlarını ve sürümlerini kontrol edin. İlk PDF değişmez. Doğrulanamayan sürümler güncel sürümlerle değiştirilmez. Varsa yazı tipi ailesi ve stili de dönüştürme ayrıntılarında gösterilir. PDF içinde kullanılan yazı tipleri için üretim ayrıntılarına bakın.
+
+Yüklenen yazı tipleri özeldir. Yalnızca yöneticiler kendi yazı tiplerini paylaşabilir. Başkaları TeX ile asıl dosyayı okuyabilir. Yalnızca yeniden dağıtıma izin veriliyorsa paylaşın.
+
+Paylaşmadan önce her dosyanın koşullarını kontrol edin. Ekranda gösterilen yasak işlemi engellemez. Paylaşıma izin verilip verilmediğini yönetici belirlemelidir.
 
 ## Belgeyi tarayıcıda düzenleme {#ブラウザーで文書を編集する}
 
@@ -57,6 +75,8 @@ Başlangıçta yalnızca ilk sayfanın PNG önizlemesi oluşturulur. Diğer sayf
 
 ## Önceki belgeleri ve sonuçları açma {#以前の文書や結果を開く}
 
+Saatler tarayıcınızın saat dilimine göre gösterilir. Saat farkı değişiyorsa saatin yanındaki ① veya ② işaretini başlığın altındaki değerlerle karşılaştırın.
+
 - **[Geçmiş](/app/history/)** işlem durumunu ve sonuç dosyalarını gösterir. Tarayıcıyı kapattıktan sonra aynı sonuç sayfasına dönebilirsiniz.
 - **[Projeler](/app/projects/)** kayıtlı belgeleri ve revizyonları gösterir. Önceki kaynakları dönüştürmek için revizyonu açıp **Yeniden dönüştür** düğmesine basın.
 - Hesap menüsünden [Depolama](/app/storage/) bölümünü açın. Varsayılan olarak en büyük sonuçlar önce gösterilir. Silinecek sonuçları seçmeden önce listeyi en yeniden veya en eskiden başlayacak şekilde sıralayabilirsiniz. Önce projesiz girdileri kaydedin.
@@ -68,7 +88,7 @@ Geçmişten bir dönüştürme açın. Üretim ayrıntıları aşama sürelerini
 
 PDF yazı tipi adları, gömülme durumu ve alt kümeler, her iş için sabitlenen kayıtlı sürümlerden ayrı karşılaştırılır. Yeni inceleme başlatılmaz. Eksik kayıtlar atlanır.
 
-Proje sahibi dönüştürme ve proje ayrıntılarında saklama nedenini ve süresini görür. Değişikliği kaydetmeden önce önizlemede kaç sonucun süresinin hemen dolacağını kontrol edin.
+Proje sahibi dönüştürme ve proje ayrıntılarında saklama nedenini ve süresini görür. Kaydetmeden önce **Değişiklikleri incele** seçeneğini belirleyin. İlgili sonucun geçerli ve yeni bitiş tarihlerini karşılaştırın. Süresi hemen dolacak sonuç varsa sayısı gösterilir.
 
 Yeni dönüştürmeler için projeyi, korumasız tek bir sonuç için o sonucun ayrıntılarını açın. **Saklama süresi (saat)** alanına sınırlar içinde bir tam sayı girin veya **Süreyi devral** seçeneğini seçin. Sonuç, projenin süresini devralır. Depolama sayfasında son sürümler ve ayrıca saklanan sonuçlar silinemez.
 

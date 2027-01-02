@@ -1,3 +1,4 @@
+import { attachmentTimeoutMs } from "@latex-renderer/shared/attachment-download";
 import { recordCapacity, type CapacityLog } from "./request-context.js";
 
 export class DispatchFailure extends Error {
@@ -77,6 +78,7 @@ export function dispatchLimits(
   maxBodyBytes = 8 * 1024 ** 2,
 ) {
   const setting = settings(env);
+  const transfers = setting("MAX_TRANSFERS", 2, 1);
   const total = setting("MAX_OPERATIONS", 256, 0);
   const perProfile = setting(
     "MAX_OPERATIONS_PER_PROFILE",
@@ -124,7 +126,18 @@ export function dispatchLimits(
       1,
       2_147_483_647,
     ),
-    transfers: setting("MAX_TRANSFERS", 2, 1),
+    transfers,
+    attachmentTransfers: setting(
+      "MAX_ATTACHMENT_TRANSFERS",
+      env.GATEWAY_MAX_TRANSFERS === undefined ? 8 : transfers,
+      1,
+    ),
+    attachmentTimeoutMs: setting(
+      "ATTACHMENT_TIMEOUT_MS",
+      attachmentTimeoutMs,
+      1,
+      600_000,
+    ),
     cacheBytes: setting(
       "UPLOAD_CACHE_BYTES",
       Math.max(maxResponseBytes, 48 * 1024 ** 2),

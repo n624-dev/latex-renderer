@@ -50,7 +50,6 @@ export function installEnvironment(fetcher: Fetcher) {
                 engine: string;
                 pdf: boolean;
                 svg: boolean;
-                placement: boolean;
               }[];
               shellEscape: boolean;
               networkAccess: boolean;
@@ -63,14 +62,14 @@ export function installEnvironment(fetcher: Fetcher) {
               form.querySelector("button:active")
             )
               return false;
-            const headers = ["PDF", "SVG", m("svgPlacement")];
+            const headers = ["PDF", "SVG"];
             const rows = v.engines
               .map((engine) => {
                 const flags = v.engineOutputs?.find((r) => r.engine === engine);
-                return `<tr role="row"><th class="main" scope="row" role="rowheader">${escape(formatEngine(engine))}</th>${[flags?.pdf, flags?.svg, flags?.placement].map((verified, i) => `<td class="st" role="cell"><span class="phone-only small muted" aria-hidden="true">${headers[i]}</span>${statusBadge(verified ? "success" : "unconfirmed", appMessage(verified ? "verified" : "unverified"))}</td>`).join("")}</tr>`;
+                return `<tr role="row"><th class="main" scope="row" role="rowheader">${escape(formatEngine(engine))}</th>${[flags?.pdf, flags?.svg].map((verified, i) => `<td class="st" role="cell"><span class="phone-only small muted" aria-hidden="true">${headers[i]}</span>${statusBadge(verified ? "success" : "unconfirmed", appMessage(verified ? "verified" : "unverified"))}</td>`).join("")}</tr>`;
               })
               .join("");
-            summary.innerHTML = `<table class="list engine-table" role="table" aria-label="${m("verificationByEngine")}"><thead role="rowgroup"><tr role="row">${[m("engine"), ...headers].map((h) => `<th scope="col" role="columnheader">${h}</th>`).join("")}</tr></thead><tbody role="rowgroup">${rows}</tbody></table><p class="under muted">${m("verifiedHere")}</p>`;
+            summary.innerHTML = `<table class="list engine-table" role="table" aria-label="${m("verificationByEngine")}"><thead role="rowgroup"><tr role="row">${[m("engine"), ...headers].map((h) => `<th scope="col" role="columnheader">${h}</th>`).join("")}</tr></thead><tbody role="rowgroup">${rows}</tbody></table>`;
             const shell = v.shellEscape
               ? m("enabled")
               : `${m("shellEscapeDisabled")}<div class="small muted">${m("shellEscapePackages")}</div>`;

@@ -1,5 +1,29 @@
 import type { PsiLimit } from "./psi-limit.mjs";
 
+export interface AttachmentSettings {
+  REMOTE_MCP_MAX_ATTACHMENT_IMPORTS: number;
+  REMOTE_MCP_ATTACHMENT_TIMEOUT_MS: number;
+  PDF_MAX_UPLOADS: number;
+  PDF_MAX_UPLOADS_PER_USER: number;
+  PDF_MAX_PENDING_INSPECTIONS: number;
+  PDF_MAX_PENDING_INSPECTIONS_PER_USER: number;
+  PDF_INSPECTION_TIMEOUT_MS: number;
+  PDF_INSPECTION_NAVIGATION_TIMEOUT_MS: number;
+  PDF_INSPECTION_METADATA_TIMEOUT_MS: number;
+  PDF_INSPECTION_RETRY_DELAY_MS: number;
+}
+export const attachmentSettingDefinitions: Record<
+  keyof AttachmentSettings,
+  { fallback: number; maximum: number }
+>;
+export function attachmentSetting(
+  key: keyof AttachmentSettings,
+  environment?: NodeJS.ProcessEnv,
+): number;
+export function attachmentSettings(
+  environment?: NodeJS.ProcessEnv,
+): AttachmentSettings;
+
 export const defaultMaxUserActiveJobs: 20;
 export const defaultMaxServiceAccountActiveJobs: 5;
 export const defaultSourceOrphanRetentionMinutes: 60;

@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { win32 } from "node:path";
 
 /** Keep paths/one-time URLs out of PowerShell source and observe its result. */
 export async function openLocalTarget(
@@ -13,7 +14,14 @@ export async function openLocalTarget(
   const platform = options.platform ?? process.platform;
   const command =
     platform === "win32"
-      ? "powershell.exe"
+      ? // A bare name would first match a file in the current directory.
+        win32.join(
+          process.env.SystemRoot || "C:\\Windows",
+          "System32",
+          "WindowsPowerShell",
+          "v1.0",
+          "powershell.exe",
+        )
       : platform === "darwin"
         ? "open"
         : "xdg-open";

@@ -5,6 +5,7 @@ export function stageHostRuntime(options: {
   nodeVersion: string;
   corepackVersion: string;
   owner?: number;
+  beforeChange?: () => Promise<void>;
   verify?: (paths: {
     node: string;
     corepack: string;

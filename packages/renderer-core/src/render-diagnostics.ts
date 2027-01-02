@@ -6,6 +6,7 @@ import {
   diagnosticCoverageSchema,
   publicRenderMessage,
   splitWarnings,
+  texFileError,
   texPassSchema,
   type JobStages,
   type RenderEngine,
@@ -535,10 +536,11 @@ function diagnosticLogExcerpt(
         ? lines.findIndex((line) => line.includes(needle))
         : -1;
   if (match < 0)
-    match = lines.findIndex((line) =>
-      /^(?:! |Runaway argument\?|.*\.(?:tex|sty|cls):\d+:|.*Fatal error|.* Error:|renderer: )/i.test(
-        line,
-      ),
+    match = lines.findIndex(
+      (line) =>
+        /^(?:! |Runaway argument\?|.*Fatal error|.* Error:|renderer: )/i.test(
+          line,
+        ) || texFileError(line) !== null,
     );
   // A worker can stop without a recognizable TeX error. Keep the last
   // visible lines of the same bounded log window in that case.

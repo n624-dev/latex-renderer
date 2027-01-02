@@ -4,10 +4,10 @@ category: Web app
 title: Edit and compile in the browser
 description: Compile a TeX file or ZIP, edit project drafts, and download PDF and SVG output.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "fa82fe59f1bb"
-translatedFrom: "c5350b2aeec2"
+revision: "f1450c2c61aa"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -28,9 +28,27 @@ Choose a folder or ZIP and select **Upload without converting** to save a tempor
 
 The browser counts jobs with unknown status toward the limit of three. If documents are waiting, choose **Send again** when the connection returns. The browser resumes checking accepted jobs.
 
-To use an engine other than LuaLaTeX, open **Destination and output options** and select **Engine**. The [rendering environment](/app/environment/) lists available engines and shows which support verified PDF output, SVG output, and SVG placement. pLaTeX and upLaTeX require the Japanese collection on the server.
+On a phone, if you convert several documents separately, open **More** on the failed document’s row and select **Choose corrected files**.
 
-**[Additional fonts](/app/fonts/)** — Upload with the version, licence name and full text. Select fonts in conversion options or when saving a revision in the editor. Only administrators can share fonts. Requires LuaLaTeX or XeLaTeX. Variable fonts require LuaLaTeX. Up to 16 files, 64 MiB total. Save the revision to use these fonts in the next preview. Existing Jobs keep this version. Disabling blocks new conversions. Jobs and revisions that use it prevent deletion.
+To use an engine other than LuaLaTeX, open **Destination and output options** and select **Engine**. The [rendering environment](/app/environment/) lists available engines and shows which support verified PDF and SVG output. pLaTeX and upLaTeX require the Japanese collection on the server.
+
+**Check fonts** Open the uploaded Source or the menu for a saved revision. A check uses the selected engine and fonts. It never downloads or replaces fonts. Save changes as a new revision. **Sample text (optional)** Use up to 32 characters. Some, such as emoji, count as two. Registration alone cannot confirm loading, shaping or PDF embedding. Check the log and PDF.
+
+**[Fonts](/app/fonts/)** Check your storage here. Select a name to see the styles, date added and licence. Check the embedding restrictions for each style before sharing.
+
+In [Admin Fonts](/admin/fonts/), expand an automatic update row to see the history of a shared font you added. Your other update histories appear below the list. Fonts owned by regular users are excluded from weekly updates.
+
+**If deletion was deferred** The server kept the old version and will check again before trying to delete it.
+
+Choose an allowed source. Search Google Fonts and Fontsource by name. For Fontsource, choose a subset. The latest WOFF2 version is used. For GitHub Releases, enter `owner/repository` and choose a file. The latest stable release is selected by default. File uploads have separate permission.
+
+All styles and linked families are added together. Select fonts in conversion options or when saving a revision in the editor. Use LuaLaTeX or XeLaTeX. Variable fonts require LuaLaTeX. Select up to 16 groups. All styles together must fit within 64 files and 64 MiB. Save the revision to use these fonts in the next preview. Existing Jobs keep this version. Disabling blocks new conversions. Jobs and revisions that use it prevent deletion. After you delete a Project, its revisions no longer prevent font deletion.
+
+Before rerunning, check the pinned filenames and versions in the result or the history menu. Rerunning leaves the original PDF unchanged. Unverified versions are never replaced with current ones. Conversion details also show the font family and style when available. See production details for fonts used in the PDF.
+
+Uploads are private. Only administrators can share their own fonts. Share only if redistribution is allowed, because other users can read the original through TeX.
+
+Check the terms for each file before sharing. The app lets you continue even if the terms prohibit sharing. As an administrator, you must decide whether you have permission.
 
 ## Edit a project {#ブラウザーで文書を編集する}
 
@@ -57,6 +75,8 @@ The server initially generates a PNG preview for the first page. Opening another
 
 ## Open previous documents and results {#以前の文書や結果を開く}
 
+Times use your browser’s time zone. Where the offset changes, match ① or ② beside a time to the offsets below the heading.
+
 - **[History](/app/history/)** shows conversion progress and output files. You can reopen a results page after closing your browser.
 - **[Projects](/app/projects/)** lists saved documents and revisions. To compile a previous version, open the revision and choose **Convert again**.
 - Open [Storage](/app/storage/) from the account menu. Results appear largest first. You can also sort newest or oldest first before choosing which results to delete. Download inputs outside projects first.
@@ -68,9 +88,9 @@ Open a conversion in History. **Production details** shows stage times and flags
 
 Compare PDF font names, embedding and subsets separately from the registered versions pinned to each Job. No new inspection starts. Missing or partial records are skipped.
 
-Owners can see why results are kept and when they expire in conversion and project details. Preview a retention change and check how many results will expire immediately before saving.
+Owners can see why results are kept and when they expire in conversion and project details. Choose **Review changes** before saving. Check the affected result and compare its current and new deadlines. A count appears if any results expire immediately.
 
-For new conversions, open the project. For one unprotected result, open its details. Choose **Retention (hours)** and enter a whole number within the limit, or choose **Inherit duration**. A result inherits the project duration. Storage blocks deletion of final and separately kept results.
+For new conversions, open the project. For one unprotected result, open its details. Choose **Change duration**. In **Retention (hours)**, enter a whole number within the limit, or choose **Inherit duration**. A result inherits the project duration. Storage blocks deletion of final and separately kept results.
 
 After a result expires, you can retry from History if the original input and job are still available and you still have permission to convert.
 

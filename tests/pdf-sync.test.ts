@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { modelReadableContent } from "../apps/remote-mcp/src/mcp-tool-output.js";
 import {
   canonicalSyncInputPath,
   maxSyncInputSpellings,
@@ -241,7 +242,11 @@ SyncTeX result end
   // Runs the real program with fake timeout and synctex commands. The fake
   // synctex reports page N for the Nth recorded spelling and fails for the
   // spellings listed in `failing`.
-  async function runSyncLookup(recorded: string[], failing: number[] = []) {
+  async function runSyncLookup(
+    recorded: string[],
+    failing: number[] = [],
+    { precedingBytes = 0, missingBytes = 0 } = {},
+  ) {
     const root = await mkdtemp(join(tmpdir(), "pdf-sync-"));
     const work = join(root, "work");
     const bin = join(root, "bin");
@@ -252,13 +257,16 @@ SyncTeX result end
     );
     await mkdir(bin);
     const spellings = recorded.map((input) => input.replace("{work}", work));
-    await writeFile(
-      join(work, "pdf/result.synctex.gz"),
-      gzipSync(
+    const position = "h1,120:4736286,11286234:1234567,655360,0\n";
+    const map = gzipSync(
+      position.repeat(Math.ceil(precedingBytes / position.length)) +
         spellings
           .map((input, index) => `Input:${index + 1}:${input}\n`)
           .join(""),
-      ),
+    );
+    await writeFile(
+      join(work, "pdf/result.synctex.gz"),
+      map.subarray(0, map.length - missingBytes),
     );
     await writeFile(
       join(bin, "timeout"),
@@ -342,7 +350,64 @@ exit 0
         { page: 1, x: 10, y: 20 },
         { page: 3, x: 10, y: 20 },
       ],
+      truncated: false,
     });
+  });
+
+  it("finds a file that TeX opens late in a long document", async () => {
+    const run = await runSyncLookup(["./chapter.tex"], [], {
+      precedingBytes: 20 * 1024 ** 2,
+    });
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.result).toMatchObject({
+      state: "candidate",
+      locations: [{ page: 1, x: 10, y: 20 }],
+      truncated: false,
+    });
+  });
+
+  it("marks the answer incomplete when the map is not read to its end", async () => {
+    // The last eight bytes are the gzip checksum and size.
+    const found = await runSyncLookup(["./chapter.tex"], [], {
+      missingBytes: 8,
+    });
+    expect(found.status, found.stderr).toBe(0);
+    expect(found.result).toMatchObject({
+      state: "candidate",
+      locations: [{ page: 1 }],
+      truncated: true,
+    });
+    const missing = await runSyncLookup(["./other.tex"], [], {
+      missingBytes: 8,
+    });
+    expect(missing.status, missing.stderr).toBe(0);
+    expect(missing.queries).toEqual([]);
+    expect(missing.result).toMatchObject({ state: "unknown", truncated: true });
+    expect((await runSyncLookup(["./other.tex"])).result).toMatchObject({
+      state: "unknown",
+      truncated: false,
+    });
+  });
+
+  it("tells an MCP reader when the answer is incomplete", () => {
+    const text = (truncated: boolean) =>
+      JSON.stringify(
+        modelReadableContent("en", "locate_render_source", {
+          state: "completed",
+          jobId: `job_${"a".repeat(32)}`,
+          pdfSha256: "b".repeat(64),
+          matches: {
+            evidence: "canonical_synctex",
+            state: "unknown",
+            coordinateSystem: "unrotated_page_points_top_left",
+            sources: [],
+            locations: [],
+            truncated,
+          },
+        }),
+      );
+    expect(text(true)).toContain("The result is incomplete.");
+    expect(text(false)).not.toContain("incomplete");
   });
 
   it("keeps the other spellings when one query fails and fails only when all do", async () => {
@@ -355,6 +420,7 @@ exit 0
     expect(partial.status, partial.stderr).toBe(0);
     expect(partial.queries).toHaveLength(3);
     expect(partial.result.locations.map(({ page }) => page)).toEqual([2, 3]);
+    expect(partial.result.truncated).toBe(true);
 
     const failed = await runSyncLookup(spellings, [1, 2, 3]);
     expect(failed.status).toBe(70);

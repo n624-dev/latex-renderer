@@ -20,10 +20,32 @@ info:
 servers:
   - url: /
 paths:
+  /api/v1/fonts/preparation:
+    post:
+      summary: Prepare private fonts on one Local MCP connection
+      description: >-
+        Requires render:fonts:prepare, render:create, render:project:read, render:fonts:read
+        and render:fonts:write on the same render key and a permitted source.
+        Keep the server-issued connectionId private. Renew every five seconds starting
+        at sequence 1. A lapse of fifteen seconds ends the connection.
+        Send the latest reference and digest for each selection and confirmation.
+        After a lost reply, use result on that connection. Only committed returns
+        fontIds for rendering. A new connection cannot resume the operation.
+        The JSON request limit is 65536 bytes. The Gateway waits up to 120
+        seconds for the Internal API, including isolated font inspection.
+      security: [{ renderApiKey: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LocalFontExchange" } } }
+      responses:
+        "200": { description: "Connection, acknowledgement or operation result", content: { application/json: { schema: { $ref: "#/components/schemas/LocalFontReply" } } } }
+        "504": { $ref: "#/components/responses/Error", description: "GATEWAY_TIMEOUT while waiting for the Internal API" }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/fonts/check:
     post:
       summary: Check Source or revision font requests without downloading or selecting fonts
-      description: Requires render:fonts:read and render:project:read. Dynamic names and incomplete evidence remain unchecked. Candidate indexes start at zero.
+      description: Requires render:fonts:read and render:project:read. Dynamic names and incomplete evidence remain unchecked. Candidate indexes start at zero. Include diagnosis for local findings in item order. Existing request size limits apply.
       security: [{ renderApiKey: [] }]
       requestBody:
         required: true
@@ -35,12 +57,13 @@ paths:
   /api/v1/fonts/import:
     post:
       summary: Import a private offline pack atomically
-      description: Administrator only. Requires render:fonts:write and render:fonts:share. Canonical UTF-8 JSON line (format font-pack-v1, files with filename, version, licenseName, licenseText, size and sha256 in that order), LF and concatenated raw fonts. Up to 400 KiB of JSON and 16 fonts totaling 32 MiB.
+      description: Administrator only. Requires render:fonts:write and render:fonts:share. Canonical UTF-8 JSON line (format font-pack-v1, files with filename, version, licenseName, licenseText, size and sha256 in that order), LF and concatenated raw fonts. Up to 400 KiB of JSON and 16 fonts totaling 32 MiB. Duplicate final filenames reject the entire pack, ignoring case and treating .otc as .ttc.
       security: [{ renderApiKey: [] }]
       requestBody:
         required: true
         content: { application/octet-stream: { schema: { type: string, format: binary } } }
       responses:
+        "422": { $ref: "#/components/responses/Error", description: "FONT_FILENAME_CONFLICT when two final filenames match ignoring case" }
         "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "201": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FontPackSelection" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -89,10 +112,11 @@ paths:
         description: >-
           Send one UTF-8 JSON line (up to 400 KiB) with filename, version,
           licenseName and licenseText (up to 64 KiB), then LF and the raw
-          TTF, OTF or TTC bytes (up to 32 MiB). The Gateway needs Content-Length.
+          TTF, OTF, TTC or OTC bytes (up to 32 MiB). An OTC upload keeps its original name on record and uses .ttc for TeX. The Gateway needs Content-Length.
+          Include all four keys. The version must be nonempty. Both licence fields accept empty strings.
           Use an ASCII filename of up to 128 bytes including the extension.
           Uploads share Source intake capacity. Transfers have a 90 second limit.
-          Send one uncompressed file. Archives, CFF2 and nonzero fsType are rejected.
+          Send one uncompressed file. Archives and CFF2 are rejected. Embedding flags are preserved.
           A successful registration records the declaration. Check engines before selection.
         content:
           application/octet-stream:
@@ -137,7 +161,7 @@ paths:
       - { in: path, name: fontId, required: true, schema: { type: string, pattern: "^font_[a-f0-9]{32}$" } }
     post:
       summary: Share your font with all users (administrator only)
-      description: Requires the render:fonts:share scope. Shared fonts can only be changed by administrators.
+      description: Requires the render:fonts:share scope. The owning administrator can share a ready registration. All users can then use the font and read the original file through TeX.
       security: [{ renderApiKey: [] }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FontChange" } } } }
@@ -1138,6 +1162,7 @@ paths:
       description: Requires the render:read:own scope and ownership of the Project.
       security: [{ renderApiKey: [] }]
       parameters:
+        - { in: query, name: includeAvailability, description: "Include current result availability for Jobs whose details this connection can read.", schema: { type: boolean, default: false } }
         - { in: query, name: cursor, schema: { type: string } }
         - {
             in: query,
@@ -1255,6 +1280,7 @@ paths:
       description: Requires the render:create scope and ownership of the Project. Uses the saved engine and pinned fonts on the current Runtime. An output override applies only to this Job. Job details include previousRuntimeDigest when the preceding recorded Runtime differs. A new render returns 503 STORAGE_PRESSURE if free storage falls below the configured minimum. It returns 503 RESOURCE_SHORTAGE while the optional automatic limit is active.
       security: [{ renderApiKey: [] }]
       parameters:
+        - { $ref: "#/components/parameters/RenderFontReceiptPreference" }
         - in: header
           name: Idempotency-Key
           required: true
@@ -1688,6 +1714,7 @@ paths:
         Only available permits opening details. Keep the same status when using nextCursor.
       security: [{ renderApiKey: [] }]
       parameters:
+        - { in: query, name: includeAvailability, description: "Include current result availability for Jobs whose details this connection can read.", schema: { type: boolean, default: false } }
         - { in: query, name: status, schema: { type: string, enum: [reserved, uploading, queued, validating, running, succeeded, failed, timeout, canceled, rejected, deleting, deleted, expired] } }
         - { in: query, name: cursor, schema: { type: string } }
         - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
@@ -1701,6 +1728,7 @@ paths:
       description: Requires the render:create scope and the Job's active render key or a rotated successor. Queues a new Job with the original Source, entrypoint, engine and outputs. After automatic one-off output cleanup, whole-Job retry remains available while the original Source and Job history are retained. Explicitly deleted Jobs and ambiguous older deletion records are excluded. Reusing the same idempotency key and original Job ID within 24 hours returns the existing retry Job.
       security: [{ renderApiKey: [] }]
       parameters:
+        - { $ref: "#/components/parameters/RenderFontReceiptPreference" }
         - {
             in: path,
             name: jobId,
@@ -1719,7 +1747,14 @@ paths:
       responses:
         "200":
           description: "The queued or replayed Job summary under job"
-          content: { application/json: { schema: { type: object, required: [job], properties: { job: { type: object, required: [id, status], properties: { id: { type: string }, status: { type: string } } } } } } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  fontReceipt: { $ref: "#/components/schemas/RenderFontReceipt" }
+                  job: { type: object, required: [id, status], properties: { id: { type: string }, status: { type: string } } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
@@ -2042,6 +2077,11 @@ paths:
     summary: Compatibility alias for /api/v1/job-tickets/{jobId}
 components:
   parameters:
+    RenderFontReceiptPreference:
+      in: header
+      name: Prefer
+      description: Request fontReceipt for the accepted Job. Omitted without render:read:own or confirmed Job ownership. The preference does not affect admission or idempotency.
+      schema: { type: string, const: render-font-receipt-v1 }
     StorageDiagnosticsPreference:
       in: header
       name: Prefer
@@ -2082,12 +2122,174 @@ components:
       required: true
       schema: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
   schemas:
+    FontCheckOptions:
+      type: object
+      additionalProperties: false
+      description: Include an empty object for local diagnosis without a glyph sample.
+      properties:
+        characters:
+          type: string
+          maxLength: 32
+          description: Sample for each uniquely matched Runtime family, up to 32 UTF-16 code units. No shaping, MATH, loading or embedding guarantee.
+    FontCheckPoints:
+      type: array
+      maxItems: 32
+      items: { type: string, pattern: '^U\+[0-9A-F]{4,6}$' }
+    FontCheckDiagnosis:
+      type: object
+      additionalProperties: false
+      required: [truncated, items]
+      description: Read-only findings in report item order. Missing evidence never triggers acquisition or selection.
+      properties:
+        truncated: { type: boolean }
+        items:
+          type: array
+          maxItems: 64
+          items:
+            type: object
+            additionalProperties: false
+            required: [state]
+            properties:
+              state: { enum: [available, missing, ambiguous, no_permission, unsupported_engine, not_checked, tex_environment, missing_glyphs, missing_style] }
+              guidance:
+                oneOf:
+                  - type: object
+                    additionalProperties: false
+                    required: [action]
+                    properties:
+                      action: { enum: [choose, not_checked] }
+                  - type: object
+                    additionalProperties: false
+                    required: [action, packageId]
+                    properties:
+                      action: { const: tex_environment }
+                      packageId: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$" }
+              coverage:
+                type: object
+                additionalProperties: false
+                required: [checked, missingCodePoints, uncheckedCodePoints]
+                properties:
+                  checked: { type: integer, minimum: 0, maximum: 32, description: Distinct isolated code points checked }
+                  missingCodePoints: { $ref: "#/components/schemas/FontCheckPoints" }
+                  uncheckedCodePoints: { $ref: "#/components/schemas/FontCheckPoints" }
+    LocalFontReference: { type: string, pattern: "^[A-Za-z0-9_-]{43}$" }
+    LocalFontProvider: { enum: [google-fonts, github-releases, fontsource] }
+    LocalFontSubset: { type: string, maxLength: 96, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" }
+    LocalFontExchange:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action: { enum: [available, connect, renew, disconnect, call] }
+        connectionId: { $ref: "#/components/schemas/LocalFontReference" }
+        sequence: { type: integer, minimum: 1, maximum: 9007199254740991 }
+        input: { $ref: "#/components/schemas/LocalFontInput" }
+      oneOf:
+        - { properties: { action: { enum: [available, connect] } }, maxProperties: 1 }
+        - { properties: { action: { const: disconnect } }, required: [connectionId], maxProperties: 2 }
+        - { properties: { action: { const: renew } }, required: [connectionId, sequence], maxProperties: 3 }
+        - { properties: { action: { const: call } }, required: [connectionId, input], maxProperties: 3 }
+    LocalFontInput:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action, input]
+          properties:
+            action: { const: preview }
+            input: { $ref: "#/components/schemas/FontCheck" }
+        - type: object
+          additionalProperties: false
+          required: [action, source, query]
+          properties:
+            action: { const: search }
+            source: { $ref: "#/components/schemas/LocalFontProvider" }
+            query: { type: string, minLength: 1, maxLength: 200 }
+            offset: { type: integer, minimum: 0, maximum: 10000 }
+          if: { properties: { source: { const: github-releases } } }
+          then:
+            properties:
+              query: { pattern: '^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$' }
+          else:
+            properties:
+              query: { pattern: '^(?=.*\S)[^:/\\?#\p{C}]+$' }
+        - type: object
+          additionalProperties: false
+          required: [action, reference, digest]
+          properties:
+            action: { enum: [select, confirm, cancel, result] }
+            reference: { $ref: "#/components/schemas/LocalFontReference" }
+            digest: { type: string, pattern: "^[a-f0-9]{64}$" }
+            index: { type: integer, minimum: 0, maximum: 63 }
+            subset: { $ref: "#/components/schemas/LocalFontSubset" }
+          if: { properties: { action: { const: select } } }
+          then: { required: [index] }
+          else: { maxProperties: 3 }
+    LocalFontReply:
+      oneOf:
+        - { type: boolean, const: true }
+        - type: object
+          additionalProperties: false
+          required: [connectionId]
+          properties:
+            connectionId: { $ref: "#/components/schemas/LocalFontReference" }
+        - type: object
+          additionalProperties: false
+          required: [status]
+          properties:
+            status: { enum: [unknown, stopped, cancellation_requested] }
+        - type: object
+          additionalProperties: false
+          required: [status, fontIds]
+          properties:
+            status: { const: committed }
+            fontIds: { $ref: "#/components/schemas/FontIds", minItems: 1 }
+        - type: object
+          additionalProperties: false
+          required: [status, reference, digest, source]
+          properties:
+            status: { enum: [candidates, choices, confirmation_required] }
+            reference: { $ref: "#/components/schemas/LocalFontReference" }
+            digest: { type: string, pattern: "^[a-f0-9]{64}$" }
+            source: { $ref: "#/components/schemas/LocalFontProvider" }
+            total: { type: integer, minimum: 0 }
+            candidates:
+              type: array
+              maxItems: 64
+              items:
+                type: object
+                additionalProperties: false
+                required: [name]
+                properties:
+                  name: { type: string, maxLength: 512 }
+                  license: { type: string, maxLength: 512 }
+                  release: { type: string, maxLength: 512 }
+                  latest: { type: boolean }
+                  variantCount: { type: integer, minimum: 0 }
+                  subsets: { type: array, items: { $ref: "#/components/schemas/LocalFontSubset" } }
+            choices:
+              type: array
+              maxItems: 64
+              items:
+                type: object
+                additionalProperties: false
+                required: [names, fileCount]
+                properties:
+                  names: { type: array, items: { type: string, maxLength: 512 } }
+                  fileCount: { type: integer, minimum: 1 }
+            fileCount: { type: integer, minimum: 1 }
+            names: { type: array, items: { type: string, maxLength: 512 } }
+            licenses: { type: array, items: { type: string, maxLength: 512 } }
+          oneOf:
+            - { properties: { status: { const: candidates } }, required: [candidates, total], maxProperties: 6 }
+            - { properties: { status: { const: choices } }, required: [choices], maxProperties: 5 }
+            - { properties: { status: { const: confirmation_required } }, required: [names, licenses, fileCount], maxProperties: 7 }
     FontCheck:
       oneOf:
         - type: object
           additionalProperties: false
           required: [sourceId, entrypoint, engine]
           properties:
+            diagnosis: { $ref: "#/components/schemas/FontCheckOptions" }
             sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
             entrypoint: { type: string, minLength: 1, maxLength: 240 }
             engine: { enum: [lualatex, xelatex, pdflatex, platex, uplatex] }
@@ -2096,12 +2298,14 @@ components:
           additionalProperties: false
           required: [projectId, revisionId]
           properties:
+            diagnosis: { $ref: "#/components/schemas/FontCheckOptions" }
             projectId: { type: string, pattern: "^project_[a-f0-9]{32}$" }
             revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
     FontReport:
       type: object
       required: [engine, truncated, unavailable, selectionIssues, candidates, items]
       properties:
+        diagnosis: { $ref: "#/components/schemas/FontCheckDiagnosis" }
         engine: { type: string }
         truncated: { type: boolean }
         unavailable: { $ref: "#/components/schemas/FontIds" }
@@ -2177,9 +2381,9 @@ components:
         Pinned version IDs, at most 64 MiB combined. Requires LuaLaTeX or XeLaTeX.
         Omit on Draft save to inherit, or send an empty array to clear.
         Reordering IDs does not change a Draft save request for idempotency.
-        Regular and Bold can use separate files. Filenames and PostScript names must be unique.
+        Regular and Bold can use separate files. Final filenames must be unique ignoring case. PostScript names must be unique.
         Within a family, both the style name and the weight/slant/width combination must be unique.
-        Select a variable font alone within its family with LuaLaTeX.
+        Variable fonts require LuaLaTeX. Separate upright and italic weight axes are allowed when the styles cannot overlap.
         Colour fonts cannot be selected. Incompatible selections, including inherited versions, fail with FONT_ENGINE (422).
         An ID selects the entire collection. Use the zero-based face index in the document.
       items: { type: string, pattern: "^font_[a-f0-9]{32}$" }
@@ -2218,7 +2422,9 @@ components:
                   family: { type: string }
                   style: { type: string }
                   postScriptName: { type: string }
-                  version: { type: string }
+                  version: { type: string, description: Embedded version or an empty string if unknown. }
+                  licenseName: { type: string, maxLength: 128, description: Licence title found in the file if identifiable. }
+                  licenseText: { type: string, maxLength: 12288, description: Embedded description if available. Treat as untrusted plain text. }
                   weight: { type: integer }
                   legacyFamily: { type: string }
                   width: { type: integer, minimum: 1, maximum: 9 }
@@ -2241,7 +2447,7 @@ components:
                     items: { enum: [COLR, CBDT, sbix, "SVG "] }
                   math: { type: boolean, description: Presence of the MATH table }
                   verticalMetrics: { type: boolean, description: Presence of both vhea and vmtx }
-                  fsType: { type: integer }
+                  fsType: { type: integer, minimum: 0, maximum: 65535, description: Original OS/2 embedding flags. Registration does not guarantee PDF embedding. }
                   outlines: { enum: [truetype, cff] }
     FontPage:
       type: object
@@ -2627,6 +2833,8 @@ components:
         projectName: { type: [string, "null"] }
         revisionId: { type: [string, "null"] }
         detailAccess: { enum: [available, different_connection, expired] }
+        artifactsAvailable: { type: boolean, description: "At least one result can be downloaded." }
+        pdfAvailable: { type: boolean, description: "The published result PDF can be downloaded." }
     ProjectJobsPage:
       { type: object, required: [items, nextCursor, hasMore], properties: { items: { type: array, items: { $ref: "#/components/schemas/ProjectJob" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean } } }
     AttachedRevision:
@@ -2641,10 +2849,36 @@ components:
         entrypoint: { type: string }
         outputs: { $ref: "#/components/schemas/RenderOutputs" }
         engine: { $ref: "#/components/schemas/RenderEngine" }
+    RenderFontReceipt:
+      type: object
+      additionalProperties: false
+      description: Fixed registrations from the accepted Job manifest. A recorded empty list confirms no selection. Older Jobs without evidence use not_recorded. Hidden, inconsistent or unreadable evidence uses unavailable. Neither state includes any items.
+      required: [status, items]
+      properties:
+        status: { type: string, enum: [recorded, not_recorded, unavailable] }
+        items:
+          type: array
+          maxItems: 16
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, version]
+            properties:
+              id: { type: string }
+              version: { type: string }
+      if:
+        properties:
+          status: { enum: [not_recorded, unavailable] }
+      then:
+        properties:
+          items: { maxItems: 0 }
     ProjectRender:
       allOf:
         - { $ref: "#/components/schemas/SourceRenderResponse" }
         - { type: object, required: [projectId, revisionId], properties: { projectId: { type: string }, revisionId: { type: string }, projectRevisionId: { type: string } } }
+        - type: object
+          properties:
+            fontReceipt: { $ref: "#/components/schemas/RenderFontReceipt" }
     RenewedJobTicket:
       { type: object, required: [jobTicket, expiresAt], properties: { jobTicket: { type: string }, expiresAt: { type: string, format: date-time } } }
     PreviewLimits:
@@ -2720,7 +2954,7 @@ components:
             type: object
             required: [severity, message, file, line]
             properties:
-              type: { type: string }
+              type: { type: string, description: Includes font-embedding-restricted for an explicit refusal during compilation. }
               column: { type: [integer, "null"] }
               tool: { type: string }
               messageTruncated: { type: boolean }
@@ -2917,6 +3151,27 @@ components:
       properties:
         usedBytes: { $ref: "#/components/schemas/StorageBytes" }
         quotaBytes: { $ref: "#/components/schemas/StorageBytes" }
+    LocalFontPreparationDiagnostic:
+      description: Only for HTTP 403 INSUFFICIENT_SCOPE during private font preparation. Ask an administrator for a new render API key with all five permissions and configure Local MCP to use it.
+      type: object
+      additionalProperties: false
+      required: [purpose, missingScopes, alternative]
+      properties:
+        purpose: { type: string, const: local_font_preparation }
+        missingScopes:
+          type: array
+          minItems: 1
+          maxItems: 5
+          uniqueItems: true
+          items:
+            type: string
+            enum: ["render:fonts:prepare", "render:create", "render:project:read", "render:fonts:read", "render:fonts:write"]
+        alternative:
+          type: object
+          additionalProperties: false
+          required: [surface]
+          properties:
+            surface: { type: string, const: api_key }
     StorageQuotaDiagnostic:
       type: object
       required: [storageGuidance]
@@ -3601,7 +3856,10 @@ components:
               minimum: 0
               description: When provided with DRAFT_VERSION_CONFLICT or DOCUMENT_CONDITIONS_CONFLICT, read and compare the current state before submitting another edit.
             cleanupRetention: { $ref: "#/components/schemas/CleanupRetention" }
-            details: { $ref: "#/components/schemas/StorageQuotaDiagnostic" }
+            details:
+              oneOf:
+                - { $ref: "#/components/schemas/StorageQuotaDiagnostic" }
+                - { $ref: "#/components/schemas/LocalFontPreparationDiagnostic" }
   headers:
     RequestId:
       description: Request identifier returned on success and failure. Matches error.requestId in standard JSON errors.
@@ -3620,3 +3878,8 @@ components:
       type: http
       scheme: bearer
       bearerFormat: lrk
+      description: >-
+        Existing operations keep their current scopes. The optional render:fonts:prepare
+        scope permits Local MCP retrieval and registration of the owner's
+        private fonts when server policy permits it. The same key also needs
+        render:create, render:project:read, render:fonts:read and render:fonts:write.

@@ -453,13 +453,15 @@ if [ "$svg_requested" = true ]; then
   mkdir -p "$capture"
   prepare_output_dirs "$capture"
   # Pass the validated path as data. The wrapper reads it with inert catcodes.
-  printf '%s\n' "/work/input/$entrypoint" > "$capture_root/renderer-entrypoint.path"
-  export TEXINPUTS="/work/input//:"
+  # TeX searches the output directory before the current directory.
+  printf '%s\n' "/work/input/$entrypoint" > "$capture/renderer-entrypoint.path"
+  # Stay in /work/input, as for the PDF, so every relative file name resolves
+  # the same way. TeX writes only below -outdir.
   set +e
-  (cd "$capture_root" && timeout -s TERM -k 2 "${SVG_CONVERSION_TIMEOUT_SECONDS:-120}" \
+  timeout -s TERM -k 2 "${SVG_CONVERSION_TIMEOUT_SECONDS:-120}" \
     latexmk -norc -r /opt/renderer/latexmkrc "$latexmk_mode" -interaction=nonstopmode \
       -halt-on-error -file-line-error -recorder -jobname=objects \
-      -outdir="$capture" /opt/renderer/svg-wrapper.tex) \
+      -outdir="$capture" /opt/renderer/svg-wrapper.tex \
     >> "$renderer_log" 2>&1
   capture_status=$?
   set -e
@@ -467,6 +469,15 @@ if [ "$svg_requested" = true ]; then
   if [ "$capture_status" -eq 124 ] || [ "$capture_status" -eq 137 ]; then
     printf '%s\n' 'renderer: SVG capture timed out' >> "$renderer_log"
     exit 83
+  fi
+  # Without formulas or diagrams TeX writes no PDF, which latexmk reports as a
+  # failure. The wrapper fills objects.done only when the last TeX pass reached
+  # the end of the document, so an error still counts as a failure.
+  if [ "$capture_status" -ne 0 ] && [ -s "$capture/objects.done" ] &&
+     [ -f "$capture/objects.meta" ] && [ ! -s "$capture/objects.meta" ] &&
+     [ ! -e "$capture/objects.pdf" ]; then
+    printf '%s\n' 'renderer: the document has no formulas or diagrams to export as SVG' >> "$renderer_log"
+    capture_status=0
   fi
   if [ "$capture_status" -ne 0 ] || [ ! -f "$capture/objects.meta" ]; then
     printf '%s\n' 'renderer: SVG capture failed' >> "$renderer_log"

@@ -4,10 +4,10 @@ category: AI 및 MCP
 title: AI 연동 (이 사이트)
 description: OAuth로 Remote MCP에 연결하거나 Local MCP로 로컬 파일을 직접 다룹니다.
 navOrder: 45
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "cce3002ace84"
-translatedFrom: "604efe4c6957"
+revision: "8d69a49d2fe5"
+translatedFrom: "62b7e0f30181"
 ---
 
 이 사이트의 계정으로 연결하려면 아래 단계를 따르세요. [AI 연동 (자체 서버)](/ko/docs/ai-connections/)
@@ -33,6 +33,7 @@ ChatGPT 또는 Claude(웹, 데스크톱 등)에서 서버에 연결하려면 **R
 - **문서 작성, 편집 및 변환** (`mcp:render`) — 문서에 파일을 추가하거나 문서에서 삭제할 수도 있습니다.
 - **변환 중지 허용** (`mcp:cancel`) — 대기 중이거나 진행 중인 변환을 중지할 수 있습니다.
 - **프로젝트 및 변환 결과 삭제 허용** (`mcp:delete`) — 개정판도 삭제할 수 있습니다. 결과 보관 기간과 최종 버전도 변경할 수 있습니다.
+- **개인용 글꼴 가져오기 및 등록 허용** (`mcp:fonts:prepare`) — Google Fonts 등에서 글꼴을 찾아 개인용으로 추가할 수 있습니다. 선택하지 않으면 관련 도구가 목록에 표시되지 않습니다. 기본적으로 선택되어 있지 않습니다.
 
 Renderer에서 작업 취소와 저장된 프로젝트 및 결과 삭제를 따로 허용할 수 있습니다. 기본적으로 둘 다 꺼져 있습니다. 삭제하려면 읽기 또는 렌더링 권한이 필요하며 함께 허용할 수 있습니다. 권한을 추가하려면 다시 연결하세요. 허용된 도구만 표시됩니다. 앱에 이전 목록이 보이면 새로 고치세요. 권한을 선택하라는 안내가 나오면 이전 화면으로 돌아가 선택하세요.
 
@@ -156,6 +157,7 @@ AI는 요청과 대화에서 어떤 문서인지 알 수 없을 때만 물어봅
 > - **사용자 식별과 범위.** `get_profile`은 인증된 사용자를 식별하는 불투명한 고정 ID만 반환합니다. 토큰 갱신이나 재연결 후에도 같으며 이메일과 표시 이름은 반환하지 않습니다. 각 도구는 필요한 OAuth 범위를 도구 목록에 선언하고 실행 시 검사합니다.
 > - **저장 프로젝트와 버전.** 계속 사용할 문서는 `create_project`로 프로젝트를 만들고 `attach_project_revision`로 준비된 소스를 고정 버전으로 저장합니다. `update_project_file` 또는 `delete_project_file`로 편집하면 기존 버전을 유지하며 새 소스와 버전을 함께 등록합니다. `render_project_revision`으로 렌더링하면 작업이 기록에 연결됩니다. 웹, CLI, 공개 API와 같은 사용자 소유 프로젝트를 공유합니다. 임시 소스와 작업도 사용할 수 있습니다. 사용자가 명시적으로 요청한 경우에만 삭제합니다.
 > - **PDF 먼저 받기 및 SVG 재시도.** PDF 확정 후 먼저 다운로드할 수 있습니다. `stages.pdf`와 `stages.svg`는 개별 상태를, 작업 상태는 전체 결과를 나타냅니다. SVG만 실패하면 `retry_svg_render`로 같은 확정 PDF, 작업 ID, 소스를 유지하며 SVG만 재시도합니다. 같은 요청 재전송에는 동일한 `idempotencyKey`를, 별도 시도에는 새 키를 사용합니다. 처음을 포함해 최대 8회이며 PDF 보관 기한은 늘어나지 않습니다. 이전 버전의 완료 작업에는 별도 재시도 체크포인트가 없으므로 `retry_render`를 사용하세요. `get_render_diagnostics`의 `stage`에 `pdf` 또는 `svg`를 지정하면 단계별 로그를 확인할 수 있습니다. 생략하면 SVG 실패를 우선합니다.
+> - **`create_render`** `inlineSource`로 짧은 LaTeX를 렌더링합니다. 본인 소유의 `sourceId` 또는 소유자 전용 `sourceRef`도 입력할 수 있습니다. 로컬 파일 시스템 경로는 허용하지 않습니다. `inlineSource`는 UTF-8 TeX를 최대 65,536바이트까지 받습니다. 더 크거나 파일이 여러 개면 `create_source` 또는 분할 업로드가 필요합니다. `outputs`는 선택 배열이며 기본값은 `["pdf"]`입니다. `pdf`는 필수이고 `svg`는 선택 사항이며 중복은 허용되지 않습니다.
 > - `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` 호출은 같은 입력과 `idempotencyKey` 값으로 24시간 안에 반복하면 결과를 복구할 수 있습니다. 이후 7일째까지 `IDEMPOTENCY_EXPIRED` 오류가 반환됩니다. 새 작업에는 새 키를 사용합니다. 원본이 있으면 `retry_render` 도구로 만료된 작업도 재시도합니다. `STORAGE_PRESSURE` (`503`) 오류에는 저장 공간을 확보하세요.
 > - **미리 보기와 리소스.** 처음에는 첫 페이지만 생성합니다. `get_render_preview` 또는 미리 보기 리소스에서 페이지를 명시해 추가 생성합니다. 준비 중이면 새 작업을 만들지 말고 같은 작업의 같은 페이지를 요청하세요. 모든 페이지를 미리 생성한 구버전 작업도 사용할 수 있습니다. `previewPages`와 PDF의 `pageCount`는 총 페이지 수입니다. 결과 목록은 생성된 파일의 실제 크기와 SHA-256만 반환합니다. 지원하는 클라이언트에서는 리소스로 전체 PDF, 로그, SVG를 받을 수 있습니다. [MCP 결과와 리소스](/ko/docs/reference/#mcpの結果とresource)를 참고하세요.
 > - **작업 흐름과 환경 검색.** 웹 화면 없이 `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` 또는 `get_render_preview` → 소스 버전 수정 → `retry_render` 또는 재렌더링 → 리소스 읽기 순서로 완료할 수 있습니다. 웹 결과 링크는 사용자가 볼 때만 필요합니다. 사용할 수 있는 엔진과 출력 형식은 `get_renderer_capabilities`로 확인합니다. 기본 엔진은 `lualatex`입니다. 패키지, 글꼴 검색은 한 번에 최대 50개를 반환하며 다음 결과가 있을 때만 커서를 제공합니다.
@@ -184,6 +186,8 @@ AI는 요청과 대화에서 어떤 문서인지 알 수 없을 때만 물어봅
 | [AI 연동](/ko/docs/ai-connections/) | 연결별 승인 | 생성, 렌더링 및 다운로드 |
 
 도구 목록과 `get_renderer_capabilities` 결과를 확인하세요. 로컬에서는 활성 렌더링 키로 도구 사용 가능 여부와 대안을 확인합니다. 보고서가 없으면 지원 여부를 알 수 없습니다. 환경과 ZIP 제한을 보려면 `render:create` 권한이 필요합니다. 아래 권한을 확인하세요.
+
+`render:fonts:prepare` — Local MCP에서 키 소유자의 개인용 글꼴만 가져와 등록합니다. 선택하지 않으면 도구 목록에 표시되지 않습니다. 이 도구에는 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` 권한도 필요합니다. 키 교체, 업데이트 또는 재연결로 기존 키에 이 권한이 추가되지 않습니다. [v1.12.2 Stable 이후 권한 변경](/ko/docs/updates/#permission-changes)
 
 ## 로컬 파일 직접 다루기 {#ローカルファイルを直接扱う}
 
@@ -278,6 +282,14 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 
 ## 추가 글꼴 {#追加フォント}
 
+**`prepare_personal_fonts`** — `search`로 글꼴 이름이나 GitHub 소유자/저장소를 검색합니다. `select`는 0부터 시작하는 번호와 Fontsource의 `subset`으로 검사합니다. `confirm`은 최신 `reference`와 `digest`로 개인용으로 등록하고 `result`는 변환용 `fontIds`를 반환합니다.
+
+Remote MCP와 공개 MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+다운로드하려면 관리자가 허용하고 본인이 직접 선택해야 합니다. 개인용 글꼴만 추가할 수 있습니다. 연결 후 별도 화면에서 승인할 필요가 없습니다.
+
+Google Fonts, GitHub Releases, Fontsource — [글꼴 설정과 실행 조건](/ko/docs/server-setup/#font-status)
+
 Local MCP의 `operationAvailability`에서 `search_fonts`는 실행 환경 검색, `search_fonts.registered`는 등록 글꼴 목록과 상세 정보, `search_fonts.check`는 의존성 검사 가능 여부를 나타냅니다. 세 경우 모두 `search_fonts`를 호출하세요.
 
 query 없이 collection=registered를 사용하면 fontIds에 쓸 ID를 볼 수 있습니다. `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). 공개 게이트웨이에서는 같은 연결에서 받은 참조를 `fontIds`에 넣으세요.
@@ -293,6 +305,8 @@ Source 렌더링과 버전 저장 시 `fontIds`를 지정하세요. 편집과 �
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 글꼴을 확인하려면 `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` 또는 `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}`으로 `search_fonts`을 호출하고 `report`를 확인합니다.
+
+`check`에 `"diagnosis":{"characters":"A字"}`을 추가하면 `report.diagnosis.items`에 같은 순서로 진단 결과가 나옵니다. 예시 문자열은 선택 사항이며 최대 32 UTF-16 코드 단위입니다. `tex_environment`이 표시되면 TeX 환경을 확인하세요. 글꼴을 가져오거나 선택하지 않습니다. `check_fonts`는 설치된 글꼴 이름만 확인합니다.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

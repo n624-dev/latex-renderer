@@ -1,4 +1,8 @@
 import type { MaintenanceMode } from "@latex-renderer/contracts";
+import {
+  isHttpsManagement,
+  type HttpsManagement,
+} from "../../../../../packages/server-setup-core/src/https-management.mjs";
 import type { RendererOutputStatus } from "../../../../../deploy/scripts/renderer-output-settings.mjs";
 import type {
   HealthComponents,
@@ -19,13 +23,15 @@ import {
 } from "./response-fields.js";
 import { hasText } from "./list-responses.js";
 
-interface SystemStatus {
+export interface SystemStatus {
+  fontsourcePaused?: boolean;
   revokedTicketKids?: string[];
   jobs?: { status: string; count: number }[];
   maintenance: MaintenanceMode;
   worker: string;
   writeEnabled: boolean;
   reverseProxyWarning?: unknown;
+  httpsManagement?: HttpsManagement;
   rendering?:
     | (Partial<Pick<WorkerHealth, "state" | "reason" | "operational">> & {
         output?: RendererOutputStatus;
@@ -160,6 +166,8 @@ export function isOverview(
 export function isSystemStatus(v: unknown): v is SystemStatus {
   return (
     isOverview(v) &&
+    optional(v.httpsManagement, isHttpsManagement) &&
+    optional(v.fontsourcePaused, isBoolean) &&
     optional(v.revokedTicketKids, strings) &&
     nullable(v.health, health) &&
     optional(

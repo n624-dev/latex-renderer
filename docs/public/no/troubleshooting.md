@@ -4,19 +4,21 @@ category: Feilsøking og sikkerhet
 title: Feilsøking
 description: Finn årsaken til problemer med innlogging, installasjon, konvertering og nedlasting.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "390cebc94f2f"
-translatedFrom: "2692697dfa8b"
+revision: "f6ab545c4b2b"
+translatedFrom: "ff0af188ed88"
 ---
 
 ## Begynn her {#確認する順序}
 
 1. **Sjekk [tjenestestatus](/status/)** for å se om det er en generell feil eller pågår vedlikehold.
 2. **Kontroller den eksisterende jobben.** Hvis konverteringen har startet, åpne samme jobb under **Historikk** eller kjør `n624-latex jobs get <jobId>` i CLI.
-3. **Les diagnostikk og logg.** I nettappen åpner du diagnostikken på resultatsiden. I CLI kontrollerer du `.render/errors.json` og den detaljerte loggen `.render/compile.log`.
+3. **Les diagnostikk og logg.** I nettappen åpner du diagnostikken på resultatsiden. I CLI kontrollerer du `.render/errors.json` og den detaljerte loggen `.render/compile.log`. Ved feil i en generert fil retter du kildefilen som er angitt i diagnosen.
 
 Åpne [Varsler](/admin/notifications/) i administrasjonsmenyen for å se åpne problemer og historikk. Tallet viser antall uleste åpne varsler. Følg lenken i varselet for å undersøke problemet. Å merke det som lest for alle lukker ikke problemet.
+
+Bare eiere ser skrifttypevarsler. Midlertidige feil de siste 24 timene vises separat fra bekreftede skader. Lisens og sikkerhet krever gjennomgang. Skader og kompatibilitetsendringer krever godkjent ny kontroll. Automatiske feil krever et vellykket nytt forsøk eller et uttrykkelig tiltak.
 
 Administratorer kan kjøre `n624-latex admin notifications list` eller velge `notifications` i menyen `n624-latex admin`. Legg til `--all` for historikk. `n624-latex admin notifications get ID` viser detaljer. `n624-latex admin notifications seen ID --yes` merker varselet som lest for alle. Varselet lukkes når problemet er løst. Bare eiere ser varsler om sikkerhetskopier.
 
@@ -93,6 +95,8 @@ For den offentlige MCP-gatewayen og agenten kontrollerer du også om `GATEWAY_MA
 
 En jobb som venter på serverressurser, blir stående i køen og starter automatisk når vilkårene er oppfylt. Ventingen alene får den ikke til å mislykkes. Du kan avbryte den hvis du ikke lenger trenger den.
 
+Når Worker er i hvilemodus og ingen jobber venter, er det normalt at siste måling er gammel. Ressursene måles på nytt før neste konvertering.
+
 Administratorer kan se vilkårene som ikke er oppfylt, de målte og påkrevde verdiene og måletidspunktet under **Startbetingelse** på [siden System](/admin/system/) eller i `rendering.admission` fra `n624-latex admin system status --json`. Undersøk verten med disse kommandoene.
 
 ```sh
@@ -104,7 +108,7 @@ df -i
 
 - **Det er lite ledig RAM.** Stopp tjenester du ikke trenger, eller legg til RAM. Hvis påkrevd ledig RAM er større enn vertens RAM, kan ingen jobb starte. Da vises en advarsel, og innstillingen bør gjennomgås.
 - **Presset er høyt.** Se etter sikkerhetskopiering, store kopieringer og bruk av swap med `vmstat 5`. Finn årsaken før du hever en grense.
-- **En måling mislykkes.** Hvis PSI ikke kan leses, venter jobbene i opptil 30 sekunder og starter deretter uten den kontrollen. Siden viser **ikke kontrollert**.
+- **En måling mislykkes.** Hvis PSI ikke kan leses, venter jobbene i opptil 30 sekunder og starter deretter uten den kontrollen. Siden viser **Ingen måling**.
 
 ## Be om hjelp {#問い合わせ}
 

@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Oma palvelin)
 description: Yhdistä ChatGPT tai Claude omaan Rendereriin ja hallitse käyttöoikeuksia.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "966847feae09"
-translatedFrom: "8ed97135de9f"
+revision: "7d7575970f61"
+translatedFrom: "5e0ebbb6d12c"
 ---
 
 Tämä ohje on sinulle, jos muodostat yhteyden omaan palvelimeesi julkisen yhdyskäytävän kautta. [Tekoäly-yhteydet (Tämä sivusto)](/fi/docs/mcp/)
@@ -53,7 +53,7 @@ Varmista, että pääset Rendereriin esimerkiksi lähiverkon tai VPN:n kautta.
 
 1. Yksityisellä palvelimella ylläpitäjän on rekisteröitävä ja käynnistettävä agentti, joka ottaa yhteyden yhdyskäytävään. Valitse **Hae yhteyskoodi**.
 2. Kirjaudu Rendereriin ja avaa tilivalikosta **Tekoäly-yhteydet**. Jos valinta puuttuu, lisää palvelimen osoitteen loppuun `/oauth/relay` ja avaa osoite. Syötä kahdeksan numeroa kohtaan **Yhteyskoodi** ja valitse **Jatka**. Hyväksymisaika on oletuksena viisi minuuttia hyväksymissivun avaamisesta. Sen jälkeen koodi vanhenee.
-3. Tarkista sovellus ja oikeudet. Valitse **Salli käyttö** ja alkuperäisessä selaimessa **Tarkista hyväksyntä**.
+3. Tarkista sovellus ja oikeudet. Valitse **Salli yhteys** ja alkuperäisessä selaimessa **Tarkista hyväksyntä**.
 
 ### Käyttöoikeudet {#権限}
 
@@ -63,6 +63,7 @@ Oletukset ovat `mcp:read` ja `mcp:render`.
 - **Asiakirjojen luonti, muokkaus ja muunto** (`mcp:render`) — Sovellus voi myös lisätä tiedostoja asiakirjaan ja poistaa niitä siitä.
 - **Salli muunnosten keskeyttäminen** (`mcp:cancel`) — Sovellus voi pysäyttää jonossa olevat ja käynnissä olevat muunnokset.
 - **Salli projektien ja muunnostulosten poistaminen** (`mcp:delete`) — Sovellus voi myös poistaa muokkausversioita, muuttaa tulosten säilytysaikaa ja valita lopullisen version.
+- **Salli henkilökohtaisten fonttien lataus ja rekisteröinti** (`mcp:fonts:prepare`) — Sovellus voi etsiä fontteja Google Fontsista ja muista lähteistä ja lisätä niitä omaan käyttöösi. Jos et valitse tätä, siihen liittyvät työkalut eivät näy luettelossa. Oletuksena pois käytöstä. [Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen](/fi/docs/updates/#permission-changes)
 
 Valitse Rendererissä erikseen, saako sovellus peruuttaa töitä tai poistaa tallennettuja projekteja ja tuloksia. Molemmat valinnat ovat oletuksena pois käytöstä. Poistaminen vaatii luku- tai renderöintioikeuden, jonka voit myöntää samalla. Lisää oikeuksia muodostamalla yhteys uudelleen. Vain sallitut työkalut näkyvät. Jos luettelo on vanha, päivitä se sovelluksessa.
 
@@ -70,7 +71,7 @@ Kun käytät vanhempaa Rendereriä HTTPS-yhteydellä, yhdyskäytävä näyttää
 
 Jos sinua pyydetään valitsemaan käyttöoikeus, palaa takaisin ja valitse yksi. Kun muodostat koodiyhteyden vanhan agentin kautta, Renderer näyttää peruutuksen valintaruudun vain sovelluksen pyynnöstä. Ruutu on aluksi tyhjä. Poistamista ei voi sallia tällä tavalla.
 
-Tarkista yhdyskäytävässä **Palvelin**, **Tili** ja **Käyttöoikeudet**. Valitse **Vahvista yhteys**.
+Tarkista yhdyskäytävässä **Palvelin**, **Tili** ja **Käyttöoikeudet**. Jos osoite tai tilin nimi puuttuu, avaa kohta ja tarkista tunniste. Jos tiedot täsmäävät, valitse **Salli yhteys**.
 
 **Ensimmäinen viesti yhteyden tarkistamiseen**
 
@@ -106,6 +107,7 @@ Yhdyskäytävä tallentaa yhteystiedot, tilien tunnisteet, mahdolliset Rendereri
 
 ## Vianmääritys {#接続できないとき}
 
+- Jos HTTPS-kirjautumisen jälkeen avautuu samanaikaisesti kaksi samanlaista vahvistussivua, vahvista yhteys vain toisella sivulla.
 - **Yhteyttä Rendereriin ei voitu vahvistaa** — Tarkista julkinen HTTPS-osoite, Renderer-versio ja välitysasetukset ja yritä uudelleen.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Pyydä ylläpitäjää päivittämään agentti ja Renderer.
 - `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — Tuonti on poissa käytöstä. Pyydä ylläpitäjää ottamaan se käyttöön. [ChatGPT:n liitteet](/fi/docs/self-hosting/#chatgpt-attachments)

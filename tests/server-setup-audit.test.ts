@@ -126,7 +126,7 @@ describe("audit of host setting changes", () => {
     });
   });
 
-  it("writes nothing for an unchanged candidate or a stale review", async () => {
+  it("writes nothing for unchanged, stale or conflicting setup", async () => {
     const reviewed = { ...change.reviewed, unchanged: true };
     await expect(
       auditSetupChange(
@@ -135,10 +135,16 @@ describe("audit of host setting changes", () => {
         record,
       ),
     ).resolves.toEqual({ unchanged: true });
-    const stale = Object.assign(new Error(), { code: "STALE_APPROVAL" });
-    await expect(
-      auditSetupChange(change, () => Promise.reject(stale), record),
-    ).rejects.toBe(stale);
+    for (const code of [
+      "STALE_APPROVAL",
+      "SETTINGS_CHANGED",
+      "RECOVERY_REQUIRED",
+    ]) {
+      const rejected = Object.assign(new Error(), { code });
+      await expect(
+        auditSetupChange(change, () => Promise.reject(rejected), record),
+      ).rejects.toBe(rejected);
+    }
     expect(record).not.toHaveBeenCalled();
   });
 

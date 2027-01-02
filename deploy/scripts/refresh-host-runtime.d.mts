@@ -15,4 +15,5 @@ export function cleanGenerations(
   keep: string[],
   root?: string,
   uid?: number,
+  beforeCollection?: () => Promise<void>,
 ): Promise<void>;

@@ -217,6 +217,37 @@ describe("PDF contact sheets", () => {
 });
 
 describe("saved Job PDF inspection recovery", () => {
+  it.each([
+    { version: 2, timeout: 12001 },
+    { version: 4, timeout: 12002 },
+    { version: 8, timeout: 12003 },
+  ])(
+    "uses the selected stage timeout for inspector $version",
+    async ({ version, timeout }) => {
+      vi.stubEnv("PDF_INSPECTION_TIMEOUT_MS", "12001");
+      vi.stubEnv("PDF_INSPECTION_NAVIGATION_TIMEOUT_MS", "12002");
+      vi.stubEnv("PDF_INSPECTION_METADATA_TIMEOUT_MS", "12003");
+      const f = await savedPdfFixture().finally(() => vi.unstubAllEnvs());
+      try {
+        f.renders.pdfInspection(identity, f.job.id, f.pdf.sha256, true);
+        const row = defined(
+          f.inspections.claim(f.config.workerId, new Date().toISOString()),
+        );
+        using run = vi
+          .spyOn(stage, "runRendererStage")
+          .mockResolvedValueOnce({ exitCode: 124, timedOut: true, stderr: "" });
+        await processPdfInspection(f.database, f.config, {
+          ...row,
+          inspector_version: version,
+        });
+        expect(run.mock.calls[0]?.[6]).toBe(timeout);
+        expect(f.inspections.hasRunning()).toBe(false);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
   it.each(["storage shortage", "Worker interruption"])(
     "automatically retries the same saved PDF after %s",
     async (fault) => {
@@ -465,7 +496,9 @@ describe("saved Job PDF inspection recovery", () => {
   it.skipIf(realPipelineImage !== undefined)(
     "enforces ownership and queue quota while allowing an identical queued retry",
     async () => {
-      const f = await savedPdfFixture();
+      vi.stubEnv("PDF_MAX_PENDING_INSPECTIONS", "32");
+      vi.stubEnv("PDF_MAX_PENDING_INSPECTIONS_PER_USER", "8");
+      const f = await savedPdfFixture().finally(() => vi.unstubAllEnvs());
       try {
         const request = () =>
           f.renders.pdfInspection(identity, f.job.id, f.pdf.sha256, true);

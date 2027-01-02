@@ -12,7 +12,15 @@ import {
 import {
   texErrorContext,
   texErrorHtml,
+  texErrorKey,
 } from "../apps/admin-web/src/browser/errors.js";
+it("finds the explanation of an error in a generated file", () => {
+  const note = " This file is generated from refs.bib. Correct the text there.";
+  expect(texErrorKey("Missing $ inserted." + note)).toBe("Missing $ inserted.");
+  expect(texErrorKey("Undefined control sequence. \\broken" + note)).toBe(
+    "Undefined control sequence.",
+  );
+});
 it("distinguishes zero from unavailable sizes and preserves unknown engines", () => {
   expect(formatBytes(null)).toBe("—");
   expect(formatBytes(0)).toBe("0 B");
@@ -21,10 +29,15 @@ it("distinguishes zero from unavailable sizes and preserves unknown engines", ()
   expect(formatEngine("pdflatex")).toBe("pdfLaTeX");
   expect(formatEngine("custom")).toBe("custom");
 });
-it("shows local detail times with a zone and short list times", () => {
+it("uses local minutes in lists and details, with seconds only in logs", () => {
   const iso = "2026-12-25T04:32:11Z";
-  expect(formatDate(iso, "ja")).toContain(timeZoneLabel("ja", new Date(iso)));
-  expect(formatDate(iso, "ja", "list")).not.toContain(":11");
+  expect(formatDate(iso, "ja")).toMatch(
+    /^2026\/12\/2[45] \d{2}:\d{2}(?: [①②])?$/,
+  );
+  expect(formatDate(iso, "ja", "log")).toBe(
+    formatDate(iso, "ja").replace(/(:\d{2})/, "$1:11"),
+  );
+  expect(formatDate(iso, "ja")).not.toContain(":11");
   expect(formatDate("invalid", "ja")).toBe("—");
 });
 it.each([

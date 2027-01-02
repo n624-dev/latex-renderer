@@ -4,10 +4,10 @@ category: KI und MCP
 title: KI-Verbindungen (Eigener Server)
 description: ChatGPT oder Claude mit dem eigenen Renderer verbinden und Zugriffe verwalten.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "e18fcd8e95b7"
-translatedFrom: "8ed97135de9f"
+revision: "f671a8700870"
+translatedFrom: "5e0ebbb6d12c"
 ---
 
 So verbinden Sie Ihren eigenen Server über das öffentliche Gateway. [KI-Verbindungen (Diese Website)](/de/docs/mcp/)
@@ -53,7 +53,7 @@ Stellen Sie sicher, dass Sie Renderer etwa über LAN oder VPN erreichen.
 
 1. Für private Server muss die Administration einen Agenten registrieren und starten, der das Gateway kontaktiert. Wählen Sie **Verbindungscode anfordern**.
 2. Melden Sie sich bei Renderer an und öffnen Sie **KI-Verbindungen** im Kontomenü. Fehlt der Eintrag, hängen Sie `/oauth/relay` an die Serveradresse an und öffnen Sie diese Adresse. Geben Sie unter **Verbindungscode** die acht Ziffern ein und wählen Sie **Weiter**. Ab dem Öffnen der Zustimmungsseite haben Sie standardmäßig fünf Minuten für die Freigabe. Dann verfällt der Code.
-3. Prüfen Sie App und Rechte. Wählen Sie **Zugriff erlauben** und im ursprünglichen Browser **Genehmigung prüfen**.
+3. Prüfen Sie App und Rechte. Wählen Sie **Verbindung zulassen** und im ursprünglichen Browser **Genehmigung prüfen**.
 
 ### Berechtigungen {#権限}
 
@@ -63,6 +63,7 @@ Voreingestellt sind `mcp:read` und `mcp:render`.
 - **Dokumente erstellen, bearbeiten und konvertieren** (`mcp:render`) — Die App kann auch Dateien im Dokument hinzufügen und entfernen.
 - **Abbrechen von Konvertierungen erlauben** (`mcp:cancel`) — Die App kann wartende und laufende Konvertierungen abbrechen.
 - **Löschen von Projekten und Konvertierungsergebnissen erlauben** (`mcp:delete`) — Die App kann auch Revisionen löschen, die Aufbewahrungsdauer der Ergebnisse ändern und die endgültige Version festlegen.
+- **Persönliche Schriftarten herunterladen und registrieren** (`mcp:fonts:prepare`) — Die App kann bei Google Fonts und anderen Anbietern Schriften suchen und für Sie persönlich hinzufügen. Ohne diese Auswahl erscheinen die zugehörigen Werkzeuge nicht in der Liste. Standardmäßig deaktiviert. [Geänderte Berechtigungen seit v1.12.2 Stable](/de/docs/updates/#permission-changes)
 
 In Renderer können Sie das Abbrechen von Aufträgen und das Löschen gespeicherter Projekte und Ergebnisse einzeln erlauben. Beide Optionen sind anfangs aus. Zum Löschen ist Lese- oder Renderzugriff nötig. Sie können ihn gleichzeitig gewähren. Verbinden Sie sich erneut, um Rechte hinzuzufügen. Nur erlaubte Werkzeuge werden angezeigt. Aktualisieren Sie bei Bedarf die Liste in der App.
 
@@ -70,7 +71,7 @@ Bei älteren Renderern über HTTPS zeigt das Gateway das leere Kontrollkästchen
 
 Wenn Sie eine Berechtigung auswählen sollen, gehen Sie zurück und wählen Sie eine aus. Bei einer Verbindung per Code über einen älteren Agenten zeigt Renderer das leere Kästchen zum Abbrechen nur auf Anfrage der App an. Löschen können Sie so nicht erlauben.
 
-Prüfen Sie **Server**, **Konto** und **Berechtigungen** am Gateway und wählen Sie **Verbindung bestätigen**.
+Prüfen Sie am Gateway **Server**, **Konto** und **Berechtigungen**. Fehlt die Adresse oder der Kontoname, klappen Sie den Eintrag auf, um die Kennung zu prüfen. Wenn alles stimmt, wählen Sie **Verbindung zulassen**.
 
 **Erste Nachricht zum Prüfen der Verbindung**
 
@@ -106,6 +107,7 @@ Das Gateway speichert Verbindungsdaten, Kontokennungen, gegebenenfalls die von R
 
 ## Fehler beheben {#接続できないとき}
 
+- Wenn sich nach der HTTPS-Anmeldung zwei identische Bestätigungsseiten gleichzeitig öffnen, bestätigen Sie die Verbindung nur auf einer davon.
 - **Die Verbindung zu Renderer konnte nicht überprüft werden** — Prüfen Sie die öffentliche HTTPS-URL, die Renderer-Version und die Relay-Einstellungen und versuchen Sie es erneut.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Bitten Sie die Administration, Agent und Renderer zu aktualisieren.
 - `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — Der Import ist deaktiviert. Bitten Sie die Administration um Freischaltung. [Anhänge in ChatGPT](/de/docs/self-hosting/#chatgpt-attachments)

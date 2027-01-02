@@ -4,10 +4,10 @@ category: Yapay zekâ ve MCP
 title: Yapay zekâ bağlantıları (Kendi sunucunuz)
 description: ChatGPT veya Claude’u kendi Renderer sunucunuza bağlayın ve erişimi yönetin.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "4e7c56b967d5"
-translatedFrom: "8ed97135de9f"
+revision: "099bdf96942d"
+translatedFrom: "5e0ebbb6d12c"
 ---
 
 Bu kılavuz, ortak ağ geçidi üzerinden kendi sunucunuza bağlanmanız içindir. [Yapay zekâ bağlantıları (Bu site)](/tr/docs/mcp/)
@@ -53,7 +53,7 @@ Yönetici 443 numaralı bağlantı noktasında herkese açık HTTPS erişimini y
 
 1. Özel sunucuda yöneticinin ağ geçidine bağlanan bir aracı kaydetmesi ve başlatması gerekir. **Bağlantı kodu al** seçeneğini kullanın.
 2. Renderer oturumunu açın ve hesap menüsünden **Yapay zekâ bağlantıları** bölümünü açın. Menüde yoksa sunucu adresinin sonuna `/oauth/relay` ekleyip bu adresi açın. **Bağlantı kodu** alanına sekiz rakamı girin ve **Devam et** seçeneğini kullanın. Varsayılan olarak onay sayfasını açtığınız andan itibaren erişimi onaylamak için beş dakikanız vardır. Süre dolduğunda kod da geçerliliğini yitirir.
-3. Uygulamayı ve izinleri kontrol edin. **Erişime izin ver** seçeneğini, ardından ilk tarayıcıda **Onayı kontrol et** seçeneğini kullanın.
+3. Uygulamayı ve izinleri kontrol edin. **Bağlantıya izin ver** seçeneğini, ardından ilk tarayıcıda **Onayı kontrol et** seçeneğini kullanın.
 
 ### İzinler {#権限}
 
@@ -63,6 +63,7 @@ Varsayılan izinler `mcp:read` ve `mcp:render` seçenekleridir.
 - **Belge oluşturma, düzenleme ve dönüştürme** (`mcp:render`) — Belgeye dosya da ekleyebilir ve belgeden dosya silebilir.
 - **Dönüştürmeleri durdurmaya izin ver** (`mcp:cancel`) — Sırada bekleyen ve devam eden dönüştürmeleri durdurabilir.
 - **Projelerin ve dönüştürme sonuçlarının silinmesine izin ver** (`mcp:delete`) — Revizyonları da silebilir, sonuçların saklama süresini ve son sürümü değiştirebilir.
+- **Kişisel yazı tiplerini indirmeye ve kaydetmeye izin ver** (`mcp:fonts:prepare`) — Uygulama Google Fonts ve diğer kaynaklarda yazı tipi arayıp kişisel kullanımınız için ekleyebilir. Bu seçeneği işaretlemezseniz ilgili araçlar listede görünmez. Varsayılan olarak kapalıdır. [v1.12.2 Stable sonrasındaki izin değişiklikleri](/tr/docs/updates/#permission-changes)
 
 Renderer’da görevleri iptal etme ve kayıtlı projelerle sonuçları silme izinlerini ayrı ayrı seçin. İkisi de başlangıçta kapalıdır. Silme için okuma veya işleme izni gerekir. Bu izni aynı anda verebilirsiniz. İzin eklemek için yeniden bağlanın. Yalnızca izin verilen araçlar listelenir. Liste eskiyse uygulamada yenileyin.
 
@@ -70,7 +71,7 @@ Eski Renderer sürümlerine HTTPS ile bağlanırken ağ geçidi yalnızca uygula
 
 Bir izin seçmeniz istenirse geri dönüp birini seçin. Eski bir aracıyla kod üzerinden bağlandığınızda Renderer, iptal kutusunu yalnızca uygulama isterse gösterir. Kutu başlangıçta işaretli değildir. Bu yolla silme izni veremezsiniz.
 
-Ağ geçidinde **Sunucu**, **Hesap** ve **İzinler** bilgilerini kontrol edip **Bağlantıyı onayla** seçeneğini kullanın.
+Ağ geçidinde **Sunucu**, **Hesap** ve **İzinler** bilgilerini kontrol edin. Adres veya hesap adı yoksa kimliği görmek için ilgili satırı genişletin. Bilgiler doğruysa **Bağlantıya izin ver** seçeneğini kullanın.
 
 **Bağlantıyı kontrol etmek için ilk mesaj**
 
@@ -106,6 +107,7 @@ Ağ geçidi bağlantı bilgilerini, hesap kimliklerini, Renderer sağlarsa gör�
 
 ## Sorun giderme {#接続できないとき}
 
+- HTTPS üzerinden oturum açtıktan sonra aynı anda iki özdeş onay sayfası açılırsa bağlantıyı yalnızca birinde onaylayın.
 - **Renderer bağlantısı doğrulanamadı** — Herkese açık HTTPS adresini, Renderer sürümünü ve aktarma ayarlarını kontrol edip yeniden deneyin.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Yöneticiden aracıyı ve Renderer’ı güncellemesini isteyin.
 - `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — İçe aktarma kapalı. Yöneticiden açmasını isteyin. [ChatGPT ekleri](/tr/docs/self-hosting/#chatgpt-attachments)

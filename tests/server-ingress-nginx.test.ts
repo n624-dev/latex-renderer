@@ -1,13 +1,15 @@
+import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  watch,
   writeFileSync,
   readFileSync,
   rmSync,
 } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tmpdir, uptime } from "node:os";
 import { createServer as httpServer } from "node:http";
 import { startFixtureServer, startNginx } from "./helpers/fixture-server.js";
 import { gunzipSync } from "node:zlib";
@@ -22,6 +24,7 @@ import {
   standaloneProbeAuthorization,
 } from "@latex-renderer/shared";
 import { renderServerIngressNginx } from "../packages/server-setup-core/src/index.mjs";
+import { ingressTemplateChallenge } from "../packages/server-setup-core/src/ingress-nginx.mjs";
 import { publicRoutingCases } from "./fixtures/public-routing.js";
 import { ingressTlsFixture } from "./fixtures/server-ingress.js";
 
@@ -46,7 +49,7 @@ function nginxHttpConfig(root: string, config: string, singleProcess = false) {
   return `daemon off;
 ${singleProcess ? "master_process off;" : ""}
 pid ${root}/pid;
-error_log stderr error;
+error_log stderr warn;
 events {}
 http {
   types { text/html html; text/css css; text/javascript js; application/json json; }
@@ -80,7 +83,7 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
     const compressed = config
       .split("  location ")
       .filter((block) => block.includes("gzip on;"));
-    expect(compressed).toHaveLength(2);
+    expect(compressed).toHaveLength(3);
     for (const block of compressed) {
       expect(block.split("{")[0]).toContain("assets");
       expect(block).toContain(
@@ -91,9 +94,18 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
     const routes = (value: string) =>
       value
         .split("\n")
-        .filter((line) => line.trim().startsWith("location "))
-        .map((line) => line.trim());
-    expect(routes(config)).toEqual(routes(existing));
+        .filter((line) => line.trimStart().startsWith("location "));
+    expect(existing).not.toContain("/auth/oidc/");
+    const expected = existing
+      .replace(
+        /\blimit_req zone=latex_renderer_(?:api_client|api_probe|login)(?= )/g,
+        "$&_v1_13_0",
+      )
+      .replace(
+        "  location ~ ^/auth(",
+        "  location = /auth/oidc/start {\n  location = /auth/oidc/callback {\n$&",
+      );
+    expect(routes(config)).toEqual(routes(expected));
     expect(
       renderServerIngressNginx({
         ...local,
@@ -264,11 +276,48 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         [3102, "admin"],
         [3104, "mcp"],
       ] as const;
+      const redirect = "https://id.example.test/?state=fixture-private-".padEnd(
+        16 * 1024,
+        "a",
+      );
+      const cookies = [
+        "first=fixture-private-one; Secure; HttpOnly",
+        "second=two; Secure; HttpOnly",
+      ];
+      const starts: {
+        path: string | undefined;
+        origin: string | undefined;
+        form: string;
+      }[] = [];
       const upstreams = new Map(
         services.map(([port, service]) => [
           port.toString(),
           httpServer((req, res) => {
             res.setHeader("X-Fixture-Upstream", service);
+            if (service === "admin" && req.headers["x-fixture-redirect"]) {
+              let form = "";
+              req.setEncoding("utf8");
+              req.on("data", (chunk: string) => {
+                form += chunk;
+              });
+              req.on("end", () => {
+                starts.push({
+                  path: req.url,
+                  origin: req.headers.origin,
+                  form,
+                });
+                // Exercise a response larger than the proxy buffers as well.
+                res
+                  .writeHead(req.method === "GET" ? 302 : 303, {
+                    Location: redirect,
+                    "Set-Cookie": cookies,
+                    "Cache-Control": "private, no-store",
+                    "Referrer-Policy": "no-referrer",
+                  })
+                  .end("x".repeat(512 * 1024));
+              });
+              return;
+            }
             res.setHeader("Content-Type", "application/json");
             res.end(
               JSON.stringify({
@@ -338,6 +387,12 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
           })
             // Keep the burst unchanged and make refill irrelevant to the assertions.
             .replaceAll("rate=120r/m;", "rate=1r/m;")
+            // Record only peer keys and response decisions, never request headers or URLs.
+            .replace(
+              "limit_req_status 429;",
+              `limit_req_status 429;
+  add_header X-Fixture-Rate "peer=$realip_remote_addr client=$latex_renderer_api_client_key probe=$latex_renderer_api_probe_key req=$limit_req_status conn=$limit_conn_status upstream=$upstream_status" always;`,
+            )
             .replaceAll(
               "http://unix:/run/latex-renderer-status/status.sock",
               `http://unix:${statusSocket}`,
@@ -383,17 +438,21 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         );
         child = proxy.child;
         let port = proxy.port;
+        const probePeer = "127.0.0.2";
+        const peerHistory: { decision: string; count: number }[] = [];
         const get = (
           headers: Record<string, string> = {},
           route = "/api/v1/ingress-fixture",
           method = "GET",
           localAddress = "127.0.0.1",
+          body?: string,
         ) =>
           new Promise<{
             status: number;
             body: string;
             bytes: Buffer;
             headers: import("node:http").IncomingHttpHeaders;
+            distinct: import("node:http").IncomingMessage["headersDistinct"];
           }>((resolve, reject) => {
             const call = request(
               {
@@ -404,6 +463,9 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
                 path: route,
                 method,
                 localAddress,
+                ...(headers["X-Fixture-Redirect"]
+                  ? { maxHeaderSize: 32 * 1024 }
+                  : {}),
                 headers: { Host: `localhost:${port}`, ...headers },
                 agent: false,
                 timeout: 10_000,
@@ -413,11 +475,27 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
                 response.on("data", (chunk: Buffer) => chunks.push(chunk));
                 response.on("end", () => {
                   const body = Buffer.concat(chunks);
+                  if (localAddress === probePeer) {
+                    const rateHeader =
+                      response.headers["x-fixture-rate"] ?? "no rate header";
+                    const rate = Array.isArray(rateHeader)
+                      ? rateHeader.join(", ")
+                      : rateHeader;
+                    const gateway =
+                      response.headers[
+                        standaloneGatewayHeader.toLowerCase()
+                      ] !== undefined;
+                    const decision = `${response.statusCode} ${rate} gatewayMarker=${gateway}`;
+                    const previous = peerHistory.at(-1);
+                    if (previous?.decision === decision) previous.count++;
+                    else peerHistory.push({ decision, count: 1 });
+                  }
                   resolve({
                     status: response.statusCode ?? 0,
                     body: body.toString(),
                     bytes: body,
                     headers: response.headers,
+                    distinct: response.headersDistinct,
                   });
                 });
               },
@@ -426,9 +504,150 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
             call.on("timeout", () =>
               call.destroy(new Error("fixture request timeout")),
             );
-            call.end();
+            call.end(body);
           });
         expect((await get()).status).toBe(200);
+        if (process.env.CI === "true") {
+          const start = "/auth/oidc/start";
+          const login = start + "?return_to=%2Fapp%2F&prompt=select_account";
+          const callback =
+            "/auth/oidc/callback?code=fixture-private-%2B&state=one&state=two";
+          const headers = {
+            Origin: `https://localhost:${port}`,
+            Cookie: "session=fixture-private-cookie",
+            "Content-Type": "application/x-www-form-urlencoded",
+            "X-Latex-Renderer-Client-IP": "203.0.113.1",
+            "X-Latex-Renderer-Template": "fixture-private-proof",
+          };
+          // Watch creation too: Nginx may unlink a temporary file immediately.
+          const writes: string[] = [];
+          const watchers = ["body", "proxy"].map((dir) =>
+            watch(join(root, dir), () => {
+              writes.push(dir);
+            }),
+          );
+          try {
+            const form = "pairing=fixture-private-form".padEnd(256, "x");
+            for (const body of [undefined, form]) {
+              const result = await get(
+                { ...headers, "X-Fixture-Redirect": "1" },
+                body ? start : login,
+                body ? "POST" : "GET",
+                "127.0.0.1",
+                body,
+              );
+              expect(result.status).toBe(body ? 303 : 302);
+              expect(result.bytes.length).toBe(512 * 1024);
+              expect(result.headers.location).toBe(redirect);
+              expect(result.headers["set-cookie"]).toEqual(cookies);
+              expect(result.headers["cache-control"]).toBe("private, no-store");
+              expect(result.headers["referrer-policy"]).toBe("no-referrer");
+              expect(result.headers["strict-transport-security"]).toBe(
+                "max-age=63072000",
+              );
+            }
+            expect(starts).toEqual([
+              { path: login, origin: headers.Origin, form: "" },
+              { path: start, origin: headers.Origin, form },
+            ]);
+            for (const path of [start, callback]) {
+              for (const framing of [
+                { "Content-Length": "257" },
+                { "Transfer-Encoding": "chunked" },
+              ]) {
+                const rejected = await get(
+                  { ...headers, ...framing },
+                  path,
+                  "POST",
+                  "127.0.0.1",
+                  form + "x",
+                );
+                expect(rejected.status).toBe(413);
+                expect(rejected.headers["x-fixture-upstream"]).toBeUndefined();
+              }
+            }
+            const forwarded = await get(headers, callback);
+            expect(forwarded.headers["x-fixture-upstream"]).toBe("admin");
+            const echoed = JSON.parse(forwarded.body) as {
+              headers: Record<string, string>;
+            };
+            expect(echoed).toMatchObject({
+              path: callback,
+              method: "GET",
+              headers: {
+                origin: headers.Origin,
+                cookie: headers.Cookie,
+                "x-latex-renderer-client-ip": "127.0.0.1",
+              },
+            });
+            expect(echoed.headers["x-latex-renderer-template"]).toBeUndefined();
+            expect(writes).toEqual([]);
+          } finally {
+            for (const watcher of watchers) watcher.close();
+          }
+        }
+        if (process.env.CI === "true") {
+          const review = {
+            ...local,
+            publicOrigin: `https://localhost:${port}`,
+          };
+          const challenge = ingressTemplateChallenge(review);
+          const name = "X-Latex-Renderer-Template";
+          const key = name.toLowerCase();
+          const input = challenge.headers[name];
+          const nonce = input.slice(65);
+          const wrong = { Host: "wrong.test" };
+          const response = await get({ ...wrong, ...challenge.headers });
+          expect(response.status).toBe(421);
+          expect(response.headers[key]).toBe(nonce);
+          expect(
+            JSON.stringify(response.headers) + response.body,
+          ).not.toContain(input.slice(0, 64));
+          expect(response.headers["strict-transport-security"]).toBe(
+            "max-age=63072000",
+          );
+          const replay = await get({ ...wrong, ...challenge.headers });
+          const fresh = ingressTemplateChallenge(review);
+          expect(replay.status).toBe(421);
+          expect(replay.headers[key]).toBe(nonce);
+          expect(
+            fresh.matches({
+              status: replay.status,
+              headers: { [key]: [replay.headers[key]] },
+            }),
+          ).toBe(false);
+          const other = ingressTemplateChallenge({
+            ...review,
+            listenAddress: "127.0.0.2",
+          });
+          for (const invalid of [
+            "",
+            nonce,
+            input.slice(0, 64),
+            other.headers[name],
+            input.toUpperCase(),
+            input + "0",
+            input.slice(0, -1),
+            input.slice(0, 65) + "arbitrary text",
+          ]) {
+            const denied = await get({ ...wrong, [name]: invalid });
+            expect(denied.status).toBe(421);
+            expect(denied.headers[key]).toBeUndefined();
+          }
+          const remote = await get(
+            { ...wrong, ...challenge.headers },
+            "/api/v1/health",
+            "GET",
+            probePeer,
+          );
+          expect(remote.status).toBe(421);
+          expect(remote.headers[key]).toBeUndefined();
+          const ordinary = await get(challenge.headers);
+          expect(ordinary.status).toBe(200);
+          expect(ordinary.headers[key]).toBeUndefined();
+          expect(ordinary.body).not.toContain(input);
+          expect(ordinary.body).not.toContain(key);
+        }
         const result = await get({
           "X-Forwarded-For": "203.0.113.5",
           "X-Latex-Renderer-Client-IP": "10.2.3.4",
@@ -453,6 +672,136 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         const health = await get({}, "/api/v1/health");
         expect(health.status).toBe(200);
         expect(JSON.parse(health.body)).toEqual({ status: "ok" });
+        const expectStaticSecurity = ({
+          distinct,
+        }: Awaited<ReturnType<typeof get>>) => {
+          expect(distinct["strict-transport-security"]).toEqual([
+            "max-age=63072000",
+          ]);
+          expect(distinct["content-security-policy"]).toEqual([
+            expect.stringContaining("frame-ancestors 'none'"),
+          ]);
+          expect(distinct["x-content-type-options"]).toEqual(["nosniff"]);
+          expect(distinct["x-frame-options"]).toEqual(["DENY"]);
+          expect(distinct["referrer-policy"]).toEqual(["no-referrer"]);
+        };
+        for (const path of ["/assets/site.js", "/docs/routing-fixture.html"]) {
+          const invalid = await get({ Range: "bytes=999999-" }, path);
+          expect(invalid.status).toBe(416);
+          expectStaticSecurity(invalid);
+          expect(invalid.headers["cache-control"] ?? "").not.toContain(
+            "immutable",
+          );
+        }
+        const digest = createHash("sha256")
+          .update(assetBody)
+          .digest("hex")
+          .slice(0, 24);
+        const directory = join(root, "assets", digest);
+        mkdirSync(directory);
+        for (const name of [...files, "login.js", "favicon.svg"]) {
+          const path = "/assets/" + digest + "/" + name;
+          writeFileSync(join(directory, name), assetBody);
+          const found = await get({}, path);
+          expect(found.status).toBe(200);
+          expectStaticSecurity(found);
+          expect(found.headers["cache-control"]).toBe(
+            "public, max-age=31536000, immutable",
+          );
+          expect(found.body).toBe(assetBody);
+          const absent = await get({}, path.replace(digest, "0".repeat(24)));
+          expect(absent.status).toBe(404);
+          expectStaticSecurity(absent);
+          expect(absent.headers["cache-control"]).toBeUndefined();
+        }
+        const fonts = join(root, "assets/fonts");
+        mkdirSync(fonts);
+        for (const ext of ["woff2", "css"]) {
+          const nameFor = (content: string) =>
+            "inter." +
+            createHash("sha256").update(content).digest("hex").slice(0, 16) +
+            "." +
+            ext;
+          const oldName = nameFor("old");
+          const newName = nameFor("new");
+          const url = (name: string) => "/assets/fonts/" + name;
+          writeFileSync(join(fonts, oldName), "old");
+          expect((await get({}, url(oldName))).body).toBe("old");
+          writeFileSync(join(fonts, newName), "new");
+          for (const name of [oldName, newName]) {
+            for (const method of ["GET", "HEAD"]) {
+              const response = await get({}, url(name), method);
+              expect(response.status).toBe(200);
+              expectStaticSecurity(response);
+              expect(response.body).toBe(
+                method === "HEAD" ? "" : name === oldName ? "old" : "new",
+              );
+              expect(response.headers["cache-control"]).toBe(
+                "public, max-age=31536000, immutable",
+              );
+              expect(response.headers["strict-transport-security"]).toBe(
+                "max-age=63072000",
+              );
+              expect(response.headers["content-security-policy"]).toContain(
+                "frame-ancestors 'none'",
+              );
+              expect(response.headers["x-content-type-options"]).toBe(
+                "nosniff",
+              );
+              expect(response.headers["x-frame-options"]).toBe("DENY");
+              expect(response.headers["referrer-policy"]).toBe("no-referrer");
+            }
+          }
+          const partial = await get({ Range: "bytes=0-1" }, url(oldName));
+          expect(partial.status).toBe(206);
+          expectStaticSecurity(partial);
+          expect(partial.body).toBe("ol");
+          expect(partial.headers["cache-control"]).toBeUndefined();
+          const error = await get({ Range: "bytes=1000-" }, url(oldName));
+          expect(error.status).toBe(416);
+          expectStaticSecurity(error);
+          expect(error.headers["content-range"]).toBe("bytes */3");
+          expect(error.headers["cache-control"]).toBeUndefined();
+          expect(error.headers["strict-transport-security"]).toBe(
+            "max-age=63072000",
+          );
+          expect(error.headers["content-security-policy"]).toContain(
+            "frame-ancestors 'none'",
+          );
+          const precondition = await get(
+            { "If-Match": '"unknown"' },
+            url(oldName),
+          );
+          expect(precondition.status).toBe(412);
+          expectStaticSecurity(precondition);
+          expect(precondition.headers["cache-control"]).toBeUndefined();
+          expect((await get({}, url(oldName))).headers["cache-control"]).toBe(
+            "public, max-age=31536000, immutable",
+          );
+          rmSync(join(fonts, oldName));
+          for (const method of ["GET", "HEAD"]) {
+            const missing = await get({}, url(oldName), method);
+            expect(missing.status).toBe(404);
+            expectStaticSecurity(missing);
+            expect(missing.headers["cache-control"]).toBeUndefined();
+            expect(missing.headers["strict-transport-security"]).toBe(
+              "max-age=63072000",
+            );
+          }
+          expect((await get({}, url(newName))).body).toBe("new");
+          for (const name of [
+            "inter." + ext,
+            "inter.0123456789abcde." + ext,
+            "inter.0123456789abcdef0." + ext,
+          ]) {
+            writeFileSync(join(fonts, name), "legacy");
+            const response = await get({}, url(name));
+            expect(response.headers["x-fixture-upstream"]).toBe("web");
+            expect(response.headers["cache-control"] ?? "").not.toContain(
+              "immutable",
+            );
+          }
+        }
         const gzip = { "Accept-Encoding": "gzip" };
         for (const file of files) {
           const response = await get(gzip, "/assets/" + file + "?v=previous");
@@ -510,21 +859,23 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
           }
         }
         const probeHeaders = { Authorization: standaloneProbeAuthorization };
-        const probePeer = "127.0.0.2";
         const gatewayPath = "/api/v1/environment";
+        const rateLabel = (bucket: string, index: number) =>
+          `${bucket} request #${index} from ${probePeer}, host uptime ${uptime()}s, responses through this request: ${JSON.stringify(peerHistory)}`;
         for (let count = 0; count < 21; count++) {
           const [method, target] = movedGatewayOperations[count] ?? [
             "GET",
             gatewayPath,
           ];
           const response = await get(probeHeaders, target, method, probePeer);
-          expect(response.status).toBe(401);
+          expect(response.status, rateLabel("diagnostic", count + 1)).toBe(401);
           expect(response.headers[standaloneGatewayHeader.toLowerCase()]).toBe(
             await standaloneGatewayMarker(method, target),
           );
         }
         expect(
           (await get(probeHeaders, gatewayPath, "GET", probePeer)).status,
+          rateLabel("diagnostic", 22),
         ).toBe(429);
         for (const [method, target] of movedGatewayOperations.slice(21)) {
           const response = await get(probeHeaders, target, method, "127.0.0.3");
@@ -533,11 +884,12 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
             await standaloneGatewayMarker(method, target),
           );
         }
-        for (let count = 0; count < 21; count++)
-          expect((await get({}, gatewayPath, "GET", probePeer)).status).toBe(
-            401,
+        for (let index = 1; index <= 22; index++) {
+          const response = await get({}, gatewayPath, "GET", probePeer);
+          expect(response.status, rateLabel("ordinary", index)).toBe(
+            index <= 21 ? 401 : 429,
           );
-        expect((await get({}, gatewayPath, "GET", probePeer)).status).toBe(429);
+        }
 
         const loginStatuses: number[] = [];
         for (let attempt = 0; attempt < 8; attempt++) {
@@ -547,7 +899,9 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         }
         expect(loginStatuses).toContain(429);
         expect((await get({}, "/admin/api/v1/me")).status).toBe(200);
-        expect((await get({ Host: "wrong.test" })).status).toBe(421);
+        const wrongHost = await get({ Host: "wrong.test" });
+        expect(wrongHost.status).toBe(421);
+        expect(wrongHost.headers["x-latex-renderer-template"]).toBeUndefined();
         // Give OpenSSL a fixture trust store with no Node-specific extra CA.
         const code = `import {checkIngressHttpsHealth} from ${JSON.stringify(new URL("../deploy/scripts/server-ingress.mjs", import.meta.url).href)};await checkIngressHttpsHealth(process.argv[1]);`;
         const trustedEnv: NodeJS.ProcessEnv = {
@@ -598,6 +952,22 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         expect((await get({}, "/health/rendering")).status).toBe(502);
         await closeUpstreams();
         expect((await get()).status).toBe(502);
+        if (process.env.CI === "true") {
+          for (const path of [
+            "/auth/oidc/start?return_to=fixture-private-return",
+            "/auth/oidc/callback?code=fixture-private-code",
+          ])
+            expect(
+              (await get({ Cookie: "session=fixture-private-cookie" }, path))
+                .status,
+            ).toBe(502);
+          const control = "/auth/oidc/start/other?control=visible";
+          expect((await get({}, control)).status).toBe(502);
+          await vi.waitUntil(() => proxy.output().includes(control));
+          expect(proxy.output()).not.toMatch(
+            /fixture-private|\/auth\/oidc\/(?:start|callback)[? ]/,
+          );
+        }
         // Prove LAN denial is not bypassed by an inherited realip configuration.
         child.kill("SIGTERM");
         await once(child, "exit");

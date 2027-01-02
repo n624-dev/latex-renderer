@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import { texTokens, groupEnd } from "@latex-renderer/shared/tex-tokens";
+import { staticEntrypointRequirements } from "./entrypoint-requirements.js";
 
 const include = /^(input|include|subfile)$/;
 const primitive = /^(font|jfont|tfont)$/;
@@ -26,6 +27,10 @@ export function metricCommand(command: string) {
   return primitive.test(key(command)) || nfss.test(key(command));
 }
 
+export function specCommand(command: string) {
+  return spec.test(key(command));
+}
+
 interface Request {
   path: string;
   command: string;
@@ -40,7 +45,10 @@ export async function fontRequests(
   main: string,
   paths: Set<string>,
   read: (path: string) => Promise<string>,
+  inspectPackages = false,
 ) {
+  const packages = new Map<string, number>();
+  const state = { generatesFiles: false };
   const pending = new Set([main]);
   const requests: Request[] = [];
   let truncated = false;
@@ -66,12 +74,32 @@ export async function fontRequests(
     try {
       tokens = texTokens(source, {
         maxTokens: 100000,
-        onFileContents: () => undefined,
+        onFileContents: () => {
+          state.generatesFiles = true;
+        },
       });
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       truncated = true;
       continue;
+    }
+    if (inspectPackages && path === main) {
+      const end = tokens.findIndex(
+        ({ value }, i) =>
+          value === "\\endinput" ||
+          ((value === "\\begin" || value === "\\end") &&
+            tokens[i + 2]?.value === "document"),
+      );
+      const preamble = staticEntrypointRequirements(
+        source,
+        false,
+        end < 0 ? tokens : tokens.slice(0, end),
+      );
+      if (!preamble.truncated) {
+        for (const item of preamble.items)
+          if (item.kind === "package" && !paths.has(item.name + ".sty"))
+            packages.set(item.name, item.line);
+      }
     }
     for (let i = 0; i < tokens.length; i++) {
       const token = tokens[i];
@@ -80,7 +108,11 @@ export async function fontRequests(
       if (!token?.value.startsWith("\\")) continue;
       const cmd = key(token.value);
       if (cmd === "endinput") break;
-      if (!include.test(cmd) && !metricCommand(token.value) && !spec.test(cmd))
+      if (
+        !include.test(cmd) &&
+        !metricCommand(token.value) &&
+        !specCommand(token.value)
+      )
         continue;
       if (requests.length >= 64) {
         truncated = true;
@@ -185,5 +217,6 @@ export async function fontRequests(
       }
     }
   }
-  return { requests, truncated };
+  if (state.generatesFiles) packages.clear();
+  return { requests, truncated, packages };
 }

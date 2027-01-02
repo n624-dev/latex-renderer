@@ -20,7 +20,7 @@ export function createAgentEnrollmentHandler(options: {
     if (!options.allowEnrollment(request))
       return reply({ error: "enrollment_rate_limited" }, 429);
     if (url.pathname === begin) {
-      if (request.body !== null)
+      if (!(await hasEmptyBody(request)))
         return reply({ error: "invalid_enrollment_request" }, 400);
       try {
         return reply({ nonce: options.enrollment.begin() }, 201);
@@ -41,6 +41,32 @@ export function createAgentEnrollmentHandler(options: {
       return reply({ error: "invalid_enrollment_proof" }, 400);
     }
   };
+}
+
+async function hasEmptyBody(request: Request): Promise<boolean> {
+  const length = request.headers.get("content-length");
+  if (request.bodyUsed || (length !== null && !/^0+$/.test(length)))
+    return false;
+  if (!request.body) return true;
+
+  // The HTTP adapter can supply a stream even for a bodyless POST.
+  try {
+    const reader = request.body.getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return true;
+        if (value.byteLength > 0) {
+          await reader.cancel();
+          return false;
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  } catch {
+    return false;
+  }
 }
 
 function reply(value: unknown, status: number): Response {

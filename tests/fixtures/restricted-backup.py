@@ -34,6 +34,9 @@ current.symlink_to("predecessor")
 (temporary / "predecessor").mkdir()
 prepare = Path("deploy/scripts/prepare-host.sh").read_text()
 publish = prepare[prepare.index("# Publish the self-contained reader"):prepare.index("if ! command -v sudo")]
+# Model root ownership with the fixture account, retaining the real directory mode check.
+assert publish.count("0:0:7[05][05]") == 1
+publish = publish.replace("0:0:7[05][05]", f"{os.geteuid()}:{os.getegid()}:7[05][05]")
 subprocess.run(["/bin/sh", "-eu", "-c", """
 install() {
     test "$1 $2 $3 $4 $5 $6" = '-o root -g root -m 0644'
@@ -46,6 +49,9 @@ install() {
 }
 """ + publish.replace("/etc/systemd", shlex.quote(str(system.parent)))], check=True,
     env={**os.environ, "source_root": os.getcwd(), "application_rollback": "", "system": str(system)})
+timer = "latex-renderer-ingress-completion.timer"
+assert os.readlink(system / "timers.target.wants" / timer) == f"../{timer}"
+assert (system / timer).is_file()
 unit = (system / "latex-renderer-sqlite-wal-reader.service").read_text().replace("\\\n", " ")
 assert "Requires=latex-renderer-sqlite-wal-reader.service" in (system / "latex-renderer-backup.service").read_text()
 reader = shlex.split(next(line[10:] for line in unit.splitlines() if line.startswith("ExecStart=")))

@@ -1,4 +1,7 @@
+import { appLabels } from "../../apps/admin-web/src/app-messages.js";
+import { checkInlineNotice } from "../helpers/browser-layout.js";
 import { localizedAppScript } from "../../apps/admin-web/src/assets/localized-app-script.js";
+import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import type { Browser, Page } from "playwright";
 import {
   browserSettings,
@@ -126,7 +129,7 @@ function pageData(kind: Kind, second: boolean): unknown {
   };
 }
 
-async function fixture(kind: Kind) {
+async function fixture(kind: Kind, locale: "ja" | "en" = "ja") {
   if (!browser) throw new Error("Browser not started");
   const page = await newTestPage(browser);
   pages.push(page);
@@ -147,7 +150,7 @@ async function fixture(kind: Kind) {
         contentType: "text/html",
         body:
           kind === "jobs"
-            ? appHistoryPage()
+            ? appHistoryPage(locale)
             : kind === "projects"
               ? appProjectsPage()
               : appProjectPage(),
@@ -158,7 +161,7 @@ async function fixture(kind: Kind) {
       await route.fulfill({
         contentType: "text/javascript",
         body: localizedAppScript(
-          "ja",
+          locale,
           kind === "jobs" ? "history" : "projects",
         ),
       });
@@ -169,7 +172,10 @@ async function fixture(kind: Kind) {
       return;
     }
     if (url.pathname === "/app/assets/site.js") {
-      await route.fulfill({ contentType: "text/javascript", body: "" });
+      await route.fulfill({
+        contentType: "text/javascript",
+        body: readBrowserAsset("site"),
+      });
       return;
     }
     if (url.pathname === "/auth/session") {
@@ -326,6 +332,23 @@ it("refreshes the latest conversion of a revision loaded on the second page", as
   const { page, errors, releaseSecond } = await fixture("revisions");
   releaseSecond();
   const older = pageData("revisions", true) as { revisions: object[] };
+  const font = "font_" + "c".repeat(32);
+  let reads = 0;
+  await page.route("**/revisions/revision_2/jobs?*", (route) => {
+    reads++;
+    return route.fulfill({
+      json: {
+        projectId,
+        revisionId: "revision_2",
+        fontEvidence: {
+          pinned: {
+            status: "recorded",
+            items: [{ id: font, name: "Second.ttf", version: "v1" }],
+          },
+        },
+      },
+    });
+  });
   const job = {
     id: "job_" + "a".repeat(32),
     status: "succeeded",
@@ -344,6 +367,7 @@ it("refreshes the latest conversion of a revision loaded on the second page", as
                 ...older,
                 revisions: older.revisions.map((revision) => ({
                   ...revision,
+                  fontIds: [font],
                   jobs: [job],
                   jobCount: 1,
                 })),
@@ -364,6 +388,11 @@ it("refreshes the latest conversion of a revision loaded on the second page", as
   await result.waitFor();
   expect(await result.getAttribute("href")).toBe("/app/jobs/" + job.id + "/");
   expect(await page.locator("#revisions tr").count()).toBe(2);
+  expect(reads).toBe(0);
+  await row.locator("summary").click();
+  await row.getByText("Second.ttf").waitFor();
+  expect(reads).toBe(1);
+  expect(await row.innerText()).not.toContain(font);
   expect(errors).toEqual([]);
 });
 
@@ -409,6 +438,45 @@ it("defers new conversions while focused and shows expired results without a PDF
     expect(await expired.textContent()).toContain("再変換できます");
     expect(await expired.locator("a[download]").count()).toBe(0);
     expect(await page.locator(".pager").textContent()).toContain("17");
+    const id = "job_" + "3".repeat(32),
+      font = "font_" + "2".repeat(32);
+    let reads = 0;
+    await page.route("**/app/api/v1/jobs/" + id, (route) =>
+      ++reads === 1
+        ? route.fulfill({
+            json: {
+              id,
+              fontIds: [font],
+              fontEvidence: {
+                pinned: {
+                  status: "recorded",
+                  items: [{ id: font, name: "Old.ttf", version: "v1" }],
+                },
+              },
+            },
+          })
+        : route.fulfill({ status: 404 }),
+    );
+    const menu = expired.locator(".menu");
+    const trigger = menu.locator("summary");
+    await trigger.click();
+    await menu.getByText("Old.ttf").waitFor();
+    expect(await menu.innerText()).toContain("v1");
+    expect(await menu.innerText()).not.toContain(font);
+    await trigger.click();
+    await menu
+      .locator(".pinned-fonts")
+      .filter({ hasText: "Old.ttf" })
+      .waitFor({ state: "detached" });
+    await trigger.click();
+    await menu
+      .getByText("バージョンを確認できません", { exact: false })
+      .waitFor();
+    expect(await menu.innerText()).not.toContain("Old.ttf");
+    expect(await menu.locator('[data-mutation="retry"]').isEnabled()).toBe(
+      true,
+    );
+    expect(reads).toBe(2);
     expect(errors).toEqual([]);
   } finally {
     releaseSecond();
@@ -494,47 +562,65 @@ it("adds older conversions in date order when the first page loses its newest ro
   }
 });
 
-it("keeps the last history and open actions through disconnection and recovery", async () => {
-  const { page, releaseSecond, errors } = await fixture("jobs");
-  try {
-    const menu = page.locator("#app-history details.menu");
-    await menu.locator("summary").click();
-    let failed = true;
-    const path = "**/app/api/v1/jobs?*";
-    await page.route(path, (route) =>
-      route.fulfill(
-        failed ? { status: 503 } : { json: pageData("jobs", false) },
-      ),
-    );
-    const refresh = () =>
-      Promise.all([
-        page.waitForResponse(path),
-        page.evaluate(() =>
-          document.dispatchEvent(new Event("visibilitychange")),
+for (const locale of ["ja", "en"] as const)
+  it(`keeps the ${locale} history and open actions through disconnection and recovery`, async () => {
+    const { page, releaseSecond, errors } = await fixture("jobs", locale);
+    const checkNotice = async () => {
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await checkInlineNotice(
+          page.locator("main > .livebar:not(.only-btn)"),
+          page.locator("#app-history"),
+        );
+      }
+    };
+    try {
+      const menu = page.locator("#app-history details.menu");
+      await menu.locator("summary").click();
+      let failed = true;
+      const path = "**/app/api/v1/jobs?*";
+      await page.route(path, (route) =>
+        route.fulfill(
+          failed ? { status: 503 } : { json: pageData("jobs", false) },
         ),
-      ]);
-    const timers = await holdLongTimers(page);
-    await refresh();
-    // Response headers arrive before the refresh controller counts the
-    // failure. Its first backoff is 10 seconds with 5% jitter.
-    await expect
-      .poll(async () =>
-        (await timers.delays()).some((ms) => ms >= 9500 && ms <= 10500),
-      )
-      .toBe(true);
-    await refresh();
-    await page.locator(".livebar.stale").waitFor();
-    expect(await menu.evaluate((node) => node.hasAttribute("open"))).toBe(true);
-    expect(await page.getByText("First job", { exact: true }).count()).toBe(1);
-    failed = false;
-    await refresh();
-    await page.getByText("接続が戻りました").waitFor();
-    expect(await menu.evaluate((node) => node.hasAttribute("open"))).toBe(true);
-    expect(errors).toEqual([]);
-  } finally {
-    releaseSecond();
-  }
-});
+      );
+      const refresh = () =>
+        Promise.all([
+          page.waitForResponse(path),
+          page.evaluate(() =>
+            document.dispatchEvent(new Event("visibilitychange")),
+          ),
+        ]);
+      const timers = await holdLongTimers(page);
+      await refresh();
+      // Response headers arrive before the refresh controller counts the
+      // failure. Its first backoff is 10 seconds with 5% jitter.
+      await expect
+        .poll(async () =>
+          (await timers.delays()).some((ms) => ms >= 9500 && ms <= 10500),
+        )
+        .toBe(true);
+      await refresh();
+      await page.locator(".livebar.stale").waitFor();
+      await checkNotice();
+      expect(await menu.evaluate((node) => node.hasAttribute("open"))).toBe(
+        true,
+      );
+      expect(await page.getByText("First job", { exact: true }).count()).toBe(
+        1,
+      );
+      failed = false;
+      await refresh();
+      await page.getByText(appLabels(locale)("backOnline")).waitFor();
+      await checkNotice();
+      expect(await menu.evaluate((node) => node.hasAttribute("open"))).toBe(
+        true,
+      );
+      expect(errors).toEqual([]);
+    } finally {
+      releaseSecond();
+    }
+  });
 
 it("keeps the selected Job status when requesting the next history page", async () => {
   const { page, releaseFirst, releaseSecond, errors } = await fixture("jobs");

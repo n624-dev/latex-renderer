@@ -105,6 +105,8 @@ function readProgress(value: unknown) {
     (step: unknown): step is Step =>
       record(step) &&
       typeof step.id === "string" &&
+      // Accept future step names, using the manager's grammar for display.
+      /^[a-z][a-z0-9-]{0,39}$/.test(step.id) &&
       typeof step.status === "string",
   );
   return {
@@ -194,11 +196,7 @@ export function createOperationProgress(
     log.setAttribute("role", "region");
     log.setAttribute("aria-label", adminMessage("detailedLog"));
     details.append(
-      element(
-        "summary",
-        "",
-        adminMessage(kind === "tex" ? "showDetailedLog" : "detailedLog"),
-      ),
+      element("summary", "", adminMessage("detailedLog")),
       identifier,
       error,
       copy,
@@ -266,7 +264,9 @@ export function createOperationProgress(
   }
 
   function stepDetails(step: Step, observedAt: number) {
-    const state = stepStates[step.status] ?? "unknown";
+    const state = Object.hasOwn(stepStates, step.status)
+      ? stepStates[step.status]
+      : undefined;
     const end = step.status === "running" ? observedAt : time(step.finishedAt);
     const received = size(step.receivedBytes);
     const total = size(step.totalBytes);
@@ -280,7 +280,7 @@ export function createOperationProgress(
             ).format(Math.min(received / total, 1))})`
           : bytes(received);
     return {
-      state: adminMessage(state),
+      state: adminMessage(state ?? "unknown"),
       time: duration(time(step.startedAt), end),
       size: transferred,
     };
@@ -318,7 +318,7 @@ export function createOperationProgress(
       stopped?.status === "failed" &&
       !["switch", "health", "finalize", "restore"].some(reached);
     const cause =
-      stopped?.status === "failed"
+      stopped?.status === "failed" && Object.hasOwn(causes, stopped.id)
         ? causes[stopped.id]
         : stopped?.status === "interrupted"
           ? "progressCauseInterrupted"
@@ -460,19 +460,27 @@ export function createOperationProgress(
       ? steps.findLast((step) => step.status === "running")
       : undefined;
     const stopped = pending || complete ? undefined : stoppedStep(steps);
-    card.status.hidden = stopped?.status === "failed";
+    // The application may have finished while its updater is still switching.
+    // Only the ordinary running state is repeated by the step heading.
+    card.status.hidden =
+      (Boolean(running) && operation.status === "running") ||
+      stopped?.status === "failed";
     setOptional(
       card.current,
-      running
-        ? stepLabel(running.id, rollback)
-        : stopped
-          ? adminMessage(
-              stopped.status === "failed"
-                ? "progressFailedStep"
-                : "progressLastStep",
-              { step: stepLabel(stopped.id, rollback) },
-            )
-          : "",
+      running?.id === "health"
+        ? adminMessage("progressCheckingOperation")
+        : running
+          ? adminMessage("progressRunningStep", {
+              step: stepLabel(running.id, rollback),
+            })
+          : stopped
+            ? adminMessage(
+                stopped.status === "failed"
+                  ? "progressFailedStep"
+                  : "progressLastStep",
+                { step: stepLabel(stopped.id, rollback) },
+              )
+            : "",
     );
     const versions = [progress?.from, progress?.to]
       .filter(Boolean)

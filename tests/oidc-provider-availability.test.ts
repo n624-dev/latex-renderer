@@ -12,6 +12,7 @@ import {
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import {
   BrowserAuthenticationService,
+  OIDC_STATE_COOKIE,
   OidcClient,
   oidcStateCookieName,
 } from "@latex-renderer/auth";
@@ -488,4 +489,142 @@ describe("OIDC provider availability", () => {
       expect(displayLocales).toHaveLength(18);
     },
   );
+
+  describe("in a browser window", () => {
+    const navigation = {
+      Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
+      "Sec-Fetch-Mode": "navigate",
+      "Sec-Fetch-Dest": "document",
+    };
+    const open = async (f: Awaited<ReturnType<typeof fixture>>) => {
+      const started = await f.app.request("/auth/oidc/start", {
+        headers: navigation,
+      });
+      const authorization = new URL(started.headers.get("Location") ?? "");
+      const state = authorization.searchParams.get("state") ?? "";
+      f.provider.nonce = authorization.searchParams.get("nonce") ?? "";
+      const own = `${oidcStateCookieName(state)}=${state}; ${OIDC_STATE_COOKIE}=${state}`;
+      return {
+        state,
+        back: (query: string, cookie = own) =>
+          f.app.request(`/auth/oidc/callback?state=${state}&${query}`, {
+            headers: { ...navigation, Cookie: cookie },
+          }),
+      };
+    };
+    const cleared = (response: Response) =>
+      response.headers.getSetCookie().map((cookie) => {
+        expect(cookie).toContain("Max-Age=0");
+        return cookie.split("=")[0];
+      });
+
+    it.each(["access_denied", "login_required", "<b>fixture</b>"])(
+      "returns to the login page when the provider answers %s",
+      async (error) => {
+        const f = await fixture();
+        const { state, back } = await open(f);
+        const response = await back(
+          `error=${encodeURIComponent(error)}&error_description=${providerMarker}`,
+        );
+        expect(response.status).toBe(303);
+        expect(response.headers.get("Location")).toBe(
+          "/login/?reason=incomplete",
+        );
+        expect(response.headers.get("Cache-Control")).toContain("no-store");
+        expect(cleared(response)).toEqual([
+          oidcStateCookieName(state),
+          OIDC_STATE_COOKIE,
+        ]);
+        expect(await response.text()).toBe("");
+        expect(f.logged().text).toContain("OIDC_LOGIN_REJECTED");
+        expect(f.logged().text).not.toContain(providerMarker);
+      },
+    );
+
+    it("keeps the cookies of another sign-in", async () => {
+      const f = await fixture();
+      const { back } = await open(f);
+      const other = "d".repeat(43);
+      const response = await back(
+        "error=access_denied",
+        `${oidcStateCookieName(other)}=${other}; ${OIDC_STATE_COOKIE}=${other}`,
+      );
+      expect(response.headers.get("Location")).toBe(
+        "/login/?reason=incomplete",
+      );
+      expect(cleared(response)).toEqual([]);
+    });
+
+    it("explains an expired sign-in and still requires its own state", async () => {
+      const f = await fixture();
+      const { state, back } = await open(f);
+      for (const cookie of [
+        "",
+        `${oidcStateCookieName(state)}=${"c".repeat(43)}`,
+      ]) {
+        const response = await back("code=fixture-code", cookie);
+        expect(response.status).toBe(303);
+        expect(response.headers.get("Location")).toBe("/login/?reason=timeout");
+        expect(cleared(response)).toEqual([]);
+      }
+      expect(f.provider.requests).not.toContain("token");
+      expect((await back("code=fixture-code")).headers.get("Location")).toBe(
+        "/app/",
+      );
+      // The completed sign-in consumed its state.
+      expect((await back("code=fixture-code")).headers.get("Location")).toBe(
+        "/login/?reason=timeout",
+      );
+    });
+
+    it.each([
+      [unreachable, "unavailable"],
+      [status(400), "incomplete"],
+      [status(404), "incomplete"],
+      [redirects, "contact"],
+    ] as const)(
+      "explains a failed token exchange (%#)",
+      async (fault, reason) => {
+        const f = await fixture();
+        const { back } = await open(f);
+        f.provider.faults.token = fault;
+        const response = await back("code=fixture-code");
+        expect(response.status).toBe(303);
+        expect(response.headers.get("Location")).toBe(
+          "/login/?reason=" + reason,
+        );
+        expect(cleared(response)).toHaveLength(2);
+      },
+    );
+
+    it("keeps a safe return page when sign-in cannot start", async () => {
+      const { app, provider } = await fixture();
+      provider.faults.discovery = unreachable;
+      for (const [target, kept] of [
+        ["/app/history/", "%2Fapp%2Fhistory%2F"],
+        ["https://other.example.test/", "%2Fapp%2F"],
+      ] as const) {
+        const response = await app.request(
+          "/auth/oidc/start?return_to=" + encodeURIComponent(target),
+          { headers: navigation },
+        );
+        expect(response.status).toBe(303);
+        expect(response.headers.get("Location")).toBe(
+          "/login/?reason=unavailable&return_to=" + kept,
+        );
+      }
+    });
+
+    it("keeps the JSON error for a request made by a script", async () => {
+      const { app } = await fixture();
+      const response = await app.request(
+        "/auth/oidc/callback?error=access_denied",
+        { headers: { ...navigation, "Sec-Fetch-Mode": "cors" } },
+      );
+      expect(response.status).toBe(401);
+      expect(await errorOf(response)).toMatchObject({
+        code: "OIDC_LOGIN_REJECTED",
+      });
+    });
+  });
 });

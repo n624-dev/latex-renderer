@@ -55,6 +55,98 @@ describe("documentation implementation contracts", () => {
     expect(read("DEPLOYMENT.md")).toContain(`Migration ${latest}`);
   });
 
+  it("links the numbered font retention migration and its recovery policy", () => {
+    const name = readdirSync(
+      new URL("../deploy/migrations/", import.meta.url),
+    ).find((file) => file.endsWith("_font_generation_retention.sql"));
+    if (!name) throw new Error("Missing font retention migration");
+    const number = name.slice(0, 3);
+    expect(read("MIGRATIONS.md")).toContain(
+      `## Migration ${number}: Font generation retention`,
+    );
+    for (const path of ["DEPLOYMENT.md", "deploy/migrations/README.md"])
+      expect(read(path)).toContain(
+        `MIGRATIONS.md#migration-${number}-font-generation-retention`,
+      );
+    for (const path of ["MIGRATIONS.md", "BACKUP_RESTORE.md"])
+      expect(read(path)).toContain(
+        "docs/font-supply-contract.md#b19-final-reference-accounting",
+      );
+    expect(read("docs/font-supply-contract.md")).toContain(
+      "30 continuous days",
+    );
+    expect(read("BACKUP_RESTORE.md")).toContain(
+      "Daily backups leave the 30-day clock running",
+    );
+  });
+
+  it("separates host requirements from font defaults and offline checks", () => {
+    const deployment = read("DEPLOYMENT.md");
+    for (const anchor of [
+      "host-setup",
+      "update-authorization",
+      "retirement-and-rollback",
+    ])
+      expect(deployment).toContain("docs/font-fetch.md#" + anchor);
+    expect(deployment).toContain("30 continuous days without references");
+    const host = read("docs/font-fetch.md");
+    expect(host).toContain("`enabled` and `normalUpdates`");
+    expect(host).toContain(
+      "30 continuous days without references on both clocks",
+    );
+    expect(host).not.toMatch(/(?:update|retry|coverage|finished)\.json/);
+    const api = read("openapi/admin.openapi.yaml");
+    const retirement = api
+      .split("    FontUpdateView:")[1]
+      ?.split("historyTruncated:")[0];
+    expect(retirement).toContain("30 continuous days without references");
+    expect(retirement).toContain("finish reading fonts");
+    expect(retirement).toContain("The same archive must pass verification.");
+    expect(retirement).toContain(
+      "Retirement does not wait for external upload.",
+    );
+    expect(retirement).toContain(
+      "Upload failures still trigger notifications.",
+    );
+    const changes = read("CHANGELOG.md").split(/^## [0-9]/m)[0] ?? "";
+    for (const doc of [changes, deployment]) {
+      expect(doc).toContain(
+        "matching backup creation and verification records",
+      );
+      expect(doc).toContain("archive creation, inspection and publication");
+      expect(doc).toContain("the end of font reads");
+      expect(doc).toContain(
+        "An ongoing or failed upload does not block retirement.",
+      );
+      expect(doc).toContain("Upload failures still trigger notifications.");
+      expect(doc).toMatch(/owner (?:enables|to enable)(?: both)? the\s+target/);
+      expect(doc).toContain(
+        "successful scheduled check less than 24 hours old",
+      );
+    }
+    for (const doc of [
+      deployment,
+      changes,
+      read("MIGRATIONS.md"),
+      read("BACKUP_RESTORE.md"),
+      read("ADMIN_GUIDE.md"),
+      read("CLI_GUIDE.md"),
+      host,
+      read("docs/admin-cli-contract.md"),
+      api,
+    ]) {
+      expect(doc).not.toMatch(
+        /all backup processes|any child process may still be running|shared lock from creation through upload/i,
+      );
+      expect(doc).not.toMatch(
+        /requires? separate authorization|independent backup (?:evidence|observer|verification)|no issuer for weekly|do not issue weekly font|separate issuer of update permissions/i,
+      );
+      expect(doc).not.toMatch(
+        /(?:External (?:font )?acquisition|Production (?:retirement|updates)|Collection|Automatic font updates) remains? disabled|External downloads stay off|Fontsource acquisition is disabled/i,
+      );
+    }
+  });
+
   it("documents every canonical Gateway Worker route", () => {
     const routes = gatewayWorkerPatterns().filter((pattern) =>
       pattern.startsWith("latex.example.com/api/v1/"),
@@ -206,10 +298,12 @@ describe("documentation implementation contracts", () => {
     );
   });
 
-  it("documents the Admin Web limits for ZIPs generated from grouped files", () => {
+  it("documents the App Web limits for ZIPs generated from grouped files", () => {
     const row = read("RESOURCE_LIMITS.md")
       .split("\n")
-      .find((line) => line.startsWith("| Admin Web, ZIP,"));
+      .find((line) =>
+        line.startsWith("| App Web, grouped files and delegated conversions"),
+      );
     const transportLimits = row?.split("|")[3];
 
     expect(transportLimits).toContain(

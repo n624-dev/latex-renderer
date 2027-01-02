@@ -4,10 +4,10 @@ category: Hospedagem própria
 title: Assistente de configuração do servidor
 description: Configure autenticação, HTTPS e limites de execução em um servidor preparado usando um navegador ou terminal.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "09e46cefadab"
-translatedFrom: "2d7dc3f7b833"
+revision: "6fee099e7308"
+translatedFrom: "7d08ec0dafc0"
 ---
 
 ## Escolher o procedimento {#どの手順を使うか}
@@ -50,6 +50,18 @@ Por padrão, ativado no Access e desativado no OIDC. `authentication.accessReque
 
 Se o assistente avisar que não foi possível gravar no log de auditoria, verifique o resultado da operação. A falha na gravação não desfaz as alterações já aplicadas.
 
+Em um servidor independente já instalado, abra **Atualizar a configuração HTTPS gerenciada pelo assistente** na visão geral do navegador ou no menu do terminal. Você pode desativar ou reativar as atualizações da configuração do Nginx dedicado se o gerenciamento for verificado. Um arquivo antigo sem registro exige correspondência exata e uma única confirmação do administrador. Se você gerencia o arquivo, não confirme. A política é salva para futuras atualizações. A configuração ativa do Nginx permanece igual.
+
+[Admin Web](/admin/system/) — **Gestão da configuração HTTPS**
+
+`n624-latex admin system status --json` mostra o estado da gestão de HTTPS. Se o serviço de atualização não puder verificar o estado atual, aparece `unavailable`. `managed` por si só não autoriza atualizações automáticas. Continue gerenciando seu próprio proxy separadamente.
+
+- Consultar a política no servidor — `sudo n624-latex server config ingress-policy status --format text`
+- Verificar após interrupção da configuração — `sudo n624-latex server config status`
+- Somente se for preciso recuperar a configuração — `sudo n624-latex server config recover`
+
+Se houver recarga pendente ou conflito entre registros, pare e preserve os registros para análise local.
+
 ## Revisar uma alteração interrompida {#中断した変更を確認する}
 
 - Se perder a conexão depois de começar a aplicar as alterações, primeiro confira o resultado da mesma operação.
@@ -66,6 +78,10 @@ Abra uma categoria e selecione as configurações que deseja alterar. Pressione 
 
 A configuração inicial mostra requisitos e espaço livre. Você pode registrar o agente ou pular essa etapa. No servidor instalado, consulte o estado e a recuperação após atualizar, gerencie o agente ou escolha a recuperação local. Confira o alvo antes de digitar `APPLY`. Revogar todas as chaves externas também desativa as de renderização. Em `n624-latex admin`, escolha `tex` → `history` para ver motivos e resultados.
 
+No terminal, omita `--approval` em `config apply`, ao mudar o relé HTTPS ou ao trocar ou remover chaves de tickets. Confira o plano e digite `y` para aplicar. Em `restore apply`, digite o nome exato do backup.
+
+Se a restauração for interrompida, escolha `RECOVER` no menu de restauração e digite `RECOVER` para confirmar, mesmo que a lista não carregue.
+
 ### Configuração não interativa {#non-interactive-server-settings}
 
 Use estes comandos para a primeira instalação com HTTPS próprio ou Cloudflare e para alterar autenticação, publicação, limites e inatividade. Consulte o esquema e confira as mudanças e seus efeitos. Guarde o ID retornado em `approval` e repita a mesma alteração.
@@ -79,6 +95,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 A saída padrão é JSON. Use `--format text` para ver tabelas. Os códigos de saída são 0 para sucesso, 2 para entrada ou aprovação inválida, 3 para autenticação ou permissões, 4 para falha e 5 quando é necessária recuperação. Após uma interrupção, consulte `server config status` e use `server config recover` se necessário. Prepare o proprietário com `server auth prepare-owner` antes de mudar de método. Forneça segredos pela entrada padrão ou por arquivos privados. [Primeira instalação, entradas privadas e referência JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Recuperação interativa do login {#interactive-auth-recovery}
+
+Consulte o OIDC com `server auth oidc status`. No terminal, use `server auth oidc confirm --owner-id ID` para aprovar um novo login do proprietário ou `server auth oidc discard` para excluir a cópia local anterior. Se um segredo vazar, revogue-o imediatamente no provedor. Exclua a cópia local armazenada.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Use um terminal privado de root sem gravação. Para OIDC, desative antes o registro de corpos, consultas, cabeçalhos e respostas na borda. Digite `POLICY` para restaurar a política de login anterior ou `RETAINED` para restaurar o segredo OIDC anterior confirmado. A entrada fica oculta. `Ctrl+C` cancela antes da aprovação.
+
+**OIDC**  Em uma janela privada, abra `/login/recovery/` no site público confiável. Confira o host e a porta HTTPS antes de inserir o código de uso único. Confira o endereço do provedor antes de entrar.
 
 ### Alterar o limite da fila em um servidor em execução {#稼働中のキュー上限を変更する}
 
@@ -95,7 +121,7 @@ Este comando remove a substituição e restaura o padrão do host.
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-[Definições](/admin/settings/) → **Comprimento máximo da fila** → **Editar**. Para remover a substituição, escolha **Restaurar o valor padrão do servidor**, informe um motivo e confirme. Definir ou remover uma substituição exige acesso de gravação à Admin API. Somente um proprietário pode aumentar um limite.
+[Definições](/admin/settings/) → **Limite de tarefas em espera** → **Editar**. Para remover a substituição, escolha **Restaurar o valor padrão do servidor**, informe um motivo e confirme. Definir ou remover uma substituição exige acesso de gravação à Admin API. Somente um proprietário pode aumentar um limite.
 
 Em Administração → Usuários, abra **Uso e limites** para ver o armazenamento e as tarefas em aberto, os limites e sua origem. Apenas proprietários podem aumentar os limites, inclusive ao restaurar o padrão. A redução preserva os arquivos e as tarefas aceitas. Cada usuário pode consultar seus limites em Armazenamento ou com `n624-latex projects storage <project-id>`.
 
@@ -177,6 +203,8 @@ A [página Sistema](/admin/system/) mostra se o limite está ativo. Só um propr
 - **Dados a alterar** — Resultados (`outputs`) / Ficheiros de entrada (`sources`)
 - **Aplica-se a** — Um usuário (`--user <user-id>`) / Todos os usuários
 
+Na administração, pesquise pelo nome e selecione o usuário.
+
 Na administração, você pode pular uma página sem alterá-la. Apenas os prazos incluídos na contagem desta página serão encurtados. Se os dados mudarem, revise a mesma página e confirme o novo plano.
 
 ```sh
@@ -204,6 +232,8 @@ n624-latex server config preview --set operator.allowProjectArtifactPinning=allo
 API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Em [Definições na administração](/admin/settings/), confira os valores atuais e visualize o impacto das mudanças. Também é possível usar `n624-latex admin system config preview <key> [value]`. Configure separadamente a retenção dos resultados avulsos, dos resultados de projetos e das fontes avulsas. Cada novo trabalho registra esses valores na admissão. As prévias de rascunhos também registram as configurações de retenção no momento da aceitação. Aplica-se aos novos trabalhos aceitos. Na limpeza de registros antigos sem valor registrado, vale o padrão do host. Consulte a [retenção dos resultados e a proteção dos downloads](/pt/docs/api/#render-retention).
+
+Se o prazo de conservação estiver em horas, introduza 336 para 14 dias. Antes de guardar, selecione **Rever alterações**.
 
 ### Versões anteriores e instalações manuais {#旧版-手動配置の場合}
 
@@ -242,9 +272,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Recuperação pendente — `sudo n624-latex server config recover`
 
+## Definições e requisitos dos tipos de letra {#font-status}
+
+Num servidor já instalado, a opção **Definições e requisitos dos tipos de letra** no menu do terminal indica como consultar as atualizações.
+
+**Inicie sessão como administrador → [Tipos de letra](/admin/fonts/) → Transferência de tipos de letra externos**
+
+As transferências e o acesso dos utilizadores comuns estão desativados por predefinição. Apenas o Google Fonts está pré-selecionado. Pode adicionar ficheiros mesmo com as transferências desativadas.
+
+Escolha as origens, permita as transferências e guarde as definições. Autorize separadamente o acesso dos utilizadores comuns.
+
+Somente administradores podem usar o Fontsource no navegador. No MCP, usuários comuns com permissão de download também podem selecionar o Fontsource na busca. Após uma restauração, as duas opções ficam suspensas até a verificação.
+
+[Confira seus itens para atualização e o histórico](/pt/docs/updates/#font-updates)
+
 ## Envio de notificações {#notification-delivery}
 
 O envio vem desativado. Após a instalação, o proprietário do servidor pode escolher eventos por destino no navegador ou terminal, salvar e enviar um teste. Use HTTPS com chave HMAC de pelo menos 32 caracteres ou SMTP. Para SMTP, escolha TLS desde o início (geralmente na porta 465) ou STARTTLS (geralmente na porta 587).
+
+Selecione cada evento de fonte separadamente. Os nomes de fontes pessoais, arquivos, documentos e projetos são omitidos.
 
 Escolha os eventos. Deixe todos os campos do destino em branco para mantê-lo. Alterar ou desativar o destino apaga as mensagens pendentes. Se você mantiver o destino, só serão excluídas as mensagens pendentes dos eventos desmarcados.
 
@@ -255,6 +301,22 @@ Se o teste está na fila, o servidor o aceitou. Confirme o recebimento no destin
 Se o destino salvo ou os eventos deste canal mudarem durante a revisão, o assistente cancela o salvamento, a desativação ou o teste. Reabra as configurações de envio de notificações e confira os valores atuais.
 
 O servidor avisa quando um problema surge ou é resolvido, com até cinco tentativas. Os proprietários podem verificar falhas e a fila, corrigir as configurações e enviar um teste.
+
+**Webhook (JSON)**
+
+| Campo | Significado |
+| --- | --- |
+| `id` | ID do evento |
+| `kind` | Tipo de notificação |
+| `state` | Estado |
+| `severity` | Gravidade |
+| `time` | Data e hora |
+| `text` | Mensagem |
+| `link` | Link para notificações |
+| `backupFailure` | [Motivo da falha (opcional)](/pt/docs/backups/). Exemplo — `data_growth` (O volume de dados aumentou durante o backup) |
+| `nextBackupAt` | Próximo backup automático (UTC, opcional) |
+
+Apenas eventos `backup_failed` no estado `opened` podem incluir os dois últimos campos.
 
 ```sh
 sudo n624-latex server notifications status

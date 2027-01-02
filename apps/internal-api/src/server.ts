@@ -7,6 +7,7 @@ import {
 } from "../../../deploy/scripts/http-idle-server.mjs";
 import { ApiKeyService } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
+import { fontPeerUid } from "@latex-renderer/database/font-handoff";
 import { loadSigningKeyRing, TicketService } from "@latex-renderer/ticket";
 import {
   loadResourceLimits,
@@ -37,7 +38,10 @@ const signingKeys = loadSigningKeyRing(
   process.env.TICKET_SIGNING_KEY_FILE,
 );
 const sourceLimits = loadResourceLimits(process.env);
+const shutdown = new AbortController();
 const app = createInternalApp({
+  shutdown: shutdown.signal,
+  fontInspection: { workerUid: fontPeerUid("api") },
   database,
   apiKeys: new ApiKeyService(database, new Map([[pepperId, pepper]]), pepperId),
   tickets: new TicketService(
@@ -96,7 +100,10 @@ startHttpService(
     activity,
     port,
     name: "internal_api",
-    onIdle: () => database.close(),
+    onIdle: () => {
+      shutdown.abort();
+      database.close();
+    },
     onListening: (info) => {
       console.log(
         JSON.stringify({

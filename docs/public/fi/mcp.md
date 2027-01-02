@@ -4,10 +4,10 @@ category: Tekoäly ja MCP
 title: Tekoäly-yhteydet (Tämä sivusto)
 description: Yhdistä etä-MCP:hen OAuthilla tai käsittele paikallisia tiedostoja paikallisen MCP:n avulla.
 navOrder: 45
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "d0bd160e1e55"
-translatedFrom: "604efe4c6957"
+revision: "466d582c6e5d"
+translatedFrom: "62b7e0f30181"
 ---
 
 Noudata näitä ohjeita, jos sinulla on tili tällä sivustolla. [Tekoäly-yhteydet (Oma palvelin)](/fi/docs/ai-connections/)
@@ -33,6 +33,7 @@ Oletukset ovat `mcp:read` ja `mcp:render`.
 - **Asiakirjojen luonti, muokkaus ja muunto** (`mcp:render`) — Sovellus voi myös lisätä tiedostoja asiakirjaan ja poistaa niitä siitä.
 - **Salli muunnosten keskeyttäminen** (`mcp:cancel`) — Sovellus voi pysäyttää jonossa olevat ja käynnissä olevat muunnokset.
 - **Salli projektien ja muunnostulosten poistaminen** (`mcp:delete`) — Sovellus voi myös poistaa muokkausversioita, muuttaa tulosten säilytysaikaa ja valita lopullisen version.
+- **Salli henkilökohtaisten fonttien lataus ja rekisteröinti** (`mcp:fonts:prepare`) — Sovellus voi etsiä fontteja Google Fontsista ja muista lähteistä ja lisätä niitä omaan käyttöösi. Jos et valitse tätä, siihen liittyvät työkalut eivät näy luettelossa. Oletuksena pois käytöstä.
 
 Valitse Rendererissä erikseen, saako sovellus peruuttaa töitä tai poistaa tallennettuja projekteja ja tuloksia. Molemmat valinnat ovat oletuksena pois käytöstä. Poistaminen vaatii luku- tai renderöintioikeuden, jonka voit myöntää samalla. Lisää oikeuksia muodostamalla yhteys uudelleen. Vain sallitut työkalut näkyvät. Jos luettelo on vanha, päivitä se sovelluksessa. Jos sinua pyydetään valitsemaan käyttöoikeus, palaa takaisin ja valitse yksi.
 
@@ -156,6 +157,7 @@ Anna teksti avustajalle PDF:n ja SVG:n tuottamista, virheiden selvittämistä, s
 > - **Henkilöllisyys ja käyttöoikeudet.** `get_profile` palauttaa vain kirjautuneen käyttäjän pysyvän läpinäkymättömän tunnisteen. Se säilyy tunnisteiden uusimisessa ja uudelleenyhdistämisessä eikä sisällä sähköpostia tai näyttönimeä. Työkaluluettelo kertoo kunkin työkalun OAuth-oikeudet, ja työkalu tarkistaa ne suorituksen yhteydessä.
 > - **Projektit ja versiot.** Luo kohde työkalulla `create_project` ja tallenna valmis syöte pysyväksi versioksi työkalulla `attach_project_revision`. Muokkaa työkalulla `update_project_file` tai `delete_project_file`, jotta uusi syöte ja versio tallentuvat yhdessä ja aiempi säilyy. `render_project_revision` luo historiaan sidotun muunnostyön. Verkkosovellus, komentorivityökalu ja julkinen API käyttävät samoja käyttäjäkohtaisia projekteja. Tilapäisiä syötteitä ja töitä voi käyttää rinnalla. Poista tietoja vain käyttäjän nimenomaisesta pyynnöstä.
 > - **PDF:n varhainen saatavuus ja SVG:n uudelleenyritys.** Lataa PDF heti, kun se on valmis. `stages.pdf` ja `stages.svg` kertovat kummankin vaiheen tuloksen ja työn tila kokonaistuloksen. Jos vain SVG epäonnistuu, `retry_svg_render` toistaa SVG-muodostuksen ja säilyttää PDF:n, työn tunnuksen ja syötteen. Käytä pyynnön toistossa samaa `idempotencyKey`-arvoa ja uudessa yrityksessä eri arvoa. Yrityksiä sallitaan ensimmäinen mukaan lukien enintään kahdeksan, eikä PDF:n säilytysaika pitene. Käytä vanhoille, tarkistuspisteettömille töille työkalua `retry_render`. Anna työkalussa `get_render_diagnostics` kentän `stage` arvoksi `pdf` tai `svg` lukeaksesi vaiheen lokin. Jos jätät kentän pois, SVG-virhe on ensisijainen.
+> - **`create_render`** Renderöi `inlineSource`-kentän lyhyen LaTeX-tekstin. Vaihtoehtoina ovat oma `sourceId` tai omistajalle rajattu `sourceRef`. Paikallisia tiedostopolkuja ei hyväksytä. `inlineSource` hyväksyy enintään 65 536 tavua UTF-8-koodattua TeXiä. Suuremmat syötteet tai useat tiedostot vaativat `create_source`-toiminnon tai siirron osissa. `outputs` on valinnainen lista, oletus `["pdf"]`. `pdf` on pakollinen ja `svg` valinnainen. Ei toistoja.
 > - Toiminnoissa `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` saat tuloksen uudelleen samoilla syötteillä ja avaimella `idempotencyKey` 24 tunnin kuluessa. Sen jälkeen saat virheen `IDEMPOTENCY_EXPIRED` seitsemänteen päivään asti. Käytä uudelle toiminnolle uutta avainta. `retry_render` toimii vanhentuneelle työlle, jos lähde on saatavilla. Vapauta tilaa virheen `STORAGE_PRESSURE` (`503`) yhteydessä.
 > - **Esikatselut ja resurssit.** Aluksi luodaan ensimmäinen sivu. Pyydä muita sivuja työkalulla `get_render_preview` tai esikatseluresurssilla. Jos sivua valmistellaan, pyydä samaa työtä ja sivua uudelleen. Myös vanhat työt, joiden kaikki sivut on jo tehty, ovat tuettuja. `previewPages` ja PDF:n `pageCount` ilmoittavat sivumäärän. Tiedostoluettelo ilmoittaa todelliset koot ja SHA-256-tiivisteet vain olemassa oleville tiedostoille. Yhteensopivat asiakkaat voivat noutaa kokonaiset PDF:t, lokit ja SVG:t resurssien kautta. Katso [MCP-tulokset ja -resurssit](/fi/docs/reference/#mcpの結果とresource).
 > - **Työnkulku ja ympäristöhaut.** Avaamatta verkkosovellusta voit edetä järjestyksessä `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` tai `get_render_preview` → syötteen korjaus → `retry_render` tai uusi muunnos → resurssin luku. Verkkolinkki on ihmisen tarkastelua varten. Tarkista käytettävissä olevat moottorit ja tulosmuodot työkalulla `get_renderer_capabilities`. Oletusmoottori on `lualatex`. Paketti- ja fonttihaut palauttavat enintään 50 tulosta ja jatkokohdistimen vain, jos tuloksia on lisää.
@@ -184,6 +186,8 @@ Anna `idempotencyKey` työkalulle `create_project`. Jos vastaus katoaa, yritä u
 | [Tekoäly-yhteydet](/fi/docs/ai-connections/) | Yhteyskohtainen hyväksyntä | Luonti, renderöinti ja lataus |
 
 Tarkista työkalut ja `get_renderer_capabilities`. Paikallisesti jokainen aktiivinen renderöintiavain näyttää saatavuuden ja vaihtoehdot. Ilman raporttia tukea ei voi varmistaa. Ympäristö ja ZIP-rajat vaativat oikeuden `render:create`. Katso oikeudet alta.
+
+`render:fonts:prepare` — Local MCP voi noutaa ja rekisteröidä vain avaimen omistajan yksityisiä fontteja. Ilman tätä valintaa työkalu ei näy luettelossa. Työkalu vaatii myös oikeudet `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Avaimen vaihto, päivitys tai yhteyden muodostaminen uudelleen ei lisää oikeutta nykyisiin avaimiin. [Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen](/fi/docs/updates/#permission-changes)
 
 ## Paikallisten tiedostojen käsitteleminen {#ローカルファイルを直接扱う}
 
@@ -278,6 +282,14 @@ Lue `get_authoring_guide`, `local`. Tarkista diagnostiikka ja kaikki sivut (`get
 
 ## Lisäfontit {#追加フォント}
 
+**`prepare_personal_fonts`** — `search` hakee nimellä tai GitHubin omistaja/tietovarasto-parilla. `select` tarkistaa fontin indeksin (alkaen 0) ja Fontsource-palvelun `subset`-arvon mukaan. `confirm` rekisteröi omaan käyttöön uusimmilla `reference`- ja `digest`-arvoilla. `result` palauttaa `fontIds`-tunnisteet muunnosta varten.
+
+Remote MCP ja julkinen MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Lataaminen vaatii ylläpitäjän luvan ja oman valintasi. Voit lisätä fontteja vain omaan käyttöön. Yhdistämisen jälkeen erillistä hyväksyntäsivua ei tarvita.
+
+Google Fonts, GitHub Releases, Fontsource — [Fonttien asetukset ja vaatimukset](/fi/docs/server-setup/#font-status)
+
 Local MCP:n `operationAvailability` kertoo, voitko hakea fontteja suoritusympäristöstä (`search_fonts`), katsoa rekisteröityjen fonttien luetteloa ja tietoja (`search_fonts.registered`) tai tarkistaa riippuvuuksia (`search_fonts.check`). Kutsu kaikissa tapauksissa työkalua `search_fonts`.
 
 Saat fontIds-tunnukset käyttämällä asetusta collection=registered ilman query-parametria. `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). Käytä julkisessa yhdyskäytävässä `fontIds`-kentässä saman yhteyden palauttamia viitteitä.
@@ -293,6 +305,8 @@ Saman perheen Regular ja Bold voivat olla eri tiedostoissa. Käytä eri tiedosto
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 Tarkista fontit kutsumalla työkalua `search_fonts` arvolla `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` tai `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` ja lue `report`.
+
+Lisää kenttään `check` asetus `"diagnosis":{"characters":"A字"}`. Tulokset näkyvät samassa järjestyksessä kentässä `report.diagnosis.items`. Näyteteksti on valinnainen (enintään 32 UTF-16-koodiyksikköä). Jos näet tilan `tex_environment`, tarkista TeX-ympäristö. Fontteja ei ladata eikä valita. `check_fonts` tarkistaa vain asennettujen fonttien nimet.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

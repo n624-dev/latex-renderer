@@ -80,6 +80,24 @@ export function fontFamilyKey(name: string) {
   return name.normalize("NFC").toLocaleLowerCase("en");
 }
 
+export function fontFaceAliases(
+  filename: string,
+  face: {
+    family: string;
+    legacyFamily?: string | undefined;
+    postScriptName: string;
+  },
+) {
+  return new Set(
+    [
+      filename,
+      face.family,
+      face.legacyFamily ?? face.family,
+      face.postScriptName,
+    ].map(fontFamilyKey),
+  );
+}
+
 export class DocumentRequirementInventory {
   private cached?: { fingerprint: string; version: 1 | 2 | 3 } & ReturnType<
     typeof indexInventory
@@ -144,7 +162,10 @@ export class DocumentRequirementInventory {
     );
   }
 
-  async check(requirements: readonly DocumentRequirement[]) {
+  async check(
+    requirements: readonly DocumentRequirement[],
+    options?: { requireUniqueFace: boolean },
+  ) {
     const inventory = await this.read();
     const inventoryVersion = inventory?.version ?? null;
     if (requirements.length === 0) return { items: [], inventoryVersion };
@@ -215,6 +236,17 @@ export class DocumentRequirementInventory {
           styles: [
             ...new Set(faces.flatMap(({ styles }) => styles.split(","))),
           ].slice(0, 20),
+          evidence: "runtime_font_inventory",
+        };
+      // A family match alone cannot identify which face TeX will use.
+      if (
+        options?.requireUniqueFace &&
+        (candidates.length !== 1 || !parseCharset(candidates[0]?.charset ?? ""))
+      )
+        return {
+          ...requirement,
+          state: "installed",
+          loadable: "not_checked",
           evidence: "runtime_font_inventory",
         };
       const characters = documentProbeCharacters(requirement.characters);

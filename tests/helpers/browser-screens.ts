@@ -1,3 +1,4 @@
+import { familyFixture } from "../fixtures/fonts.js";
 import type { Browser, Page } from "playwright";
 import { beforeAll } from "vitest";
 import { startEditorBrowserFixture } from "../fixtures/editor-browser-server.mjs";
@@ -151,8 +152,11 @@ export const screens: Record<string, Screen> = {
         .locator("#app-files")
         .setInputFiles([file("report.tex"), file("slides.tex")]);
       await page.locator('#app-file-mode input[value="together"]').check();
-      await page.locator("#app-selection-files .files li").first().waitFor();
-      await page.locator("#app-entrypoints input").first().waitFor();
+      const rows = page.locator("#app-entrypoints .document-row");
+      for (const name of ["report.tex", "slides.tex"]) {
+        await rows.getByRole("checkbox", { name, exact: true }).check();
+      }
+      await page.locator("#app-render-start:enabled").waitFor();
     },
   },
   "app: history": { path: "/app/history/", ready: "#app-history table" },
@@ -234,6 +238,10 @@ export const screens: Record<string, Screen> = {
     path: "/admin/updates/",
     ready: "#update-operation article",
   },
+  "admin: fonts": {
+    path: "/admin/fonts/",
+    ready: "#font-shared .row-options > summary",
+  },
   "admin: system": { path: "/admin/system/", ready: "[data-maint]" },
   "admin: settings": { path: "/admin/settings/", ready: "#content table" },
   "admin: backups": { path: "/admin/backups/", ready: "#retention-summary" },
@@ -254,18 +262,21 @@ export const screens: Record<string, Screen> = {
       await page.locator("dialog[open] details > summary").click();
     },
   },
-  "admin: render": {
-    path: "/admin/render/",
-    ready: "#project-files",
+  "app: render options": {
+    path: "/app/",
+    answers: {
+      "/app/api/v1/me": { userId: "user_owner", role: "owner", isAdmin: true },
+    },
+    ready: "#app-files",
     prepare: async (page) => {
-      await page.locator("#project-files").setInputFiles({
-        name: "main.tex",
-        mimeType: "application/x-tex",
-        buffer: Buffer.from(
-          "\\documentclass{article}\\begin{document}\\end{document}",
-        ),
-      });
-      await page.locator("#render-summary").waitFor();
+      await page.locator("#app-files").setInputFiles(
+        ["a.tex", "b.tex"].map((name) => ({
+          name,
+          mimeType: "application/x-tex",
+          buffer: Buffer.from("Fixture"),
+        })),
+      );
+      await page.locator("#app-render-options > summary").click();
       await page.locator("#render-target:not([disabled])").waitFor();
     },
   },
@@ -385,7 +396,12 @@ async function openPage(
         errors.push(`No answer for ${pathname}`);
         return route.fulfill({ status: 404, json: {} });
       }
-      const body = known[pathname];
+      const body =
+        pathname === "/app/api/v1/fonts/families" &&
+        !Object.hasOwn(extraAnswers, pathname) &&
+        new URL(route.request().url()).searchParams.get("scope") === "shared"
+          ? familyFixture("shared")
+          : known[pathname];
       return route.fulfill(
         typeof body === "string"
           ? { contentType: "text/plain", body }

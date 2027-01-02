@@ -4,10 +4,10 @@ category: Egen server
 title: Guide til serveropsætning
 description: Konfigurer godkendelse, HTTPS og kørselsgrænser på en klargjort server fra browseren eller terminalen.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "a599db30f6a0"
-translatedFrom: "2d7dc3f7b833"
+revision: "46970cf3c889"
+translatedFrom: "7d08ec0dafc0"
 ---
 
 ## Vælg fremgangsmåde {#どの手順を使うか}
@@ -50,6 +50,18 @@ Som standard slået til for Access og fra for OIDC. `authentication.accessReques
 
 Hvis guiden advarer om, at den ikke kunne skrive til revisionsloggen, skal du kontrollere resultatet af handlingen. Fejlen fortryder ikke en ændring, der allerede er gennemført.
 
+Åbn **Opdater HTTPS-konfigurationen, som guiden administrerer** i browserens oversigt eller terminalmenuen på en eksisterende selvstændig server. Når administrationen af den dedikerede Nginx-konfiguration er bekræftet, kan du slå opdateringer fra og til igen. En ældre fil uden registrering skal svare nøjagtigt til skabelonen og bekræftes én gang af administratoren. Bekræft ikke, hvis du selv administrerer filen. Valget gælder fremtidige opdateringer. Den aktive Nginx-konfiguration ændres ikke.
+
+[Admin Web](/admin/system/) — **Administration af HTTPS-konfiguration**
+
+`n624-latex admin system status --json` viser status for HTTPS-administration. Hvis opdateringstjenesten ikke kan bekræfte den aktuelle status, vises `unavailable`. `managed` alene tillader ikke automatiske opdateringer. Fortsæt med at administrere din egen proxy separat.
+
+- Kontrollér politikken på serveren — `sudo n624-latex server config ingress-policy status --format text`
+- Kontrollér efter afbrudt opsætning — `sudo n624-latex server config status`
+- Kun hvis opsætningen kræver gendannelse — `sudo n624-latex server config recover`
+
+Hvis en genindlæsning afventer, eller oplysningerne er i konflikt, skal du stoppe og gemme dem til lokal gennemgang.
+
 ## Kontroller en afbrudt ændring {#中断した変更を確認する}
 
 - Hvis forbindelsen går tabt, efter at anvendelsen er begyndt, skal du først kontrollere resultatet af samme handling.
@@ -66,6 +78,10 @@ sudo /usr/bin/n624-latex server setup --cui
 
 Den første opsætning viser krav og ledig plads. Du kan registrere agenten eller springe dette trin over. På en installeret server kan du kontrollere status og gendannelse efter opdatering, administrere agenten eller vælge lokal gendannelse. Kontrollér målet, før du skriver `APPLY`. Tilbagekaldelse af alle eksterne nøgler deaktiverer også renderingsnøglerne. Vælg `tex` → `history` i `n624-latex admin` for årsager og resultater.
 
+I terminalen kan du udelade `--approval` ved `config apply`, ændring af HTTPS-relæet og udskiftning eller fjernelse af billetnøgler. Gennemgå planen og skriv `y` for at anvende den. Angiv sikkerhedskopiens nøjagtige navn ved `restore apply`.
+
+Hvis gendannelsen afbrydes, skal du vælge `RECOVER` i gendannelsesmenuen og skrive `RECOVER` for at bekræfte, selvom listen ikke indlæses.
+
 ### Ikke-interaktiv opsætning {#non-interactive-server-settings}
 
 Brug kommandoerne til første opsætning af egen HTTPS eller Cloudflare og til ændring af godkendelse, adgang, grænser og inaktivitet. Kontrollér skemaet og gennemgå ændringer og konsekvenser. Gem ID’et i `approval`, og gentag de samme ændringer.
@@ -79,6 +95,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 Standardformatet er JSON. Brug `--format text` til tabeller. Returkoderne er 0 for succes, 2 for ugyldigt input eller godkendelse, 3 for autentificering eller tilladelser, 4 for fejl og 5 ved behov for gendannelse. Efter en afbrydelse kontrolleres `server config status`. Brug om nødvendigt `server config recover`. Forbered ejeren med `server auth prepare-owner`, før metoden ændres. Brug standardinput eller private filer til hemmeligheder. [Første opsætning, private data og JSON-reference](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Interaktiv gendannelse af login {#interactive-auth-recovery}
+
+Kontrollér OIDC med `server auth oidc status`. Brug `server auth oidc confirm --owner-id ID` i terminalen til at bekræfte et nyt login fra ejeren eller `server auth oidc discard` til at slette den tidligere lokale kopi. Tilbagekald straks en lækket hemmelighed hos udbyderen. Slet den gemte lokale kopi.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Brug en privat root-terminal uden optagelse. For OIDC skal du først slå logning af indhold, forespørgsler, headere og svar fra på kantserverne. Skriv `POLICY` for den tidligere loginpolitik eller `RETAINED` for den bekræftede tidligere OIDC-hemmelighed. Indtastningen er skjult. `Ctrl+C` annullerer før godkendelse.
+
+**OIDC**  Åbn `/login/recovery/` på det betroede offentlige websted i et privat vindue. Kontrollér HTTPS-vært og port, før du indtaster engangskoden. Kontrollér udbyderens adresse, før du logger ind.
 
 ### Skift køgrænsen på en server i drift {#稼働中のキュー上限を変更する}
 
@@ -95,7 +121,7 @@ Med denne kommando fjernes tilsidesættelsen, og værtens standard gendannes.
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-[Indstillinger](/admin/settings/) → **Maksimal kølængde** → **Rediger**. Fjern tilsidesættelsen ved at vælge **Gendan værtens standardværdi**, angive en årsag og bekræfte. Det kræver skriveadgang til Admin API at angive eller fjerne en tilsidesættelse. Kun en ejer kan hæve en grænse.
+[Indstillinger](/admin/settings/) → **Grænse for ventende job** → **Rediger**. Fjern tilsidesættelsen ved at vælge **Gendan værtens standardværdi**, angive en årsag og bekræfte. Det kræver skriveadgang til Admin API at angive eller fjerne en tilsidesættelse. Kun en ejer kan hæve en grænse.
 
 Åbn **Forbrug og grænser** under Administration → Brugere. Her ser du brugt lagerplads, uafsluttede job, grænserne og hvor de er angivet. Kun ejere må hæve grænser, også ved nulstilling. Filer og accepterede job bevares, når grænsen sænkes. Brugerne ser deres egne grænser under Lager eller med `n624-latex projects storage <project-id>`.
 
@@ -177,6 +203,8 @@ Mens begrænsningen er aktiv, returnerer nye job, nye kladdeforhåndsvisninger o
 - **Data, der skal ændres** — Resultater (`outputs`) / Inputfiler (`sources`)
 - **Gælder for** — Én bruger (`--user <user-id>`) / Alle brugere
 
+Søg efter navn i administrationen, og vælg brugeren.
+
 I administrationen kan du springe en side over uden ændringer. Kun de talte frister på denne side forkortes. Hvis data ændres, skal du gennemgå samme side igen og bekræfte den nye plan.
 
 ```sh
@@ -204,6 +232,8 @@ n624-latex server config preview --set operator.allowProjectArtifactPinning=allo
 API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Åbn [Indstillinger i administrationen](/admin/settings/) for at se de gældende indstillinger og kontrollere virkningen af ændringer, eller brug `n624-latex admin system config preview <key> [value]`. Indstil opbevaring af enkeltstående resultater, projektresultater og enkeltstående input hver for sig. Nye job gemmer værdierne ved modtagelsen. Indstillingerne gemmes også, når forhåndsvisninger af kladder modtages. Gælder nye godkendte job. Ved oprydning af ældre poster uden gemte værdier bruges værtens standardindstillinger. Se [opbevaring og beskyttelse af igangværende downloads](/da/docs/api/#render-retention).
+
+Angiv 336 for 14 dage, når opbevaringstiden er i timer. Vælg **Gennemgå ændringer**, før du gemmer.
 
 ### Tidligere versioner og manuelle installationer {#旧版-手動配置の場合}
 
@@ -242,9 +272,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Gendannelse afventer — `sudo n624-latex server config recover`
 
+## Indstillinger og krav til skrifttyper {#font-status}
+
+På en eksisterende server viser **Indstillinger og krav til skrifttyper** i terminalmenuen, hvordan du tjekker opdateringer.
+
+**Log ind som administrator → [Skrifttyper](/admin/fonts/) → Hent eksterne skrifttyper**
+
+Download og adgang for almindelige brugere er som standard slået fra, også på eksisterende servere. Kun Google Fonts er valgt på forhånd. Når du gemmer, starter der ingen downloads eller automatiske opdateringer. Du kan tilføje filer, selv når download er slået fra.
+
+Vælg kilder, tillad download, og gem. Giv almindelige brugere adgang særskilt.
+
+Kun administratorer kan bruge Fontsource i browseren. I MCP kan almindelige brugere med tilladelse til at hente skrifttyper også vælge Fontsource ved søgning. Efter gendannelse afventer begge muligheder kontrol.
+
+[Se dine opdateringsmål og historikken](/da/docs/updates/#font-updates)
+
 ## Afsendelse af beskeder {#notification-delivery}
 
 Afsendelse er som standard slået fra. Efter installationen kan serverejeren vælge hændelser pr. destination i browseren eller terminalen, gemme og sende en prøve. Brug HTTPS med en HMAC-nøgle på mindst 32 tegn eller SMTP. Vælg TLS fra starten (normalt port 465) eller STARTTLS (normalt port 587) for SMTP.
+
+Vælg hver skrifttypehændelse separat. Navne på personlige skrifttyper, filer, dokumenter og projekter sendes ikke.
 
 Vælg hændelser. Lad alle destinationsfelter stå tomme for at bevare destinationen. Ændring eller deaktivering sletter ventende beskeder. Hvis du beholder destinationen, slettes kun ventende beskeder for fravalgte hændelser.
 
@@ -255,6 +301,22 @@ Når testen er i kø, har serveren accepteret den. Tjek hos modtageren, om den e
 Hvis den gemte destination eller kanalens valgte hændelser ændres under gennemgangen, annulleres lagringen, deaktiveringen eller testen. Åbn indstillingerne for afsendelse af notifikationer igen, og kontrollér dem.
 
 Serveren giver besked, når et problem opstår og løses, og prøver op til fem gange. Ejere kan kontrollere fejl og kølængde, rette indstillingerne og sende en prøve.
+
+**Webhook (JSON)**
+
+| Felt | Betydning |
+| --- | --- |
+| `id` | Hændelses-id |
+| `kind` | Beskedtype |
+| `state` | Status |
+| `severity` | Alvor |
+| `time` | Tidspunkt |
+| `text` | Besked |
+| `link` | Link til beskeder |
+| `backupFailure` | [Fejlårsag (valgfri)](/da/docs/backups/). Eksempel — `data_growth` (Datamængden voksede under sikkerhedskopieringen) |
+| `nextBackupAt` | Næste automatiske sikkerhedskopiering (UTC, valgfri) |
+
+Kun `backup_failed` med status `opened` kan indeholde de sidste to felter.
 
 ```sh
 sudo n624-latex server notifications status

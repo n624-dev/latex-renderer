@@ -9,7 +9,7 @@ it("patches only display text while editing, selecting rows and reading an open 
     await page.setContent(`<details open><summary>Log</summary>
  <div id="log" style="overflow:auto;height:100px"><div style="height:800px"><span id="status">queued</span></div></div></details>
  <input id="draft" value="editing"><input id="row" type="checkbox" checked>
- <span id="selected">keep</span><dialog open><span id="review">review</span></dialog>`);
+ <span id="dated"></span><span id="selected">keep</span><dialog open><span id="review">review</span></dialog>`);
     const result = await build({
       entryPoints: ["packages/client-core/src/browser-refresh.ts"],
       bundle: true,
@@ -44,9 +44,24 @@ it("patches only display text while editing, selecting rows and reading an open 
       };
       const selection = window.getSelection();
       if (!selection) throw new Error("Missing selection");
+      const date = get("dated");
+      const stamp = "12/30/2026, 05:34 PM ②";
+      const updated = patchReadout(date, "Last read " + stamp, stamp);
+      selection.selectAllChildren(date);
+      const copied = selection.toString();
+      const deferred = !patchReadout(date, "Recovered", "");
+      const held = date.querySelector("time")?.textContent;
+      selection.removeAllRanges();
+      const cleared =
+        patchReadout(date, "Recovered", "") && !date.childElementCount;
       selection.selectAllChildren(get("selected"));
       patchReadout(get("selected"), "gone");
       return {
+        updated,
+        copied,
+        deferred,
+        held,
+        cleared,
         editing,
         selected: selection.toString(),
         scroll: get("log").scrollTop,
@@ -58,6 +73,11 @@ it("patches only display text while editing, selecting rows and reading an open 
     });
     expect(state).toEqual({
       editing: { value: "editing", focused: true, range: [1, 4] },
+      updated: true,
+      copied: "Last read 12/30/2026, 05:34 PM ②",
+      deferred: true,
+      held: "12/30/2026, 05:34 PM ②",
+      cleared: true,
       selected: "keep",
       scroll: 220,
       checked: true,

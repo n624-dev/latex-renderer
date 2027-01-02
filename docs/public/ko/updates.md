@@ -4,11 +4,24 @@ category: 자체 호스팅
 title: 서버 업데이트 및 이전 버전으로 롤백
 description: 정식 버전을 적용하고 결과를 확인하며 실패 시 복구하거나 롤백합니다.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "3573e7d6d038"
-translatedFrom: "62db26115570"
+revision: "f0787fcfdc2c"
+translatedFrom: "e1c0e639383b"
 ---
+
+## v1.12.2 Stable 이후 권한 변경 {#permission-changes}
+
+업데이트, 재연결 또는 키 교체로 기존 연결, API 키 또는 이전 `mcp` 승인에 권한이 추가되지 않습니다.
+
+개인용 글꼴만 추가할 수 있습니다. 다운로드하려면 관리자가 허용하고 본인이 직접 선택해야 합니다. 두 권한은 기본적으로 꺼져 있습니다.
+
+- Remote MCP와 공개 MCP는 다시 연결할 때 Renderer 동의 화면에서 **개인용 글꼴 가져오기 및 등록 허용** (`mcp:fonts:prepare`) 항목을 선택하고 승인한 뒤 도구 목록을 새로 고치세요.
+- 새 Local MCP 렌더링 키 — **내 글꼴 검색 및 추가** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
+
+관리자는 다음 자동 백업 시간을 확인할 수 있습니다. 이전 설정에서는 표시되지 않을 수 있습니다.
+
+[글꼴 설정과 실행 조건](/ko/docs/server-setup/#font-status)
 
 ## 업데이트하기 전에 {#更新する前に}
 
@@ -18,7 +31,8 @@ translatedFrom: "62db26115570"
 | TeX Live 버전 또는 언어 | **관리 → TeX 환경**. [TeX 환경 변경](/ko/docs/self-hosting/#tex環境の初期設定) 참고 |
 | 로컬 APT 패키지 `n624-latex` | [APT 패키지 업데이트](/ko/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/ko/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[v1.6.9 이하에서 업데이트하는 방법](/ko/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [암호화된 백업을 수동으로 만들고 검증](/ko/docs/backups/#手動で作成する)합니다.
 2. 변환 작업이 적을 때 진행하세요.
 3. 유지보수 모드는 정상(`normal`)으로 둡니다. 업데이트 시 서비스를 재시작하고 변환을 테스트합니다.
@@ -45,7 +59,12 @@ translatedFrom: "62db26115570"
 
 - 이전 화면에 `Release vX has no latex-renderer-server-X.tar.gz asset` 표시 시 사전 점검이 필요합니다. 적용을 시도했다면 업데이트 확인에 성공한 후 진행하세요.
 - `Update preflight paused.` 작업이나 복구를 마치고 같은 명령을 다시 실행하세요. 표시된 도구는 신뢰할 수 있는 패키지로 복구하거나 다시 설치한 뒤 재시도하세요.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- 업데이트 프로그램 전환이 중단되면 이 명령으로 복구한 뒤 다시 시도하세요.
+
+  ```sh
+  sudo /usr/bin/n624-latex server updater-bootstrap recover
+  ```
+
 - **`UPDATE_MAINTENANCE_ACTIVE`.** 진행 중인 유지보수가 있는지 확인하고 유지보수 모드를 `normal`로 돌린 뒤 업데이트를 시작합니다.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** [업데이트 실패 후 복구 지점 확인](/ko/docs/backups/#更新失敗後の復旧点を確認する) 절차를 따르세요.
 
@@ -54,12 +73,14 @@ translatedFrom: "62db26115570"
 1. 소유자 계정으로 로그인하고 **관리 → 소프트웨어 업데이트**(`/admin/updates/`)를 엽니다.
 2. **업데이트 확인** 을 선택합니다. 업데이트 확인은 새 버전이 있는지만 확인합니다. 목록을 새로 고치면 자동 업데이트가 시작될 수 있습니다.
 3. 제안된 버전을 선택하거나 **버전 지정** 에서 정확한 버전을 입력하고 확인합니다. 대상 버전을 확인하고 사유를 입력한 뒤 **다운로드, 검증 후 업데이트** 를 선택합니다.
-4. 단계와 경과 시간을 보면서 상태가 **완료됨**이 될 때까지 기다립니다. 작업 ID는 경과 시간 옆에 표시됩니다.
+4. 단계와 경과 시간을 보면서 상태가 **완료됨**이 될 때까지 기다립니다.
    - 애플리케이션은 업데이트됐지만 업데이터 전환 대기 중이라면 같은 작업의 결과와 업데이터 세부 정보를 확인합니다.
    - 브라우저를 닫아도 업데이트는 계속됩니다. 서비스 재시작 중 일시적으로 `502`가 표시되면 자동으로 재연결될 때까지 기다립니다. 그동안에는 마지막으로 확인된 진행 상황을 표시합니다.
    - 작업을 실행하는 업데이터가 아직 단계를 기록하지 않으면 상태와 로그만 표시됩니다. 관리 화면의 TeX 환경 업데이트와 롤백도 같은 방식으로 진행 상황을 표시합니다.
    - 응답을 받지 못한 경우 화면에 표시된 작업은 다른 소유자나 자동 업데이트가 시작했을 수 있습니다. 다시 시도하기 전에 현재 버전과 작업 로그를 확인하세요.
 5. 다른 브라우저나 비공개 창에서 로그인하여 대표 문서를 변환합니다. PDF 다운로드 및 애플리케이션과 업데이터의 버전을 각각 확인합니다.
+
+**Node.js, Corepack**에 이전 버전으로 복원되었다고 표시되면 해당 시각 전후에 나열된 서비스의 로그를 서버에서 확인하세요. 현재 업데이트 후보의 호환성은 따로 확인하세요.
 
 `n624-latex admin update status --json`을 실행하면 `toolchain.node`에서 실행 중인 Updater가 사용하는 Node.js 버전과 지원되는 주 버전을 확인할 수 있습니다. `toolchain.corepack`에는 설치된 Corepack 버전이 표시되며, 확인할 수 없으면 `null`이 표시됩니다.
 
@@ -80,6 +101,28 @@ Nginx, Caddy 또는 Apache를 직접 관리한다면 업데이트된 릴리스�
 - 자동 적용은 정식 버전(Stable)만 대상으로 합니다.
 - 자동 업데이트가 시작되면 해당 systemd 서비스는 업데이트가 끝날 때까지 기다립니다. 애플리케이션과 Updater가 모두 전환되면 성공으로 끝나고, 업데이트가 중단되거나 실패하면 오류를 기록합니다.
 - 전용 검증 환경에서 릴리스 후보(RC)를 시험하려면 버전 입력란에 `vX.Y.Z-rc.N` 형식의 공개된 태그를 명시하여 적용합니다.
+
+## 글꼴 설정과 실행 조건 {#font-updates}
+
+[관리 화면](/admin/fonts/)에서 배포처를 선택하고 공유 글꼴과 마지막 업데이트 결과를 확인하세요. 저장 공간 사용량은 앱의 [글꼴](/app/fonts/)에서 확인하세요.
+
+주간 업데이트는 관리자와 서버 소유자의 글꼴만 대상으로 합니다. 관리자가 배포처에서 다운로드를 허용하고 소유자가 대상과 주간 일반 업데이트를 켭니다. 안전 검사는 자동으로 진행합니다. 고정 버전과 복원 후 일시 중지는 유지됩니다.
+
+이전 버전은 30일 연속 참조되지 않고 서버가 현재 환경의 백업과 검증이 완료됐음을 확인해야 삭제할 수 있습니다.
+
+삭제할 때 외부 전송이 끝날 때까지 기다리지 않습니다. 전송 실패 알림은 계속 보냅니다.
+
+내 업데이트 대상과 기록을 확인합니다 (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+주간 업데이트만 켜는 예입니다. ID, 리비전 번호와 사유를 바꾸세요. 저장해도 바로 업데이트되지 않습니다 (`admin:system:write`).
+
+```sh
+n624-latex admin system set-font-updates '<id>' --expected-revision '<revision>' --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## 이전 버전으로 되돌리기 {#前の版へ戻す}
 

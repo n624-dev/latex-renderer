@@ -1,19 +1,40 @@
+import { withoutGeneratedFileNote } from "@latex-renderer/contracts/render-messages";
 import { escape } from "./html.js";
 
 export function displayError(
   output: HTMLElement,
   ...content: (Node | string)[]
 ) {
+  displayNotice(output, "failure", ...content);
+}
+
+export function displayNotice(
+  output: HTMLElement,
+  icon: "info" | "waiting" | "failure",
+  ...content: (Node | string)[]
+) {
   const body = document.createElement("div");
   body.append(...content);
   const notice = document.createElement("div");
-  notice.className = "notice bad";
-  notice.dataset.icon = "failure";
+  notice.className = icon === "failure" ? "notice bad" : "notice";
+  notice.dataset.icon = icon;
   notice.append(body);
   output.replaceChildren(notice);
 }
 
-export function texErrorKey(message: string) {
+export function technicalDetails(label: string, detail: string) {
+  const details = document.createElement("details"),
+    summary = document.createElement("summary"),
+    code = document.createElement("code");
+  details.className = "technical-details";
+  summary.textContent = label;
+  code.textContent = detail;
+  details.append(summary, code);
+  return details;
+}
+
+export function texErrorKey(original: string) {
+  const message = withoutGeneratedFileNote(original);
   // The log parser can append the single command that TeX stopped at.
   return /^Undefined control sequence\. \\(?:[A-Za-z@:_]+|\S)$/.test(message)
     ? "Undefined control sequence."

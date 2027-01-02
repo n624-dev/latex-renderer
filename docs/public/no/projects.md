@@ -4,10 +4,10 @@ category: Prosjekter
 title: Klargjør TeX- og ZIP-filer
 description: Velg filene som skal sendes, kontroller grensene og sett opp maler og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "1ba3eb18d744"
-translatedFrom: "b0625e2488c0"
+revision: "2b645e325173"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Prosjektstruktur {#構成}
@@ -62,6 +62,8 @@ pLaTeX og upLaTeX krever den japanske samlingen. `fontspec` fungerer med LuaLaTe
 Dokumentet bestemmer hvordan litteraturlisten behandles. En tradisjonell litteraturliste bruker `\bibliographystyle{plain}` (`jplain` i de japanske eksemplene) og `\bibliography{references}`. For Biber setter du `\usepackage[backend=biber]{biblatex}` og `\addbibresource{references.bib}` i preambelen og `\printbibliography` i teksten. Begge krever `\cite{sample}` og en `.bib`-fil med den tilhørende oppføringen. Kombinasjonene i tabellen er de representative eksemplene der CI for renderer-imaget kontrollerer at siteringer og litteraturliste er løst.
 
 ## Lagrede prosjekter og versjoner {#保存projectと改訂}
+
+Åpne revisjonsmenyen før ny konvertering for å se lagrede filnavn og versjoner for skrifter. Utvid ekstra skrifter i konverteringsloggen eller skriftkontrollen. Hvis samme registrering er tilgjengelig, ser du også familie og stil. Ubekreftede versjoner erstattes ikke med gjeldende versjoner.
 
 Dokumenter som konverteres i nettappen (`/app/`), lagres i prosjekter.
 

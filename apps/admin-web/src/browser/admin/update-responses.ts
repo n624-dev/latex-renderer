@@ -13,7 +13,7 @@ export interface UpdatePolicy {
 }
 
 export interface UpdateToolchain {
-  node?: { version?: string } | null;
+  node?: { version?: string; compatible?: boolean } | null;
   corepack?: { version?: string | null } | null;
   apt?: {
     status: string;
@@ -72,7 +72,13 @@ export function isUpdatePolicy(value: unknown): value is UpdatePolicy {
 function isUpdateToolchain(value: unknown): value is UpdateToolchain {
   return (
     record(value) &&
-    nullable(value.node, versionInfo) &&
+    nullable(
+      value.node,
+      (node) =>
+        record(node) &&
+        optional(node.version, isString) &&
+        optional(node.compatible, isBoolean),
+    ) &&
     nullable(
       value.corepack,
       (corepack) => record(corepack) && nullable(corepack.version, isString),

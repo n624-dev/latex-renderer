@@ -21,7 +21,7 @@ export function showNotificationCount(items?: readonly Receipt[]) {
   )) {
     const number = badge.querySelector("strong");
     if (number) number.textContent = count === undefined ? "" : String(count);
-    badge.hidden = count === undefined;
+    badge.hidden = !count;
   }
 }
 

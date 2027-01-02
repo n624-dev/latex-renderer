@@ -48,17 +48,26 @@ export async function openAdminBatch(
   await page.route(origin + "/app/api/v1/environment", (route) =>
     route.fulfill({ json: { engines: ["lualatex"] } }),
   );
-  await page.goto(origin + "/admin/render/?locale=en");
+  await page.route("**/app/api/v1/me", (route) =>
+    route.fulfill({
+      json: { role: "owner", userId: "user_owner", isAdmin: true },
+    }),
+  );
+  await page.route(/\/app\/api\/v1\/(jobs|projects)\?/, (route) =>
+    route.fulfill({ json: { items: [], hasMore: false, nextCursor: null } }),
+  );
+  await page.goto(origin + "/app/?locale=en");
   await page
     .locator("#render-target option[value=target]")
     .waitFor({ state: "attached" });
-  await page.locator("#project-files").setInputFiles(
+  await page.locator("#app-files").setInputFiles(
     Array.from({ length: count }, (_, i) => ({
       name: `${i}.tex`,
       mimeType: "text/plain",
       buffer: Buffer.from(`Fixture ${i}`),
     })),
   );
+  await page.locator("#app-render-options > summary").click();
   await page.locator("#render-target").selectOption("target");
   return { page, created: () => created };
 }

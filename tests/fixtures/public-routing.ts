@@ -219,6 +219,18 @@ export const publicRoutingCases = [
   },
   {
     method: "GET",
+    path: "/login/recovery/",
+    cloudflare: "web",
+    standalone: "web",
+  },
+  {
+    method: "POST",
+    path: "/auth/oidc/start",
+    cloudflare: "admin",
+    standalone: "admin",
+  },
+  {
+    method: "GET",
     path: "/auth/oidc/callback",
     cloudflare: "admin",
     standalone: "admin",

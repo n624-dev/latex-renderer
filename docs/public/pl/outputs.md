@@ -4,10 +4,10 @@ category: Aplikacja internetowa i CLI
 title: Pobieranie PDF, PNG i SVG
 description: Zapisz PDF, pobierz obrazy stron i wyeksportuj lub ponownie wyodrębnij wzory i rysunki TikZ jako SVG.
 navOrder: 55
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.5.0"
-revision: "7f0f7c85daad"
-translatedFrom: "5274f6fc75d9"
+revision: "effad90472f4"
+translatedFrom: "f1ff3601a6e2"
 ---
 
 ## Otwieranie i zapisywanie PDF {#pdf-を開く-保存する}
@@ -50,7 +50,7 @@ Domyślne limity to 1200 DPI, 8192 px na bok i 16 milionów pikseli na obraz. Li
 
 ## Zapisywanie wzorów i TikZ jako SVG {#数式と-tikz-を-svg-で保存する}
 
-Zewnętrzne wyrażenia matematyczne i rysunki TikZ najwyższego poziomu można wyodrębnić jako odrębne obrazy wektorowe.
+Zewnętrzne wyrażenia matematyczne i rysunki TikZ najwyższego poziomu można wyodrębnić jako odrębne obrazy wektorowe. Jeśli nie ma wzorów ani diagramów do wyodrębnienia, konwersja kończy się powodzeniem, a wynik SVG zawiera tylko `manifest.json`.
 
 - **Aplikacja internetowa.** Przed konwersją otwórz **Miejsce zapisu i opcje wyjściowe** i wybierz **Eksportuj też wzory i TikZ jako SVG**. Po zakończeniu wyodrębniania pobierz pliki SVG ze strony wyników.
 - **CLI.** Przekonwertuj dokument z opcją `--svg`. Pliki SVG zapisywane są w `.render/svg/objects/`. Mapowanie wierszy źródłowego pliku `.tex` na współrzędne w PDF znajdziesz w `.render/svg/manifest.json`.

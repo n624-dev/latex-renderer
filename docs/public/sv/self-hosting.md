@@ -4,10 +4,10 @@ category: Egen server
 title: Driv LaTeX Renderer på en egen server
 description: Välj en konfiguration som stöds, förbered värden och installera tjänsten med uppdateringar och säkerhetskopiering.
 navOrder: 63
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "4c77240767b8"
-translatedFrom: "d4e91e101993"
+revision: "9eb0116fe23c"
+translatedFrom: "c6bf33bd1db8"
 ---
 
 ## Installationsalternativ {#現在の提供状況}
@@ -77,12 +77,12 @@ Lämna 4 GiB ledigt för Updater. Om du laddar upp säkerhetskopior ska `BACKUP_
 
 ### Registrera användare och utfärda nycklar {#利用者と-api-キーの発行}
 
-När du kan logga in som ägare i `/admin/` kan du registrera användare.
+När du kan logga in som ägare i `/admin/` kan du registrera användare. Välj först en inloggningsmetod om det finns flera.
 
 - För inloggning med lösenord anger du minst 12 tecken eller väljer **Generera lösenord**. Välj **Kopiera** och spara lösenordet på en säker plats innan du skapar kontot. Du kan inte visa det senare.
 - **Cloudflare Access / OIDC** — Skicka först appens adress. Välj **Begär åtkomst** efter inloggning. Kontrollera identiteten under **Administration → Användare**, välj roll och godkänn eller avslå. Bara ägare kan välja ett befintligt konto efter namn eller e-post. Länkningen ger alla kontots rättigheter. Logga in igen efter godkännande. Begäran gäller i 14 dagar. Vänta 7 dagar efter avslag. Om begäran är avstängd väljer du följande när du skapar användaren **Lägg till med en identifierare**.
 - **Webb och Remote MCP.** Skapa användaren under **Användare**, registrera identiteten för vald metod och ge användaren webbappens adress.
-- **CLI, Local MCP och HTTP-API.** Skapa ett tjänstekonto kopplat till användaren. Utfärda under **API-nycklar → Utfärda API-nyckel** en renderingsnyckel med `render:create` och `render:read:own` (prefix `lrk_...`) och lämna den via en säker kanal.
+- **CLI, Local MCP och HTTP-API.** Skapa ett tjänstekonto kopplat till användaren. Utfärda under **API-nycklar → Utfärda API-nyckel** en renderingsnyckel med `render:create` och `render:read:own` (prefix `lrk_...`) och lämna den via en säker kanal. API-nycklar fungerar inte när kontot är inaktiverat. Efter aktivering fungerar nycklar som inte gått ut eller återkallats om ägaren är aktiv.
 
 ### Ersätt en API-nyckel vars hemlighet aldrig kom fram {#発行済み-api-キーのシークレットを受け取れなかった場合}
 
@@ -141,8 +141,9 @@ Redigera `/etc/latex-renderer-mcp-gateway/gateway.env`. Pausa nya uppladdningar 
 
 Med en utgående agent hämtar gatewayen filerna. Utan `GATEWAY_FILE_ORIGINS` tillåts bara `https://files.oaiusercontent.com`. Ett tomt värde stänger av importen. Använd verifierade ursprung med kommatecken emellan eller `GATEWAY_FILE_ORIGINS=*` för ChatGPT. Samma [åtkomstregler och undantag](#chatgpt-attachments) gäller. Uppdatera verktygen efter omstart och testa ZIP och PDF.
 
+- [Gränser för bilagor](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Vidarebefordran via agent (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - Anrop delar `GATEWAY_MAX_OPERATIONS` (256 per process) och `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (normalt 32 per profil). `0` tar bort respektive gräns. Höj eller ta bort en tidigare `GATEWAY_MAX_OPERATIONS=2` för att tillåta fler än två anrop.
-- `GATEWAY_QUEUE_WAIT_MS` tillåter normalt 10000 ms väntetid. `0` ger avslag direkt. `GATEWAY_MAX_QUEUED` (16 totalt) och `GATEWAY_MAX_QUEUED_PER_PROFILE` (normalt 4 per profil) begränsar kön. Om kön är full eller väntetiden går ut svarar gatewayen med `gateway_busy`.
+- `GATEWAY_QUEUE_WAIT_MS` tillåter normalt 10000 ms väntetid. `0` ger avslag direkt. `GATEWAY_MAX_QUEUED` (16 totalt) och `GATEWAY_MAX_QUEUED_PER_PROFILE` (normalt 4 per profil) begränsar kön. Om kön är full eller väntetiden går ut svarar gatewayen med `gateway_busy`. Gränsen gäller även väntetiden innan en nedladdning startar.
 - Svar över `GATEWAY_ORDINARY_RESPONSE_BYTES` (normalt 160 KiB) räknas i sin helhet mot `GATEWAY_LARGE_BUDGET_BYTES` (normalt 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` begränsar varje svar (24 MiB i exemplet). När den totala gränsen eller profilgränsen (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) nås får nya anrop och läsningar via HTTPS och agentens filkanal vänta. Det går fortfarande att avbryta. Svar som upptar en plats eller minne ska oavsett storlek som standard levereras inom 60 sekunder från det att de är klara (`GATEWAY_REPLY_DELIVERY_MS`). Se [tjänsternas minnesgränser](#service-memory-limits) och [alla inställningar](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` döljer direktuppladdning som standard. `test` gäller angivna profiler och `on` alla profiler. Båda kräver `mcp:render`. Med alla behörigheter får du normalt 74 verktyg och med uppladdning 77. Hämtningar och URL-import är oberoende av detta.

@@ -2,7 +2,7 @@ name: renderer-image-scan
 
 # Scan every retained public Base again with the current vulnerability database.
 # Tags that share a digest, and digests that share a Debian package set, are
-# scanned once. The job only reads public registry data.
+# scanned once. Trusted main runs also collect public review evidence.
 on:
   schedule:
     # 11:23 JST, after the daily publication normally ends.
@@ -40,10 +40,25 @@ jobs:
         run: bash deploy/ci/install-trivy.sh
       - name: Scan the Debian packages of every retained Base
         id: scan
-        run: node deploy/ci/scan-base-vulnerabilities.mjs published "$RUNNER_TEMP/base-scan.json"
+        shell: bash
+        run: |
+          options=()
+          if [[ "$GITHUB_REPOSITORY" == n624-dev/latex-renderer &&
+                "$GITHUB_REF" == refs/heads/main &&
+                ( "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ) ]]; then
+            options+=(--daily-review)
+            echo 'daily_review=true' >> "$GITHUB_OUTPUT"
+          fi
+          node deploy/ci/scan-base-vulnerabilities.mjs published "$RUNNER_TEMP/base-scan.json" "${options[@]}"
       - name: Review Base findings
         if: steps.scan.outputs.findings == 'true'
         run: echo 'See the Base scan summary and report.'
+      - name: Review Base daily evidence
+        if: steps.scan.outputs.daily_review == 'true' && (steps.scan.outputs.review != 'false' || steps.scan.outputs.notice_sha256 == '')
+        run: echo 'See the daily Base review summary.'
+      - name: Base notice v1 ${{ steps.scan.outputs.notice_sha256 }}
+        if: steps.scan.outputs.daily_review == 'true' && steps.scan.outputs.notice_sha256 != ''
+        run: echo 'Daily Base comparison identity prepared.'
       - name: Compare the pinned Debian image and APT snapshot with upstream
         if: ${{ !cancelled() }}
         run: node deploy/ci/debian-base-pair.mjs

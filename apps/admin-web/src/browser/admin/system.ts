@@ -1,3 +1,4 @@
+import { brandingPanel } from "./branding.js";
 import {
   record,
   isString,
@@ -11,6 +12,7 @@ import {
 } from "./response-fields.js";
 import { hasText } from "./list-responses.js";
 import { isSystemStatus } from "./system-responses.js";
+import { httpsStatusMessages } from "../../../../../packages/server-setup-core/src/https-management.mjs";
 import {
   retentionWord,
   retentionCode,
@@ -33,27 +35,44 @@ import {
   invalidateDialog,
   updatePanel,
 } from "./management-refresh.js";
-import { formatBytes, formatDate, timeZoneLabel } from "../format.js";
+import {
+  settingDuration,
+  formatBytes,
+  formatDate,
+  localInputValue,
+} from "../format.js";
 import { statusBadge } from "../status.js";
 import { reviewRetention } from "./reviewed-retention.js";
 import type { EffectiveRuntimeSetting } from "../../../../../packages/server-setup-core/src/runtime-settings.mjs";
 import type { AdminMessage } from "../../admin-messages.js";
 import { createBackups } from "./backups.js";
-import { healthStatus, serviceStatus, healthIssues } from "./health-status.js";
+import {
+  fontPauseNotice,
+  healthStatus,
+  serviceStatus,
+  serviceMessage,
+  healthIssues,
+} from "./health-status.js";
 import { managementWork } from "./management-work.js";
-import { resourceReasonMessages, resourceStatus } from "./resource-status.js";
+import { staleReadingMessage } from "../../../../../packages/server-setup-core/src/resource-finding-view.mjs";
+import {
+  incompleteReadings,
+  resourceIssues,
+  resourceStatus,
+} from "./resource-status.js";
 import { reverseProxyWarning } from "./reverse-proxy-warning.js";
 import {
   formText,
   required,
   requireElement,
+  settingInput,
   type AdminView,
   projectPinningHelp,
   retentionSelect,
   retentionSettingLabel,
   selectOptions,
 } from "./view.js";
-import { workerUnavailableLabel } from "./worker-status.js";
+import { workerActionState, workerUnavailableLabel } from "./worker-status.js";
 import {
   outputStatusFields,
   outputWarning,
@@ -147,6 +166,7 @@ const auditTargetLabels: Readonly<Record<string, AdminMessage>> = {
   "auth-configuration": "authentication",
   application_update: "applicationUpdate",
   font: "fonts",
+  font_update_target: "auditFontUpdateTarget",
   job: "jobs",
   oauth_client: "auditOauthClient",
   project: "auditProject",
@@ -217,6 +237,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
 
   function settingName(item: AuditEntry) {
     if (item.target_type !== "system_setting") return;
+    if (item.target_id === "server_branding") return t("serverBrand");
     return Object.hasOwn(settingLabels, item.target_id)
       ? settingLabels[item.target_id]
       : retentionSettingLabel(item.target_id, t);
@@ -274,28 +295,18 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
             : entry.unit === "days"
               ? "day"
               : null;
-        const time =
-          timeUnit &&
-          new Intl.NumberFormat(document.documentElement.lang || undefined, {
-            style: "unit",
-            unit: timeUnit,
-          });
+        const time = timeUnit && settingDuration(timeUnit);
         const format = (n: number | "off") =>
           retentionWord(key, n, t) ??
           (n === "off" || (n === 0 && entry.minimumEnabled !== undefined)
             ? t("resourceOff")
             : isBytes && scale === mib
               ? view.bytes(n)
-              : timeUnit === "hour" && n > 0 && n % 24 === 0
-                ? new Intl.NumberFormat(document.documentElement.lang, {
-                    style: "unit",
-                    unit: "day",
-                  }).format(n / 24)
-                : time
-                  ? time.format(n)
-                  : unit
-                    ? `${n / scale} ${unit}`
-                    : String(n / scale));
+              : time
+                ? time(n)
+                : unit
+                  ? `${n / scale} ${unit}`
+                  : String(n / scale));
         return {
           ...entry,
           label: settingLabels[key] ?? key,
@@ -371,7 +382,8 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
           ],
         ],
       ] as const;
-      const html = groups
+      const branding = brandingPanel(view);
+      const limits = groups
         .map(([heading, keys]) => {
           const rows = keys
             .map((key) => configs.find((c) => c.key === key))
@@ -381,12 +393,16 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
             heading === "pngLimits"
               ? `<span class="nowrap">${esc(value)}</span>`
               : esc(value);
-          return `<section class="sec"><h2>${label(heading)}</h2>${heading === "retentionSettings" ? `<p class="small muted">${label("newJobsOnly")}</p><button class="btn" data-retention>${label("existingRetention")}</button>` : ""}<table class="list set" role="table"><thead role="rowgroup"><tr role="row">${(["settings", "effectiveValue", "configurationSource", "hostDefault", "actions"] as const).map((key) => `<th role="columnheader">${label(key)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${rows.map((c) => `<tr role="row"><td class="main" role="cell">${esc(c.label)}</td><td role="cell" class="val named" data-label="${label("effectiveValue")}">${display(c.display)}</td><td role="cell" class="${c.source === "database" ? "over" : "sub"}">${esc(sourceLabels[c.source])}</td><td class="sub named" data-label="${label("hostDefault")}" role="cell">${display(c.fallbackDisplay)}</td><td role="cell" class="act"><button class="btn quiet" data-config="${esc(c.key)}" aria-label="${esc(t("editSetting", { setting: c.label }))}">${label("edit")}</button></td></tr>`).join("")}</tbody></table></section>`;
+          return `<section class="sec"><h2>${label(heading)}</h2>${heading === "retentionSettings" ? `<p class="small muted">${label("newJobsOnly")}</p><button class="btn" data-retention>${label("existingRetention")}</button>` : ""}<table class="list set" role="table"><thead role="rowgroup"><tr role="row">${(["settings", "effectiveValue", "configurationSource", "hostDefault", "actions"] as const).map((key) => `<th role="columnheader">${label(key)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${rows.map((c) => `<tr role="row"><td class="main" role="cell">${esc(c.label)}</td><td role="cell" class="val named" data-label="${label("effectiveValue")}">${display(c.display)}</td><td role="cell" class="named ${c.source === "database" ? "over" : "sub"}" data-label="${label("configurationSource")}">${esc(sourceLabels[c.source])}</td><td class="sub named" data-label="${label("hostDefault")}" role="cell">${display(c.fallbackDisplay)}</td><td role="cell" class="act"><button class="btn quiet" data-config="${esc(c.key)}" aria-label="${esc(t("editSetting", { setting: c.label }))}">${label("edit")}</button></td></tr>`).join("")}</tbody></table></section>`;
         })
         .join("");
+      const html = branding.html + limits;
       if (previous) {
         if (!updatePanel(out, html)) return false;
-      } else out.innerHTML = html;
+      } else {
+        out.innerHTML = html;
+        branding.restore();
+      }
       const setConfig = (
         key: string,
         value: number | string,
@@ -433,13 +449,15 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
         value?: number,
       ) {
         const reset = value === undefined;
-        const title = reset ? t("returnToHostDefault") : t("saveSettings");
+        const submitLabel = reset
+          ? t("returnToHostDefault")
+          : t("saveSettings");
         const range = (current: number, proposed: number) =>
           `${config.format(current)} → ${config.format(proposed)}`;
         const { effectiveHours } = impact;
         const configured = range(impact.currentValue, impact.proposedValue);
         confirmDialog({
-          title,
+          title: reset ? t("confirmHostDefault") : submitLabel,
           description: config.label,
           summary: `${
             effectiveHours
@@ -452,7 +470,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
           <p>${label("newJobsOnly")}</p>
           ${impact.sharedSourceDeadlineMayExtend ? `<p>${esc(t("retentionSharedSource"))}</p>` : ""}`,
           reason: true,
-          submitLabel: title,
+          submitLabel,
           reload: false,
           afterSuccess: () => live.refresh(),
           successMessage: t(reset ? "settingReset" : "settingsUpdated"),
@@ -463,6 +481,10 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
         });
       }
       out.onclick = (event) => {
+        const action =
+          event.target instanceof Element &&
+          event.target.closest<HTMLElement>("[data-brand]")?.dataset.brand;
+        if (action) return branding.open(action);
         if (
           event.target instanceof Element &&
           event.target.closest("[data-retention]")
@@ -479,14 +501,21 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
           configs.find((entry) => entry.key === button.dataset.config),
           "runtime setting",
         );
+        const editUnit =
+          config.unit ||
+          (config.key === "max_queue_length" ||
+          config.key.endsWith("_active_jobs")
+            ? t("jobs")
+            : "");
+        const inputLabel = settingInput(t, editUnit, config.min, config.max);
         const range = config.appliesToNewJobs
-          ? `${config.maximum === Number.MAX_SAFE_INTEGER ? `≥ ${config.min} ${config.unit}` : `${config.min} – ${config.max}`}${config.minimum === 0 ? ` (0 = ${t("disabled")})` : ""}`
+          ? `${config.maximum === Number.MAX_SAFE_INTEGER ? `≥ ${config.min} ${config.unit}` : inputLabel.range}${config.minimum === 0 ? ` (0 = ${t("disabled")})` : ""}`
           : config.minimumEnabled !== undefined
             ? t("shortageLimitHelp")
             : t("ownerRequiredToIncreaseLimit", {
                 min: config.min,
                 max: config.max,
-                unit: config.unit,
+                unit: editUnit,
               });
         const title =
           config.key === "allow_project_artifact_pinning"
@@ -502,7 +531,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
         );
         const help = projectPinningHelp(config.key, t);
         const field = `<dl class="kv wide"><dt>${label("currentValue")}</dt><dd>${esc(config.display)}</dd><dt>${label("configurationSource")}</dt><dd>${esc(sourceLabels[config.source])}</dd><dt>${label("hostDefault")}</dt><dd>${esc(config.fallbackDisplay)}</dd></dl>
-      <label class="wide">${label("newValue")} ${config.unit ? "(" + esc(config.unit) + ")" : ""}
+      <label class="wide">${esc(inputLabel.label)}
       ${
         choice ??
         `<input name="value" ${config.allowOff ? 'pattern="off|[0-9]{1,3}([.][0-9]{1,2})?" maxlength="6" autocomplete="off"' : `type="number" min="${config.min}" max="${config.max}"`} value="${esc(config.value)}" required autofocus>
@@ -516,7 +545,9 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
           title,
           fields: field,
           reload: false,
-          submitLabel: t(config.appliesToNewJobs ? "preview" : "saveChanges"),
+          submitLabel: t(
+            config.appliesToNewJobs ? "reviewChanges" : "saveChanges",
+          ),
           onSubmit: async (form, dialog) => {
             const raw = formText(form, "value");
             const value =
@@ -559,16 +590,15 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
               confirmRetention(config, impact);
               return;
             }
-            const title = t("returnToHostDefault");
             confirmDialog({
-              title,
+              title: t("confirmHostDefault"),
               description: config.label,
               summary: `<dl class="details">
           <dt>${label("effectiveValue")}</dt><dd>${esc(config.display)}</dd>
           <dt>${label("hostDefault")}</dt><dd>${esc(config.fallbackDisplay)}</dd>
         </dl>${help}`,
               reason: true,
-              submitLabel: title,
+              submitLabel: t("returnToHostDefault"),
               reload: false,
               afterSuccess: () => live.refresh(),
               successMessage: t("settingReset"),
@@ -581,6 +611,8 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
   }
   async function system() {
     const signal = view.beginManagerWatch();
+    const storageLink =
+      typeof location !== "undefined" && location.hash === "#storage";
     const initial = { signal, retryInitialRead: true };
     const invalid = t("theServerReturnedAnInvalidResponse");
     const refresh =
@@ -625,10 +657,10 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
       adminSource("/system/status", (value) => {
         const next = readResponseField(value, isSystemStatus, invalid);
         if (
-          JSON.stringify(status.revokedTicketKids) !==
-            JSON.stringify(next.revokedTicketKids) ||
           status.maintenance !== next.maintenance ||
           status.writeEnabled !== next.writeEnabled ||
+          JSON.stringify(status.revokedTicketKids) !==
+            JSON.stringify(next.revokedTicketKids) ||
           status.worker !== next.worker
         )
           invalidateDialog(view);
@@ -648,30 +680,48 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
       );
     renderStatus(true);
     const storage = out.querySelector("#storage");
-    if (storage && location.hash === "#storage") storage.scrollIntoView();
+    if (storage && storageLink) storage.scrollIntoView();
     live.watch("overview", sources, undefined, Date.now());
+    function activeKey(id: string, revoked: readonly string[] = []) {
+      return `<dl class="kv wide"><dt>${label("activeSigningKey")}</dt><dd>${esc(id)}</dd>${revoked.map((key) => `<dt>${label("revokedState")}</dt><dd>${esc(key)}</dd>`).join("")}</dl>`;
+    }
     function renderStatus(first: boolean) {
-      const renderingLabels: Readonly<Record<string, string>> = {
-        idle: t("standbyStartsOnRequest"),
-        starting: t("starting"),
-        unavailable: t("unavailable"),
-      };
       const services = status.httpServices?.managed
         ? status.httpServices.services.map(({ service, state }) =>
             serviceStatus(t, service, state),
           )
         : [];
-      const httpServices = services.length
-        ? `<table class="list" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader">${label("service")}</th><th role="columnheader">${label("status")}</th></tr></thead><tbody role="rowgroup">${services.map(({ name, icon, value }) => `<tr role="row"><td class="main" role="cell">${esc(name)}</td><td role="cell">${statusBadge(icon, value)}</td></tr>`).join("")}</tbody></table>`
-        : "";
+      const workerPaused = status.worker !== "running";
+      const reported = status.health?.worker;
+      // A failed health check must remain visible after combining the two worker rows.
+      const fault =
+        reported &&
+        !["running", "ready", "idle", status.worker].includes(reported.state)
+          ? reported.state
+          : undefined;
+      const workerState =
+        status.rendering?.state === "unavailable"
+          ? "unavailable"
+          : (fault ??
+            (workerPaused
+              ? status.worker
+              : (status.rendering?.state ?? reported?.state ?? status.worker)));
+      const workerIcon = () => {
+        if (workerState === "unavailable" || workerState === "failed")
+          return "failed";
+        if (fault) return "warning";
+        if (workerPaused) return "disabled";
+        return (workerState === "running" || workerState === "ready") &&
+          status.rendering?.operational !== false
+          ? "success"
+          : "info";
+      };
       const workerLabel =
         workerUnavailableLabel(
-          status.rendering?.state,
-          status.rendering?.reason,
+          workerState,
+          status.rendering?.reason ?? reported?.reason,
           t,
-        ) ??
-        (renderingLabels[status.rendering?.state ?? ""] ||
-          displayLabel(status.worker));
+        ) ?? t(serviceMessage(workerState));
       const output = status.rendering?.output;
       const storageWarning = output && outputWarning(output, t);
       const recorded = status.revokedTicketKids ?? [];
@@ -683,23 +733,57 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
       const admission = status.rendering?.admission;
       const health = status.health;
       const serviceIssues = services.filter((item) => item.icon === "warning");
-      const serviceProblem = serviceIssues.length > 0;
-      const causes = serviceIssues.map(({ name, value }) => name + " " + value);
-      if (!status.writeEnabled) causes.push(t("writes") + " " + t("disabled"));
+      const describe = (name: string, state: string) =>
+        t("systemIssueState", { name, state });
+      const causes = serviceIssues.map(({ name, value }) =>
+        describe(name, value),
+      );
+      if (!status.writeEnabled) causes.push(t("writesDisabled"));
       if (
         status.rendering?.state === "unavailable" ||
         status.rendering?.state === "starting"
       )
-        causes.push(t("worker") + " " + workerLabel);
-      causes.push(...healthIssues(t, health));
-      if (admission?.fresh === false) causes.push(t("resourceNotCurrent"));
-      if (admission?.findings.length || admission?.reasons.length)
-        causes.push(t("resourceStatus"));
+        causes.push(describe(t("worker"), workerLabel));
+      const resources = resourceIssues(t, status);
+      const partial = incompleteReadings(admission, storageLink);
+      const start = health?.renderStart.state;
+      const waiting =
+        start === "waiting" ||
+        (start !== undefined &&
+          ["idle", "ready", "unknown", "unverified"].includes(start) &&
+          resources.length > 0 &&
+          staleReadingMessage(status) === "resourceQueuedStale");
+      const readyNote = !admission
+        ? "resourceNotMeasured"
+        : !admission.fresh
+          ? "resourceRemeasure"
+          : partial
+            ? "resourcePartial"
+            : undefined;
+
+      const startNote = waiting
+        ? "healthWaiting"
+        : start === "ready" || (start === "idle" && resources.length > 0)
+          ? readyNote
+          : undefined;
+      causes.push(...healthIssues(t, health), ...resources);
       if (output?.lastVerification.result === "failed")
-        causes.push(t("outputProtection") + " " + t("failed"));
+        causes.push(t("outputProbe"));
       else if (output?.warning || output?.effectiveMode === "monitoring")
-        causes.push(t("outputProtection"));
-      const problems = Boolean(causes.length || status.reverseProxyWarning);
+        causes.push(t("outputLimitsRisk"));
+      const recovery = status.httpsManagement?.recovery;
+      if (recovery === "setup-pending" || recovery === "reload-pending")
+        causes.push(
+          t(
+            recovery === "setup-pending"
+              ? "httpsSetupPending"
+              : "httpsReloadPending",
+          ),
+        );
+      const fontPause = fontPauseNotice(view, status.fontsourcePaused);
+      const problems = Boolean(
+        causes.length || status.reverseProxyWarning || fontPause,
+      );
       const count = status.jobs?.reduce(
         (n, row) =>
           n +
@@ -727,49 +811,59 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
           : maintenance === "lockdown"
             ? t("stopAllUse")
             : t("stopNewWorkAndAllowReads");
-      const workerPaused = status.worker !== "running";
       const lead = (icon: string, title: string, body: string, action = "") =>
         `<div class="lead-state" data-icon="${icon}"><div><strong ${icon === "success" ? "data-healthy" : ""}>${title}</strong><p>${body}</p></div>${action ? `<div class="actions">${action}</div>` : ""}</div>`;
       const normal = `<button data-maint="normal">${label("returnToNormalOperation2")}</button>`;
       const resume = `<button data-worker="resume">${label("resume")}</button>`;
+      const statusRows = [
+        [
+          t("maintenance"),
+          maintenance === "normal" ? "success" : "warning",
+          maintenanceLabel,
+        ],
+        [t("worker"), workerIcon(), workerLabel, reported],
+        [
+          t("writes"),
+          status.writeEnabled ? "success" : "disabled",
+          t(status.writeEnabled ? "enabled" : "disabled"),
+        ],
+      ] as const;
+      const title = problems
+        ? "needsAttention"
+        : partial
+          ? admission
+            ? "resourcePartial"
+            : "resourceNoReading"
+          : "healthy";
+      const summary = [
+        ...Array.from(new Set(causes), esc),
+        fontPause,
+        count === undefined ? "" : esc(t("runningOrQueuedCount", { count })),
+      ]
+        .filter(Boolean)
+        .join("<br>");
       const overview = `${maintenance !== "normal" ? lead("warning", esc(maintenanceLabel), esc(maintenanceText), normal) : ""}
-    ${workerPaused ? lead("warning", label("worker") + " (" + esc(workerLabel) + ")", label("returnToNormalOperation"), resume) : ""}
-    ${!workerPaused && maintenance === "normal" ? lead(problems ? "warning" : "success", label(problems ? "needsAttention" : "healthy"), [...new Set(causes), count === undefined ? "" : t("runningOrQueuedCount", { count })].filter(Boolean).map(esc).join("<br>")) : ""}
-    ${admission?.reasons.length ? warning(esc(admission.reasons.map((reason) => t(resourceReasonMessages[reason] ?? "unknown")).join(" "))) : ""}
+    ${workerPaused ? lead("warning", label("worker") + " (" + esc(displayLabel(status.worker)) + ")", label("returnToNormalOperation"), resume) : ""}
+    ${!workerPaused && maintenance === "normal" ? lead(problems ? "warning" : partial ? "info" : "success", label(title), summary) : fontPause ? warning(fontPause) : ""}
+    ${(workerPaused || maintenance !== "normal") && resources.length ? warning(resources.map(esc).join("<br>")) : ""}
     ${storageWarning ? warning(esc(storageWarning)) : ""}${output?.configuredMode === "tmpfs" ? warning(label("outputTmpfsWarning")) : ""}
     ${reverseProxyWarning(view, status.reverseProxyWarning)}
-    <section class="sec"><div class="sec-head"><h2>${label("status")}</h2><div class="actions"><a href="/admin/settings/">${label("settings")}</a>${me.role === "owner" ? `<a href="/admin/backups/">${label("backups")}</a>` : ""}</div></div>
-    <table class="list" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader">${label("target")}</th><th role="columnheader">${label("status")}</th></tr></thead><tbody role="rowgroup">${[
-      [
-        t("maintenance"),
-        maintenance === "normal" ? "success" : "warning",
-        maintenanceLabel,
-      ],
-      [
-        t("worker"),
-        workerPaused
-          ? "disabled"
-          : status.rendering?.state === "unavailable"
-            ? "failed"
-            : status.rendering?.state === "running"
-              ? "success"
-              : "info",
-        workerLabel,
-      ],
-      [
-        t("writes"),
-        status.writeEnabled ? "success" : "disabled",
-        t(status.writeEnabled ? "enabled" : "disabled"),
-      ],
-    ]
-      .map(
-        ([title, icon, value]) =>
-          `<tr role="row"><td role="cell" class="main">${esc(title)}</td><td role="cell">${statusBadge(String(icon), String(value))}</td></tr>`,
-      )
-      .join("")}</tbody></table>
-    ${health === undefined ? "" : healthStatus(view, health)}
-    ${httpServices ? `<details data-service-list${serviceProblem ? " open" : ""}><summary>${label("httpServices")}</summary>${httpServices}</details>` : ""}</section>
-    ${admission === undefined ? "" : panel("resourceStatus", resourceStatus(view, admission, status.rendering?.shortageLimit))}
+    <section class="sec"><h2>${label("status")}</h2>
+    ${healthStatus(view, health, { statusRows, startNote, http: services })}</section>
+    ${
+      status.httpsManagement
+        ? panel(
+            "httpsManagement",
+            `<p>${status.reverseProxyWarning === null ? label("httpsDirect") + " " : ""}${httpsStatusMessages(status.httpsManagement).map(label).join(" ")} ${label("httpsOperator")}</p>
+      <p>${label("httpsRoot")}</p>
+      <dl class="defs"><dt>${label("httpsInspect")}</dt><dd><code>n624-latex server config ingress-policy status --format text</code></dd>
+      <dt>${label("httpsInterrupted")}</dt><dd><code>n624-latex server config status</code></dd>
+      <dt>${label("httpsRecover")}</dt><dd><code>n624-latex server config recover</code></dd></dl>
+      <p class="small muted">${label("httpsConflict")}</p>`,
+          )
+        : ""
+    }
+    ${admission === undefined && !storageLink ? "" : panel("resourceStatus", resourceStatus(view, admission ?? null, status.rendering?.shortageLimit, storageLink))}
     ${status.managementWork?.length ? panel("managementWorkWaiting", managementWork(view, status.managementWork)) : ""}
     ${
       output?.lastVerification
@@ -778,17 +872,17 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
             `<dl class="kv">${outputStatusFields(output, t, formatBytes)
               .map(
                 ([name, value, detail, shared]) =>
-                  `<dt>${esc(name)}</dt><dd>${esc(value)}${detail && !shared ? `<p class="small muted">${esc(detail)}</p>` : ""}</dd>${shared ? `<dt>${esc(shared)}</dt><dd>${esc(detail)}</dd>` : ""}`,
+                  `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>${detail ? `<dt>${shared ? esc(shared) : label("checkedAt")}</dt><dd>${shared ? esc(detail) : `<time datetime="${esc(detail)}">${esc(formatDate(detail, document.documentElement.lang))}</time>`}</dd>` : ""}`,
               )
               .join("")}</dl>`,
           )
         : ""
     }`;
       const actions = `<section class="sec"><h2>${label("actions")}</h2><ul class="ops">
-      <li><div><strong>${label("maintenance")}</strong><p><strong>${label("readOnly")}</strong> ${label("stopNewWorkAndAllowReads")}</p><p><strong>${label("emergencyLockdown")}</strong> ${label("stopAllUse")}</p></div>
+      <li><div><strong>${label("maintenance")}</strong><dl class="kv"><dt>${label("readOnly")}</dt><dd>${label("stopNewWorkAndAllowReads")}</dd><dt>${label("emergencyLockdown")}</dt><dd>${label("stopAllUse")}</dd></dl></div>
       <div class="actions">${maintenance !== "normal" ? normal : ""}${maintenance !== "read-only" ? `<button data-maint="read-only">${label("readOnly")}</button>` : ""}${maintenance !== "lockdown" ? `<button data-maint="lockdown" class="danger">${label("emergencyLockdown")}</button>` : ""}</div></li>
-      <li><div><strong>${label("worker")}</strong><p><strong>${label("pause")}</strong> ${label("pauseStopsTheWorkerFromTaking")}</p><p><strong>${label("drain")}</strong> ${label("drainHelp")}</p></div><div class="actions">${workerPaused ? resume : `<button data-worker="pause">${label("pause")}</button><button data-worker="drain">${label("drain")}</button>`}</div></li>
-      ${keys && me.role === "owner" && (keySummary || recorded.length) ? `<li><div><strong>${label("signingKeyRevocation")}</strong><p>${esc(t("cannotRevokeActiveKey", { keyId: keys.activeKid }))} ${label("switchToANewKeyAnd")} ${keySummary ? label("keepTheOldKeyFileFor") : ""}</p>${recorded.map((id) => `<p>${label("revokedState")} ${esc(id)}</p>`).join("")}</div><div class="actions">${keySummary}</div></li>` : ""}
+      <li><div><strong>${label("worker")}</strong><p>${label("pauseHelp")}</p></div><div class="actions">${workerPaused ? resume : `<button data-worker="pause">${label("pause")}</button>`}</div></li>
+      ${keys && me.role === "owner" && (keySummary || recorded.length) ? `<li><div><strong>${label("signingKeyRevocation")}</strong>${activeKey(keys.activeKid, recorded)}<p>${label("cannotRevokeActiveKey")} ${label("switchToANewKeyAnd")} ${keySummary ? label("keepTheOldKeyFileFor") : ""}</p></div><div class="actions">${keySummary}</div></li>` : ""}
     </ul></section>`;
       if (first)
         out.innerHTML = `<div id="overview">${overview}</div><div id="operate">${actions}</div><details class="sec"><summary>${label("detailedDataJson")}</summary><pre id="system-json" tabindex="0" role="region" aria-label="${label("detailedDataJson")}"></pre></details>`;
@@ -847,15 +941,12 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
     }
     function worker(button: HTMLElement) {
       const action = required(button.dataset.worker, "worker action");
-      const labels: Readonly<Record<string, string>> = {
-        pause: t("pause"),
-        drain: t("drain"),
-        resume: t("resume"),
-      };
-      const actionLabel = required(labels[action], "worker action label");
+      if (action !== "pause" && action !== "resume") return;
+      const actionLabel = t(action);
+      const state = workerActionState(action);
       confirmDialog({
         title: t("workerAction", { action: actionLabel }),
-        summary: `<p>${esc(t("confirmWorkerState", { state: actionLabel }))}</p><p>${label(action === "resume" ? "returnToNormalOperation" : action === "drain" ? "drainHelp" : "pauseStopsTheWorkerFromTaking")}</p>`,
+        summary: `<p>${esc(t("confirmWorkerState", { state: t(state) }))}</p><p>${label(action === "resume" ? "returnToNormalOperation" : "pauseHelp")}</p>`,
         submitLabel: actionLabel,
         danger: action === "pause",
         successMessage: t("workerStateChanged"),
@@ -872,11 +963,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
       if (button.dataset.worker) return worker(button);
       if (button.id === "ticket-revoke" && keys) {
         const expiryDate = new Date(Date.now() + 86400000);
-        const defaultExpiry = new Date(
-          expiryDate.getTime() - expiryDate.getTimezoneOffset() * 60000,
-        )
-          .toISOString()
-          .slice(0, 16);
+        const defaultExpiry = localInputValue(expiryDate);
         const options = keys.verificationKids
           .filter(
             (kid) =>
@@ -887,12 +974,10 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
           .join("");
         formDialog({
           title: t("revokeOldSigningKey"),
-          description: t("activeKeyCannotBeSelected", {
-            keyId: keys.activeKid,
-          }),
-          fields: `<div class="wide notice warning"><strong>${label("thisOperationAffectsExistingTokens")}</strong> ${label("keepTheRevocationRecordForAt")}</div>
+          description: t("activeKeyCannotBeSelected"),
+          fields: `${activeKey(keys.activeKid)}<div class="wide notice warning"><strong>${label("thisOperationAffectsExistingTokens")}</strong> ${label("keepTheRevocationRecordForAt")}</div>
           <label>${label("oldKeyId")}<select name="kid" autofocus>${options}</select></label>
-          <label>${label("revocationRecordExpiry")} (${esc(timeZoneLabel(document.documentElement.lang))})<input name="expiresAt" type="datetime-local" value="${defaultExpiry}" required></label>
+          <label>${label("revocationRecordExpiry")}<input name="expiresAt" type="datetime-local" value="${defaultExpiry}" required></label>
           <label class="wide">${label("reason")}<input name="reason" required maxlength="500"></label>`,
           submitLabel: t("revokeOldSigningKey"),
           danger: true,
@@ -918,12 +1003,12 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
       `<option value="">${label("all")}</option>` + selectOptions(entries);
 
     out.innerHTML = `<form id="audit-filter" class="filter audit">
-      <label class="field">${label("actions")}<select name="action">${options(auditActionOptions(catalog, document.documentElement.lang))}</select></label>
-      <label class="field">${label("actor")}<input name="actor" placeholder="${label("user")} / ID"></label>
-      <label class="field">${label("target")}<input name="target" placeholder="${label("jobs")} / ID"></label>
+      <label class="field">${label("auditEvent")}<select name="action">${options(auditActionOptions(catalog, document.documentElement.lang))}</select></label>
+      <label class="field">${label("actor")}<input name="actor" placeholder="${label("identifier")}"></label>
+      <label class="field">${label("target")}<input name="target" placeholder="${label("identifier")}"></label>
       <label class="field">${label("result")}<select name="outcome">${options(auditChoices.map((value) => [value, catalog.text[value] ?? value]))}</select></label>
-      <label class="field">${label("startDateAndTime")} (${esc(timeZoneLabel(locale))})<input name="from" type="datetime-local"></label>
-      <label class="field">${label("endDateAndTime")} (${esc(timeZoneLabel(locale))})<input name="to" type="datetime-local"></label>
+      <label class="field">${label("startDateAndTime")}<input name="from" type="datetime-local"></label>
+      <label class="field">${label("endDateAndTime")}<input name="to" type="datetime-local"></label>
       <div class="actions"><button>${label("filter")}</button><button type="reset" class="quiet">${label("clear2")}</button></div>
     </form><div id="audit-table"></div><div class="livebar only-btn" role="status" id="audit-new"></div>`;
     const form = requireElement<HTMLFormElement>(out, "#audit-filter");
@@ -986,26 +1071,25 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
         result,
         actor,
         target,
-      } = describeAudit(item, catalog);
+      } = describeAudit(item, catalog, me.role === "owner");
       const name = settingName(item);
       const transitions = retentionAudit(item, t)
         ?.transitions.map((change) => {
           const values = [change.before, change.after]
             .filter(Boolean)
             .join(" → ");
-          return esc(
-            `${retentionSettingLabel(change.name, t) ?? change.name}: ${values}`,
-          );
+          return `<dt>${esc(retentionSettingLabel(change.name, t) ?? change.name)}</dt><dd>${esc(values)}</dd>`;
         })
-        .join("<br>");
+        .join("");
       const actorLabel = auditTypeLabel("actor", item.actor_type);
       const targetLabel = auditTypeLabel("target", item.target_type);
-      return `<tr role="row"><td role="cell" class="main">${esc(title)}${transitions ? `<br>${transitions}` : ""}</td>
+      return `<tr role="row"><td role="cell" class="main">${esc(title)}</td>
       <td role="cell">${statusBadge(outcome === "in_progress" ? "running" : outcome, result)}</td>
-      <td class="sub" role="cell">${!item.actor_id && !item.actor_name ? esc(actorLabel ? t(actorLabel) : item.actor_type) : link(item.actor_type, item.actor_id, actor, Boolean(item.actor_name))}</td>
-      <td class="sub" role="cell">${name ? link("system_setting", item.target_id, name, true) : item.target_name === undefined && target === item.target_id ? esc(targetLabel ? t(targetLabel) : item.target_type) : link(item.action.startsWith("backup.") ? "backup" : item.target_type, item.target_id, target, item.target_name !== null)}</td>
-      <td class="when num" role="cell">${esc(formatDate(item.created_at, locale, "list"))}</td>
-      <td class="act" role="cell"><details class="menu"><summary class="btn quiet icon" data-icon="more" aria-label="${label("moreActions")}: ${esc(title)}"></summary><div><button class="item" data-log="${esc(item.id)}">${label("details")}</button><button class="item" data-copy-log="${esc(item.target_id)}">${label("copyId")}</button></div></details></td></tr>`;
+      <td class="sub named" data-label="${label("actor")}" role="cell">${!item.actor_id && !item.actor_name ? esc(actorLabel ? t(actorLabel) : item.actor_type) : link(item.actor_type, item.actor_id, actor, Boolean(item.actor_name))}</td>
+      <td class="sub named" data-label="${label("target")}" role="cell">${name ? link("system_setting", item.target_id, name, true) : item.target_name === undefined && target === item.target_id ? esc(targetLabel ? t(targetLabel) : item.target_type) : link(item.action.startsWith("backup.") ? "backup" : item.target_type, item.target_id, target, item.target_name !== null)}</td>
+      <td class="when num" role="cell" data-dated>${esc(formatDate(item.created_at, locale, "log"))}</td>
+      <td class="act" role="cell"><details class="menu"><summary class="btn quiet icon" data-icon="more" aria-label="${label("moreActions")}: ${esc(title)}"></summary><div><button class="item" data-log="${esc(item.id)}">${label("details")}</button><button class="item" data-copy-log="${esc(item.target_id)}">${label("copyId")}</button></div></details></td></tr>
+      ${transitions ? `<tr role="row" class="audit-changes"><td role="cell" colspan="6"><strong>${label("auditChanges")}</strong><dl class="kv">${transitions}</dl></td></tr>` : ""}`;
     };
     let page = 1;
     let filters = new URLSearchParams();
@@ -1016,7 +1100,7 @@ export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
       const first = total === 0 ? 0 : (data.page - 1) * pageSize + 1;
       const last = Math.min(data.page * pageSize, total);
       news.replaceChildren();
-      const html = `${items.length ? `<p class="tz">${esc(t("dailyZone", { zone: timeZoneLabel(locale) }))}</p><table role="table" class="list stack auditlist"><thead role="rowgroup"><tr role="row">${(["actions", "result", "actor", "target", "date", "actions"] as const).map((key) => `<th role="columnheader">${label(key)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${items.map(row).join("")}</tbody></table>` : `<p>${label("auditEmpty")}</p>`}
+      const html = `${items.length ? `<table role="table" class="list stack auditlist"><thead role="rowgroup"><tr role="row">${(["auditEvent", "result", "actor", "target", "date", "actions"] as const).map((key) => `<th role="columnheader">${label(key)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${items.map(row).join("")}</tbody></table>` : `<p>${label("auditEmpty")}</p>`}
       <div class="pager"><span>${esc(t("auditPageRange", { first, last, total }))}</span><div class="actions"><button id="audit-prev" ${page <= 1 ? "disabled" : ""}>${label("previousPageLink")}</button><button id="audit-next" ${page >= totalPages ? "disabled" : ""}>${label("nextPageLink")}</button></div></div>`;
       if (patch) updatePanel(results, html);
       else results.innerHTML = html;

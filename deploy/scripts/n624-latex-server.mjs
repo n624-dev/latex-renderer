@@ -29,11 +29,20 @@ import {
   rm,
   symlink,
 } from "node:fs/promises";
-import { createInterface } from "node:readline/promises";
+import {
+  readMenuAnswer,
+  interrupted,
+} from "../../packages/server-setup-core/src/terminal-picker.mjs";
 import { basename, dirname, join } from "node:path";
 import { text } from "node:stream/consumers";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { parseArgs } from "node:util";
+import {
+  withHostMutationLock,
+  prepareRuntimeMutationLockForPath,
+  HOST_MUTATION_DIRECTORY,
+  applicationRuntimeGroup,
+} from "./mutation-lock.mjs";
 import { acquireInheritedMutationLockForPath } from "./inherited-mutation-lock.mjs";
 import {
   inspectFreshHost,
@@ -56,8 +65,10 @@ import {
   assertFreshInstallationBinding,
   freshInstallationBinding,
   installationStore,
+  installationJournal,
   readSetupMachineId,
 } from "./server-install-files.mjs";
+import { installationJournalSlots } from "./server-install-store.mjs";
 import { isReleaseCandidate } from "./release-version.mjs";
 
 const root = "/opt/latex-renderer";
@@ -126,9 +137,10 @@ async function secureDirectory(path, mode) {
   }
 }
 
-async function installedRelease() {
+async function installedRelease(requireCurrent = false) {
   const selected = scriptRoot.replace(/\/$/, "");
-  if (selected.startsWith(root + "/releases/")) return selected;
+  if (!requireCurrent && selected.startsWith(root + "/releases/"))
+    return selected;
   const link = await optional(current);
   if (!link) return undefined;
   // A concurrent first setup may have published current after package dispatch.
@@ -140,6 +152,7 @@ async function installedRelease() {
     throw new Error("Invalid current release link");
   const path = await realpath(current);
   if (
+    (requireCurrent && path !== selected) ||
     !/^\/opt\/latex-renderer\/releases\/v[0-9][a-z0-9.-]+-[a-f0-9]{12}$/.test(
       path,
     )
@@ -315,6 +328,7 @@ async function initialise(identity, version, quiet = false, verifyFiles) {
     });
   // The signed release is extracted and built before selecting a current slot.
   // The build uses a transient identity, just as in the Updater.
+  await installationJournal.checkSetupJournals();
   await secureDirectory(root, 0o755);
   await secureDirectory(join(root, "update-staging"), 0o711);
   await secureDirectory(join(root, "releases"), 0o755);
@@ -325,6 +339,7 @@ async function initialise(identity, version, quiet = false, verifyFiles) {
   const journal = join(staging, "n624-initial-setup.json");
   let work;
   try {
+    await installationJournal.checkSetupJournals();
     if (
       (await optional(current)) ||
       (await optional(settings)) ||
@@ -386,6 +401,7 @@ async function initialise(identity, version, quiet = false, verifyFiles) {
     await ensureLocalRuntime();
 
     await verifyFiles?.();
+    await installationJournal.checkSetupJournals();
     prepareRun("/bin/sh", [script("install-host.sh")], {
       env: { ...environment, SUDO_USER: identity.deployUser },
       stdio: [
@@ -424,6 +440,7 @@ async function initialise(identity, version, quiet = false, verifyFiles) {
     );
     if (!Number.isSafeInteger(gid) || gid <= 0)
       throw new Error("Invalid application group");
+    await installationJournal.checkSetupJournals();
     await publishRelease({
       source: assembly,
       releaseId: id,
@@ -454,8 +471,19 @@ async function prepareInitialApplication(
   { announce = false, rendererImage } = {},
 ) {
   const options = announce ? {} : { stdio: "ignore" };
-  await setupCommand(["setup", "docker", release], options);
+  await installationJournal.checkSetupJournals();
+  // Hold the lock for the Docker step only. The preparer and
+  // initial image manager each acquire the mutation lock themselves.
+  await prepareRuntimeMutationLockForPath(HOST_MUTATION_DIRECTORY, {
+    rootUid: 0,
+    gid: applicationRuntimeGroup(),
+  });
+  await withHostMutationLock(async () => {
+    await installationJournal.checkSetupJournals();
+    await setupCommand(["setup", "docker", release], options);
+  });
   await setupCommand(["setup", "prepare", release], options);
+  await installationJournal.checkSetupJournals();
   if (rendererImage) return rendererImage;
   if (announce) {
     const { english, t } = serverLanguage();
@@ -486,20 +514,24 @@ export async function finishSetup(release, quiet = false) {
   if (
     (await optional(settings)) &&
     (await optional(database)) &&
-    !(await optional(initialJournal))
+    !(await installationJournal.checkSetupJournals({ allowSetup: true }))
   ) {
-    const launcherInstaller = join(
-      release,
-      "deploy/scripts/install-n624-latex.sh",
-    );
-    if (await optional(launcherInstaller)) {
-      await setupCommand(
-        ["setup", "install-launcher", release],
-        quiet ? { stdio: "ignore" } : {},
+    await withHostMutationLock(async () => {
+      await installationJournal.checkSetupJournals();
+      if (!(await optional(settings)) || !(await optional(database))) return;
+      const launcherInstaller = join(
+        release,
+        "deploy/scripts/install-n624-latex.sh",
       );
-    }
-    await rm(preparationJournal, {
-      force: true,
+      if (await optional(launcherInstaller)) {
+        await setupCommand(
+          ["setup", "install-launcher", release],
+          quiet ? { stdio: "ignore" } : {},
+        );
+      }
+      await rm(preparationJournal, {
+        force: true,
+      });
     });
   }
 }
@@ -540,7 +572,9 @@ const configContext = {
       release: await installedRelease(),
       configured: Boolean(await optional(settings)),
       hasDb: Boolean(await optional(database)),
-      installationPending: Boolean(await optional(initialJournal)),
+      installationPending: await installationJournal.checkSetupJournals({
+        allowSetup: true,
+      }),
       preparation: (await readState(preparationJournal)) ?? null,
     };
   },
@@ -560,8 +594,41 @@ const configContext = {
     }
     return publishedInitialResult(JSON.parse(output));
   },
+  async ingress(release) {
+    const { ingressPolicy } = await installedModule(
+      release,
+      "ingress-management-host.mjs",
+    );
+    return ingressPolicy();
+  },
   installed: (release) =>
     installedModule(release, "server-setup-operations.mjs"),
+  async hostname(release, operation) {
+    if (
+      process.env.LATEX_RENDERER_PREPARED_RELEASE !== undefined ||
+      !release ||
+      release !== (await installedRelease(true))
+    )
+      throw new Error("Expected the current application release");
+    const { runHostnameTerminal } = await installedModule(
+      release,
+      "public-address-return-terminal.mjs",
+    );
+    return runHostnameTerminal(operation);
+  },
+  async authenticationReturn(release, messages) {
+    // Never use the package's prepared-release continuation for recovery.
+    if (
+      process.env.LATEX_RENDERER_PREPARED_RELEASE !== undefined ||
+      release !== (await installedRelease(true))
+    )
+      throw new Error("Expected the current application release");
+    const { runAuthenticationReturnTerminal } = await installedModule(
+      release,
+      "authentication-return-terminal.mjs",
+    );
+    return runAuthenticationReturnTerminal(messages);
+  },
   async initialState(state, values, credentials) {
     const identity = deploymentIdentity(credentials.deploymentUser);
     let version = state.release
@@ -644,6 +711,26 @@ const configContext = {
   },
   finish: (release) => finishSetup(release, true),
 };
+
+// Keep the wizard on the same guarded release, installation checks and
+// approval contract as server config ingress-policy. Never accept argv.
+export async function setupIngressPolicy(operation, action, approval) {
+  const args = ["config", "ingress-policy", operation];
+  if (action !== undefined) args.push(action);
+  if (approval !== undefined) args.push("--approval", approval);
+  let result;
+  await runServerConfigCommand(args, configContext, {
+    output(value) {
+      result = value;
+    },
+  });
+  if (!result.ok)
+    throw Object.assign(new Error("Ingress policy unavailable"), {
+      setupCode: result.error.code,
+      audit: result.audit,
+    });
+  return result;
+}
 
 function serverError(error, { english, t, setup: s }) {
   const message = error.message;
@@ -769,6 +856,19 @@ function serverError(error, { english, t, setup: s }) {
   );
 }
 
+/** @param {string} scope */
+export async function pendingSetupScope(Store, scope, external) {
+  const journal = await new Store(
+    dirname(initialJournal),
+    installationJournalSlots,
+  ).journal();
+  if (!journal) return scope;
+  if (journal.kind === "ingress") return "--ingress";
+  if (external)
+    throw new Error("Complete initial setup recovery before changing HTTPS");
+  return "--initial";
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const published = process.env.LATEX_RENDERER_PREPARED_RELEASE;
@@ -787,6 +887,7 @@ async function main() {
   if (args[0] === "config" || args[0] === "auth") {
     process.exitCode = await runServerConfigCommand(args, configContext, {
       input: process.stdin,
+      terminal: process.stderr,
       output: (value, text) =>
         process.stdout.write(text ?? JSON.stringify(value) + "\n"),
     });
@@ -813,7 +914,7 @@ async function main() {
   if (ai && args.length === 3 && args[1] === "https" && args[2] === "--help") {
     help(
       english
-        ? [aiUsage]
+        ? [aiUsage, t.approvalHelp]
         : [
             aiUsage,
             format(t.relay, {
@@ -822,6 +923,7 @@ async function main() {
               disable: "disable",
             }),
             format(t.approval, { option: "--approval ID" }),
+            t.approvalHelp,
           ],
     );
     return;
@@ -1011,7 +1113,9 @@ async function main() {
   )
     throw new Error(usage);
   let release = await installedRelease();
-  const pending = Boolean(await optional(initialJournal));
+  const pending = await installationJournal.checkSetupJournals({
+    allowSetup: true,
+  });
   const configured = Boolean(await optional(settings));
   const hasDb = Boolean(await optional(database));
   let scope = external ? "--ingress" : configured ? "--existing" : "--initial";
@@ -1030,27 +1134,7 @@ async function main() {
       release,
       "server-install-store.mjs",
     );
-    const names = [
-      "environment",
-      "certificate",
-      "privateKey",
-      "nginx",
-      "oidcSecret",
-      "updateEnv",
-      "lanConfig",
-      "lanInvitation",
-    ];
-    const journal = await new ServerInstallStore(
-      dirname(initialJournal),
-      Object.fromEntries(names.map((name) => [name, null])),
-    ).journal();
-    if (journal) {
-      scope = journal.kind === "initial" ? "--initial" : "--ingress";
-      if (external && scope !== "--ingress")
-        throw new Error(
-          "Complete initial setup recovery before changing HTTPS",
-        );
-    }
+    scope = await pendingSetupScope(ServerInstallStore, scope, external);
   }
   let version;
   if (!release) {
@@ -1126,55 +1210,46 @@ async function main() {
     throw new Error(
       "Server setup uses an interactive terminal. Use --plan to inspect the mode.",
     );
-  const prompt = createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
-  const controller = new globalThis.AbortController();
-  prompt.on("close", () => controller.abort());
-  prompt.on("SIGINT", () => controller.abort());
   const question = (label) =>
-    prompt.question(label, { signal: controller.signal });
+    readMenuAnswer(process.stdin, process.stdout, undefined, label);
   let frontend;
   try {
-    frontend = web
-      ? "--web"
-      : shell
-        ? "--cui"
-        : (
-              await question(
-                !english
-                  ? t.interface + " [1] "
-                  : "Setup interface: 1 terminal / 2 browser [1]: ",
-              )
-            ).trim() === "2"
-          ? "--web"
-          : "--cui";
-    if (!release) {
+    for (;;) {
+      if (web || shell) frontend = web ? "--web" : "--cui";
+      else {
+        const answer = await question(
+          !english
+            ? t.interface + " [1] "
+            : "Setup interface: 1 terminal / 2 browser [1]: ",
+        );
+        if (answer == null) return;
+        const value = answer.trim();
+        if (value && value !== "1" && value !== "2") continue;
+        frontend = value === "2" ? "--web" : "--cui";
+      }
+      if (release) break;
       const identity = deploymentIdentity(process.env.SUDO_USER);
       console.log(
         !english
           ? format(t.prepare, { version: "v" + version })
-          : `Prepare signed application v${version}, required system packages, service Node.js paths, dedicated users and rootless Docker.`,
+          : "Prepare signed application v" +
+              version +
+              ", required system packages, service Node.js paths, dedicated users and rootless Docker.",
       );
-      if (
-        (
-          await question(
-            english
-              ? "Type PREPARE to apply: "
-              : format(t.confirmSetup, { word: "PREPARE" }) + " ",
-          )
-        ).trim() !== "PREPARE"
-      )
-        return;
+      const answer = await question(
+        english
+          ? "Type PREPARE to apply: "
+          : format(t.confirmSetup, { word: "PREPARE" }) + " ",
+      );
+      if (answer === undefined && !web && !shell) continue;
+      if (answer?.trim() !== "PREPARE") return;
       release = await initialise(identity, version);
       scope = "--initial";
+      break;
     }
   } catch (error) {
-    if (controller.signal.aborted && error.name === "AbortError") return;
+    if (error === interrupted) return;
     throw error;
-  } finally {
-    prompt.close();
   }
   const env = {
     ...environment,

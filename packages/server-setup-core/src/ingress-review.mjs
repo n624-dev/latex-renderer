@@ -292,7 +292,7 @@ export function serverIngressContainsAddress(network, address) {
   return networkContains(networkValue(network), addressValue(address));
 }
 
-function addressValue(address) {
+export function addressValue(address) {
   if (typeof address !== "string" || address.includes("%") || !isIP(address))
     throw new Error(
       "Ingress address must be a literal IPv4/IPv6 address without zone or port",

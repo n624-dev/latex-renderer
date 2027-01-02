@@ -4,10 +4,10 @@ category: API
 title: Julkinen API
 description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "b03431ac6a60"
-translatedFrom: "29265f569c35"
+revision: "2d028f47b9a3"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -35,6 +35,7 @@ Lähetä kaikki tunnistetiedot HTTP-otsakkeessa `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Lue jaetun luonnoksen metatiedot ja tiedostot.
   - `render:draft:write` — Avaa, muokkaa ja tallenna jaettuja luonnoksia.
   - `render:pdf:inspect` — Pyydä ja lue avaimen omistamien töiden PDF-tarkistuksia.
+  - `render:fonts:prepare` — Local MCP voi noutaa ja rekisteröidä vain avaimen omistajan yksityisiä fontteja. Ilman tätä valintaa työkalu ei näy luettelossa. Työkalu vaatii myös oikeudet `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Avaimen vaihto, päivitys tai yhteyden muodostaminen uudelleen ei lisää oikeutta nykyisiin avaimiin. [Käyttöoikeuksien muutokset version v1.12.2 Stable jälkeen](/fi/docs/updates/#permission-changes)
 - **Lyhytikäiset tunnisteet (`uploadTicket` ja `jobTicket`).** Niillä lähetetään ZIP, tarkistetaan tila, perutaan työ, ladataan tiedostoja tai poistetaan työ. Peruminen tai poistaminen uusitulla lipulla vaatii avaimelta myös oikeuden `render:create`.
 
 Valitse asiakirjan tilan lukemisen ja muuttamisen sekä versioiden siivouksen oikeudet erikseen avainta myönnettäessä.
@@ -89,6 +90,7 @@ Merkintä `not_checked` tarkoittaa, ettei tulosta ole tarkistettu. Pakettihaku v
 | `GET` | `/api/v1/environment/packages/search` | Hae pakettien nimiä |
 | `GET` | `/api/v1/fonts` | Listaa fontit (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Tarkista tarvittavat fontit (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Tuo fonttipaketti (Vain ylläpitäjille, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Vie fonttipaketti (Vain ylläpitäjille, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Tarkista fonttivarasto (Vain ylläpitäjille, `render:fonts:share` + `render:fonts:write`) |
@@ -281,7 +283,7 @@ Katso verkon ja komentorivin käyttöohjeet kohdasta [PDF-, PNG- ja SVG-tiedosto
 
 > [!DETAILS] Tiedoston svg/manifest.json koordinaatit ja skeema (schemaVersion 2)
 >
-> SVG:t tallennetaan nimillä `svg/objects/math-NNNNNN.svg` tai `tikz-NNNNNN.svg` työkalujen `Content-Type: image/svg+xml` ja `Content-Disposition: attachment` avulla. Jos objektimäärä poikkeaa odotetusta tai sisällössä on aktiivisia elementtejä (ulkoisia viitteitä, komentosarjoja tai tapahtumamääritteitä), koko työ epäonnistuu. `svg/manifest.json` kertoo vastaavuudet. Uudet tulokset käyttävät aina versiota `schemaVersion: 2`. Version `1` lukua tuetaan edelleen.
+> SVG:t tallennetaan nimillä `svg/objects/math-NNNNNN.svg` tai `tikz-NNNNNN.svg` työkalujen `Content-Type: image/svg+xml` ja `Content-Disposition: attachment` avulla. Jos objektimäärä poikkeaa odotetusta tai sisällössä on aktiivisia elementtejä (ulkoisia viitteitä, komentosarjoja tai tapahtumamääritteitä), koko työ epäonnistuu. `svg/manifest.json` kertoo vastaavuudet. Uudet tulokset käyttävät aina versiota `schemaVersion: 2`. Version `1` lukua tuetaan edelleen. Jos mitään ei poimita, `objects` on tyhjä taulukko.
 >
 > - **Koordinaatit (`coordinateSystem`).** `id` ja `page` alkavat arvosta 1. Yksikkö on PDF-piste (1/72 tuumaa). Origo on vasemmassa yläkulmassa, x kasvaa oikealle ja y alaspäin.
 > - **Tunnettu sijainti (`placementStatus: "known"`)**
@@ -505,7 +507,7 @@ Ladatut fontit ovat yksityisiä. Vain ylläpitäjät voivat jakaa omia fonttejaa
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Lähetä enintään 32 MiB kokoinen TTF/OTF/TTC-tiedosto osoitteeseen `POST /api/v1/fonts` muodossa `application/octet-stream`. Kentän `licenseText` raja on 64 KiB.
+Lähetä enintään 32 MiB kokoinen TTF-, OTF-, TTC- tai OTC-tiedosto osoitteeseen `POST /api/v1/fonts` muodossa `application/octet-stream`. Kentän `licenseText` raja on 64 KiB. Palvelin kirjaa alkuperäisen `.otc`-nimen ja tallentaa tiedoston muodossa `.ttc`. Nimiristiriita keskeyttää koko tuonnin. Tallennettuja tiedostonimiä verrataan kirjainkoosta riippumatta kaikissa tiedostomuodoissa.
 
 Käytä ASCII-tiedostonimeä, jonka pituus on enintään 128 tavua tiedostopääte mukaan lukien.
 Lähetä yksi UTF-8-koodattu JSON-rivi, LF ja fontin tavut. Anna kokonaiskoko Content-Length-otsakkeessa.
@@ -522,6 +524,8 @@ Saman perheen Regular ja Bold voivat olla eri tiedostoissa. Käytä eri tiedosto
 
 Tarkista fontit lähettämällä `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` tai `{"projectId":"project_…","revisionId":"revision_…"}` osoitteeseen `POST /api/v1/fonts/check`. Vastaus sisältää kentät `items`, `candidates`, `unavailable`, `truncated`.
 
+Lisää `"diagnosis":{"characters":"A字"}`, niin saat paikallisen tarkistuksen tulokset kentässä `diagnosis.items` samassa järjestyksessä. Tekstinäytteessä voi olla enintään 32 UTF-16-koodiyksikköä. `not_checked` tarkoittaa, että tietoa ei ole vahvistettu. Fontteja ei ladata eikä valita.
+
 Saat kentän `diagnostics.missingFonts` lisäämällä pyyntöön `GET /api/v1/job-tickets/{jobId}/diagnostics` otsakkeen `Prefer: diagnostics-fonts`.
 
 Ylläpitäjät voivat lähettää `{"fontIds":["font_…"]}` osoitteeseen `/fonts/export` ja lähettää saamansa `application/octet-stream`-tiedoston osoitteeseen `/fonts/import` (≤ 16 fonttia, 32 MiB). Poista vanhentuneet lataukset lähettämällä `{}` osoitteeseen `/fonts/diagnose` ja käyttämällä palautettua arvoa `plan` pyynnössä `{"repair":"…"}`.
@@ -531,3 +535,5 @@ Tallennus tarkistaa myös perittyjen fonttien yhteensopivuuden valitun moottorin
 Tarkista, että lisenssi sallii palvelinkäytön, upottamisen ja jakamisen. Lähetä yksi tiedosto kerrallaan ilman arkistoa.
 
 Käytä muuttuviin fontteihin LuaLaTeXia. Värifontteja ei tueta. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+Kohdassa `faces[]` kenttä `version` sisältää tiedoston version tai tyhjän merkkijonon, jos versio on tuntematon. `licenseName` ja `licenseText` näkyvät vain, jos ne voidaan lukea. Fontin voi rekisteröidä, vaikka `fsType` ei ole nolla. Jos upotus estetään muunnoksen aikana, diagnostiikassa voi näkyä `font-embedding-restricted`.

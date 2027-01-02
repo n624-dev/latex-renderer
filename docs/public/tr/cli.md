@@ -4,17 +4,23 @@ category: CLI
 title: CLI ile belge dönüştürme ve sonuçları indirme
 description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "7bd00fd357e1"
-translatedFrom: "1200e0c5d49f"
+revision: "49664a816427"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
 
 Terminal dilinde yardım için `n624-latex render --help` veya `n624-latex admin --help` çalıştırın. Sunucuda `sudo n624-latex server config --help --format text` kullanın. Sunucu yapılandırmasının varsayılan çıktısı JSON’dır. Betiklerde belge ve yönetim komutlarına `--json` ekleyin.
 
-Terminalde `n624-latex` komutunu bağımsız değişken olmadan çalıştırın veya `n624-latex menu` (`latex-render menu`) kullanın. Bir numara girin. Esc veya Ctrl+C ile geri dönün ya da çıkın. Bağlantı yalnız bu oturum için değişir. Silme veya değiştirmeyi reddetmek için Enter tuşuna basın. `--json` kullanıldığında ya da giriş veya çıkış yönlendirildiğinde menü açılmaz.
+Terminalde `n624-latex` komutunu bağımsız değişken olmadan çalıştırın veya `n624-latex menu` (`latex-render menu`) kullanın. Bir numara girin. Esc önceki menüye döner. Ctrl+C veya girişin sonu menüyü kapatır. Bağlantı yalnız bu oturum için değişir. Silme veya değiştirmeyi reddetmek için Enter tuşuna basın. `--json` kullanıldığında ya da giriş veya çıkış yönlendirildiğinde menü açılmaz.
+
+Terminalde `n624-latex jobs download` veya `n624-latex admin api-keys rotate` için kimliği atlayabilirsiniz. Ok tuşlarıyla `>` işaretini taşıyıp Enter tuşuna basın veya numara girin. Silmeden veya değiştirmeden önce adı kontrol edin.
+
+Yönetim CLI’sinde `api-keys get` tüm anahtarları, `revoke` süresi dolmuş olanlar dahil iptal edilmemiş anahtarları, `rotate` ise yalnızca etkin anahtarları gösterir. Liste ve ayrıntılar 403 döndürürse değişikliği onaylamadan önce girdiğiniz kimliği kontrol edin. Oturum açma isteğini onaylamadan önce adı, e-postayı ve sağlayıcıyı kontrol edin. Başvuran belirlenemezse onay verilemez. Mevcut bir hesabı bağlarken hesabın adını ve e-postasını da kontrol edin.
+
+Onay veya ret öncesinde CLI seçilen isteğin ayrıntılarını listeyle karşılaştırır. Oturum açma sağlayıcısını ve sağlayıcıdaki kimliği kontrol edin. Onaylamak için hesabın oluşturulacağını mı yoksa bağlanacağını mı kontrol edin, rolü doğrulayın ve küçük y yazın.
 
 Listeden Project, revizyon, Job veya Source seçin. **Daha fazla** ile sonraki sayfaya geçin. Tek seferlik işler dahil hesap işlerini duruma göre filtreleyin. Taslak önizlemeleri hariçtir. Dosyaları görmek için Source seçin. Bağlantıyı değiştirene kadar son seçtiğiniz veya oluşturduğunuz öğe ilk sırada yer alır.
 
@@ -140,7 +146,7 @@ sunucudaki çalışma ortamında Japonca koleksiyonu bulunmalıdır.
 | XeLaTeX | `fontspec` desteklenir. Yalnızca LuaTeX’e özgü paketleri kontrol edin. |
 | pLaTeX / upLaTeX | Motorla uyumlu bir Japonca belge sınıfı kullanın. upLaTeX altında `jsarticle` için `uplatex` sınıf seçeneğini belirtin. |
 
-Kaynakça işleme belgenin paketlerine ve ayarlarına bağlıdır. `.bib` ve özel `.bst` dosyalarını ekleyin. pLaTeX ve upLaTeX altında BibTeX belgeleri sırasıyla pBibTeX ve upBibTeX kullanır. PDF, SVG ve SVG konumu doğrulamasını [işleme ortamında](/app/environment/) inceleyin.
+Kaynakça işleme belgenin paketlerine ve ayarlarına bağlıdır. `.bib` ve özel `.bst` dosyalarını ekleyin. pLaTeX ve upLaTeX altında BibTeX belgeleri sırasıyla pBibTeX ve upBibTeX kullanır. PDF ve SVG doğrulamasını [işleme ortamında](/app/environment/) inceleyin.
 
 ### ZIP dönüştürme veya birden fazla çıktı isteme {#zip-複数の出力を指定する}
 
@@ -163,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Varsayılan yol geçerli klasör, `--entrypoint` için varsayılan değer `main.tex` şeklindedir. CLI en fazla 500 dosyalık bir girdi hazırlayıp işin bitmesini bekler. Giriş noktası bir `.tex` dosyasına göreli yol olabilir. Sunucu yolun güvenli, dosyanın mevcut olduğunu doğrular.
-- `--svg` ile en dıştaki matematik ifadeleri ve üst düzey TikZ çizimleri ayrıca bağımsız SVG’ler olarak çıkarılır.
+- `--svg` ile en dıştaki matematik ifadeleri ve üst düzey TikZ çizimleri ayrıca bağımsız SVG’ler olarak çıkarılır. Çıkarılacak formül veya diyagram yoksa dönüştürme başarıyla tamamlanır ve SVG çıktısında yalnızca `manifest.json` bulunur.
 
 ### Birden fazla belge için girdiyi yeniden kullanma {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -311,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+Terminalde `cleanup` ve `set-retention` için `--plan-hash` seçeneğini atlayabilirsiniz. Yeni planı inceleyip uygulamak için y yazın. `--plan-hash` ile proje kimliğini ve tüm hedef kimliklerini belirtin. Menüden bu oturumda istediğiniz temizliği seçin. Aksi durumda ilk `planHash` değerini girin.
+
 - **`storage`** kaynakların, çıktıların ve ayrılmış alanın boyutunu, her kaynağı kullanan revizyonları, taslakları ve işleri ve hesap sınırınızı gösterir. Gerçek disk kullanımını ölçmez.
 - **`plan-cleanup`** seçilen revizyonları yalnızca denetler, hiçbir şeyi silmez. `reasons` alanı boş olan revizyon silinebilir. `estimatedSourceBytes` daha sonra boşaltılabilecek alandır. `sharedSourceBytes` ise aynı kaynakları başka revizyonlar, taslaklar veya işler kullandığı için kalır.
 - **Korunan revizyonlar.** En son ve benimsenen revizyon, `protect` ile korunan revizyonlar, kayıtlı PDF incelemesi olanlar, bir taslağın başlangıç revizyonu ve iş geçmişine hâlâ bağlı olanlar silinemez.
@@ -341,7 +349,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Girdileri, koşulları ve aşama ölçümlerini inceleyin. Sayıyı `--limit` ile ayarlayın ve sonraki sayfa için `page.nextOffset` değerini `--offset` olarak iletin. `render:pdf:inspect` izniyle kayıtlı qpdf iletilerini de okuyabilirsiniz. Yapı denetimi başarısız olsa bile PDF açılabilir.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Girdileri, koşulları ve aşama ölçümlerini inceleyin. Sayıyı `--limit` ile ayarlayın ve sonraki sayfa için `page.nextOffset` değerini `--offset` olarak iletin. `render:pdf:inspect` izniyle kayıtlı qpdf iletilerini de okuyabilirsiniz. Yapı denetimi başarısız olsa bile PDF açılabilir. `projects render` veya `jobs retry` sonrasında aynı bağlantıda dönen iş kimliğiyle `jobs manifest <jobId>` komutunu çalıştırın. `fontEvidence.pinned` sabitlenen sürümleri ve kimlikleri gösterir. Sunucu işi kabul ederken bu bilgileri döndürürse bilgiler ek istek olmadan terminalde standart hata akışında veya menü sonucunda otomatik olarak gösterilir. Seçim, yazı tipinin PDF içinde kullanıldığını kanıtlamaz.
   - **PDF yapı denetimi**
     - `passed` — Başarılı
     - `failed` — Başarısız
@@ -415,6 +423,9 @@ Aynı ailede Regular ve Bold için ayrı dosyalar kullanabilirsiniz. Dosya ve st
 - `render:fonts:share` — Herkesle paylaş (yalnızca yöneticiler)
 
 - Gerekli yazı tiplerini denetle (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Kaynağı veya revizyonu salt okunur olarak incele — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — `--diagnosis` ile 1–32 UTF-16 kod biriminden oluşan tek bir örnek girin. Çalışma ortamında tek bir yazı tipi çeşidi belirlenebilirse yalnızca tek başına duran karakterler denetlenir. Denetlenmeyen karakterler desteklenebilir.
+  - `tex_environment` — Yöneticiden TeX paketlerini ve dil desteğini denetlemesini isteyip yeniden deneyin.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Yalnızca yöneticiler (`render:fonts:write` + `render:fonts:share`)
   - Yazı tipi paketini dışa aktar — `fonts export pack.bin <id> [ids...]`
@@ -429,3 +440,5 @@ Değişken yazı tipleri için LuaLaTeX kullanın. Renkli yazı tipleri destekle
 ## Denetim günlüğü {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` ret ve zaman aşımı dahil hataları listeler. JSON her kaydı korur ve `outcome` alanını ekler.
+
+Denetim günlüğünü ve sistem durumunu okuyabilen bir sahip anahtarıyla metin çıktısı, başarısız yedekleme sırasında veri miktarının arttığını belirtebilir.

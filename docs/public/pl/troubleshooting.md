@@ -4,19 +4,21 @@ category: Rozwiązywanie problemów i bezpieczeństwo
 title: Rozwiązywanie problemów
 description: Jak ustalić przyczynę problemów z logowaniem, instalacją, konwersją i pobieraniem.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "6afa791b041e"
-translatedFrom: "2692697dfa8b"
+revision: "eef0d187feb2"
+translatedFrom: "ff0af188ed88"
 ---
 
 ## Od czego zacząć {#確認する順序}
 
 1. **Sprawdź [stan usługi](/status/)**, aby ustalić, czy trwa awaria lub przerwa techniczna.
 2. **Sprawdź istniejące zadanie.** Jeśli konwersja już się rozpoczęła, otwórz to samo zadanie w **Historia** lub wykonaj `n624-latex jobs get <jobId>` w CLI.
-3. **Przejrzyj diagnostykę i dziennik.** W przeglądarce otwórz diagnostykę na stronie wyniku. W CLI sprawdź `.render/errors.json` i szczegółowy dziennik `.render/compile.log`.
+3. **Przejrzyj diagnostykę i dziennik.** W przeglądarce otwórz diagnostykę na stronie wyniku. W CLI sprawdź `.render/errors.json` i szczegółowy dziennik `.render/compile.log`. W przypadku błędu w wygenerowanym pliku popraw plik źródłowy wskazany w diagnostyce.
 
 W menu administracji otwórz [Powiadomienia](/admin/notifications/), aby zobaczyć otwarte problemy i historię. Liczba oznacza nieprzeczytane otwarte powiadomienia. Link w powiadomieniu prowadzi do miejsca, w którym można zbadać problem. Oznaczenie jako przeczytane dla wszystkich nie zamyka problemu.
+
+Tylko właściciele widzą powiadomienia o czcionkach. Chwilowe błędy z ostatnich 24 godzin są oddzielone od potwierdzonych uszkodzeń. Licencje i bezpieczeństwo wymagają przeglądu. Uszkodzenia i zmiany zgodności wymagają pomyślnej ponownej kontroli. Po błędzie automatycznym potrzebna jest udana próba lub świadoma interwencja.
 
 Administratorzy mogą uruchomić `n624-latex admin notifications list` lub wybrać `notifications` w menu `n624-latex admin`. Dodaj `--all`, aby zobaczyć historię. `n624-latex admin notifications get ID` wyświetla szczegóły. `n624-latex admin notifications seen ID --yes` oznacza powiadomienie jako przeczytane dla wszystkich. Zamyka się ono po usunięciu problemu. Tylko właściciele widzą powiadomienia o kopiach zapasowych.
 
@@ -93,6 +95,8 @@ W przypadku publicznej bramy MCP i agenta sprawdź też, czy zwiększono `GATEWA
 
 Zadanie czekające na zasoby serwera pozostaje w kolejce i zaczyna się automatycznie po spełnieniu warunków. Samo oczekiwanie nie powoduje błędu. Jeśli zadanie nie jest już potrzebne, możesz je anulować.
 
+Gdy Worker jest bezczynny i żadne zadanie nie czeka, starszy wynik pomiaru jest normalny. Przed następną konwersją zasoby zostaną ponownie zmierzone.
+
 Administratorzy znajdą niespełnione warunki, wartości zmierzone i wymagane oraz czas pomiaru w pozycji **Warunek rozpoczęcia** na [stronie System](/admin/system/) lub w `rendering.admission` w wyniku `n624-latex admin system status --json`. Stan hosta sprawdzisz tymi poleceniami.
 
 ```sh
@@ -104,7 +108,7 @@ df -i
 
 - **Mało wolnej pamięci RAM.** Zatrzymaj niepotrzebne usługi lub dodaj pamięć RAM. Jeśli wymagana wolna pamięć RAM przekracza pamięć RAM hosta, żadne zadanie się nie rozpocznie. Pojawia się wtedy ostrzeżenie i trzeba sprawdzić ustawienie.
 - **Presja jest wysoka.** Za pomocą `vmstat 5` sprawdź kopie zapasowe, duże operacje kopiowania i użycie swapu. Znajdź przyczynę, zanim podniesiesz limit.
-- **Pomiar się nie udaje.** Jeśli nie można odczytać PSI, zadania czekają do 30 sekund, a potem zaczynają się bez tej kontroli. Strona pokazuje **niesprawdzony**.
+- **Pomiar się nie udaje.** Jeśli nie można odczytać PSI, zadania czekają do 30 sekund, a potem zaczynają się bez tej kontroli. Strona pokazuje **Brak pomiaru**.
 
 ## Uzyskiwanie pomocy {#問い合わせ}
 

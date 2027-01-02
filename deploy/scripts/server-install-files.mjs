@@ -1,13 +1,20 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { ServerInstallStore } from "./server-install-store.mjs";
+import {
+  ServerInstallStore,
+  installationJournalSlots,
+} from "./server-install-store.mjs";
 import { installationSnapshotDigest } from "./server-install-transaction.mjs";
 
 const settingsRoot = "/etc/latex-renderer";
 export const installationJournalRoot = join(
   settingsRoot,
   "installation-transaction",
+);
+
+export const installationJournal = Object.freeze(
+  new ServerInstallStore(installationJournalRoot, installationJournalSlots),
 );
 
 export const oidcSecretSlot = (environmentPath, gid) => ({
@@ -30,6 +37,7 @@ export function installationStore(gid) {
     certificate: file("secrets/https-cert.pem", 0o440, 512 * 1024),
     privateKey: file("secrets/https-key.pem", 0o440, 16 * 1024),
     nginx: file("ingress-nginx.conf", 0o640, 64 * 1024),
+    ingressManagement: file("ingress-management.json", 0o600, 4096, 0),
     oidcSecret: oidcSecretSlot(environment.path, gid),
     updateEnv: file("update-manager.env", 0o600, 4096, 0),
     lanConfig: file("lan-https-client.json", 0o640, 65536),

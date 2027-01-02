@@ -41,6 +41,7 @@ import {
 } from "node:fs/promises";
 import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
 import { dirname, join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { inspectZipCandidates } from "../apps/admin-web/src/browser/render/zip-inspection.js";
 import { zipStoredFiles } from "../apps/admin-web/src/browser/render/zip-writer.js";
 import {
@@ -698,6 +699,136 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
   });
 
   it.skipIf(realPipelineImage === undefined)(
+    "names the BibTeX database in the published error for a generated .bbl",
+    async () => {
+      const f = await sourcePipelineFixture();
+      try {
+        const source = await f.renders.createSource(pdfTestIdentity, [
+          {
+            path: "main.tex",
+            text: String.raw`\documentclass{article}
+\begin{document}
+See \cite{sample}.
+\bibliographystyle{plain}
+\bibliography{fieldnotes}
+\end{document}
+`,
+          },
+          {
+            path: "fieldnotes.bib",
+            text: cacheBibliography("Research & Development"),
+          },
+        ]);
+        const job = await f.renders.createRender(pdfTestIdentity, {
+          sourceId: source.id,
+          entrypoint: "main.tex",
+          engine: "pdflatex",
+          outputs: ["pdf"],
+        });
+        await f.runNext();
+        const report = await f.renders.diagnostics(pdfTestIdentity, job.id);
+        expect(report.status, report.logExcerpt).toBe("failed");
+        const artifact = defined(
+          f.database.artifacts.getDownloadable(job.id, "compile.log"),
+        );
+        const log = await readFile(
+          artifactStoragePath(f.storage, artifact),
+          "utf8",
+        );
+        const failure =
+          /main\.bbl:(\d+): Misplaced alignment tab character &\./.exec(log);
+        expect(log).toContain("Running 'bibtex ");
+        expect(log).toMatch(/Database file #1: .*fieldnotes\.bib/);
+        expect(failure, log).not.toBeNull();
+        expect(report.diagnostics, log).toContainEqual(
+          expect.objectContaining({
+            severity: "error",
+            file: "main.bbl",
+            line: Number(failure?.[1]),
+            message: expect.stringMatching(
+              /Misplaced alignment tab character &\..*generated from fieldnotes\.bib\./,
+            ) as unknown,
+          }),
+        );
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  it.skipIf(realPipelineImage === undefined)(
+    "maps a chapter first opened beyond the former 4 MiB SyncTeX prefix",
+    async () => {
+      // Allow the Worker's full 8 MiB private map plus the public artifacts.
+      const f = await sourcePipelineFixture({}, { maxOutputBytes: 10 * MIB });
+      try {
+        // Repeated typeset boxes produce many real records but compress well.
+        // Ship each page before opening the chapter for the first time.
+        const row = String.raw`\hbox{${"\\hbox{.}".repeat(100)}}`;
+        const page = String.raw`\noindent\vbox{\offinterlineskip${"\\denserow".repeat(60)}}\par\clearpage`;
+        const pages = 48;
+        const path = "chapters/closing.tex";
+        const source = await f.renders.createSource(pdfTestIdentity, [
+          {
+            path: "main.tex",
+            text: String.raw`\documentclass{article}
+\begin{document}
+\def\denserow{${row}}
+\def\densepage{${page}}
+${"\\densepage\n".repeat(pages)}
+\input{${path}}
+\end{document}
+`,
+          },
+          { path, text: "Closing chapter on the last page.\\par\n" },
+        ]);
+        const job = await f.renders.createRender(pdfTestIdentity, {
+          sourceId: source.id,
+          entrypoint: "main.tex",
+          engine: "pdflatex",
+          outputs: ["pdf"],
+        });
+        await f.runNext();
+        const report = await f.renders.diagnostics(pdfTestIdentity, job.id);
+        expect(report.status, report.logExcerpt).toBe("succeeded");
+        const pdf = defined(
+          f.database.artifacts.getDownloadable(job.id, "result.pdf"),
+        );
+        expect(
+          f.database.artifacts.sourceMap(pdf)?.size,
+          "Worker did not retain the private SyncTeX map",
+        ).toBeGreaterThan(0);
+        const directory = dirname(artifactStoragePath(f.storage, pdf));
+        const compressed = await readFile(join(directory, "result.synctex.gz"));
+        const map = gunzipSync(compressed).toString("latin1");
+        const offset = map.search(/^Input:\d+:.*chapters\/closing\.tex\r?$/m);
+        const context = `SyncTeX compressed=${compressed.length} expanded=${map.length} first chapter record=${offset}`;
+        expect(offset, context).toBeGreaterThan(4 * MIB);
+        console.info(context);
+        const result = await inspectPipelinePdf(f, job.id, pdf.sha256, {
+          direction: "source_to_pdf",
+          path,
+          line: 1,
+        });
+        expect(result, context).toMatchObject({
+          state: "candidate",
+          evidence: "canonical_synctex",
+          truncated: false,
+          locations: expect.arrayContaining([
+            expect.objectContaining({
+              page: pages + 1,
+              x: expect.any(Number) as unknown,
+              y: expect.any(Number) as unknown,
+            }),
+          ]) as unknown,
+        });
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  it.skipIf(realPipelineImage === undefined)(
     "inspects, crops and maps an exact PDF",
     async () => {
       const f = await sourcePipelineFixture();
@@ -726,32 +857,8 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           ),
         ).toBe(false);
 
-        const inspect = async (params?: PdfInspectionInput) => {
-          expect(
-            f.renders.pdfInspection(identity, job.id, pdf.sha256, true, params)
-              .state,
-          ).toBe("queued");
-          const request = defined(
-            f.database.pdfInspections.claim(
-              f.config.workerId,
-              new Date().toISOString(),
-            ),
-          );
-          await processPdfInspection(f.database, f.config, request);
-          const result = f.renders.pdfInspection(
-            identity,
-            job.id,
-            pdf.sha256,
-            false,
-            params,
-          );
-          expect(result).toMatchObject({
-            state: "ready",
-            pdfSha256: pdf.sha256,
-            errorCode: null,
-          });
-          return result.report;
-        };
+        const inspect = (params?: PdfInspectionInput) =>
+          inspectPipelinePdf(f, job.id, pdf.sha256, params);
         expect(await inspect()).toMatchObject({
           checks: {
             structure: { status: "observed", text: "passed\n" },
@@ -3412,6 +3519,38 @@ async function renderQualityFixture(
     fixture.database.artifacts.getDownloadable(job.id, "result.pdf"),
   );
   return { jobId: job.id, pdfSha256: pdf.sha256 };
+}
+
+async function inspectPipelinePdf(
+  f: PipelineFixture,
+  jobId: string,
+  pdfSha256: string,
+  params?: PdfInspectionInput,
+) {
+  expect(
+    f.renders.pdfInspection(pdfTestIdentity, jobId, pdfSha256, true, params)
+      .state,
+  ).toBe("queued");
+  const request = defined(
+    f.database.pdfInspections.claim(
+      f.config.workerId,
+      new Date().toISOString(),
+    ),
+  );
+  await processPdfInspection(f.database, f.config, request);
+  const result = f.renders.pdfInspection(
+    pdfTestIdentity,
+    jobId,
+    pdfSha256,
+    false,
+    params,
+  );
+  expect(result).toMatchObject({
+    state: "ready",
+    pdfSha256,
+    errorCode: null,
+  });
+  return result.report;
 }
 
 async function inspectQualityFixture(

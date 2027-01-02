@@ -4,10 +4,10 @@ category: Operaciones y desarrollo
 title: Referencia de operaciones y desarrollo
 description: Consulta el almacenamiento y la recuperación del cliente, la autenticación MCP y los procedimientos de migración.
 navOrder: 90
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "4304bc2c57a8"
-translatedFrom: "f43191573d43"
+revision: "b00e41287777"
+translatedFrom: "568277fbfeac"
 ---
 
 ## Almacenar y recuperar resultados {#成果物の保存-復旧の仕様}
@@ -228,6 +228,8 @@ El editor admite inglés, japonés, chino simplificado, coreano, español, portu
 ## Registro de auditoría {#監査ログ}
 
 Administración muestra el responsable, destino y resultado de cada operación. Los detalles incluyen ambas horas. La ausencia de resultado no indica un fallo.
+
+Como propietario, filtra el registro de auditoría por solicitudes de copia fallidas. Si el servidor confirmó que aumentó el volumen de datos durante la copia, el motivo aparece junto al resultado.
 
 `GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
 

@@ -4,10 +4,10 @@ category: Webanwendung
 title: Dokumente im Browser umwandeln
 description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie frühere Ergebnisse ab.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "bd796114fab6"
-translatedFrom: "c5350b2aeec2"
+revision: "d51ac5094b6e"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}
@@ -28,9 +28,27 @@ Wählen Sie einen Ordner oder eine ZIP-Datei und dann **Ohne Konvertierung hochl
 
 Aufträge mit unbekanntem Status zählen zum Limit von drei Aufträgen. Wenn Dokumente warten, wählen Sie nach dem Wiederverbinden **Erneut senden**. Der Browser prüft den Status angenommener Aufträge weiter.
 
-Um einen anderen Satzmotor als LuaLaTeX zu verwenden, wählen Sie ihn unter **Ziel und Ausgabeoptionen → Engine**. Die [Render-Umgebung](/app/environment/) zeigt verfügbare Motoren und die Prüfergebnisse für PDF, SVG und SVG-Positionen. pLaTeX und upLaTeX erfordern die japanische Sammlung auf dem Server.
+Wenn Sie auf dem Smartphone mehrere Dokumente einzeln konvertieren, öffnen Sie in der Zeile der fehlgeschlagenen Konvertierung **Weitere Aktionen** und wählen Sie **Korrigierte Dateien wählen**.
 
-**[Zusätzliche Schriften](/app/fonts/)** — Version, Lizenzname und Volltext beim Hochladen angeben. Schriften in den Konvertierungsoptionen oder beim Speichern einer Revision im Editor auswählen. Nur Administratoren dürfen Schriften teilen. Erfordert LuaLaTeX oder XeLaTeX. Variable Schriften nur mit LuaLaTeX. Bis zu 16 Dateien, insgesamt 64 MiB. Revision speichern, um die Schriften in der nächsten Vorschau zu verwenden. Bestehende Jobs behalten diese Version. Deaktivieren sperrt neue Konvertierungen. Verwendete Versionen lassen sich erst löschen, wenn kein Job und keine Revision mehr darauf verweist.
+Um einen anderen Satzmotor als LuaLaTeX zu verwenden, wählen Sie ihn unter **Ziel und Ausgabeoptionen → Engine**. Die [Render-Umgebung](/app/environment/) zeigt verfügbare Motoren und die Prüfergebnisse für PDF und SVG. pLaTeX und upLaTeX erfordern die japanische Sammlung auf dem Server.
+
+**Schriften prüfen** Öffnen Sie die hochgeladene Quelle oder das Menü einer gespeicherten Revision. Die Prüfung verwendet die gewählte Engine und Schriftauswahl. Sie lädt keine Schriften herunter und ersetzt keine. Speichern Sie Änderungen als neue Revision. **Beispieltext (optional)** Bis zu 32 Zeichen. Manche Zeichen wie Emojis zählen doppelt. Die Registrierung allein bestätigt weder das Laden noch die Formung der Zeichen oder die Einbettung ins PDF. Prüfen Sie Protokoll und PDF.
+
+**[Schriftarten](/app/fonts/)** Prüfen Sie den Speicherverbrauch. Wählen Sie einen Namen, um Schnitte, Aufnahmedatum und Lizenz zu sehen. Prüfen Sie vor der Freigabe für jeden Schnitt die Einschränkungen für das Einbetten.
+
+Öffnen Sie in der [Schriftverwaltung](/admin/fonts/) eine Zeile der automatischen Updates. Sie sehen den Verlauf der von Ihnen hinzugefügten freigegebenen Schrift. Ihre übrigen Updateverläufe stehen unter der Liste. Schriften, die regulären Benutzern gehören, werden nicht wöchentlich aktualisiert.
+
+**Wenn das Löschen verschoben wurde** Der Server hat die alte Version behalten. Vor dem nächsten Löschversuch prüft er erneut, ob das Löschen sicher ist.
+
+Wählen Sie eine erlaubte Quelle. Suchen Sie bei Google Fonts und Fontsource nach Namen. Wählen Sie bei Fontsource eine Teilmenge aus. Die neueste Version wird im Format WOFF2 verwendet. Geben Sie bei GitHub Releases `owner/repository` ein und wählen Sie eine Datei aus. Die neueste stabile Version ist vorausgewählt. Für das Hochladen von Dateien gilt eine eigene Berechtigung.
+
+Alle Stile und verbundenen Familien werden zusammen hinzugefügt. Schriften in den Konvertierungsoptionen oder beim Speichern einer Revision im Editor auswählen. Erfordert LuaLaTeX oder XeLaTeX. Variable Schriften nur mit LuaLaTeX. Wählen Sie bis zu 16 Gruppen. Alle Schriftschnitte zusammen dürfen höchstens 64 Dateien und 64 MiB umfassen. Revision speichern, um die Schriften in der nächsten Vorschau zu verwenden. Bestehende Jobs behalten diese Version. Deaktivieren sperrt neue Konvertierungen. Verwendete Versionen lassen sich erst löschen, wenn kein Job und keine Revision mehr darauf verweist. Nach dem Löschen eines Projekts verhindern seine Versionen das Löschen der Schriftart nicht mehr.
+
+Prüfen Sie vor der erneuten Konvertierung die Dateinamen und Versionen der festgelegten Schriften im Ergebnis oder im Verlaufsmenü. Das ursprüngliche PDF bleibt unverändert. Aktuelle Versionen ersetzen keine ungeprüften Versionen. Die Umwandlungsdetails zeigen auch Schriftfamilie und Stil an, sofern verfügbar. Die im PDF verwendeten Schriften stehen in den Erstellungsdetails.
+
+Hochgeladene Schriften sind privat. Nur Administratoren können eigene Schriften freigeben. Andere Nutzer können das Original über TeX lesen. Geben Sie nur Schriften frei, deren Weitergabe erlaubt ist.
+
+Prüfen Sie vor der Freigabe die Bedingungen jeder Datei. Ein angezeigtes Verbot sperrt die Aktion nicht. Die Administration muss entscheiden, ob die Freigabe zulässig ist.
 
 ## Dokumente im Browser bearbeiten {#ブラウザーで文書を編集する}
 
@@ -57,6 +75,8 @@ Zunächst wird nur die PNG-Vorschau der ersten Seite erzeugt. Weitere Seiten ent
 
 ## Frühere Dokumente und Ergebnisse öffnen {#以前の文書や結果を開く}
 
+Die Uhrzeiten richten sich nach der Zeitzone Ihres Browsers. Bei einer Zeitumstellung zeigt ① oder ② neben der Uhrzeit, welche Angabe unter der Überschrift gilt.
+
 - Im **[Verlauf](/app/history/)** sehen Sie den Fortschritt und die erzeugten Dateien. Auch nach dem Schließen des Browsers können Sie dieselbe Ergebnisseite wieder aufrufen.
 - Unter **[Projekte](/app/projects/)** finden Sie gespeicherte Dokumente und Revisionen. Zum Umwandeln früherer Quellen öffnen Sie die Revision und klicken auf **Erneut umwandeln**.
 - Öffnen Sie [Speicherplatz](/app/storage/) im Kontomenü. Die größten Ergebnisse stehen oben. Sie können auch die neuesten oder ältesten zuerst anzeigen und dann auswählen, welche Sie löschen möchten. Sichern Sie vorher Eingaben ohne Projekt.
@@ -68,7 +88,7 @@ Der Verlauf aktualisiert sich automatisch. PDF, Vorschau und Protokoll können g
 
 Schriftnamen, Einbettung und Teilmengen im PDF werden getrennt von den pro Auftrag festgelegten registrierten Schriftversionen verglichen. Es startet keine neue Prüfung. Fehlende oder unvollständige Einträge werden übersprungen.
 
-Eigentümer sehen Grund und Frist der Aufbewahrung in den Konvertierungs- und Projektdetails. Prüfen Sie vor dem Speichern in der Vorschau, wie viele Ergebnisse sofort ablaufen.
+Eigentümer sehen Grund und Frist der Aufbewahrung in den Konvertierungs- und Projektdetails. Wählen Sie vor dem Speichern **Änderungen prüfen**. Vergleichen Sie die bisherige und die neue Frist des betroffenen Ergebnisses. Falls Ergebnisse sofort ablaufen, wird ihre Anzahl angezeigt.
 
 Öffnen Sie für neue Konvertierungen das Projekt oder für ein einzelnes ungeschütztes Ergebnis dessen Details. Geben Sie unter **Aufbewahrung (Stunden)** eine ganze Zahl im erlaubten Bereich ein oder wählen Sie **Dauer übernehmen**. Einzelne Ergebnisse übernehmen die Projektdauer. Endfassungen und separat aufbewahrte Ergebnisse lassen sich in der Speicherübersicht nicht löschen.
 

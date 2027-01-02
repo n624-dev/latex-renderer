@@ -4,10 +4,10 @@ category: Self-hosting
 title: Create, verify, and restore backups
 description: Compare scheduled backups with update recovery points, verify an archive, and restore data.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2027-01-01"
 since: "v1.3.6"
-revision: "c4c3bb4e59c0"
-translatedFrom: "9d05a7a14185"
+revision: "d2810c4eba7c"
+translatedFrom: "225ea26d73c0"
 ---
 
 ## What each backup contains {#何が保存されるか}
@@ -28,8 +28,8 @@ Scheduled backups include the original PDF and SVG files kept long term. Deletin
 
 1. Sign in as an owner and open **[Administration → Backups](/admin/backups/)**.
 2. Select **Create backup** and confirm. Check the time and size under **Latest backup**.
-3. Select **Verify latest backup**. The server needs the decryption key. Under **Last successful check**, check the time and whether the check covered the latest backup.
-4. Review the dates under **Next cleanup**. To restore on the host, open **File name** in the backup’s row and copy the name.
+3. By default, the server verifies each new backup automatically if it has the decryption key. To verify again, select **Verify latest backup**. **Last successful check** shows when verification succeeded. Under **Stored backups**, check the creation date of the row marked **Verified**.
+4. Review the dates under **Next cleanup**. Before saving new limits, check the dates under **Backups to delete** and **Backups to keep**.
 
 ### Create and verify a backup from the command line {#コマンドで作成-検証する}
 
@@ -40,9 +40,21 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-The administration page and terminal show the next backup, verification and system cleanup times from systemd. Waiting tasks show their status instead of a time. Verification is manual by default.
+The administration page and terminal show the next backup, verification and system cleanup times from systemd. [Permission changes since v1.12.2 Stable](/en/docs/updates/#permission-changes)
 
-When creation finishes, run `n624-latex admin backup verify`. Use `n624-latex admin backup status` to check the file name and time in `latestVerification`. The server saves the backup in `BACKUP_DIRECTORY`, which defaults to `/var/lib/latex-renderer/backups`. On older clients that lack the `backup` command, use the administration page above.
+Owners can check the reason on the Backups page and in open notifications. The previous failure stays visible while the next run waits or runs. It clears after success. The next automatic start appears only when known.
+
+| Field | Meaning |
+| --- | --- |
+| `insufficient_space` | There was not enough free space. |
+| `timeout` | The backup timed out. |
+| `mismatch` | The comparison found a mismatch. |
+| `key` | There was a problem with the backup key. |
+| `conflict` | Another operation conflicted with the backup. |
+| `data_growth` | The data grew during the backup. |
+| `other` | The backup failed for another reason. |
+
+To verify again, run `n624-latex admin backup verify`. Use `n624-latex admin backup status` to check the file name and time in `latestVerification`. The server saves the backup in `BACKUP_DIRECTORY`, which defaults to `/var/lib/latex-renderer/backups`. On older clients that lack the `backup` command, use the administration page above.
 
 In the Runtime section of server setup, choose daily at 02:15 (the default), every 12 hours at 02:15 and 14:15, or weekly on Sunday at 02:15. All times use the server time zone.
 
@@ -125,6 +137,12 @@ Use only a local archive from a trusted location. Decryption with `age` and inte
 Replaces the database, accounts, jobs and sources. Newer changes and files outside the backup will be lost. On the server, use the local backup name and the same release. Review `lostOrChanged` before copying `approval` into `ID`. After interruption run `recover`. Check access before lifting lockdown.
 
 `server restore` replaces `storage/fonts/` with verified registered fonts from the same backup as the database. If an older backup has no fonts, the preview shows `restoreFonts: false` and the current fonts stay in place.
+
+If the restore result shows `fontsourcePaused: true`, some first inspection records may be missing. Only Fontsource downloads and updates are paused. Restored fonts and documents remain usable.
+
+Records made after the backup may be missing. If a versioned file has no remaining record, its next successfully inspected download counts as its first. All remaining hashes still apply.
+
+In Admin, open [Fonts](/admin/fonts/) and check the stored files. Alternatively, run `n624-latex admin system preview-fontsource`. After the check succeeds, confirm once in the same interface. In the CLI, use `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` with the returned token. A mismatch blocks confirmation.
 
 `BACKUP_INPUT_UNAVAILABLE` — The Job was canceled because the backup did not include its input.
 

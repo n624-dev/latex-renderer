@@ -209,6 +209,41 @@ it.each([401, 403, 503])(
   },
 );
 
+it("uses one history check to resume an expired page and its suspended reader", async () => {
+  const read = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        csrfToken: "restored",
+        user: { id: owner.userId, role: owner.role },
+      }),
+    )
+    .mockResolvedValueOnce(Response.json(owner));
+  const resume = vi.fn(),
+    renew = vi.fn();
+  const recover = sessionRecovery(owner, "/admin/api/v1/me", renew, read);
+  recover(resume);
+  window.dispatchEvent(
+    Object.assign(new Event("pagehide"), { persisted: true }),
+  );
+  await focus();
+  expect(read).not.toHaveBeenCalled();
+  expect(resume).not.toHaveBeenCalled();
+  recover(
+    () => window.dispatchEvent(new Event("renderer:session-restored")),
+    undefined,
+    "history",
+  ).refresh();
+  await vi.advanceTimersByTimeAsync(1);
+  await focus();
+  expect(read.mock.calls.map(([url]) => url)).toEqual([
+    "/auth/session",
+    "/admin/api/v1/me",
+  ]);
+  expect(renew).toHaveBeenCalledWith("restored", owner);
+  expect(resume).toHaveBeenCalledOnce();
+});
+
 it("does not resume a stopped or forbidden page", async () => {
   const read = vi
     .fn<typeof fetch>()
@@ -227,20 +262,31 @@ it("does not resume a stopped or forbidden page", async () => {
   expect(resume).not.toHaveBeenCalled();
 });
 
-it("keeps blocked receipts and changed dialogs disabled", () => {
+it("keeps invalid controls, blocked receipts and changed dialogs disabled", () => {
   class Button {
     dataset = { paused: "" };
     disabled = true;
-    constructor(readonly ancestor: string) {}
+    constructor(
+      readonly ancestor: string,
+      readonly invalid = false,
+    ) {}
+    hasAttribute(name: string) {
+      return name === "data-invalid" && this.invalid;
+    }
     closest(selector: string) {
       return this.ancestor && selector.includes(this.ancestor);
     }
   }
-  const buttons = ["", "[data-blocked]", "[data-changed]"].map(
-    (field) => new Button(field),
-  );
+  const buttons = [
+    new Button(""),
+    new Button("[data-blocked]"),
+    new Button("[data-changed]"),
+    new Button("", true),
+  ];
   vi.stubGlobal("HTMLButtonElement", Button);
   vi.stubGlobal("document", { querySelectorAll: () => buttons });
   resumeControls();
-  expect(buttons.map((b) => b.disabled)).toEqual([false, true, true]);
+  expect(buttons.map((b) => b.disabled)).toEqual([false, true, true, true]);
+  for (const button of buttons)
+    expect(button.dataset).not.toHaveProperty("paused");
 });

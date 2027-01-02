@@ -4,10 +4,10 @@ category: Self-hosting
 title: Run LaTeX Renderer on your own server
 description: Choose a supported server configuration, prepare the host, and set up updates and backups.
 navOrder: 63
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "020abef9ce58"
-translatedFrom: "d4e91e101993"
+revision: "417f41f09c51"
+translatedFrom: "c6bf33bd1db8"
 ---
 
 ## Installation options {#現在の提供状況}
@@ -77,12 +77,12 @@ Allow 4 GiB free for the Updater. If you upload backups, set `BACKUP_UPLOAD_EXEC
 
 ### Register users and issue API keys {#利用者と-api-キーの発行}
 
-After signing in to `/admin/` as an owner, register your users.
+After signing in to `/admin/` as an owner, register your users. If several sign-in methods are available, choose one first.
 
 - For password sign-in, enter at least 12 characters or choose **Generate password**. Use **Copy** to save the generated password securely before creating the user. You cannot view it later.
 - **Cloudflare Access / OIDC** — Send the app URL first. After sign-in, choose **Request access**. In **Administration → Users**, verify the person, choose a role and approve or decline. Only owners can select an existing user by name or email. Linking grants all the rights of that account. Sign in again after approval. Requests expire after 14 days. After a decline, wait 7 days. If requests are off, open **Create user** and choose **Add with an identifier**.
 - **Web and Remote MCP users.** Create the account under **Users**, register the identity information required by its sign-in method, and give the user the web app URL.
-- **CLI, Local MCP, and HTTP API users.** Create a **Service account** associated with the user. Under **API keys → Issue API key**, issue a rendering key (`lrk_...`) with `render:create` and `render:read:own` and deliver it through a secure channel.
+- **CLI, Local MCP, and HTTP API users.** Create a **Service account** associated with the user. Under **API keys → Issue API key**, issue a rendering key (`lrk_...`) with `render:create` and `render:read:own` and deliver it through a secure channel. API keys cannot be used while the account is disabled. Once enabled, unexpired, unrevoked keys work again if the owner is active.
 
 ### Recover an API key whose secret was never received {#発行済み-api-キーのシークレットを受け取れなかった場合}
 
@@ -141,8 +141,9 @@ Edit `/etc/latex-renderer-mcp-gateway/gateway.env`. Pause new uploads and let ac
 
 With an outbound agent, the gateway fetches files. If you omit `GATEWAY_FILE_ORIGINS`, it allows only `https://files.oaiusercontent.com`. An empty value disables imports. Use verified origins separated by commas or `GATEWAY_FILE_ORIGINS=*` for ChatGPT. The same [access and exclusions](#chatgpt-attachments) apply. Refresh tools and test ZIP and PDF after restart.
 
+- [Attachment limits](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Agent relay (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - Regular calls share `GATEWAY_MAX_OPERATIONS` (256 per process) and `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (normally 32 per profile). Set either to `0` to remove that count. Raise or remove an old `GATEWAY_MAX_OPERATIONS=2` to exceed two calls.
-- `GATEWAY_QUEUE_WAIT_MS` normally allows 10000 ms. Use `0` for immediate refusal. `GATEWAY_MAX_QUEUED` (16 total) and `GATEWAY_MAX_QUEUED_PER_PROFILE` (normally 4 per profile) limit waiting calls. The gateway reports `gateway_busy` if the queue is full or the wait expires.
+- `GATEWAY_QUEUE_WAIT_MS` normally allows 10000 ms. Use `0` for immediate refusal. `GATEWAY_MAX_QUEUED` (16 total) and `GATEWAY_MAX_QUEUED_PER_PROFILE` (normally 4 per profile) limit waiting calls. The gateway reports `gateway_busy` if the queue is full or the wait expires. This limit also applies while waiting for a download to start.
 - Replies above `GATEWAY_ORDINARY_RESPONSE_BYTES` (default 160 KiB) count in full toward `GATEWAY_LARGE_BUDGET_BYTES` (default 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` limits each reply (24 MiB in the example). At the global or per-profile limit (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`), new calls and reads over HTTPS and agent file sockets wait. Cancellation stays available. Replies that hold a slot or memory have 60 seconds by default for delivery once ready, regardless of size (`GATEWAY_REPLY_DELIVERY_MS`). Review [service memory limits](#service-memory-limits) and the [full settings table](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` hides native uploads. Use `test` for listed profiles or `on` for all. Both require `mcp:render`. With full permissions you get 74 tools by default and 77 with uploads. Downloads and URL imports are independent.

@@ -15,6 +15,7 @@ import {
   type ServerOidcMetadata,
 } from "@latex-renderer/server-setup-core";
 import type { ExternalIdentity } from "./access.js";
+import { OIDC_RECOVERY_PREFIX } from "./oidc-recovery.js";
 
 const MAXIMUM_TOKEN_BYTES = 64 * 1024;
 const MAXIMUM_JWKS_BYTES = 256 * 1024;
@@ -48,6 +49,7 @@ export interface OidcClientOptions {
   algorithms?: readonly string[] | undefined;
   fetchImpl?: typeof fetch | undefined;
   now?: (() => Date) | undefined;
+  stateNamespace?: "recovery";
 }
 
 type OidcMetadata = ServerOidcMetadata;
@@ -83,6 +85,36 @@ interface OidcFlowStartWindow {
   count: number;
 }
 
+/** Use independent windows for login and recovery, even on password-only hosts. */
+export class OidcStartLimit {
+  private readonly windows = new Map<string, OidcFlowStartWindow>();
+
+  consume(clientAddress: string, now: number): number {
+    for (const [key, window] of this.windows) {
+      if (window.windowStartedAt + FLOW_START_WINDOW_MS <= now)
+        this.windows.delete(key);
+    }
+    const key = hash(clientAddress.trim() || "unavailable");
+    let window = this.windows.get(key);
+    if (window === undefined) {
+      if (this.windows.size >= MAXIMUM_FLOW_START_RATE_KEYS) {
+        const oldest = this.windows.keys().next().value;
+        if (typeof oldest === "string") this.windows.delete(oldest);
+      }
+      window = { windowStartedAt: now, count: 0 };
+      this.windows.set(key, window);
+    }
+    if (window.count >= MAXIMUM_FLOW_STARTS_PER_CLIENT)
+      throw new AppError(
+        "OIDC_LOGIN_RATE_LIMITED",
+        "Too many OIDC login attempts; try again later",
+        429,
+      );
+    window.count += 1;
+    return window.windowStartedAt + FLOW_START_WINDOW_MS;
+  }
+}
+
 export interface OidcAuthorizationStart {
   authorizationUrl: string;
   state: string;
@@ -97,8 +129,9 @@ export class OidcClient {
   private readonly algorithms: readonly string[];
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => Date;
+  private readonly statePrefix: string;
   private readonly flows = new Map<string, OidcFlow>();
-  private readonly flowStartWindows = new Map<string, OidcFlowStartWindow>();
+  private readonly starts = new OidcStartLimit();
   private activityDeadline = 0;
   idleBlockedUntil(): number {
     return this.activityDeadline > this.now().getTime()
@@ -142,6 +175,8 @@ export class OidcClient {
       throw new Error("OIDC algorithms must be an asymmetric allowlist");
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
     this.now = options.now ?? (() => new Date());
+    this.statePrefix =
+      options.stateNamespace === "recovery" ? OIDC_RECOVERY_PREFIX : "";
   }
 
   async begin(
@@ -149,10 +184,13 @@ export class OidcClient {
     clientAddress = "unavailable",
   ): Promise<OidcAuthorizationStart> {
     this.pruneFlows();
-    this.consumeFlowStart(clientAddress);
+    this.activityDeadline = Math.max(
+      this.activityDeadline,
+      this.starts.consume(clientAddress, this.now().getTime()),
+    );
     const metadata = await this.metadata();
     this.pruneFlows();
-    const state = randomBytes(32).toString("base64url");
+    const state = this.statePrefix + randomBytes(32).toString("base64url");
     const nonce = randomBytes(32).toString("base64url");
     const verifier = randomBytes(48).toString("base64url");
     const expiresAt = this.now().getTime() + FLOW_LIFETIME_MS;
@@ -185,6 +223,7 @@ export class OidcClient {
     code: string;
     state: string;
     stateCookie: string;
+    strictTokenResponse?: boolean;
   }): Promise<{ identity: ExternalIdentity; returnTo: string }> {
     if (!safeEqual(input.state, input.stateCookie))
       throw new AppError(
@@ -249,6 +288,17 @@ export class OidcClient {
     } catch (error) {
       throw new OidcProviderError("token", bodyFailureKind(error));
     }
+    // A recovery check cannot treat a partial response or an OAuth error
+    // accompanied by an ID token as acceptance of a client credential.
+    if (
+      input.strictTokenResponse &&
+      (tokenResponse.status !== 200 || Object.hasOwn(tokens, "error"))
+    )
+      throw new AppError(
+        "OIDC_TOKEN_EXCHANGE_FAILED",
+        "OIDC login could not be completed",
+        401,
+      );
     if (typeof tokens.id_token !== "string")
       throw new AppError(
         "OIDC_ID_TOKEN_MISSING",
@@ -416,35 +466,6 @@ export class OidcClient {
         "Too many OIDC login attempts are pending",
         503,
       );
-  }
-
-  private consumeFlowStart(clientAddress: string): void {
-    const now = this.now().getTime();
-    for (const [key, window] of this.flowStartWindows) {
-      if (window.windowStartedAt + FLOW_START_WINDOW_MS <= now)
-        this.flowStartWindows.delete(key);
-    }
-    const key = hash(clientAddress.trim() || "unavailable");
-    let window = this.flowStartWindows.get(key);
-    if (window === undefined) {
-      if (this.flowStartWindows.size >= MAXIMUM_FLOW_START_RATE_KEYS) {
-        const oldest = this.flowStartWindows.keys().next().value;
-        if (typeof oldest === "string") this.flowStartWindows.delete(oldest);
-      }
-      window = { windowStartedAt: now, count: 0 };
-      this.flowStartWindows.set(key, window);
-      this.activityDeadline = Math.max(
-        this.activityDeadline,
-        now + FLOW_START_WINDOW_MS,
-      );
-    }
-    if (window.count >= MAXIMUM_FLOW_STARTS_PER_CLIENT)
-      throw new AppError(
-        "OIDC_LOGIN_RATE_LIMITED",
-        "Too many OIDC login attempts; try again later",
-        429,
-      );
-    window.count += 1;
   }
 
   private async fetchSigningKeys(

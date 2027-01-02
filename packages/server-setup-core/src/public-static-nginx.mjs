@@ -42,7 +42,28 @@ function staticHeaders(policy) {
 
 const htmlHeaders = staticHeaders("no-store, no-transform");
 
-export const publicStaticNginx = `
+const rangeError = "    error_page 416 = @latex_renderer_static_range_error;";
+export const immutableLocation = `  location ~ "^/(?:assets/fonts/[a-z0-9-]+\\.[a-f0-9]{16}\\.(?:woff2|css)|assets/[a-f0-9]{24}/(?:styles\\.css|site\\.js|login\\.js|favicon\\.svg|docs-search\\.json)|[a-zA-Z-]+/assets/[a-f0-9]{24}/docs-search\\.json)$" {
+    ${compression}
+    root /opt/latex-renderer/current/apps/public-web/dist;
+    types { text/css css; text/javascript js; application/json json; image/svg+xml svg; font/woff2 woff2; }
+    # The range filter can turn a 200 into a 416 after add_header runs.
+    set $latex_renderer_asset_cache "public, max-age=31536000, immutable";
+    if ($http_range != "") { set $latex_renderer_asset_cache ""; }
+    try_files $uri =404;
+${rangeError}
+${staticHeaders("$latex_renderer_asset_cache")}
+  }
+  location @latex_renderer_static_range_error {
+    # The original headers survive the range filter. An empty local directive
+    # prevents inheriting server add_header rules on the second pass.
+    add_header Cache-Control "";
+    return 416;
+  }
+`;
+
+function staticLocations(rangeHandler) {
+  return `
   gzip off;
   location ${healthFallbacks.web} { proxy_pass ${publicUpstreams.web}; }
   location ~ ^/(?:app|admin)/assets/ {
@@ -52,17 +73,22 @@ export const publicStaticNginx = `
   location ~ ^/(?:assets/(?:styles\\.css|site\\.js|login\\.js|docs-search\\.json)|[a-zA-Z-]+/assets/docs-search\\.json)$ {
     ${compression}
     root /opt/latex-renderer/current/apps/public-web/dist;
-    try_files $uri ${healthFallbacks.web};
+    try_files $uri ${healthFallbacks.web};${rangeHandler}
 ${staticHeaders("public, max-age=0, must-revalidate")}
   }
   location = ${standaloneStaticPaths.root} {
     root /opt/latex-renderer/current/apps/public-web/dist;
-    try_files /index.html ${healthFallbacks.web};
+    try_files /index.html ${healthFallbacks.web};${rangeHandler}
 ${htmlHeaders}
   }
   location ~ ${standaloneStaticPaths.pattern} {
     root /opt/latex-renderer/current/apps/public-web/dist;
-    try_files $uri $uri/index.html ${healthFallbacks.web};
+    try_files $uri $uri/index.html ${healthFallbacks.web};${rangeHandler}
 ${htmlHeaders}
   }
 `;
+}
+// Keep the pre-versioned template byte-for-byte for ingress recognition.
+export const legacyStaticNginx = staticLocations("");
+export const publicStaticNginx =
+  staticLocations("\n" + rangeError) + immutableLocation;

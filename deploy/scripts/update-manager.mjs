@@ -24,10 +24,13 @@ import { dirname, join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setInterval } from "node:timers";
+import { setTimeout as delay } from "node:timers/promises";
 import { acquireMutationLock } from "./mutation-lock.mjs";
-import { ensureHostMutationReady, optionalStat, policyRoot } from "./host-mutation-boot.mjs";
+import { ensureHostMutationReady, optionalStat, policyRoot, readHostToolBundle } from "./host-mutation-boot.mjs";
 import {
   applyPreparationExitCode,
+  ingressStatusRelay,
+  observeHelper,
   waitPrivilegedProcess,
 } from "./privileged-process-output.mjs";
 import { githubJson as readGitHubJson } from "./github-json.mjs";
@@ -513,6 +516,9 @@ async function runPrivileged(operation, request, rollbackUpdater) {
     // A new verb is essential: legacy helpers must reject the request rather
     // than silently ignore an unfamiliar protocol field and mutate unlocked.
     request = { ...request, verb: `${request.verb}-locked`, lockProtocol: 2 };
+    // Only the first handoff spends the remaining admission budget.
+    request.lockWaitMs = operation.lockWaitMs;
+    operation.lockWaitMs = 0;
     // Only the operation's own deployment reports steps. The helper removes
     // an earlier record when it restores the previous release after a failure.
     if (operation.helperProgress === undefined)
@@ -618,6 +624,7 @@ async function callPrivilegedHelper(request, onOutput) {
   });
   child.stdin.on("error", () => {}); // A refused sudo/helper request is reported by close.
   child.stdin.end(`${JSON.stringify(request)}\n`);
+  if (request.verb === "ingress-status") return observeHelper(child, onOutput);
   const { code, stderr, logError } = await waitPrivilegedProcess(child, onOutput);
   if (code !== 0) {
     const detail = redact(stderr.trim());
@@ -1436,6 +1443,7 @@ async function refreshPolicy() {
 }
 
 async function startOperation(type, requestedVersion, task) {
+  const deadline = globalThis.performance.now() + 60_000;
   let mutationLock;
   let operation;
   try {
@@ -1453,8 +1461,11 @@ async function startOperation(type, requestedVersion, task) {
           "UPDATE_POLICY_CHANGED",
           "Automatic updates were disabled",
         );
+      let lockWaitMs;
       try {
-        mutationLock = await acquireMutationLock();
+        mutationLock = await acquireStartLock(deadline);
+        // Freeze the balance here. Download and verification are not lock waits.
+        lockWaitMs = Math.max(0, Math.floor(deadline - globalThis.performance.now()));
       } catch (error) {
         if (error?.code === "MUTATION_LOCK_BUSY")
           throw httpError(409, "MUTATION_LOCK_BUSY", error.message);
@@ -1484,6 +1495,7 @@ async function startOperation(type, requestedVersion, task) {
         requestedVersion,
         startedAt: new Date().toISOString(),
         mutationLock,
+        lockWaitMs,
         progress: createProgress(progressSteps[type]),
       };
       startStep(operation.progress, "check", { at: operation.startedAt });
@@ -1563,6 +1575,23 @@ async function startOperation(type, requestedVersion, task) {
   return { ...operationView(operation), progress: await progressView(operation) };
 }
 
+async function acquireStartLock(deadline) {
+  // The slot permits only nonblocking flock requests.
+  for (;;) {
+    try {
+      return await acquireMutationLock();
+    } catch (error) {
+      // Restore holds also use MUTATION_LOCK_BUSY. Only flock can be retried.
+      if (error?.code !== "MUTATION_LOCK_BUSY" ||
+          error.message !== "Another application or TeX environment mutation is already running")
+        throw error;
+      const remaining = deadline - globalThis.performance.now();
+      if (remaining <= 0) throw error;
+      await delay(Math.min(1000, remaining));
+    }
+  }
+}
+
 // Without the helper's record, only the last recorded step is known.
 function failedStepStatus(operation) {
   return operation.helperProgress === false ? "unconfirmed" : "failed";
@@ -1613,6 +1642,21 @@ function send(response, status, value) {
   response.end(body);
 }
 
+const observeIngress = ingressStatusRelay(
+  () => activationPending || activeOperationId() !== null || !!persistenceError(),
+  async (signal) => {
+    // An older guard could perform normal lock maintenance before its
+    // legacy dispatcher rejects an unknown verb. Never send it a probe.
+    const [installed, tools] = await Promise.all([
+      readFile("/usr/local/libexec/privileged-runtime.py", {signal}),
+      readHostToolBundle(new globalThis.URL("./host-tools.mjs", import.meta.url).pathname),
+    ]);
+    const slot = Buffer.from(tools["privileged-runtime.py"]);
+    return installed.equals(slot) && slot.includes("def _observe_ingress_status(");
+  },
+  callPrivilegedHelper,
+);
+
 const server = createServer(
   activity.track(async (request, response) => {
     try {
@@ -1628,6 +1672,15 @@ const server = createServer(
         );
       }
       const url = new globalThis.URL(request.url ?? "/", "http://localhost");
+      if (url.pathname === "/v1/ingress-status") {
+        const result = await observeIngress(request);
+        response.writeHead(result ? 200 : 503, {
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json",
+          "Content-Length": result?.length ?? 0,
+        });
+        return response.end(result ?? "");
+      }
       // Cutover needs only the in-memory operation completion barrier. Avoid
       // repeatedly hashing complete slots on this latency-sensitive path.
       if (request.method === "GET" && url.pathname === "/v1/activation-state") {

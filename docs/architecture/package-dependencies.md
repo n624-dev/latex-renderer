@@ -59,7 +59,7 @@ dependencies. Names in that column use the suffix after
 | --- | --- | --- |
 | `latex-renderer` | Repository tooling, integration tests, and client distribution build. | `auth`, `database`, `setup-core`, `setup-web`, `shared`, `ticket`, `zip-validation` (dev). |
 | `@latex-renderer/admin-api` | Browser application and administrative HTTP routes, session and admin-key authorization, and administrative services. | `auth`, `contracts`, `database`, `renderer-core`, `shared`, `ticket`, `zip-validation`. |
-| `@latex-renderer/admin-cli` | Administrative command-line interface and local admin credential handling. | `api-client`, `client-core`, `contracts`, `shared`. |
+| `@latex-renderer/admin-cli` | Administrative command-line interface and local admin credential handling. | `api-client`, `client-core`, `contracts`, `setup-core`, `shared`. |
 | `@latex-renderer/admin-local` | Host-local administrative commands for owner bootstrap, recovery, and database maintenance. | `auth`, `database`, `shared`. |
 | `@latex-renderer/web` | Browser pages, editor and admin UI, public documentation, and site assets. | `contracts`, `shared`, `server-setup-core` (relative type import for runtime settings). |
 | `@latex-renderer/cli` | Rendering and authoring command-line interface and client setup entry point. | `api-client`, `client-core`, `setup-core`, `setup-web`, `shared`. |
@@ -106,7 +106,7 @@ and `remote_mcp.render.retried`.
 | Browser application | Admin API's `requireAppActor` authenticates an active user and requires CSRF checks on mutations. The resulting `AppActor` supplies `type: "user"`, `id`, and `userId` to shared project operations. Browser job routes check same-user ownership before job access. |
 | Admin API | Admin routes check the browser session and role or authenticate a scoped admin API key whose owner still has an active administrative role. Owner-only routes add an owner check. Admin routes authorize privileged job access before invoking artifact helpers. |
 | Internal API | Routes authenticate the render API key and check the required `render:*` scope. The project adapter uses `type: "service_account"`, the service account ID for attribution, and `jobReader.kind: "api-key"` with the account and credential owner IDs for job detail visibility. |
-| Remote MCP | Remote MCP verifies the OAuth token, and Remote MCP Core checks the required `mcp:read`, `mcp:render`, or `mcp:delete` scope (or the umbrella `mcp` scope). `projectActor(identity)` maps the verified user to `{ userId, type: "oauth", id: userId }`. Remote operations that need connection-specific job visibility pass the MCP service account. Job helpers apply the MCP principal's access policy. |
+| Remote MCP | Remote MCP verifies the OAuth token, and Remote MCP Core checks the required scope. Legacy `mcp` covers only `mcp:read`, `mcp:render`, `mcp:cancel` and `mcp:delete`. Personal font preparation requires explicit `mcp:fonts:prepare`. `projectActor(identity)` maps the verified user to `{ userId, type: "oauth", id: userId }`. Remote operations that need connection-specific job visibility pass the MCP service account. Job helpers apply the MCP principal's access policy. |
 
 | Shared service | Access contract |
 | --- | --- |

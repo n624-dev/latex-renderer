@@ -4,10 +4,10 @@ category: AI en MCP
 title: AI-verbindingen (Deze site)
 description: Verbind Remote MCP via OAuth of werk rechtstreeks met lokale bestanden via Local MCP.
 navOrder: 45
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "fa87b3509cce"
-translatedFrom: "604efe4c6957"
+revision: "55fd5bc5e6d5"
+translatedFrom: "62b7e0f30181"
 ---
 
 Volg deze stappen als je een account op deze site hebt. [AI-verbindingen (Je eigen server)](/nl/docs/ai-connections/)
@@ -33,6 +33,7 @@ Standaard gelden `mcp:read` en `mcp:render`.
 - **Documenten maken, bewerken en converteren** (`mcp:render`) — De app kan ook bestanden aan een document toevoegen en eruit verwijderen.
 - **De app toestaan conversies te stoppen** (`mcp:cancel`) — De app kan wachtende en lopende conversies stoppen.
 - **Verwijderen van projecten en conversieresultaten toestaan** (`mcp:delete`) — De app kan ook revisies verwijderen, de bewaartermijn van resultaten wijzigen en de definitieve versie kiezen.
+- **Persoonlijke lettertypen downloaden en registreren toestaan** (`mcp:fonts:prepare`) — De app kan lettertypen zoeken op Google Fonts en andere sites en ze toevoegen voor persoonlijk gebruik. Als u dit vakje niet aanvinkt, verschijnen de bijbehorende hulpmiddelen niet in de lijst. Standaard uitgeschakeld.
 
 Kies in Renderer apart of de app taken mag annuleren of opgeslagen projecten en resultaten mag verwijderen. Beide opties staan standaard uit. Voor verwijderen is lees- of rendertoegang nodig. Die kun je tegelijk geven. Maak opnieuw verbinding om rechten toe te voegen. Je ziet alleen toegestane tools. Vernieuw de lijst in de app als die verouderd is. Ga terug en kies een machtiging als daarom wordt gevraagd.
 
@@ -156,6 +157,7 @@ Stuur de tekst naar de assistent om PDF en SVG te genereren, fouten te onderzoek
 > - **Identiteit en rechten.** `get_profile` retourneert alleen een stabiel, ondoorzichtig ID van de aangemelde gebruiker. Dit blijft hetzelfde bij tokenvernieuwing en opnieuw verbinden en bevat geen e-mailadres of weergavenaam. Elke tool vermeldt zijn OAuth-scopes in de lijst en controleert ze bij uitvoering.
 > - **Projecten en revisies.** Maak het doelproject met `create_project` en sla de voorbereide invoer als vaste revisie op met `attach_project_revision`. Bewerk met `update_project_file` of `delete_project_file` om nieuwe invoer en een nieuwe revisie samen op te slaan en de vorige te behouden. `render_project_revision` maakt een conversie die in de geschiedenis verschijnt. De gebruiker deelt deze projecten met de webapp, CLI en openbare API. Dit is te combineren met tijdelijke invoer en taken. Verwijder alleen op uitdrukkelijk verzoek van de gebruiker.
 > - **Vroege PDF en nieuwe SVG-pogingen.** Download de PDF zodra deze definitief is. `stages.pdf` en `stages.svg` beschrijven de afzonderlijke fasen, de taakstatus het totale resultaat. Mislukt alleen SVG, dan herhaalt `retry_svg_render` de extractie met behoud van de PDF, het taak-ID en de invoer. Gebruik dezelfde `idempotencyKey` bij het nogmaals versturen van hetzelfde verzoek en een andere voor een nieuwe poging. Er zijn maximaal 8 pogingen inclusief de eerste en de bewaartermijn van de PDF wordt niet verlengd. Gebruik `retry_render` voor oudere taken zonder controlepunt. Geef in `get_render_diagnostics` voor `stage` de waarde `pdf` of `svg` op om het logboek van die fase te lezen. Zonder instelling krijgt de SVG-fout voorrang.
+> - **`create_render`** Rendert `inlineSource` (korte LaTeX). Een eigen `sourceId` of een tot de eigenaar beperkte `sourceRef` is ook mogelijk. Lokale bestandspaden worden geweigerd. `inlineSource` accepteert tot 65.536 bytes TeX in UTF-8. Grotere invoer of meerdere bestanden vereisen `create_source` of upload in delen. `outputs` is een optionele lijst, standaard `["pdf"]`. `pdf` is verplicht en `svg` is optioneel. Geen duplicaten.
 > - Herhaal voor `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` dezelfde invoer en `idempotencyKey` binnen 24 uur om het resultaat op te halen. Daarna volgt `IDEMPOTENCY_EXPIRED` tot dag zeven. Gebruik voor nieuwe bewerkingen een nieuwe sleutel. `retry_render` werkt voor verlopen taken met beschikbare bron. Maak bij `STORAGE_PRESSURE` (`503`) ruimte vrij.
 > - **Voorbeelden en resources.** Eerst wordt pagina 1 gegenereerd. Vraag aanvullende pagina's op met `get_render_preview` of via de voorbeeldresource. Is een pagina in voorbereiding, vraag dezelfde taak en pagina opnieuw op. Ook oudere taken met alle pagina's al gegenereerd worden ondersteund. `previewPages` en de `pageCount` van de PDF geven het totaalaantal aan. De bestandenlijst bevat alleen werkelijke grootten en SHA-256-waarden van bestaande bestanden. Clients die het ondersteunen, halen volledige PDF's, logboeken en SVG's als resources op. Zie [MCP-resultaten en -resources](/nl/docs/reference/#mcpの結果とresource).
 > - **Werkwijze en zoeken in de omgeving.** Zonder de webapp te openen kun je `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` of `get_render_preview` → invoer aanpassen → `retry_render` of nieuwe conversie → resource lezen doorlopen. De weblink is bedoeld voor menselijke controle. Bekijk de beschikbare engines en uitvoerformaten met `get_renderer_capabilities`. De standaardengine is `lualatex`. Zoekopdrachten naar pakketten en lettertypen geven maximaal 50 resultaten en alleen een cursor als er nog meer zijn.
@@ -184,6 +186,8 @@ Geef `idempotencyKey` door aan `create_project`. Blijft het antwoord uit, probee
 | [AI-verbindingen](/nl/docs/ai-connections/) | Toestemming per verbinding | Maken, renderen en downloaden |
 
 Controleer de tools en `get_renderer_capabilities`. Lokaal toont het rapport beschikbaarheid en alternatieven met elke actieve rendersleutel. Zonder rapport is ondersteuning onzeker. Omgeving en ziplimieten vereisen `render:create`. Controleer onderstaande rechten.
+
+`render:fonts:prepare` — Local MCP mag alleen privélettertypen van de sleuteleigenaar ophalen en registreren. Zonder deze optie verschijnt het hulpmiddel niet in de lijst. Ook `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` zijn vereist. Bestaande sleutels krijgen dit recht niet bij vervanging, updates of opnieuw verbinden. [Gewijzigde rechten sinds v1.12.2 Stable](/nl/docs/updates/#permission-changes)
 
 ## Werken met lokale bestanden {#ローカルファイルを直接扱う}
 
@@ -278,6 +282,14 @@ Bij het hernoemen van een project of het opheffen van de beveiliging van een rev
 
 ## Extra lettertypen {#追加フォント}
 
+**`prepare_personal_fonts`** — `search` zoekt op naam of GitHub-eigenaar/repository. `select` controleert de index vanaf 0 en de `subset` voor Fontsource. `confirm` registreert voor privégebruik met de laatste `reference` en `digest`. `result` geeft `fontIds` voor de conversie.
+
+Remote MCP en openbare MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Downloaden vereist toestemming van de beheerder en je uitdrukkelijke keuze. Je kunt alleen lettertypen voor jezelf toevoegen. Na het verbinden hoef je geen toestemming meer te geven op een aparte pagina.
+
+Google Fonts, GitHub Releases, Fontsource — [Instellingen en vereisten voor lettertypen](/nl/docs/server-setup/#font-status)
+
 In Local MCP geeft `operationAvailability` aan of je kunt zoeken in de uitvoeringsomgeving (`search_fonts`), de lijst en details van geregistreerde lettertypen kunt bekijken (`search_fonts.registered`) en afhankelijkheden kunt controleren (`search_fonts.check`). Roep steeds `search_fonts` aan.
 
 Gebruik collection=registered zonder query voor de ID’s voor fontIds. `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). Gebruik bij de openbare gateway in `fontIds` de verwijzingen die je via dezelfde verbinding hebt ontvangen.
@@ -293,6 +305,8 @@ Gebruik gerust aparte bestanden voor Regular en Bold van één familie. Kies uni
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 Roep `search_fonts` aan met `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` of `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` en lees `report` om lettertypen te controleren.
+
+Voeg `"diagnosis":{"characters":"A字"}` toe aan `check`. De resultaten staan in dezelfde volgorde in `report.diagnosis.items`. De voorbeeldtekst is optioneel (maximaal 32 UTF-16-code-eenheden). Controleer bij `tex_environment` de TeX-omgeving. Er worden geen lettertypen gedownload of geselecteerd. `check_fonts` controleert alleen de namen van geïnstalleerde lettertypen.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

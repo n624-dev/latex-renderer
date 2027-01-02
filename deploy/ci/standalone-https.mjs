@@ -2,7 +2,13 @@ import { readFile, writeFile } from "node:fs/promises";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { ciCertificate, ciHostname } from "./standalone-fixture.mjs";
 
-export function prepareCiCertificate(run, hostname, privateKey, cert) {
+export function prepareCiCertificate(
+  run,
+  hostname,
+  privateKey,
+  cert,
+  aliases = [],
+) {
   run("/usr/bin/openssl", [
     "req",
     "-x509",
@@ -14,7 +20,10 @@ export function prepareCiCertificate(run, hostname, privateKey, cert) {
     "-subj",
     `/CN=${hostname}`,
     "-addext",
-    `subjectAltName=DNS:${hostname}`,
+    [
+      `subjectAltName=DNS:${hostname}`,
+      ...aliases.map((name) => `DNS:${name}`),
+    ].join(","),
     // Managed custom TLS requires a leaf. The host trusts this leaf directly.
     "-addext",
     "basicConstraints=critical,CA:FALSE",

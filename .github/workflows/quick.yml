@@ -1,0 +1,103 @@
+name: quick
+
+# Temporary branches only: runs the test files listed in .github/quick-tests.
+on:
+  push:
+    branches: ["quick/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quick-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  types:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [typecheck, lint, "format:check"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26.13.0"
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm ${{ matrix.check }}
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-tags: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26.13.0"
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: |
+          bash deploy/ci/prepare-apt.sh
+          sudo apt-get install --no-install-recommends --yes age acl libarchive-tools nginx-light unzip
+      - run: pnpm build
+      - name: Run the listed tests
+        run: |
+          mapfile -t files < <(grep -v '^tests/browser/' .github/quick-tests || true)
+          if (( ${#files[@]} )); then pnpm exec vitest run --passWithNoTests --shard=${{ matrix.shard }}/4 "${files[@]}"; fi
+      - if: always() && matrix.shard == 1
+        run: pnpm check:docs
+  browser:
+    if: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit, firefox]
+        shard: [1]
+    env:
+      TEST_BROWSER: ${{ matrix.browser }}
+      TEST_BROWSER_TOUCH: ${{ matrix.browser == 'webkit' && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26.13.0"
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: |
+          bash deploy/ci/prepare-apt.sh browser
+          pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Run the listed browser tests
+        run: |
+          mapfile -t files < <(grep '^tests/browser/' .github/quick-tests)
+          pnpm exec vitest run --config vitest.browser.config.ts --shard=${{ matrix.shard }}/1 "${files[@]}"
+  windows:
+    if: false
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26.13.0"
+      - shell: bash
+        run: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @latex-renderer/setup-core... --filter @latex-renderer/client-core... --filter @latex-renderer/api-client... --filter @latex-renderer/mcp-core... build
+      - name: Run the listed Windows tests
+        shell: bash
+        run: |
+          mapfile -t files < .github/quick-windows
+          pnpm exec vitest run "${files[@]}"

@@ -1,8 +1,13 @@
 import { expect, it } from "vitest";
 import { answers } from "../fixtures/accessibility-answers.js";
-import { checkLayout, checkMenu } from "../helpers/browser-layout.js";
+import {
+  checkLayout,
+  checkMenu,
+  checkValueColumn,
+} from "../helpers/browser-layout.js";
 import {
   routes,
+  screens,
   useScreenFixture,
   widths,
   height,
@@ -53,6 +58,40 @@ for (const locale of ["de", "ja"] as const) {
           await checkMenu(page);
         }
         expect(colors.size).toBe(2);
+        if (path === "/app/") {
+          const batch = screens["app: convert several files"];
+          if (!batch?.prepare)
+            throw new Error("Missing batch selection fixture");
+          await batch.prepare(page);
+          // Check the selection controls at phone width before extending the title.
+          await checkLayout(page);
+        }
+        if (path.startsWith("/admin/") || path.startsWith("/app/")) {
+          for (const width of [1920, 2560]) {
+            await page.setViewportSize({ width, height });
+            await checkLayout(page);
+            const health = page.locator(
+              "#overview table.health:visible tr > :first-child",
+            );
+            if (await health.count()) await checkValueColumn(health);
+            for (const table of await page
+              .locator(
+                "#overview table.list:not(.stack, .health):visible, table.engine-table:visible, table:has(#storage-projects):visible",
+              )
+              .all()) {
+              await checkValueColumn(table.locator("tr > :first-child"));
+            }
+            for (const labels of [
+              ".operation-progress .step-label",
+              ".operation-progress .step-state",
+              "#app-storage .usage dt",
+              "#retention-summary .attributes li > :first-child",
+            ]) {
+              const visible = page.locator(labels + ":visible");
+              if (await visible.count()) await checkValueColumn(visible);
+            }
+          }
+        }
         // Exercise an unbroken document name even on pages with only short fixture data.
         await title.evaluate(
           (el, text) => el.append(" " + text.repeat(8)),

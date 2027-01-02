@@ -309,7 +309,12 @@ describe("administrator user provisioning", () => {
   );
 
   it("uses explicit provider-neutral authentication input in the Web UI", () => {
-    expect(adminScript).toContain("外部認証の利用者識別子（subject）");
+    expect(adminScript).toContain(
+      '"externalUserIdentifierSubject":"連携先のユーザーID"',
+    );
+    expect(adminScript).toContain(
+      'adminMessage("externalUserIdentifierSubject"))}<input name="subject" required',
+    );
     expect(adminScript).toContain("ログイン名");
     expect(adminScript).toContain("ログインに使う認証情報を登録します");
     expect(adminScript).not.toContain('name="accessSubject"');

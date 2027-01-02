@@ -1,4 +1,8 @@
 import { URL } from "node:url";
+import {
+  attachmentSettings,
+  attachmentSettingDefinitions,
+} from "./attachment-settings.mjs";
 import { attachmentOrigins } from "./attachment-origins.mjs";
 import { BACKUP_PREFLIGHT_KEYS } from "./backup-preflight.mjs";
 import {
@@ -14,6 +18,7 @@ export const BACKUP_SCHEDULE_KEY = "BACKUP_SCHEDULE";
 
 const PROFILE_KEYS = new Set([
   ...INGRESS_PROFILE_KEYS,
+  ...Object.keys(attachmentSettingDefinitions),
   BACKUP_SCHEDULE_KEY,
   ...Object.values(BACKUP_PREFLIGHT_KEYS),
   "ADMIN_API_URL",
@@ -72,6 +77,7 @@ export function parseEnvironmentFile(contents) {
 }
 
 export function validateProfileValues(values) {
+  attachmentSettings(Object.fromEntries(values));
   for (const key of ["REMOTE_MCP_FILE_ORIGINS", "GATEWAY_FILE_ORIGINS"])
     attachmentOrigins(values.get(key), key);
   const deploymentMode = required(values, "DEPLOYMENT_MODE");

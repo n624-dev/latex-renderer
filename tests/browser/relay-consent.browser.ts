@@ -1,3 +1,5 @@
+import { routeWebFonts } from "../helpers/browser-web-fonts.js";
+import { standardName } from "@latex-renderer/shared";
 import { once } from "node:events";
 import { createServer, type Server } from "node:https";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -31,7 +33,11 @@ import {
 } from "../helpers/browser-engine.js";
 import { checkConsentLayout, checkLayout } from "../helpers/browser-layout.js";
 
-async function checkPermissions(page: Page, locale: DisplayLocale) {
+async function checkPermissions(
+  page: Page,
+  locale: DisplayLocale,
+  selectFonts: boolean,
+) {
   await page.setViewportSize({ width: 320, height: 800 });
   const t = aiMessages[locale];
   expect(await page.locator(".permissions span").allTextContents()).toEqual([
@@ -42,12 +48,24 @@ async function checkPermissions(page: Page, locale: DisplayLocale) {
     t.readHint,
     t.renderHint,
   ]);
-  for (const key of ["cancel", "delete"] as const) {
+  expect(await page.locator("main dt").first().innerText()).toBe(
+    t.connectionServer,
+  );
+  expect(await page.locator("button[value=approve]").innerText()).toBe(
+    t.approve,
+  );
+  expect(
+    await page
+      .locator("button[value=deny], form:has(button[value=approve]) > a.btn")
+      .innerText(),
+  ).toBe(t.denyConnection);
+  expect(await page.getByRole("checkbox").count()).toBe(3);
+  for (const key of ["cancel", "delete", "prepareFonts"] as const) {
     const box = page.getByRole("checkbox", {
       name: t[`${key}Scope`],
       exact: true,
     });
-    const id = "allow_" + key;
+    const id = key === "prepareFonts" ? "allow_fonts_prepare" : "allow_" + key;
     expect(await box.getAttribute("aria-describedby")).toBe(id + "-hint");
     const label = page.locator("#" + id + "-label");
     const hint = page.locator("#" + id + "-hint");
@@ -66,7 +84,7 @@ async function checkPermissions(page: Page, locale: DisplayLocale) {
       expect(Math.abs(inputRect.y - textRect.y)).toBeLessThan(8);
       expect(inputRect.x + inputRect.width).toBeLessThan(textRect.x);
     }
-    await box.check();
+    if (key !== "prepareFonts" || selectFonts) await box.check();
   }
   await checkConsentLayout(page);
 }
@@ -117,7 +135,7 @@ function agentPath(input: Parameters<typeof fetch>[0]) {
   return new URL(input instanceof Request ? input.url : input).pathname;
 }
 
-it("approves and revokes relay access through native HTTPS forms with strict Origin and CSRF checks", async () => {
+it.for([false, true])("relay fonts %s", async (selectFonts, { annotate }) => {
   const tls = ingressTlsFixture();
   const database = new RendererDatabase(":memory:");
   const grants = new LocalRelayGrants(":memory:");
@@ -183,7 +201,13 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
             id: "claim-fixture",
             nonce: "nonce-fixture",
             clientId: "Browser client",
-            scopes: ["mcp:read", "mcp:render", "mcp:cancel", "mcp:delete"],
+            scopes: [
+              "mcp:read",
+              "mcp:render",
+              "mcp:cancel",
+              "mcp:delete",
+              "mcp:fonts:prepare",
+            ],
             expiresAt: Date.now() + 60_000,
           }),
         );
@@ -215,6 +239,7 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
         ignoreHTTPSErrors: true,
         javaScriptEnabled: false,
       });
+      await routeWebFonts(page, origin);
       await page.context().addCookies([
         {
           name: SESSION_COOKIE,
@@ -282,13 +307,26 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
       await page.goto(url);
       await page.getByLabel("Connection code").fill("12345678");
       expect((await submit("Continue", origin)).status()).toBe(200);
-      await checkPermissions(page, "en");
-      expect((await submit("Approve access", origin)).status()).toBe(200);
+      if (process.env.CI)
+        await annotate("Connection code permissions before approval", {
+          contentType: "image/png",
+          body: await page.screenshot({ fullPage: true }),
+        });
+      await checkPermissions(page, "en", selectFonts);
+      expect((await submit("Allow connection", origin)).status()).toBe(200);
       expect(await page.locator("body").innerText()).toContain(
         "Access approved",
       );
       expect(grants.list(userId, Date.now())).toMatchObject([
-        { scopes: ["mcp:read", "mcp:render", "mcp:cancel", "mcp:delete"] },
+        {
+          scopes: [
+            "mcp:read",
+            "mcp:render",
+            "mcp:cancel",
+            "mcp:delete",
+            ...(selectFonts ? ["mcp:fonts:prepare"] : []),
+          ],
+        },
       ]);
 
       await page.goto(url);
@@ -306,9 +344,14 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
         t.renderScope,
         t.cancelScope,
         t.deleteScope,
+        ...(selectFonts ? [t.prepareFontsScope] : []),
       ]);
       expect(await permissions.locator("small").allTextContents()).toEqual([
+        t.readHint,
+        t.renderHint,
+        t.cancelHint,
         t.deleteHint,
+        ...(selectFonts ? [t.prepareFontsHint] : []),
       ]);
       await checkConsentLayout(page);
       expect((await submit("Disconnect", origin)).status()).toBe(303);
@@ -347,7 +390,7 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
       const icon = page.locator(
         'header.top.full .brand img[src="/favicon.svg"]',
       );
-      for (const locale of ["ja", "de"] as const) {
+      for (const locale of ["en", "ja", "de"] as const) {
         database.users.setDisplayLocale(userId, locale);
         await page.goto(authorize);
         expect(await page.locator("details, summary, main code").count()).toBe(
@@ -373,9 +416,16 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
         ).toBeGreaterThan(0);
         for (const colorScheme of ["light", "dark"] as const) {
           await page.emulateMedia({ colorScheme });
-          for (const width of [320, 1200]) {
+          for (const width of [320, 390, 1280, 1200]) {
             await page.setViewportSize({ width, height: 800 });
             await checkLayout(page);
+            const title = page.locator("header .brand bdi");
+            expect(await title.innerText()).toBe(standardName);
+            expect(
+              await title.evaluate(
+                (node) => node.scrollWidth <= node.clientWidth,
+              ),
+            ).toBe(true);
             const brand = await icon.boundingBox();
             const name = await account.boundingBox();
             if (!name || !brand) throw new Error("Missing approval header");
@@ -399,7 +449,18 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
             expect(name.x + name.width).toBeLessThanOrEqual(width);
           }
         }
-        await checkPermissions(page, locale);
+        if (process.env.CI && locale === "ja") {
+          await page.setViewportSize({ width: 320, height: 800 });
+          await annotate("Remote MCP permissions before approval", {
+            contentType: "image/png",
+            body: await page.screenshot({ fullPage: true }),
+          });
+        }
+        if (locale === "ja")
+          expect(await page.locator("main").innerText()).toContain(
+            "Permission testがLaTeX Rendererへの",
+          );
+        await checkPermissions(page, locale, selectFonts);
       }
 
       // Another tab signed in as a different user after this form was opened.
@@ -457,7 +518,7 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
           overflow: getComputedStyle(node).textOverflow,
           full: node.textContent,
         })),
-      ).toEqual({ truncated: true, overflow: "ellipsis", full: secondName });
+      ).toEqual({ truncated: false, overflow: "clip", full: secondName });
       expect(await account.locator("*").count()).toBe(0);
       expect(await page.locator("header").innerText()).not.toContain(
         "Relay user",

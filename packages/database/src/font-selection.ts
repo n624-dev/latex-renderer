@@ -1,6 +1,18 @@
+import type { DatabaseSync } from "node:sqlite";
 import { fontEngines } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
+import { familyGeneration } from "./font-updates.js";
 import type { FontFace, RendererDatabase } from "./index.js";
+
+// Evaluate inside the query (including before pagination). An existing pin
+// may follow a previous success, never a pending or incomplete operation.
+export function selectableFont(pinned = false) {
+  return `NOT EXISTS (
+    SELECT 1 FROM font_update_registrations ur
+    LEFT JOIN font_update_operations u ON u.id=ur.operation_id
+    WHERE ur.font_id=font_versions.id AND
+      (u.status IS NOT 'succeeded'${pinned ? "" : " OR u.role IS NOT 'active'"}))`;
+}
 
 interface Selection {
   id: string;
@@ -26,13 +38,20 @@ export function revisionFontIds(db: RendererDatabase, revisionId: string) {
   const revision = db.raw
     .prepare("SELECT font_selection FROM project_revisions WHERE id=?")
     .get(revisionId);
-  if (revision && revision.font_selection !== ids.join(","))
+  if (revision) assertRevisionFontSelection(revision.font_selection, ids);
+  return ids;
+}
+
+export function assertRevisionFontSelection(
+  selection: unknown,
+  ids: readonly string[],
+) {
+  if (selection !== ids.join(","))
     throw new AppError(
       "FONT_REVISION",
       "Selected font is missing or unavailable",
       409,
     );
-  return ids;
 }
 
 // New renders always recheck the selection under the admission write lock.
@@ -54,7 +73,14 @@ export function pinRenderFonts(
       "Font selection differs from the saved revision",
       409,
     );
-  validateFontSelection(db, job.userId, job.engine, ids, retry);
+  validateFontSelection(
+    db,
+    job.userId,
+    job.engine,
+    ids,
+    retry,
+    !!revision || retry,
+  );
   for (const id of ids)
     db.raw
       .prepare("INSERT INTO job_fonts(job_id,font_id) VALUES (?,?)")
@@ -67,6 +93,7 @@ export function validateFontSelection(
   engine: string,
   ids: readonly string[],
   allowDisabled = false,
+  pinned = allowDisabled,
 ) {
   if (!ids.length) return;
   if (!db.raw.isTransaction)
@@ -81,11 +108,25 @@ export function validateFontSelection(
     throw new AppError("FONT_LIMIT", "Select at most 16 fonts", 422);
   const fonts: SelectedFont[] = [];
   let size = 0;
-  for (const id of ids) {
+  const permitted = db.raw
+    .prepare(`SELECT 1 FROM font_versions WHERE id=? AND state IN ('ready','disabled')
+    AND (owner_user_id=? OR scope='shared') AND ${selectableFont(pinned)}`);
+  const expanded = ids.flatMap((id) => {
+    if (!permitted.get(id, userId))
+      throw new AppError(
+        "FONT_NOT_FOUND",
+        "Selected font is missing or unavailable",
+        422,
+      );
+    return familyGeneration(db.raw, id)?.ids ?? [id];
+  });
+  if (expanded.length > 64)
+    throw new AppError("FONT_LIMIT", "Selected families exceed 64 files", 422);
+  for (const id of expanded) {
     const row = db.raw
       .prepare(
         `SELECT filename,faces_json,size,state FROM font_versions
-      WHERE id=? AND state IN ('ready','disabled') AND (owner_user_id=? OR scope='shared')`,
+      WHERE id=? AND state IN ('ready','disabled') AND (owner_user_id=? OR scope='shared') AND ${selectableFont(pinned)}`,
       )
       .get(id, userId);
     if (!row)
@@ -133,7 +174,7 @@ export function assertDistinctFontFaces(fonts: readonly SelectedFont[]) {
     string,
     {
       file: string;
-      exclusive: boolean;
+      siblings: FontFace[];
       legacy: boolean;
       names: Set<string>;
       coordinates: Set<string>;
@@ -163,26 +204,75 @@ export function assertDistinctFontFaces(fonts: readonly SelectedFont[]) {
         if (!previous) {
           families.set(family, {
             file,
-            exclusive: face.variable === true,
+            siblings: [face],
             legacy,
             names: new Set([style]),
             coordinates: new Set([coordinates]),
           });
           continue;
         }
-        // Variable axes can intersect any sibling. Old collections lack
-        // axis metadata and were only admitted together within one file.
+        // An upright weight axis and an italic weight axis are disjoint.
+        // An ital/slnt axis or unknown coordinates cannot prove separation.
         if (
-          face.variable ||
-          previous.exclusive ||
+          previous.siblings.some(
+            (other) =>
+              (other.variable || face.variable) &&
+              (!other.slant ||
+                !face.slant ||
+                other.slant === face.slant ||
+                [other, face].some(
+                  (f) =>
+                    f.variable &&
+                    (!f.axes?.length ||
+                      f.axes.some((a) => a.tag === "ital" || a.tag === "slnt")),
+                )),
+          ) ||
           (file !== previous.file && (legacy || previous.legacy)) ||
           previous.names.has(style) ||
           (!legacy && previous.coordinates.has(coordinates))
         )
           throw conflict();
+        previous.siblings.push(face);
         previous.names.add(style);
         previous.coordinates.add(coordinates);
       }
     }
   }
+}
+
+// Nothing can render a deleted Project's revisions again, so they must not
+// keep a font in use. Accepted Jobs and their retries hold their own pins.
+// font_selection stays as the record of what each revision selected.
+export function releaseDeletedProjectFonts(db: DatabaseSync) {
+  db.prepare(
+    `DELETE FROM revision_fonts WHERE revision_id IN (
+      SELECT r.id FROM project_revisions r JOIN projects p ON p.id=r.project_id
+      WHERE p.deleted_at IS NOT NULL)`,
+  ).run();
+}
+
+export function brokenFontReferences(db: DatabaseSync) {
+  return db
+    .prepare(
+      `
+    SELECT jf.job_id AS id FROM job_fonts jf LEFT JOIN jobs j ON j.id=jf.job_id
+    LEFT JOIN font_versions f ON f.id=jf.font_id
+    WHERE j.id IS NULL OR f.id IS NULL OR f.state NOT IN ('ready','disabled')
+      OR (f.scope='private' AND f.owner_user_id<>j.user_id)
+    UNION
+    SELECT rf.revision_id FROM revision_fonts rf LEFT JOIN project_revisions r ON r.id=rf.revision_id
+    LEFT JOIN projects p ON p.id=r.project_id LEFT JOIN font_versions f ON f.id=rf.font_id
+    WHERE p.id IS NULL OR f.id IS NULL OR f.state NOT IN ('ready','disabled')
+      OR (f.scope='private' AND f.owner_user_id<>p.owner_user_id)
+    UNION
+    SELECT j.id FROM jobs j JOIN project_revisions r ON r.id=j.project_revision_id
+    WHERE r.font_selection<>coalesce((
+      SELECT group_concat(font_id,',' ORDER BY font_id) FROM job_fonts WHERE job_id=j.id),'')
+    UNION
+    SELECT id FROM project_revisions r WHERE font_selection<>coalesce((
+      SELECT group_concat(font_id,',' ORDER BY font_id) FROM revision_fonts WHERE revision_id=r.id),'')
+      AND NOT EXISTS (SELECT 1 FROM projects WHERE id=r.project_id AND deleted_at IS NOT NULL)
+    ORDER BY 1 LIMIT 501`,
+    )
+    .all();
 }

@@ -4,17 +4,23 @@ category: Komentorivityökalu
 title: Asiakirjojen muuntaminen ja tulosten lataaminen komentoriviltä
 description: Käännä TeX-tiedostoja päätteessä ja lataa PDF:t, lokit ja esikatselukuvat.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "68aeb5072cfa"
-translatedFrom: "1200e0c5d49f"
+revision: "f4a33f75bcd4"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 Aja tiedoston `main.tex` sisältävässä kansiossa `n624-latex main.tex`, niin PDF tallentuu samaan kansioon. [Asenna komentorivityökalu](/fi/docs/client/) ja määritä yhteys ennen ensimmäistä käyttökertaa.
 
 Saat ohjeet päätteen kielellä komennolla `n624-latex render --help` tai `n624-latex admin --help`. Käytä palvelimella komentoa `sudo n624-latex server config --help --format text`. Palvelinasetusten oletustuloste on JSON. Lisää skripteissä asiakirja- ja hallintakomentoihin `--json`.
 
-Suorita päätteessä `n624-latex` ilman argumentteja tai käytä komentoa `n624-latex menu` (`latex-render menu`). Valitse numero. Esc tai Ctrl+C palaa takaisin tai sulkee valikon. Yhteys vaihtuu vain tämän istunnon ajaksi. Hylkää poistaminen tai korvaaminen painamalla Enter. Valikko ei avaudu, jos käytät valintaa `--json` tai ohjaat syötteen tai tulosteen muualle.
+Suorita päätteessä `n624-latex` ilman argumentteja tai käytä komentoa `n624-latex menu` (`latex-render menu`). Valitse numero. Esc palaa edelliseen valikkoon. Ctrl+C tai syötteen loppuminen sulkee valikon. Yhteys vaihtuu vain tämän istunnon ajaksi. Hylkää poistaminen tai korvaaminen painamalla Enter. Valikko ei avaudu, jos käytät valintaa `--json` tai ohjaat syötteen tai tulosteen muualle.
+
+Päätteessä voit jättää tunnuksen pois komennoista `n624-latex jobs download` ja `n624-latex admin api-keys rotate`. Siirrä merkkiä `>` nuolinäppäimillä ja paina Enter tai anna numero. Tarkista nimi ennen poistamista tai vaihtamista.
+
+Ylläpidon komentorivillä `api-keys get` näyttää kaikki avaimet, `revoke` myös vanhentuneet avaimet, joita ei ole mitätöity, ja `rotate` vain aktiiviset avaimet. Jos sekä luettelo että tiedot palauttavat koodin 403, tarkista syöttämäsi tunnus ennen muutoksen vahvistamista. Tarkista nimi, sähköposti ja tunnistautumispalvelu ennen kirjautumispyynnön hyväksymistä. Jos hakijaa ei voi tunnistaa, pyyntöä ei voi hyväksyä. Tarkista myös liitettävän tilin nimi ja sähköposti.
+
+Ennen hyväksymistä tai hylkäämistä CLI vertaa valitun pyynnön tietoja luetteloon. Tarkista kirjautumispalvelu ja tunnus siinä. Tarkista, luodaanko uusi tili vai liitetäänkö kirjautuminen nykyiseen tiliin. Tarkista rooli ja hyväksy kirjoittamalla pieni y.
 
 Valitse luettelosta Project, versio, Job tai Source. **Näytä lisää** avaa seuraavan sivun. Suodata tilin työt tilan mukaan. Mukana ovat myös kertaluonteiset työt. Luonnosten esikatselut jäävät pois. Näet tiedostot valitsemalla kohdan Source. Viimeksi valittu tai luotu kohde näkyy ensimmäisenä, kunnes vaihdat yhteyttä.
 
@@ -140,7 +146,7 @@ että palvelimen suoritusympäristö sisältää japanin kielen kokoelman.
 | XeLaTeX | Tukee pakettia `fontspec`. Tarkista, onko asiakirjassa vain LuaTeXissä toimivia paketteja. |
 | pLaTeX / upLaTeX | Käytä moottorin kanssa yhteensopivaa japaninkielistä asiakirjaluokkaa. Jos käytät upLaTeXissä luokkaa `jsarticle`, anna luokkavalitsin `uplatex`. |
 
-Lähdeluettelon käsittely riippuu asiakirjan paketeista ja asetuksista. Sisällytä `.bib`-tiedostot ja omat `.bst`-tiedostot. BibTeX-asiakirjat käyttävät pLaTeXissä pBibTeXiä ja upLaTeXissä upBibTeXiä. Katso [käännösympäristöstä](/app/environment/) PDF:n, SVG:n ja SVG-sijaintien tarkistukset.
+Lähdeluettelon käsittely riippuu asiakirjan paketeista ja asetuksista. Sisällytä `.bib`-tiedostot ja omat `.bst`-tiedostot. BibTeX-asiakirjat käyttävät pLaTeXissä pBibTeXiä ja upLaTeXissä upBibTeXiä. Katso [käännösympäristöstä](/app/environment/) PDF:n ja SVG:n tarkistukset.
 
 ### ZIP-tiedoston muuntaminen tai usean tulosteen pyytäminen {#zip-複数の出力を指定する}
 
@@ -163,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Oletuspolku on nykyinen kansio, ja asetuksen `--entrypoint` oletusarvo on `main.tex`. Komentorivityökalu valmistelee enintään 500 tiedoston syötteen ja odottaa työn päättymistä. Aloitustiedosto voi olla suhteellinen polku `.tex`-tiedostoon. Palvelin tarkistaa polun turvallisuuden ja tiedoston olemassaolon.
-- Valitsin `--svg` tallentaa myös uloimmat matemaattiset lausekkeet ja ylätason TikZ-kaaviot erillisiksi SVG-tiedostoiksi.
+- Valitsin `--svg` tallentaa myös uloimmat matemaattiset lausekkeet ja ylätason TikZ-kaaviot erillisiksi SVG-tiedostoiksi. Jos poimittavia kaavoja tai kaavioita ei ole, muunnos onnistuu ja SVG-tuloksena syntyy vain `manifest.json`.
 
 ### Saman syötteen käyttäminen usealle asiakirjalle {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -311,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+Päätteessä voit jättää valitsimen `--plan-hash` pois komennoista `cleanup` ja `set-retention`. Tarkista uusi suunnitelma ja ota se käyttöön kirjoittamalla y. Anna valitsimen `--plan-hash` kanssa projektin ja kaikkien kohteiden tunnukset. Valitse valikosta tässä istunnossa pyydetty siivous. Muulloin tarvitaan alkuperäinen `planHash`.
+
 - **`storage`** näyttää lähteiden, tulosten ja varausten koon, kutakin lähdettä käyttävät versiot, luonnokset ja työt sekä tilisi rajan. Todellista levynkäyttöä ei mitata.
 - **`plan-cleanup`** vain tarkistaa valitut versiot eikä poista mitään. Version voi poistaa, jos sen `reasons` on tyhjä. `estimatedSourceBytes` on tila, joka voidaan vapauttaa myöhemmin. `sharedSourceBytes` jää käyttöön, koska muut versiot, luonnokset tai työt käyttävät samoja lähteitä.
 - **Säilytettävät versiot.** Uusinta ja käyttöön otettua versiota, `protect`-komennolla suojattuja versioita, versioita, joilla on kirjattu PDF-tarkistus, luonnoksen lähtöversiota ja työhistoriaan yhä liittyviä versioita ei voi poistaa.
@@ -341,7 +349,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Tarkista syötteet, ehdot ja vaiheiden mittaukset. Määritä `--limit` ja anna seuraavalla sivulla `page.nextOffset` parametrin `--offset` arvoksi. Oikeudella `render:pdf:inspect` voit lukea myös tallennetut qpdf-viestit. PDF voi avautua, vaikka rakenteen tarkistus epäonnistuisi.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Tarkista syötteet, ehdot ja vaiheiden mittaukset. Määritä `--limit` ja anna seuraavalla sivulla `page.nextOffset` parametrin `--offset` arvoksi. Oikeudella `render:pdf:inspect` voit lukea myös tallennetut qpdf-viestit. PDF voi avautua, vaikka rakenteen tarkistus epäonnistuisi. Suorita komennon `projects render` tai `jobs retry` jälkeen `jobs manifest <jobId>` samalla yhteydellä ja saamallasi työn tunnuksella. `fontEvidence.pinned` näyttää kiinnitetyt versiot ja tunnukset. Jos palvelin palauttaa tiedot työn hyväksymisen yhteydessä, ne näkyvät automaattisesti päätteen virhevirrassa tai valikon tuloksessa ilman lisäpyyntöä. Valinta ei osoita, että fontteja käytetään PDF-tiedostossa.
   - **PDF-rakenteen tarkistus**
     - `passed` — Hyväksytty
     - `failed` — Hylätty
@@ -415,6 +423,9 @@ Saman perheen Regular ja Bold voivat olla eri tiedostoissa. Käytä eri tiedosto
 - `render:fonts:share` — Jaa kaikille (vain ylläpitäjät)
 
 - Tarkista tarvittavat fontit (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Lähteen tai version tarkistus ilman muutoksia — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — Anna valitsimen `--diagnosis` kanssa yksi 1–32 UTF-16-koodiyksikön näyte. Vain erilliset merkit tarkistetaan, jos suoritusympäristössä tunnistetaan yksi kirjasinleikkaus. Tarkistamattomiakin merkkejä saatetaan tukea.
+  - `tex_environment` — Pyydä ylläpitäjää tarkistamaan TeX-paketit ja kielituki ja yritä uudelleen.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Vain ylläpitäjille (`render:fonts:write` + `render:fonts:share`)
   - Vie fonttipaketti — `fonts export pack.bin <id> [ids...]`
@@ -429,3 +440,5 @@ Käytä muuttuviin fontteihin LuaLaTeXia. Värifontteja ei tueta. `fonts show <i
 ## Tarkastusloki {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` näyttää virheet, myös hylkäykset ja aikakatkaisut. JSON säilyttää jokaisen tapahtuman ja lisää kentän `outcome`.
+
+Kun omistajan avaimella voi lukea sekä valvontalokia että järjestelmän tilaa, tekstituloste voi kertoa tietomäärän kasvaneen epäonnistuneen varmuuskopioinnin aikana.

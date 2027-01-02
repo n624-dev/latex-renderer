@@ -1,3 +1,4 @@
+import { watchDateLegend } from "./date-legend.js";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 
 // Safari does not necessarily focus a clicked button. Remember it for the
@@ -102,6 +103,12 @@ const discardText: Record<DisplayLocale, readonly [string, string, string]> = {
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
+export function discardLabels(locale: string) {
+  return Object.hasOwn(discardText, locale)
+    ? discardText[locale as DisplayLocale]
+    : discardText.en;
+}
+
 function snapshot(field: Field) {
   if (
     field instanceof HTMLInputElement &&
@@ -176,9 +183,7 @@ function guardChanges(dialog: HTMLDialogElement, signal: AbortSignal) {
       const locale =
         dialog.closest<HTMLElement>("[lang]")?.lang ||
         document.documentElement.lang;
-      const [title, keep, discard] = Object.hasOwn(discardText, locale)
-        ? discardText[locale as DisplayLocale]
-        : discardText.en;
+      const [title, keep, discard] = discardLabels(locale);
       const question = document.createElement("dialog");
       asked = question;
       const heading = document.createElement("h2");
@@ -308,6 +313,7 @@ export function openDialog(
   );
   // The browser itself returns focus here when the dialog closes.
   const previous = document.activeElement;
+  watchDateLegend(dialog);
   dialog.showModal();
   const initial = options.initial
     ? dialog.querySelector<HTMLElement>(options.initial)

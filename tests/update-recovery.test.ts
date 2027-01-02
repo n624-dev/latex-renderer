@@ -26,6 +26,10 @@ import {
 } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  checkFontRestore,
+  prepareFontRestore,
+} from "./fixtures/font-update-restore.js";
+import {
   capturePredecessorHost,
   configurePredecessorRecovery,
   extractPredecessorRecovery,
@@ -262,6 +266,22 @@ async function recoveryCheckOptions(f: Awaited<ReturnType<typeof fixture>>) {
     data,
   };
 }
+
+it("cancels an interrupted font update at startup after a full update recovery point restore", async () => {
+  const f = await fixture();
+  const database = join(f.root, "renderer.sqlite3");
+  const saved = await prepareFontRestore(database, f.storage);
+  const options = await recoveryCheckOptions(f);
+  const databaseBefore = readRecoveryDatabase(database, saved.job.id);
+  const point = await f.store.create({ ...f, database });
+  const { recovered } = await verifyUpdateRecoveryPoint({
+    ...options,
+    release: f.release,
+    databaseBefore,
+    retained: { id: point.id, sha256: point.archive.sha256 },
+  });
+  await checkFontRestore(recovered, saved, "normal");
+});
 
 it("checks each hop against its pre-apply schema, migration ledger, owner, credential and seeded Job", async () => {
   const f = await fixture();
@@ -978,6 +998,42 @@ it("keeps two generations, expires after seven days, and leaves unrelated backup
     "keep",
   );
 });
+it("checks capacity cleanup and resumes expired point removal only after recovery clears", async () => {
+  const f = await fixture();
+  const point = await f.store.create(f);
+  const expired = now + 8 * 24 * 3600_000;
+  const original = join(f.store.root, "points", point.id, "recovery.tar.age");
+  const trash = join(f.store.root, "trash", point.id, "recovery.tar.age");
+  const ciphertext = await readFile(original);
+  let blocked = true;
+  let interruptRemoval = true;
+  const store = new RecoveryStore(f.store.root, f.store.policy, async () => {
+    if (
+      blocked ||
+      (interruptRemoval &&
+        (await readdir(join(f.store.root, "trash"))).includes(point.id))
+    )
+      throw new Error("pending setup");
+  });
+  await expect(store.create({ ...f, now: expired })).rejects.toThrow(
+    "pending setup",
+  );
+  expect(await store.points()).toEqual([point]);
+  expect(await readFile(original)).toEqual(ciphertext);
+  blocked = false;
+  await expect(store.collect({ now: expired })).rejects.toThrow(
+    "pending setup",
+  );
+  expect(await readFile(trash)).toEqual(ciphertext);
+  await expect(store.collect({ now: expired })).rejects.toThrow(
+    "pending setup",
+  );
+  expect(await readFile(trash)).toEqual(ciphertext);
+  interruptRemoval = false;
+  expect(await store.collect({ now: expired })).toEqual([]);
+  expect(await readdir(join(store.root, "trash"))).toEqual([]);
+});
+
 it("returns only verified GC survivors, including a protected expired point", async () => {
   const f = await fixture();
   const first = await f.store.create(f);
@@ -1344,6 +1400,22 @@ async function quiescedFixture() {
     },
   };
 }
+it("creates a recovery point while the verifier waits for the updater lock", async () => {
+  const f = await quiescedFixture();
+  const verify = "latex-renderer-backup-verify.service";
+  const action = vi.fn(() => Promise.resolve());
+  await withQuiescedRecovery(
+    {
+      ...f.options,
+      inspect: (name: string) => name === verify || f.options.inspect(name),
+    },
+    action,
+  );
+  expect(f.options.create).toHaveBeenCalledBefore(action);
+  expect(action).toHaveBeenCalledOnce();
+  expect(f.calls.flat()).not.toContain(verify);
+  expect([...f.enabled].sort()).toEqual(f.original.sort());
+});
 it("explains how to end the wait of a scheduled backup", async () => {
   const f = await quiescedFixture();
   const action = vi.fn();

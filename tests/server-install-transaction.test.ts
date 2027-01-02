@@ -1,9 +1,16 @@
 import {
+  encodeIngressManagementRecord,
+  disableIngressRecord,
+  decodeIngressManagementRecord,
+} from "../packages/server-setup-core/src/ingress-management.mjs";
+import { createHash } from "node:crypto";
+import {
   mkdtemp,
   chmod,
   rm,
   writeFile,
   readFile,
+  readdir,
   lstat,
   mkdir,
   symlink,
@@ -57,6 +64,7 @@ import { readSetupRuntimeOverrides } from "../deploy/scripts/server-setup-state.
 import {
   inspectInitialSetupDatabase,
   installationSettingsUnchanged,
+  installationIngressFiles,
   installationGeneratedConfigChanges,
   installationIngressNeedsRepair,
   preflightIngressRecovery,
@@ -148,7 +156,11 @@ function isolateStoreParents(store: ServerInstallStore, root: string) {
     return Promise.resolve();
   });
 }
-async function fixture(kind: "initial" | "ingress" = "initial", lan = false) {
+async function fixture(
+  kind: "initial" | "ingress" = "initial",
+  lan = false,
+  management = false,
+) {
   const root = await mkdtemp(join(tmpdir(), "server-install-fixture-"));
   roots.push(root);
   await chmod(root, 0o700);
@@ -162,6 +174,7 @@ async function fixture(kind: "initial" | "ingress" = "initial", lan = false) {
       "nginx",
       "oidcSecret",
       ...(lan ? ["lanConfig", "lanInvitation"] : []),
+      ...(management ? ["ingressManagement"] : []),
     ].map((name) => [
       name,
       { path: join(root, name), mode: 0o600, maximum: 600 * 1024, gid },
@@ -221,6 +234,175 @@ async function fixture(kind: "initial" | "ingress" = "initial", lan = false) {
     },
   };
 }
+
+async function installationBytes(root: string) {
+  return Promise.all(
+    (await readdir(root)).sort().map(async (name) => {
+      const path = join(root, name);
+      const { ino, mode, nlink } = await lstat(path);
+      return { name, ino, mode, nlink, bytes: await readFile(path) };
+    }),
+  );
+}
+
+const conflicts = [
+  "ingress-reload.json",
+  "ingress-reload.json.server-setup-tmp",
+  "journal.json.server-setup-tmp",
+];
+it.each(conflicts)(
+  "refuses %s before initial setup or ingress repair touches files or services",
+  async (name) => {
+    for (const kind of ["initial", "ingress"] as const) {
+      const { store, host, root } = await fixture(kind);
+      const review = await reviewInstallation(store, host, model(), {
+        readOnly: true,
+      });
+      await writeFile(join(root, name), "interrupted writer", { mode: 0o600 });
+      const before = await installationBytes(root);
+      const read = vi.spyOn(store, "read");
+      await expect(
+        applyInstallation(store, host, review, {}),
+      ).rejects.toMatchObject({ code: "RECOVERY_REQUIRED" });
+      expect(read).not.toHaveBeenCalled();
+      expect(host.preflight).not.toHaveBeenCalled();
+      expect(host.stop).not.toHaveBeenCalled();
+      expect(host.start).not.toHaveBeenCalled();
+      expect(host.createOwner).not.toHaveBeenCalled();
+      expect(await installationBytes(root)).toEqual(before);
+    }
+  },
+);
+
+it.each(conflicts)(
+  "preserves both transactions across interrupted recovery with %s",
+  async (name) => {
+    const { store, host, root } = await fixture("ingress");
+    const candidate = model();
+    const before = await store.snapshot(candidate);
+    const after = await host.files(candidate, {}, before);
+    const pending = validateInstallationJournal({
+      format: 1,
+      id: "a".repeat(48),
+      kind: "ingress",
+      phase: "owner-ready",
+      before,
+      after,
+      units: host.units(candidate, before, after),
+    });
+    await store.saveJournal(pending);
+    await store.replace({ nginx: after.nginx ?? null });
+    const competitor = join(root, name);
+    await writeFile(competitor, "private incomplete evidence", { mode: 0o600 });
+    const interrupted = await installationBytes(root);
+    const read = vi.spyOn(store, "read");
+    for (const boot of [true, false])
+      await expect(
+        recoverInstallation(store, host, boot),
+      ).rejects.toMatchObject({ code: "RECOVERY_REQUIRED" });
+    await expect(store.saveJournal(pending)).rejects.toMatchObject({
+      code: "RECOVERY_REQUIRED",
+    });
+    await expect(store.clear()).rejects.toMatchObject({
+      code: "RECOVERY_REQUIRED",
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(host.stop).not.toHaveBeenCalled();
+    expect(host.start).not.toHaveBeenCalled();
+    expect(await installationBytes(root)).toEqual(interrupted);
+
+    // Only the fixture owner resolves the conflict. Recovery can then roll back.
+    await rm(competitor);
+    await expect(recoverInstallation(store, host)).resolves.toMatchObject({
+      rolledBack: true,
+    });
+    expect(await store.snapshot(candidate)).toEqual(before);
+    expect(await store.journal()).toBeNull();
+  },
+);
+
+it("leaves both durable entries untouched if a reload appears before services stop", async () => {
+  const { store, host, root } = await fixture("ingress");
+  const review = await reviewInstallation(store, host, model(), {
+    readOnly: true,
+  });
+  const save = store.saveJournal.bind(store);
+  let interrupted: Awaited<ReturnType<typeof installationBytes>> | undefined;
+  vi.spyOn(store, "saveJournal").mockImplementationOnce(async (journal) => {
+    await save(journal);
+    await writeFile(join(root, "ingress-reload.json"), "reload", {
+      mode: 0o600,
+    });
+    interrupted = await installationBytes(root);
+  });
+  await expect(
+    applyInstallation(store, host, review, {}),
+  ).rejects.toMatchObject({ code: "RECOVERY_REQUIRED" });
+  expect(await installationBytes(root)).toEqual(interrupted);
+  expect(host.stop).not.toHaveBeenCalled();
+  expect(host.start).not.toHaveBeenCalled();
+});
+
+it("refuses a competing reload that appears while the first journal is staged", async () => {
+  const { store, host, root } = await fixture("ingress");
+  const review = await reviewInstallation(store, host, model(), {
+    readOnly: true,
+  });
+  const before = await installationBytes(root);
+  const write = store.write.bind(store);
+  const path = join(root, "ingress-reload.json");
+  vi.spyOn(store, "write").mockImplementationOnce(
+    (slot, bytes, guard, unlink, options) =>
+      write(
+        slot,
+        bytes,
+        async () => {
+          await writeFile(path, "other transaction", { mode: 0o600 });
+          await guard?.();
+        },
+        unlink,
+        options,
+      ),
+  );
+  await expect(
+    applyInstallation(store, host, review, {}),
+  ).rejects.toMatchObject({ code: "RECOVERY_REQUIRED" });
+  expect(host.stop).not.toHaveBeenCalled();
+  expect(host.start).not.toHaveBeenCalled();
+  expect(await readFile(path, "utf8")).toBe("other transaction");
+  expect(
+    (await installationBytes(root)).filter(
+      (entry) => entry.name !== "ingress-reload.json",
+    ),
+  ).toEqual(before);
+});
+
+it("never follows dangling journal links or treats unsafe owner evidence as a setup retry", async () => {
+  const { store, host, root } = await fixture();
+  for (const name of [...conflicts, "journal.json"]) {
+    const path = join(root, name);
+    await symlink("missing", path);
+    await expect(recoverInstallation(store, host)).rejects.toMatchObject({
+      code: "RECOVERY_REQUIRED",
+    });
+    expect((await lstat(path)).isSymbolicLink()).toBe(true);
+    await rm(path);
+  }
+  const path = store.journalSlot().path;
+  await writeFile(path, "incomplete");
+  await chmod(path, 0o640);
+  await expect(recoverInstallation(store, host)).rejects.toMatchObject({
+    code: "RECOVERY_REQUIRED",
+  });
+  await chmod(path, 0o600);
+  await link(path, join(root, "alias"));
+  await expect(recoverInstallation(store, host)).rejects.toMatchObject({
+    code: "RECOVERY_REQUIRED",
+  });
+  expect(await readFile(path, "utf8")).toBe("incomplete");
+  expect(host.stop).not.toHaveBeenCalled();
+  expect(host.start).not.toHaveBeenCalled();
+});
 
 it.each([false, true])(
   "gates first publication again after owner-ready recovery (boot=%s)",
@@ -1214,12 +1396,15 @@ it.each([
 );
 
 it("restores the reviewed listener after a same-endpoint repair is interrupted", async () => {
-  const f = await fixture("ingress", true);
+  const f = await fixture("ingress", true, true);
   const candidate = model();
   const tls = trustedIngressTlsFixture();
   await f.store.replace({
     environment: serverSetupEnvironmentFile("initial", "", candidate, 1000),
     nginx: "events {} http { server { listen 127.0.0.1:9443; } }",
+    ingressManagement: encodeIngressManagementRecord(
+      candidate.deployment.ingress,
+    ),
     certificate: tls.certificate.toString(),
     privateKey: tls.key.toString(),
   });
@@ -1227,6 +1412,7 @@ it("restores the reviewed listener after a same-endpoint repair is interrupted",
   const after = {
     ...before,
     nginx: "events {} http { server { listen 127.0.0.1:443 ssl; } }",
+    ingressManagement: null,
   };
   vi.mocked(f.host.files).mockReturnValue(after);
   const validate = vi.fn();
@@ -1246,6 +1432,7 @@ it("restores the reviewed listener after a same-endpoint repair is interrupted",
   expect(journal?.recoverForward).toBeUndefined();
   expect(journal?.rollback?.environment).toBe(before.environment);
   expect(journal?.rollback?.nginx).toContain("listen 127.0.0.1:443 ssl");
+  expect(journal?.rollback?.ingressManagement).toBeNull();
   expect(validate.mock.calls).toEqual([
     [before, false],
     [after, true],
@@ -1837,6 +2024,180 @@ it("rejects a forward-only renewal missing its intermediate and commits with the
   }
 });
 
+describe("committed ingress recovery", () => {
+  async function committedIngress() {
+    const f = await fixture("ingress");
+    const candidate = model();
+    const before = await f.store.snapshot(candidate);
+    const after = await f.host.files(candidate, {}, before);
+    const journal = validateInstallationJournal({
+      format: 1,
+      id: "c".repeat(48),
+      kind: "ingress",
+      phase: "committed",
+      before,
+      after,
+      units: f.host.units(candidate, before, after),
+    });
+    await f.store.replace(after);
+    await f.store.saveJournal(journal);
+    f.host.finalize = vi.fn();
+    f.host.queueRecoveryActivation = vi.fn();
+    function reopen() {
+      const store = new ServerInstallStore(f.root, f.slots, f.uid);
+      isolateStoreParents(store, f.root);
+      const replace = vi.spyOn(store, "replace");
+      const save = vi.spyOn(store, "saveJournal");
+      onTestFinished(() => {
+        expect(replace).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+      });
+      return store;
+    }
+    return { ...f, journal, reopen, store: reopen() };
+  }
+
+  it.each([
+    ["start", "start failed"],
+    ["inactive", "Consumer did not start"],
+    ["health", "health failed"],
+    ["stopped", "Consumer stopped during health checks"],
+    ["finalize", "enable failed"],
+  ] as const)(
+    "keeps the exact commit through a %s failure and a fresh foreground retry",
+    async (failure, message) => {
+      const { store, host, active, journal, reopen } = await committedIngress();
+      const { after, units } = journal;
+      if (failure === "start")
+        vi.mocked(host.start).mockRejectedValueOnce(new Error(message));
+      if (failure === "inactive")
+        vi.mocked(host.start).mockReturnValueOnce(undefined);
+      if (failure === "health")
+        vi.mocked(host.health).mockRejectedValueOnce(new Error(message));
+      if (failure === "stopped")
+        vi.mocked(host.health).mockImplementationOnce(() => active.clear());
+      if (failure === "finalize")
+        host.finalize = vi.fn().mockRejectedValueOnce(new Error(message));
+
+      await expect(recoverInstallation(store, host)).rejects.toThrow(message);
+      expect(host.finalize).toHaveBeenCalledTimes(
+        failure === "finalize" ? 1 : 0,
+      );
+      const retry = reopen();
+      expect(await retry.journal()).toEqual(journal);
+      expect(await retry.snapshotFiles(after)).toEqual(after);
+      vi.mocked(host.health).mockClear();
+      host.finalize = vi.fn(async () => {
+        expect(await retry.journal()).toEqual(journal);
+        expect(host.health).toHaveBeenCalledExactlyOnceWith(after);
+        expect(active).toEqual(new Set(units));
+      });
+      await expect(recoverInstallation(retry, host)).resolves.toEqual({
+        recovered: true,
+        committed: true,
+      });
+      expect(host.finalize).toHaveBeenCalledExactlyOnceWith(units);
+      expect(await retry.snapshotFiles(after)).toEqual(after);
+      expect(await retry.journal()).toBeNull();
+    },
+  );
+
+  it("finishes at boot after interrupted foreground health without rollback or recursive activation", async () => {
+    const { store, host, active, journal, reopen } = await committedIngress();
+    vi.mocked(host.health).mockRejectedValueOnce(new Error("interrupted"));
+    await expect(recoverInstallation(store, host)).rejects.toThrow(
+      "interrupted",
+    );
+    active.clear();
+    vi.mocked(host.stop).mockClear();
+    vi.mocked(host.start).mockClear();
+    vi.mocked(host.health).mockClear();
+    const boot = reopen();
+    expect(await installationReadyForConsumerStart(boot, host)).toBe(false);
+    await expect(recoverInstallation(boot, host, false, true)).resolves.toEqual(
+      {
+        recovered: false,
+      },
+    );
+    host.finalize = vi.fn().mockRejectedValueOnce(new Error("enable failed"));
+    await expect(recoverInstallation(boot, host, true)).rejects.toThrow(
+      "enable failed",
+    );
+    expect(await boot.journal()).toEqual(journal);
+    await expect(recoverInstallation(boot, host, true)).resolves.toEqual({
+      recovered: true,
+      committed: true,
+    });
+    expect(host.finalize).toHaveBeenCalledTimes(2);
+    expect(host.stop).not.toHaveBeenCalled();
+    expect(host.start).not.toHaveBeenCalled();
+    expect(host.health).not.toHaveBeenCalled();
+    expect(host.queueRecoveryActivation).not.toHaveBeenCalled();
+    expect(await boot.snapshotFiles(journal.after)).toEqual(journal.after);
+    expect(await boot.journal()).toBeNull();
+  });
+
+  it.each([false, true])(
+    "requires the owner and every committed slot (boot=%s)",
+    async (boot) => {
+      const { store, host, journal, setOwner } = await committedIngress();
+      setOwner("none");
+      await expect(recoverInstallation(store, host, boot)).rejects.toThrow(
+        "does not match",
+      );
+      setOwner("foreign");
+      await expect(recoverInstallation(store, host, boot)).rejects.toThrow(
+        "owner changed",
+      );
+      setOwner("ours");
+      // The old bytes pass assertCompatible but cannot prove the commit.
+      await store.write(store.slot("nginx"), journal.before.nginx ?? null);
+      await expect(recoverInstallation(store, host, boot)).rejects.toThrow(
+        "does not match",
+      );
+      expect(host.stop).not.toHaveBeenCalled();
+      expect(host.finalize).not.toHaveBeenCalled();
+      expect(await store.journal()).toEqual(journal);
+    },
+  );
+
+  it.each([false, true])(
+    "retains the commit if the owner disappears during finalization (boot=%s)",
+    async (boot) => {
+      const { store, host, journal, setOwner } = await committedIngress();
+      host.finalize = () => setOwner("none");
+      await expect(recoverInstallation(store, host, boot)).rejects.toThrow(
+        "does not match",
+      );
+      expect(await store.journal()).toEqual(journal);
+    },
+  );
+
+  it.each(["stop", "health", "finalize"])(
+    "preserves file edits during %s and refuses subsequent boot recovery",
+    async (boundary) => {
+      const { store, host, journal, reopen } = await committedIngress();
+      const edit = () => store.write(store.slot("nginx"), "operator edit");
+      if (boundary === "stop")
+        vi.mocked(host.stop).mockImplementationOnce(edit);
+      if (boundary === "health")
+        vi.mocked(host.health).mockImplementationOnce(edit);
+      if (boundary === "finalize") host.finalize = edit;
+      await expect(recoverInstallation(store, host)).rejects.toThrow(
+        /changed|does not match/,
+      );
+      if (boundary === "stop") expect(host.start).not.toHaveBeenCalled();
+      if (boundary !== "finalize") expect(host.finalize).not.toHaveBeenCalled();
+      const boot = reopen();
+      await expect(recoverInstallation(boot, host, true)).rejects.toThrow(
+        "outside transaction",
+      );
+      expect(await boot.read(boot.slot("nginx"))).toBe("operator edit");
+      expect(await boot.journal()).toEqual(journal);
+    },
+  );
+});
+
 it("holds Ingress boot rollback open until the queued activation is operational", async () => {
   const f = await fixture("ingress");
   const before = await f.store.snapshot(model());
@@ -1939,6 +2300,7 @@ it("keeps the journal of an earlier attempt when inspecting a refresh timer fail
 
 it("reports a committed Ingress repair when recovery finishes timer restoration", async () => {
   const f = await fixture("ingress");
+  const publish = vi.spyOn(f.store, "replace");
   const timer = "latex-renderer-image-refresh.timer";
   f.host.units = () => ["latex-renderer-image-manager.service"];
   let running = true;
@@ -1958,6 +2320,7 @@ it("reports a committed Ingress repair when recovery finishes timer restoration"
     applyInstallation(f.store, f.host, envelope, {}),
   ).resolves.toEqual({ installed: true });
   expect(start).toHaveBeenCalledTimes(2);
+  expect(publish).toHaveBeenCalledOnce();
   expect(running).toBe(true);
   expect(await f.store.read(f.store.slot("environment"))).toBe(
     "new-environment",
@@ -2288,6 +2651,13 @@ describe("durable prepared-host installation", () => {
     expect(await installationReadyForConsumerStart(f.store, f.host)).toBe(true);
     expect((await f.store.journal())?.phase).toBe("owner-ready");
     expect(f.host.start).not.toHaveBeenCalled();
+    const ready = await f.store.journal();
+    assert(ready);
+    await f.store.saveJournal({ ...ready, kind: "ingress" });
+    expect(await installationReadyForConsumerStart(f.store, f.host)).toBe(
+      false,
+    );
+    await f.store.saveJournal(ready);
     f.active.add("latex-renderer-api.service");
     expect(await installationReadyForConsumerStart(f.store, f.host)).toBe(
       false,
@@ -2321,12 +2691,21 @@ describe("durable prepared-host installation", () => {
     f.host.finalize = vi.fn();
     // A reboot after commit but before persistent enable stops consumers.
     for (const unit of f.host.units(model())) await f.host.stop(unit);
+    expect(await installationReadyForConsumerStart(f.store, f.host)).toBe(
+      false,
+    );
+    f.host.validatePublished = vi.fn(async () => {
+      expect(await installationReadyForConsumerStart(f.store, f.host)).toBe(
+        true,
+      );
+    });
     vi.mocked(f.host.health).mockClear();
     expect(await recoverInstallation(f.store, f.host)).toMatchObject({
       committed: true,
     });
     for (const unit of f.host.units(model()))
       expect(await f.host.active(unit)).toBe(true);
+    expect(f.host.validatePublished).toHaveBeenCalledOnce();
     expect(f.host.health).toHaveBeenCalledOnce();
     expect(f.host.createOwner).toHaveBeenCalledOnce();
     expect(f.host.finalize).toHaveBeenCalledOnce();
@@ -3029,4 +3408,210 @@ it("CUI selects a LAN interface and keeps automatic credentials out of its revie
   expect(JSON.stringify(print.mock.calls)).not.toContain(
     "long-not-common-passphrase",
   );
+});
+
+describe("installation ingress management records", () => {
+  it.each(["custom", "automatic"])(
+    "recovers the exact %s pair after partial initial publication",
+    async (provider) => {
+      const f = await fixture("initial", true, true);
+      const candidate =
+        provider === "custom"
+          ? model()
+          : patchServerSetupReview(
+              model(),
+              {
+                "ingress.accessScope": "lan",
+                "ingress.tlsProvider": "automatic",
+                "ingress.listenAddress": "192.168.5.4",
+                "ingress.allowedNetworks": ["192.168.5.0/24"],
+                "ingress.lanHttps.provider.provider": "akebi-keyless",
+              },
+              "initial",
+            );
+      const { ingress } = candidate.deployment;
+      const before = await f.store.snapshot(candidate);
+      const pair = installationIngressFiles("initial", ingress, before);
+      assert(pair.ingressManagement);
+      expect(
+        decodeIngressManagementRecord(pair.ingressManagement).configSha256,
+      ).toBe(createHash("sha256").update(pair.nginx).digest("hex"));
+      expect(pair.ingressManagement).toBe(
+        encodeIngressManagementRecord(ingress),
+      );
+      const after = {
+        ...before,
+        environment: serverSetupEnvironmentFile("initial", "", candidate, 1000),
+        ...pair,
+      };
+      assert(ingress?.mode === "standalone");
+      const published: InstallationFiles = {
+        ...after,
+        lanConfig: ingress.lanHttps
+          ? JSON.stringify({
+              ...ingress.lanHttps,
+              role: "client",
+              stateDirectory: "/var/lib/latex-renderer-lan",
+              invitationFile: "/var/lib/latex-renderer-lan/invitation.json",
+              allowedNetworks: ingress.allowedNetworks,
+            }) + "\n"
+          : null,
+      };
+      vi.mocked(f.host.files).mockReturnValue(published);
+      const envelope = await reviewInstallation(f.store, f.host, candidate);
+      const write = f.store.write.bind(f.store);
+      const interrupted = vi
+        .spyOn(f.store, "write")
+        .mockImplementation(async (slot, value, check) => {
+          if (slot.path === f.store.slot("ingressManagement").path)
+            throw new Error("interrupted");
+          await write(slot, value, check);
+        });
+      await expect(
+        applyInstallation(f.store, f.host, envelope, {}),
+      ).rejects.toThrow("RECOVERY_REQUIRED");
+      interrupted.mockRestore();
+      expect(await f.store.snapshot(candidate)).toMatchObject({
+        nginx: pair.nginx,
+        ingressManagement: null,
+      });
+      expect((await f.store.journal())?.after).toEqual(published);
+      await recoverInstallation(f.store, f.host);
+      expect(await f.store.snapshot(candidate)).toEqual(published);
+      expect(installationIngressFiles("ingress", ingress, published)).toEqual(
+        pair,
+      );
+    },
+  );
+
+  it("refreshes only a proven baseline and restores the prior pair on interrupted reconfiguration", async () => {
+    const f = await fixture("initial", true, true);
+    const candidate = model();
+    const empty = await f.store.snapshot(candidate);
+    const initial = installationIngressFiles(
+      "initial",
+      candidate.deployment.ingress,
+      empty,
+    );
+    const before = {
+      ...empty,
+      ...initial,
+      environment: serverSetupEnvironmentFile("initial", "", candidate, 1000),
+    };
+    const nextEnv = before.environment.replaceAll(
+      "https://localhost",
+      "https://localhost:8443",
+    );
+    const next = importServerSetupReview(nextEnv).deployment.ingress;
+    const refreshed = installationIngressFiles("ingress", next, before);
+    expect(refreshed.ingressManagement).toBe(
+      encodeIngressManagementRecord(next),
+    );
+    expect(refreshed.ingressManagement).not.toBe(initial.ingressManagement);
+    assert(initial.ingressManagement);
+    const disabledId = "a".repeat(64);
+    const disabled = disableIngressRecord(
+      initial.ingressManagement,
+      disabledId,
+    );
+    for (const nginx of [initial.nginx, "# manually edited"]) {
+      const repaired = installationIngressFiles("ingress", next, {
+        ...before,
+        nginx,
+        ingressManagement: disabled,
+      });
+      expect(repaired.ingressManagement).toBe(
+        disableIngressRecord(encodeIngressManagementRecord(next), disabledId),
+      );
+    }
+    for (const change of [
+      { ingressManagement: null },
+      { ingressManagement: "{}" },
+      { nginx: before.nginx + "# manual\n" },
+      { environment: nextEnv },
+    ])
+      expect(
+        installationIngressFiles("ingress", next, { ...before, ...change })
+          .ingressManagement,
+      ).toBeNull();
+    expect(
+      installationIngressFiles("initial", next, {
+        ...empty,
+        nginx: before.nginx,
+      }).ingressManagement,
+    ).toBeNull();
+    const after = { ...before, ...refreshed, environment: nextEnv };
+    await f.store.replace(before);
+    f.setOwner("ours");
+    await f.store.saveJournal({
+      format: 1,
+      kind: "ingress",
+      id: "a".repeat(48),
+      phase: "owner-ready",
+      units: [],
+      before,
+      after,
+    });
+    await f.store.replace({ nginx: after.nginx, environment: nextEnv });
+    await expect(recoverInstallation(f.store, f.host)).resolves.toMatchObject({
+      rolledBack: true,
+    });
+    expect(await f.store.snapshot(candidate)).toEqual(before);
+  });
+
+  it("resumes an older pending journal without adding a record and excludes non-standalone snapshots", async () => {
+    const f = await fixture("initial", true, true);
+    const candidate = model();
+    const before = await f.store.snapshot(candidate);
+    delete before.ingressManagement;
+    const after = {
+      ...before,
+      environment: serverSetupEnvironmentFile("initial", "", candidate, 1000),
+      ...installationIngressFiles(
+        "initial",
+        candidate.deployment.ingress,
+        before,
+      ),
+    };
+    expect(after).not.toHaveProperty("ingressManagement");
+    await f.store.saveJournal({
+      format: 1,
+      kind: "initial",
+      id: "a".repeat(48),
+      phase: "pending",
+      units: [],
+      before,
+      after,
+    });
+    f.host.files = (review, _credentials, snapshot) => ({
+      ...snapshot,
+      environment: after.environment,
+      ...installationIngressFiles(
+        "initial",
+        review.deployment.ingress,
+        snapshot,
+      ),
+    });
+    const envelope = await reviewInstallation(f.store, f.host, candidate);
+    await applyInstallation(f.store, f.host, envelope, {});
+    expect(await f.store.snapshot(candidate)).toEqual({
+      ...after,
+      ingressManagement: null,
+    });
+    const external = await f.store.snapshot({
+      ...candidate,
+      deployment: {
+        ...candidate.deployment,
+        ingress: {
+          format: 1,
+          mode: "cloudflare",
+          accessScope: "internet",
+          publicOrigin: "https://example.test",
+          tlsProvider: "cloudflare",
+        },
+      },
+    });
+    expect(external).not.toHaveProperty("nginx");
+    expect(external).not.toHaveProperty("ingressManagement");
+  });
 });

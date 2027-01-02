@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createAdaptorServer } from "@hono/node-server";
+import { reconcileFontUpdateOnStartup } from "../../../deploy/scripts/font-update-startup.mjs";
 import { readHttpServicesSnapshot } from "../../../deploy/scripts/http-services.mjs";
 import { waitingWork } from "../../../deploy/scripts/management-work.mjs";
 import {
@@ -24,11 +25,14 @@ import {
   validPortEnvironment,
 } from "@latex-renderer/shared";
 import { createAdminApp, type AdminDependencies } from "./app.js";
+import { startFontServices } from "./services/font-startup.js";
 import { createBackupControls } from "./routes/backups.js";
+import { hostnameEvidence } from "./services/hostname-evidence.js";
 import { NotificationDelivery } from "./services/notification-delivery.js";
 import { createNotificationMonitor } from "./services/notification-monitor.js";
 import { ImageManagerClient } from "./services/image-manager.js";
 import { UpdateManagerClient } from "./services/update-manager.js";
+import { environmentIngressGeneration } from "../../../packages/server-setup-core/src/ingress-generation.mjs";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -99,7 +103,17 @@ const deps: AdminDependencies = {
   storageRoot: required("STORAGE_ROOT"),
   rendererVersion: required("RENDERER_IMAGE"),
   ...(imageManager ? { imageManager } : {}),
-  ...(updateManager ? { updateManager } : {}),
+  ...(updateManager
+    ? {
+        updateManager,
+        httpsStatusSource: {
+          generation: () =>
+            Promise.resolve(environmentIngressGeneration(process.env)),
+          read: (nonce: string, signal: AbortSignal) =>
+            updateManager.ingressStatus(nonce, signal),
+        },
+      }
+    : {}),
   ...loadResourceLimits(process.env),
   maxOutputBytes: positiveBytesEnvironment(
     process.env,
@@ -143,7 +157,17 @@ const deps: AdminDependencies = {
       process.env.RENDERER_PUBLIC_URL ?? authentication.publicOrigin,
   },
 };
+await reconcileFontUpdateOnStartup(database, deps.storageRoot);
 deps.backupControls = createBackupControls(deps.minFreeStorageBytes);
+const fonts = await startFontServices(
+  deps,
+  process.env.BACKUP_SOURCE_COORDINATION_DIR,
+);
+if (deps.deploymentMode === "standalone")
+  deps.hostnameEvidence = hostnameEvidence(
+    deps.browserAuth,
+    process.env.ADMIN_API_URL ?? null,
+  );
 const delivery = new NotificationDelivery(
   database,
   authentication.publicOrigin,
@@ -167,15 +191,19 @@ startHttpService(
     busyUntil: () =>
       Math.max(
         authentication.browserAuth.idleBlockedUntil(),
+        deps.hostnameEvidence?.busyUntil() ?? 0,
         delivery.busyUntil(),
         monitor.busyUntil(),
+        fonts?.busyUntil() ?? 0,
       ),
-    onIdle: () => {
+    onIdle: async () => {
+      await fonts?.stop();
       monitor.stop();
       clearInterval(deliveryTimer);
       database.close();
     },
     onListening: (info) => {
+      fonts?.start();
       monitor.start();
       void delivery.tick();
       deliveryTimer = setInterval(() => void delivery.tick(), 10_000).unref();

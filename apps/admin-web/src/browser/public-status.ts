@@ -91,15 +91,23 @@ export function installPublicStatus() {
       }
       bar.classList.add("notice");
       bar.dataset.icon = stale ? "warning" : "success";
-      bar.textContent = stale
-        ? labels.disconnected +
-          " " +
-          (lastSuccess === undefined
+      if (stale) {
+        const updated = document.createElement("time");
+        updated.dateTime =
+          lastSuccess === undefined
+            ? time.dateTime
+            : new Date(lastSuccess).toISOString();
+        updated.textContent =
+          lastSuccess === undefined
             ? time.textContent
-            : formatDate(new Date(lastSuccess).toISOString(), locale))
-        : labels.reconnected;
-      if (!stale)
-        dismiss = window.setTimeout(() => bar.replaceChildren(), 4000);
+            : formatDate(lastSuccess, locale);
+        const message = document.createElement("span");
+        message.append(labels.disconnected, " ", updated);
+        bar.replaceChildren(message);
+        return;
+      }
+      bar.textContent = labels.reconnected;
+      dismiss = window.setTimeout(() => bar.replaceChildren(), 4000);
     },
   });
 }

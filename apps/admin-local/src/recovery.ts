@@ -6,6 +6,7 @@ import {
   normalizeLoginName,
   parseAuthMode,
 } from "@latex-renderer/auth";
+import { utcTimestampSchema } from "@latex-renderer/contracts";
 import {
   latestDatabaseMigration,
   RendererDatabase,
@@ -446,14 +447,20 @@ export function localRecovery(
       );
     },
     revokeTicket(kid: string, o: { reason: string; expiresAt: string }) {
-      if (
-        !/^[A-Za-z0-9._-]{1,100}$/.test(kid) ||
-        !Number.isFinite(Date.parse(o.expiresAt)) ||
-        o.expiresAt <= nowIso()
-      )
+      if (!/^[A-Za-z0-9._-]{1,100}$/.test(kid))
+        throw new AppError("INVALID_KEY_ID", "Ticket key id is invalid", 400);
+      const expiry = utcTimestampSchema.safeParse(o.expiresAt);
+      if (!expiry.success)
         throw new AppError(
-          "INVALID_REVOCATION",
-          "Key id or expiry is invalid",
+          "INVALID_EXPIRY",
+          "Expiry must be a valid date and time with Z or a UTC offset, such as 2030-01-01T09:00:00Z or 2030-01-01T18:00:00+09:00",
+          400,
+        );
+      const expiresAt = expiry.data;
+      if (Date.parse(expiresAt) <= Date.now())
+        throw new AppError(
+          "INVALID_EXPIRY",
+          "Expiry must be in the future",
           400,
         );
       const database = access.write();
@@ -462,7 +469,7 @@ export function localRecovery(
           .prepare(
             `INSERT INTO revoked_tickets(selector_type,selector_value,reason,expires_at,created_at) VALUES ('kid',?,?,?,?) ON CONFLICT(selector_type,selector_value) DO UPDATE SET reason=excluded.reason,expires_at=excluded.expires_at,created_at=excluded.created_at`,
           )
-          .run(kid, o.reason, o.expiresAt, nowIso());
+          .run(kid, o.reason, expiresAt, nowIso());
         database.audit({
           actorType: "local",
           actorId: String(process.geteuid?.() ?? -1),
@@ -470,7 +477,7 @@ export function localRecovery(
           targetType: "ticket_key",
           targetId: kid,
           result: "success",
-          metadata: { expiresAt: o.expiresAt },
+          metadata: { expiresAt },
         });
       });
     },

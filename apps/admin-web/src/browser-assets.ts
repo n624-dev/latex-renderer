@@ -3,7 +3,7 @@ import type { AdminBrowserPage, AppBrowserPage } from "./browser-pages.js";
 
 type LocalizedBrowserAsset =
   "admin" | "app" | `admin-${AdminBrowserPage}` | `app-${AppBrowserPage}`;
-type BrowserAsset = LocalizedBrowserAsset | "admin-render" | "login" | "site";
+type BrowserAsset = LocalizedBrowserAsset | "login" | "site";
 
 const scripts = new Map<BrowserAsset, string>();
 const catalogs = new Map<LocalizedBrowserAsset, ReadonlySet<string>>();
@@ -22,11 +22,9 @@ export function readBrowserAsset(name: BrowserAsset): string {
  * call which passes the locale to the entry point as JSON data.
  */
 export function startBrowserAsset(
-  name: LocalizedBrowserAsset | "admin-render",
+  name: LocalizedBrowserAsset,
   entryPoint:
-    | "rendererAdminController.installAdmin"
-    | "rendererAdminRenderController.installAdminRender"
-    | "rendererAppController.installApp",
+    "rendererAdminController.installAdmin" | "rendererAppController.installApp",
   data: object,
 ): string {
   return `(() => {

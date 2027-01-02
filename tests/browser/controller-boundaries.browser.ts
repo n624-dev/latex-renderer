@@ -121,7 +121,6 @@ describe("Served browser controllers", () => {
     "leaves loading on denial or failure at %s",
     async (path) => {
       const admin = path.startsWith("/admin/");
-      const batch = path.startsWith("/admin/render/");
       const { page, requests, problems } = await openPage({
         "/auth/session": signedIn["/auth/session"],
       });
@@ -130,10 +129,8 @@ describe("Served browser controllers", () => {
           const message =
             status === 403 ? "Permission denied" : "Service unavailable";
           const gate = holdResponse();
-          // A signed-in account can be refused by /me. Batch rendering checks
-          // the session itself before exposing any render targets.
           const endpoint =
-            status === 403 && !batch
+            status === 403
               ? admin
                 ? "/admin/api/v1/me"
                 : "/app/api/v1/me"
@@ -147,15 +144,28 @@ describe("Served browser controllers", () => {
             { times: 1 },
           );
           try {
-            await page.goto(origin + path);
-            if (batch) {
-              expect(await page.locator("#render-target").isDisabled()).toBe(
+            const response = await page.goto(origin + path);
+            expect(await response?.text()).toContain(
+              '<div id="session-content" hidden inert>',
+            );
+            expect(await page.locator("#session-pending").isVisible()).toBe(
+              true,
+            );
+            expect(await page.locator("#main-content").isVisible()).toBe(false);
+            expect(await page.getByRole("heading").count()).toBe(0);
+            expect(await page.getByRole("navigation").count()).toBe(0);
+            expect(await page.getByRole("button").count()).toBe(0);
+            await page.keyboard.press("Tab");
+            expect(await page.locator("#session-content :focus").count()).toBe(
+              0,
+            );
+            if (path.startsWith("/app/?")) {
+              expect(await page.locator("#render-target").count()).toBe(0);
+              expect(await page.locator("#app-render-start").isDisabled()).toBe(
                 true,
               );
-              expect(await page.locator("#start-render").isDisabled()).toBe(
-                true,
-              );
-            } else {
+            }
+            {
               const loading = page.locator(
                 "[data-app-loading], [data-admin-loading]",
               );
@@ -170,9 +180,10 @@ describe("Served browser controllers", () => {
             gate.release();
           }
           await page
-            .locator("#error, #render-error, #app-error")
+            .locator("#error, #app-error")
             .filter({ hasText: message })
             .waitFor();
+          expect(await page.locator("#main-content").isVisible()).toBe(false);
           expect(
             await page
               .locator(
@@ -183,12 +194,12 @@ describe("Served browser controllers", () => {
           expect(
             await page
               .locator(
-                "#content button:visible:enabled, #start-render:enabled, #app-render-start:enabled, #editor-build:enabled",
+                "#content button:visible:enabled, #app-render-start:enabled, #editor-build:enabled",
               )
               .count(),
           ).toBe(0);
         }
-        expect(requests).toEqual(batch ? [] : ["GET /auth/session"]);
+        expect(requests).toEqual(["GET /auth/session"]);
         expect(problems).toEqual([]);
       } finally {
         await page.close();
@@ -211,6 +222,7 @@ describe("Served browser controllers", () => {
       try {
         await page.goto(origin + "/admin/docs/?locale=en");
         await expect.poll(() => requests).toContain("GET /admin/api/v1/me");
+        await page.locator(".top .menu > summary").waitFor();
         await page.locator(".top .menu > summary").press("Enter");
         expect(
           await page.locator("[data-owner-only]:not([hidden])").count(),

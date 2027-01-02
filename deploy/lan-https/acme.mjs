@@ -103,6 +103,21 @@ export async function createLanHttpsAcmeSession({
         };
         throw error;
       }
+      // Plain client errors also lose the two refusals that change what to do
+      // next. A 404 without an ACME problem may come from a proxy instead.
+      const problem = response.data?.type;
+      const code =
+        response.status === 404 &&
+        typeof problem === "string" &&
+        problem.startsWith("urn:ietf:params:acme:error:")
+          ? "ACME_NOT_FOUND"
+          : problem === "urn:ietf:params:acme:error:alreadyReplaced"
+            ? "ACME_ALREADY_REPLACED"
+            : undefined;
+      if (code)
+        throw Object.assign(new Error("ACME authority refused the operation"), {
+          code,
+        });
       return response;
     });
     transportConfigured = true;
@@ -358,6 +373,19 @@ export async function issueLanHttpsCertificate({
         !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(replaces))
     )
       throw new Error();
+    // An authority may omit the expiry after finalize. Keep the known one so a
+    // lost order can still be released.
+    const updatedOrder = (response, known) => {
+      const updated = normalizeLanHttpsOrder(
+        response,
+        request.hostnames,
+        accountUrl,
+      );
+      if (updated.url !== known.url) throw new Error("ACME order URL changed");
+      return known.expires ? { expires: known.expires, ...updated } : updated;
+    };
+    const expired = (value) =>
+      Boolean(value.expires) && Date.parse(value.expires) <= now();
     const saved = journal?.load();
     let csr = request.csr;
     let order;
@@ -370,31 +398,37 @@ export async function issueLanHttpsCertificate({
         request.hostnames,
         accountUrl,
       );
-      order = normalizeLanHttpsOrder(
-        await client.getOrder(local),
-        request.hostnames,
-        accountUrl,
-      );
-      if (order.url !== local.url) throw new Error("ACME order URL changed");
+      try {
+        order = updatedOrder(await client.getOrder(local), local);
+      } catch (error) {
+        // RFC 8555 lets the authority delete an order after its expiry. Before
+        // then, only its explicit answer ends the order, not a failed request.
+        orderTerminal = error?.code === "ACME_NOT_FOUND" || expired(local);
+        throw error;
+      }
     } else {
-      order = normalizeLanHttpsOrder(
-        await client.createOrder({
-          identifiers: request.hostnames.map((value) => ({
-            type: "dns",
-            value,
-          })),
+      const identifiers = request.hostnames.map((value) => ({
+        type: "dns",
+        value,
+      }));
+      let created;
+      try {
+        created = await client.createOrder({
+          identifiers,
           ...(replaces ? { replaces } : {}),
-        }),
-        request.hostnames,
-        accountUrl,
-      );
+        });
+      } catch (error) {
+        // A lost order may already have replaced the certificate. Repeating the
+        // same replacement would be refused every time (RFC 9773).
+        if (!replaces || error?.code !== "ACME_ALREADY_REPLACED") throw error;
+        created = await client.createOrder({ identifiers });
+      }
+      order = normalizeLanHttpsOrder(created, request.hostnames, accountUrl);
     }
     journal?.save(order, csr);
     if (
       order.status === "invalid" ||
-      (["pending", "ready"].includes(order.status) &&
-        order.expires &&
-        Date.parse(order.expires) <= now())
+      (["pending", "ready"].includes(order.status) && expired(order))
     ) {
       orderTerminal = true;
       throw new Error("ACME order cannot be resumed");
@@ -456,25 +490,11 @@ export async function issueLanHttpsCertificate({
           }
         }
       }
-      const refreshed = normalizeLanHttpsOrder(
-        await client.getOrder(order),
-        request.hostnames,
-        accountUrl,
-      );
-      if (refreshed.url !== order.url)
-        throw new Error("ACME order URL changed");
-      order = refreshed;
+      order = updatedOrder(await client.getOrder(order), order);
       journal?.save(order, csr);
     }
     if (order.status === "ready") {
-      const finalized = normalizeLanHttpsOrder(
-        await client.finalizeOrder(order, csr),
-        request.hostnames,
-        accountUrl,
-      );
-      if (finalized.url !== order.url)
-        throw new Error("ACME order URL changed");
-      order = finalized;
+      order = updatedOrder(await client.finalizeOrder(order, csr), order);
       journal?.save(order, csr);
     }
     if (!["processing", "valid"].includes(order.status)) {

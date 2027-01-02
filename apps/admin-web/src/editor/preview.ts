@@ -16,6 +16,7 @@ type PngSource = {
   pdf: string;
   pageCount: number;
   path: (page: number) => string;
+  failed: (page: number) => void;
 };
 
 type AssetStatus = { missing: boolean };
@@ -167,12 +168,16 @@ export class EditorPreview {
     signal.addEventListener("abort", abort, { once: true });
     const page = Math.min(requestedPage, source.pageCount);
     try {
-      if (
-        !(await this.paintPng(source, page, signal, generation)) ||
-        signal.aborted ||
-        generation !== this.generation
-      )
+      const current = () => !caller.aborted && generation === this.generation;
+      const painted = await this.paintPng(source, page, signal, generation);
+      // A timeout belongs to this request. A cancellation or newer display
+      // must leave the current page and its controls alone.
+      if (!current()) return false;
+      if (!painted || signal.aborted) {
+        void this.clearDisplayed();
+        source.failed(page);
         return false;
+      }
       const previous = this.displayed;
       delete this.document;
       delete this.displayed;
@@ -206,8 +211,8 @@ export class EditorPreview {
     const doc = this.document;
     const page = this.page + step;
     if (this.png) {
-      if (page > 0 && page <= this.png.pageCount)
-        await this.showPng(this.png, this.lifetime.signal, page);
+      if (page < 1 || page > this.png.pageCount) return;
+      await this.showPng(this.png, this.lifetime.signal, page);
       return;
     }
     if (!doc || page < 1 || page > doc.numPages) return;
@@ -272,15 +277,7 @@ export class EditorPreview {
         }
       }
     } catch {
-      if (
-        generation === this.generation &&
-        (!signal.aborted ||
-          (signal.reason instanceof DOMException &&
-            signal.reason.name === "TimeoutError"))
-      ) {
-        this.controls.error.textContent = this.message("pngUnavailable");
-        this.controls.error.hidden = false;
-      }
+      return false;
     }
     return false;
   }
@@ -339,7 +336,7 @@ export class EditorPreview {
     const count = this.document?.numPages ?? this.png?.pageCount ?? 0;
     this.controls.page.textContent = count ? `${this.page} / ${count}` : "";
     this.controls.previous.disabled =
-      this.pendingDisplay !== undefined || this.page < 2;
+      this.pendingDisplay !== undefined || !count || this.page < 2;
     this.controls.next.disabled =
       this.pendingDisplay !== undefined || this.page >= count;
   }
@@ -361,6 +358,20 @@ export class EditorPreview {
     this.updateButtons();
   }
 
+  private clearDisplayed() {
+    const displayed = this.displayed;
+    delete this.displayed;
+    delete this.document;
+    delete this.png;
+    this.canvas.hidden = true;
+    this.canvas.width = this.canvas.height = 0;
+    this.canvas.removeAttribute("aria-label");
+    this.controls.download.hidden = true;
+    this.controls.download.removeAttribute("href");
+    this.updateButtons();
+    return displayed?.destroy().catch(() => {});
+  }
+
   async destroy() {
     if (this.lifetime.signal.aborted) return;
     this.lifetime.abort();
@@ -368,15 +379,8 @@ export class EditorPreview {
     ++this.generation;
     this.painting?.cancel();
     const loading = this.loading;
-    const displayed = this.displayed;
     delete this.loading;
-    delete this.displayed;
-    delete this.document;
-    delete this.png;
     delete this.pendingDisplay;
-    this.canvas.hidden = true;
-    this.canvas.width = this.canvas.height = 0;
-    this.canvas.removeAttribute("aria-label");
-    await Promise.all([loading?.(), displayed?.destroy().catch(() => {})]);
+    await Promise.all([loading?.(), this.clearDisplayed()]);
   }
 }

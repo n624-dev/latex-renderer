@@ -1,3 +1,4 @@
+import { displayError } from "../errors.js";
 import { loginLink } from "../login-link.js";
 import {
   patchReadout,
@@ -6,7 +7,7 @@ import {
   type RefreshMode,
 } from "@latex-renderer/client-core/browser-refresh";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
-import { formatDate } from "../format.js";
+import { dateHtml, formatDate } from "../format.js";
 import {
   reportInvalidReads,
   afterSignIn,
@@ -35,26 +36,35 @@ export function invalidateDialog(view: AdminView) {
   if (!submit) return;
   submit.disabled = true;
   dialog.dataset.changed = "true";
-  const error = dialog.querySelector(".dialog-error");
-  if (error) error.textContent = view.adminMessage("managementChanged");
+  const error = dialog.querySelector<HTMLElement>(".dialog-error");
+  if (error) displayError(error, view.adminMessage("managementChanged"));
 }
 
 // A failed read is temporary. Only restore a submit button we disabled,
 // and never clear a separate warning about a changed target.
-function dialogConnection(message?: string) {
+function dialogConnection(message?: string, stamp = "") {
   const dialog = document.querySelector<HTMLDialogElement>(
     "dialog.admin-dialog[open]",
   );
   const submit = dialog?.querySelector<HTMLButtonElement>(
     "button[type=submit]",
   );
-  const error = dialog?.querySelector(".dialog-error");
+  const error = dialog?.querySelector<HTMLElement>(".dialog-error");
   if (!dialog || !submit || !error) return;
+  error.toggleAttribute("data-dated", !!stamp && !dialog.dataset.changed);
   if (message) {
     dialog.dataset.stale ??=
-      submit.disabled && dialog.dataset.busy !== "true" ? "disabled" : "true";
+      submit.disabled &&
+      !submit.hasAttribute("data-invalid") &&
+      dialog.dataset.busy !== "true"
+        ? "disabled"
+        : "true";
     submit.disabled = true;
-    if (!dialog.dataset.changed) error.textContent = message;
+    if (!dialog.dataset.changed) {
+      const content = document.createElement("template");
+      content.innerHTML = dateHtml(stamp, () => message);
+      displayError(error, content.content);
+    }
   } else if (dialog.dataset.stale) {
     const disabled = dialog.dataset.stale === "disabled";
     delete dialog.dataset.stale;
@@ -62,6 +72,7 @@ function dialogConnection(message?: string) {
       error.textContent = "";
       submit.disabled =
         disabled ||
+        submit.hasAttribute("data-invalid") ||
         dialog.dataset.busy === "true" ||
         dialog.dataset.blocked === "true";
     }
@@ -75,6 +86,19 @@ export function updatePanel(root: HTMLElement, html: string) {
   template.innerHTML = html;
   let applied = true;
   const selection = document.getSelection();
+  // A caret left by a click can intersect a notice even after focus moves.
+  // Protect actual selections, focus and open disclosures on every removal.
+  function inUse(node: Node) {
+    return (
+      (selection &&
+        !selection.isCollapsed &&
+        selection.containsNode(node, true)) ||
+      node.contains(document.activeElement) ||
+      (node instanceof Element &&
+        (node.matches("details[open]") ||
+          node.querySelector("details[open]") !== null))
+    );
+  }
   function patch(current: Node, next: Node) {
     if (current.isEqualNode(next)) return;
     if (
@@ -83,6 +107,11 @@ export function updatePanel(root: HTMLElement, html: string) {
       current.tagName === next.tagName &&
       current.id === next.id
     ) {
+      // Hiding a wrapper would lose focus before the child removal guard runs.
+      if (next.hidden && !current.hidden && inUse(current)) {
+        applied = false;
+        return;
+      }
       for (const key of current.getAttributeNames()) {
         if (key !== "open" && !next.hasAttribute(key))
           current.removeAttribute(key);
@@ -110,13 +139,7 @@ export function updatePanel(root: HTMLElement, html: string) {
       } else children(current, next);
       return;
     }
-    if (
-      (selection?.containsNode(current, true) && !selection.isCollapsed) ||
-      current.contains(document.activeElement) ||
-      (current instanceof Element &&
-        (current.matches("details[open]") ||
-          current.querySelector("details[open]")))
-    ) {
+    if (inUse(current)) {
       applied = false;
       return;
     }
@@ -147,8 +170,7 @@ export function updatePanel(root: HTMLElement, html: string) {
         old &&
         following instanceof HTMLElement &&
         following.id === node.id &&
-        !old.contains(document.activeElement) &&
-        !selection?.containsNode(old, true)
+        !inUse(old)
       ) {
         old.remove();
         patch(following, node);
@@ -158,14 +180,7 @@ export function updatePanel(root: HTMLElement, html: string) {
       else patch(old, node);
     }
     for (const node of [...current.childNodes].slice(incoming.length)) {
-      if (
-        (node instanceof Element &&
-          (node.matches("details[open]") ||
-            node.querySelector("details[open]"))) ||
-        node.contains(document.activeElement) ||
-        selection?.containsNode(node, true)
-      )
-        applied = false;
+      if (inUse(node)) applied = false;
       else node.remove();
     }
   }
@@ -178,7 +193,7 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
   const bar = document.createElement("div");
   bar.setAttribute("role", "status");
   bar.hidden = true;
-  out.after(bar);
+  out.before(bar);
   let controller: ReturnType<typeof startRefresh> | undefined;
   let clearTimer: ReturnType<typeof setTimeout> | undefined;
   let locked = false;
@@ -196,6 +211,7 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
     for (const button of paused)
       if (
         button.isConnected &&
+        !button.hasAttribute("data-invalid") &&
         (!button.closest("[data-blocked]") ||
           button.matches("button[type=button][data-retention-review]")) &&
         !button.matches("dialog[data-changed] button[type=submit]")
@@ -220,7 +236,7 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
         (e.target.closest("dialog.admin-dialog") ||
           (button?.closest("#content") &&
             button.matches(
-              "[data-config],[data-retention],[data-maint],[data-worker],#ticket-revoke,[data-backup],#retention-edit,[data-tex-action],#tex-country,[data-update-action]",
+              "[data-config],[data-font-edit],[data-retention],[data-maint],[data-worker],#fontsource-preview,#ticket-revoke,[data-backup],#retention-edit,[data-tex-action],#tex-country,[data-update-action]",
             )))) ||
       (e.target.closest("dialog[data-changed]") &&
         !button?.matches("[data-review]"))
@@ -307,22 +323,29 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
         locked = signedOut || state === "forbidden";
         out.classList.toggle("outdated", lost || locked || verifying);
         const last = lastSuccess
-          ? formatDate(
-              new Date(lastSuccess).toISOString(),
-              document.documentElement.lang,
-            )
+          ? formatDate(lastSuccess, document.documentElement.lang)
           : "—";
         const healthy = out.querySelector<HTMLElement>("[data-healthy]");
         const warning =
           state === "conflict"
             ? t("managementChanged")
             : t("managementOffline", { time: last });
-        dialogConnection(lost || locked || verifying ? warning : undefined);
+        const dated = !!lastSuccess && state !== "conflict";
+        dialogConnection(
+          lost || locked || verifying ? warning : undefined,
+          dated && (lost || locked || verifying) ? last : "",
+        );
+        bar.toggleAttribute("data-dated", dated && lost);
+        healthy?.toggleAttribute(
+          "data-dated",
+          !!lastSuccess && (lost || locked),
+        );
         if (healthy)
-          healthy.textContent =
+          healthy.innerHTML = dateHtml(last, () =>
             lost || locked
               ? t("managementLastHealthy", { time: last })
-              : t("healthy");
+              : t("healthy"),
+          );
         onConnection?.(state);
         bar.className = "livebar notice" + (lost || locked ? " stale" : "");
         bar.dataset.icon = lost || locked ? "warning" : "success";
@@ -344,20 +367,19 @@ export function managementRefresh(view: AdminView, signal: AbortSignal) {
               locked = false;
               verifying = true;
               bar.hidden = true;
-              out.after(bar);
+              out.before(bar);
               watch(mode, sources, onConnection, undefined, timeoutMs);
             });
           if (dialog) {
             dialog.prepend(bar);
-            dialog.addEventListener("close", () => out.after(bar), {
+            dialog.addEventListener("close", () => out.before(bar), {
               once: true,
               signal,
             });
           }
           return;
         }
-        bar.textContent =
-          state === "recovered" ? t("managementRecovered") : warning;
+        bar.innerHTML = `<span>${dateHtml(last, () => (state === "recovered" ? t("managementRecovered") : warning))}</span>`;
         if (state === "recovered")
           clearTimer = setTimeout(() => {
             bar.hidden = true;

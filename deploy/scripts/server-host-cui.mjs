@@ -1,12 +1,70 @@
+import { terminalMessages } from "../../packages/server-setup-core/src/terminal-messages.mjs";
 import { httpsOrigin } from "./server-host-commands.mjs";
 import { URL } from "node:url";
 import {
   terminalText,
   textView,
+  terminalWidth,
 } from "../../packages/server-setup-core/src/text-view.mjs";
-import { terminalSetupText as t } from "./setup-messages.mjs";
+import {
+  chooseTerminal,
+  writeReviewFields,
+  menuBack,
+  interrupted,
+  terminalIO,
+  readMenuAnswer,
+} from "../../packages/server-setup-core/src/terminal-picker.mjs";
+import {
+  terminalSetupLocale,
+  terminalSetupText as t,
+} from "./setup-messages.mjs";
+
+export function setupTerminal(input, output, questions, controller) {
+  const { signal } = controller;
+  const picker = terminalIO(input, output, signal);
+  const ask = picker.ask;
+  async function read(operation) {
+    signal.throwIfAborted();
+    let answer;
+    try {
+      answer = await operation();
+    } catch (error) {
+      if (error !== interrupted) throw error;
+      controller.abort();
+    }
+    if (answer === null) controller.abort();
+    signal.throwIfAborted();
+    return answer;
+  }
+  picker.ask = (move) => read(() => ask(move));
+  const question = async (prompt) => {
+    const answer = await read(() =>
+      readMenuAnswer(input, questions, undefined, prompt, signal),
+    );
+    if (answer === undefined) throw menuBack;
+    return answer;
+  };
+  return { picker, question };
+}
 
 export async function choose(io, options, label, words) {
+  if (io.picker) {
+    const backFirst =
+      label.includes("[") ||
+      ["selectSetting", "backupChoose", "chooseSecretOnly"].some(
+        (key) => label === t(key),
+      );
+    const index = await chooseTerminal(
+      io.picker,
+      label,
+      options,
+      t("back"),
+      terminalSetupLocale(),
+      words,
+      backFirst,
+    );
+    return index ?? -1;
+  }
   for (const [index, option] of options.entries())
     io.print(`${index + 1}. ${option}`);
   const value = (await io.ask(label + " ")).trim();
@@ -49,7 +107,7 @@ function ready(value) {
 
 function printPair(io, label, value) {
   const line = terminalText(label) + " " + terminalText(value);
-  if (line.length > (io.columns ?? 80)) {
+  if (terminalWidth(line) > (io.columns ?? 80)) {
     io.print(terminalText(label));
     io.print("  " + terminalText(value));
   } else io.print(line);
@@ -78,10 +136,13 @@ function reviewValue(value) {
 
 async function approved(io, label, targets = []) {
   io.print(t(label));
-  for (const value of targets) {
+  for (const [, value] of targets) {
     if (terminalText(value) !== value) throw new Error("Unsafe target");
-    io.print(value);
   }
+  writeReviewFields(
+    { columns: io.columns, write: (line) => io.print(line) },
+    targets,
+  );
   return (await io.ask(t("typeApplyToApplyAnythingElse") + " ")) === "APPLY";
 }
 
@@ -105,6 +166,7 @@ export async function offerAgent(io, operations) {
     if (choice === 2) await openRelay(io);
     if (choice === 1) await agentAction(io, operations, "agentRegister");
   } catch (error) {
+    if (error === menuBack) return;
     if (error.name === "AbortError") throw error;
     io.print(t("hostFailure"));
   }
@@ -130,7 +192,10 @@ async function agentAction(io, operations, action) {
     if (!origin) return;
     httpsOrigin(origin);
   }
-  if (!(await approved(io, action, connect ? [origin] : []))) return;
+  if (
+    !(await approved(io, action, connect ? [[t("gatewayOrigin"), origin]] : []))
+  )
+    return;
   await operations.agent(
     {
       agentRegister: "register",
@@ -168,6 +233,7 @@ const targets = () => ({
 async function ownerInput(io, action) {
   const methods = ["password", "oidc", "cloudflare-access"];
   const authMode = methods[await choose(io, methods, t("prepareMethod"))];
+  if (!authMode && io.picker) throw menuBack;
   if (!authMode) return;
   const input = { authMode };
   if (action === "bootstrap") {
@@ -221,28 +287,21 @@ async function localAction(io, operations) {
   if (action === "bootstrap" || action === "provisionOwner") {
     input = await ownerInput(io, action);
     if (!input) return;
-    if (
-      !(await approved(io, action, [
-        input.ownerId ?? input.displayName,
-        input.authMode,
-        input.loginName ?? input.issuer,
-        ...(input.email
-          ? [
-              t("ownerEmailOptionalNeverUsedTo") +
-                " " +
-                reviewValue(input.email),
-            ]
-          : []),
-        ...(input.subject
-          ? [
-              t("exactProviderSubjectNotEmail") +
-                " " +
-                reviewValue(input.subject),
-            ]
-          : []),
-      ]))
-    )
-      return;
+    const words = terminalMessages(terminalSetupLocale());
+    const details = [
+      input.ownerId
+        ? [t("userId"), input.ownerId]
+        : [t("displayName"), input.displayName],
+      ...(input.email ? [[words.email, reviewValue(input.email)]] : []),
+      [t("signInMethod"), input.authMode],
+      ...(input.loginName
+        ? [[t("ownerLoginName"), input.loginName]]
+        : [
+            [words.signInSource, input.issuer],
+            [words.signInSourceId, reviewValue(input.subject)],
+          ]),
+    ];
+    if (!(await approved(io, action, details))) return;
   } else if (action !== "listUsers" && action !== "diagnose") {
     const values = [];
     const prompts = targets()[action] ?? [];
@@ -255,12 +314,10 @@ async function localAction(io, operations) {
       !(await approved(
         io,
         localLabel(action),
-        values.map(
-          (value, i) =>
-            prompts[i] +
-            " " +
-            (action === "revokeTicket" && i === 2 ? reviewValue(value) : value),
-        ),
+        values.map((value, i) => [
+          prompts[i],
+          action === "revokeTicket" && i === 2 ? reviewValue(value) : value,
+        ]),
       ))
     )
       return;
@@ -332,6 +389,15 @@ async function localAction(io, operations) {
 }
 
 export async function runHostChoice(io, operations, index) {
+  for (;;) {
+    try {
+      return await hostChoice(io, operations, index);
+    } catch (error) {
+      if (error !== menuBack) throw error;
+    }
+  }
+}
+async function hostChoice(io, operations, index) {
   try {
     if (process.geteuid?.() !== 0) throw new Error("Root required");
     switch (index) {
@@ -379,6 +445,7 @@ export async function runHostChoice(io, operations, index) {
         break;
     }
   } catch (error) {
+    if (error === menuBack) throw error;
     if (error.name === "AbortError") throw error;
     if (
       error.code === "LOCAL_SCHEMA_MISMATCH" ||
@@ -392,6 +459,13 @@ export async function runHostChoice(io, operations, index) {
         ),
       );
       io.print("sudo n624-latex server recovery status");
-    } else io.print(t("hostFailure"));
+    } else
+      io.print(
+        t(
+          error.code === "INVALID_EXPIRY"
+            ? "ticketExpiryInvalid"
+            : "hostFailure",
+        ),
+      );
   }
 }

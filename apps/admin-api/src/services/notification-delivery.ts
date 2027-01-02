@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { RendererDatabase } from "@latex-renderer/database";
-import { nowIso } from "@latex-renderer/shared";
+import { storedBrand, standardName, nowIso } from "@latex-renderer/shared";
 import { z } from "zod";
 import {
   channels,
@@ -11,7 +11,9 @@ import {
 } from "../../../../deploy/scripts/notification-settings.mjs";
 import { Notifications } from "./notifications.js";
 import {
+  backupFields,
   deliveryMessage,
+  isBackupOpening,
   postWebhook,
   sendMail,
   type DeliveryEvent,
@@ -19,18 +21,31 @@ import {
 
 const retryMs = [60_000, 5 * 60_000, 30 * 60_000, 2 * 3600_000];
 const limit = 256;
-const eventSchema = z.object({
+const eventFields = z.object({
   id: z.uuid(),
   kind: z.enum([...kinds, "test"] as const),
   state: z.enum(["opened", "resolved", "test"]),
   time: z.iso.datetime(),
   severity: z.enum(["warning", "critical", "info"]),
+  verification: z.literal(true).optional().catch(undefined),
+  ...backupFields,
 });
-const job = eventSchema.extend({
-  attempt: z.int().nonnegative(),
-  due: z.int(),
-  lease: z.uuid().optional(),
-});
+function scopeDetails<T extends DeliveryEvent>(event: T) {
+  if (event.kind !== "backup_failed" || !event.verification)
+    delete event.verification;
+  const allowed = isBackupOpening(event);
+  if (!allowed || !event.backupFailure) delete event.backupFailure;
+  if (!allowed || !event.nextBackupAt) delete event.nextBackupAt;
+  return event;
+}
+const eventSchema = eventFields.transform((item) => scopeDetails(item));
+const job = eventFields
+  .extend({
+    attempt: z.int().nonnegative(),
+    due: z.int(),
+    lease: z.uuid().optional(),
+  })
+  .transform((item) => scopeDetails(item));
 const queue = z.object({
   target: z.uuid(),
   test: z.uuid().optional(),
@@ -55,12 +70,23 @@ async function send(
   channel: Channel,
   event: DeliveryEvent,
   origin: string,
+  name = standardName,
 ) {
-  const message = deliveryMessage(event, origin, settings[channel]?.locale);
+  const message = deliveryMessage(
+    event,
+    origin,
+    settings[channel]?.locale,
+    name,
+  );
   if (channel === "webhook" && settings.webhook)
     return postWebhook(settings.webhook.destination, message);
   if (channel === "smtp" && settings.smtp)
-    return sendMail(settings.smtp.destination, message);
+    return sendMail(
+      settings.smtp.destination,
+      message,
+      settings.smtp.locale,
+      name,
+    );
   throw new Error("No destination");
 }
 
@@ -88,13 +114,19 @@ export class NotificationDelivery {
   private read(channel: Channel, target: string): Queue {
     const value = this.database.settings.value<unknown>(key(channel), null);
     const parsed = queue.safeParse(value);
-    if (parsed.success && parsed.data.target === target) return parsed.data;
+    if (parsed.success && parsed.data.target === target) {
+      const q = parsed.data;
+      // Deselecting a kind can remove the last event awaiting a retry.
+      if (!q.pending.length) q.failed = false;
+      return q;
+    }
     return { target, failed: value !== null && !parsed.success, pending: [] };
   }
 
   // Called in the same write transaction as the incident transition.
   enqueue(event: DeliveryEvent) {
-    const events = [...this.waiting(), event];
+    // Project onto the public fields before either queue can persist it.
+    const events = [...this.waiting(), eventSchema.parse(event)];
     if (this.route(events)) return;
     if (events.length > limit) {
       const lost = this.waitingLosses();
@@ -269,7 +301,13 @@ export class NotificationDelivery {
         (claimed.kind !== "test" && !current.kinds.includes(claimed.kind))
       )
         return;
-      await this.transmit(settings, channel, claimed, this.origin);
+      await this.transmit(
+        settings,
+        channel,
+        eventSchema.parse(claimed),
+        this.origin,
+        storedBrand(this.database).name,
+      );
       ok = true;
     } catch {
       // Network errors may include credentials, endpoints or SMTP replies.

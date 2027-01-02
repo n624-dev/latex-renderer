@@ -1,6 +1,13 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { parseBaseTexInventory } from "../deploy/ci/base-tex-inventory.mjs";
+import { publishBaseWithTex } from "../deploy/ci/publish-base-with-tex.mjs";
+import { texInventoryAssembly } from "../deploy/ci/tex-inventory-assembly.mjs";
+import { produceTexBundle } from "../deploy/ci/tex-inventory-bundle.mjs";
+import { readTexIndexBundle } from "../deploy/ci/tex-index-annotations.mjs";
 import { parse } from "yaml";
 import {
   baseBuildInputs,
@@ -11,7 +18,9 @@ import {
   parseBaseTag,
   planBase,
   promoteBase,
+  publicationIndex,
   publishBase,
+  publishReceipts,
   registryClient,
   requireCurrentMain,
   revisionPinStore,
@@ -20,7 +29,7 @@ import {
   type Identity,
   type ImageConfig,
   type Manifest,
-  type PeriodPins,
+  type PublicationPins,
   type Receipt,
   type Registry,
 } from "../deploy/scripts/ghcr-base-publication.mjs";
@@ -49,8 +58,8 @@ const identity = (inputs?: string, tag?: string): Identity => ({
 function registryFixture() {
   const documents = new Map<string, string>();
   const configs = new Map<string, ImageConfig>();
-  const registry: Registry = {
-    manifest: vi.fn((reference: string) => {
+  const registry = {
+    manifest: vi.fn<Registry["manifest"]>((reference: string) => {
       const bytes = documents.get(reference);
       return Promise.resolve(
         bytes === undefined
@@ -63,18 +72,18 @@ function registryFixture() {
             },
       );
     }),
-    config: vi.fn((digest: string) => {
+    config: vi.fn<Registry["config"]>((digest: string) => {
       const config = configs.get(digest);
       return config
         ? Promise.resolve(config)
         : Promise.reject(new Error("missing config"));
     }),
-    put: vi.fn((tag: string, bytes: string) => {
+    put: vi.fn<Registry["put"]>((tag: string, bytes: string) => {
       documents.set(tag, bytes);
       documents.set(hash(bytes), bytes);
       return Promise.resolve();
     }),
-  };
+  } satisfies Registry;
   function native(architecture: Architecture, expected: Identity): Receipt {
     const config: ImageConfig = {
       os: "linux",
@@ -113,13 +122,23 @@ function registryFixture() {
     };
   }
   const records = new Map<string, string>();
-  const pins: PeriodPins = {
-    read: vi.fn((tag: string) => Promise.resolve(records.get(tag) ?? null)),
-    claim: vi.fn((tag: string, digest: string) => {
+  const pins = {
+    read: vi.fn<PublicationPins["read"]>((tag: string) =>
+      Promise.resolve(records.get(tag) ?? null),
+    ),
+    claim: vi.fn<PublicationPins["claim"]>((tag: string, digest: string) => {
       if (!records.has(tag)) records.set(tag, digest);
       return Promise.resolve(records.get(tag) ?? "");
     }),
-  };
+    claimNew: vi.fn<PublicationPins["claimNew"]>(
+      (tag: string, digest: string) => {
+        if (records.has(tag))
+          return Promise.reject(new Error("Assignment already claimed"));
+        records.set(tag, digest);
+        return Promise.resolve(digest);
+      },
+    ),
+  } satisfies PublicationPins;
   const receipts = (expected: Identity) => [
     native("amd64", expected),
     native("arm64", expected),
@@ -129,6 +148,488 @@ function registryFixture() {
   const plan = (inputs: string) => planBase(date, registry, { inputs, pins });
   return { documents, records, registry, pins, receipts, publish, plan };
 }
+
+function inventoryPublication(tag = date) {
+  const f = registryFixture();
+  const directory = mkdtempSync(join(tmpdir(), "index-publication-"));
+  onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+  const expected = identity(oldInputs, tag);
+  const receipts = f.receipts(expected).map((record) => {
+    const inventory =
+      JSON.stringify(parseBaseTexInventory(record, null)) + "\n";
+    const bound = {
+      ...record,
+      scan: {
+        imageId: record.imageId,
+        scannedAt: "2026-01-02T01:00:00.000Z",
+        databaseUpdatedAt: "2026-01-02T00:00:00.000Z",
+        reportDigest: hash("report"),
+        sbomDigest: hash("sbom"),
+        texInventoryDigest: hash(inventory),
+      },
+    };
+    writeFileSync(
+      join(directory, record.architecture + ".json"),
+      JSON.stringify(bound) + "\n",
+    );
+    writeFileSync(
+      join(directory, record.architecture + ".tex-inventory.json"),
+      inventory,
+    );
+    return bound;
+  });
+  const daily = registryFixture();
+  const assignments = tag === date ? daily : f;
+  const save = vi
+    .fn<(bytes: string) => Promise<void>>()
+    .mockResolvedValue(undefined);
+  const archive = { save, read: () => Promise.resolve(null) };
+  const assembly = texInventoryAssembly(directory);
+  const collect = vi.spyOn(assembly, "trustedTexAnnotations");
+  const stores = { ...f.pins, daily: daily.pins };
+  const publish = () =>
+    publishBase(receipts, expected, f.registry, archive, stores, assembly);
+  return {
+    ...f,
+    stores,
+    assignments,
+    archive,
+    directory,
+    receipts,
+    save,
+    collect,
+    publish,
+    plain: publicationIndex(receipts, expected),
+  };
+}
+
+describe("CI inventory publication entry", () => {
+  function entry(tag = date) {
+    const f = inventoryPublication(tag);
+    const expected = identity(oldInputs, tag);
+    const output = join(f.directory, "output");
+    writeFileSync(output, "");
+    const env = {
+      GITHUB_ACTIONS: "true",
+      RUNNER_ENVIRONMENT: "github-hosted",
+      SNAPSHOT_DATE: date,
+      BASE_TAG: tag,
+      BASE_INPUTS: oldInputs,
+      TEXLIVE_INSTALLER_SHA512: expected.installer,
+      TEXLIVE_REPOSITORY: expected.canonical,
+      GITHUB_SHA: expected.commit,
+      GITHUB_RUN_ID: expected.runId,
+      BASE_VALIDATION_ATTEMPT: expected.attempt,
+      GITHUB_RUN_ATTEMPT: "2",
+      GITHUB_OUTPUT: output,
+    };
+    const services = {
+      registry: f.registry,
+      archive: f.archive,
+      pins: f.stores,
+    };
+    return {
+      ...f,
+      env,
+      output: () => readFileSync(output, "utf8"),
+      run: (args = ["publish", f.directory]) =>
+        publishBaseWithTex(args, env, services),
+      ordinary: () => publishReceipts(f.directory, env, services),
+    };
+  }
+
+  it.each([date, date + "-r2"])(
+    "publishes from one directory and reuses exact bytes for %s",
+    async (tag) => {
+      const f = entry(tag);
+      await f.run();
+      const bytes = f.documents.get(tag) ?? "";
+      expect(bytes).toContain("tex-inventory.v1.amd64");
+      expect(bytes).toContain("tex-inventory.v1.arm64");
+      expect(f.assignments.pins.claimNew).toHaveBeenCalledWith(
+        tag,
+        hash(bytes),
+      );
+      const line = `digest=${hash(bytes)}\n`;
+      expect(f.output()).toBe(line);
+      rmSync(join(f.directory, "arm64.tex-inventory.json"));
+      await f.run();
+      await f.ordinary();
+      expect(f.output()).toBe(line.repeat(3));
+      expect(f.save).toHaveBeenLastCalledWith(bytes, f.registry);
+      expect(f.registry.put.mock.calls).toEqual([[tag, bytes]]);
+    },
+  );
+
+  it("rejects alternate arguments, unhosted execution and stale or missing mandatory receipts", async () => {
+    const f = entry();
+    for (const args of [
+      ["publish"],
+      ["promote", f.directory],
+      ["publish", f.directory, "other"],
+    ])
+      await expect(f.run(args)).rejects.toThrow("usage");
+    f.env.RUNNER_ENVIRONMENT = "self-hosted";
+    await expect(f.run()).rejects.toThrow("hosted runner");
+    f.env.RUNNER_ENVIRONMENT = "github-hosted";
+    f.env.BASE_VALIDATION_ATTEMPT = "2";
+    await expect(f.run()).rejects.toThrow("receipt");
+    rmSync(join(f.directory, "amd64.json"));
+    await expect(f.run()).rejects.toThrow("ENOENT");
+    expect(f.registry.manifest).not.toHaveBeenCalled();
+    expect(f.output()).toBe("");
+  });
+
+  it("cannot substitute ordinary publication for a missing annotated revision", async () => {
+    const tag = date + "-r2";
+    const f = entry(tag);
+    f.registry.put.mockRejectedValueOnce(new Error("lost write"));
+    await expect(f.run()).rejects.toThrow("lost write");
+    const candidate = f.registry.put.mock.calls[0]?.[1] ?? "";
+    expect(candidate).toContain("tex-inventory.v1.");
+    expect(f.assignments.records.get(tag)).toBe(hash(candidate));
+    await expect(f.run()).rejects.toThrow("unclaimed");
+    expect(f.assignments.pins.claim).not.toHaveBeenCalled();
+    await expect(
+      planBase(date, f.registry, { inputs: oldInputs, pins: f.stores }),
+    ).resolves.toMatchObject({
+      mode: "create",
+      tag: date + "-r3",
+    });
+    await expect(f.ordinary()).rejects.toThrow("already recorded");
+    expect(f.registry.put).toHaveBeenCalledTimes(1);
+    expect(f.output()).toBe("");
+  });
+
+  it("never retries a failed write even when omission leaves a matching plain pin", async () => {
+    const f = entry();
+    for (const arch of ["amd64", "arm64"])
+      rmSync(join(f.directory, arch + ".tex-inventory.json"));
+    f.registry.put.mockRejectedValueOnce(new Error("lost write"));
+    await expect(f.run()).rejects.toThrow("lost write");
+    await expect(f.run()).rejects.toThrow("unclaimed");
+    expect(f.registry.put.mock.calls).toEqual([[date, f.plain]]);
+    expect(f.assignments.pins.claim).not.toHaveBeenCalled();
+    await expect(
+      planBase(date, f.registry, { inputs: oldInputs, pins: f.stores }),
+    ).resolves.toMatchObject({
+      mode: "create",
+      tag: date + "-r2",
+    });
+    expect(f.output()).toBe("");
+
+    // A separate ordinary run still accepts an existing matching plain pin.
+    const ordinary = entry();
+    ordinary.assignments.records.set(date, hash(ordinary.plain));
+    await ordinary.ordinary();
+    expect(ordinary.registry.put.mock.calls).toEqual([[date, ordinary.plain]]);
+    expect(ordinary.assignments.pins.claimNew).not.toHaveBeenCalled();
+  });
+});
+
+describe("optional new Base index assembly", () => {
+  it("rejects a directory-only opt-in before it can use ordinary claims", async () => {
+    const f = inventoryPublication();
+    await expect(
+      publishBase(
+        f.receipts,
+        identity(oldInputs, date),
+        f.registry,
+        f.archive,
+        { ...f.pins, daily: f.assignments.pins },
+        // @ts-expect-error A caller using the former JavaScript option.
+        { trustedReceiptDirectory: f.directory },
+      ),
+    ).rejects.toThrow("CI TeX inventory assembly");
+    expect(f.registry.manifest).not.toHaveBeenCalled();
+    expect(f.assignments.pins.claim).not.toHaveBeenCalled();
+    expect(f.registry.put).not.toHaveBeenCalled();
+  });
+
+  it("archives and exclusively claims the plain index if the collector throws", async () => {
+    const f = inventoryPublication();
+    f.collect.mockRejectedValueOnce(new Error("optional helper unavailable"));
+    const digest = hash(f.plain);
+    expect(await f.publish()).toBe(digest);
+    expect(f.save).toHaveBeenCalledWith(f.plain, f.registry);
+    expect(f.assignments.pins.claimNew).toHaveBeenCalledWith(date, digest);
+    expect(f.assignments.pins.claim).not.toHaveBeenCalled();
+    expect(f.registry.put.mock.calls).toEqual([[date, f.plain]]);
+  });
+
+  it("accepts only inventory strings and keeps the exact validated descriptors", async () => {
+    const f = inventoryPublication();
+    const assembly = texInventoryAssembly(f.directory);
+    f.collect.mockImplementationOnce(async (bytes, children) => ({
+      ...(await assembly.trustedTexAnnotations(bytes, children)),
+      manifests: [],
+      "example.org/other": "unrelated",
+    }));
+    await f.publish();
+    const bytes = f.documents.get(date) ?? "";
+    expect(bytes.split(',"annotations":')[0]).toBe(f.plain.slice(0, -1));
+    expect(bytes).toContain("tex-inventory.v1.amd64");
+    expect(bytes).not.toContain("example.org/other");
+    expect(bytes).not.toContain('"manifests":[]');
+  });
+
+  it.each([date, date + "-r2"])(
+    "rejects a missing archive or legacy matching claim before any write for %s",
+    async (tag) => {
+      const f = inventoryPublication(tag);
+      const expected = identity(oldInputs, tag);
+      const options = texInventoryAssembly(f.directory);
+      const pins = { ...f.pins, daily: f.assignments.pins };
+      await expect(
+        publishBase(f.receipts, expected, f.registry, undefined, pins, options),
+      ).rejects.toThrow("archive");
+
+      // A legacy claim can return an identical competing digest as success.
+      const legacy = {
+        read: vi.fn<PublicationPins["read"]>().mockResolvedValue(null),
+        claim: vi.fn((requested: string, digest: string) => {
+          expect(requested).toBe(tag);
+          return Promise.resolve(digest);
+        }),
+      };
+      const stores = tag === date ? { ...f.pins, daily: legacy } : legacy;
+      await expect(
+        publishBase(
+          f.receipts,
+          expected,
+          f.registry,
+          f.archive,
+          stores,
+          options,
+        ),
+      ).rejects.toThrow("create-only");
+      expect(f.save).not.toHaveBeenCalled();
+      expect(f.assignments.pins.claimNew).not.toHaveBeenCalled();
+      expect(f.assignments.pins.claim).not.toHaveBeenCalled();
+      expect(legacy.claim).not.toHaveBeenCalled();
+      expect(f.registry.put).not.toHaveBeenCalled();
+
+      f.documents.set(tag, f.plain);
+      legacy.read.mockResolvedValueOnce(hash(f.plain));
+      await expect(
+        publishBase(
+          f.receipts,
+          expected,
+          f.registry,
+          undefined,
+          stores,
+          options,
+        ),
+      ).resolves.toBe(hash(f.plain));
+      expect(legacy.claim).not.toHaveBeenCalled();
+      expect(f.registry.put).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([date, date + "-r2"])(
+    "archives, claims and puts the same verified index for %s exactly once",
+    async (tag) => {
+      const f = inventoryPublication(tag);
+      const digest = await f.publish();
+      const bytes = f.documents.get(tag);
+      if (!bytes) throw new Error("Missing published index");
+      expect(hash(bytes)).toBe(digest);
+      expect(JSON.parse(bytes)).toMatchObject(JSON.parse(f.plain));
+      expect(f.save).toHaveBeenCalledWith(bytes, f.registry);
+      expect(f.assignments.pins.claimNew).toHaveBeenCalledWith(tag, digest);
+      expect(f.assignments.pins.claim).not.toHaveBeenCalled();
+      const claim =
+        f.assignments.pins.claimNew.mock.invocationCallOrder[0] ?? 0;
+      expect(f.save.mock.invocationCallOrder[0]).toBeLessThan(claim);
+      expect(f.registry.put.mock.invocationCallOrder[0]).toBeGreaterThan(claim);
+      for (const { architecture, manifest, imageId } of f.receipts) {
+        const platform = {
+          architecture,
+          manifestDigest: manifest.digest,
+          configDigest: imageId,
+        };
+        const bundle = await produceTexBundle(f.directory, platform);
+        if (bundle.status !== "ok") throw new Error("Missing bundle");
+        expect(await readTexIndexBundle(bytes, digest, platform)).toEqual(
+          bundle.bytes,
+        );
+      }
+      rmSync(f.directory, { recursive: true });
+      expect(await f.publish()).toBe(digest);
+      expect(f.save).toHaveBeenLastCalledWith(bytes, f.registry);
+      expect(f.registry.put).toHaveBeenCalledTimes(1);
+      expect(f.assignments.pins.claimNew).toHaveBeenCalledTimes(1);
+      f.documents.delete(tag);
+      await expect(f.publish()).rejects.toThrow("unclaimed");
+      expect(f.collect).toHaveBeenCalledTimes(1);
+      expect(f.registry.put).toHaveBeenCalledTimes(1);
+      expect(f.save).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("omits a changed but valid receipt independently and skips oversized and missing files", async () => {
+    const f = inventoryPublication();
+    const [amd, arm] = f.receipts;
+    if (!amd || !arm) throw new Error("Missing receipts");
+    writeFileSync(
+      join(f.directory, "amd64.json"),
+      JSON.stringify({
+        ...amd,
+        scan: { ...amd.scan, reportDigest: hash("new report") },
+      }) + "\n",
+    );
+    const digest = await f.publish();
+    const bytes = f.documents.get(date) ?? "";
+    expect(hash(bytes)).toBe(digest);
+    expect(bytes).not.toContain("tex-inventory.v1.amd64");
+    expect(bytes).toContain("tex-inventory.v1.arm64");
+    const other = inventoryPublication();
+    rmSync(join(other.directory, "amd64.json"));
+    writeFileSync(
+      join(other.directory, "arm64.tex-inventory.json"),
+      Buffer.alloc(1024 ** 2 + 1),
+    );
+    expect(await other.publish()).toBe(hash(other.plain));
+  });
+
+  it("stops on a matching plain pin, tag races and competing claims", async () => {
+    const pinned = inventoryPublication();
+    pinned.assignments.records.set(date, hash(pinned.plain));
+    await expect(pinned.publish()).rejects.toThrow("unclaimed");
+    expect(pinned.save).not.toHaveBeenCalled();
+    expect(pinned.registry.put).not.toHaveBeenCalled();
+    const race = inventoryPublication();
+    race.save.mockImplementationOnce((bytes) => {
+      race.documents.set(date, bytes);
+      return Promise.resolve();
+    });
+    await expect(race.publish()).rejects.toThrow("appeared");
+    expect(race.assignments.pins.claimNew).not.toHaveBeenCalled();
+    expect(race.registry.put).not.toHaveBeenCalled();
+    const lost = inventoryPublication();
+    lost.assignments.pins.claimNew.mockResolvedValueOnce(hash("other"));
+    await expect(lost.publish()).rejects.toThrow("already recorded");
+    expect(lost.registry.put).not.toHaveBeenCalled();
+    const identical = inventoryPublication();
+    identical.save.mockImplementationOnce((bytes) => {
+      identical.assignments.records.set(date, hash(bytes));
+      return Promise.resolve();
+    });
+    await expect(identical.publish()).rejects.toThrow("already claimed");
+    expect(identical.registry.put).not.toHaveBeenCalled();
+    const appeared = inventoryPublication();
+    appeared.assignments.pins.claimNew.mockImplementationOnce((tag, digest) => {
+      appeared.documents.set(tag, appeared.plain);
+      return Promise.resolve(digest);
+    });
+    await expect(appeared.publish()).rejects.toThrow("appeared during claim");
+    expect(appeared.registry.put).not.toHaveBeenCalled();
+  });
+
+  it("keeps the second tag check ahead of assembly and requires a confirmed absent pin", async () => {
+    const f = inventoryPublication();
+    const manifest = f.registry.manifest;
+    const read = manifest.getMockImplementation();
+    if (!read) throw new Error("Missing fixture registry");
+    let checks = 0;
+    manifest.mockImplementation((ref) => {
+      if (ref === date && ++checks === 2) f.documents.set(date, f.plain);
+      return read(ref);
+    });
+    await expect(f.publish()).rejects.toThrow("appeared during publication");
+    expect(f.assignments.pins.read).not.toHaveBeenCalled();
+    f.documents.delete(date);
+    f.assignments.pins.read.mockRejectedValueOnce(new Error("pin unavailable"));
+    await expect(f.publish()).rejects.toThrow("pin unavailable");
+    expect(f.save).not.toHaveBeenCalled();
+    expect(f.registry.put).not.toHaveBeenCalled();
+  });
+
+  it.each([409, 422])(
+    "rejects a matching Git reference on HTTP %i only for a fresh claim",
+    async (status) => {
+      const tag = date + "-r2";
+      const name = "ghcr-revision/" + tag;
+      const sha = "d".repeat(40);
+      const digest = hash("candidate");
+      const created = () => Response.json({ sha }, { status: 201 });
+      const fetchImpl = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(created())
+        .mockResolvedValueOnce(new Response(null, { status }))
+        .mockResolvedValueOnce(created())
+        .mockResolvedValueOnce(new Response(null, { status }))
+        .mockResolvedValueOnce(
+          Response.json({
+            ref: "refs/tags/" + name,
+            object: { type: "tag", sha },
+          }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            sha,
+            tag: name,
+            object: { type: "commit" },
+            message: digest,
+          }),
+        );
+      const pins = revisionPinStore({
+        token: "fixture",
+        commit: "c".repeat(40),
+        fetchImpl,
+      });
+      await expect(pins.claimNew(tag, digest)).rejects.toThrow(
+        "creation failed",
+      );
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(await pins.claim(tag, digest)).toBe(digest);
+      expect(fetchImpl).toHaveBeenCalledTimes(6);
+    },
+  );
+
+  it("never falls back after mandatory validation, archive or registry failures", async () => {
+    const missing = inventoryPublication();
+    const native = missing.receipts[0];
+    if (!native) throw new Error("Missing native receipt");
+    missing.documents.delete(native.manifest.digest);
+    await expect(missing.publish()).rejects.toThrow("validation receipt");
+    expect(missing.assignments.pins.read).not.toHaveBeenCalled();
+    expect(missing.registry.put).not.toHaveBeenCalled();
+    // Same size, media type and config, but different manifest bytes.
+    missing.documents.set(
+      native.manifest.digest,
+      JSON.stringify({
+        mediaType: imageType,
+        schemaVersion: 2,
+        config: { digest: native.imageId },
+      }),
+    );
+    await expect(missing.publish()).rejects.toThrow("validation receipt");
+    expect(missing.collect).not.toHaveBeenCalled();
+    expect(missing.save).not.toHaveBeenCalled();
+    expect(missing.registry.put).not.toHaveBeenCalled();
+    const invalid = inventoryPublication();
+    invalid.registry.config.mockResolvedValueOnce({
+      os: "linux",
+      architecture: "arm64",
+      config: {},
+    });
+    await expect(invalid.publish()).rejects.toThrow("provenance");
+    expect(invalid.save).not.toHaveBeenCalled();
+    expect(invalid.registry.put).not.toHaveBeenCalled();
+    const failed = inventoryPublication();
+    failed.save.mockRejectedValueOnce(new Error("archive unavailable"));
+    await expect(failed.publish()).rejects.toThrow("archive unavailable");
+    expect(failed.assignments.pins.claimNew).not.toHaveBeenCalled();
+    failed.registry.put.mockRejectedValueOnce(
+      new Error("registry unavailable"),
+    );
+    await expect(failed.publish()).rejects.toThrow("registry unavailable");
+    await expect(failed.publish()).rejects.toThrow("unclaimed");
+    expect(failed.registry.put).toHaveBeenCalledTimes(1);
+    expect(failed.assignments.pins.claimNew).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("Base revisions", () => {
   it("accepts only canonical dates and revisions from r2", () => {
@@ -426,10 +927,14 @@ describe("Base build inputs", () => {
 });
 
 describe("daily publication workflow", () => {
+  const publishCommand =
+    'node deploy/ci/publish-base-with-tex.mjs publish "$RUNNER_TEMP/receipts"';
   interface Step {
+    id?: string;
     name?: string;
     if?: string;
     run?: string;
+    with?: Record<string, unknown>;
     env?: Record<string, string>;
   }
   const jobs = (
@@ -458,11 +963,19 @@ describe("daily publication workflow", () => {
     for (const [job, verb] of [
       ["build-base", "stage"],
       ["upload-base", "upload"],
-      ["publish-index", "publish"],
     ] as const)
       expect(
         environment(job, `ghcr-base-publication.mjs ${verb}`),
       ).toMatchObject({ BASE_TAG: tag, BASE_INPUTS: inputs });
+    expect(
+      jobs["publish-index"]?.steps?.find((step) => step.run === publishCommand)
+        ?.env,
+    ).toMatchObject({
+      BASE_TAG: tag,
+      BASE_INPUTS: inputs,
+      BASE_VALIDATION_ATTEMPT:
+        "${{ needs.validate-source.outputs.validation-attempt }}",
+    });
     expect(
       environment("promote-latest", "ghcr-base-publication.mjs promote"),
     ).toMatchObject({ BASE_TAG: tag });
@@ -521,5 +1034,61 @@ describe("daily publication workflow", () => {
     ].map((command) => steps.findIndex((step) => step.run?.includes(command)));
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it("binds TeX evidence after non-legacy staging and checks the same one-day transfer before publication", () => {
+    const build = jobs["build-base"]?.steps ?? [];
+    const stage = build.findIndex((step) =>
+      step.run?.includes("ghcr-base-publication.mjs stage"),
+    );
+    const scoped =
+      "${{ github.run_id }}-${{ needs.validate-source.outputs.validation-attempt }}";
+    expect(build[stage]?.if).toBe(
+      "needs.validate-source.outputs.mode != 'legacy'",
+    );
+    expect(build[stage]?.run).toMatch(
+      /ghcr-base-publication\.mjs stage .*"\$RUNNER_TEMP\/native-receipt"[\s\S]*scan-base-vulnerabilities\.mjs bind .*"\$RUNNER_TEMP\/native-receipt" .* --tex-inventory/,
+    );
+    const upload = build.findIndex(
+      (step) =>
+        step.with?.name === "native-base-${{ matrix.architecture }}-" + scoped,
+    );
+    expect(upload).toBeGreaterThan(stage);
+    expect(build[upload]).toMatchObject({
+      if: build[stage]?.if,
+      with: {
+        path: "${{ runner.temp }}/native-receipt/",
+        overwrite: true,
+        "retention-days": 1,
+        "if-no-files-found": "error",
+      },
+    });
+    const publish = jobs["publish-index"]?.steps ?? [];
+    const download = publish.findIndex(
+      (step) => step.with?.pattern === "native-base-*-" + scoped,
+    );
+    expect(publish[download]?.with).toMatchObject({
+      path: "${{ runner.temp }}/receipts",
+      "merge-multiple": true,
+      "digest-mismatch": "error",
+    });
+    const checkCommand =
+      'node deploy/ci/scan-base-vulnerabilities.mjs check "$RUNNER_TEMP/receipts"';
+    const check = publish.findIndex((step) => step.run === checkCommand);
+    expect(check).toBeGreaterThan(download);
+    expect(
+      publish.findIndex((step) => step.run === publishCommand),
+    ).toBeGreaterThan(check);
+    // No shell fallback, extra publication step or ignored failure.
+    const commands = publish.filter((step) => step.run !== undefined);
+    expect(commands.map(({ id, run }) => [id, run])).toEqual([
+      ["scan", checkCommand],
+      ["publish", publishCommand],
+    ]);
+    for (const step of commands) {
+      expect(step).not.toHaveProperty("continue-on-error");
+      expect(step).not.toHaveProperty("if");
+    }
+    expect(publish.at(-1)?.run).toBe(publishCommand);
   });
 });

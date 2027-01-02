@@ -7,7 +7,7 @@ import {
   openDialog,
   requestDialogClose,
 } from "../browser/dialogs.js";
-import { Compartment, EditorState, Text } from "@codemirror/state";
+import { Compartment, EditorState, type Text } from "@codemirror/state";
 import {
   EditorView,
   highlightActiveLine,
@@ -25,6 +25,7 @@ import {
   displayLocales,
   matchDisplayLocale,
 } from "@latex-renderer/shared/locale";
+import { SOURCE_FILE_EXTENSIONS } from "@latex-renderer/shared/resource-limits";
 import {
   createStatusInterval,
   isHostResourceWait,
@@ -34,11 +35,12 @@ import {
   patchReadout,
   type RefreshEvent,
 } from "@latex-renderer/client-core/browser-refresh";
-import { formatEngine, formatDate } from "../browser/format.js";
+import { dateZone, formatEngine, formatDate } from "../browser/format.js";
 import { publicRenderMessage } from "@latex-renderer/contracts/render-messages";
 import { texErrorHtml, texErrorKey } from "../browser/errors.js";
 import { statusIcon } from "../browser/status.js";
 import { errorLines } from "./error-lines.js";
+import { fileText, keepLineEndings, replaceFileText } from "./line-endings.js";
 import {
   formatEditorMessage,
   loadEditorCatalog,
@@ -62,6 +64,12 @@ type Draft = {
   engine: RenderEngine;
   outputs?: RenderOutput[];
   files: { path: string; sourceId: string; sourcePath: string }[];
+};
+/** A draft change whose reply was lost, so the server may have kept it. */
+type UnconfirmedChange = {
+  saved?: { document?: Text; content: () => string };
+  applied?: (latest: Draft) => boolean | Promise<boolean>;
+  open?: string;
 };
 type Job = {
   id: string;
@@ -90,6 +98,9 @@ const maximumSaveRetries = 5;
 const previewLoadTimeoutMs = 12_000;
 const previewFormatPreference = "latex-renderer-editor-preview-format";
 const editable = /\.(?:tex|sty|cls|bib|bst|csv|dat|txt)$/i;
+const editableExtensions = SOURCE_FILE_EXTENSIONS.filter((extension) =>
+  editable.test(extension),
+);
 const jobLabels = new Set([
   "queued",
   "validating",
@@ -105,6 +116,43 @@ const building = new Set(["queued", "validating", "running"]);
 const buildFailures = new Set(["failed", "timeout", "rejected"]);
 type EditorMessage = CatalogMessage | EditorChromeMessage;
 type MessageArgs = Readonly<Record<string, string | number>>;
+
+function isVersionConflict(error: unknown) {
+  return (error as { code?: string } | null)?.code === "DRAFT_VERSION_CONFLICT";
+}
+
+function draftFile(draft: Draft, path: string) {
+  return draft.files.find((file) => file.path === path);
+}
+
+function hasFile(draft: Draft, path: string) {
+  return draftFile(draft, path) !== undefined;
+}
+
+function sameSource(
+  file: Draft["files"][number] | undefined,
+  original: Draft["files"][number] | undefined,
+) {
+  return (
+    !!file &&
+    !!original &&
+    file.sourceId === original.sourceId &&
+    file.sourcePath === original.sourcePath
+  );
+}
+
+/** The request may have been handled even though no usable reply arrived. */
+function replyLost(error: unknown) {
+  const status = (error as { status?: number } | null)?.status;
+  return status === undefined || status === 408 || status >= 500;
+}
+
+function aborted(signal: AbortSignal) {
+  return new Promise<false>((resolve) => {
+    if (signal.aborted) resolve(false);
+    signal.addEventListener("abort", () => resolve(false), { once: true });
+  });
+}
 
 function measureEditor(name: string, start: number) {
   const metric = `latex-renderer:editor:${name}`;
@@ -128,6 +176,7 @@ export async function installEditor(
   accountLocale?: string,
   userId?: string,
   resumeSession?: SessionRecovery,
+  genericFailure?: string,
 ): Promise<void> {
   const section = element("app-editor");
   installDialogTriggers();
@@ -147,8 +196,51 @@ export async function installEditor(
       : formatEditorMessage(catalog, key, args, numbers);
   const translated = new Map<
     HTMLElement,
-    { key: EditorMessage; args?: MessageArgs | undefined }
+    | { key: EditorMessage; args?: MessageArgs | undefined }
+    | { extensions: readonly string[] }
   >();
+  function showExtensions(node: HTMLElement, extensions: readonly string[]) {
+    const [before, after] = text("fileExtension").split("{extensions}");
+    const list = new Intl.ListFormat(locale, { type: "disjunction" });
+    const message = document.createElement("span");
+    message.append(before ?? "");
+    for (const part of list.formatToParts(extensions)) {
+      if (part.type === "literal") {
+        // Keep punctuation on the preceding line and the conjunction intact.
+        const conjunction = locale === "ja" && /\p{L}+$/u.exec(part.value);
+        if (conjunction) {
+          const word = document.createElement("span");
+          word.className = "extension-conjunction";
+          word.textContent = conjunction[0];
+          message.append(
+            part.value.slice(0, conjunction.index),
+            document.createElement("wbr"),
+            word,
+            " ",
+          );
+          continue;
+        }
+        message.append(part.value);
+        // Some languages separate extensions with punctuation alone.
+        if (!/\s$/.test(part.value))
+          message.append(document.createElement("wbr"));
+      } else {
+        const item = document.createElement("span");
+        item.className = "nowrap";
+        item.textContent = part.value;
+        message.append(item);
+      }
+    }
+    if (locale === "ja" && after?.endsWith("ください。")) {
+      const ending = document.createElement("span");
+      ending.className = "extension-ending";
+      ending.textContent = "ください。";
+      message.append(after.slice(0, -ending.textContent.length), ending);
+    } else message.append(after ?? "");
+    translated.set(node, { extensions });
+    node.dataset.state = "fileExtension";
+    node.replaceChildren(message);
+  }
   const setText = (
     node: HTMLElement,
     key: EditorMessage,
@@ -160,6 +252,17 @@ export async function installEditor(
     if (node.textContent !== message) node.textContent = message;
   };
   const heading = element("editor-title");
+  const serverName =
+    document.querySelector<HTMLMetaElement>('meta[name="server-name"]')
+      ?.content ??
+    document.title.split(" | ").at(-1) ??
+    "";
+  const suffix =
+    serverName ===
+    document.querySelector<HTMLMetaElement>('meta[name="standard-name"]')
+      ?.content
+      ? serverName
+      : "\u2068" + serverName + "\u2069";
   const regionalWebFonts = JSON.parse(
     document.querySelector<HTMLMetaElement>('meta[name="regional-web-fonts"]')
       ?.content ?? "{}",
@@ -180,15 +283,17 @@ export async function installEditor(
       link.href = href;
       document.head.append(link);
     }
-    document.title = `${heading.textContent} | LaTeX Renderer`;
+    document.title = `${heading.textContent} | ${suffix}`;
     for (const node of document.querySelectorAll<HTMLElement>(
       "[data-editor-message]",
     )) {
       const key = node.dataset.editorMessage as EditorMessage;
       if (!translated.has(node)) setText(node, key);
     }
-    for (const [node, value] of translated)
-      node.textContent = text(value.key, value.args);
+    for (const [node, value] of translated) {
+      if ("extensions" in value) showExtensions(node, value.extensions);
+      else node.textContent = text(value.key, value.args);
+    }
     for (const node of document.querySelectorAll<HTMLElement>(
       "[data-editor-aria]",
     ))
@@ -239,6 +344,8 @@ export async function installEditor(
   const previewVersion = element("editor-preview-version");
   const previewMode = element("editor-preview-mode", HTMLSelectElement);
   const previewNotice = element("editor-preview-notice");
+  const previewError = element("editor-pdf-error");
+  const retryPreview = element("editor-retry-preview", HTMLButtonElement);
   try {
     if (localStorage.getItem(previewFormatPreference) === "png")
       previewMode.value = "png";
@@ -267,21 +374,18 @@ export async function installEditor(
       previous: element("editor-prev", HTMLButtonElement),
       next: element("editor-next", HTMLButtonElement),
       download: element("editor-pdf", HTMLAnchorElement),
-      error: element("editor-pdf-error"),
+      error: previewError,
     },
     text,
     (page) => {
-      if (!shownPreview) return;
-      void showResult(
-        shownPreview.result,
-        AbortSignal.timeout(previewLoadTimeoutMs),
-        page,
-      );
+      if (shownPreview) void showResult(shownPreview.result, undefined, page);
     },
   );
   const pageController = new AbortController();
   let blocked = false;
+  let cached = false;
   const accessBlocked = () => blocked || pageController.signal.aborted;
+  const cannotReplay = () => cached || accessBlocked();
   let renewal: Promise<boolean> | undefined;
   function refreshToken(recover: SessionRecovery) {
     const { signal } = pageController;
@@ -311,11 +415,11 @@ export async function installEditor(
         failure?.status !== 403 ||
         failure.code !== "CSRF_TOKEN_REQUIRED" ||
         !resumeSession ||
-        accessBlocked()
+        cannotReplay()
       )
         throw error;
       renewal ??= refreshToken(resumeSession);
-      if (!(await renewal) || accessBlocked()) throw error;
+      if (!(await renewal) || cannotReplay()) throw error;
       return api(url, init) as Promise<T>;
     }
   }
@@ -339,9 +443,42 @@ export async function installEditor(
     action: EditorMessage,
     label?: EditorMessage,
     value = "",
+    extensions?: readonly string[],
   ) {
     const dialog = element("editor-question", HTMLDialogElement);
+    const form = element("editor-question-form", HTMLFormElement);
     const field = element("editor-input", HTMLInputElement);
+    const error = element("editor-question-error");
+    const clearError = () => {
+      clear(error);
+      error.hidden = true;
+      field.removeAttribute("aria-invalid");
+    };
+    clearError();
+    field.oninput = clearError;
+    form.onsubmit = (event) => {
+      if (!extensions) return;
+      const name = field.value.split("/").at(-1)?.toLowerCase() ?? "";
+      const duplicate =
+        (label === "fileName" ||
+          (label === "newName" && field.value !== value)) &&
+        hasFile(current(), field.value);
+      if (
+        !duplicate &&
+        extensions.some(
+          (extension) =>
+            name.length > extension.length && name.endsWith(extension),
+        )
+      )
+        return;
+      event.preventDefault();
+      if (duplicate) setText(error, "existingFile");
+      else showExtensions(error, extensions);
+      error.dataset.icon = "failure";
+      error.hidden = false;
+      field.setAttribute("aria-invalid", "true");
+      field.focus();
+    };
     element("editor-question-title").textContent = title;
     if (label) setText(element("editor-question-label"), label);
     field.disabled = !label;
@@ -398,7 +535,7 @@ export async function installEditor(
   void project.then((info) => {
     if (!info?.displayName) return;
     heading.title = heading.textContent = info.displayName;
-    document.title = info.displayName + " | LaTeX Renderer";
+    document.title = info.displayName + " | " + suffix;
     if (!revisionName.value && !keep.open)
       revisionName.value = info.displayName;
   });
@@ -444,7 +581,9 @@ export async function installEditor(
       const button = document.createElement("button");
       button.className = dir ? "item nested" : "item";
       button.value = button.title = path;
-      button.textContent = path.slice(dir.length);
+      const name = document.createElement("span");
+      name.textContent = path.slice(dir.length);
+      button.append(name);
       if (main) {
         const tag = document.createElement("small");
         tag.textContent = text("main");
@@ -463,6 +602,7 @@ export async function installEditor(
     timer: number | undefined;
   let savedDocument: Text | undefined;
   let recoveredVersion: number | undefined;
+  let unconfirmed: UnconfirmedChange[] = [];
   let saveRetries = 0;
   let retryDelay: number | undefined;
   let editor: EditorView | undefined,
@@ -487,6 +627,7 @@ export async function installEditor(
     { result: SuccessfulPreview; format: PreviewFormat } | undefined;
   let displayRequest: AbortController | undefined;
   let lastSuccess: SuccessfulPreview | undefined;
+  let pdfTimedOut = false;
   let renderPending = false;
   let changing = false;
   let alive = true;
@@ -577,6 +718,23 @@ export async function installEditor(
     delete node.dataset.state;
     delete node.dataset.icon;
   }
+  // Other actions also write to this line. Remember what a file action wrote,
+  // so that the next one removes only that.
+  let fileNotice: unknown;
+  const noticeContent = () => translated.get(notice) ?? notice.textContent;
+  function showNotice(key: "revisionSaved" | "engineSaved" | "shifted") {
+    delete notice.dataset.icon;
+    setText(notice, key);
+  }
+  function clearFileNotice() {
+    if (noticeContent() === fileNotice) clear(notice);
+  }
+  function reportFileError(error: unknown, readPath?: string) {
+    const previous = noticeContent();
+    showError(error, notice, readPath);
+    // A draft conflict is shown in the banner instead.
+    if (noticeContent() !== previous) fileNotice = noticeContent();
+  }
   function saved() {
     setText(saveStatus, "saved");
     saveStatus.dataset.icon = "success";
@@ -647,7 +805,9 @@ export async function installEditor(
       catalog = next;
       locale = selectedLocale;
       numbers = new Intl.NumberFormat(locale);
+      const lastRead = connectionText.querySelector("time")?.dateTime;
       displayLanguage();
+      if (lastRead) appendLastRead(lastRead);
       preview.updateLabel();
       updateEditorPhrases();
       refreshFileList(current());
@@ -692,7 +852,7 @@ export async function installEditor(
     recoveryStorage.remember({
       path: selected,
       version: recoveredVersion ?? current().version,
-      text: editor.state.sliceDoc(),
+      text: fileText(editor.state),
     });
   }
 
@@ -722,7 +882,7 @@ export async function installEditor(
       );
   }
 
-  function showError(error: unknown, target: HTMLElement) {
+  function showError(error: unknown, target: HTMLElement, readPath?: string) {
     const failure = error as { code?: string; status?: number } | null;
     const status = failure?.status;
     const renewed = failure?.code === "CSRF_TOKEN_REQUIRED";
@@ -737,8 +897,10 @@ export async function installEditor(
     ) {
       conflicted = true;
       saveFailure();
-    } else if (failure?.code === "FONT_ENGINE")
-      setText(target, "fontRequirement");
+      return;
+    }
+    if (target === notice) notice.dataset.icon = "failure";
+    if (failure?.code === "FONT_ENGINE") setText(target, "fontRequirement");
     else if (failure?.code === "FONT_LIMIT") setText(target, "fontLimit");
     else if (failure?.code === "FONT_CONFLICT") setText(target, "fontConflict");
     else if (
@@ -746,7 +908,17 @@ export async function installEditor(
       failure?.code === "FONT_NOT_FOUND"
     )
       setText(target, "fontUnavailable");
-    else if (error instanceof Error && !(error instanceof TypeError)) {
+    else if (readPath && status !== 401 && status !== 403) {
+      // Keep specific server and connection errors, but avoid a second generic retry prompt.
+      const reason =
+        error instanceof Error && !(error instanceof TypeError)
+          ? error.message
+          : connectionMessage();
+      setText(target, "fileReadFailed", {
+        path: readPath,
+        reason: reason && reason !== genericFailure ? " " + reason : "",
+      });
+    } else if (error instanceof Error && !(error instanceof TypeError)) {
       translated.delete(target);
       delete target.dataset.state;
       target.textContent = error.message;
@@ -758,7 +930,7 @@ export async function installEditor(
   }
 
   async function save(): Promise<boolean> {
-    if (blocked || composing || conflicted) return false;
+    if (cached || blocked || composing || conflicted) return false;
     if (saving) {
       if (!(await saving)) return false;
       return save();
@@ -775,32 +947,94 @@ export async function installEditor(
     }
   }
 
+  async function trackChange(
+    change: UnconfirmedChange,
+    send: () => Promise<Draft>,
+  ) {
+    try {
+      const next = await send();
+      unconfirmed = [];
+      return next;
+    } catch (error) {
+      if (
+        replyLost(error) &&
+        !unconfirmed.some(
+          ({ saved }) =>
+            saved?.document && saved.document === change.saved?.document,
+        )
+      )
+        unconfirmed.push(change);
+      throw error;
+    }
+  }
+
+  async function findOwnChange(path: string) {
+    const latest = await request<Draft | null>(base);
+    if (!latest || latest.version <= current().version) return { latest };
+    const file = draftFile(latest, path);
+    if (file && unconfirmed.some(({ saved }) => saved)) {
+      const content = await readDraftFile(path, latest.version);
+      const change = unconfirmed.find(
+        ({ saved }) => saved?.content() === content,
+      );
+      if (change) return { latest, change };
+    }
+    const known = draftFile(current(), path);
+    // Unsaved edits need a review if the open file changed as well.
+    for (const change of unconfirmed) {
+      if (
+        (await change.applied?.(latest)) &&
+        (!changed() || sameSource(file, known))
+      )
+        return { latest, change };
+    }
+    return { latest };
+  }
+
+  /** Adopt the newer draft if it holds a change whose reply was lost. */
+  async function acceptOwnChange() {
+    const { latest, change } = await findOwnChange(selected);
+    if (latest?.version === current().version) return "unchanged";
+    unconfirmed = [];
+    if (!latest || !change) return "other";
+    draft = latest;
+    if (change.saved?.document) savedDocument = change.saved.document;
+    refreshDraftSettings(latest);
+    refreshFileList(latest);
+    selectFile(selected);
+    updateFileActions();
+    return change;
+  }
+
   async function saveCurrentFile(editor: EditorView): Promise<boolean> {
-    const document = editor.state.doc;
-    const text = editor.state.sliceDoc();
+    const { state } = editor;
+    const content = () => fileText(state);
     const version = current().version;
     saveStatus.dataset.icon = "processing";
     setText(saveStatus, "saving");
     try {
       const started = performance.now();
-      draft = await writeTextFile(selected, version, text);
+      draft = await trackChange(
+        { saved: { document: state.doc, content } },
+        () => writeTextFile(selected, version, content()),
+      );
       measureEditor("save", started);
-      savedDocument = document;
-      resetSaveRetries();
-      retrySave.hidden = true;
-      if (changed()) {
-        banner.hidden = saveCopy.hidden = true;
-        saveStatus.dataset.icon = "waiting";
-        setText(saveStatus, "unsaved");
-        rememberUnsaved();
-        schedule();
-        return true;
-      }
-      if (isAlive()) recoveryStorage.clear();
-      saved();
-      showVersion();
+      savedDocument = state.doc;
+      finishSave();
       return true;
-    } catch (error) {
+    } catch (caught) {
+      let error: unknown = caught;
+      if (isVersionConflict(error) && unconfirmed.length) {
+        try {
+          if (typeof (await acceptOwnChange()) === "object") {
+            if (changed()) return await saveCurrentFile(editor);
+            finishSave();
+            return true;
+          }
+        } catch (failure) {
+          error = failure;
+        }
+      }
       const failure = error as { code?: string; status?: number } | null;
       conflicted = failure?.code === "DRAFT_VERSION_CONFLICT";
       const status = failure?.status;
@@ -822,6 +1056,22 @@ export async function installEditor(
       saveFailure(error);
       return false;
     }
+  }
+
+  function finishSave() {
+    resetSaveRetries();
+    retrySave.hidden = true;
+    if (changed()) {
+      banner.hidden = saveCopy.hidden = true;
+      saveStatus.dataset.icon = "waiting";
+      setText(saveStatus, "unsaved");
+      rememberUnsaved();
+      schedule();
+      return;
+    }
+    if (isAlive()) recoveryStorage.clear();
+    saved();
+    showVersion();
   }
 
   function writeTextFile(path: string, version: number, content: string) {
@@ -859,9 +1109,12 @@ export async function installEditor(
     const previousDom = previousEditor?.contentDOM;
     files.value = path;
     files.disabled = true;
+    clearFileNotice();
     if (previousDom) previousDom.contentEditable = "false";
     try {
       if (!(await save()) || changed()) return false;
+      if (unconfirmed.length && (await acceptOwnChange()) === "other")
+        throw draftConflict();
       if (!editable.test(path)) {
         previousEditor?.destroy();
         editor = undefined;
@@ -870,8 +1123,16 @@ export async function installEditor(
         setText(source, "attachment");
         return true;
       }
-      const value =
-        prefetchedText ?? (await readDraftFile(path, current().version));
+      let value = prefetchedText;
+      if (value === undefined) {
+        try {
+          value = await readDraftFile(path, current().version);
+        } catch (error) {
+          if (recovery) throw error;
+          reportFileError(error, path);
+          return false;
+        }
+      }
       if (changed() || !isAlive() || accessBlocked()) return false;
       previousEditor?.destroy();
       selected = path;
@@ -880,14 +1141,12 @@ export async function installEditor(
       editor = new EditorView({
         parent: source,
         state: EditorState.create({
-          doc: recovery ? Text.of(value.split(/\r\n|\r|\n/)) : value,
+          doc: value,
           extensions: [
             EditorView.cspNonce.of(nonce),
             phrases.of(EditorState.phrases.of(catalog.phrases)),
             EditorView.contentAttributes.of({ "aria-label": path }),
-            EditorState.lineSeparator.of(
-              (recovery?.text ?? value).includes("\r\n") ? "\r\n" : "\n",
-            ),
+            keepLineEndings(value),
             lineNumbers(),
             markers.of([]),
             highlightActiveLine(),
@@ -938,13 +1197,7 @@ export async function installEditor(
           recoveredVersion = recovery.version;
           conflicted = true;
         }
-        editor.dispatch({
-          changes: {
-            from: 0,
-            to: editor.state.doc.length,
-            insert: recovery.text,
-          },
-        });
+        editor.dispatch(replaceFileText(editor.state, recovery.text));
         if (conflicted) {
           saveFailure();
         }
@@ -952,7 +1205,7 @@ export async function installEditor(
       return true;
     } catch (error) {
       if (recovery) throw error;
-      showError(error, notice);
+      reportFileError(error);
       return false;
     } finally {
       if (previousDom?.isConnected) previousDom.contentEditable = "true";
@@ -962,16 +1215,13 @@ export async function installEditor(
       files.disabled = false;
       actions.hidden = !editor;
       updateTemplate();
-      renameFile.disabled = !selected;
-      removeFile.disabled = !selected || selected === current().entrypoint;
-      entrypoint.disabled =
-        selected === current().entrypoint || !/\.tex$/i.test(selected);
+      updateFileActions();
     }
   }
 
   function schedule() {
     clearTimeout(timer);
-    if (!isAlive() || cannotEdit()) return;
+    if (cached || !isAlive() || cannotEdit()) return;
     const lastInput = performance.now();
     timer = window.setTimeout(() => {
       retryDelay = undefined;
@@ -982,9 +1232,29 @@ export async function installEditor(
     }, retryDelay ?? settleMs);
   }
 
+  function appendLastRead(iso: string) {
+    const time = document.createElement("time");
+    time.className = "muted small";
+    time.dateTime = iso;
+    time.textContent = formatDate(time.dateTime, locale);
+    const legend = document.createElement("span");
+    legend.className = "tz small muted";
+    legend.textContent = dateZone(locale);
+    const updated = document.createElement("span");
+    updated.className = "muted small";
+    const [before, after] = text("lastRead").split("{date}");
+    updated.append(before ?? "", time, after ?? "");
+    connectionText.append(updated, legend);
+  }
   const connectionText = element("editor-connection-label");
   const login = element("editor-login", HTMLAnchorElement);
   let connectionTimer: number | undefined;
+  function updateFileActions() {
+    renameFile.disabled = !selected;
+    removeFile.disabled = !selected || selected === current().entrypoint;
+    entrypoint.disabled =
+      selected === current().entrypoint || !/\.tex$/i.test(selected);
+  }
   function setAccess(enabled: boolean) {
     for (const button of [
       build,
@@ -1003,12 +1273,7 @@ export async function installEditor(
     ])
       button.disabled = !enabled;
     cancel.disabled = !enabled || !busy;
-    if (enabled) {
-      renameFile.disabled = !selected;
-      removeFile.disabled = !selected || selected === current().entrypoint;
-      entrypoint.disabled =
-        selected === current().entrypoint || !/\.tex$/i.test(selected);
-    }
+    if (enabled) updateFileActions();
   }
   let sessionCheck: ReturnType<SessionRecovery> | undefined;
   function resume() {
@@ -1022,6 +1287,7 @@ export async function installEditor(
     if (changed()) schedule();
   }
   function connectionEvent(event: RefreshEvent) {
+    if (event.state === "stale") return;
     clearTimeout(connectionTimer);
     if (event.state === "signed-out" || event.state === "forbidden") {
       clearTimeout(timer);
@@ -1037,7 +1303,6 @@ export async function installEditor(
       setText(connectionText, login.hidden ? "forbidden" : "signedOut");
       return;
     }
-    if (event.state === "stale") return;
     if (event.state === "conflict") {
       setText(connectionText, "conflictReason");
       return;
@@ -1045,11 +1310,7 @@ export async function installEditor(
     if (event.state === "offline") {
       setText(connectionText, "reconnect");
       if (event.lastSuccess) {
-        const time = document.createElement("time");
-        time.className = "muted small";
-        time.dateTime = new Date(event.lastSuccess).toISOString();
-        time.textContent = formatDate(time.dateTime, locale);
-        connectionText.append(document.createElement("br"), time);
+        appendLastRead(new Date(event.lastSuccess).toISOString());
       }
     } else if (event.state === "recovered") {
       setText(connectionText, "recovered");
@@ -1069,6 +1330,10 @@ export async function installEditor(
             if (!remote || remote.version <= current().version || conflicted)
               return;
             if (saving || changing || files.disabled) return false;
+            if (unconfirmed.length) {
+              void (changed() ? save() : mutate(async () => {}));
+              return false;
+            }
             conflicted = true;
             saveFailure();
           },
@@ -1177,8 +1442,8 @@ export async function installEditor(
   }
 
   function showPendingPreview() {
-    if (lastSuccess && successPending())
-      void showResult(lastSuccess, AbortSignal.timeout(previewLoadTimeoutMs));
+    if (pdfTimedOut) previewMode.value = "pdf";
+    if (lastSuccess && successPending()) void showResult(lastSuccess);
   }
 
   async function reconcileSuccessfulPreview(signal: AbortSignal) {
@@ -1206,7 +1471,7 @@ export async function installEditor(
       if (!signal.aborted && lastSuccess && successPending())
         await showResult(lastSuccess, signal);
     } catch {
-      // Leave the displayed PDF in place.
+      // A background refresh must not interrupt editing.
     }
   }
 
@@ -1379,20 +1644,22 @@ export async function installEditor(
     if (focus) file.focus();
   }
 
+  // Without a caller's signal, a PDF that takes too long gives way to PNG.
   async function showResult(
     result: SuccessfulPreview,
-    callerSignal: AbortSignal,
+    callerSignal?: AbortSignal,
     page?: number,
   ) {
-    if (callerSignal.aborted || !isAlive()) return;
+    if (callerSignal?.aborted || !isAlive()) return;
     displayRequest?.abort();
     if (smallViewport.matches && layout.dataset.panel !== "preview") return;
     displayRequest = new AbortController();
     const signal = AbortSignal.any([
-      callerSignal,
+      ...(callerSignal ? [callerSignal] : []),
       pageController.signal,
       displayRequest.signal,
     ]);
+    pdfTimedOut = false;
     const isCurrent = () => !signal.aborted;
     const job = `${scope}/${result.ticket.jobId}`;
     const pdf = job + "/artifacts/result.pdf";
@@ -1400,20 +1667,49 @@ export async function installEditor(
       pdf,
       pageCount: result.pageCount,
       path: (page: number) => `${job}/previews/page-${page}.png`,
+      failed(requestedPage: number) {
+        shownPreview = undefined;
+        shownVersion = 0;
+        previewVersion.hidden = previewNotice.hidden = true;
+        setText(previewError, "pngUnavailable");
+        previewError.hidden = retryPreview.hidden = false;
+        retryPreview.onclick = () => {
+          previewError.hidden = retryPreview.hidden = true;
+          canvas.parentElement?.focus();
+          if (lastSuccess && lastSuccess.ticket.jobId !== result.ticket.jobId) {
+            void showResult(lastSuccess);
+            return;
+          }
+          void showResult(
+            result,
+            undefined,
+            previewMode.value === "png" ? requestedPage : page,
+          );
+        };
+      },
     };
     let format: PreviewFormat = previewMode.value === "png" ? "png" : "pdf";
     let started = performance.now();
+    const deadline = callerSignal
+      ? undefined
+      : AbortSignal.timeout(previewLoadTimeoutMs);
+    const loading = deadline ? AbortSignal.any([signal, deadline]) : signal;
     // A page number is supplied when navigation in the displayed PDF failed.
+    // A stalled script import ignores the signal, so stop waiting for it here.
     const fallback =
       format === "pdf" &&
-      (page !== undefined || !(await preview.show(pdf, signal)));
+      (page !== undefined ||
+        !(await Promise.race([preview.show(pdf, loading), aborted(loading)])));
     if (!isCurrent()) return;
+    const timedOut = page === undefined && deadline?.aborted === true;
     let retired = false;
-    if (fallback) {
+    if (fallback && !timedOut) {
       retired = await preview.assetsMissing(
         AbortSignal.any([signal, AbortSignal.timeout(5000)]),
       );
       if (!isCurrent()) return;
+    }
+    if (fallback) {
       format = "png";
       started = performance.now();
     }
@@ -1422,12 +1718,17 @@ export async function installEditor(
       if (fallback) {
         // Keep the user's saved format for the next visit.
         previewMode.value = "png";
+        // Opening the preview panel again gives the PDF another chance.
+        pdfTimedOut = timedOut;
         setText(previewNotice, retired ? "previewReload" : "previewFallback");
         previewNotice.hidden = false;
       } else if (format === "pdf") previewNotice.hidden = true;
       measureEditor(`${format}-load-and-paint`, started);
       shownVersion = result.ticket.version;
       shownPreview = { result, format };
+      previewVersion.hidden = false;
+      retryPreview.hidden = true;
+      retryPreview.onclick = null;
       showVersion();
     }
   }
@@ -1477,6 +1778,14 @@ export async function installEditor(
       observe(ticket);
     } catch (error) {
       setBusy(false);
+      if (isVersionConflict(error) && unconfirmed.length) {
+        clear(previewStatus);
+        clear(diagnosticsStatus);
+        void mutate(async () => {}).then(() => {
+          if (!unconfirmed.length && !conflicted) void compile(force);
+        });
+        return;
+      }
       setText(diagnosticsStatus, "checkLog");
       showError(error, previewStatus);
       previewStatus.dataset.icon = "failure";
@@ -1571,10 +1880,11 @@ export async function installEditor(
     if (!value || !editor || composing || changing || files.disabled) return;
     const { from, to } = editor.state.selection.main;
     if (value.length === 2) {
-      const insert =
-        value.charAt(0) + editor.state.sliceDoc(from, to) + value.charAt(1);
       editor.dispatch({
-        changes: { from, to, insert },
+        changes: [
+          { from, insert: value.charAt(0) },
+          { from: to, insert: value.charAt(1) },
+        ],
         selection: { anchor: from + 1, head: to + 1 },
       });
     } else editor.dispatch(editor.state.replaceSelection(value));
@@ -1616,7 +1926,45 @@ export async function installEditor(
     });
     file.focus();
   });
-  const mutate = async (callback: () => Promise<void>) => {
+  function draftConflict() {
+    return Object.assign(new Error(text("conflictReason")), {
+      code: "DRAFT_VERSION_CONFLICT",
+    });
+  }
+  async function settleOwnChange(): Promise<boolean> {
+    if (!unconfirmed.length) return false;
+    const change = await acceptOwnChange();
+    if (change === "unchanged") return false;
+    if (change === "other") throw draftConflict();
+    const path = change.open ?? selected;
+    await reloadChangedFile(
+      hasFile(current(), path) ? path : current().entrypoint,
+    );
+    return true;
+  }
+  async function runChange(callback: (before: Draft) => Promise<void>) {
+    const before = current();
+    await settleOwnChange();
+    try {
+      await callback(before);
+    } catch (error) {
+      if (
+        !unconfirmed.length ||
+        !(replyLost(error) || isVersionConflict(error))
+      )
+        throw error;
+      const settled = await settleOwnChange().catch((failure: unknown) => {
+        throw isVersionConflict(failure) ? failure : error;
+      });
+      // Settlement already opened the committed file. Replaying the callback
+      // could replace a file using a version the user never reviewed.
+      if (!settled) throw error;
+    }
+  }
+  const mutate = async (
+    callback: (before: Draft) => Promise<void>,
+    report = (error: unknown) => showError(error, notice),
+  ) => {
     if (cannotEdit() || files.disabled) return;
     changing = true;
     clearTimeout(timer);
@@ -1625,11 +1973,11 @@ export async function installEditor(
     const dom = previous?.contentDOM;
     if (dom) dom.contentEditable = "false";
     try {
-      if (await save()) await callback();
+      if (await save()) await runChange(callback);
     } catch (error) {
       conflicted =
         (error as { code?: string }).code === "DRAFT_VERSION_CONFLICT";
-      showError(error, notice);
+      report(error);
     } finally {
       if (dom?.isConnected) dom.contentEditable = "true";
       changing = false;
@@ -1648,6 +1996,16 @@ export async function installEditor(
     refreshFileList(current());
     return openFile(path, undefined, prefetchedText);
   };
+  function describeRecovery(status: HTMLElement, key: EditorMessage) {
+    const failed =
+      key === "restoreUnsavedFailed" ||
+      key === "conflictFileMissing" ||
+      key === "conflictChangedAgain";
+    status.classList.toggle("notice", failed);
+    if (failed) status.dataset.icon = "failure";
+    else delete status.dataset.icon;
+    setText(status, key);
+  }
   installDraftRecovery({
     review: reviewConflict,
     saveCopy,
@@ -1663,12 +2021,21 @@ export async function installEditor(
     localText: element("editor-conflict-local"),
     buffer: () => ({
       path: selected,
-      unsaved: changed() ? editor?.state.sliceDoc() : undefined,
+      unsaved: editor && changed() ? fileText(editor.state) : undefined,
     }),
     readDraft: (signal) => request<Draft | null>(base, { signal }),
     readText: readDraftFile,
     writeText: async (path, version, content) => {
-      const latest = await writeTextFile(path, version, content);
+      const latest = await trackChange(
+        { saved: { content: () => content } },
+        () => writeTextFile(path, version, content),
+      ).catch(async (error: unknown) => {
+        if (!isVersionConflict(error) || !unconfirmed.length) throw error;
+        const own = await findOwnChange(path);
+        if (!own.latest || own.change?.saved?.content() !== content)
+          throw error;
+        return own.latest;
+      });
       if (isAlive()) recoveryStorage.clear();
       return latest;
     },
@@ -1676,6 +2043,7 @@ export async function installEditor(
       draft = latest;
       conflicted = false;
       recoveredVersion = undefined;
+      unconfirmed = [];
       refreshDraftSettings(latest);
       const opened = await reloadChangedFile(path, prefetchedText);
       if (opened && prefetchedText !== undefined && isAlive())
@@ -1686,115 +2054,192 @@ export async function installEditor(
       refresh?.refresh();
       schedule();
     },
-    describe: setText,
-    showError,
+    describe: describeRecovery,
+    showError(error, status) {
+      showError(error, status);
+      if (!isVersionConflict(error)) {
+        status.classList.add("notice");
+        status.dataset.icon = "failure";
+      }
+    },
   });
+  // Draft files can be read as UTF-8 only. Compare without replacing invalid
+  // bytes, stripping a BOM or normalizing line endings.
+  async function matchesFile(
+    latest: Draft,
+    path: string,
+    content: Blob | string,
+  ) {
+    if (!hasFile(latest, path)) return false;
+    try {
+      const expected =
+        typeof content === "string"
+          ? content
+          : new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+              await content.arrayBuffer(),
+            );
+      return (await readDraftFile(path, latest.version)) === expected;
+    } catch {
+      return false;
+    }
+  }
   const patchFiles = async (
     data: { files: unknown[]; entrypoint?: string; engine?: string },
     path: string,
+    applied: (latest: Draft) => boolean,
   ) => {
-    draft = await write<Draft>(base, "PATCH", {
-      version: current().version,
-      ...data,
-    });
+    if (applied(current())) return;
+    draft = await trackChange({ applied, open: path }, () =>
+      write<Draft>(base, "PATCH", { version: current().version, ...data }),
+    );
     await reloadChangedFile(path);
   };
   newFile.addEventListener("click", () => void newFileAction());
   async function newFileAction() {
-    const path = await ask(text("addFile"), "add", "fileName");
-    if (!path || !editable.test(path)) return;
+    clearFileNotice();
+    const path = await ask(
+      text("addFile"),
+      "add",
+      "fileName",
+      "",
+      editableExtensions,
+    );
+    if (!path) return;
     fileMenu.open = false;
-    if (current().files.some((file) => file.path === path)) {
-      setText(notice, "existingFile");
-      return;
-    }
     void mutate(async () => {
-      draft = await write<Draft>(`${base}/file`, "PUT", {
-        version: current().version,
-        path,
-        text: "",
-      });
+      if (hasFile(current(), path)) {
+        if (await matchesFile(current(), path, "")) return;
+        throw draftConflict();
+      }
+      draft = await trackChange(
+        { applied: (latest) => matchesFile(latest, path, ""), open: path },
+        () =>
+          write<Draft>(`${base}/file`, "PUT", {
+            version: current().version,
+            path,
+            text: "",
+          }),
+      );
       await reloadChangedFile(path);
-    });
+    }, reportFileError);
   }
   upload.addEventListener("change", () => void uploadAction());
   async function uploadAction() {
     const file = upload.files?.item(0);
     upload.value = "";
     if (!file) return;
+    clearFileNotice();
     const path = await ask(
       text("attachFile"),
       "add",
       "attachmentPath",
       file.name,
+      SOURCE_FILE_EXTENSIONS,
     );
     if (!path) return;
-    if (
-      current().files.some((item) => item.path === path) &&
-      !(await ask(text("replaceFile", { path }), "replace"))
-    )
+    const previous = draftFile(current(), path);
+    const replacingOpenFile = path === selected;
+    if (previous && !(await ask(text("replaceFile", { path }), "replace")))
       return;
     fileMenu.open = false;
-    void mutate(async () => {
+    void mutate(async (before) => {
       const content = file.slice(0, file.size, "application/octet-stream");
-      draft = await uploadContent(path, current().version, content);
+      // A save can advance the selected file before this action. Another
+      // target must still match the replacement the user approved.
+      const approved = replacingOpenFile ? draftFile(before, path) : previous;
+      const target = draftFile(current(), path);
+      const replaced = target !== approved && !sameSource(target, approved);
+      if (before !== current() || replaced) {
+        if (await matchesFile(current(), path, content)) return;
+        if (replaced) throw draftConflict();
+      }
+      draft = await trackChange(
+        { applied: (latest) => matchesFile(latest, path, content), open: path },
+        () => uploadContent(path, current().version, content),
+      );
       await reloadChangedFile(path);
-    });
+    }, reportFileError);
   }
   renameFile.addEventListener("click", () => void renameFileAction());
   async function renameFileAction() {
-    const from = current().files.find(({ path }) => path === selected);
+    const from = draftFile(current(), selected);
     if (!from) return;
+    clearFileNotice();
     const path = await ask(
       text("renameFile"),
       "renameFile",
       "newName",
       selected,
+      from.path === current().entrypoint ? [".tex"] : SOURCE_FILE_EXTENSIONS,
     );
     if (!path || path === selected) return;
     fileMenu.open = false;
-    if (current().files.some((file) => file.path === path)) {
-      setText(notice, "existingFile");
-      return;
-    }
-    void mutate(async () => {
-      const latest = current().files.find(({ path }) => path === from.path);
+    void mutate(async (before) => {
+      const latest = draftFile(current(), from.path);
       if (!latest) return;
+      if (
+        hasFile(current(), path) ||
+        !sameSource(latest, draftFile(before, from.path))
+      )
+        throw draftConflict();
+      const main = latest.path === current().entrypoint;
       await patchFiles(
         {
-          ...(latest.path === current().entrypoint ? { entrypoint: path } : {}),
+          ...(main ? { entrypoint: path } : {}),
           files: [
             { path: latest.path, remove: true },
             { path, sourceId: latest.sourceId, sourcePath: latest.sourcePath },
           ],
         },
         path,
+        (draft) =>
+          !hasFile(draft, from.path) &&
+          (!main || draft.entrypoint === path) &&
+          sameSource(draftFile(draft, path), latest),
       );
-    });
+    }, reportFileError);
   }
   removeFile.addEventListener("click", () => void removeFileAction());
   async function removeFileAction() {
     const path = selected;
+    clearFileNotice();
     if (
       path === current().entrypoint ||
       !(await ask(text("confirmDelete", { path }), "deleteFile"))
     )
       return;
     fileMenu.open = false;
-    void mutate(() =>
-      patchFiles({ files: [{ path, remove: true }] }, current().entrypoint),
-    );
+    void mutate((before) => {
+      const target = draftFile(current(), path);
+      if (target && !sameSource(target, draftFile(before, path)))
+        throw draftConflict();
+      return patchFiles(
+        { files: [{ path, remove: true }] },
+        current().entrypoint,
+        (latest) => !hasFile(latest, path),
+      );
+    }, reportFileError);
   }
   entrypoint.addEventListener("click", () => {
     const path = selected;
     fileMenu.open = false;
-    void mutate(() => patchFiles({ entrypoint: path, files: [] }, path));
+    clearFileNotice();
+    void mutate(
+      () =>
+        patchFiles(
+          { entrypoint: path, files: [] },
+          path,
+          (latest) => latest.entrypoint === path && hasFile(latest, path),
+        ),
+      reportFileError,
+    );
   });
   element("editor-keep-cancel").onclick = () => requestDialogClose(keep);
   element("editor-keep-form").addEventListener("submit", (event) => {
     event.preventDefault();
     void saveRevision();
   });
+  let revisionRequest: { body: string; key: string } | undefined;
   async function saveRevision() {
     const displayName = revisionName.value;
     if (!displayName.trim()) return;
@@ -1805,27 +2250,41 @@ export async function installEditor(
     if (selection === null) return;
     keep.close();
     void mutate(async () => {
-      await write(`${base}/revisions`, "POST", {
+      const body = JSON.stringify({
         ...selection,
         displayName: displayName.trim(),
         version: current().version,
         outputs: revisionOutputs.value === "svg" ? ["pdf", "svg"] : ["pdf"],
       });
+      // Repeat an unanswered save as the same request to keep one revision.
+      if (revisionRequest?.body !== body)
+        revisionRequest = { body, key: crypto.randomUUID() };
+      await request(`${base}/revisions`, {
+        method: "POST",
+        headers: { "Idempotency-Key": revisionRequest.key },
+        body,
+      });
+      revisionRequest = undefined;
       if (selection && "fontIds" in selection) fontGeneration++;
-      setText(notice, "revisionSaved");
+      showNotice("revisionSaved");
     });
   }
   engines.addEventListener("change", () => {
     const engine = engines.value;
     engines.disabled = true;
     void mutate(async () => {
-      draft = await write<Draft>(base, "PATCH", {
-        version: current().version,
-        engine,
-        files: [],
-      });
-      setText(notice, "engineSaved");
+      if (current().engine !== engine)
+        draft = await trackChange(
+          { applied: (latest) => latest.engine === engine },
+          () =>
+            write<Draft>(base, "PATCH", {
+              version: current().version,
+              engine,
+              files: [],
+            }),
+        );
     }).finally(() => {
+      if (current().engine === engine && !conflicted) showNotice("engineSaved");
       engines.value = current().engine;
       engines.disabled = accessBlocked();
       updateTemplate();
@@ -1838,8 +2297,8 @@ export async function installEditor(
     } catch {
       // Keep the selected format for this page when storage is restricted.
     }
-    if (lastSuccess)
-      void showResult(lastSuccess, AbortSignal.timeout(previewLoadTimeoutMs));
+    pdfTimedOut = false;
+    if (lastSuccess) void showResult(lastSuccess);
   });
   smallViewport.addEventListener(
     "change",
@@ -1888,10 +2347,30 @@ export async function installEditor(
     { signal: pageController.signal },
   );
   addEventListener("beforeunload", (event) => {
+    // A failed history check sends us to sign-in. Only skip the prompt if
+    // the existing account-scoped recovery record holds this exact edit.
+    if (cached && !composing && changed()) {
+      const copy = recoveryStorage.read();
+      if (
+        editor &&
+        copy?.path === selected &&
+        copy.text === fileText(editor.state)
+      )
+        return;
+    }
     if (changed() || composing) event.preventDefault();
   });
+  addEventListener("renderer:session-restored", () => {
+    cached = false;
+    if (changed()) schedule();
+  });
   addEventListener("pagehide", (event) => {
-    if (event.persisted) return;
+    if (event.persisted) {
+      cached = true;
+      clearTimeout(timer);
+      if (changed()) rememberUnsaved();
+      return;
+    }
     alive = false;
     pageController.abort();
     sessionCheck?.stop();
@@ -1913,7 +2392,7 @@ export async function installEditor(
     restore.hidden =
       !editable.test(recovery.path) ||
       !current().files.some(({ path }) => path === recovery.path);
-    if (restore.hidden) setText(status, "conflictFileMissing");
+    if (restore.hidden) describeRecovery(status, "conflictFileMissing");
     dialog.addEventListener("cancel", (event) => event.preventDefault());
     element("editor-recovery-copy").addEventListener("click", () =>
       downloadDraftCopy(recovery.path, recovery.text),
@@ -1942,14 +2421,14 @@ export async function installEditor(
         return openFile(recovery.path, recovery);
 
       restore.hidden = true;
-      setText(status, "conflictFileMissing");
+      describeRecovery(status, "conflictFileMissing");
       return false;
     }
 
     const decision = new Promise<boolean>((resolve) => {
       restore.addEventListener("click", () => {
         restore.disabled = discard.disabled = true;
-        setText(status, "loading");
+        describeRecovery(status, "loading");
         void restoreEdits()
           .catch(() => false)
           .then((opened) => {
@@ -1957,7 +2436,8 @@ export async function installEditor(
             if (opened) {
               dialog.close();
               resolve(true);
-            } else if (!restore.hidden) setText(status, "restoreUnsavedFailed");
+            } else if (!restore.hidden)
+              describeRecovery(status, "restoreUnsavedFailed");
           });
       });
       discard.addEventListener("click", () => {
@@ -2010,7 +2490,7 @@ export async function installEditor(
           !revision ||
           Date.parse(updated) > Date.parse(revision.createdAt)
         )
-          setText(notice, "shifted");
+          showNotice("shifted");
       }
     }
   }

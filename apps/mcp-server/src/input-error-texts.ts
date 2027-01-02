@@ -1,3 +1,4 @@
+import { localFontPreparationMessage } from "@latex-renderer/contracts";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 
 /**
@@ -8,6 +9,8 @@ export const inputErrorTexts: Readonly<
   Record<Exclude<DisplayLocale, "en">, Readonly<Record<string, string>>>
 > = {
   cs: {
+    [localFontPreparationMessage]:
+      "Chybí oprávnění ({missing}). Požádejte správce o nový klíč API pro vykreslování s oprávněními {required} a nastavte ho v Local MCP.",
     "Accepted fields": "Povolená pole",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Pro projekty vynechte project a sources. Porovnejte displayName a pro pokračování předejte nextCursor jako cursor. project filtruje zdroje pouze při sources=true.",
@@ -33,6 +36,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "formát uvedený v tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Použijte písmena, číslice, mezery a znaky . _ + - bez mezer na začátku a na konci.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Povolená složka nebyla nalezena. Vytvořte ji nebo připojte její disk a zkuste to znovu. Složka:",
     "The operation failed.": "Operace selhala.",
     "Check the status before retrying.": "Před opakováním ověřte stav.",
     "The client did not cancel this job.": "Klient tuto úlohu nezrušil.",
@@ -55,6 +60,8 @@ export const inputErrorTexts: Readonly<
       "Ořez musí být uvnitř zobrazené stránky.",
   },
   da: {
+    [localFontPreparationMessage]:
+      "Du mangler tilladelser ({missing}). Bed administratoren om en ny API-nøgle til gengivelse med {required}, og angiv den i Local MCP.",
     "Accepted fields": "Tilladte felter",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Udelad project og sources for projekter. Sammenlign displayName og angiv nextCursor som cursor for næste side. project filtrerer kun kilder med sources=true.",
@@ -81,6 +88,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "formatet i tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Brug bogstaver, cifre, mellemrum og tegnene . _ + - uden mellemrum først eller sidst.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Den tilladte mappe blev ikke fundet. Opret mappen, eller tilslut dens drev, og prøv igen. Mappe:",
     "The operation failed.": "Handlingen mislykkedes.",
     "Check the status before retrying.": "Tjek status, før du prøver igen.",
     "The client did not cancel this job.":
@@ -104,6 +113,8 @@ export const inputErrorTexts: Readonly<
       "Hold udsnittet inden for den viste side.",
   },
   de: {
+    [localFontPreparationMessage]:
+      "Berechtigungen fehlen ({missing}). Bitten Sie den Administrator um einen neuen Render-API-Schlüssel mit {required} und richten Sie ihn in Local MCP ein.",
     "Accepted fields": "Zulässige Felder",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Für Projekte project und sources weglassen. displayName vergleichen und für weitere Seiten nextCursor als cursor übergeben. project filtert Quellen nur mit sources=true.",
@@ -131,6 +142,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "das in tools/list angegebene Format",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Verwenden Sie Buchstaben, Ziffern, Leerzeichen und die Zeichen . _ + - ohne Leerzeichen am Anfang oder Ende.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Der erlaubte Ordner wurde nicht gefunden. Erstellen Sie den Ordner oder schließen Sie sein Laufwerk an und versuchen Sie es erneut. Ordner:",
     "The operation failed.": "Der Vorgang ist fehlgeschlagen.",
     "Check the status before retrying.":
       "Prüfen Sie vor dem Wiederholen den Status.",
@@ -157,6 +170,8 @@ export const inputErrorTexts: Readonly<
       "Der Ausschnitt muss innerhalb der angezeigten Seite liegen.",
   },
   es: {
+    [localFontPreparationMessage]:
+      "Faltan permisos ({missing}). Pide al administrador una nueva clave de API de renderizado con {required} y configúrala en Local MCP.",
     "Accepted fields": "Campos admitidos",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Para buscar proyectos, omite project y sources. Compara displayName y pasa nextCursor como cursor para continuar. project solo filtra fuentes con sources=true.",
@@ -184,6 +199,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "el formato indicado en tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Use letras, dígitos, espacios y los signos . _ + - sin espacios al principio ni al final.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "No se encontró la carpeta permitida. Cree la carpeta o conecte su unidad e inténtelo de nuevo. Carpeta:",
     "The operation failed.": "La operación falló.",
     "Check the status before retrying.":
       "Compruebe el estado antes de reintentar.",
@@ -208,6 +225,8 @@ export const inputErrorTexts: Readonly<
       "Recorte dentro de la página mostrada.",
   },
   fi: {
+    [localFontPreparationMessage]:
+      "Oikeuksia puuttuu ({missing}). Pyydä ylläpitäjältä uusi hahmonnuksen API-avain, jolla on oikeudet {required}, ja määritä se Local MCP:n asetuksissa.",
     "Accepted fields": "Sallitut kentät",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Jätä project ja sources pois projektien haussa. Vertaa displayName-arvoa ja jatka antamalla nextCursor parametrina cursor. project suodattaa lähteitä vain asetuksella sources=true.",
@@ -234,6 +253,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "tools/list-kohdassa kuvattu muoto",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Käytä kirjaimia, numeroita, välilyöntejä ja merkkejä . _ + - ilman välilyöntiä alussa tai lopussa.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Sallittua kansiota ei löytynyt. Luo kansio tai liitä sen asema ja yritä uudelleen. Kansio:",
     "The operation failed.": "Toimi epäonnistui.",
     "Check the status before retrying.": "Tarkista tila ennen uutta yritystä.",
     "The client did not cancel this job.": "Asiakas ei peruuttanut tätä työtä.",
@@ -257,6 +278,8 @@ export const inputErrorTexts: Readonly<
       "Rajauksen pitää mahtua näytetylle sivulle.",
   },
   fr: {
+    [localFontPreparationMessage]:
+      "Autorisations manquantes ({missing}). Demandez à un administrateur une nouvelle clé API de rendu avec {required} et configurez-la dans Local MCP.",
     "Accepted fields": "Champs acceptés",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Pour les projets, omettez project et sources. Comparez displayName et passez nextCursor comme cursor pour continuer. project filtre les sources uniquement avec sources=true.",
@@ -284,6 +307,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "le format indiqué dans tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Utilisez des lettres, des chiffres, des espaces et les signes . _ + - sans espace au début ni à la fin.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Le dossier autorisé est introuvable. Créez le dossier ou connectez son lecteur, puis réessayez. Dossier :",
     "The operation failed.": "L’opération a échoué.",
     "Check the status before retrying.": "Vérifiez l’état avant de réessayer.",
     "The client did not cancel this job.":
@@ -307,6 +332,8 @@ export const inputErrorTexts: Readonly<
       "Limitez le recadrage à la page affichée.",
   },
   it: {
+    [localFontPreparationMessage]:
+      "Mancano i permessi ({missing}). Chiedi a un amministratore una nuova chiave API di rendering con {required} e configurala in Local MCP.",
     "Accepted fields": "Campi ammessi",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Per i progetti, ometti project e sources. Confronta displayName e passa nextCursor come cursor per continuare. project filtra i sorgenti solo con sources=true.",
@@ -333,6 +360,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "il formato indicato in tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Usa lettere, cifre, spazi e i segni . _ + - senza spazi iniziali o finali.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "La cartella consentita non è stata trovata. Crea la cartella o collega la sua unità, poi riprova. Cartella:",
     "The operation failed.": "Operazione non riuscita.",
     "Check the status before retrying.":
       "Verifica lo stato prima di riprovare.",
@@ -358,6 +387,8 @@ export const inputErrorTexts: Readonly<
       "Mantieni il ritaglio nella pagina visualizzata.",
   },
   ja: {
+    [localFontPreparationMessage]:
+      "権限が不足しています（{missing}）。管理者に {required} を付けた新しい描画用 API キーの発行を依頼し、Local MCP に設定してください。",
     "Accepted fields": "指定できる項目",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "プロジェクト名で探すには project と sources を省き、displayName を照合します。続きは nextCursor を cursor に渡します。project は sources=true のときだけ使える入力の検索条件です。",
@@ -383,6 +414,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "tools/list に示された形式",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "文字、数字、空白、記号 . _ + - を使い、先頭と末尾に空白を入れないでください。",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "許可フォルダーが見つかりません。フォルダーを作るか、ドライブを接続してから、もう一度お試しください。フォルダー：",
     "The operation failed.": "処理に失敗しました。",
     "Check the status before retrying.":
       "再試行する前に状態を確認してください。",
@@ -409,6 +442,8 @@ export const inputErrorTexts: Readonly<
       "表示中のページ内で範囲を指定してください。",
   },
   ko: {
+    [localFontPreparationMessage]:
+      "권한이 부족합니다({missing}). 관리자에게 {required} 권한이 있는 새 렌더링 API 키를 요청하고 Local MCP에 설정하세요.",
     "Accepted fields": "허용되는 필드",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "프로젝트 이름으로 찾으려면 project와 sources를 생략하고 displayName을 비교하세요. 다음 페이지는 nextCursor를 cursor로 전달하세요. project는 sources=true일 때만 소스를 필터링합니다.",
@@ -434,6 +469,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "tools/list에 표시된 형식",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "글자, 숫자, 공백과 기호 . _ + - 를 사용하고 처음과 끝에는 공백을 넣지 마세요.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "허용된 폴더를 찾을 수 없습니다. 폴더를 만들거나 드라이브를 연결한 후 다시 시도하세요. 폴더:",
     "The operation failed.": "작업에 실패했습니다.",
     "Check the status before retrying.": "재시도 전에 상태를 확인하세요.",
     "The client did not cancel this job.":
@@ -459,6 +496,8 @@ export const inputErrorTexts: Readonly<
       "표시된 페이지 안에서 자르세요.",
   },
   nl: {
+    [localFontPreparationMessage]:
+      "Er ontbreken rechten ({missing}). Vraag de beheerder om een nieuwe API-sleutel voor rendering met {required} en stel deze in bij Local MCP.",
     "Accepted fields": "Toegestane velden",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Laat project en sources weg voor projecten. Vergelijk displayName en geef nextCursor door als cursor voor de volgende pagina. project filtert bronnen alleen met sources=true.",
@@ -485,6 +524,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "de indeling uit tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Gebruik letters, cijfers, spaties en de tekens . _ + - zonder spaties aan het begin of einde.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "De toegestane map is niet gevonden. Maak de map aan of sluit het station aan en probeer het opnieuw. Map:",
     "The operation failed.": "De bewerking is mislukt.",
     "Check the status before retrying.":
       "Controleer de status voordat u het opnieuw probeert.",
@@ -511,6 +552,8 @@ export const inputErrorTexts: Readonly<
       "Houd de uitsnede binnen de weergegeven pagina.",
   },
   no: {
+    [localFontPreparationMessage]:
+      "Du mangler tillatelser ({missing}). Be administratoren om en ny API-nøkkel for gjengivelse med {required} og angi den i Local MCP.",
     "Accepted fields": "Tillatte felt",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Utelat project og sources for prosjekter. Sammenlign displayName og angi nextCursor som cursor for neste side. project filtrerer bare kilder med sources=true.",
@@ -537,6 +580,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "formatet som vises i tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Bruk bokstaver, sifre, mellomrom og tegnene . _ + - uten mellomrom først eller sist.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Den tillatte mappen ble ikke funnet. Opprett mappen eller koble til stasjonen, og prøv igjen. Mappe:",
     "The operation failed.": "Handlingen mislyktes.",
     "Check the status before retrying.": "Sjekk status før du prøver igjen.",
     "The client did not cancel this job.": "Klienten avbrøt ikke denne jobben.",
@@ -559,6 +604,8 @@ export const inputErrorTexts: Readonly<
       "Hold utsnittet innenfor den viste siden.",
   },
   pl: {
+    [localFontPreparationMessage]:
+      "Brakuje uprawnień ({missing}). Poproś administratora o nowy klucz API renderowania z uprawnieniami {required} i skonfiguruj go w Local MCP.",
     "Accepted fields": "Dozwolone pola",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Dla projektów pomiń project i sources. Porównaj displayName i przekaż nextCursor jako cursor, aby kontynuować. project filtruje źródła tylko przy sources=true.",
@@ -585,6 +632,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "formatu podanego w tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Użyj liter, cyfr, spacji i znaków . _ + - bez spacji na początku ani na końcu.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Nie znaleziono dozwolonego folderu. Utwórz folder lub podłącz jego dysk i spróbuj ponownie. Folder:",
     "The operation failed.": "Operacja nie powiodła się.",
     "Check the status before retrying.": "Sprawdź stan przed ponowieniem.",
     "The client did not cancel this job.": "Klient nie anulował tego zadania.",
@@ -607,6 +656,8 @@ export const inputErrorTexts: Readonly<
       "Obszar przycięcia musi mieścić się na wyświetlonej stronie.",
   },
   pt: {
+    [localFontPreparationMessage]:
+      "Faltam permissões ({missing}). Peça ao administrador uma nova chave de API de renderização com {required} e configure-a no Local MCP.",
     "Accepted fields": "Campos aceitos",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Para buscar projetos, omita project e sources. Compare displayName e passe nextCursor como cursor para continuar. project só filtra fontes com sources=true.",
@@ -633,6 +684,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "o formato indicado em tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Use letras, dígitos, espaços e os sinais . _ + - sem espaços no início ou no fim.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "A pasta permitida não foi encontrada. Crie a pasta ou conecte a unidade e tente novamente. Pasta:",
     "The operation failed.": "A operação falhou.",
     "Check the status before retrying.":
       "Confira o estado antes de tentar novamente.",
@@ -657,6 +710,8 @@ export const inputErrorTexts: Readonly<
       "Mantenha o recorte dentro da página exibida.",
   },
   ru: {
+    [localFontPreparationMessage]:
+      "Недостаточно прав ({missing}). Запросите у администратора новый ключ API рендеринга с правами {required} и укажите его в Local MCP.",
     "Accepted fields": "Допустимые поля",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Для поиска проекта пропустите project и sources. Сверьте displayName и передайте nextCursor как cursor для продолжения. project фильтрует исходники только при sources=true.",
@@ -682,6 +737,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "формат из tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Используйте буквы, цифры, пробелы и знаки . _ + - без пробелов в начале и в конце.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Разрешённая папка не найдена. Создайте папку или подключите её диск и повторите попытку. Папка:",
     "The operation failed.": "Операция не выполнена.",
     "Check the status before retrying.": "Перед повтором проверьте состояние.",
     "The client did not cancel this job.": "Клиент не отменял это задание.",
@@ -704,6 +761,8 @@ export const inputErrorTexts: Readonly<
       "Область обрезки должна быть внутри показанной страницы.",
   },
   sv: {
+    [localFontPreparationMessage]:
+      "Behörigheter saknas ({missing}). Be administratören om en ny API-nyckel för rendering med {required} och ange den i Local MCP.",
     "Accepted fields": "Tillåtna fält",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Utelämna project och sources för projekt. Jämför displayName och ange nextCursor som cursor för nästa sida. project filtrerar källor endast med sources=true.",
@@ -730,6 +789,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "formatet som visas i tools/list",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Använd bokstäver, siffror, blanksteg och tecknen . _ + - utan blanksteg i början eller slutet.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "Den tillåtna mappen hittades inte. Skapa mappen eller anslut enheten och försök igen. Mapp:",
     "The operation failed.": "Åtgärden misslyckades.",
     "Check the status before retrying.":
       "Kontrollera status innan du försöker igen.",
@@ -753,6 +814,8 @@ export const inputErrorTexts: Readonly<
       "Håll utsnittet inom den visade sidan.",
   },
   tr: {
+    [localFontPreparationMessage]:
+      "Eksik izinler var ({missing}). Yöneticiden {required} izinlerine sahip yeni bir işleme API anahtarı isteyin ve Local MCP ayarlarına girin.",
     "Accepted fields": "Kabul edilen alanlar",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "Projeler için project ve sources alanlarını atlayın. displayName değerini karşılaştırın ve devam etmek için nextCursor değerini cursor olarak iletin. project yalnızca sources=true ile kaynakları filtreler.",
@@ -779,6 +842,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "tools/list içinde gösterilen biçim",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "Harf, rakam, boşluk ve . _ + - işaretlerini kullanın. Başta veya sonda boşluk bırakmayın.",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "İzin verilen klasör bulunamadı. Klasörü oluşturun veya sürücüsünü bağlayın, ardından yeniden deneyin. Klasör:",
     "The operation failed.": "İşlem başarısız oldu.",
     "Check the status before retrying.":
       "Tekrar denemeden önce durumu kontrol edin.",
@@ -803,6 +868,8 @@ export const inputErrorTexts: Readonly<
       "Kırpmayı gösterilen sayfanın içinde tutun.",
   },
   "zh-CN": {
+    [localFontPreparationMessage]:
+      "缺少权限（{missing}）。请让管理员签发具有 {required} 权限的新渲染 API 密钥，并在 Local MCP 中配置此密钥。",
     "Accepted fields": "可用字段",
     "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.":
       "按项目名查找时，省略 project 和 sources，核对 displayName。将 nextCursor 作为 cursor 读取下一页。project 仅在 sources=true 时用于筛选源文件。",
@@ -828,6 +895,8 @@ export const inputErrorTexts: Readonly<
     "the format shown in tools/list": "tools/list 中所示的格式",
     "Use letters, digits, spaces and . _ + - without a leading or trailing space":
       "请使用字母、数字、空格和符号 . _ + -，开头和结尾不能有空格。",
+    "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:":
+      "找不到允许的文件夹。请创建该文件夹或连接其所在的驱动器，然后重试。文件夹：",
     "The operation failed.": "操作失败。",
     "Check the status before retrying.": "重试前请检查状态。",
     "The client did not cancel this job.": "此客户端未取消任务。",

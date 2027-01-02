@@ -8,6 +8,7 @@ import {
   assertDistinctFontFaces,
   artifactStoragePath,
   registerReadyRender,
+  registerWholeRenderRetry,
 } from "@latex-renderer/database";
 import type { RenderEngine } from "../packages/contracts/src/index.js";
 import { parsePdfFontRow } from "../packages/renderer-core/src/pdf-inspection.js";
@@ -25,42 +26,9 @@ import {
   pinnedFontIds,
   pinRenderFonts,
 } from "../packages/database/src/font-selection.js";
+import { collectFonts } from "../packages/database/src/font-cleanup.js";
 import { defined } from "./helpers/assert-defined.js";
-
-const fontRoot = "apps/admin-web/node_modules/pdfjs-dist/standard_fonts";
-
-// Give the fixture a unique name so a Runtime copy can never pass this test.
-function testFont(style = "Regular", editNames?: (table: Buffer) => void) {
-  const data = readFileSync(join(fontRoot, "LiberationSans-" + style + ".ttf"));
-  function sum(bytes: Buffer) {
-    let total = 0;
-    for (let i = 0; i < bytes.length; i += 4)
-      total = (total + bytes.readUInt32BE(i)) >>> 0;
-    return total;
-  }
-  const name = data.indexOf("name");
-  const start = data.readUInt32BE(name + 8);
-  const table = data.subarray(
-    start,
-    start + Math.ceil(data.readUInt32BE(name + 12) / 4) * 4,
-  );
-  for (let i = 6; i < 6 + 12 * table.readUInt16BE(2); i += 12) {
-    if (![1, 3, 4, 6, 16].includes(table.readUInt16BE(i + 6))) continue;
-    const offset = table.readUInt16BE(4) + table.readUInt16BE(i + 10);
-    const record = table.subarray(offset, offset + table.readUInt16BE(i + 8));
-    const wide = table.readUInt16BE(i) !== 1;
-    const encode = (s: string) =>
-      wide ? Buffer.from(s, "utf16le").swap16() : Buffer.from(s);
-    const at = record.indexOf(encode("Liberation"));
-    if (at >= 0) encode("SampleType").copy(record, at);
-  }
-  editNames?.(table);
-  data.writeUInt32BE(sum(table), name + 4);
-  const adjust = data.readUInt32BE(data.indexOf("head") + 8) + 8;
-  data.writeUInt32BE(0, adjust);
-  data.writeUInt32BE((0xb1b0afba - sum(data)) >>> 0, adjust);
-  return data;
-}
+import { fontRoot, testFont } from "./helpers/fonts.js";
 
 it("reads format 1 names and bounds the language tag directory, strings and references", () => {
   const tagged = (damage?: (table: Buffer, end: number) => void) =>
@@ -372,6 +340,76 @@ it("pins a revision and its Jobs, rejects conflicts and only mounts the chosen c
   expect(() => store.change(userId, font.id, "delete")).toThrow(/revision/);
 });
 
+it("deletes a font after its Project and the Jobs that pinned it are gone", async () => {
+  const { f, db, store, userId, actor, projectId, source, queue, font } =
+    await setup();
+  const projects = new ProjectOperations(db);
+  const sourceId = await source(font.filename);
+  const job = queue(sourceId, "lualatex", [font.id]);
+  const blocked = () =>
+    db.fonts.families(userId, "private", "", 50)[0]?.deleteBlocked;
+  db.raw.prepare("UPDATE users SET role='admin' WHERE id=?").run(userId);
+
+  // A revision of another Project keeps its own pin.
+  const other = projects.create(actor, "Other").id;
+  const kept = projects.attachRevision(actor, {
+    projectId: other,
+    sourceId,
+    entrypoint: "main.tex",
+    displayName: "Kept",
+    originalFilename: "test.zip",
+    outputs: ["pdf"],
+    engine: "lualatex",
+    fontIds: [font.id],
+  });
+  projects.delete(actor, projectId);
+  expect(revisionFontIds(db, kept.id)).toEqual([font.id]);
+  projects.delete(actor, other);
+  expect(
+    db.raw.prepare("SELECT count(*) AS n FROM revision_fonts").get()?.n,
+  ).toBe(0);
+  expect(
+    db.raw
+      .prepare("SELECT font_selection FROM project_revisions WHERE id=?")
+      .get(job.revision)?.font_selection,
+  ).toBe(font.id);
+
+  // The accepted Job and its retry still use and protect the font.
+  expect(blocked()).toBe("in-use");
+  expect(() => store.change(userId, font.id, "delete")).toThrow(/job/);
+  await expect(renderFonts(db, f.storage, job.id)).resolves.toHaveLength(1);
+  db.raw.prepare("UPDATE jobs SET status='failed' WHERE id=?").run(job.id);
+  const { id: retry } = db.transaction(() =>
+    registerWholeRenderRetry(
+      db,
+      {
+        rendererVersion: f.config.image,
+        maxOutputBytes: 1024 ** 2,
+        maxQueueLength: 10,
+        maxUserStorageBytes: 20000000,
+      },
+      {
+        originalId: job.id,
+        timestamp: nowIso(),
+        notRetryable: "Not retryable",
+        sourceUnavailable: () => new Error("Source unavailable") as never,
+      },
+    ),
+  );
+  await expect(renderFonts(db, f.storage, retry)).resolves.toHaveLength(1);
+  expect((await store.diagnose(userId)).findings).toEqual([]);
+
+  db.raw.prepare("DELETE FROM jobs WHERE id=?").run(retry);
+  db.raw.prepare("DELETE FROM jobs WHERE id=?").run(job.id);
+  expect(blocked()).toBeUndefined();
+  store.change(userId, font.id, "delete");
+  const before = db.jobs.storageUsageForUser(userId);
+  collectFonts(db.raw, f.storage, new Set(), nowIso(), 100);
+  expect(db.jobs.storageUsageForUser(userId)).toBeLessThan(before);
+  expect(db.raw.prepare("SELECT 1 FROM font_versions").get()).toBeUndefined();
+  expect((await store.diagnose(userId)).findings).toEqual([]);
+});
+
 it("selects a shared family with four static styles and checks each face on retry", async () => {
   const { f, db, store, userId, font, declaration, source, queue } =
     await setup();
@@ -665,9 +703,7 @@ it.skipIf(!extended).each(["lualatex", "xelatex"] as const)(
     for (const file of ["Features.otf", "Pair.ttc"])
       fonts.push(await fixture(file));
     // Neither engine opens a collection by an .otc name.
-    await expect(fixture("Pair.otc")).rejects.toMatchObject({
-      code: "INVALID_FONT",
-    });
+    expect((await fixture("Pair.otc")).filename).toBe("Pair.ttc");
     fonts.push(await fixture("Pair.otc", "PairCFF.ttc"));
     const sourceId = await document(String.raw`\documentclass{article}
 \usepackage{fontspec,unicode-math}

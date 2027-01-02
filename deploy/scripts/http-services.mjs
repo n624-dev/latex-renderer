@@ -852,6 +852,33 @@ function systemdUnitMessage(unit, since, journal, timeout) {
 // of them together share one bounded budget.
 export const RESUME_DIAGNOSTIC_BUDGET_MS = 15_000;
 
+// The minimal recovery snapshot also imports the HTTP activation helpers.
+// Only standalone reconciliation needs the installation store.
+async function requireReconcileIdle(settingsRoot) {
+  const { ServerInstallStore, installationJournalSlots } =
+    await import("./server-install-store.mjs");
+  const store = new ServerInstallStore(
+    join(settingsRoot, "installation-transaction"),
+    installationJournalSlots,
+  );
+  const auth = join(settingsRoot, "authentication-transaction/journal.json");
+  try {
+    await store.checkSetupJournals();
+    lstatSync(auth);
+  } catch (error) {
+    if (
+      error.code === "ENOENT" &&
+      error.syscall === "lstat" &&
+      error.path === auth
+    )
+      return;
+  }
+  throw Object.assign(
+    new Error("RECOVERY_REQUIRED: recover the pending setup transaction first"),
+    { code: "RECOVERY_REQUIRED" },
+  );
+}
+
 // The standalone reconciliation command owns its own lock. Setup transactions
 // reuse the preparation, engine and activation steps under their existing lock.
 export async function reconcileHttpServices({
@@ -867,23 +894,7 @@ export async function reconcileHttpServices({
 } = {}) {
   const lock = await acquire();
   try {
-    for (const name of [
-      "installation-transaction",
-      "authentication-transaction",
-    ]) {
-      try {
-        lstatSync(join(settingsRoot, name, "journal.json"));
-      } catch (error) {
-        if (error.code === "ENOENT") continue;
-        throw error;
-      }
-      throw Object.assign(
-        new Error(
-          "RECOVERY_REQUIRED: recover the pending setup transaction first",
-        ),
-        { code: "RECOVERY_REQUIRED" },
-      );
-    }
+    await requireReconcileIdle(settingsRoot);
     const enabled = httpActivationEnabled({ source, values });
     const compactCapable = existsSync(
       join(source, "deploy/scripts/updater-socket-v1.mjs"),
@@ -938,6 +949,7 @@ export async function reconcileHttpServices({
     const attemptedStarts = new Set();
     // Only systemd messages from this reconciliation explain its failures.
     const startedAt = Math.floor(now() / 1000);
+    await requireReconcileIdle(settingsRoot);
     using refresh = refreshTimerGuard(run, settingsRoot);
     try {
       refresh.pause();

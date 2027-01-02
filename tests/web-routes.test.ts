@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import { createWebApp } from "../apps/admin-web/src/app.js";
+import { escapeHtml } from "../apps/admin-web/src/templates-shared.js";
 import { appCatalog } from "../apps/admin-web/src/app-messages.js";
 import { adminRenderMessageKeys } from "../apps/admin-web/src/assets/admin-render-messages.js";
 import { adminPageRoutes } from "../apps/admin-web/src/browser-pages.js";
@@ -27,9 +28,57 @@ const bytes = new TextEncoder().encode("test"),
     adminOpenApi: bytes,
   };
 describe("unified web", () => {
+  it("isolates branding per document without modifying guide text or cached scripts", async () => {
+    const name = 'مدرسة </title><script>bad()</script> & "$&"';
+    const icon = "/auth/branding/" + "a".repeat(64) + ".png";
+    const app = createWebApp(
+      dist,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => Promise.resolve({ name, icon, touch: icon }),
+    );
+    for (const path of [
+      "/login/",
+      "/login/recovery/",
+      "/admin/",
+      "/app/",
+      "/app/projects/project_" + "a".repeat(32) + "/edit/",
+    ]) {
+      const html = await (await app.request(path)).text();
+      expect(html).not.toContain("<script>bad()");
+      expect(html).toContain("&lt;script&gt;bad()&lt;/script&gt;");
+      if (!path.endsWith("/edit/")) {
+        const fullName =
+          "مدرسة &lt;/title&gt;&lt;script&gt;bad()&lt;/script&gt; &amp; &quot;$&amp;&quot;";
+        expect(html).toContain(`<bdi title="${fullName}">${fullName}</bdi>`);
+      }
+      expect(html).toContain('rel="apple-touch-icon" href="' + icon + '"');
+    }
+    expect(await (await app.request("/en/docs/")).text()).not.toContain(icon);
+  });
+  it.each(displayLocales)(
+    "uses the same sign-out details label in %s across account menus",
+    async (locale) => {
+      const app = createWebApp(dist);
+      const label = escapeHtml(appCatalog(locale).showTechnicalDetails);
+      for (const [path, output] of [
+        ["/app/projects/", "app-error"],
+        ["/admin/users/", "error"],
+        ["/admin/docs/", "session-error"],
+      ] as const) {
+        const html = await (
+          await app.request(path + "?locale=" + locale)
+        ).text();
+        expect(html).toContain(`data-technical-label="${label}"`);
+        expect(html).toContain(`<div id="${output}" role="alert"></div>`);
+      }
+    },
+  );
   it("only marks matching asset bytes immutable during updates", async () => {
     const app = createWebApp(dist);
-    for (const path of ["/docs/", "/en/docs/", "/app/", "/admin/"]) {
+    for (const path of ["/docs/", "/en/docs/", "/login/", "/app/", "/admin/"]) {
       const page = await app.request(path);
       expect(page.headers.get("cache-control")).toContain("no-store");
       const html = await page.text();
@@ -51,6 +100,28 @@ describe("unified web", () => {
           "public, max-age=31536000, immutable",
         );
         const previous = await app.request(url.replace(hash, "0".repeat(24)));
+        if (/^\/(app|admin)\/assets\/.*\.js\?/.test(url)) {
+          expect(html).toContain(
+            `integrity="sha256-${createHash("sha256").update(content).digest("base64")}"`,
+          );
+          expect(previous.status).toBe(404);
+          expect(previous.headers.get("cache-control")).toContain("no-store");
+          expect(await previous.text()).toBe("");
+          continue;
+        }
+        if (!url.includes("?")) {
+          expect(previous.status).toBe(404);
+          expect(previous.headers.get("cache-control")).toContain("no-store");
+          if (!url.endsWith("/favicon.svg")) {
+            const legacy = url.replace("/" + hash + "/", "/");
+            const stale = await app.request(legacy + "?v=previous");
+            expect(stale.headers.get("cache-control")).toBe(
+              "public, max-age=0, must-revalidate",
+            );
+            expect(await stale.text()).toBe(content);
+          }
+          continue;
+        }
         expect(previous.headers.get("cache-control")).toBe(
           "public, max-age=0, must-revalidate",
         );
@@ -70,12 +141,50 @@ describe("unified web", () => {
     const app = createWebApp(dist);
     for (const path of ["/", "/docs/", "/app/", "/admin/"]) {
       const page = await app.request(path);
-      expect(await page.text()).toContain('href="/favicon.svg"');
+      const html = await page.text();
+      const iconPath = /rel="icon"[^>]*href="([^"]+)"/.exec(html)?.[1];
+      if (!iconPath) throw new Error("Missing icon");
+      expect(html).toContain('<img src="' + iconPath + '"');
+      const versioned = await app.request(iconPath);
+      const svg = await versioned.text();
+      expect(svg).toBe(await (await app.request("/favicon.svg")).text());
+      expect(iconPath).toBe(
+        "/assets/" +
+          createHash("sha256").update(svg).digest("hex").slice(0, 24) +
+          "/favicon.svg",
+      );
+      expect(versioned.headers.get("cache-control")).toBe(
+        "public, max-age=31536000, immutable",
+      );
     }
     const icon = await app.request("/favicon.svg");
     expect(icon.status).toBe(200);
     expect(icon.headers.get("content-type")).toBe("image/svg+xml");
     expect(await icon.text()).toContain("<svg");
+    const tag = icon.headers.get("etag");
+    if (!tag) throw new Error("Missing favicon ETag");
+    for (const method of ["GET", "HEAD"]) {
+      for (const value of [tag, '"other", W/' + tag, "*"]) {
+        const cached = await app.request("/favicon.svg", {
+          method,
+          headers: { "If-None-Match": value },
+        });
+        expect(cached.status).toBe(304);
+        expect(cached.headers.get("etag")).toBe(tag);
+        expect(cached.headers.get("cache-control")).toBe(
+          "public, max-age=300, must-revalidate",
+        );
+        expect(await cached.text()).toBe("");
+      }
+      const changed = await app.request("/favicon.svg", {
+        method,
+        headers: { "If-None-Match": '"other"' },
+      });
+      expect(changed.status).toBe(200);
+      expect(changed.headers.get("cache-control")).toBe(
+        "public, max-age=300, must-revalidate",
+      );
+    }
   });
 
   it("serves public, documentation, and admin pages", async () => {
@@ -107,7 +216,6 @@ describe("unified web", () => {
       "/assets/icons/Lucide-LICENSE.txt",
       "/assets/icons/chevron.svg",
       "/admin/sources/",
-      "/admin/render/",
       "/admin/docs/",
       "/downloads/",
       "/app/",
@@ -167,27 +275,20 @@ describe("unified web", () => {
     expect(renderPage).not.toContain("Access保護領域");
     expect(renderPage).not.toContain("短命ticket");
     expect(renderPage).not.toContain("SHA-256");
-    const adminRedirect = await app.request("/admin/render?locale=en", {
-      redirect: "manual",
-    });
-    expect(adminRedirect.status).toBe(308);
-    expect(adminRedirect.headers.get("location")).toBe(
-      "/admin/render/?locale=en",
+    for (const path of ["/admin/render", "/admin/render/"]) {
+      const query = "?locale=en&file=a%26b&file=b";
+      const response = await app.request(path + query, { redirect: "manual" });
+      expect(response.status).toBe(308);
+      expect(response.headers.get("location")).toBe("/app/" + query);
+    }
+    expect(
+      await (await app.request("/admin/jobs/?locale=en")).text(),
+    ).not.toContain("/admin/render/");
+    expect(renderPage).not.toMatch(
+      /render-target|render-now|create-source-ref|admin-phone|admin-link/,
     );
-    const adminRender = await (
-      await app.request("/admin/render/?locale=en")
-    ).text();
-    expect(adminRender).toContain("<h1>Batch conversion</h1>");
-    expect(adminRender).toContain("1. Select files");
-    expect(adminRender).toContain(
-      'src="/admin/assets/render.js?locale=en&amp;v=',
-    );
-    const script = await (
-      await app.request("/admin/assets/render.js?locale=en")
-    ).text();
-    expect(script).toContain("Select a render key");
     expect((await app.request("/app/assets/app.js")).status).toBe(200);
-    expect((await app.request("/admin/assets/render.js")).status).toBe(200);
+    expect((await app.request("/admin/assets/render.js")).status).toBe(404);
     expect((await app.request("/assets/render.js")).status).toBe(404);
   });
   it("uses explicit locale, device preference, browser locale and English fallback in order", async () => {
@@ -230,7 +331,7 @@ describe("unified web", () => {
     expect(french).toContain('<html lang="fr">');
     expect(french).toContain('href="/en/docs/web/"');
     expect(french).toMatch(
-      /data-index-url="\/fr\/assets\/docs-search\.json\?v=[a-f0-9]{24}"/,
+      /data-index-url="\/fr\/assets\/[a-f0-9]{24}\/docs-search\.json"/,
     );
     const japanese = await (
       await app.request("/docs/web/", {
@@ -255,7 +356,7 @@ describe("unified web", () => {
       page = await (await app.request("/login/")).text(),
       script = await app.request("/assets/login.js"),
       css = await (await app.request("/assets/styles.css")).text();
-    expect(page).toContain('src="/assets/login.js"');
+    expect(page).toMatch(/src="\/assets\/[a-f0-9]{24}\/login\.js"/);
     expect(page).toContain('id="login-methods"');
     expect(page).not.toContain('id="password-login"');
     expect(page).not.toContain('id="external-login"');
@@ -272,7 +373,7 @@ describe("unified web", () => {
       "/downloads/windows/install.ps1",
     );
   });
-  it.each(["settings", "backups", "notifications"])(
+  it.each(["settings", "backups", "notifications", "fonts"])(
     "serves the %s view with the shared navigation",
     async (view) => {
       const app = createWebApp(dist);
@@ -327,6 +428,19 @@ describe("unified web", () => {
       );
     }
   });
+  it("keeps sign-in and API guides outside the session gate", async () => {
+    const app = createWebApp(dist);
+    for (const path of [
+      "/login/",
+      "/en/docs/",
+      "/en/docs/api/",
+      "/admin/docs/",
+    ]) {
+      const response = await app.request(path);
+      expect(response.status).toBe(200);
+      expect(await response.text()).not.toContain('id="session-content"');
+    }
+  });
   it("keeps administrator assets on the Access-protected namespace", async () => {
     const app = createWebApp(dist);
     const page = await app.request("/admin/");
@@ -346,11 +460,12 @@ describe("unified web", () => {
       const app = createWebApp(dist);
       const pages = [
         ...Object.entries(adminPageRoutes),
-        ["/admin/render/", "admin-render"],
         ["/app/", "render"],
         ["/app/history/", "history"],
+        [`/app/sources/source_${"a".repeat(32)}/`, "source"],
         [`/app/jobs/job_${"a".repeat(32)}/`, "history"],
         ["/app/projects/", "projects"],
+        [`/app/projects/project_${"a".repeat(32)}/`, "projects"],
         ["/app/storage/", "storage"],
         ["/app/fonts/", "fonts"],
         [`/app/projects/project_${"a".repeat(32)}/storage/`, "storage"],
@@ -364,6 +479,9 @@ describe("unified web", () => {
           /<script[^>]* type="module" src="([^"]+)"/,
         )?.[1];
         if (!source) throw new Error(`Missing controller for ${path}`);
+        expect(html).toMatch(
+          /<div id="session-content" hidden inert><a class="skip-link"[\s\S]*<main id="main-content"[\s\S]*<\/main>(?:<\/div>){1,2}<script/,
+        );
         expect(html).toContain(`<html lang="${locale}">`);
         expect(html).not.toMatch(/<script\b[^>]*>(?!<\/script>)/);
         expect(page.headers.get("content-security-policy")).toMatch(
@@ -373,13 +491,20 @@ describe("unified web", () => {
           source.replaceAll("&amp;", "&"),
           "https://renderer.example",
         );
-        expect(url.searchParams.get("page")).toBe(
-          view === "admin-render" ? null : view,
-        );
+        expect(url.searchParams.get("page")).toBe(view);
         const response = await app.request(url);
         expect(response.status).toBe(200);
         expect(response.headers.get("cache-control")).toContain("immutable");
         const script = await response.text();
+        expect(html).toContain(
+          `integrity="sha256-${createHash("sha256").update(script).digest("base64")}"`,
+        );
+        const staleUrl = new URL(url);
+        staleUrl.searchParams.set("v", "another-release");
+        const stale = await app.request(staleUrl);
+        expect(stale.status).toBe(404);
+        expect(stale.headers.get("cache-control")).toContain("no-store");
+        expect(await stale.text()).toBe("");
         expect(url.searchParams.get("v")).toBe(
           createHash("sha256").update(script).digest("hex").slice(0, 24),
         );
@@ -390,11 +515,35 @@ describe("unified web", () => {
         if (!json) throw new Error(`Missing controller data for ${path}`);
         const config = JSON.parse(json) as Record<string, unknown>;
         const isApp = path.startsWith("/app/");
-        const hasUpload = view === "admin-render" || view === "render";
+        if (path === "/admin/fonts/" || path === "/app/fonts/") {
+          const title = isApp
+            ? appCatalog(locale).fonts
+            : adminCatalog(locale).fonts;
+          expect(html).toContain(`<h1>${title}</h1>`);
+          expect(
+            html
+              .replaceAll(' class="item"', "")
+              .split(`href="${path}" aria-current="page"`),
+          ).toHaveLength(3);
+        }
+        if (path === "/app/environment/") {
+          expect(html.split('href="/app/fonts/"')).toHaveLength(3);
+          expect(html.split("<main")[1]).not.toContain('href="/app/fonts/"');
+        }
+        const hasUpload = view === "render";
         const labels =
           isApp || hasUpload
             ? (config.messages as Record<string, unknown>)
             : config;
+        if (path === "/admin/fonts/") {
+          const fontLabels = labels.fontLabels as Record<string, string>;
+          expect(fontLabels).toMatchObject({
+            fontEveryone: appCatalog(locale).fontEveryone,
+            fontAuto: appCatalog(locale).fontAuto,
+            fontShareAccess: appCatalog(locale).fontShareAccess,
+          });
+          delete labels.fontLabels;
+        }
         if (hasUpload) expect(config.upload).toEqual(uploadCatalog(locale));
         else expect(config).not.toHaveProperty("upload");
         if (view === "audit") {
@@ -412,8 +561,98 @@ describe("unified web", () => {
         expect(labels).toEqual(
           Object.fromEntries(keys.map((key) => [key, catalog[key]])),
         );
-        if (view === "admin-render")
-          expect(keys).toEqual(adminRenderMessageKeys);
+        // A missing key in the generated subset is invisible to catalogue parity checks.
+        if (view === "source" || view === "projects" || view === "render")
+          expect(keys).toEqual(
+            expect.arrayContaining([
+              "checkFonts",
+              "fontSample",
+              "fontSampleLimit",
+              "fontChecked",
+              "fontMissingGlyphs",
+              "fontChoose",
+              "fontTexAdvice",
+              "fontNoDiagnosis",
+            ]),
+          );
+        if (view === "history" || view === "projects" || view === "render")
+          expect(keys).toEqual(
+            expect.arrayContaining([
+              "pinnedFonts",
+              "fontVersionsUnknown",
+              "rerunFontPins",
+              "fontVersion",
+              "notRecorded",
+            ]),
+          );
+        if (view === "dashboard" || view === "system")
+          expect(keys).toEqual(
+            expect.arrayContaining([
+              "resourceQueuedStale",
+              "resourcePartial",
+              "fontsourcePaused",
+              "paused",
+              "waitingForRunningJobsToFinish",
+              "fonts",
+            ]),
+          );
+        if (path === "/admin/fonts/")
+          expect(keys).toEqual(
+            expect.arrayContaining([
+              "fontFetchHeading",
+              "fontWeeklyOwners",
+              "fontRemovalRetry",
+              "fontFetchConflict",
+              "fontLease",
+              "fontRetired",
+              "fontLastDeferral",
+              "fontsourcePaused",
+            ]),
+          );
+        if (view === "system")
+          expect(keys).toEqual(
+            expect.arrayContaining([
+              "serviceStandby",
+              "healthIdle",
+              "pauseHelp",
+              "healthWaiting",
+              "resourceNotMeasured",
+              "resourceCondition",
+              "resourceBelow",
+              "resourceNoReading",
+              "storageReadingMissing",
+              "storageAlertThreshold",
+              "storageDataArea",
+              "activeSigningKey",
+              "httpsSetupPending",
+              "httpsReloadPending",
+              "httpsConflict",
+              "httpsRecover",
+            ]),
+          );
+        if (view === "notifications")
+          expect(keys).toEqual(
+            expect.arrayContaining(
+              Object.keys(catalog).filter((key) => key.startsWith("font_")),
+            ),
+          );
+        if (view === "tex")
+          expect(keys).toEqual(
+            expect.arrayContaining([
+              "texSecurityAwaitingEvidence",
+              "texSecurityNoApplicableAdvisory",
+              "texAdvisoryFailed",
+              "texFixFailed",
+              "texRecoveryPause",
+            ]),
+          );
+        if (view === "render") {
+          const batch = config.batch as Record<string, string>;
+          expect(Object.keys(batch)).toEqual(adminRenderMessageKeys);
+          for (const key of adminRenderMessageKeys)
+            expect(batch[key]).toBe(adminCatalog(locale)[key]);
+          expect(html).toContain(appCatalog(locale).selectFiles);
+        } else expect(config).not.toHaveProperty("batch");
         if (isApp && locale !== "en")
           expect(script).not.toContain(
             appCatalog("en").theServerReturnedHttpStatus,
@@ -437,7 +676,6 @@ describe("unified web", () => {
     const app = createWebApp(dist);
     for (const path of [
       "/admin/assets/admin.js?page=dashboard",
-      "/admin/assets/render.js",
       "/app/assets/app.js?page=render",
     ]) {
       const url = new URL(path, "https://renderer.example");

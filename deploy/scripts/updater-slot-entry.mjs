@@ -245,17 +245,41 @@ function systemctl(action, operation, args) {
     target,
   ];
 
-  if (
-    action === "backup" &&
-    operation === "request" &&
-    /^latex-renderer-backup(?:-verify)?\.service$/.test(target) &&
-    matches(
-      ["--no-block", "start", target],
-      ["show", "--property=ActiveState,Result", target],
-      ["show", "--property=ActiveState,Result,InvocationID", target],
+  if (action === "backup" && operation === "request") {
+    if (
+      matches(
+        [
+          "show",
+          "--property=ActiveState,Result,InvocationID,OnSuccess",
+          "latex-renderer-backup.service",
+        ],
+        [
+          "show",
+          "--timestamp=us",
+          "--property=ActiveState,Result,InvocationID,InactiveExitTimestamp,LoadState",
+          "latex-renderer-backup-verify.service",
+        ],
+      )
     )
-  )
-    return;
+      return;
+    if (
+      matches([
+        "show",
+        "--property=LoadState,UnitFileState,ActiveState,NextElapseUSecRealtime",
+        "latex-renderer-backup.timer",
+      ])
+    )
+      return;
+    if (
+      /^latex-renderer-backup(?:-verify)?\.service$/.test(target) &&
+      matches(
+        ["--no-block", "start", target],
+        ["show", "--property=ActiveState,Result", target],
+        ["show", "--property=ActiveState,Result,InvocationID", target],
+      )
+    )
+      return;
+  }
   if (
     ["install", "helper"].includes(action) &&
     matches(["daemon-reload"], managerPid)

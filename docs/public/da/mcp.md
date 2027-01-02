@@ -4,10 +4,10 @@ category: AI og MCP
 title: AI-forbindelser (Dette websted)
 description: Forbind Remote MCP via OAuth, eller arbejd direkte med lokale filer via Local MCP.
 navOrder: 45
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "ea0563d1d2cb"
-translatedFrom: "604efe4c6957"
+revision: "6f2925d2cb0b"
+translatedFrom: "62b7e0f30181"
 ---
 
 Følg disse trin, hvis du har en konto på dette websted. [AI-forbindelser (Egen server)](/da/docs/ai-connections/)
@@ -33,6 +33,7 @@ Standardvalgene er `mcp:read` og `mcp:render`.
 - **Opret, rediger og konverter dokumenter** (`mcp:render`) — Appen kan også tilføje og fjerne filer i dokumentet.
 - **Tillad at stoppe konverteringer** (`mcp:cancel`) — Appen kan stoppe både ventende og igangværende konverteringer.
 - **Tillad sletning af projekter og konverteringsresultater** (`mcp:delete`) — Appen kan også slette revisioner, ændre hvor længe resultaterne gemmes og vælge den endelige version.
+- **Tillad hentning og registrering af personlige skrifttyper** (`mcp:fonts:prepare`) — Appen kan finde skrifttyper på Google Fonts og andre websteder og tilføje dem til personlig brug. Hvis du ikke markerer feltet, vises de tilhørende værktøjer ikke på listen. Som standard er feltet ikke markeret.
 
 Vælg separat i Renderer, om appen må annullere job eller slette gemte projekter og resultater. Begge valg er slået fra som standard. Sletning kræver adgang til læsning eller rendering, som du kan give samtidig. Opret forbindelse igen for at tilføje tilladelser. Kun tilladte værktøjer vises. Opdater listen i appen, hvis den er forældet. Hvis du bliver bedt om at vælge en tilladelse, skal du gå tilbage og vælge en.
 
@@ -156,6 +157,7 @@ Send dokumentteksten til assistenten for at generere PDF og SVG, diagnosticere f
 > - **Identitet og rettigheder.** `get_profile` returnerer kun et stabilt, uigennemsigtigt ID for den godkendte bruger. Det er uændret ved tokenfornyelse og genforbindelse og indeholder ikke mailadresse eller vist navn. Hvert værktøj angiver sine OAuth-adgangsomfang i listen og kontrollerer dem ved udførelse.
 > - **Projekter og versioner.** Opret målprojektet med `create_project`, og gem det klargjorte input som fast version med `attach_project_revision`. Rediger med `update_project_file` eller `delete_project_file` for at registrere nyt input og ny version samlet og bevare den tidligere. `render_project_revision` opretter en konvertering tilknyttet historikken. Projekterne tilhørende en bruger deles med webappen, CLI og det offentlige API. Det kan kombineres med midlertidige input og job. Slet kun efter udtrykkelig anmodning fra brugeren.
 > - **Tidlig PDF og nye SVG-forsøg.** Hent PDF-filen, så snart den er endelig. `stages.pdf` og `stages.svg` beskriver hver fase, mens jobstatus viser det samlede resultat. Hvis kun SVG fejler, gentager `retry_svg_render` udtrækket og bevarer PDF, job-ID og input. Brug samme `idempotencyKey`, når du sender den samme forespørgsel igen, og en anden værdi ved et nyt forsøg. Der er højst 8 forsøg inklusive det første, uden forlængelse af PDF-filens opbevaringstid. Brug `retry_render` til ældre job uden kontrolpunkt. I `get_render_diagnostics` skal du angive `stage` som `pdf` eller `svg` for at læse loggen for hver fase. Udelades værdien, prioriteres SVG-fejlen.
+> - **`create_render`** Gengiver `inlineSource` (kort LaTeX). Eget `sourceId` eller ejerbegrænset `sourceRef` accepteres også. Lokale filstier accepteres ikke. `inlineSource` modtager højst 65.536 byte TeX i UTF-8. Større input eller flere filer kræver `create_source` eller upload i dele. `outputs` er en valgfri liste, som standard `["pdf"]`. `pdf` er påkrævet og `svg` er valgfrit. Ingen dubletter.
 > - For `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` kan du hente resultatet med samme input og `idempotencyKey` inden for 24 timer. Derefter får du `IDEMPOTENCY_EXPIRED` indtil dag syv. Brug en ny nøgle til nye handlinger. `retry_render` virker for udløbne job med tilgængelig kilde. Frigør plads ved `STORAGE_PRESSURE` (`503`).
 > - **Forhåndsvisninger og ressourcer.** Først genereres kun den første side. Bed om flere med `get_render_preview` eller forhåndsvisningsressourcen. Hvis en side klargøres, så gentag anmodningen for samme job og side. Ældre job med alle sider genereret understøttes også. `previewPages` og PDF-filens `pageCount` viser det samlede sideantal. Fillisten viser kun faktiske størrelser og SHA-256 for eksisterende filer. Klienter med understøttelse kan hente hele PDF-filer, logfiler og SVG-filer via ressourcer. Se [MCP-resultater og ressourcer](/da/docs/reference/#mcpの結果とresource).
 > - **Arbejdsgang og miljøsøgning.** Uden at åbne webappen kan du følge `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` eller `get_render_preview` → ret input → `retry_render` eller ny konvertering → læs ressourcen. Weblinket er til brugerens gennemsyn. Se de tilgængelige motorer og outputformater med `get_renderer_capabilities`. Standardmotoren er `lualatex`. Søgning efter pakker og skrifttyper giver højst 50 resultater og en markør, hvis der er flere.
@@ -184,6 +186,8 @@ Angiv `idempotencyKey` i `create_project`. Hvis svaret udebliver, så prøv igen
 | [AI-forbindelser](/da/docs/ai-connections/) | Godkendelse pr. forbindelse | Oprette, gengive og hente |
 
 Tjek værktøjerne og `get_renderer_capabilities`. Lokalt viser rapporten tilgængelighed og alternativer med enhver aktiv gengivelsesnøgle. Uden rapport er understøttelsen ukendt. Miljø og ZIP-grænser kræver `render:create`. Se tilladelserne nedenfor.
+
+`render:fonts:prepare` — Local MCP må kun hente og registrere nøgleejerens private skrifttyper. Uden dette valg vises værktøjet ikke på listen. Værktøjet kræver også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøgler får ikke tilladelsen ved nøgleskift, opdatering eller genoprettelse af forbindelsen. [Ændrede tilladelser siden v1.12.2 Stable](/da/docs/updates/#permission-changes)
 
 ## Arbejd med lokale filer {#ローカルファイルを直接扱う}
 
@@ -278,6 +282,14 @@ Læs `get_authoring_guide`, `local`. Tjek diagnostik og alle sider (`get_render_
 
 ## Ekstra skrifttyper {#追加フォント}
 
+**`prepare_personal_fonts`** — `search` søger efter navn eller ejer/lager på GitHub. `select` kontrollerer indeks fra 0 og `subset` for Fontsource. `confirm` registrerer til eget brug med seneste `reference` og `digest`. `result` giver `fontIds` til konvertering.
+
+Remote MCP og offentlig MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Download kræver administratorens tilladelse og dit aktive valg. Du kan kun tilføje skrifttyper til eget brug. Når du er tilsluttet, skal du ikke godkende på en særskilt side.
+
+Google Fonts, GitHub Releases, Fontsource — [Indstillinger og krav til skrifttyper](/da/docs/server-setup/#font-status)
+
 I Local MCP viser `operationAvailability`, om du kan søge i kørselsmiljøet (`search_fonts`), se listen og oplysningerne om registrerede skrifttyper (`search_fonts.registered`) og kontrollere afhængigheder (`search_fonts.check`). Kald `search_fonts` i alle tre tilfælde.
 
 Brug collection=registered uden query for at se ID’er til fontIds. `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). Brug referencer fra samme forbindelse i `fontIds` på den offentlige gateway.
@@ -293,6 +305,8 @@ Regular og Bold i samme familie kan have hver sin fil. Brug entydige filnavne og
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 Kontrollér skrifttyper ved at kalde `search_fonts` med `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` eller `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` og læse `report`.
+
+Tilføj `"diagnosis":{"characters":"A字"}` i `check`. Resultaterne vises i samme rækkefølge i `report.diagnosis.items`. Eksempelteksten er valgfri (højst 32 UTF-16-kodeenheder). Tjek TeX-miljøet, hvis du ser `tex_environment`. Ingen skrifttyper hentes eller vælges. `check_fonts` tjekker kun navnene på installerede skrifttyper.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

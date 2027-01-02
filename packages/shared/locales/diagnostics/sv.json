@@ -1,4 +1,5 @@
 {
+  "Missing permissions ({missing}). Ask an administrator to issue a new render API key with {required} and configure Local MCP to use it.": "Behörigheter saknas ({missing}). Be administratören om en ny API-nyckel för rendering med {required} och ange den i Local MCP.",
   "Accepted fields": "Tillåtna fält",
   "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.": "Utelämna project och sources för projekt. Jämför displayName och ange nextCursor som cursor för nästa sida. project filtrerar källor endast med sources=true.",
   "Chunk does not match the accepted Source data or offset": "Blockets data eller position stämmer inte med den mottagna källan",
@@ -398,11 +399,19 @@
   "a string matching the pattern in tools/list": "en textsträng som följer mönstret i tools/list",
   "the format shown in tools/list": "formatet som visas i tools/list",
   "Use letters, digits, spaces and . _ + - without a leading or trailing space": "Använd bokstäver, siffror, blanksteg och tecknen . _ + - utan blanksteg i början eller slutet.",
+  "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:": "Den tillåtna mappen hittades inte. Skapa mappen eller anslut enheten och försök igen. Mapp:",
   "The operation failed.": "Åtgärden misslyckades.",
   "Check the status before retrying.": "Kontrollera status innan du försöker igen.",
   "If acceptance is uncertain, repeat the same request with the same key within 24 hours.": "Om mottagandet är osäkert, upprepa samma begäran med samma nyckel inom 24 timmar.",
   "The client did not cancel this job.": "Klienten avbröt inte det här jobbet.",
   "This resource is invalid or unavailable.": "Resursen är ogiltig eller otillgänglig.",
   "Use the protected download link.": "Använd den skyddade hämtningslänken.",
-  "The files changed or expired. Request a new link with {tool}.": "Filerna har ändrats eller gått ut. Begär en ny länk med {tool}."
+  "The files changed or expired. Request a new link with {tool}.": "Filerna har ändrats eller gått ut. Begär en ny länk med {tool}.",
+  "Cannot reach the font provider. Try again later.": "Det går inte att nå leverantören. Försök igen senare.",
+  "Font downloads are busy. Try again later.": "För många förfrågningar. Försök igen senare.",
+  "Font not found. Choose another font.": "Typsnittet hittades inte. Välj ett annat.",
+  "The font download is too large.": "Nedladdningen är för stor. Välj ett mindre typsnitt.",
+  "The font failed safety checks.": "Typsnittet klarade inte säkerhetskontrollen. Välj ett annat.",
+  "Font downloads are not allowed.": "Det här kontot får inte hämta typsnitt.",
+  "Two files have the same name. Choose files with different names.": "Två filer har samma namn. Välj filer med olika namn."
 }

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { registerFontCheck, selectFont } from "./font-check.js";
 import { operationMessages } from "@latex-renderer/shared/ai-messages";
 import {
   documentExamples,
@@ -18,9 +19,17 @@ import {
 } from "./messages.js";
 import { fileOptions, reviewFiles, type FileOptions } from "./preflight.js";
 import { connectionMenu } from "./connection-menu.js";
+import { back, exit } from "./picker.js";
+import { configureTargetSelection, reviewRetention } from "./targets.js";
 import { clientMenu } from "./menu.js";
 import { menuText } from "./menu-messages.js";
-import { structureCheckLines } from "./menu-results.js";
+import {
+  isTerminalStatus,
+  pinnedFontLines,
+  receiptLines,
+  resultLine,
+  structureCheckLines,
+} from "./menu-results.js";
 import { menuTerminal, terminalText, writeMenuLine } from "./menu-terminal.js";
 import {
   authoringError,
@@ -32,7 +41,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, openAsBlob } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { RendererClient } from "@latex-renderer/api-client";
+import {
+  RendererClient,
+  type RenderFontReceipt,
+} from "@latex-renderer/api-client";
 import {
   sourceSearchNotice,
   terminalDisplayLocale,
@@ -200,13 +212,7 @@ const compile = (name: string, engine?: RenderEngine) =>
           );
           return;
         }
-        const error = {
-          code: result.job.errorCode ?? "RENDER_FAILED",
-          message:
-            result.job.errorMessage ?? `Render ended with ${result.job.status}`,
-        };
-        if (isJsonMode())
-          writeJson({ success: false, command: "compile", result, error });
+        if (isJsonMode()) writeRenderFailure("compile", result);
         else {
           const diagnostic = (value: string) =>
             stripVTControlCharacters(value)
@@ -492,8 +498,7 @@ const setup = program
     const result = await installDistribution({
       ...distribution,
       ...setupCoreOptions(options),
-      skillTarget: parseTarget(options.skillTarget ?? "both", "skill target"),
-      mcpTarget: parseTarget(options.mcpTarget ?? "both", "MCP target"),
+      ...requestedTargets(options),
       ...(isJsonMode() ? { output: quietWriter, warning: quietWriter } : {}),
     });
     if (options.apiKeyStdin === true)
@@ -523,8 +528,7 @@ setup
     const result = await configurePackageIntegrations({
       ...core,
       systemPackage: core.systemPackage,
-      skillTarget: parseTarget(merged.skillTarget ?? "both", "skill target"),
-      mcpTarget: parseTarget(merged.mcpTarget ?? "both", "MCP target"),
+      ...requestedTargets(merged),
       ...(isJsonMode() || menuSession
         ? { output: quietWriter, warning: quietWriter }
         : {}),
@@ -563,12 +567,7 @@ setup
     const merged = setupSubcommandOptions(options);
     const result = await repairSetup({
       ...setupCoreOptions(merged),
-      ...(merged.skillTarget
-        ? { skillTarget: parseTarget(merged.skillTarget, "skill target") }
-        : {}),
-      ...(merged.mcpTarget
-        ? { mcpTarget: parseTarget(merged.mcpTarget, "MCP target") }
-        : {}),
+      ...requestedTargets(merged),
       ...(isJsonMode() || menuSession
         ? { output: quietWriter, warning: quietWriter }
         : {}),
@@ -633,63 +632,55 @@ program
     if (result.status !== "healthy") process.exitCode = 2;
   });
 
-function selectFont(id: string, ids: string[] = []) {
-  if (!/^font_[a-f0-9]{32}$/.test(id))
-    throw new AppError("FONT_NOT_FOUND", humanText("fontMissing"), 400);
-  if (ids.length >= 16)
-    throw new AppError("FONT_LIMIT", humanText("fontLimit"), 400);
-  if (ids.includes(id))
-    throw new AppError("FONT_CONFLICT", humanText("fontConflict"), 400);
-  return [...ids, id];
+const fonts = program.command("fonts").description(humanText("manageFonts"));
+function explainFontCheck(
+  report: Awaited<ReturnType<RendererClient["checkFonts"]>>,
+  sampled: boolean,
+) {
+  if (!report.diagnosis) {
+    process.stderr.write(humanText("fontNoDiagnosis") + "\n");
+    return;
+  }
+  report.diagnosis.items.forEach(({ state, guidance }, index) => {
+    if (state !== "tex_environment") return;
+    const hint =
+      guidance?.action === "tex_environment" ? ` (${guidance.packageId})` : "";
+    process.stderr.write(
+      `diagnosis.items[${index}]${hint} — ${humanText("fontTexAdvice")}\n`,
+    );
+  });
+  if (sampled) process.stderr.write(humanText("fontCoverage") + "\n");
 }
 
-const fonts = program.command("fonts").description(humanText("manageFonts"));
-function fontResult(action: string, result: unknown) {
-  emitSuccess("fonts." + action, result, () =>
-    process.stdout.write(JSON.stringify(result, null, 2) + "\n"),
-  );
+function fontResult(action: string, result: unknown, explain?: () => void) {
+  emitSuccess("fonts." + action, result, () => {
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+    explain?.();
+  });
 }
-fonts
-  .command("check")
-  .description(humanText("checkFonts"))
-  .argument("<source-project-or-job>")
-  .argument("[revision]")
-  .option("--entrypoint <path>", humanText("texEntrypoint"))
-  .addOption(
-    new Option(
-      "--engine <engine>",
-      humanText("compileATexDocumentWithThis"),
-    ).choices(renderEngineSchema.options),
-  )
-  .option("--font <id>", humanText("selectFont"), selectFont)
-  .action(
-    async (
-      id: string,
-      revisionId: string | undefined,
-      options: { entrypoint?: string; engine?: string; font?: string[] },
-    ) => {
-      if (/^job_[a-f0-9]{32}$/.test(id) && !revisionId) {
-        const result = await (
-          await configuredClient()
-        ).runAuthoringOperation("get_render_diagnostics", {
-          jobId: id,
-          limit: 25,
-        });
-        return fontResult("check", result);
-      }
-      if (revisionId && (options.engine || options.entrypoint || options.font))
-        throw new AppError("FONT_REVISION", humanText("fontConflict"), 400);
-      const input = revisionId
-        ? { projectId: id, revisionId }
-        : {
-            sourceId: id,
-            entrypoint: options.entrypoint ?? "main.tex",
-            engine: renderEngineSchema.parse(options.engine ?? "lualatex"),
-            fontIds: options.font,
-          };
-      fontResult("check", await (await configuredClient()).checkFonts(input));
-    },
-  );
+registerFontCheck(
+  fonts,
+  async (input) => {
+    const report = await (await configuredClient()).checkFonts(input);
+    fontResult(
+      "check",
+      report,
+      input.diagnosis
+        ? () =>
+            explainFontCheck(report, input.diagnosis?.characters !== undefined)
+        : undefined,
+    );
+  },
+  async (id) => {
+    const result = await (
+      await configuredClient()
+    ).runAuthoringOperation("get_render_diagnostics", {
+      jobId: id,
+      limit: 25,
+    });
+    return fontResult("check", result);
+  },
+);
 fonts
   .command("import")
   .description(humanText("importFonts"))
@@ -1099,16 +1090,20 @@ projects
         cursor?: string;
       },
     ) =>
-      projectOperation("set-retention", (client) =>
-        client.runAuthoringOperation("update_project_output_retention", {
-          projectId,
+      projectOperation("set-retention", (client) => {
+        const input = {
           change,
           ...options,
           ...(revisionId === undefined
             ? {}
             : { target: { revisionId, jobId } }),
-        }),
-      ),
+        };
+        const send = (body: Record<string, unknown>) =>
+          client.runAuthoringOperation("update_project_output_retention", body);
+        return interactive && !isJsonMode() && options.planHash === undefined
+          ? reviewRetention(menuTerminal, projectId, input, send)
+          : send({ projectId, ...input });
+      }),
   );
 projects
   .command("storage")
@@ -1212,7 +1207,10 @@ projects
     ) => {
       const result = await (
         await configuredClient()
-      ).listProjectRevisionJobs(projectId, revisionId, options);
+      ).listProjectRevisionJobs(projectId, revisionId, {
+        ...options,
+        includeAvailability: Boolean(menuSession),
+      });
       emitSuccess("projects.jobs", result, () => printData(result));
     },
   );
@@ -1350,6 +1348,7 @@ projects
           revisionId,
           {
             idempotencyKey: options.idempotencyKey,
+            requestFontReceipt: wantsFontReceipt(),
             ...(options.svg ? { outputs: ["pdf", "svg"] } : {}),
             signal,
           },
@@ -1357,8 +1356,16 @@ projects
       );
       emitSuccess(
         "projects.render",
-        { projectId, revisionId, jobId: result.jobId },
-        () => printLine(result.jobId),
+        {
+          projectId,
+          revisionId,
+          jobId: result.jobId,
+          ...(menuSession && { fontReceipt: result.fontReceipt }),
+        },
+        () => {
+          printLine(result.jobId);
+          showPinnedFontHint(result.jobId, result.fontReceipt);
+        },
       );
     },
   );
@@ -1366,6 +1373,7 @@ projects
 const runAuthoring: Parameters<typeof registerAuthoring>[1] = async (
   name,
   operation,
+  manifestJobId,
 ) => {
   const result = await runLocalRenderOperation(async (signal) =>
     operation(await configuredClient(), signal),
@@ -1375,6 +1383,12 @@ const runAuthoring: Parameters<typeof registerAuthoring>[1] = async (
     if (!menuSession && name === "jobs.manifest")
       for (const line of structureCheckLines(result))
         process.stderr.write(line + "\n");
+    if (!menuSession && interactive && process.stderr.isTTY && manifestJobId)
+      for (const line of [
+        ...pinnedFontLines(result, manifestJobId),
+        menuText.pinNotice,
+      ])
+        process.stderr.write(terminalText(line) + "\n");
   });
 };
 registerAuthoring(program, runAuthoring);
@@ -1396,7 +1410,9 @@ jobs
       cursor?: string;
       pageSize?: number;
     }) => {
-      const result = await (await configuredClient()).listJobs(options);
+      const result = await (
+        await configuredClient()
+      ).listJobs({ ...options, includeAvailability: Boolean(menuSession) });
       emitSuccess("jobs.list", result, () => printData(result));
     },
   );
@@ -1553,10 +1569,16 @@ jobs
   .option("--idempotency-key <key>", idempotencyKeyHelp)
   .action(async (id: string, options: { idempotencyKey?: string }) => {
     const result = await runLocalRenderOperation(async (signal) =>
-      retryJob(await configuredClient(), id, { ...options, signal }),
+      retryJob(await configuredClient(), id, {
+        ...options,
+        signal,
+        requestFontReceipt: wantsFontReceipt(),
+      }),
     );
-    emitSuccess("jobs.retry", result, () => {
+    const { fontReceipt, ...admission } = result;
+    emitSuccess("jobs.retry", menuSession ? result : admission, () => {
       printLine(`${result.jobId}: ${humanJobStatus(result.status)}`);
+      showPinnedFontHint(result.jobId, fontReceipt);
     });
   });
 
@@ -1573,16 +1595,20 @@ jobs
       }),
     );
     showWarningCounts(result.artifacts.warningCounts);
-    emitSuccess("jobs.retry-svg", result, () => {
-      if (result.job.errorMessage)
-        process.stderr.write(terminalText(result.job.errorMessage) + "\n");
-      process.stdout.write(
-        result.job.status === "succeeded"
-          ? humanText("svgRetrySucceededOriginalPdfRetained") + "\n"
-          : humanText("partialSuccessOriginalPdfRetainedSvg") + "\n",
-      );
-    });
-    if (result.job.status !== "succeeded") process.exitCode = 2;
+    const succeeded = result.job.status === "succeeded";
+    if (!succeeded && isJsonMode())
+      writeRenderFailure("jobs.retry-svg", result);
+    else
+      emitSuccess("jobs.retry-svg", result, () => {
+        if (result.job.errorMessage)
+          process.stderr.write(terminalText(result.job.errorMessage) + "\n");
+        process.stdout.write(
+          succeeded
+            ? humanText("svgRetrySucceededOriginalPdfRetained") + "\n"
+            : humanText("partialSuccessOriginalPdfRetainedSvg") + "\n",
+        );
+      });
+    if (!succeeded) process.exitCode = 2;
   });
 
 const interactive =
@@ -1638,6 +1664,15 @@ async function runMenuCommand(
   }
 }
 
+configureTargetSelection(program, interactive, async (resolve) => {
+  if (menuSession) throw back;
+  menuSession = {};
+  try {
+    await resolve(menuTerminal, runMenuCommand, revisionZipWarning);
+  } finally {
+    menuSession = undefined;
+  }
+});
 if (localized) configureDocumentHelp(program);
 const userArgs = process.argv.slice(2);
 if (interactive && userArgs.length === 0) userArgs.push("menu");
@@ -1668,6 +1703,10 @@ if (userArgs[0] === "admin") {
   void program
     .parseAsync(userArgs, { from: "user" })
     .catch((error: unknown) => {
+      if (error === back || error === exit) {
+        process.exitCode = 130;
+        return;
+      }
       if (
         error instanceof CommanderError &&
         ["commander.helpDisplayed", "commander.version"].includes(error.code)
@@ -1792,6 +1831,27 @@ function emitSuccess(
   else humanOutput();
 }
 
+function wantsFontReceipt() {
+  return Boolean(menuSession || (interactive && process.stderr.isTTY));
+}
+
+function showPinnedFontHint(jobId: string, receipt?: RenderFontReceipt) {
+  if (menuSession || !wantsFontReceipt()) return;
+  if (receipt && receipt.status !== "unavailable") {
+    for (const line of receiptLines(receipt))
+      process.stderr.write(terminalText(line) + "\n");
+    return;
+  }
+  const profile = activeProfile() ?? process.env.LATEX_RENDER_PROFILE;
+  const command = profile ? `${commandName} --profile ${profile}` : commandName;
+  process.stderr.write(
+    resultLine(menuText.pinnedFonts, menuText.pinsUnknown) +
+      " (render:read:own)\n" +
+      terminalText(`${command} jobs manifest ${jobId}`) +
+      "\n",
+  );
+}
+
 function showWarningCounts(counts?: {
   warnings: number;
   earlierWarningsOmitted: number;
@@ -1807,15 +1867,24 @@ function showWarningCounts(counts?: {
   else process.stderr.write(message + "\n");
 }
 
-function emitRenderFailure(result: RenderProjectResult): void {
-  const error = {
-    code: result.job.errorCode ?? "RENDER_FAILED",
-    message:
-      result.job.errorMessage ?? `Render ended with ${result.job.status}`,
+function renderFailure({ job }: Pick<RenderProjectResult, "job">) {
+  return {
+    code: job.errorCode ?? "RENDER_FAILED",
+    message: job.errorMessage ?? `Render ended with ${job.status}`,
   };
+}
+
+function writeRenderFailure(
+  command: string,
+  result: Pick<RenderProjectResult, "job">,
+): void {
+  writeJson({ success: false, command, result, error: renderFailure(result) });
+}
+
+function emitRenderFailure(result: RenderProjectResult): void {
+  const error = renderFailure(result);
   if (menuSession) menuSession.result = result;
-  else if (isJsonMode())
-    writeJson({ success: false, command: "render", result, error });
+  else if (isJsonMode()) writeRenderFailure("render", result);
   else {
     if (result.job.stages?.pdf.status === "succeeded")
       process.stderr.write(
@@ -1997,7 +2066,18 @@ function setupSubcommandOptions(
   return { ...setup.opts<SetupCommandOptions>(), ...options };
 }
 
-function parseTarget(value: string | undefined, label: string): SkillTarget {
+function requestedTargets({ skillTarget, mcpTarget }: SetupCommandOptions) {
+  return {
+    ...(skillTarget === undefined
+      ? {}
+      : { skillTarget: parseTarget(skillTarget, "skill target") }),
+    ...(mcpTarget === undefined
+      ? {}
+      : { mcpTarget: parseTarget(mcpTarget, "MCP target") }),
+  };
+}
+
+function parseTarget(value: string, label: string): SkillTarget {
   if (
     value === "both" ||
     value === "codex" ||
@@ -2022,18 +2102,6 @@ function printSetupStatus(status: SetupStatus): void {
         check.path ? ` (${check.path})` : ""
       }`,
     );
-}
-
-function isTerminalStatus(status: string): boolean {
-  return [
-    "succeeded",
-    "failed",
-    "timeout",
-    "canceled",
-    "rejected",
-    "deleted",
-    "expired",
-  ].includes(status);
 }
 
 async function readStdin(): Promise<string> {

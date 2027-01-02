@@ -30,6 +30,10 @@ import {
 } from "@latex-renderer/shared";
 
 export interface WorkerConfig extends ResourceLimits {
+  // Trusted wiring only. No production setting enables this during validation.
+  iconApiUid?: number;
+  // Bound to the local API account by the service entry point.
+  fontInspection?: { apiUid: number; familyIntake?: boolean };
   renderFonts?: readonly RenderFont[];
   reproducibilityEpoch?: number;
   databasePath: string;

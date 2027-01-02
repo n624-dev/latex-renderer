@@ -4,9 +4,9 @@ category: AIとMCP
 title: AI連携（このサイト）
 description: OAuthで接続するRemote MCPと、ローカルファイルを扱うLocal MCPの使い分けです。
 navOrder: 45
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "604efe4c6957"
+revision: "62b7e0f30181"
 ---
 
 このサイトのアカウントで連携する方は、以下の手順で接続します。 [AI連携（自分のサーバー）](/docs/ai-connections/)
@@ -32,6 +32,7 @@ ChatGPT や Claude（Web、デスクトップ等）からサーバーに接続�
 - **文書の作成、編集、変換** (`mcp:render`) — 文書内のファイルの追加と削除もできます。
 - **変換の中止を許可** (`mcp:cancel`) — 待機中や処理中の変換を中止できます。
 - **プロジェクトや変換結果の削除を許可** (`mcp:delete`) — 改訂も削除できます。結果の保存期間や最終版も変更できます。
+- **個人用フォントの取得と登録を許可** (`mcp:fonts:prepare`) — Google Fontsなどから探して、自分用に追加できます。選ばないと、該当するツールは一覧に表示されません。初めはオフです。
 
 Renderer の承認画面で、変換の中止と保存済みプロジェクトや結果の削除を個別に選べます。どちらも初めはオフです。削除には読み取りか変換の権限が必要で、同時に許可できます。権限を追加するには接続し直してください。使えるツールだけが表示されます。古い一覧が残る場合はアプリで再読み込みしてください。権限を選ぶよう求められたら、前の画面に戻って選び直せます。
 
@@ -157,6 +158,7 @@ AI に文書のテキストを送って PDF や SVG に変換し、エラー診�
 > - **利用者識別とスコープ**：`get_profile` は認証済み利用者を識別する不透明な固定 ID だけを返します（トークン更新や再接続後も同一ですが、メールアドレスや表示名は返しません）。各ツールが必要とする OAuth スコープはツール一覧で宣言され、実行時に検査されます。
 > - **プロジェクトと改訂**：継続利用する文書は `create_project` で保存先を作り、`attach_project_revision` で ready Source を固定改訂として保存します。改訂からの編集は `update_project_file` / `delete_project_file` を使い（元改訂は不変のまま新 Source と新改訂を同時登録）、`render_project_revision` でレンダリングして履歴に紐づけます。Web、CLI、公開 API と同じユーザー所有 Project を共有します（一時的な Source、ジョブも併用可。削除は利用者の明示依頼を確認してから実行します）。
 > - **ジョブ全体の再試行と空き容量**：`retry_render` は、元の Source が利用できれば期限切れのジョブも再試行できます。空き容量が設定された下限を下回ると、新しい変換、下書きプレビュー、2 種類の再試行は `STORAGE_PRESSURE`（status `503`）を返します。受理済みの要求の再送と、既存の下書きプレビューの再利用は対象外です。
+> - **`create_render`** 短い LaTeX の `inlineSource`、自分の `sourceId`、所有者限定の `sourceRef` のいずれか一つを受け付けます。ローカルパスは使えません。`inlineSource` は UTF-8 の TeX を 65,536 バイトまで受け付けます。超える場合や複数ファイルには `create_source` または分割アップロードが必要です。`outputs` は任意の配列で、既定は `["pdf"]` です。`pdf` は必須、`svg` は任意で、重複は不可です。
 > - **変換の再送**：`create_render`、`render_project_revision`、`retry_render` は、同じ `idempotencyKey` と入力を 24 時間以内に再送すると受理済みのジョブを返します。24 時間を過ぎてから受理後 7 日までは `IDEMPOTENCY_EXPIRED`（410）です。新しく変換するときは、そのつど新しいキーを使ってください。
 > - **Draft の再送**。 `render_project_draft` と `save_project_draft` は任意の `idempotencyKey` を受け付けます。同じ入力とキーを24時間以内に再送すると元の結果を返します。受理から7日までは、期限切れのキーに `IDEMPOTENCY_EXPIRED` が返ります。
 > - **PDF の先行公開と SVG 再試行**：PDF＋SVG のジョブは PDF 確定後に先行取得でき、個別状態を `stages.pdf` / `stages.svg` に、全体の成否をジョブの状態に返します。SVG のみ失敗した場合は `retry_svg_render` で確定済み PDF と同じジョブ ID、Source を保ったまま SVG だけを再試行できます（再送は同じ `idempotencyKey`、別試行は新しいキーを指定。初回含め最大 8 回、PDF 保持期限の延長なし。旧版で完了したジョブには単独再試行用 checkpoint がないため `retry_render` を使用）。`get_render_diagnostics` の `stage` に `pdf` / `svg` を指定すると個別ログを確認でき、省略時は SVG 失敗を優先します。
@@ -190,6 +192,8 @@ AI に文書のテキストを送って PDF や SVG に変換し、エラー診�
 接続先やバージョンによって利用できる操作は変わります。実際のMCPツール一覧を確認し、`get_renderer_capabilities` があればレンダリング構成や添付ファイルの対応を確認できます。Local MCPでは、対応するサーバーと明示的なAPIキー権限があれば、共有下書きの閲覧、編集やPDF品質検査を使えます。ローカルの成果物はLocal MCPやCLIから取得できます。
 
 対応サーバーでは、Local MCPの `get_renderer_capabilities` がツールごとの利用可否と、利用できない操作の代替手順を返します。レポートは有効な描画用APIキーで閲覧できます。描画環境と実効ZIP上限の確認には `render:create` が必要です。レポートが省略された場合、接続先での操作の対応状況は未確認です。
+
+`render:fonts:prepare`：Local MCP で本人の個人用フォントだけを取得して登録します。ほかに `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` が必要です。既存のキーには、交換、更新、再接続でも追加されません。 [v1.12.2 Stable からの権限変更](/docs/updates/#permission-changes)
 
 ## ローカルファイルを直接扱う
 
@@ -284,11 +288,19 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 
 ## 追加フォント
 
+**`prepare_personal_fonts`** — `search` で書体名か GitHub の所有者/リポジトリを検索。`select` で 0 から始まる番号と Fontsource の `subset` を指定して検査します。最新の `reference` と `digest` で `confirm` を実行すると自分用に登録し、`result` で変換用の `fontIds` を確認できます。
+
+Remote MCP と公開 MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+取得には管理者の許可と本人の選択が必要です。追加できるのは自分用のフォントだけです。接続後に別画面で承認する必要はありません。
+
+Google Fonts、GitHub Releases、Fontsource — [フォントの設定と実行条件](/docs/server-setup/#font-status)
+
 Local MCP の `operationAvailability` では、`search_fonts` は実行環境の検索、`search_fonts.registered` は登録一覧と詳細、`search_fonts.check` は依存検査の利用可否を示します。どの場合も `search_fonts` を呼び出します。
 
 query を省き collection=registered を指定すると fontIds 用の ID を一覧できます。 `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). 公開ゲートウェイでは、同じ接続で取得した参照を `fontIds` に指定してください。
 
-Source の描画と改訂の作成に `fontIds` を指定します。編集や下書きのプレビューは元の改訂の指定を引き継ぎます。MCP からは登録できません。追加フォントには LuaLaTeX または XeLaTeX が必要です。フォントは合計64 MiB、16件まで選べます。
+Source の描画と改訂の作成に `fontIds` を指定します。編集や下書きのプレビューは元の改訂の指定を引き継ぎます。MCP では手元のファイルをアップロードできません。追加フォントには LuaLaTeX または XeLaTeX が必要です。フォントは合計64 MiB、16件まで選べます。
 
 下書き保存の再送では `fontIds` の順序は問いません。省略すると引き継ぎ、`[]` で解除します。
 
@@ -299,6 +311,8 @@ Source の描画と改訂の作成に `fontIds` を指定します。編集や�
 - Local / Remote：`attach_project_revision`, `save_project_draft`
 
 必要なフォントを調べるには、`{"check":{"projectId":"project_…","revisionId":"revision_…"}}`か`{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}`を指定して`search_fonts`を呼び出し、`report`を確認します。
+
+`check` に `"diagnosis":{"characters":"A字"}` を加えると、`report.diagnosis.items` に同じ順序で診断結果が返ります。文字列は任意で、最大32 UTF-16コード単位です。`tex_environment` が出たら TeX 環境を確認してください。フォントの取得や選択は行いません。`check_fonts` は環境内の書体名だけを確認します。
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

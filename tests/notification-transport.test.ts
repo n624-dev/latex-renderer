@@ -3,11 +3,15 @@ import type { LookupAddress } from "node:dns";
 import { EventEmitter, once } from "node:events";
 import { createServer } from "node:net";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { displayLocales } from "@latex-renderer/shared/locale";
+import { setupTexts } from "../deploy/scripts/setup-messages.mjs";
 import {
   deliveryMessage,
+  mailBody,
   postWebhook,
   sendMail,
   signedHeaders,
+  type DeliveryEvent,
 } from "../apps/admin-api/src/services/notification-transport.js";
 import {
   validateDestination,
@@ -44,6 +48,117 @@ const mail = {
   from: "alerts@example.test",
   to: "owner@example.test",
 };
+const origin = "https://renderer.example.test";
+const opening = {
+  id: randomUUID(),
+  time: "2027-01-01T00:00:00.000Z",
+  kind: "backup_failed",
+  severity: "critical",
+  state: "opened",
+} as const;
+const nextBackupAt = "2027-01-02T03:04:05.006Z";
+const details = { backupFailure: "insufficient_space", nextBackupAt } as const;
+
+it("adds only the two approved fields to the webhook and explains them in each mail language", () => {
+  for (const locale of displayLocales) {
+    const labels = setupTexts(locale);
+    const original = deliveryMessage(opening, origin, locale);
+    const reasons = new Set<string>();
+    for (const backupFailure of [
+      "insufficient_space",
+      "data_growth",
+      "timeout",
+      "mismatch",
+      "key",
+      "conflict",
+      "other",
+    ] as const) {
+      const event = {
+        ...opening,
+        backupFailure,
+        nextBackupAt,
+        filename: "private",
+        bytes: 123456,
+        count: 987,
+        user: "private",
+        project: "private",
+        keyId: "private",
+        error: "private",
+      };
+      const result = deliveryMessage(event, origin, locale);
+      expect(result).toStrictEqual({
+        ...original,
+        backupFailure,
+        nextBackupAt,
+      });
+      const lines = mailBody(result, locale).split("\r\n");
+      expect(lines).toEqual([
+        original.text,
+        labels[`deliveryBackup_${backupFailure}`],
+        labels.deliveryNextBackup?.replace("{time}", nextBackupAt),
+        "backup_failed / critical / " + opening.time,
+        original.link,
+      ]);
+      expect(lines[2]).toContain(nextBackupAt);
+      reasons.add(lines[1] ?? "");
+    }
+    expect(reasons.size).toBe(7);
+  }
+});
+
+it("keeps verification separate from creation details in webhook and mail messages", () => {
+  const creation = deliveryMessage({ ...opening, ...details }, origin);
+  const unmarked: DeliveryEvent = {
+    ...opening,
+    ...details,
+    verification: undefined,
+  };
+  expect(deliveryMessage(unmarked, origin)).toStrictEqual(creation);
+  expect(mailBody({ ...creation, ...unmarked })).toBe(mailBody(creation));
+  for (const state of ["opened", "resolved"] as const) {
+    const event = { ...opening, state, verification: true } as const;
+    const verification = deliveryMessage(event, origin);
+    expect(verification).toHaveProperty("verification", true);
+    expect(deliveryMessage({ ...event, ...details }, origin)).toStrictEqual(
+      verification,
+    );
+    expect(mailBody({ ...verification, ...details })).toBe(
+      mailBody(verification),
+    );
+  }
+});
+
+it("rejects mixed and malformed details even at final message formatting", () => {
+  for (const event of [
+    { ...opening, state: "resolved" },
+    { ...opening, kind: "backup_stale" },
+    { ...opening, kind: "storage_low" },
+    { ...opening, kind: "test", state: "test" },
+  ] as const) {
+    const original = deliveryMessage(event, origin);
+    expect(deliveryMessage({ ...event, ...details }, origin)).toStrictEqual(
+      original,
+    );
+    expect(mailBody({ ...original, ...details })).toBe(mailBody(original));
+  }
+  const bad = {
+    ...opening,
+    backupFailure: "key\r\nprivate",
+    nextBackupAt: "2027-02-30T12:00:00.001Z",
+  } as unknown as DeliveryEvent;
+  const original = deliveryMessage(opening, origin);
+  expect(deliveryMessage(bad, origin)).toStrictEqual(original);
+  expect(mailBody({ ...original, ...bad })).toBe(mailBody(original));
+  expect(mailBody(deliveryMessage({ ...bad, nextBackupAt }, origin))).toContain(
+    nextBackupAt,
+  );
+  expect(
+    mailBody(
+      deliveryMessage({ ...bad, backupFailure: "timeout" }, origin, "ja"),
+      "ja",
+    ),
+  ).toContain("バックアップが時間切れになりました。");
+});
 
 it("rejects header injection, multiple recipients, unsafe URLs and implicit private routing", () => {
   for (const to of [
@@ -175,7 +290,17 @@ it.each([
           return req;
         },
       );
-    const result = postWebhook({ ...hook, privateHost }, message);
+    const expected =
+      statusCode === 204
+        ? deliveryMessage({ ...opening, ...details }, origin, "ja")
+        : message;
+    const attempted = {
+      ...expected,
+      ...details,
+      path: "private",
+      keyId: "private",
+    };
+    const result = postWebhook({ ...hook, privateHost }, attempted);
     if (statusCode === 204) await result;
     else await expect(result).rejects.toThrow();
     expect(lookup).toHaveBeenCalledTimes(1);
@@ -189,6 +314,72 @@ it.each([
     });
     expect(writesBeforeTls).toBe(0);
     expect(end).toHaveBeenCalledTimes(wrote ? 1 : 0);
+    if (wrote) {
+      const body = JSON.stringify(expected);
+      expect(end).toHaveBeenCalledWith(body);
+      const options = request.mock.calls[0]?.[0] as {
+        headers: Record<string, string>;
+      };
+      const stamp = Number(options.headers["X-Notification-Timestamp"]);
+      expect(options.headers).toMatchObject(
+        signedHeaders(body, hook.key, stamp),
+      );
+    }
+  },
+);
+
+it.each([
+  ["insufficient_space", "空き容量が不足しています。"],
+  ["data_growth", "実行中にデータが増えた"],
+] as const)(
+  "keeps the SMTP subject and message ID and includes only translated %s backup details in the body",
+  async (backupFailure, label) => {
+    const socket = Object.assign(new EventEmitter(), {
+      authorized: true,
+      readableLength: 0,
+      write: vi.fn<(data: string) => void>(),
+      end: vi.fn(),
+      destroy: vi.fn(),
+    });
+    tls.mockReturnValueOnce(socket);
+    const localized = deliveryMessage(
+      { ...opening, ...details, backupFailure },
+      origin,
+      "ja",
+    );
+    const attempted = {
+      ...localized,
+      filename: "private",
+      error: "private",
+      keyId: "private",
+    };
+    const sending = sendMail(
+      validateDestination("smtp", mail),
+      attempted,
+      "ja",
+    );
+    socket.emit("secureConnect");
+    for (const code of [220, 250, 250, 250, 354, 250])
+      socket.emit("data", Buffer.from(`${code} OK\r\n`));
+    socket.emit("close");
+    await sending;
+    const data = socket.write.mock.calls.at(-1)?.[0] ?? "";
+    const [headers, encoded] = data.split("\r\n\r\n");
+    expect(headers).toContain("Subject: [Renderer] opened backup_failed");
+    expect(headers).toContain(
+      "Message-ID: <" + opening.id + ".opened@example.test>",
+    );
+    expect(headers).not.toMatch(
+      /private|insufficient_space|data_growth|nextBackupAt/,
+    );
+    const body = Buffer.from(
+      encoded?.split("\r\n.")[0] ?? "",
+      "base64",
+    ).toString();
+    expect(body).toBe(mailBody(localized, "ja"));
+    expect(body).toContain(label);
+    expect(body).toContain(nextBackupAt);
+    expect(body).not.toMatch(/private|insufficient_space|data_growth/);
   },
 );
 

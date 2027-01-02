@@ -1,3 +1,11 @@
+export function systemFinding(finding: unknown): boolean;
+export function staleReadingMessage(
+  status: object,
+): "resourceQueuedStale" | "resourceStale";
+export function idleMeasurement(status: object): boolean;
+export const pressureLimitMessages: Readonly<
+  Partial<Record<string, "memoryPsiLimit" | "ioPsiLimit">>
+>;
 export type ResourceFindingMessage =
   | "resourceStartMemoryExceedsHost"
   | "resourceStartMemoryExceedsCgroup"

@@ -37,6 +37,106 @@ afterEach(async () => {
 });
 
 describe("administrator Job results and Sources", () => {
+  it("limits Job labels to a matching identity and an administrator session", async () => {
+    const fixture = await setup();
+    const { database, app, headers } = fixture;
+    const id = "job_" + "a".repeat(32);
+    const timestamp = new Date().toISOString();
+    database.jobs.insertReserved({
+      id,
+      userId: "user_owner",
+      serviceAccountId: "sa_web",
+      apiKeyId: "key_web",
+      rendererVersion: "test",
+      sourceSize: 1,
+      sourceSha256: "a".repeat(64),
+      reservedOutputBytes: 1,
+      timestamp,
+    });
+    const { apiKey } = new AdminApiKeysService(fixture).create(
+      { type: "user", id: "user_owner", userId: "user_owner", role: "owner" },
+      "sa_web",
+      { name: "Read jobs", scopes: ["admin:jobs:read"] },
+    );
+    const bearer = { Authorization: `Bearer ${apiKey}` };
+    const read = async (
+      detail: boolean,
+      credentials: Record<string, string>,
+    ) => {
+      const response = await app.request(
+        "/admin/api/v1/jobs" + (detail ? "/" + id : ""),
+        { headers: credentials },
+      );
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as { items?: unknown[] };
+      return detail ? body : body.items?.[0];
+    };
+    for (const detail of [false, true]) {
+      const item = await read(detail, headers);
+      expect(item).toMatchObject({ job_user_name: "Browser" });
+      expect(JSON.stringify(item)).not.toMatch(
+        /lrk_public|key_web|owner@example|secret_hash|pepper_id/,
+      );
+      const scoped = await read(detail, bearer);
+      expect(scoped).not.toHaveProperty("job_user_name");
+      expect(scoped).not.toHaveProperty("job_user_deleted");
+    }
+    database.raw
+      .prepare("UPDATE api_keys SET revoked_at=? WHERE id='key_web'")
+      .run(timestamp);
+    database.raw.exec(
+      "UPDATE service_accounts SET status='disabled' WHERE id='sa_web'",
+    );
+    expect(await read(false, headers)).toMatchObject({
+      job_user_name: "Browser",
+    });
+    database.raw.exec("UPDATE jobs SET status='deleted'");
+    expect(await read(false, headers)).toMatchObject({
+      job_user_name: "Browser",
+    });
+    for (const table of ["web_principals", "remote_mcp_principals"]) {
+      database.raw
+        .prepare(
+          `INSERT INTO ${table}(user_id,service_account_id,api_key_id,created_at) VALUES ('user_owner','sa_web','key_web',?)`,
+        )
+        .run(timestamp);
+      expect(await read(false, headers)).toMatchObject({
+        job_user_name: "Owner",
+      });
+      database.raw.exec(`DELETE FROM ${table}`);
+    }
+    database.users.insertInvitation({
+      id: "other",
+      displayName: "Other",
+      role: "user",
+      createdBy: "test",
+      timestamp,
+    });
+    database.serviceAccounts.insert({
+      id: "sa_other",
+      ownerUserId: "other",
+      name: "Other account",
+      clientType: "generic",
+      timestamp,
+    });
+    database.raw.exec(
+      "UPDATE api_keys SET service_account_id='sa_other' WHERE id='key_web'",
+    );
+    expect(await read(false, headers)).toMatchObject({ job_user_name: "Web" });
+    database.raw.exec("UPDATE jobs SET service_account_id='sa_other'");
+    expect(await read(false, headers)).toMatchObject({
+      job_user_name: "Owner",
+    });
+    // Simulate an orphaned historical row, which normal foreign keys prevent.
+    database.raw.exec(
+      "PRAGMA foreign_keys=OFF; UPDATE jobs SET user_id='missing'; PRAGMA foreign_keys=ON",
+    );
+    expect(await read(false, headers)).toMatchObject({
+      job_user_name: null,
+      job_user_deleted: true,
+    });
+  });
+
   it("reports both output protections during bulk deletion and accepts other terminal Jobs", async () => {
     const { app, database, headers } = await setup();
     const timestamp = new Date().toISOString();
@@ -1268,6 +1368,21 @@ describe("administrator Job results and Sources", () => {
       const detail = await fixture.app.request(`/admin/api/v1/jobs/${jobId}`, {
         headers: fixture.headers,
       });
+      const listed = async (query: string) => {
+        const response = await fixture.app.request(
+          "/admin/api/v1/jobs" + query,
+          { headers: fixture.headers },
+        );
+        const page = (await adminResponse("GET /jobs", response, 200)) as {
+          items: { id: string }[];
+        };
+        return page.items.find((item) => item.id === jobId);
+      };
+      expect(await listed("")).not.toHaveProperty("artifacts_available");
+      expect(await listed("?includeAvailability=true")).toMatchObject({
+        artifacts_available: true,
+        pdf_available: true,
+      });
       const detailBody = (await adminResponse(
         "GET /jobs/{id}",
         detail,
@@ -1392,6 +1507,10 @@ describe("administrator Job results and Sources", () => {
         `/admin/api/v1/jobs/${jobId}`,
         { headers: fixture.headers },
       );
+      expect(await listed("?includeAvailability=true")).toMatchObject({
+        artifacts_available: false,
+        pdf_available: false,
+      });
       await expect(expiredDetail.json()).resolves.toMatchObject({
         artifacts_available: false,
         artifacts: [],

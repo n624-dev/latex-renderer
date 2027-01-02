@@ -4,17 +4,23 @@ category: CLI
 title: Převod dokumentů a stažení výsledků v CLI
 description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "c1da387b969a"
-translatedFrom: "1200e0c5d49f"
+revision: "ed9023eb0a7d"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
 
 Nápovědu v jazyce terminálu zobrazíte příkazem `n624-latex render --help` nebo `n624-latex admin --help`. Na serveru použijte `sudo n624-latex server config --help --format text`. Konfigurace serveru ve výchozím nastavení vrací JSON. Ve skriptech přidejte k příkazům pro dokumenty a správu volbu `--json`.
 
-V terminálu spusťte `n624-latex` bez argumentů nebo použijte `n624-latex menu` (`latex-render menu`). Zadejte číslo. Esc nebo Ctrl+C vás vrátí zpět nebo zavře nabídku. Změna připojení platí jen pro tuto relaci. Klávesou Enter odmítnete smazání nebo nahrazení. S volbou `--json` ani při přesměrování vstupu nebo výstupu se nabídka neotevře.
+V terminálu spusťte `n624-latex` bez argumentů nebo použijte `n624-latex menu` (`latex-render menu`). Zadejte číslo. Esc vrátí předchozí nabídku. Ctrl+C nebo konec vstupu nabídku zavře. Změna připojení platí jen pro tuto relaci. Klávesou Enter odmítnete smazání nebo nahrazení. S volbou `--json` ani při přesměrování vstupu nebo výstupu se nabídka neotevře.
+
+V terminálu můžete u `n624-latex jobs download` a `n624-latex admin api-keys rotate` vynechat ID. Přesuňte `>` šipkami a stiskněte Enter nebo zadejte číslo. Před odstraněním nebo výměnou ověřte název.
+
+V CLI správce zobrazí `api-keys get` všechny klíče, `revoke` zahrnuje i neodvolané klíče s prošlou platností a `rotate` zobrazí jen aktivní klíče. Pokud seznam i podrobnosti vrátí kód 403, zkontrolujte před potvrzením změny zadané ID. Před schválením přihlášení ověřte jméno, e-mail a poskytovatele. Bez určení totožnosti žadatele nelze žádost schválit. Při propojení ověřte také jméno a e-mail stávajícího účtu.
+
+Před schválením nebo zamítnutím CLI porovná podrobnosti vybrané žádosti se seznamem. Ověřte poskytovatele přihlášení a ID u tohoto poskytovatele. Před schválením ověřte, zda se účet vytvoří nebo propojí. Zkontrolujte roli a zadejte malé y.
 
 Vyberte ze seznamu Project, verzi, Job nebo Source. Volbou **Další** přejdete na další stránku. Filtrujte úlohy účtu podle stavu včetně jednorázových úloh. Náhledy konceptů se nezobrazují. Výběrem Source zobrazíte soubory. Naposledy vybraná nebo vytvořená položka je první až do změny připojení.
 
@@ -140,7 +146,7 @@ aby běhové prostředí serveru zahrnovalo japonskou jazykovou kolekci.
 | XeLaTeX | Podporuje `fontspec`. Ověřte, zda dokument používá balíčky určené výhradně pro LuaTeX. |
 | pLaTeX / upLaTeX | Použijte japonskou dokumentovou třídu odpovídající enginu. U `jsarticle` v upLaTeXu určete volbu třídy `uplatex`. |
 
-Zpracování bibliografie závisí na balíčcích a konfiguraci dokumentu. Zahrňte `.bib` a své vlastní `.bst`. Dokumenty BibTeX používají v pLaTeXu pBibTeX a v upLaTeXu upBibTeX. Ověření PDF, SVG a poloh SVG popisuje [prostředí vykreslování](/app/environment/).
+Zpracování bibliografie závisí na balíčcích a konfiguraci dokumentu. Zahrňte `.bib` a své vlastní `.bst`. Dokumenty BibTeX používají v pLaTeXu pBibTeX a v upLaTeXu upBibTeX. Ověření PDF a SVG popisuje [prostředí vykreslování](/app/environment/).
 
 ### Převod ZIP nebo získání více výstupů {#zip-複数の出力を指定する}
 
@@ -163,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Výchozí cesta je aktuální složka a výchozí hodnota `--entrypoint` je `main.tex`. CLI připraví vstup s nejvýše 500 soubory a vyčká na dokončení. Hlavní dokument lze uvést relativní cestou k `.tex`. Server ověří bezpečnost cesty a existenci souboru.
-- S `--svg` se navíc extrahují vnější matematické výrazy a obrázky TikZ nejvyšší úrovně jako samostatná SVG.
+- S `--svg` se navíc extrahují vnější matematické výrazy a obrázky TikZ nejvyšší úrovně jako samostatná SVG. Pokud není co extrahovat, převod proběhne úspěšně a výstup SVG obsahuje pouze `manifest.json`.
 
 ### Opětovné použití vstupu pro více dokumentů {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -311,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+V terminálu můžete u `cleanup` a `set-retention` vynechat `--plan-hash`. Zkontrolujte nový plán a použijte jej zadáním y. S volbou `--plan-hash` zadejte ID projektu i všech cílů. V nabídce vyberte čištění zadané v této relaci. Jinak uveďte původní `planHash`.
+
 - **`storage`** zobrazí velikost zdrojů, výstupů a rezervací, revize, koncepty a úlohy, které každý zdroj používají, a limit vašeho účtu. Skutečné využití disku neměří.
 - **`plan-cleanup`** vybrané revize jen zkontroluje a nic neodstraní. Odstranit lze revizi s prázdným polem `reasons`. `estimatedSourceBytes` je místo, které lze později uvolnit. `sharedSourceBytes` zůstane obsazeno, protože stejné zdroje používají jiné revize, koncepty nebo úlohy.
 - **Zachované revize.** Nelze odstranit nejnovější a přijatou revizi, revize chráněné příkazem `protect`, revize se zaznamenanou kontrolou PDF, výchozí revizi konceptu ani revize, na které stále odkazuje historie úloh.
@@ -341,7 +349,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Zkontrolujte vstupy, podmínky a měření jednotlivých fází. Nastavte `--limit` a pro další stránku předejte `page.nextOffset` jako `--offset`. S oprávněním `render:pdf:inspect` můžete číst i uložená hlášení qpdf. PDF se může otevřít i při chybě kontroly struktury.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Zkontrolujte vstupy, podmínky a měření jednotlivých fází. Nastavte `--limit` a pro další stránku předejte `page.nextOffset` jako `--offset`. S oprávněním `render:pdf:inspect` můžete číst i uložená hlášení qpdf. PDF se může otevřít i při chybě kontroly struktury. Po `projects render` nebo `jobs retry` spusťte `jobs manifest <jobId>` ve stejném připojení s vráceným ID úlohy. `fontEvidence.pinned` uvádí připnuté verze a ID. Pokud server při přijetí vrátí tyto údaje, automaticky se zobrazí na chybovém výstupu terminálu nebo ve výsledku nabídky bez dalšího dotazu. Výběr nedokládá použití písem v PDF.
   - **Kontrola struktury PDF**
     - `passed` — V pořádku
     - `failed` — Neúspěšná
@@ -415,6 +423,9 @@ V jedné rodině lze použít samostatné soubory Regular a Bold. Názvy soubor�
 - `render:fonts:share` — Sdílet se všemi (jen správci)
 
 - Zkontrolovat potřebná písma (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Diagnostika zdroje nebo revize pouze pro čtení — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — S `--diagnosis` zadejte jeden vzorek o délce 1–32 kódových jednotek UTF-16. Ověřují se jen samostatné znaky při jednoznačném určení řezu písma v Runtime. Neověřené znaky mohou být dostupné.
+  - `tex_environment` — Požádejte správce o kontrolu balíčků TeX a jazykové podpory a zkuste to znovu.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Pouze správci (`render:fonts:write` + `render:fonts:share`)
   - Exportovat balíček písem — `fonts export pack.bin <id> [ids...]`
@@ -429,3 +440,5 @@ Pro variabilní písma použijte LuaLaTeX. Barevná písma nejsou podporována. 
 ## Protokol auditu {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` vypíše chyby včetně odmítnutí a překročení času. JSON zachová každou událost a přidá `outcome`.
+
+S klíčem vlastníka, který umožňuje číst protokol auditu a stav systému, může textový výstup uvést, že během neúspěšného zálohování přibylo dat.

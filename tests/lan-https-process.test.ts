@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { execFile, execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import {
   mkdtempSync,
   writeFileSync,
   readFileSync,
+  readdirSync,
+  readlinkSync,
   rmSync,
   chmodSync,
   lstatSync,
@@ -348,7 +351,8 @@ it.skipIf(!enabled)(
       });
       const configPath = join(root, "offline.json"),
         rootsPath = join(root, "offline-ca.pem");
-      writeFileSync(configPath, JSON.stringify(config), { mode: 0o600 });
+      const raw = JSON.stringify(config, null, 2) + "\n";
+      writeFileSync(configPath, raw, { mode: 0o600 });
       writeFileSync(rootsPath, issued.root.certificate, { mode: 0o600 });
       const child = spawn(binary, ["front", "--config", configPath], {
         stdio: ["ignore", "ignore", "pipe"],
@@ -379,6 +383,17 @@ it.skipIf(!enabled)(
             reject(new Error("Native frontend exited before readiness"));
           });
         });
+        writeFileSync(configPath, JSON.stringify(config));
+        if (!child.pid) throw new Error("Missing frontend PID");
+        const directory = `/proc/${String(child.pid)}/fd`;
+        const evidence = readdirSync(directory)
+          .map((fd) => readlinkSync(join(directory, fd)))
+          .filter((name) =>
+            name.startsWith("/memfd:latex-renderer-lan-config-"),
+          );
+        expect(evidence).toEqual([
+          `/memfd:latex-renderer-lan-config-v1-sha256-${createHash("sha256").update(raw).digest("hex")} (deleted)`,
+        ]);
         const body = await new Promise<string>((resolve, reject) => {
           const req = requestHttps(
             {

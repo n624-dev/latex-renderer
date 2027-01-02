@@ -1,3 +1,4 @@
+import { webFontAsset } from "@latex-renderer/shared/web-fonts";
 import { createAdaptorServer } from "@hono/node-server";
 import { Server, ServerResponse } from "node:http";
 import { createAgentEnrollmentHandler } from "./agent-enrollment-http.js";
@@ -5,6 +6,8 @@ import { GatewayAgentEnrollment } from "./agent-enrollment.js";
 import { GatewayAgentPairing } from "./agent-pairing.js";
 import { createGatewayAgentSockets } from "./agent-sockets.js";
 import { createBrowserConsent } from "./browser-consent.js";
+import { faviconSvg } from "./consent-icon.js";
+import { faviconIco, faviconPng } from "./icon-images.js";
 import { createDownloads } from "./downloads.js";
 import { HttpsCredentialKeys } from "./https-credential-keys.js";
 import { createHttpsDispatch } from "./https-dispatch.js";
@@ -18,6 +21,7 @@ import {
 import type { ClientMetadataFetcher } from "./client-metadata.js";
 import { GatewayOAuthTokens } from "./oauth-tokens.js";
 import { mcpFailureFields, type McpRequestLog } from "./mcp-request-log.js";
+import { createPersonalFontRelay } from "./personal-font-relay.js";
 import { createPublicMcp } from "./public-mcp.js";
 import { RelayReferences } from "./relay-references.js";
 import {
@@ -60,6 +64,13 @@ type CleanupStatus = { startedAt: string } & (
     >)
   | { status: "failed" }
 );
+
+const icons = new Map([
+  ["/favicon.ico", { type: "image/vnd.microsoft.icon", body: faviconIco }],
+  ["/favicon.svg", { type: "image/svg+xml", body: Buffer.from(faviconSvg) }],
+  ["/favicon.png", { type: "image/png", body: faviconPng }],
+  ["/apple-touch-icon.png", { type: "image/png", body: faviconPng }],
+]);
 
 export function createGateway(options: {
   store: SqliteConnectionStore;
@@ -118,9 +129,10 @@ export function createGateway(options: {
     fileOrigins: options.fileOrigins,
     capacity: capacity.total || Number.MAX_SAFE_INTEGER,
     attachmentCapacity: Math.min(
-      capacity.transfers,
+      capacity.attachmentTransfers,
       capacity.total || Infinity,
     ),
+    attachmentTimeoutMs: capacity.attachmentTimeoutMs,
     cancellations: capacity.cancellations,
     timeoutMs: limits.timeoutMs,
     heartbeatMs: 30_000,
@@ -217,6 +229,18 @@ export function createGateway(options: {
     cacheBytes: capacity.cacheBytes,
   });
   const mcp = createPublicMcp({
+    personalFonts: createPersonalFontRelay(
+      store,
+      dispatch,
+      references,
+      tokens,
+      (auth) => {
+        const endpoint = store.transport(auth.transportId)?.endpoint;
+        return endpoint?.kind === "https"
+          ? https.fontRoute(auth.id, auth.localGrantId, endpoint.mcpUrl)
+          : agent.fontRoute(auth.transportId, auth.localGrantId);
+      },
+    ),
     version: options.version,
     tokens,
     dispatch,
@@ -339,7 +363,39 @@ export function createGateway(options: {
       (incoming.headers.get("Host") ?? url.host) !== url.host
     )
       return new Response(null, { status: 400 });
+    const icon = icons.get(url.pathname);
+    if (icon) {
+      if (incoming.method !== "GET" && incoming.method !== "HEAD")
+        return new Response(null, {
+          status: 405,
+          headers: { Allow: "GET, HEAD" },
+        });
+      return new Response(incoming.method === "HEAD" ? null : icon.body, {
+        headers: {
+          "Content-Type": icon.type,
+          "Content-Length": String(icon.body.length),
+          "Cache-Control": "public, max-age=86400",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
     try {
+      const fontPrefix = "/assets/fonts/";
+      if (url.pathname.startsWith(fontPrefix)) {
+        if (incoming.method !== "GET" && incoming.method !== "HEAD")
+          return new Response(null, {
+            status: 405,
+            headers: { Allow: "GET, HEAD" },
+          });
+        const asset = await webFontAsset(
+          url.pathname.slice(fontPrefix.length),
+          incoming.method === "HEAD",
+        );
+        if (!asset) return new Response(null, { status: 404 });
+        asset.headers.set("X-Content-Type-Options", "nosniff");
+        asset.headers.set("Cache-Control", "public, max-age=86400");
+        return asset;
+      }
       const canonical = new Request(
         new URL(origin + url.pathname + url.search),
         incoming,

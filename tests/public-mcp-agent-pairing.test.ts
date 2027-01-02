@@ -176,6 +176,65 @@ describe("agent pairing", () => {
       );
     }
   });
+  it.each([false, true])(
+    "requires a separately negotiated personal font choice (supported %s)",
+    (supported) => {
+      const requested = {
+        ...request,
+        scopes: [...request.scopes, "mcp:fonts:prepare"] as const,
+      };
+      using f = fixture(undefined, requested);
+      const claim = f.pairing.claim(f.first, "user", f.code, true, supported);
+      if (!claim) throw new Error("Missing claim");
+      expect(claim.scopes.includes("mcp:fonts:prepare")).toBe(supported);
+      const approval = {
+        id: claim.id,
+        nonce: claim.nonce,
+        localProfileId: "user",
+        localGrantId: "grant",
+        scopes: requested.scopes,
+      };
+      expect(
+        f.pairing.approve(f.first, { ...approval, localProfileId: "other" }),
+      ).toBe(false);
+      expect(f.pairing.approve(f.first, approval)).toBe(supported);
+      if (!supported) return;
+      expect(() =>
+        f.tokens.completePairedConsent(f.session, requested, request.scopes),
+      ).toThrow();
+      const url = f.tokens.completePairedConsent(
+        f.session,
+        requested,
+        approval.scopes,
+      );
+      const pair = f.tokens.exchangeCode(
+        request.clientId,
+        new URLSearchParams({
+          code: url.searchParams.get("code") ?? "",
+          code_verifier: verifier,
+          resource: request.resource,
+          redirect_uri: request.redirectUri,
+        }),
+      );
+      expect(f.tokens.authenticate(pair.access_token)?.scopes).toEqual(
+        requested.scopes,
+      );
+      const refresh = (token: string, scope: string) =>
+        f.tokens.refresh(
+          request.clientId,
+          new URLSearchParams({
+            refresh_token: token,
+            resource: request.resource,
+            scope,
+          }),
+        );
+      const reduced = refresh(pair.refresh_token, "mcp:read");
+      expect(() =>
+        refresh(reduced.refresh_token, "mcp:fonts:prepare"),
+      ).toThrow();
+    },
+  );
+
   it("binds both extra choices to a negotiated claim and keeps a reduced refresh narrow", () => {
     using f = fixture();
     const claim = f.pairing.claim(f.first, "local-user", f.code, true);

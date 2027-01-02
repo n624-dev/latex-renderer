@@ -4,10 +4,10 @@ category: Oma palvelin
 title: Palvelimen ohjattu määritys
 description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla palvelimella selaimessa tai päätteessä.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "1b63b4bae650"
-translatedFrom: "2d7dc3f7b833"
+revision: "b4d40c0d2ee8"
+translatedFrom: "7d08ec0dafc0"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -50,6 +50,18 @@ Oletuksena käytössä Accessissa ja pois käytöstä OIDC:ssä. `authentication
 
 Jos ohjattu toiminto varoittaa, että tarkastuslokiin kirjoittaminen epäonnistui, tarkista toiminnon tulos. Kirjoitusvirhe ei kumoa jo tehtyjä muutoksia.
 
+Avaa aiemmin asennetulla erillispalvelimella **Päivitä ohjatun asennuksen hallitsemat HTTPS-asetukset** selaimen yleisnäkymästä tai päätteen valikosta. Kun erillisen Nginx-palvelun asetusten hallinta on vahvistettu, voit poistaa päivitykset käytöstä ja ottaa ne uudelleen käyttöön. Vanhan tiedoston on vastattava mallia täsmälleen. Jos hallintamerkintä puuttuu, tarvitaan ylläpitäjän kertavahvistus. Älä vahvista, jos hallitset tiedostoa itse. Valinta koskee tulevia päivityksiä. Käytössä olevat Nginx-asetukset eivät muutu.
+
+[Admin Web](/admin/system/) — **HTTPS-asetusten hallinta**
+
+`n624-latex admin system status --json` näyttää HTTPS-hallinnan tilan. Jos päivityspalvelu ei voi vahvistaa nykyistä tilaa, tulos on `unavailable`. Pelkkä `managed` ei salli automaattisia päivityksiä. Hallitse omaa välityspalvelinta edelleen erikseen.
+
+- Tarkista käytäntö palvelimella — `sudo n624-latex server config ingress-policy status --format text`
+- Tarkista keskeytyneen määrityksen jälkeen — `sudo n624-latex server config status`
+- Vain jos määritys vaatii palautuksen — `sudo n624-latex server config recover`
+
+Jos uudelleenlataus on kesken tai tiedot ovat ristiriidassa, keskeytä ja säilytä tiedot paikallista tarkistusta varten.
+
 ## Keskeytyneen muutoksen tarkistaminen {#中断した変更を確認する}
 
 - Jos yhteys katkeaa muutosten käyttöönoton alkamisen jälkeen, tarkista ensin saman toiminnon tulos.
@@ -66,6 +78,10 @@ Avaa luokka ja valitse muutettavat asetukset. Säilytä nykyinen arvo painamalla
 
 Alkuasetuksissa näkyvät vaatimukset ja vapaa tila. Voit rekisteröidä agentin tai ohittaa vaiheen. Asennetulla palvelimella voit tarkistaa valmiuden ja päivityksen jälkeisen palautuksen, hallita agenttia tai valita paikallisen palautuksen. Tarkista kohde ennen kuin kirjoitat `APPLY`. Kaikkien ulkoisten avainten kumoaminen poistaa käytöstä myös hahmonnusavaimet. Näet syyt ja tulokset valitsemalla `n624-latex admin` -valikosta `tex` → `history`.
 
+Päätteessä voit jättää valitsimen `--approval` pois komennosta `config apply`, HTTPS-välityksen muutoksista sekä lippuavainten vaihdosta ja poistosta. Tarkista suunnitelma ja hyväksy se kirjoittamalla `y`. Anna komennolle `restore apply` varmuuskopion tarkka nimi.
+
+Jos palautus keskeytyy, valitse palautusvalikosta `RECOVER` ja vahvista kirjoittamalla `RECOVER`, vaikka luettelo ei latautuisi.
+
 ### Ei-vuorovaikutteinen määritys {#non-interactive-server-settings}
 
 Komennoilla voi määrittää oman HTTPS:n tai Cloudflaren ensiasennuksessa ja muuttaa tunnistautumista, julkaisutapaa, rajoja tai joutokäyntiä. Tarkista skeema sekä muutokset ja vaikutukset esikatselussa. Aseta palautettu tunnus muuttujaan `approval` ja toista sama muutos.
@@ -79,6 +95,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 Oletusmuoto on JSON. Käytä taulukoihin valintaa `--format text`. Paluukoodit ovat 0 onnistumiselle, 2 virheelliselle syötteelle tai hyväksynnälle, 3 tunnistautumis- tai käyttöoikeusvirheelle, 4 toimintavirheelle ja 5 palautuksen tarpeelle. Tarkista keskeytyksen jälkeen `server config status` ja käytä tarvittaessa `server config recover` -komentoa. Valmistele omistaja komennolla `server auth prepare-owner` ennen tunnistustavan vaihtoa. Anna salaisuudet vakiosyötteessä tai yksityisissä tiedostoissa. [Ensiasennus, yksityinen syöte ja JSON-määritys](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Kirjautumisen palauttaminen päätteessä {#interactive-auth-recovery}
+
+Tarkista OIDC-tila komennolla `server auth oidc status`. Vahvista omistajan uusi kirjautuminen päätteen komennolla `server auth oidc confirm --owner-id ID` tai poista edellinen paikallinen kopio komennolla `server auth oidc discard`. Jos salaisuus vuotaa, mitätöi se heti palveluntarjoajalla. Poista tallennettu paikallinen kopio.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Käytä yksityistä root-päätettä, jonka istuntoa ei tallenneta. Poista OIDC:tä varten ensin sisältöjen, kyselyjen, otsakkeiden ja vastausten lokitus reunapalvelimilla. Palauta aiempi kirjautumiskäytäntö kirjoittamalla `POLICY` tai aiempi vahvistettu OIDC-salaisuus kirjoittamalla `RETAINED`. Syöte on piilotettu. `Ctrl+C` peruuttaa ennen hyväksyntää.
+
+**OIDC**  Avaa luotetun julkisen sivuston `/login/recovery/` yksityisessä ikkunassa. Tarkista HTTPS-palvelimen nimi ja portti ennen kertakäyttökoodin syöttämistä. Tarkista palveluntarjoajan osoite ennen kirjautumista.
 
 ### Jonorajan muuttaminen käynnissä olevalla palvelimella {#稼働中のキュー上限を変更する}
 
@@ -95,7 +121,7 @@ Tämä komento poistaa ohituksen ja palauttaa isännän oletuksen.
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-[Asetukset](/admin/settings/) → **Jonon enimmäispituus** → **Muokkaa**. Poista ohitus valitsemalla **Palauta isännän oletusarvo**, antamalla syy ja vahvistamalla. Ohituksen asettaminen ja poistaminen edellyttävät Admin API:n kirjoitusoikeutta. Vain omistaja voi nostaa rajaa.
+[Asetukset](/admin/settings/) → **Odottavien töiden enimmäismäärä** → **Muokkaa**. Poista ohitus valitsemalla **Palauta isännän oletusarvo**, antamalla syy ja vahvistamalla. Ohituksen asettaminen ja poistaminen edellyttävät Admin API:n kirjoitusoikeutta. Vain omistaja voi nostaa rajaa.
 
 Avaa hallinnan käyttäjävalikosta **Käyttö ja rajat**. Näet käytetyn tallennustilan, keskeneräiset työt, rajat ja niiden lähteet. Vain omistaja voi nostaa rajaa, myös oletusarvon palauttamisen yhteydessä. Rajan laskeminen säilyttää tiedostot ja hyväksytyt työt. Käyttäjät näkevät omat rajansa tallennustilanäkymässä tai komennolla `n624-latex projects storage <project-id>`.
 
@@ -177,6 +203,8 @@ Kun rajoitus on käynnissä, uudet työt, uudet luonnosten esikatselut ja uudell
 - **Muutettavat tiedot** — Tulokset (`outputs`) / Syötetiedostot (`sources`)
 - **Kohde** — Yksi käyttäjä (`--user <user-id>`) / Kaikki käyttäjät
 
+Hae hallinnassa nimellä ja valitse käyttäjä.
+
 Hallinnassa voit ohittaa sivun tekemättä muutoksia. Vain tämän sivun lukumäärään sisältyviä määräaikoja lyhennetään. Jos tiedot muuttuvat, tarkista sama sivu uudelleen ja vahvista uusi suunnitelma.
 
 ```sh
@@ -204,6 +232,8 @@ n624-latex server config preview --set operator.allowProjectArtifactPinning=allo
 API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Tarkista voimassa olevat asetukset ja esikatsele muutoksia [ylläpidon Asetukset-sivulla](/admin/settings/) tai komennolla `n624-latex admin system config preview <key> [value]`. Määritä erilliset säilytysajat kertatöiden tulosteille, projektien tulosteille ja kertatöiden syötteille. Arvot tallennetaan, kun uusi työ otetaan vastaan. Myös luonnosten esikatselujen asetukset tallennetaan, kun esikatselupyyntö otetaan vastaan. Koskee uusia hyväksyttyjä töitä. Vanhojen tallentamatonta arvoa käyttävien tietueiden siivous noudattaa palvelimen oletusasetusta. Katso [säilytys ja käynnissä olevien latausten suojaus](/fi/docs/api/#render-retention).
+
+Kun säilytysaika annetaan tunteina, 14 päivää vastaa arvoa 336. Valitse **Tarkista muutokset** ennen tallennusta.
 
 ### Aiemmat versiot ja käsin tehdyt asennukset {#旧版-手動配置の場合}
 
@@ -242,9 +272,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Palautus odottaa — `sudo n624-latex server config recover`
 
+## Fonttien asetukset ja vaatimukset {#font-status}
+
+Asennetun palvelimen päätevalikon kohta **Fonttien asetukset ja vaatimukset** kertoo, miten päivitykset tarkistetaan.
+
+**Kirjaudu ylläpitäjänä → [Fontit](/admin/fonts/) → Ulkoisten fonttien lataaminen**
+
+Lataukset ja tavallisten käyttäjien käyttöoikeus ovat oletusarvoisesti pois käytöstä myös nykyisillä palvelimilla. Vain Google Fonts on valittu valmiiksi. Tallennus ei käynnistä latauksia eikä automaattisia päivityksiä. Voit lisätä tiedostoja, vaikka lataukset olisi poistettu käytöstä.
+
+Valitse lähteet, salli lataukset ja tallenna. Salli tavallisten käyttäjien lataukset erikseen.
+
+Selaimessa vain ylläpitäjät voivat käyttää Fontsourcea. MCP-haussa myös tavalliset käyttäjät, joilla on latauslupa, voivat valita Fontsourcen. Palautuksen jälkeen molemmat ovat tauolla tarkistukseen asti.
+
+[Tarkista omat päivityskohteesi ja historia](/fi/docs/updates/#font-updates)
+
 ## Ilmoitusten lähetys {#notification-delivery}
 
 Lähetys on oletuksena pois käytöstä. Asennuksen jälkeen palvelimen omistaja voi valita tapahtumat kohteittain selaimessa tai päätteessä, tallentaa asetukset ja lähettää testin. Käytä HTTPS-yhteyttä ja vähintään 32 merkin HMAC-avainta tai SMTP-yhteyttä. Valitse SMTP-yhteydelle TLS heti alusta (yleensä portti 465) tai STARTTLS (yleensä portti 587).
+
+Valitse kukin fonttitapahtuma erikseen. Henkilökohtaisten fonttien, tiedostojen, asiakirjojen ja projektien nimiä ei lähetetä.
 
 Valitse tapahtumat. Säilytä kohde jättämällä kaikki kohdekentät tyhjiksi. Kohteen vaihtaminen tai poistaminen käytöstä tyhjentää jonon. Jos säilytät kohteen, jonosta poistetaan vain niiden tapahtumien viestit, joiden valinnan poistat.
 
@@ -255,6 +301,22 @@ Jonossa oleva testi on hyväksytty palvelimella. Tarkista perillemeno kohteesta.
 Jos kanavan tallennettu kohde tai valitut tapahtumat muuttuvat tarkistuksen aikana, tallennus, käytöstä poisto tai testi peruuntuu. Avaa ilmoitusten lähetysasetukset uudelleen ja tarkista nykyiset asetukset.
 
 Palvelin ilmoittaa ongelman alkamisesta ja ratkeamisesta ja yrittää lähetystä enintään viisi kertaa. Omistajat voivat tarkistaa virheet ja jonon pituuden, korjata asetukset ja lähettää testin.
+
+**Webhook (JSON)**
+
+| Kenttä | Merkitys |
+| --- | --- |
+| `id` | Tapahtuman tunnus |
+| `kind` | Ilmoituksen tyyppi |
+| `state` | Tila |
+| `severity` | Vakavuus |
+| `time` | Ajankohta |
+| `text` | Viesti |
+| `link` | Linkki ilmoituksiin |
+| `backupFailure` | [Virheen syy (valinnainen)](/fi/docs/backups/). Esimerkki — `data_growth` (Tietomäärä kasvoi varmuuskopioinnin aikana) |
+| `nextBackupAt` | Seuraava automaattinen varmuuskopiointi (UTC, valinnainen) |
+
+Vain `backup_failed` tilassa `opened` voi sisältää kaksi viimeistä kenttää.
 
 ```sh
 sudo n624-latex server notifications status

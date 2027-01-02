@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 자체 서버에서 운영하기
 description: 지원되는 서버 구성과 준비 사항을 확인하고 초기 설정, 업데이트 및 백업을 수행합니다.
 navOrder: 63
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "66de79ad9e09"
-translatedFrom: "d4e91e101993"
+revision: "bab82800ed1b"
+translatedFrom: "c6bf33bd1db8"
 ---
 
 ## 설치 옵션 {#現在の提供状況}
@@ -77,12 +77,12 @@ Updater용 여유 공간을 4 GiB 확보하세요. 백업을 업로드한다면 
 
 ### 사용자 등록 및 API 키 발급 {#利用者と-api-キーの発行}
 
-소유자로 `/admin/`에 로그인할 수 있으면 사용자를 등록합니다.
+소유자로 `/admin/`에 로그인할 수 있으면 사용자를 등록합니다. 로그인 방법이 여러 개이면 먼저 하나를 선택합니다.
 
 - 비밀번호로 로그인하려면 12자 이상 입력하거나 **비밀번호 생성**을 선택하세요. 사용자 등록 전에 **복사**를 눌러 생성한 비밀번호를 안전하게 보관하세요. 등록 후에는 다시 볼 수 없습니다.
 - **Cloudflare Access / OIDC** — 먼저 앱 주소를 안내합니다. 로그인 후 **이용 신청**을 선택하세요. **관리 → 사용자**에서 본인을 확인하고 역할을 선택해 승인하거나 거절하세요. 소유자만 이름이나 이메일로 기존 사용자를 선택할 수 있습니다. 연결하면 해당 계정의 모든 권한이 부여됩니다. 승인 후 다시 로그인하세요. 신청은 14일 후 만료되며 거절 후 7일간 다시 신청할 수 없습니다. 이용 신청이 꺼져 있으면 사용자를 만들 때 **식별자로 등록**을 선택하세요.
 - **웹 및 Remote MCP 사용자.** 관리 화면의 **사용자**에서 계정을 만들고 로그인 방식에 맞는 식별 정보를 등록한 뒤 웹 앱 URL을 안내합니다.
-- **CLI, Local MCP, HTTP API 사용자.** 사용자에게 연결된 **서비스 계정**을 만든 뒤 **API 키 → API 키 발급**에서 `render:create` 및 `render:read:own` 범위를 가진 렌더링 키(`lrk_...`)를 발급하여 안전한 경로로 전달합니다.
+- **CLI, Local MCP, HTTP API 사용자.** 사용자에게 연결된 **서비스 계정**을 만든 뒤 **API 키 → API 키 발급**에서 `render:create` 및 `render:read:own` 범위를 가진 렌더링 키(`lrk_...`)를 발급하여 안전한 경로로 전달합니다. 계정이 비활성 상태이면 API 키를 사용할 수 없습니다. 다시 활성화하면 소유자가 활성 상태이고 만료되거나 취소되지 않은 키를 다시 사용할 수 있습니다.
 
 ### 시크릿을 받지 못한 API 키 다시 발급 {#発行済み-api-キーのシークレットを受け取れなかった場合}
 
@@ -141,8 +141,9 @@ OpenAI는 파일 전송 호스트를 명시하지 않습니다. 호스트가 바
 
 외부로 연결하는 에이전트에서는 게이트웨이가 파일을 가져옵니다. `GATEWAY_FILE_ORIGINS` 설정이 없으면 `https://files.oaiusercontent.com` 만 허용하고, 값이 비어 있으면 가져오기를 끕니다. 검증한 출처를 쉼표로 구분해 지정하거나 ChatGPT에는 `GATEWAY_FILE_ORIGINS=*` 를 사용합니다. 같은 [접근 규칙과 제외 조건](#chatgpt-attachments)이 적용됩니다. 다시 시작한 뒤 도구를 새로 고치고 ZIP과 PDF로 확인합니다.
 
+- [첨부 파일 한도](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), 에이전트 중계 (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - 일반 호출은 `GATEWAY_MAX_OPERATIONS` (프로세스당 256건)과 `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (보통 프로필당 32건) 한도를 공유합니다. 각각 `0` 으로 제한을 해제할 수 있습니다. 기존 `GATEWAY_MAX_OPERATIONS=2` 설정이 있으면 값을 높이거나 삭제해야 두 건을 넘길 수 있습니다.
-- `GATEWAY_QUEUE_WAIT_MS` 는 보통 10000밀리초까지 대기하며 `0` 이면 즉시 거부합니다. 대기 건수는 `GATEWAY_MAX_QUEUED` (전체 16건)와 `GATEWAY_MAX_QUEUED_PER_PROFILE` (보통 프로필당 4건)로 제한합니다. 대기열이 가득 차거나 대기 시간이 지나면 게이트웨이가 `gateway_busy`를 반환합니다.
+- `GATEWAY_QUEUE_WAIT_MS` 는 보통 10000밀리초까지 대기하며 `0` 이면 즉시 거부합니다. 대기 건수는 `GATEWAY_MAX_QUEUED` (전체 16건)와 `GATEWAY_MAX_QUEUED_PER_PROFILE` (보통 프로필당 4건)로 제한합니다. 대기열이 가득 차거나 대기 시간이 지나면 게이트웨이가 `gateway_busy`를 반환합니다. 다운로드 시작 전 대기 시간에도 이 제한이 적용됩니다.
 - `GATEWAY_ORDINARY_RESPONSE_BYTES`(기본 160 KiB)를 넘는 응답은 전체 크기를 `GATEWAY_LARGE_BUDGET_BYTES`(기본 48 MiB)에 포함합니다. `GATEWAY_MAX_RESPONSE_BYTES`는 응답 하나의 한도입니다(예시 24 MiB). 전체 한도 또는 프로필별 한도(`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`)에 도달하면 새 호출과 HTTPS 및 에이전트 파일 채널의 읽기가 대기합니다. 취소는 계속 가능합니다. 슬롯이나 메모리를 점유하는 응답은 크기에 관계없이 전송 준비가 끝난 시점부터 기본 60초 이내에 전송을 마쳐야 합니다(`GATEWAY_REPLY_DELIVERY_MS`). [서비스 메모리 한도](#service-memory-limits)와 [전체 설정표](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md)를 확인하세요.
 
 기본값 `GATEWAY_NATIVE_UPLOADS=off` 에서는 직접 업로드를 숨깁니다. `test` 는 목록의 프로필에, `on` 은 모든 프로필에 제공하며 두 경우 모두 `mcp:render` 권한이 필요합니다. 모든 권한을 부여하면 기본 74개, 업로드 허용 시 77개 도구를 사용할 수 있습니다. 다운로드와 URL 가져오기는 별개입니다.

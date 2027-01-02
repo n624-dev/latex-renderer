@@ -186,6 +186,45 @@ export async function assembleBuildArtifacts({
   });
 }
 
+// Gateway consent serves the signed assets directly. Remote consent uses
+// the same files from the static site. Older releases lack the shared reader.
+async function consentFontFiles(verifiedSource) {
+  const reader = await lstat(
+    join(verifiedSource, "packages/shared/src/web-fonts.ts"),
+  ).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  if (!reader) return [];
+  const directory = "apps/admin-web/font-assets";
+  const manifest = JSON.parse(
+    await readFile(join(verifiedSource, directory, "manifest.json"), "utf8"),
+  );
+  const files = [
+    "packages/shared/dist/web-fonts.js",
+    join(directory, "manifest.json"),
+  ];
+  for (const name of [
+    manifest.stylesheet,
+    manifest.regional.ja,
+    manifest.regional["zh-CN"],
+    manifest.regional.ko,
+    ...manifest.fonts,
+    "Inter-OFL.txt",
+    "Noto-OFL.txt",
+  ]) {
+    if (
+      typeof name !== "string" ||
+      !/^[a-zA-Z0-9-]+[.a-z0-9-]*\.(?:css|woff2|txt)$/.test(name)
+    )
+      throw new Error("Invalid web font filename");
+    files.push(
+      join(directory, name),
+      join("apps/public-web/dist/assets/fonts", name),
+    );
+  }
+  return files;
+}
+
 async function assertBuildOutputs(verifiedSource, root) {
   // Older releases rebuilt for recovery predate the icon assets.
   const icons = "apps/admin-web/icon-assets";
@@ -205,6 +244,7 @@ async function assertBuildOutputs(verifiedSource, root) {
   for (const requiredPath of [
     ...requiredProductionBuildOutputs,
     ...requiredIcons,
+    ...(await consentFontFiles(verifiedSource)),
   ]) {
     if (requiredPath === serverSetupBrowserOutput) {
       try {

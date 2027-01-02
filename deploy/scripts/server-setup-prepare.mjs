@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { mkdir, lstat, mkdtemp, open, realpath, rm } from "node:fs/promises";
 import { isMainModule } from "./is-main-module.mjs";
 import { githubCliEnvironment, resolveGitHubCli } from "./github-cli.mjs";
+import { installationJournal } from "./server-install-files.mjs";
 import { ServerInstallStore } from "./server-install-store.mjs";
 import { controlledServerSetupRelease } from "./server-setup-initial-host.mjs";
 import {
@@ -155,6 +156,7 @@ function prepareRuntimeMutationLock(gid) {
 export async function prepareServerSetupMutationLock() {
   if (process.geteuid?.() !== 0)
     throw new Error("Mutation lock preparation requires root");
+  await installationJournal.checkSetupJournals({ allowSetup: true });
   await prepareRuntimeMutationLock(applicationRuntimeGroup());
 }
 /** Only application files/dirs from the verified managed release. This never
@@ -169,11 +171,8 @@ export async function prepareServerApplication() {
   const release = await controlledServerSetupRelease();
   const gid = applicationRuntimeGroup();
   // A pending initial/ingress journal belongs to recovery, not fresh staging.
-  const pending = await lstat(
-    "/etc/latex-renderer/installation-transaction/journal.json",
-  ).catch((error) => {
-    if (error.code === "ENOENT") return null;
-    throw error;
+  const pending = await installationJournal.checkSetupJournals({
+    allowSetup: true,
   });
   if (pending) {
     // /run disappears on reboot. Recovery still needs the shared lock before
@@ -181,6 +180,11 @@ export async function prepareServerApplication() {
     await prepareRuntimeMutationLock(gid);
     return;
   }
+  await prepareRuntimeMutationLock(gid);
+  await prepareApplicationLocked(release, gid);
+}
+
+async function prepareDirectories(gid) {
   await absent("/etc/latex-renderer/renderer.env");
   await absent("/var/lib/latex-renderer/renderer.sqlite3");
   await absent("/etc/latex-renderer/authentication-transaction/journal.json");
@@ -240,6 +244,7 @@ export async function prepareServerApplication() {
   if (!socket.isSocket() || socket.uid !== worker)
     throw new Error("Prepared rootless Docker required");
   requireInitialApplicationStopped();
+  await installationJournal.checkSetupJournals();
   for (const [path, owner, mode] of [
     ["/etc/latex-renderer", 0, 0o750],
     ["/etc/latex-renderer/secrets", 0, 0o750],
@@ -271,9 +276,14 @@ export async function prepareServerApplication() {
         : gid,
       mode,
     );
-  await prepareRuntimeMutationLock(gid);
+}
+
+async function prepareApplicationLocked(release, gid) {
   const lock = await acquireMutationLock();
   try {
+    await installationJournal.checkSetupJournals();
+    await prepareDirectories(gid);
+    await installationJournal.checkSetupJournals();
     await absent("/etc/latex-renderer/renderer.env");
     await absent("/var/lib/latex-renderer/renderer.sqlite3");
     await directory(
@@ -355,6 +365,7 @@ export async function prepareServerApplication() {
     }
     // Source metadata and frozen-bootstrap equality are checked by the
     // existing independent Updater installer. No tool download/OS preparation.
+    await installationJournal.checkSetupJournals();
     run("/usr/bin/python3", [
       "-I",
       "-B",
@@ -412,6 +423,7 @@ export async function prepareServerApplication() {
     if (previousBackup !== null && previousBackup !== backupContents)
       throw new Error("Existing backup settings differ");
     if (previousBackup === null) await store.write(backupEnv, backupContents);
+    await installationJournal.checkSetupJournals();
     run("/usr/bin/systemctl", ["daemon-reload"]);
     // No credentials, DB, env or application consumers yet; boot recovery is
     // a no-journal no-op and can be activated without recursive locking.

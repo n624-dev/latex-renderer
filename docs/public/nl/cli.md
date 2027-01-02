@@ -4,17 +4,23 @@ category: CLI
 title: Converteren en resultaten downloaden met de CLI
 description: Compileer TeX vanuit de terminal en download PDF's, logboeken en voorbeelden.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "149528dd8325"
-translatedFrom: "1200e0c5d49f"
+revision: "c6b579482d5a"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 Voer in de map met `main.tex` de opdracht `n624-latex main.tex` uit om de PDF in diezelfde map op te slaan. [Installeer bij het eerste gebruik de CLI](/nl/docs/client/) en stel de verbinding in.
 
 Gebruik `n624-latex render --help` of `n624-latex admin --help` voor hulp in de taal van de terminal. Gebruik op de server `sudo n624-latex server config --help --format text`. De serverconfiguratie geeft standaard JSON terug. Voeg in scripts `--json` toe aan opdrachten voor documenten en beheer.
 
-Voer in een terminal `n624-latex` zonder argumenten of `n624-latex menu` (`latex-render menu`) uit. Kies een nummer. Met Esc of Ctrl+C gaat u terug of sluit u af. De verbinding wijzigt alleen voor deze sessie. Druk op Enter om verwijderen of vervangen te weigeren. Het menu blijft gesloten met `--json` of bij omgeleide invoer of uitvoer.
+Voer in een terminal `n624-latex` zonder argumenten of `n624-latex menu` (`latex-render menu`) uit. Kies een nummer. Esc gaat één menu terug. Ctrl+C of het einde van de invoer sluit het menu. De verbinding wijzigt alleen voor deze sessie. Druk op Enter om verwijderen of vervangen te weigeren. Het menu blijft gesloten met `--json` of bij omgeleide invoer of uitvoer.
+
+In de terminal kunt u de ID weglaten bij `n624-latex jobs download` en `n624-latex admin api-keys rotate`. Verplaats `>` met de pijltjestoetsen en druk op Enter of typ een nummer. Controleer de naam voordat u iets verwijdert of vervangt.
+
+In de beheer-CLI toont `api-keys get` alle sleutels, `revoke` ook verlopen sleutels die nog niet zijn ingetrokken en `rotate` alleen actieve sleutels. Als de lijst en de details beide 403 teruggeven, controleer dan de ingevoerde ID voordat u de wijziging bevestigt. Controleer vóór goedkeuring van een aanmelding de naam, het e-mailadres en de aanbieder. Zonder identificatie van de aanvrager is goedkeuring onmogelijk. Controleer bij koppeling ook de naam en het e-mailadres van het bestaande account.
+
+Voor goedkeuring of afwijzing vergelijkt de CLI de details van de gekozen aanvraag met de lijst. Controleer de aanmeldprovider en de ID bij die provider. Controleer of er een account wordt gemaakt of gekoppeld en welke rol het krijgt. Typ een kleine y om goed te keuren.
 
 Kies een Project, revisie, Job of Source uit de lijst. **Meer** opent de volgende pagina. Filter de taken van het account op status, inclusief eenmalige taken. Voorbeelden van concepten zijn uitgesloten. Selecteer een Source om de bestanden te zien. Het laatst gekozen of gemaakte item staat bovenaan tot je van verbinding wisselt.
 
@@ -140,7 +146,7 @@ de Japanse taalcollectie aanwezig zijn in de uitvoeringsomgeving op de server.
 | XeLaTeX | Ondersteunt `fontspec`. Controleer op pakketten die alleen voor LuaTeX werken. |
 | pLaTeX / upLaTeX | Gebruik een Japanse documentklasse voor de gekozen engine. Geef bij `jsarticle` in upLaTeX de klasseoptie `uplatex` op. |
 
-Bibliografieverwerking hangt af van de pakketten en instellingen van het document. Voeg de `.bib`-bestanden en eigen `.bst`-bestanden toe. BibTeX-documenten gebruiken in pLaTeX en upLaTeX respectievelijk pBibTeX en upBibTeX. Zie de [renderomgeving](/app/environment/) voor de verificatie van PDF, SVG en SVG-posities.
+Bibliografieverwerking hangt af van de pakketten en instellingen van het document. Voeg de `.bib`-bestanden en eigen `.bst`-bestanden toe. BibTeX-documenten gebruiken in pLaTeX en upLaTeX respectievelijk pBibTeX en upBibTeX. Zie de [renderomgeving](/app/environment/) voor de verificatie van PDF en SVG.
 
 ### Een ZIP converteren of meerdere uitvoerbestanden opvragen {#zip-複数の出力を指定する}
 
@@ -163,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Het standaardpad is de huidige map en de standaardwaarde van `--entrypoint` is `main.tex`. De CLI bereidt invoer van maximaal 500 bestanden voor en wacht op voltooiing. Je kunt een relatief pad naar een `.tex` als invoerbestand opgeven. De server controleert of het pad veilig is en het bestand bestaat.
-- Met `--svg` worden ook de buitenste wiskundige uitdrukkingen en TikZ-tekeningen op het hoogste niveau als afzonderlijke SVG's geëxtraheerd.
+- Met `--svg` worden ook de buitenste wiskundige uitdrukkingen en TikZ-tekeningen op het hoogste niveau als afzonderlijke SVG's geëxtraheerd. Als er geen formules of diagrammen zijn om te extraheren, lukt de conversie en bevat de SVG-uitvoer alleen `manifest.json`.
 
 ### Invoer hergebruiken voor meerdere documenten {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -311,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+Laat in de terminal `--plan-hash` weg bij `cleanup` of `set-retention`. Controleer het nieuwe plan en typ y om het toe te passen. Geef bij `--plan-hash` de ID’s van het project en alle doelen op. Kies in het menu een opruimactie uit deze sessie. Geef anders de oorspronkelijke `planHash` op.
+
 - **`storage`** toont de grootte van bronnen, uitvoer en reserveringen, de revisies, concepten en taken die elke bron gebruiken en de limiet van je account. Het werkelijke schijfgebruik wordt niet gemeten.
 - **`plan-cleanup`** controleert de gekozen revisies alleen en verwijdert niets. Een revisie met lege `reasons` kan worden verwijderd. `estimatedSourceBytes` is de ruimte die later kan vrijkomen. `sharedSourceBytes` blijft in gebruik omdat andere revisies, concepten of taken dezelfde bronnen gebruiken.
 - **Revisies die blijven.** De nieuwste en de overgenomen revisie, revisies die met `protect` zijn beschermd, revisies met een vastgelegde PDF-controle, de beginrevisie van een concept en revisies die nog aan de taakgeschiedenis zijn gekoppeld, kunnen niet worden verwijderd.
@@ -341,7 +349,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Bekijk invoer, omstandigheden en metingen per fase. Stel `--limit` in en geef `page.nextOffset` als `--offset` door voor de volgende pagina. Met `render:pdf:inspect` kun je ook opgeslagen qpdf-meldingen lezen. De pdf kan soms nog worden geopend als de structuurcontrole mislukt.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Bekijk invoer, omstandigheden en metingen per fase. Stel `--limit` in en geef `page.nextOffset` als `--offset` door voor de volgende pagina. Met `render:pdf:inspect` kun je ook opgeslagen qpdf-meldingen lezen. De pdf kan soms nog worden geopend als de structuurcontrole mislukt. Voer na `projects render` of `jobs retry` via dezelfde verbinding `jobs manifest <jobId>` uit met het ontvangen taak-ID. `fontEvidence.pinned` toont de vastgezette versies en ID’s. Als de server deze gegevens bij acceptatie terugstuurt, verschijnen ze automatisch op stderr in de terminal of in het menuresultaat, zonder extra verzoek. De selectie bewijst geen gebruik in de PDF.
   - **Controle van de PDF-structuur**
     - `passed` — Geslaagd
     - `failed` — Mislukt
@@ -415,6 +423,9 @@ Gebruik gerust aparte bestanden voor Regular en Bold van één familie. Kies uni
 - `render:fonts:share` — Delen met iedereen (alleen beheerders)
 
 - Vereiste lettertypen controleren (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Bron of revisie onderzoeken zonder wijzigingen — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — Geef met `--diagnosis` één voorbeeld van 1–32 UTF-16-code-eenheden op. Alleen losse tekens worden gecontroleerd als de Runtime één lettertypevariant herkent. Ongecontroleerde tekens kunnen beschikbaar zijn.
+  - `tex_environment` — Vraag de beheerder de TeX-pakketten en taalondersteuning te controleren en probeer het opnieuw.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Alleen beheerders (`render:fonts:write` + `render:fonts:share`)
   - Lettertypepakket exporteren — `fonts export pack.bin <id> [ids...]`
@@ -429,3 +440,5 @@ Gebruik LuaLaTeX voor variabele lettertypen. Kleurenlettertypen worden niet onde
 ## Auditlogboek {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` toont fouten, inclusief weigeringen en time-outs. JSON behoudt elke gebeurtenis en voegt het veld `outcome` toe.
+
+Met een eigenaarssleutel die het auditlogboek en de systeemstatus kan lezen, kan de tekstuitvoer aangeven dat de hoeveelheid gegevens tijdens een mislukte back-up toenam.

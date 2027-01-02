@@ -54,6 +54,7 @@ export function repositoryDocsValidationInput(): DocsValidationInput {
       "/app/projects/",
       "/app/storage/",
       "/admin/system/",
+      "/admin/fonts/",
       "/admin/notifications/",
       "/admin/settings/",
       "/admin/backups/",

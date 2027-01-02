@@ -7,6 +7,7 @@ export const adminPageRoutes = {
   "/admin/jobs/": "jobs",
   "/admin/sources/": "sources",
   "/admin/tex-environment/": "tex",
+  "/admin/fonts/": "fonts",
   "/admin/updates/": "updates",
   "/admin/system/": "system",
   "/admin/settings/": "settings",

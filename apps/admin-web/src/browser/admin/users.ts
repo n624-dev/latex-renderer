@@ -1,3 +1,4 @@
+import { dateHtml, settingDuration } from "../format.js";
 import { record, nullable, isNumber } from "./response-fields.js";
 import {
   retentionWord,
@@ -8,6 +9,8 @@ import { browserFetch } from "../request-error.js";
 import { bindPassword, passwordError, passwordField } from "./password.js";
 import { statusBadge } from "../status.js";
 import {
+  identityText,
+  settingInput,
   projectPinningHelp,
   retentionSelect,
   copyText,
@@ -59,8 +62,8 @@ export function createUsers({
     passwordError(form, error, adminMessage);
   const userLabel = (user: UserRow) =>
     user.display_name + (user.email ? " (" + user.email + ")" : "");
-  const userSearch = (prefix: string, label: string) =>
-    `<div class="wide stack"><label>${esc(label)}<input data-${prefix}-query maxlength="200" autocomplete="off"></label>
+  const userSearch = (prefix: string, label: string, initial = "") =>
+    `<div class="wide stack"><label>${esc(label)}<input data-${prefix}-query value="${esc(initial.slice(0, 200))}" maxlength="200" autocomplete="off"></label>
     <div class="actions"><button type="button" class="secondary" data-${prefix}-search>${esc(adminMessage("search"))}</button>
     <button type="button" class="secondary" data-${prefix}-next>${esc(adminMessage("nextUsers"))}</button></div>
     <p data-${prefix}-error role="status"></p></div>`;
@@ -124,8 +127,8 @@ export function createUsers({
       "</select></label>";
     const roleFields =
       roles +
-      `<div class="notice warning" data-owner-warning hidden>${esc(adminMessage("ownersCanPerformAllAdministrativeActions"))}</div>`;
-    function bindRole(form: HTMLFormElement) {
+      `<div class="notice warning" data-icon="warning" data-owner-warning hidden>${esc(adminMessage("ownersCanPerformAllAdministrativeActions"))}</div>`;
+    function bindRole(form: HTMLFormElement | HTMLFieldSetElement) {
       const role = requireElement<HTMLSelectElement>(form, '[name="role"]');
       const warning = requireElement<HTMLElement>(form, "[data-owner-warning]");
       const sync = () => {
@@ -140,6 +143,21 @@ export function createUsers({
       };
     }
     type Pending = (typeof pending)[number];
+    function isolated(value: string) {
+      // Give long ASCII tokens their own short layout runs. This keeps bidi
+      // reordering separate from emergency line breaking and adds no text
+      // to the identifier when it is selected or copied.
+      const text = esc(identityText(value)).replace(
+        /[A-Za-z0-9]{24,}/g,
+        (token) => {
+          const runs: string[] = [];
+          for (let i = 0; i < token.length; i += 8)
+            runs.push("<span>" + token.slice(i, i + 8) + "</span>");
+          return runs.join("<wbr>");
+        },
+      );
+      return '<bdi dir="ltr">' + text + "</bdi>";
+    }
     const applicant = (row: Pending) =>
       row.displayName === row.provider
         ? providerName(row.provider)
@@ -148,20 +166,19 @@ export function createUsers({
       row: Pending,
       technical?: Pick<LinkedIdentity, "issuer" | "subject">,
     ) =>
-      `<dl class="details">
-        <dt>${esc(adminMessage("displayName"))}</dt><dd>${esc(applicant(row))}</dd>
-        <dt>${esc(adminMessage("email"))}</dt><dd>${esc(row.email ?? adminMessage("emailNotSet"))}</dd>
-        <dt>${esc(adminMessage("identityProvider"))}</dt><dd>${esc(providerName(row.provider))}</dd>
+      `<dl class="details request-info">
+        <dt>${esc(adminMessage("requestApplicant"))}</dt><dd>${isolated(applicant(row))}</dd>
+        <dt>${esc(adminMessage("email"))}</dt><dd>${isolated(row.email ?? adminMessage("emailNotSet"))}</dd>
+        <dt>${esc(adminMessage("signInSource"))}</dt><dd>${isolated(providerName(row.provider))}${technical ? " (" + isolated(technical.issuer) + ")" : ""}</dd>
         ${
           technical
-            ? `<dt>${esc(adminMessage("requestTime"))}</dt><dd>${esc(fmt(row.requestedAt))}</dd>
-        <dt>${esc(adminMessage("identityIssuer"))}</dt><dd>${esc(technical.issuer)}</dd>
-        <dt>${esc(adminMessage("identitySubject"))}</dt><dd>${esc(technical.subject)}</dd>`
+            ? `<dt>${esc(adminMessage("signInSourceId"))}</dt><dd>${isolated(technical.subject)}</dd>
+        <dt>${esc(adminMessage("requestTime"))}</dt><dd><time>${esc(fmt(row.requestedAt))}</time></dd>`
             : ""
         }
       </dl>`;
     const requests = pending.length
-      ? `<section aria-labelledby="pending-title"><h2 id="pending-title">${esc(adminMessage("sign_in_pending"))} (${pending.length})</h2>${table(
+      ? `<section class="gap pending-requests" data-dated aria-labelledby="pending-title"><h2 id="pending-title">${esc(adminMessage("sign_in_pending"))} (${pending.length})</h2>${table(
           pending.map((row, index) => ({ ...row, index })),
           [
             [adminMessage("displayName"), (row) => applicant(row)],
@@ -169,11 +186,12 @@ export function createUsers({
               adminMessage("email"),
               (row) => row.email ?? adminMessage("emailNotSet"),
             ],
+            [adminMessage("signInSource"), (row) => providerName(row.provider)],
             [
-              adminMessage("identityProvider"),
-              (row) => providerName(row.provider),
+              adminMessage("requestTime"),
+              (row) => fmt(row.requestedAt),
+              "date",
             ],
-            [adminMessage("requestTime"), (row) => fmt(row.requestedAt)],
           ],
           ({ index }) =>
             `<button data-review="${index}" class="primary">${esc(adminMessage("approveRequest"))}</button><button data-reject="${index}">${esc(adminMessage("declineRequest"))}</button><button data-technical="${index}">${esc(adminMessage("details"))}</button>`,
@@ -207,11 +225,7 @@ export function createUsers({
           "sub",
           (x) => esc(x.email || adminMessage("emailNotSet")),
         ],
-        [
-          adminMessage("authentication"),
-          "sub hide",
-          (x) => esc(linkageLabel(x)),
-        ],
+        [adminMessage("loginMethods"), "sub hide", (x) => esc(linkageLabel(x))],
         [
           adminMessage("lastSignIn"),
           "sub when num",
@@ -283,7 +297,9 @@ export function createUsers({
         adminMessage,
         "users",
         query,
-        adminMessage("displayName") + " / " + adminMessage("email"),
+        [adminMessage("displayName"), adminMessage("email")].join(
+          /^(ja|zh)/.test(document.documentElement.lang) ? "、" : ", ",
+        ),
       ) +
       list.html +
       nextPage(d.nextCursor);
@@ -349,12 +365,16 @@ export function createUsers({
       const row = required(pending[Number(b.dataset.technical)], "request");
       const data = await request(path(row.id));
       if (!hasText(data, "issuer", "subject")) throw new Error(invalid);
-      details(data, adminMessage("details"), requestInfo(row, data));
+      details(
+        data,
+        adminMessage("accessRequestDetails"),
+        requestInfo(row, data),
+      );
     });
     bindAction("[data-reject]", (b) => {
       const row = required(pending[Number(b.dataset.reject)], "request");
       formDialog({
-        title: adminMessage("declineRequest"),
+        title: adminMessage("declineRequestTitle"),
         fields: requestInfo(row),
         danger: true,
         submitLabel: adminMessage("declineRequest"),
@@ -365,28 +385,50 @@ export function createUsers({
           }),
       });
     });
-    bindAction("[data-review]", (b) => {
+    bindAction("[data-review]", async (b) => {
       const row = required(pending[Number(b.dataset.review)], "request");
+      const data = await request(path(row.id));
+      if (!b.isConnected || document.querySelector("dialog[open]")) return;
+      if (
+        !isPendingRequest(data) ||
+        !hasText(data, "issuer", "subject") ||
+        !data.issuer ||
+        !data.subject ||
+        data.id !== row.id ||
+        data.provider !== row.provider ||
+        data.requestedAt !== row.requestedAt ||
+        data.email !== row.email ||
+        data.displayName !== row.displayName
+      )
+        throw new Error(invalid);
+      const conflict = row.emailConflict || data.emailConflict;
+      const candidates = new Map<string, UserRow>();
+      // Search results are suggestions only. Re-read both records before linking.
+      const eligible = (user: UserRow) =>
+        !user.identities?.some(
+          (identity) => identity.provider.replace("_", "-") === row.provider,
+        );
       let loading = () => false;
       const dialog = formDialog({
-        title: adminMessage("approveRequest"),
+        title: adminMessage("approveRequestTitle"),
         fields:
-          requestInfo(row) +
-          `<p>${esc(adminMessage("providerEmail"))}</p>` +
-          (row.emailConflict
-            ? `<div class="notice warning">${esc(adminMessage("duplicateEmail"))}</div>`
+          requestInfo(row, data) +
+          (conflict
+            ? `<div class="notice warning" data-icon="warning">${esc(adminMessage("duplicateEmail"))}</div>`
             : "") +
-          roleFields +
           (me.role === "owner"
             ? `<label class="check"><input type="checkbox" name="existing">${esc(adminMessage("linkExisting"))}</label>
               <fieldset data-link hidden disabled>
-                ${userSearch("link", adminMessage("searchUsers"))}
-                <label>${esc(adminMessage("user"))}<select name="userId" required><option value="">${esc(adminMessage("selectAnOption"))}</option></select></label>
+                ${userSearch("link", adminMessage("searchUsers"), conflict ? (data.email ?? "") : "")}
+                <label>${esc(adminMessage("linkTarget"))}<select name="userId" required><option value="">${esc(adminMessage("selectAnOption"))}</option></select></label>
+                <dl class="details" data-link-role hidden><dt>${esc(adminMessage("role"))}</dt><dd aria-live="polite"></dd></dl>
                 <label class="check notice warning" hidden><input type="checkbox" name="confirmLink" required disabled><span></span></label>
               </fieldset>`
-            : ""),
+            : "") +
+          roleFields +
+          `<p data-new-account>${esc(adminMessage("approvalCreatesAccount"))}</p>`,
         submitLabel: adminMessage("approveRequest"),
-        onSubmit: async (f) => {
+        onSubmit: async (f, active) => {
           const linking = f.has("existing");
           if (linking && loading()) throw new Error(adminMessage("loading"));
           if (
@@ -394,6 +436,46 @@ export function createUsers({
             (!f.get("userId") || f.get("confirmLink") !== f.get("userId"))
           )
             throw new Error(adminMessage("selectAnOption"));
+          if (linking) {
+            const id = formText(f, "userId");
+            const selected = candidates.get(id);
+            const [account, latest] = await Promise.all([
+              request("/users/" + encodeURIComponent(id)),
+              request(path(row.id)),
+            ]);
+            if (
+              !active.open ||
+              active.dataset.blocked ||
+              active.dataset.stale ||
+              active.dataset.changed ||
+              active.hasAttribute("data-paused") ||
+              !check?.checked ||
+              !confirm.checked ||
+              confirm.value !== id ||
+              select.value !== id ||
+              !selected ||
+              !isUserRow(account) ||
+              account.id !== id ||
+              account.status !== "active" ||
+              !eligible(account) ||
+              account.role !== selected.role ||
+              account.display_name !== selected.display_name ||
+              account.email !== selected.email ||
+              !isPendingRequest(latest) ||
+              !hasText(latest, "issuer", "subject") ||
+              latest.id !== data.id ||
+              latest.provider !== data.provider ||
+              latest.issuer !== data.issuer ||
+              latest.subject !== data.subject ||
+              latest.requestedAt !== data.requestedAt ||
+              latest.displayName !== data.displayName ||
+              latest.email !== data.email ||
+              latest.emailConflict !== data.emailConflict
+            ) {
+              confirm.checked = false;
+              throw new Error(adminMessage("dailyChanged"));
+            }
+          }
           return request(path(row.id) + "/approve", {
             method: "POST",
             ...jsonBody(
@@ -419,16 +501,31 @@ export function createUsers({
         '[name="confirmLink"]',
       );
       const label = required(confirm.parentElement, "confirmation label");
+      const role = requireElement<HTMLElement>(group, "[data-link-role]");
+
+      // Remember collisions across searches and pages while this dialog is open.
+      const firstAccount = new Map<string, string | null>();
       select.onchange = () => {
+        const permission = candidates.get(select.value)?.role;
+        role.hidden = !permission;
+        requireElement(role, "dd").textContent = permission
+          ? displayLabel(permission)
+          : "";
         confirm.checked = false;
         confirm.value = select.value;
         label.hidden = confirm.disabled = !select.value;
-        requireElement<HTMLElement>(label, "span").textContent = select.value
-          ? adminMessage("confirmLink", {
-              account: required(select.selectedOptions[0], "selected user")
-                .text,
-            })
-          : "";
+        const message = requireElement(label, "span");
+        message.replaceChildren();
+        if (select.value) {
+          const account = document.createElement("bdi");
+          account.textContent = required(
+            select.selectedOptions[0],
+            "selected user",
+          ).textContent;
+          const [before, after] =
+            adminMessage("confirmLink").split("{account}");
+          message.append(before ?? "", account, after ?? "");
+        }
       };
       loading = bindPagedChoices(dialog, {
         endpoint: "/users",
@@ -436,16 +533,32 @@ export function createUsers({
         initialCursor: null,
         prefix: "link",
         select,
-        include: (user) =>
-          !user.identities?.some(
-            (identity) => identity.provider.replace("_", "-") === row.provider,
-          ),
+        include: eligible,
         clearOnLoad: true,
-        label: userLabel,
+        label: (user, page) => {
+          candidates.set(user.id, user);
+          const key = JSON.stringify([user.display_name, user.email || ""]);
+          const first = firstAccount.get(key);
+          const duplicate =
+            (first !== undefined && first !== user.id) ||
+            page.some(
+              (other) =>
+                other.id !== user.id &&
+                other.display_name === user.display_name &&
+                (other.email || "") === (user.email || ""),
+            );
+          firstAccount.set(key, duplicate ? null : user.id);
+          return (
+            identityText(userLabel(user)) +
+            (duplicate ? " [" + identityText(user.id) + "]" : "")
+          );
+        },
         emptyLabel: adminMessage("noEligibleUsers"),
       });
       check.onchange = () => {
         setLinking(check.checked);
+        requireElement<HTMLElement>(dialog, "[data-new-account]").hidden =
+          check.checked;
         group.hidden = group.disabled = !check.checked;
         if (check.checked) {
           requireElement<HTMLButtonElement>(
@@ -464,34 +577,43 @@ export function createUsers({
           .href;
         const dialog = formDialog({
           title: adminMessage("createUser"),
-          fields: passwordEnabled
-            ? `<input type="hidden" name="authenticationType" value="password">
-              <label>${esc(adminMessage("loginName"))}<input name="loginName" required pattern="[a-z0-9][a-z0-9._\\-]{2,63}" autocomplete="off" autofocus></label>
-              ${passwordField(adminMessage("initialPassword"), adminMessage)}${fields}`
-            : "",
-          ...(external
-            ? {
-                disclosure: {
-                  intro: `<div class="stack gap">
+          fields: `${
+            passwordEnabled && external
+              ? `<label>${esc(adminMessage("loginMethods"))}<select required autofocus name="authenticationType">
+          <option value="">${esc(adminMessage("selectAnOption"))}</option>
+          <option value="password">${esc(adminMessage("passwordSignIn"))}</option>
+          <option value="external">${esc(adminMessage("externalSignIn"))}</option></select></label>`
+              : `<input type="hidden" name="authenticationType" value="${passwordEnabled ? "password" : "external"}">`
+          }
+          ${
+            passwordEnabled
+              ? `<fieldset data-method="password" ${external ? "hidden disabled" : ""}>
+              <label>${esc(adminMessage("loginName"))}<input name="loginName" required pattern="[a-z0-9][a-z0-9._\\-]{2,63}" autocomplete="off" ${external ? "" : "autofocus"}></label>
+              ${passwordField(adminMessage("initialPassword"), adminMessage)}${fields}</fieldset>`
+              : ""
+          }
+          ${
+            external
+              ? `<fieldset data-method="external" ${passwordEnabled ? "hidden disabled" : ""}><div class="stack gap">
               <p>${esc(config.requestsEnabled === false ? adminMessage("requestsDisabled") : adminMessage("requestGuide"))}</p>
               <label>${esc(adminMessage("siteAddress"))}<input data-site-address readonly value="${esc(site)}"></label>
               <div class="actions"><button type="button" data-copy-address${passwordEnabled ? "" : " autofocus"}>${esc(adminMessage("copyCredential"))}</button><span role="status"></span></div>
-            </div>`,
-                  summary: adminMessage("requestAdvanced"),
-                  fields: `<input type="hidden" name="authenticationType" value="external">
+            </div>
+          <details data-alternative><summary class="btn">${esc(adminMessage("requestAdvanced"))}</summary>
+          <fieldset disabled>
               <dl class="details after-block"><dt>${esc(adminMessage("identityProvider"))}</dt><dd>${esc(providerName(oidc ? "oidc" : "cloudflare-access"))}</dd></dl>
               ${fields}
               <label>${esc(adminMessage("externalUserIdentifierSubject"))}<input name="subject" required maxlength="500" autocomplete="off"></label>
-              <label>${esc(adminMessage("usernameAtTheIdentityProviderOptional"))}<input name="preferredUsername" maxlength="500" autocomplete="off"></label>`,
-                },
-              }
-            : {}),
+              <label>${esc(adminMessage("usernameAtTheIdentityProviderOptional"))}<input name="preferredUsername" maxlength="500" autocomplete="off"></label></fieldset></details></fieldset>`
+              : ""
+          }`,
           submitLabel: adminMessage("create"),
           successMessage: adminMessage("userCreated"),
           onError: handlePasswordError,
           onSubmit: (f) => {
             const type = formText(f, "authenticationType");
             if (
+              submit.hidden ||
               !(type === "password"
                 ? passwordEnabled
                 : type === "external" && external)
@@ -521,7 +643,40 @@ export function createUsers({
             });
           },
         });
-        for (const form of dialog.querySelectorAll("form")) bindRole(form);
+        const method = requireElement<HTMLInputElement | HTMLSelectElement>(
+          dialog,
+          "[name=authenticationType]",
+        );
+        const groups =
+          dialog.querySelectorAll<HTMLFieldSetElement>("[data-method]");
+        for (const group of groups) bindRole(group);
+        const manual = dialog.querySelector("details");
+        const submit = requireElement<HTMLButtonElement>(
+          dialog,
+          "[type=submit]",
+        );
+        const syncMethod = () => {
+          for (const group of groups)
+            group.hidden = group.disabled =
+              group.dataset.method !== method.value;
+          if (manual)
+            requireElement<HTMLFieldSetElement>(manual, "fieldset").disabled =
+              !manual.open;
+          const ready =
+            method.value === "password" ||
+            (method.value === "external" && !!manual?.open);
+          submit.hidden = !ready;
+          submit.toggleAttribute("data-invalid", !ready);
+          submit.disabled =
+            !ready ||
+            dialog.dataset.busy === "true" ||
+            !!dialog.dataset.blocked ||
+            !!dialog.dataset.changed ||
+            !!dialog.dataset.stale;
+        };
+        method.onchange = syncMethod;
+        if (manual) manual.ontoggle = syncMethod;
+        syncMethod();
         bindPassword(dialog, adminMessage);
         const copy = dialog.querySelector<HTMLButtonElement>(
           "[data-copy-address]",
@@ -616,6 +771,7 @@ export function createUsers({
         throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
       const owner = me.role === "owner";
       const editable = owner || user.role !== "owner";
+      const hours = settingDuration("hour");
       const limits = [
         ...user.limits.map((limit) => {
           const storage = limit.key === "max_user_storage_bytes";
@@ -646,7 +802,7 @@ export function createUsers({
             label: retentionLabels[limit.key],
             format: (n: number) =>
               retentionWord(limit.key, n, adminMessage) ??
-              String(n) + (unit ? " " + unit : ""),
+              (flag ? String(n) : hours(n)),
             used: null,
             storage: false,
             unit,
@@ -681,7 +837,7 @@ export function createUsers({
                     : x.source === "default"
                       ? "builtInDefault"
                       : x.source === "user"
-                        ? "user"
+                        ? "perUserSetting"
                         : "hostSetting",
                 ) +
                 (x.override !== null && x.override !== x.value
@@ -722,7 +878,7 @@ export function createUsers({
           });
           if (b.dataset.limitReset) {
             confirmDialog({
-              title: adminMessage("returnToHostDefault"),
+              title: adminMessage("confirmHostDefault"),
               description,
               summary,
               reason: true,
@@ -737,10 +893,17 @@ export function createUsers({
             return;
           }
           const scale = x.storage && x.value % 1024 ** 2 === 0 ? 1024 ** 2 : 1;
-          const unit = x.storage ? (scale === 1 ? "B" : "MiB") : x.unit;
+          const unit = x.storage
+            ? scale === 1
+              ? "B"
+              : "MiB"
+            : x.key === "max_user_active_jobs"
+              ? adminMessage("jobs")
+              : x.unit;
           const min = Math.ceil(x.minimum / scale),
             max = Math.floor(x.maximum / scale);
           const pinning = x.key === "allow_project_artifact_pinning";
+          const input = settingInput(adminMessage, unit, min, max);
           formDialog({
             title: pinning
               ? x.label
@@ -749,11 +912,11 @@ export function createUsers({
             successMessage: adminMessage("settingsUpdated"),
             fields:
               summary +
-              `<label class="wide">${esc(adminMessage("newValue"))} ${esc(unit)}
+              `<label class="wide">${esc(input.label)}
               ${
                 retentionSelect(x.key, x.value, max, adminMessage) ??
                 `<input type="number" required autofocus name="value" min="${min}" max="${max}" value="${Math.min(x.value / scale, max)}">
-              <small>${x.unit ? `${esc(adminMessage("newJobsOnly"))} ${min} – ${max}` : esc(adminMessage("ownerRequiredToIncreaseLimit", { min, max, unit }))}</small>`
+              <small>${x.unit ? `${esc(adminMessage("newJobsOnly"))} ${esc(input.range)}` : esc(adminMessage("ownerRequiredToIncreaseLimit", { min, max, unit }))}</small>`
               }</label>
               <label class="wide">${esc(adminMessage("reasonForThisActionSavedIn"))}<input name="reason" required maxlength="500">
               <small>${esc(adminMessage("doNotEnterSecretsOrApi"))}</small></label>`,
@@ -806,7 +969,7 @@ export function createUsers({
             : "",
         dialog = formDialog({
           title: adminMessage("editUser"),
-          description: (x.email ?? adminMessage("emailNotSet")) + " / " + x.id,
+          description: userLabel(x),
           fields:
             "<label>" +
             esc(adminMessage("emailOptional")) +
@@ -818,7 +981,7 @@ export function createUsers({
             esc(x.display_name) +
             '" autofocus></label>' +
             roleField +
-            '<div class="wide notice warning" data-role-warning hidden></div>',
+            '<div class="wide notice warning" data-icon="warning" data-role-warning hidden></div>',
           submitLabel: adminMessage("saveChanges"),
           successMessage: adminMessage("userUpdated"),
           onSubmit: (f) => {
@@ -867,27 +1030,29 @@ export function createUsers({
             ? adminMessage("disable")
             : adminMessage("enable");
       confirmDialog({
-        title: adminMessage("userAccountAction", { action: verb }),
-        description: x.display_name + " / " + (x.email ?? x.id),
+        title:
+          action === "disable"
+            ? adminMessage("disableUserQuestion")
+            : adminMessage("userAccountAction", { action: verb }),
+        description: userLabel(x),
         summary:
-          (self
-            ? '<div class="notice warning"><strong>' +
-              esc(adminMessage("youAreDisablingYourOwnAccount")) +
-              "</strong> " +
-              (x.role === "owner" ? esc(adminMessage("dailyLastOwner")) : "") +
-              " " +
-              esc(adminMessage("youWillLoseAccessToThis")) +
-              "</div>"
-            : action === "disable" && x.role === "owner"
-              ? `<div class="notice warning">${esc(adminMessage("dailyLastOwner"))}</div>`
-              : "") +
-          "<p>" +
-          esc(
-            action === "disable"
-              ? adminMessage("dailyDisable")
-              : adminMessage("confirmUserAction", { action: verb }),
-          ) +
-          "</p>",
+          action === "disable"
+            ? `<div class="notice warning" data-icon="warning"><div>${
+                self
+                  ? "<strong>" +
+                    esc(adminMessage("youAreDisablingYourOwnAccount")) +
+                    "</strong> "
+                  : ""
+              }${
+                x.role === "owner"
+                  ? esc(adminMessage("dailyLastOwner")) + " "
+                  : ""
+              }${
+                self ? esc(adminMessage("youWillLoseAccessToThis")) : ""
+              }<p>${esc(adminMessage("dailyDisable"))}</p></div></div>`
+            : "<p>" +
+              esc(adminMessage("confirmUserAction", { action: verb })) +
+              "</p>",
         submitLabel: verb,
         danger: action === "disable",
         successMessage: adminMessage("userStatusChanged"),
@@ -914,7 +1079,7 @@ export function createUsers({
           ")",
         dialog = formDialog({
           title: adminMessage("unlinkExternalSignIn"),
-          description: x.display_name + " / " + (x.email ?? x.id),
+          description: userLabel(x),
           fields:
             '<label class="wide">' +
             esc(adminMessage("externalIdentityToUnlink")) +
@@ -934,11 +1099,11 @@ export function createUsers({
                   "</option>",
               )
               .join("") +
-            ('</select></label><dl class="wide details" data-unlink-identity></dl><div class="wide notice warning"><strong>' +
+            ('</select></label><dl class="wide details" data-unlink-identity></dl><div class="wide notice warning" data-icon="warning"><div><strong>' +
               esc(adminMessage("thisExternalIdentityWillNoLonger")) +
               "</strong> " +
               esc(adminMessage("accountsWillNotBeRelinkedAutomatically")) +
-              '</div><label class="wide">' +
+              '</div></div><label class="wide">' +
               esc(adminMessage("reasonForUnlinking")) +
               '<textarea name="reason" required minlength="1" maxlength="500" autofocus></textarea><small>' +
               esc(adminMessage("doNotEnterSecretsSuchAs")) +
@@ -1006,7 +1171,7 @@ export function createUsers({
       const dialog = formDialog({
         title: adminMessage("changePassword"),
         onError: handlePasswordError,
-        description: x.display_name + " / " + x.id,
+        description: userLabel(x),
         fields:
           "<label>" +
           esc(adminMessage("loginName")) +
@@ -1109,6 +1274,10 @@ export function createUsers({
         }),
       ))
         if (owner) owners.set(owner.id, owner);
+    const accountLabel = (account: (typeof a.items)[number]) => {
+      const owner = owners.get(account.owner_user_id)?.display_name;
+      return owner ? account.name + " (" + owner + ")" : account.name;
+    };
     const ownerOptions = u.items
         .filter((x) => x.status === "active")
         .map(
@@ -1164,7 +1333,10 @@ export function createUsers({
           adminMessage("owner"),
           "sub named",
           (x) =>
-            esc(owners.get(x.owner_user_id)?.display_name || x.owner_user_id),
+            esc(
+              owners.get(x.owner_user_id)?.display_name ||
+                adminMessage("unknown"),
+            ),
         ],
         [
           adminMessage("actions"),
@@ -1280,15 +1452,19 @@ export function createUsers({
         });
       };
     bindAction("[data-a-detail]", async (b) => {
-      const x = required(
+      const { id, name, ...account } = required(
         a.items.find((v) => v.id === b.dataset.aDetail),
         "service account row",
       );
       details(
         {
-          ...x,
-          owner: owners.get(x.owner_user_id)?.display_name,
-          apiKeys: await accountKeys(x.id),
+          name,
+          ...account,
+          owner:
+            owners.get(account.owner_user_id)?.display_name ||
+            adminMessage("unknown"),
+          apiKeys: await accountKeys(id),
+          id,
         },
         adminMessage("serviceAccountDetails"),
       );
@@ -1300,7 +1476,7 @@ export function createUsers({
       );
       formDialog({
         title: adminMessage("editServiceAccount"),
-        description: x.id,
+        description: accountLabel(x),
         fields:
           "<label>" +
           esc(adminMessage("name")) +
@@ -1334,10 +1510,17 @@ export function createUsers({
             ? adminMessage("disable")
             : adminMessage("enable");
       confirmDialog({
-        title: adminMessage("serviceAccountAction", { action: verb }),
-        description: x.name + " / " + x.id,
+        title:
+          action === "disable"
+            ? adminMessage("disableServiceAccountQuestion")
+            : adminMessage("serviceAccountAction", { action: verb }),
+        description: accountLabel(x),
         summary:
-          "<p>" + esc(adminMessage("associatedApiKeysWillNotBe")) + "</p>",
+          (action === "disable"
+            ? '<p class="notice warning" data-icon="warning">'
+            : "<p>") +
+          esc(adminMessage("associatedApiKeysWillNotBe")) +
+          "</p>",
         submitLabel: verb,
         danger: action === "disable",
         successMessage: adminMessage("serviceAccountStatusChanged"),
@@ -1359,15 +1542,16 @@ export function createUsers({
         count = activeKeys.length,
         last = activeKeys
           .map((key) => key.last_used_at ?? "")
+          .filter((date) => Number.isFinite(Date.parse(date)))
           .sort()
           .at(-1);
       confirmDialog({
-        title: adminMessage("disableAccountAndRevokeAllKeys"),
-        description: x.name + " / " + x.id,
+        title: adminMessage("disableAndRevokeQuestion"),
+        description: accountLabel(x),
         summary:
-          '<div class="notice warning"><strong>' +
+          '<div class="notice warning" data-icon="warning"><strong>' +
           esc(adminMessage("revokeAllServiceAccountKeys", { count })) +
-          `</strong></div><dl class="kv"><dt>${esc(adminMessage("lastUsed"))}</dt><dd>${esc(fmt(last))}</dd></dl>`,
+          `</strong></div><dl class="kv"><dt>${esc(adminMessage("lastUsed"))}</dt><dd>${dateHtml(fmt(last))}</dd></dl>`,
         submitLabel: adminMessage("disableAccountAndRevokeAllKeys"),
         danger: true,
         successMessage: adminMessage("accountDisabledAndKeysRevoked"),

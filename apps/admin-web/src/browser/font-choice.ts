@@ -8,6 +8,7 @@ import { escape } from "./html.js";
 export type FontDetail = ReturnType<typeof fontDetailSchema.parse>;
 export type FontItem = ReturnType<typeof fontSummarySchema.parse> & {
   faces?: Pick<FontDetail["faces"][number], "family" | "style">[];
+  source?: string | undefined;
   engines?: string[] | undefined;
 };
 export type FontPage = { items: FontItem[]; nextCursor: string | null };
@@ -24,6 +25,7 @@ export function faceNames(font: Pick<FontItem, "faces" | "family">) {
 }
 type Translate = (
   key:
+    | "loading"
     | "extraFonts"
     | "fontRequirement"
     | "fontEmpty"
@@ -41,7 +43,14 @@ type Translate = (
 export const engineNames = (font: Pick<FontItem, "engines">, t: Translate) =>
   font.engines === undefined
     ? t("fontUnknown")
-    : font.engines.map(formatEngine).join(" / ") || t("fontUnavailable");
+    : font.engines
+        .map(formatEngine)
+        .join(
+          typeof document !== "undefined" &&
+            document.documentElement.lang === "ja"
+            ? "、"
+            : ", ",
+        ) || t("fontUnavailable");
 
 export function fontChoice(
   root: HTMLDetailsElement,
@@ -67,6 +76,7 @@ export function fontChoice(
     cursor = "",
     started = false,
     failed = false;
+  let sharedOnly = false;
   function checked() {
     return [...inputs].filter(([, input]) => input.checked).map(([id]) => id);
   }
@@ -82,6 +92,8 @@ export function fontChoice(
       ids.length !== original.length || ids.some((id) => !original.includes(id))
     );
   }
+  const inheritedName = (id: string) =>
+    t("extraFonts") + " " + String(original.indexOf(id) + 1);
   function problem(ids: string[]) {
     if (!ids.length) return "";
     const unchanged = !changed(ids);
@@ -91,7 +103,7 @@ export function fontChoice(
     let duplicate = false;
     for (const id of ids) {
       const item = items.get(id);
-      const font = item ? faceNames(item) : id;
+      const font = item ? faceNames(item) : inheritedName(id);
       const engines =
         item?.engines ??
         (unchanged ? inheritedEngines[id] : undefined) ??
@@ -121,16 +133,25 @@ export function fontChoice(
     return ids.length > 16 || size > 64 * 1024 ** 2 ? t("fontLimit") : "";
   }
   function update() {
-    const ids = checked();
     for (const [id, input] of inputs) {
       const item = items.get(id);
-      input.disabled = !input.checked && (!item || !compatible(item));
+      const hidden = sharedOnly && item?.scope !== "shared";
+      if (input.parentElement) input.parentElement.hidden = hidden;
+      if (hidden) input.checked = false;
+      input.disabled =
+        hidden || (!input.checked && (!item || !compatible(item)));
     }
+    const ids = checked();
     status.textContent =
       problem(ids) ||
       (failed
         ? t("fontLoadError")
-        : started && !inputs.size && !more.disabled && !cursor
+        : started &&
+            ![...inputs.values()].some(
+              (input) => !input.parentElement?.hidden,
+            ) &&
+            !more.disabled &&
+            !cursor
           ? t("fontEmpty")
           : "");
     const summary = root.querySelector("summary");
@@ -148,7 +169,7 @@ export function fontChoice(
     input.checked = inputs.get(id)?.checked ?? original.includes(id);
     input.onchange = update;
     const span = document.createElement("span");
-    span.textContent = item ? faceNames(item) : id;
+    span.textContent = item ? faceNames(item) : inheritedName(id);
     label.append(input, span);
     const note = (parent: HTMLElement, value: string) => {
       const text = document.createElement("small");
@@ -170,7 +191,7 @@ export function fontChoice(
       );
       label.append(version, scope);
       note(label, formatBytes(item.size));
-    } else note(span, t("fontUnavailable"));
+    } else note(span, t("loading"));
     const previous = inputs.get(id);
     if (previous) previous.parentElement?.replaceWith(label);
     else list.append(label);
@@ -185,6 +206,7 @@ export function fontChoice(
   async function loadPage() {
     more.disabled = true;
     panel.setAttribute("aria-busy", "true");
+    let readingNames = false;
     try {
       if (!started) {
         const pinned = await inherited?.();
@@ -194,6 +216,7 @@ export function fontChoice(
         for (const id of original) add(id);
         if (!root.open && pinned?.fontEngines) return;
       }
+      readingNames = true;
       const page = (await read(fontPageUrl(cursor))) as FontPage;
       if (!panel.parentNode) return;
       for (const item of page.items)
@@ -223,6 +246,11 @@ export function fontChoice(
       failed = true;
       more.hidden = false;
     } finally {
+      for (const [id, input] of inputs) {
+        if (!readingNames || items.has(id)) continue;
+        const note = input.parentElement?.querySelector("small");
+        if (note) note.textContent = t("fontUnavailable");
+      }
       more.disabled = false;
       panel.removeAttribute("aria-busy");
       update();
@@ -235,6 +263,11 @@ export function fontChoice(
   };
   engine.addEventListener("change", update);
   return {
+    restrictToShared(value: boolean) {
+      if (sharedOnly === value) return;
+      sharedOnly = value;
+      update();
+    },
     async prepareSelection() {
       if (!started || pending) await load();
       if (!started) {

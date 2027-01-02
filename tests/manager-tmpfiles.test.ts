@@ -548,9 +548,7 @@ runuser() {
   const beforePrepare = deployment
     .slice(
       deployment.indexOf('image_policy_tool="$tools_root'),
-      deployment.indexOf(
-        'LATEX_RENDERER_DIRECT_MUTATION_LOCK="$direct_mutation_lock"',
-      ),
+      deployment.indexOf("LATEX_RENDERER_DIRECT_MUTATION_LOCK=true"),
     )
     .replaceAll("/opt/latex-renderer", root)
     .replaceAll('"$LATEX_RENDERER_DEPLOY_NODE"', "node");

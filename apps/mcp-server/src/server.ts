@@ -1,4 +1,13 @@
 import {
+  offlineLocalFontTool,
+  type OfflineLocalFontOptions,
+} from "./local-font-transport.js";
+import { localPersonalFonts } from "./personal-fonts.js";
+import {
+  fontToolName,
+  personalFontToolDefinition,
+} from "@latex-renderer/contracts/personal-font-tool";
+import {
   isBusyNotice,
   operationMessages,
 } from "@latex-renderer/shared/ai-messages";
@@ -11,6 +20,8 @@ import {
 import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/draft-reply-quota";
 import { AppError } from "@latex-renderer/shared";
 import {
+  fontDiagnosisText,
+  localFontPreparationDiagnostic,
   projectDisplayNameSchema,
   projectBrowseInputSchema,
   type JobStages,
@@ -23,6 +34,7 @@ import { mcpText } from "./mcp-messages.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
+  fontToolDefinition,
   authoringGuideToolDefinition,
   changeInstructions,
   documentInstructions,
@@ -96,6 +108,18 @@ const diagnostic =
           : Object.hasOwn(inputErrorTexts[locale], message)
             ? (inputErrorTexts[locale][message] ?? message)
             : message;
+// English summaries usually omit server prose. Only include guidance rebuilt
+// from a validated permission diagnostic and the name of a missing local folder.
+function showFailureMessage(error: unknown) {
+  return (
+    diagnostic !== undefined ||
+    (error instanceof AppError &&
+      (error.code === "ALLOWED_ROOT_UNAVAILABLE" ||
+        localFontPreparationDiagnostic(error.code, error.status, error.details)
+          ?.details !== undefined))
+  );
+}
+
 function withMcpInputErrors<T extends z.ZodType>(schema: T) {
   return validateMcpInput(schema, diagnostic);
 }
@@ -112,6 +136,7 @@ const instructions = [
 export function createLatexRendererMcpServer(
   operations: McpOperations,
   version: string,
+  offlineFonts?: OfflineLocalFontOptions,
 ): McpServer {
   const server = new McpServer(
     { name: "latex-renderer", version },
@@ -119,7 +144,23 @@ export function createLatexRendererMcpServer(
   );
 
   installMcpInputReplies(server.server);
+  const fonts = offlineFonts
+    ? offlineLocalFontTool(server, offlineFonts, locale)
+    : localPersonalFonts(server, locale, diagnostic ?? ((text) => text));
   installMcpToolList(server.server);
+  filterLocalFonts(server, (signal) => fonts.visible(signal));
+  if (offlineFonts)
+    server.registerTool(
+      fontToolName,
+      fontToolDefinition(locale, true, diagnostic),
+      (input, { mcpReq }) => fonts.call(input, mcpReq.signal),
+    );
+  else
+    server.registerTool(
+      fontToolName,
+      personalFontToolDefinition(locale, true, diagnostic),
+      (input, { mcpReq }) => fonts.call(input, mcpReq.signal),
+    );
   server.registerTool(
     "upload_source",
     {
@@ -145,7 +186,13 @@ export function createLatexRendererMcpServer(
         mcpText(locale, "createOneRenderJobFromAn") +
         " fontIds — " +
         mcpText(locale, "fontSelection"),
-      inputSchema: withMcpInputErrors(createRenderJobInputSchema),
+      inputSchema: withMcpInputErrors(
+        createRenderJobInputSchema.extend({
+          outputs: createRenderJobInputSchema.shape.outputs.describe(
+            mcpText(locale, "renderOutputs"),
+          ),
+        }),
+      ),
       outputSchema: createRenderJobOutputSchema,
       annotations: {
         readOnlyHint: false,
@@ -179,7 +226,13 @@ export function createLatexRendererMcpServer(
         mcpText(locale, "packageAndSecurelyRenderALocal") +
         " fontIds — " +
         mcpText(locale, "fontSelection"),
-      inputSchema: withMcpInputErrors(renderProjectInputSchema),
+      inputSchema: withMcpInputErrors(
+        renderProjectInputSchema.extend({
+          outputs: renderProjectInputSchema.shape.outputs.describe(
+            mcpText(locale, "renderOutputs"),
+          ),
+        }),
+      ),
       outputSchema: renderProjectOutputSchema,
       annotations: {
         readOnlyHint: false,
@@ -331,7 +384,7 @@ export function createLatexRendererMcpServer(
   );
   registerProjectTools(server, operations);
   registerSavedRevisionFileTools(server, operations);
-  registerAuthoringTools(server, operations);
+  registerAuthoringTools(server, operations, (signal) => fonts.visible(signal));
   const guide = localTool(authoringGuideToolDefinition);
   server.registerTool("get_authoring_guide", guide, async ({ topic }) => {
     try {
@@ -392,9 +445,41 @@ function localTool<
   };
 }
 
+type ShowFonts = (signal: AbortSignal) => boolean | Promise<boolean>;
+
+// The shared list filter is synchronous. Resolve this request's live grant
+// inside the SDK handler, without caching visibility across concurrent lists.
+function filterLocalFonts(server: McpServer, visible: ShowFonts) {
+  const protocol = server.server;
+  const register = protocol.setRequestHandler.bind(protocol);
+  protocol.setRequestHandler = new Proxy(register, {
+    apply(target, receiver, args: unknown[]) {
+      if (args[0] === "tools/list") {
+        protocol.setRequestHandler = register;
+        type Context = { mcpReq: { signal: AbortSignal } };
+        type List = { tools: { name: string }[] };
+        const list = args[1] as (
+          request: unknown,
+          context: Context,
+        ) => List | Promise<List>;
+        args[1] = async (request: unknown, context: Context) => {
+          const result = await list(request, context);
+          if (await visible(context.mcpReq.signal)) return result;
+          return {
+            ...result,
+            tools: result.tools.filter(({ name }) => name !== fontToolName),
+          };
+        };
+      }
+      Reflect.apply(target, receiver, args);
+    },
+  });
+}
+
 function registerAuthoringTools(
   server: McpServer,
   operations: McpOperations,
+  showFonts: ShowFonts,
 ): void {
   const run = operations.runAuthoringOperation;
   if (run === undefined) return;
@@ -506,14 +591,23 @@ function registerAuthoringTools(
             capabilityResult && "capabilities" in capabilityResult
               ? capabilityResult.capabilities.connection
               : undefined;
+          const available = capabilityResult && (await showFonts(signal));
+          const availability = capabilityResult?.operationAvailability;
+          if (availability) {
+            if (available) availability[fontToolName] = { status: "available" };
+            else delete availability.prepare_personal_fonts;
+          }
           if (connection) {
             connection.operations = [
-              ...connection.operations.filter((operation) =>
-                operation === "list_project_revision_files"
-                  ? operations.listProjectRevisionFiles !== undefined
-                  : operation !== "get_project_revision_file" ||
-                    operations.getProjectRevisionFile !== undefined,
-              ),
+              ...(available ? [fontToolName] : []),
+              ...connection.operations
+                .filter((operation) => operation !== fontToolName)
+                .filter((operation) =>
+                  operation === "list_project_revision_files"
+                    ? operations.listProjectRevisionFiles !== undefined
+                    : operation !== "get_project_revision_file" ||
+                      operations.getProjectRevisionFile !== undefined,
+                ),
               "get_authoring_guide",
             ].sort();
           }
@@ -549,6 +643,11 @@ function registerAuthoringTools(
               : structuredContent.operation === "get_render_preview_sheet"
                 ? JSON.stringify(structuredContent.result)
                 : undefined;
+          const fontDiagnosis =
+            structuredContent.operation === "search_fonts" &&
+            structuredContent.result?.report?.diagnosis
+              ? fontDiagnosisText(structuredContent.result.report.diagnosis)
+              : undefined;
           const pageStates =
             structuredContent.operation === "get_render_preview_pages"
               ? structuredContent.result?.pages
@@ -672,6 +771,7 @@ function registerAuthoringTools(
                           diff.text,
                         ].join("\n")
                       : (inspection ??
+                        fontDiagnosis ??
                         pageStates ??
                         diagnostics ??
                         renderLog ??
@@ -725,7 +825,7 @@ function registerAuthoringTools(
                     : failure.error.code === "USER_STORAGE_QUOTA" ||
                         failure.error.details
                       ? storageQuotaSummary(failure.error)
-                      : diagnostic
+                      : showFailureMessage(error)
                         ? `${name} (${failure.error.code}) ${failure.error.message}`
                         : `${definition.title} failed (${failure.error.code}).`,
               },
@@ -791,7 +891,7 @@ function registerSavedRevisionFileTools(
             content: [
               {
                 type: "text" as const,
-                text: diagnostic
+                text: showFailureMessage(error)
                   ? name + " " + failure.error.message
                   : "Could not list saved revision files.",
               },
@@ -838,7 +938,7 @@ function registerSavedRevisionFileTools(
             content: [
               {
                 type: "text" as const,
-                text: diagnostic
+                text: showFailureMessage(error)
                   ? name + " " + failure.error.message
                   : "Could not read the saved revision file.",
               },
@@ -1012,15 +1112,19 @@ async function runTool(
   callback: () => Promise<McpToolOutput>,
 ) {
   let output: McpToolOutput;
+  let summary: string | undefined;
   try {
     output = assertValidMcpOutput(await callback());
   } catch (error) {
-    output = assertValidMcpOutput(mcpFailure(operation, error, diagnostic));
+    const failure = mcpFailure(operation, error, diagnostic);
+    output = assertValidMcpOutput(failure);
+    if (!diagnostic && showFailureMessage(error))
+      summary = `${operation} ${failure.error.code} ${failure.error.message}`;
   }
   if (output.operation === "get_render_status" && output.result)
     mcpJobWait(output.result.job, operationMessages[locale].busy);
   return {
-    content: [{ type: "text" as const, text: shortSummary(output) }],
+    content: [{ type: "text" as const, text: summary ?? shortSummary(output) }],
     structuredContent: output,
     ...(output.success ? {} : { isError: true as const }),
   };

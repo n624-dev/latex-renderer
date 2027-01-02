@@ -4,19 +4,21 @@ category: Vianmääritys ja tietoturva
 title: Vianmääritys
 description: Selvitä kirjautumisessa, asennuksessa, muunnoksessa ja latauksessa ilmenevien ongelmien syy.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "a320fbc1460e"
-translatedFrom: "2692697dfa8b"
+revision: "2e09b13b2021"
+translatedFrom: "ff0af188ed88"
 ---
 
 ## Ensimmäiset tarkistukset {#確認する順序}
 
 1. **Tarkista [palvelun tila](/status/).** Selvitä, onko palvelussa yleinen häiriö tai huolto.
 2. **Tarkista nykyinen työ.** Jos käynnistit jo muunnoksen, avaa sama työ kohdasta **Historia** tai aja komentorivillä `n624-latex jobs get <jobId>`.
-3. **Tarkista diagnostiikkatiedot ja loki.** Avaa verkkosovelluksen tulossivun diagnostiikka. Tarkista komentoriviltä `.render/errors.json` ja yksityiskohtainen loki `.render/compile.log`.
+3. **Tarkista diagnostiikkatiedot ja loki.** Avaa verkkosovelluksen tulossivun diagnostiikka. Tarkista komentoriviltä `.render/errors.json` ja yksityiskohtainen loki `.render/compile.log`. Jos virhe on luodussa tiedostossa, korjaa diagnostiikassa mainittu lähdetiedosto.
 
 Avaa hallintavalikosta [Ilmoitukset](/admin/notifications/), niin näet avoimet ongelmat ja historian. Luku kertoo lukemattomien avoimien ilmoitusten määrän. Tutki ongelmaa ilmoituksen linkistä. Ilmoituksen merkitseminen luetuksi kaikille ei sulje ongelmaa.
+
+Vain omistajat näkevät fontti-ilmoitukset. Viimeisten 24 tunnin tilapäiset virheet erotetaan vahvistetuista vaurioista. Käyttöoikeus ja tietoturva edellyttävät arviointia. Vauriot ja yhteensopivuusmuutokset vaativat onnistuneen uusintatarkistuksen. Automaattisen toiminnon epäonnistuessa tarvitaan onnistunut uusi yritys tai erillinen toimi.
 
 Ylläpitäjät voivat suorittaa komennon `n624-latex admin notifications list` tai valita kohdan `notifications` valikosta `n624-latex admin`. Lisää `--all` nähdäksesi historian. `n624-latex admin notifications get ID` näyttää tiedot. `n624-latex admin notifications seen ID --yes` merkitsee ilmoituksen luetuksi kaikille. Ilmoitus sulkeutuu ongelman ratkettua. Vain omistajat näkevät varmuuskopioilmoitukset.
 
@@ -93,6 +95,8 @@ Tarkista julkisesta MCP-yhdyskäytävästä ja agentista myös, onko arvoja `GAT
 
 Palvelimen resursseja odottava työ pysyy jonossa ja alkaa automaattisesti, kun ehdot täyttyvät. Pelkkä odottaminen ei saa sitä epäonnistumaan. Voit peruuttaa sen, jos et enää tarvitse sitä.
 
+Kun Worker on lepotilassa eikä töitä ole jonossa, on normaalia, että edellisestä mittauksesta on aikaa. Resurssit mitataan uudelleen ennen seuraavaa muunnosta.
+
 Ylläpitäjät näkevät täyttymättömät ehdot, mitatut ja vaaditut arvot sekä mittausajan [Järjestelmä-sivun](/admin/system/) kohdasta **Aloitusehto** tai komennon `n624-latex admin system status --json` kentästä `rendering.admission`. Tutki palvelinta näillä komennoilla.
 
 ```sh
@@ -104,7 +108,7 @@ df -i
 
 - **Vapaata RAM-muistia on vähän.** Pysäytä tarpeettomat palvelut tai lisää RAM-muistia. Jos vaadittu vapaa RAM ylittää palvelimen RAM-muistin, mikään työ ei voi alkaa. Tällöin näkyy varoitus, ja asetus kannattaa tarkistaa.
 - **Paine on korkea.** Etsi varmuuskopiointeja, suuria kopiointeja ja swapin käyttöä komennolla `vmstat 5`. Selvitä syy ennen rajan nostamista.
-- **Mittaus epäonnistuu.** Jos PSI:tä ei voi lukea, työt odottavat enintään 30 sekuntia ja alkavat sitten ilman kyseistä tarkistusta. Sivulla näkyy **ei tarkistettu**.
+- **Mittaus epäonnistuu.** Jos PSI:tä ei voi lukea, työt odottavat enintään 30 sekuntia ja alkavat sitten ilman kyseistä tarkistusta. Sivulla näkyy **Ei mittaustietoa**.
 
 ## Avun pyytäminen {#問い合わせ}
 

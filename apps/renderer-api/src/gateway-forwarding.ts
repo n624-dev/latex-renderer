@@ -208,6 +208,11 @@ export function installGatewayForwarding(
         if (value !== undefined) headers.set(name, value);
       }
       const upload = isFontUpload(c.req.method, incoming.pathname);
+      // Preparation can wait for the same Worker inspection as a font upload.
+      // Its request still uses the normal JSON size and read limits.
+      const preparation =
+        c.req.method === "POST" &&
+        incoming.pathname === "/api/v1/fonts/preparation";
       const body = upload
         ? fontBody(c.req.raw, headers)
         : await readForwardedJson(c.req.raw);
@@ -259,7 +264,7 @@ export function installGatewayForwarding(
         customFetch: (request) =>
           fetchGateway(
             request,
-            upload
+            upload || preparation
               ? fontUploadTimeoutMs + gatewayHeaderTimeoutMs
               : gatewayHeaderTimeoutMs,
           ),

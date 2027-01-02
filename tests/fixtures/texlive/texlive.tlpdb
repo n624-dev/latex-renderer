@@ -1,0 +1,26 @@
+name 00texlive.config
+category TLCore
+revision 0
+depend minrelease/2016
+depend release/2026
+
+name 00texlive.image
+category TLCore
+revision 17
+
+name latex
+category Package
+revision 123
+longdesc A synthetic package for offline verification.
+
+name luatex.x86_64-linux
+category Package
+revision 9007199254740993
+binfiles arch=x86_64-linux size=1
+ bin/x86_64-linux/luahbtex
+
+name luatex.aarch64-linux
+category Package
+revision 456
+binfiles arch=aarch64-linux size=1
+ bin/aarch64-linux/luahbtex

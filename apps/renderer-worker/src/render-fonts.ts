@@ -27,8 +27,8 @@ export async function renderFonts(
     throw new AppError("FONT_UNAVAILABLE", "Selected fonts are missing", 422);
   const fonts: RenderFont[] = [];
   let remaining = 64 * 1024 ** 2;
-  if (rows.length > 16)
-    throw new AppError("FONT_LIMIT", "Select at most 16 fonts", 422);
+  if (rows.length > 64)
+    throw new AppError("FONT_LIMIT", "Selected families exceed 64 files", 422);
   for (const { filename, faces_json, sha256, size } of rows) {
     if (
       typeof filename !== "string" ||

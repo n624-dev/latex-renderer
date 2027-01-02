@@ -2,6 +2,10 @@ import {
   retentionWord,
   retentionOptions,
 } from "../../packages/server-setup-core/src/retention-options.mjs";
+import {
+  attachmentSetting,
+  attachmentSettingDefinitions,
+} from "../../packages/server-setup-core/src/runtime-settings.mjs";
 import { activeRuntimeBuilder } from "./runtime-builder-image.mjs";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
@@ -134,6 +138,11 @@ const readOnly = {
       "Optional agent service integration.",
       true,
     ],
+    ...Object.fromEntries(
+      Object.entries(attachmentSettingDefinitions).map(
+        ([key, { fallback }]) => [key, [fallback, "web_" + key]],
+      ),
+    ),
     REMOTE_MCP_FILE_ORIGINS: ["", attachment],
     REMOTE_MCP_ATTACHMENT_VERIFICATION_USER: [null, attachment, true],
     LATEX_RENDER_ALLOWED_ROOTS: [null, "Local MCP client configuration."],
@@ -433,7 +442,19 @@ export function supplementalInventory(
         "DOCKER_CONFIG",
         "PORT",
       ].includes(key);
+      let invalidAttachmentLimit = false;
+      if (
+        file === renderer &&
+        Object.hasOwn(attachmentSettingDefinitions, key)
+      ) {
+        try {
+          attachmentSetting(key, main);
+        } catch {
+          invalidAttachmentLimit = true;
+        }
+      }
       const unavailable =
+        invalidAttachmentLimit ||
         files[stored] === null ||
         (raw !== undefined &&
           (/\p{Cc}/u.test(raw) || (file === deployment && /[$`]/.test(raw))));
@@ -547,6 +568,9 @@ export function inventoryLine(row, translate) {
     )
     .join(" / ");
   const reason =
+    (translate &&
+      Object.hasOwn(attachmentSettingDefinitions, row.environment) &&
+      translate(row.reason)) ||
     (translate &&
       row.environment === "IMAGE_CLEANUP_KEEP_PREVIEW_RUNTIMES" &&
       translate("keepPreviewRuntimesHelp")) ||

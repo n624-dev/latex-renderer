@@ -67,6 +67,7 @@ function fixture(timeoutExecutable = timeoutCommand) {
   const body = source
     .replaceAll("/etc/apt", '"$TEST_ROOT/etc/apt"')
     .replaceAll("/opt/renderer", '"$TEST_ROOT/opt/renderer"')
+    .replaceAll("/usr/share/doc", "$TEST_ROOT/usr/share/doc")
     .replaceAll("/var/lib/apt/lists", '"$TEST_ROOT/var/lib/apt/lists"')
     .replace(
       "shift 4\n",
@@ -118,8 +119,9 @@ printf 'z-package\\t2\\na-package\\t1\\n'
   const run = (
     env: Record<string, string> = {},
     snapshot = "20261224T235959Z",
+    packages = ["curl", "fontconfig"],
   ) =>
-    spawnSync("sh", [script, snapshot, "curl", "fontconfig"], {
+    spawnSync("sh", [script, snapshot, ...packages], {
       encoding: "utf8",
       timeout: 5_000,
       env: {
@@ -141,6 +143,69 @@ printf 'z-package\\t2\\na-package\\t1\\n'
 describe.skipIf(process.platform === "win32")(
   "bounded signed Debian acquisition",
   () => {
+    it("pins the pipe decoder and removes the build toolchain before inventory", () => {
+      const f = fixture();
+      for (const name of ["libwoff1", "libbrotli1"]) {
+        const dir = join(f.root, "usr/share/doc", name);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "copyright"), "notice");
+      }
+      const stub = (name: string, body: string) =>
+        writeFileSync(
+          join(f.root, "bin", name),
+          "#!/bin/sh\nset -eu\n" + body,
+          { mode: 0o700 },
+        );
+      stub("dpkg", "echo amd64");
+      stub(
+        "apt-cache",
+        'echo "SHA256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+      );
+      stub(
+        "dpkg-query",
+        `
+case "$*" in
+  *'binary:Package'*)
+    printf 'libwoff1\\t1.2-3\\n'
+    if [ "$(cat "$TEST_ROOT/count")" = 8 ]; then printf 'g++\\t1.2-3\\nlibbrotli-dev\\t1.2-3\\nlibwoff-dev\\t1.2-3\\n'; fi ;;
+  *) printf '1.2-3' ;;
+esac`,
+      );
+      stub(
+        "g++",
+        `
+while [ "$1" != -o ]; do shift; done
+grep -q 'WOFF2MemoryOut sink(output, limit)'
+printf 'adapter' > "$2"`,
+      );
+      const result = f.run({}, "20261224T235959Z", ["libwoff1"]);
+      expect(result.status, result.stderr).toBe(0);
+      const trace = readFileSync(f.trace, "utf8");
+      expect(trace).toContain(
+        "--download-only --no-install-recommends g++ libwoff-dev=1.2-3 libbrotli-dev=1.2-3",
+      );
+      expect(trace).toContain(
+        "--no-download purge g++ libbrotli-dev libwoff-dev",
+      );
+      const file = (name: string) =>
+        readFileSync(join(f.root, "opt/renderer", name), "utf8");
+      expect(file("debian-packages.txt")).toBe("libwoff1\t1.2-3\n");
+      expect(file("woff2-reader.pin")).toMatch(
+        /^20261224T235959Z 1\.2-3 1\.2-3 [a-f0-9]{64}\n$/,
+      );
+      expect(file("woff2-packages.tsv")).toContain(
+        "amd64\tlibwoff1\t1.2-3\t" + "a".repeat(64),
+      );
+      expect(JSON.parse(file("woff2-reader.cdx.json"))).toMatchObject({
+        bomFormat: "CycloneDX",
+        components: ["woff2-reader", "libwoff1", "libbrotli1"].map(
+          (name, i) => ({
+            name,
+            licenses: [{ license: { id: i === 0 ? "Apache-2.0" : "MIT" } }],
+          }),
+        ),
+      });
+    });
     it("resolves a timeout-only PATH absolutely before shadowing it with the fixture wrapper", () => {
       if (!timeoutCommand) throw new Error("GNU timeout is required");
       const root = mkdtempSync(join(tmpdir(), "debian-acquisition-"));
@@ -417,6 +482,7 @@ it("both Dockerfiles use the same bounded helper without weakening archive/TLS v
     expect(dockerfile).toContain("ARG DEBIAN_INSTALL_TIMEOUT_SECONDS=1200");
     expect(dockerfile).toContain("ARG DEBIAN_ACQUIRE_TIMEOUT_SECONDS=30");
     expect(dockerfile).toContain("ARG DEBIAN_ACQUIRE_RETRIES=3");
+    expect(dockerfile).toContain(" libwoff1 ");
     expect(dockerfile).not.toContain("apt-get");
   }
   for (const forbidden of [

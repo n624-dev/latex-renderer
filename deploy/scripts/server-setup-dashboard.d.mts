@@ -22,3 +22,5 @@ export function setupRelay(input: Record<string, string>): Promise<unknown>;
 export { setupNotifications } from "./setup-notifications.mjs";
 export function setupTickets(input: Record<string, string>): Promise<unknown>;
 export function setupAction(action: string, value: string): Promise<void>;
+
+export { setupHostname, requireWebRecovery } from "./server-setup-hostname.mjs";

@@ -40,6 +40,45 @@ links to them.
 - `/admin/*` and `/admin/api/*`
 - Renderer API, upload, job, and artifact routes
 
+## Browser cache and updates
+
+| Pages | Reused after the first request | Remaining requests |
+| --- | --- | --- |
+| All Web pages | Inter CSS, regional CSS for Japanese, Chinese and Korean, WOFF2 subsets, SVG icon and brand image | A new locale or Unicode range can need another file. Installed fonts may prevent a download. |
+| Public pages, guides and sign-in | Shared styles and site script, including the menu and field chevron embedded in CSS | Sign-in loads its own script. Recovery uses CSS without scripts. |
+| Guides | The search index for that language, loaded on demand | A different language or a changed index has its own URL. |
+| App and administration | Styles and site script within each protected namespace | Entering another namespace, page or language can load a different bundle. The render page has a separate entry point. |
+| Editor | Versioned editor styles, script, dictionaries and PDF resources | Additional PDF resources and languages load on demand. Older unversioned entry points still revalidate. |
+
+The guide keeps the last immutable public search index in tab storage,
+keyed by the full versioned path. It stores no queries or results. If storage
+is unavailable the browser uses its HTTP cache. Standalone nginx omits
+long-term caching on Range requests because a range error can occur after
+response headers have been selected.
+
+HTML, account data and API calls retain their existing storage restrictions.
+Downloads, licences, OpenAPI files and legacy URLs stay outside the immutable
+rules. Search engines and connectors can continue to fetch the original
+`/favicon.svg`. Web returns an ETag, accepts conditional GET and HEAD, and
+allows five minutes of reuse. The Worker preview uses the static host validator.
+
+The first 16 hexadecimal SHA-256 digits identify each font and font stylesheet.
+Other public assets use a 24-digit directory because static header rules
+match only the path. The Worker lists the exact published names under
+`/assets/` and removes the default cache header before setting one year of
+immutable caching. Locale-prefixed search indexes are served by Web or
+standalone nginx in production. They retain the default policy on the
+Worker preview. App and administration keep their protected URLs and Web
+checks the version query against the response bytes.
+
+Publish HTML, assets and headers together. Coordinate the origin and Worker
+versions when both serve the same site. Standalone nginx serves matching files
+from the current public build, including two generations if both files are
+present. It returns 404 for a missing version. Web serves registered fonts
+only. The build replaces the output directory and does not archive older
+versions. An open page may need a reload if it first requests an old asset
+after removal. Never replace the bytes at a hashed URL.
+
 ## Commands
 
 ```bash

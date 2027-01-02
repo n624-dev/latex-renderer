@@ -1,3 +1,5 @@
+import { personalPreparation } from "@latex-renderer/contracts/font-preparation";
+import type { FontSend } from "./font-relay-transport.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { z } from "zod";
 import {
@@ -11,6 +13,7 @@ import {
   JobStatusSchema,
   isAttachmentCall,
   rendererMcpToolPolicies,
+  prepareFontsScope,
   type RendererMcpScope,
   type RendererMcpTool,
   type RendererRelayOperation,
@@ -47,6 +50,7 @@ export function invalidOperation(message: string) {
 export { DispatchFailure } from "./dispatch-capacity.js";
 
 interface DestinationRequest {
+  fontRelay?: FontSend;
   authorization: ConnectionAuthorization;
   transport: ConnectionTransport;
   operation: RendererRelayOperation;
@@ -54,6 +58,8 @@ interface DestinationRequest {
   remainingMs?: number;
   reply?: ReplyAccount;
 }
+
+type CapabilityProbe = { capabilitiesReply: object };
 
 export type DispatchTransport = (
   request: DestinationRequest,
@@ -64,6 +70,10 @@ export function asRendererTool(name: string): RendererMcpTool | undefined {
   return Object.hasOwn(rendererMcpToolPolicies, name)
     ? (name as RendererMcpTool)
     : undefined;
+}
+
+function requiresLiveGrant(scope: RendererMcpScope | null): boolean {
+  return scope === prepareFontsScope;
 }
 
 const failedTool = z.object({ result: z.object({ isError: z.literal(true) }) });
@@ -92,6 +102,7 @@ export class RendererDispatch {
   readonly #request = new AsyncLocalStorage<{
     deadline: number;
     releases: Set<() => void>;
+    capabilityReplies?: WeakMap<object, ConnectionAuthorization>;
     delivery: ReturnType<typeof replyDelivery>;
     end: AbortController;
     authenticate: (() => ConnectionAuthorization | undefined) | undefined;
@@ -230,30 +241,44 @@ export class RendererDispatch {
     }
   }
 
-  async toolScopes(token: ConnectionAuthorization, signal: AbortSignal) {
-    const probe = await this.availability(token, signal);
-    // Older peers omit scopes. Their immutable local approval already
-    // capped the stored authorization. A peer can only narrow that ceiling.
+  async toolScopes(
+    token: ConnectionAuthorization,
+    signal: AbortSignal,
+    capabilitiesReply?: object,
+  ) {
+    const probe = await this.availability(
+      token,
+      signal,
+      capabilitiesReply && { capabilitiesReply },
+    );
+    // Only pre-existing permissions may fall back to the stored approval
+    // when a peer cannot report its current grant.
     const current = this.store.authorization(token.id);
     if (
       !current ||
       !isActiveAuthorization(current, this.clock()) ||
+      current.instanceId !== token.instanceId ||
+      current.profileId !== token.profileId ||
       probe === "stopped"
     )
       return [];
     return token.scopes.filter(
       (scope) =>
         current.scopes.includes(scope) &&
-        (!probe?.scopes || probe.scopes.includes(scope)),
+        (requiresLiveGrant(scope)
+          ? current.transportId === token.transportId &&
+            current.localGrantId === token.localGrantId &&
+            probe?.scopes?.includes(scope)
+          : !probe?.scopes || probe.scopes.includes(scope)),
     );
   }
 
-  // Probes are advisory. Older relays, busy dispatch slots and transport
-  // failures tell us nothing about access. Actual operations still enforce it.
+  // An absent report is inconclusive. The Renderer also checks the grant
+  // and current account again when it receives the operation.
   private async availability(
     token: ConnectionAuthorization,
     signal: AbortSignal,
-    transfer?: TransferBuffer,
+    mode?: TransferBuffer | CapabilityProbe,
   ) {
     try {
       const result = await this.call(
@@ -264,7 +289,7 @@ export class RendererDispatch {
           arguments: {},
         },
         signal,
-        transfer,
+        mode,
       );
       if (
         result &&
@@ -348,7 +373,8 @@ export class RendererDispatch {
     token: ConnectionAuthorization,
     operation: RendererRelayOperation,
     signal: AbortSignal,
-    mode?: "advisory" | { charged: boolean } | TransferBuffer,
+    mode?: "advisory" | { charged: boolean } | TransferBuffer | CapabilityProbe,
+    fontRelay?: FontSend,
   ): Promise<unknown> {
     const request = this.#request.getStore();
     if (request) request.dispatched = true;
@@ -425,17 +451,45 @@ export class RendererDispatch {
       operation.method === "tools/call"
         ? asRendererTool(operation.name)
         : undefined;
+    const scope = tool ? rendererMcpToolPolicies[tool].scope : "mcp:read";
+    // Cached tool calls can bypass discovery. Recheck the live permission
+    // before reading the authorization used to dispatch the operation.
+    if (
+      scope &&
+      requiresLiveGrant(scope) &&
+      (!token.scopes.includes(scope) ||
+        !(await this.toolScopes(token, signal)).includes(scope))
+    )
+      throw new DispatchFailure("insufficient_scope");
     const probe =
       operation.method === "tools/call" &&
       operation.name === "check_renderer_availability";
+    const preparation =
+      fontRelay?.fontRpcId && personalPreparation({ operation });
     if (
+      fontRelay &&
+      !preparation &&
+      (!probe || fontRelay.fontRpcId !== undefined)
+    )
+      throw new DispatchFailure("invalid_operation");
+    if (
+      !preparation &&
       !probe &&
       operation.method === "tools/call" &&
       (!tool || tool === "get_profile")
     )
       throw new DispatchFailure("invalid_operation");
-    const scope = tool ? rendererMcpToolPolicies[tool].scope : "mcp:read";
     const optional = probe || mode === "advisory";
+    // The original transport has finished, but delivery still owns its slot.
+    // Only this reply's scope check can use it, once, in the same request.
+    const retained = request?.capabilityReplies;
+    const continuation =
+      probe &&
+      retained &&
+      typeof mode === "object" &&
+      "capabilitiesReply" in mode &&
+      retained.get(mode.capabilitiesReply) === token &&
+      retained.delete(mode.capabilitiesReply);
     const type =
       tool === "cancel_render"
         ? "cancel"
@@ -449,11 +503,18 @@ export class RendererDispatch {
       type,
       signal,
       deadline,
-      optional,
+      continuation ? "capabilityProbe" : optional,
       async ({ authorization, transport }, signal, remainingMs, reply) => {
         try {
+          if (
+            preparation &&
+            (!authorization.scopes.includes(prepareFontsScope) ||
+              !authorization.scopes.includes("mcp:render"))
+          )
+            throw new DispatchFailure("insufficient_scope");
           const send = () =>
             this.transports[transport.endpoint.kind]({
+              ...(fontRelay && { fontRelay }),
               authorization,
               transport,
               operation,
@@ -482,16 +543,26 @@ export class RendererDispatch {
           // Only transport failures can leave a forwarded write uncertain.
           const retry = tool ? rendererMcpToolPolicies[tool].replay : "read";
           throw new DispatchFailure(
-            retry === "read" ? "renderer_unavailable" : "outcome_unknown",
+            !preparation && retry === "read"
+              ? "renderer_unavailable"
+              : "outcome_unknown",
           );
         }
       },
       (reply, charged) => {
         if (optional || !request) return false;
-        if (charged) return true;
         // Tool failures are reduced to fixed public recovery fields. An
         // expired attachment can then probe peer support without nesting.
-        if (tool && failedTool.safeParse(reply).success) return false;
+        if (tool && failedTool.safeParse(reply).success) return charged;
+        if (
+          tool === "get_renderer_capabilities" &&
+          reply &&
+          typeof reply === "object"
+        ) {
+          request.capabilityReplies ??= new WeakMap();
+          request.capabilityReplies.set(reply, token);
+        }
+        if (charged) return true;
         if (typeof mode !== "object" || !("charged" in mode)) return true;
         const status = this.#pollStatus(reply);
         return !status || terminalJobStatuses.has(status);
@@ -552,6 +623,31 @@ export class RendererDispatch {
     );
   }
 
+  // gateway_busy means the operation did not start, so sending it again is
+  // safe even for a write. No slot is held between attempts.
+  async whenAvailable<T>(
+    signal: AbortSignal,
+    attempt: () => Promise<T>,
+    waitMs = this.#slots.limits.waitMs,
+  ): Promise<T> {
+    const until = performance.now() + waitMs;
+    for (let delayMs = 100; ; delayMs = Math.min(delayMs * 2, 1000)) {
+      try {
+        return await attempt();
+      } catch (error) {
+        const left = until - performance.now();
+        if (
+          !(error instanceof DispatchFailure) ||
+          error.code !== "gateway_busy" ||
+          left <= 0
+        )
+          throw error;
+        recordCapacity({ capacityWait: "queued" });
+        await sleep(Math.min(delayMs, left), signal);
+      }
+    }
+  }
+
   // Only the individual pull occupies dispatch and file-channel capacity.
   download<T>(
     token: ConnectionAuthorization,
@@ -586,7 +682,7 @@ export class RendererDispatch {
     type: DispatchMode,
     signal: AbortSignal,
     deadline: number,
-    advisory: boolean,
+    advisory: boolean | "capabilityProbe",
     send: (
       route: {
         authorization: ConnectionAuthorization;
@@ -600,13 +696,16 @@ export class RendererDispatch {
     stream = false,
   ) {
     let route = this.#destination(token, scope);
-    const admission = this.#slots.acquire(
-      token.profileId,
-      type,
-      signal,
-      deadline,
-      advisory,
-    );
+    const admission =
+      advisory === "capabilityProbe"
+        ? undefined
+        : this.#slots.acquire(
+            token.profileId,
+            type,
+            signal,
+            deadline,
+            advisory,
+          );
     const lease = admission instanceof Promise ? await admission : admission;
     const account = this.#slots.replies.open(
       token.profileId,
@@ -614,7 +713,7 @@ export class RendererDispatch {
     );
     const release = () => {
       account.release();
-      lease.release();
+      lease?.release();
     };
     let held = false;
     try {

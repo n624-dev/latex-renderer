@@ -7,10 +7,9 @@ export const layout = `
 .crumb svg { margin-inline-start: -0.1875rem; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.125rem 1rem; margin-block-start: 0.25rem; color: var(--text-muted); font-size: var(--font-sm); }
 .sec { margin-block-start: 2.5rem; }
-/* Lists, tables, rows and their buttons end at the right edge of the page. Only running text and form fields are kept to a readable width. */
+/* Multi-column tables and actions reach the page edge. Short readouts use content-sized columns. */
 .page p, .ops p, .notice > div { max-inline-size: 46rem; }
 .narrow { max-inline-size: 42rem; }
-.under { margin-block-start: 0.25rem; font-size: var(--font-sm); }
 .sec-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.25rem 1rem; margin-block-end: 0.5rem; }
 
 /* Heading rows: the first line of the title and everything beside it are centred on one line.
@@ -42,6 +41,7 @@ export const layout = `
 .stack { display:grid; gap:var(--space-3); }
 .summary-grid .wide { grid-column:1/-1; }
 .summary-grid dt,.details dt { color:var(--text-muted); font-size:var(--font-sm); }
+.details dt { text-wrap:balance; }
 .details { display:grid; grid-template-columns:fit-content(45%) minmax(0,1fr); gap:var(--space-2) var(--space-4); font-size:var(--font-sm); }
 :where(main, #content, #app-project-detail) > :where(section, .grid, .card) + :where(section,.grid,details,.card,p) { margin-block-start:var(--space-6); }
 :where(section,article,.card, .docs-content, #app-render-options) > :where(* + *):not(:empty) { margin-block-start:var(--space-3); }
@@ -65,21 +65,13 @@ code.diagnostic, .diagnostic p { white-space:pre-wrap; }
 #app-selection-files:empty { display:none; }
 #app-missing-files:empty { position: absolute; }
 
-.job-result, .batch-choice { display:grid; grid-template-columns:minmax(0,1fr) minmax(16rem, 22rem); gap:1.5rem 3rem; align-items:start; }
+.job-result { display:grid; grid-template-columns:minmax(0,1fr) minmax(16rem, 22rem); gap:1.5rem 3rem; align-items:start; }
 .job-result .kv, #job-technical .kv, [data-page=sources] .kv { grid-template-columns:fit-content(45%) minmax(0,1fr); }
-.batch-drop { display:grid; justify-items:start; gap:0.75rem; padding:1.25rem; border:1px dashed var(--line-control); border-radius:var(--radius-lg); background:var(--bg-subtle); }
-.batch-drop.over { border-color:var(--text); background:var(--selected); }
-.batch-drop strong { font-size:var(--font-lg); }
-.batch-picker { position:relative; overflow:hidden; }
-.batch-picker:focus-within { outline:var(--focus-ring); outline-offset:var(--focus-offset); }
-.batch-picker input { position:absolute; inset:0; inline-size:100%; block-size:100%; opacity:0; cursor:pointer; }
-.render-selection-row .num { margin-inline-start:auto; white-space:nowrap; }
-.render-selection-row { display:flex; gap:.5rem; border-block-start:var(--border); }
 .steps { display:flex; flex-wrap:wrap; gap:0.25rem 0.75rem; color:var(--text-muted); font-size:var(--font-sm); }
 #render-status { margin-block-end:1rem; }
 #render-batch .actions { justify-content:end; }
 #render-batch .act .item {white-space:normal;}
-@media(max-width:950px) { .batch-choice, .job-result { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:950px) { .job-result { grid-template-columns:minmax(0,1fr); } }
 @media(max-width:720px) { #render-batch .list .act { position:static; flex:1 1 100%; } #render-batch .list tr {padding-inline-end:0;} #render-batch .act .actions {flex-wrap:wrap;} }
 /* Disclosure */
 .more > summary { display: flex; align-items: center; gap: 0.5rem; min-block-size: 2.75rem; padding-block: 0.375rem; list-style: none; color: var(--text); cursor: pointer; }
@@ -94,12 +86,18 @@ svg.fold { margin-inline: -0.25rem -0.125rem; }
 .attributes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem 1rem; padding:0; list-style:none; }
 .attributes:has(> li > :nth-child(3)) { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .attributes:has(> li > :nth-child(4)) { grid-template-columns:repeat(4,minmax(0,1fr)); }
-.attributes > li { display:grid; grid-column:1/-1; grid-template-columns:subgrid; row-gap:.25rem; align-items:baseline; }
+.attributes > li { display:grid; grid-column:1/-1; grid-template-columns:subgrid; column-gap:inherit; row-gap:.25rem; align-items:baseline; }
 .attributes > li > * { min-inline-size:0; overflow-wrap:anywhere; }
 .attributes .r { text-align:end; }
-.output-retention .attributes:has(> li) { grid-template-columns:minmax(0,1fr) minmax(0,1fr) fit-content(20%) minmax(0,2fr); }
-.output-retention .attributes .kv { grid-template-columns:minmax(0,1fr); row-gap:0; }
+@media(min-width:721px) {
+  .attributes:not(.retention-review):not(:has(> li > :nth-child(3))) { grid-template-columns:fit-content(50%) fit-content(100%); }
+  .attributes:not(.retention-review):has(> li > :nth-child(3)):not(:has(> li > :nth-child(4))) { grid-template-columns:fit-content(40%) fit-content(30%) minmax(0,1fr); }
+}
+.output-retention .list :is(th,td), #app-source-jobs th { white-space:normal; overflow-wrap:anywhere; }
+body[data-app-page] .attributes.retention-review > li { grid-template-columns:minmax(0,1fr) auto; }
+body[data-app-page] .attributes.retention-review > li > :is(dl,strong) { grid-column:1/-1; }
 @media(max-width:720px) {
+  .output-retention .list .named { flex-basis:100%; }
   .attributes > li { grid-template-columns:minmax(0,1fr); }
   .attributes .r { text-align:start; }
 }
@@ -110,6 +108,8 @@ svg.fold { margin-inline: -0.25rem -0.125rem; }
 
 
 :is(main,dialog) details:not(.menu,.langs) > summary { cursor:pointer; color:var(--text); min-block-size:var(--control); padding-block:var(--space-1); list-style:none; }
+:where(main,dialog) details:where(:not(.menu,.langs,.more,.row-details)) > summary:where(:not(.btn)) { padding-inline-start:calc(1.125rem + var(--space-1)); }
+:where(main,dialog) details:where(:not(.menu,.langs,.more,.row-details)) > summary:where(:not(.btn))::before { margin-inline-start:calc(-1.125rem - var(--space-1)); }
 :is(main,dialog) summary::-webkit-details-marker { display:none; }
 :is(main,dialog) details:not(.menu,.langs,.more) > summary::before { content:""; display:inline-block; width:1.125rem; height:1.125rem; vertical-align:-.17em; margin-inline-end:var(--space-1); background:currentColor; mask:var(--disclose) center / contain no-repeat; }
 :is(main,dialog) details[open]:not(.menu,.langs) > summary::before { transform:rotate(90deg); }

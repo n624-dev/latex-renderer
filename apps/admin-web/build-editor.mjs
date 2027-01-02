@@ -48,12 +48,6 @@ await build({
   })),
   outdir: join(root, "dist/browser-assets"),
 });
-await build({
-  ...browserBuild,
-  entryPoints: [join(root, "src/browser/admin-render.ts")],
-  outfile: join(root, "dist/browser-assets/admin-render.js"),
-  globalName: "rendererAdminRenderController",
-});
 async function buildLocalizedView(name, entry, globalName, define, catalog) {
   const outfile = join(root, "dist/browser-assets", `${name}.js`);
   const {
@@ -96,10 +90,13 @@ for (const page of [undefined, ...adminBrowserPages]) {
     "src/browser/admin/controller.ts",
     "rendererAdminController",
     {
+      __APP_BROWSER_PAGE__: JSON.stringify("all"),
       __ADMIN_BROWSER_PAGE__:
         page === undefined ? "undefined" : JSON.stringify(page),
     },
-    adminMessages,
+    page === undefined || page === "fonts"
+      ? { ...adminMessages, ...appMessages }
+      : adminMessages,
   );
 }
 for (const page of [undefined, ...appBrowserPages]) {

@@ -1,7 +1,40 @@
 import type { runServerSetupChild } from "./server-setup-child.mjs";
 import type { SetupBackupRetention } from "./server-setup-backup.mjs";
 import type { SetupDiagnostics } from "./server-setup-diagnostics.mjs";
+import type {
+  AuthenticationReturnReview,
+  OidcConfirmationPrompts,
+  planAuthenticationReturn,
+} from "./authentication-change.mjs";
+export function returnSetupAuthentication(
+  approve: (
+    review: AuthenticationReturnReview,
+  ) => Promise<AuthenticationReturnReview | null>,
+  oidc?: Parameters<typeof planAuthenticationReturn>[2],
+): Promise<boolean>;
+export function returnSetupRetainedOidc(
+  approve: Parameters<typeof returnSetupAuthentication>[0],
+  oidc: NonNullable<Parameters<typeof planAuthenticationReturn>[2]>,
+): Promise<boolean>;
 export const setupBackupRetention: SetupBackupRetention;
+export function setupOidcRetentionStatus(): Promise<{
+  present: boolean;
+  since: string | null;
+  currentConfirmed: boolean;
+}>;
+export function discardSetupOidcRetention(): Promise<void>;
+export function reviewSetupOidcDiscard(
+  approve: (since: string) => Promise<boolean>,
+): Promise<"unchanged" | "discarded" | "cancelled">;
+/**
+ * Returns true when the live generation is durably confirmed, including a
+ * revalidated retry without prompts. A cancelled or mismatched approval
+ * returns false. Stale evidence, configuration drift and I/O failures throw.
+ */
+export function confirmSetupOidcGeneration(
+  ownerId: string,
+  prompts: OidcConfirmationPrompts,
+): Promise<boolean>;
 export function setupDiagnostics(): Promise<SetupDiagnostics | null>;
 import type {
   ServerSetupReview,

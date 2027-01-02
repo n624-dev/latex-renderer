@@ -102,7 +102,7 @@ updateBlock(
   "deploy/reverse-proxy/nginx.conf.example",
   "  # BEGIN GENERATED PUBLIC LOCATIONS",
   "  # END GENERATED PUBLIC LOCATIONS",
-  renderPublicLocations(),
+  renderPublicLocations(false, true),
 );
 
 updateBlock(

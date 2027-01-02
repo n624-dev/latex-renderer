@@ -244,13 +244,7 @@ export class TicketService {
     }
     if (typeof protectedHeader.kid !== "string")
       throw new AppError("TICKET_KID_MISSING", "Ticket key id is missing", 401);
-    const revokedKid = this.database.raw
-      .prepare(
-        `SELECT 1 FROM revoked_tickets
-      WHERE selector_type='kid' AND selector_value=? AND expires_at>?`,
-      )
-      .get(protectedHeader.kid, nowIso());
-    if (revokedKid !== undefined)
+    if (this.isRevoked("kid", protectedHeader.kid))
       throw new AppError(
         "TICKET_REVOKED",
         "Ticket signing key is revoked",
@@ -304,13 +298,7 @@ export class TicketService {
       );
     if (typeof claims.jti !== "string")
       throw new AppError("TICKET_JTI_MISSING", "Ticket id is missing", 401);
-    const revokedJti = this.database.raw
-      .prepare(
-        `SELECT 1 FROM revoked_tickets
-      WHERE selector_type='jti' AND selector_value=? AND expires_at>?`,
-      )
-      .get(claims.jti, nowIso());
-    if (revokedJti !== undefined)
+    if (this.isRevoked("jti", claims.jti))
       throw new AppError("TICKET_REVOKED", "Ticket is revoked", 401);
     this.revalidateSubject(claims, requiredScope);
     return claims;
@@ -338,6 +326,16 @@ export class TicketService {
     return claims;
   }
 
+  private isRevoked(type: "jti" | "kid", value: string): boolean {
+    const row = this.database.raw
+      .prepare(
+        "SELECT expires_at FROM revoked_tickets WHERE selector_type=? AND selector_value=?",
+      )
+      .get(type, value) as { expires_at: string } | undefined;
+    // Older records can use a UTC offset, so compare times instead of text.
+    return row !== undefined && Date.parse(row.expires_at) > Date.now();
+  }
+
   private async verifiedPayload(token: string): Promise<JWTPayload> {
     let protectedHeader: ReturnType<typeof decodeProtectedHeader>;
     try {
@@ -347,12 +345,7 @@ export class TicketService {
     }
     if (typeof protectedHeader.kid !== "string")
       throw new AppError("TICKET_KID_MISSING", "Ticket key id is missing", 401);
-    const revokedKid = this.database.raw
-      .prepare(
-        `SELECT 1 FROM revoked_tickets WHERE selector_type='kid' AND selector_value=? AND expires_at>?`,
-      )
-      .get(protectedHeader.kid, nowIso());
-    if (revokedKid !== undefined)
+    if (this.isRevoked("kid", protectedHeader.kid))
       throw new AppError(
         "TICKET_REVOKED",
         "Ticket signing key is revoked",
@@ -377,12 +370,7 @@ export class TicketService {
     }
     if (typeof payload.jti !== "string")
       throw new AppError("TICKET_JTI_MISSING", "Ticket id is missing", 401);
-    const revokedJti = this.database.raw
-      .prepare(
-        `SELECT 1 FROM revoked_tickets WHERE selector_type='jti' AND selector_value=? AND expires_at>?`,
-      )
-      .get(payload.jti, nowIso());
-    if (revokedJti !== undefined)
+    if (this.isRevoked("jti", payload.jti))
       throw new AppError("TICKET_REVOKED", "Ticket is revoked", 401);
     return payload;
   }

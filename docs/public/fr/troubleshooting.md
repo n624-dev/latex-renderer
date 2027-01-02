@@ -4,19 +4,21 @@ category: Dépannage et sécurité
 title: Dépannage
 description: Diagnostiquez les problèmes de connexion, d’installation, de conversion et de téléchargement.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "8217dd5d5c54"
-translatedFrom: "2692697dfa8b"
+revision: "e9e443989329"
+translatedFrom: "ff0af188ed88"
 ---
 
 ## Premières vérifications {#確認する順序}
 
 1. **Consultez l’[état du service](/status/)** pour vérifier s’il existe un incident général ou une maintenance.
 2. **Vérifiez la tâche existante.** Si la conversion est déjà lancée, ouvrez la même tâche dans l’**historique** ou exécutez `n624-latex jobs get <jobId>` avec la CLI.
-3. **Lisez les diagnostics et le journal.** Sur le web, ouvrez les diagnostics de la page de résultats. Avec la CLI, consultez `.render/errors.json` et le journal détaillé `.render/compile.log`.
+3. **Lisez les diagnostics et le journal.** Sur le web, ouvrez les diagnostics de la page de résultats. Avec la CLI, consultez `.render/errors.json` et le journal détaillé `.render/compile.log`. En cas d’erreur dans un fichier généré, corrigez le fichier source indiqué dans le diagnostic.
 
 Dans le menu d’administration, ouvrez [Notifications](/admin/notifications/) pour voir les problèmes en cours et l’historique. Le nombre indique les notifications en cours non lues. Suivez le lien de chaque notification pour examiner le problème. Le marquage comme lu pour tous ne clôt pas le problème.
+
+Seuls les propriétaires voient les avis sur les polices. Les incidents temporaires des dernières 24 heures sont distincts des dommages confirmés. Les alertes de licence et de sécurité exigent un examen. Les dommages et changements de compatibilité exigent un nouveau contrôle réussi. Un échec automatique exige un nouvel essai réussi ou une intervention explicite.
 
 Les administrateurs peuvent lancer `n624-latex admin notifications list` ou choisir `notifications` dans le menu `n624-latex admin`. Ajoutez `--all` pour voir l’historique. `n624-latex admin notifications get ID` affiche les détails. `n624-latex admin notifications seen ID --yes` marque la notification comme lue pour tous. Elle se ferme une fois le problème résolu. Seuls les propriétaires voient les alertes de sauvegarde.
 
@@ -93,6 +95,8 @@ Pour la passerelle MCP publique et l’agent, vérifiez aussi si `GATEWAY_MAX_*`
 
 Une tâche qui attend des ressources du serveur reste en file d’attente et démarre automatiquement dès que les conditions sont remplies. L’attente seule ne la fait pas échouer. Vous pouvez l’annuler si vous n’en avez plus besoin.
 
+Si le Worker est en veille et qu’aucune tâche n’attend, il est normal que la dernière mesure soit ancienne. Les ressources seront mesurées à nouveau avant le prochain rendu.
+
 Les administrateurs voient les conditions non remplies, les valeurs mesurées et requises ainsi que l’heure de la mesure sous **Condition de démarrage** sur la [page Système](/admin/system/), ou dans `rendering.admission` avec `n624-latex admin system status --json`. Pour examiner l’hôte, exécutez ces commandes.
 
 ```sh
@@ -104,7 +108,7 @@ df -i
 
 - **La RAM libre est faible.** Arrêtez les services inutiles ou ajoutez de la RAM. Si la RAM libre requise dépasse la RAM de l’hôte, aucune tâche ne peut démarrer. Un avertissement s’affiche alors : revoyez le réglage.
 - **La pression est élevée.** Recherchez des sauvegardes, de grosses copies et l’utilisation du swap avec `vmstat 5`. Trouvez la cause avant de relever une limite.
-- **Une mesure échoue.** Si PSI est illisible, les tâches attendent jusqu’à 30 secondes, puis démarrent sans cette vérification. La page affiche **non vérifiée**.
+- **Une mesure échoue.** Si PSI est illisible, les tâches attendent jusqu’à 30 secondes, puis démarrent sans cette vérification. La page affiche **Mesure indisponible**.
 
 ## Demander de l’aide {#問い合わせ}
 

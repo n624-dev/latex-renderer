@@ -4,10 +4,10 @@ category: Betrieb und Entwicklung
 title: Referenz für Betrieb und Entwicklung
 description: Lesen Sie nach, wie der Client Ergebnisse speichert und wiederherstellt, wie MCP authentifiziert und wie ältere Installationen migriert werden.
 navOrder: 90
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "6e011385de07"
-translatedFrom: "f43191573d43"
+revision: "9cf6f114e099"
+translatedFrom: "568277fbfeac"
 ---
 
 ## Ausgaben speichern und wiederherstellen {#成果物の保存-復旧の仕様}
@@ -228,6 +228,8 @@ Der Editor unterstützt Englisch, Japanisch, vereinfachtes Chinesisch, Koreanisc
 ## Audit-Protokoll {#監査ログ}
 
 Die Verwaltung zeigt pro Vorgang Akteur, Ziel und Ergebnis. Die Details enthalten beide Zeitpunkte. Ein fehlendes Ergebnis bedeutet keinen Fehler.
+
+Filtern Sie als Eigentümer das Prüfprotokoll nach fehlgeschlagenen Sicherungen. Hat der Server bestätigt, dass die Datenmenge während der Sicherung zunahm, erscheint der Grund neben dem Ergebnis.
 
 `GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
 

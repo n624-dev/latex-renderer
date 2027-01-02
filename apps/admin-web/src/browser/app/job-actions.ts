@@ -1,7 +1,10 @@
 import { required } from "../admin/view.js";
-import type { ProjectFinalVersion } from "@latex-renderer/contracts";
+import type {
+  FontEvidence,
+  ProjectFinalVersion,
+} from "@latex-renderer/contracts";
 import { openDialog } from "../dialogs.js";
-import { formatDate } from "../format.js";
+import { dateHtml, formatDate } from "../format.js";
 import { type Fetcher, json, parseRender, retryWholeJob } from "./api.js";
 import { appLanguage, appMessage } from "./messages.js";
 import { escape, messageHtml as m } from "./html.js";
@@ -22,6 +25,7 @@ export interface Conversion {
   runtimeDigest?: string | null;
   previousRuntimeDigest?: string;
   fontIds?: string[];
+  fontEvidence?: Pick<FontEvidence, "pinned">;
   sourceId?: string | null;
   retryOfJobId?: string | null;
   canRetry?: boolean;
@@ -64,12 +68,15 @@ function confirmAction(
   description: string,
   action: string,
   job: string,
+  stamp = "",
 ) {
   const dialog = document.createElement("dialog");
   dialog.dataset.job = job;
+  dialog.className = "conversion-confirm";
+  if (stamp) dialog.dataset.dated = "";
   const heading = "confirm-" + crypto.randomUUID();
   dialog.setAttribute("aria-labelledby", heading);
-  dialog.innerHTML = `<form method="dialog"><h2 id="${heading}">${escape(title)}</h2><p>${escape(description).replaceAll("\n", "<br>")}</p><p role="alert"></p><div class="foot"><button class="btn" value="cancel" autofocus>${m("dialogCancel")}</button><button class="btn danger solid" value="ok">${escape(action)}</button></div></form>`;
+  dialog.innerHTML = `<form method="dialog"><h2 id="${heading}">${escape(title)}</h2><p>${dateHtml(stamp, () => description).replaceAll("\n", "<br>")}</p><p role="alert"></p><div class="foot"><button class="btn" value="cancel" autofocus>${m("dialogCancel")}</button><button class="btn danger solid" value="ok">${escape(action)}</button></div></form>`;
   required(document.querySelector("main"), "main").append(dialog);
   openDialog(dialog, { trigger });
   return new Promise<boolean>((resolve) => {
@@ -190,8 +197,9 @@ export function jobActions(
                 file: row.documentName ?? row.entrypoint,
               })
             : appMessage("stopQuestion");
+          const stamp = formatDate(row.createdAt, appLanguage());
           const description = [
-            formatDate(row.createdAt, appLanguage()),
+            stamp,
             remove ? appMessage("removeOutputs") : "",
             remove ? appMessage("permanent") : "",
             remove
@@ -201,7 +209,7 @@ export function jobActions(
             .filter(Boolean)
             .join("\n");
           if (
-            !(await confirmAction(b, title, description, label, id)) ||
+            !(await confirmAction(b, title, description, label, id, stamp)) ||
             root.closest("[data-readonly]")
           )
             return;

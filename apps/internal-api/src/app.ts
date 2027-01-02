@@ -6,7 +6,10 @@ import {
 import { requestIdOptions } from "@latex-renderer/contracts/request-id";
 import { routePath } from "hono/route";
 import { cleanupRecovery } from "@latex-renderer/contracts/renderer-mcp-definitions";
-import { storageDiagnosticsPreference } from "@latex-renderer/contracts";
+import {
+  localFontPreparationDiagnostic,
+  storageDiagnosticsPreference,
+} from "@latex-renderer/contracts";
 import {
   errorBodyRequestId,
   errorLogFields,
@@ -81,7 +84,7 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
     return c.json({ status: "ok" });
   });
   app.onError((error, c) => {
-    const { code, message, status } = safeError(error);
+    const { code, message: originalMessage, status } = safeError(error);
     console.error(
       JSON.stringify({
         event: "internal_api.error",
@@ -114,6 +117,13 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
         ? { currentVersion }
         : {};
     const language = c.req.header("Accept-Language");
+    const font = localFontPreparationDiagnostic(
+      code,
+      status,
+      error instanceof AppError ? error.details : undefined,
+      (template) => localizedDiagnostic(template, language),
+    );
+    const message = font?.message ?? originalMessage;
     const extended = c.req.header("Prefer") === storageDiagnosticsPreference;
     return c.json(
       {
@@ -134,7 +144,9 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
             (extended && isDraftReplyQuotaErrorCode(code))
               ? localizedDiagnostic(message, language)
               : message,
-          details: localizedStorageQuotaDetails(error, language, extended),
+          details:
+            font?.details ??
+            localizedStorageQuotaDetails(error, language, extended),
           ...recovery,
           ...errorBodyRequestId(c.get("requestId")),
           ...cleanupRecovery(

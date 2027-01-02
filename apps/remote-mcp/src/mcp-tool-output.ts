@@ -5,7 +5,10 @@ import {
 } from "@latex-renderer/shared/ai-messages";
 import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import type { ContentBlock } from "@modelcontextprotocol/server";
-import { projectFinalVersionSchema } from "@latex-renderer/contracts";
+import {
+  fontDiagnosisText,
+  projectFinalVersionSchema,
+} from "@latex-renderer/contracts";
 import {
   projectFinalVersionText,
   renderDiagnosticsSchema,
@@ -795,6 +798,9 @@ export function modelReadableContent(
                 (item) =>
                   `Page ${numberField(item, "page")}, x=${numberField(item, "x")}, y=${numberField(item, "y")} points from unrotated top left.`,
               ),
+              ...(matches.truncated === true
+                ? ["The result is incomplete. Other matches may exist."]
+                : []),
             ]),
       ]);
     }
@@ -868,8 +874,14 @@ export function modelReadableContent(
       return availabilityContent(locale, "Font", arrayField(result, "fonts"));
     case "search_packages":
       return searchContent(locale, "Package", recordField(result, "search"));
-    case "search_fonts":
-      return searchContent(locale, "Font", recordField(result, "search"));
+    case "search_fonts": {
+      const diagnosis = recordField(result, "report").diagnosis;
+      const summary =
+        diagnosis === undefined ? undefined : fontDiagnosisText(diagnosis);
+      return typeof summary === "string"
+        ? textContent([summary])
+        : searchContent(locale, "Font", recordField(result, "search"));
+    }
     case "delete_render":
       return textContent([
         mcpText(locale, "renderDeletionAccepted"),

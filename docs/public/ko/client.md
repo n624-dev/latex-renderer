@@ -4,10 +4,10 @@ category: 설치
 title: CLI 설치하기
 description: Windows, macOS, Linux에 CLI를 설치하고 터미널에서 첫 PDF를 만듭니다.
 navOrder: 15
-updated: "2026-12-25"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "5f1b86fba535"
-translatedFrom: "9936c39fd7c9"
+revision: "e32ab74da775"
+translatedFrom: "40e5ed11e42d"
 ---
 
 ## 지원 환경 {#対応環境}
@@ -136,6 +136,8 @@ brew upgrade n624-dev/tap/n624-latex
 4. `brew uninstall n624-dev/tap/n624-latex`로 Homebrew 패키지를 제거합니다. 저장된 API 키는 유지됩니다.
 
 ### 배포 설치 프로그램으로 설치한 버전 업데이트 {#配布インストーラー版の更新}
+
+업데이트해도 Skill과 MCP 선택 사항은 유지됩니다. 변경하려면 `--skill-target` 및 `--mcp-target` 옵션을 지정하세요.
 
 다음 명령을 실행하거나 처음 사용한 설치 명령을 다시 실행합니다.
 

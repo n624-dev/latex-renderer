@@ -4,11 +4,24 @@ category: Eigen server
 title: De server bijwerken of een vorige versie terugzetten
 description: Installeer een stabiele versie, controleer het resultaat en kies een herstelprocedure als het misgaat.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "f843e1025662"
-translatedFrom: "62db26115570"
+revision: "af07fadf16c3"
+translatedFrom: "e1c0e639383b"
 ---
+
+## Gewijzigde rechten sinds v1.12.2 Stable {#permission-changes}
+
+Updates, opnieuw verbinden en sleutelrotatie geven bestaande verbindingen, API-sleutels en eerdere `mcp`-machtigingen geen extra rechten.
+
+Je kunt alleen lettertypen voor jezelf toevoegen. Downloaden vereist toestemming van de beheerder en je uitdrukkelijke keuze. Beide rechten staan standaard uit.
+
+- Maak voor Remote MCP en openbare MCP opnieuw verbinding, vink **Persoonlijke lettertypen downloaden en registreren toestaan** (`mcp:fonts:prepare`) aan op de toestemmingspagina van Renderer, geef toestemming en vernieuw de lijst met hulpmiddelen.
+- Nieuwe rendersleutel voor Local MCP — **Mijn lettertypen zoeken en toevoegen** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
+
+Beheerders kunnen het tijdstip van de volgende automatische back-up bekijken. Bij oudere instellingen kan dit ontbreken.
+
+[Instellingen en vereisten voor lettertypen](/nl/docs/server-setup/#font-status)
 
 ## Voor het bijwerken {#更新する前に}
 
@@ -18,7 +31,8 @@ translatedFrom: "62db26115570"
 | Versie of talen van TeX Live | **Beheer → TeX-omgeving**. Zie [De TeX-omgeving wijzigen](/nl/docs/self-hosting/#tex環境の初期設定). |
 | Lokaal APT-pakket `n624-latex` | [Het APT-pakket bijwerken](/nl/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/nl/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[Bijwerken vanaf v1.6.9 of ouder](/nl/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [Maak een versleutelde back-up en verifieer deze](/nl/docs/backups/#手動で作成する).
 2. Kies een moment met weinig actieve conversietaken.
 3. Laat de onderhoudsmodus op `normal` staan. De updater stopt en start de benodigde diensten en voert een testconversie uit.
@@ -45,7 +59,12 @@ De pagina toont **Mislukte stap** of **Laatst bevestigde stap**, de oorzaak, de 
 
 - De melding `Release vX has no latex-renderer-server-X.tar.gz asset` op de oude pagina betekent dat de voorcontrole nodig is. Heb je al geprobeerd de versie toe te passen, controleer dan eerst of het zoeken naar updates lukt.
 - `Update preflight paused.` Stopt de voorcontrole, rond dan lopende taken of het gevraagde herstel af en herhaal de controle. Herstel of herinstalleer het genoemde hulpmiddel vanuit een vertrouwd pakket en probeer het opnieuw.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- Als de wisseling van het updateprogramma is onderbroken, voer dan deze herstelopdracht uit en probeer het opnieuw.
+
+  ```sh
+  sudo /usr/bin/n624-latex server updater-bootstrap recover
+  ```
+
 - **`UPDATE_MAINTENANCE_ACTIVE`.** Controleer of er onderhoud gaande is en herstel de modus `normal` voordat je gaat bijwerken.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** Volg [Een herstelpunt na een fout beoordelen](/nl/docs/backups/#更新失敗後の復旧点を確認する).
 
@@ -54,12 +73,14 @@ De pagina toont **Mislukte stap** of **Laatst bevestigde stap**, de oorzaak, de 
 1. Meld je aan als eigenaar en open **Beheer → Software-updates** (`/admin/updates/`).
 2. Kies **Controleren op updates**. Controleren zoekt alleen naar een nieuwere versie. Het vernieuwen van de lijst kan een automatische update starten.
 3. Kies de aangeboden versie of voer via **Versie opgeven** de exacte versie in en controleer die. Controleer de doelversie, geef een reden en kies **Downloaden, verifiëren en bijwerken**.
-4. Volg de stappen en de verstreken tijd tot de status **Voltooid** is. De bewerkings-ID staat naast de verstreken tijd.
+4. Volg de stappen en de verstreken tijd tot de status **Voltooid** is.
    - Is de applicatie al bijgewerkt maar de updater nog niet, controleer dan het resultaat van dezelfde bewerking en de details van de updater.
    - De bewerking gaat door als je de browser sluit. Verschijnt er tijdens een herstart een `502`, wacht dan tot de interface opnieuw verbinding maakt. Tot die tijd toont de pagina de laatst bevestigde voortgang.
    - Als de updater die de bewerking uitvoert nog geen stappen vastlegt, ziet u alleen de status en het logboek. Updates en terugzettingen van de TeX-omgeving in het beheer tonen de voortgang op dezelfde manier.
    - Als het antwoord uitbleef, kan een andere eigenaar of de automatische updater de getoonde bewerking hebben gestart. Controleer de huidige versie en het logboek voordat je het opnieuw probeert.
 5. Meld je aan in een andere browser of een privévenster. Converteer een representatief document, controleer de PDF-download en verifieer de versies van de applicatie en de updater.
+
+Als **Node.js, Corepack** meldt dat de vorige versies zijn hersteld, bekijk dan de serverlogboeken van de vermelde services rond het getoonde tijdstip. Controleer de compatibiliteit van de voorgestelde update apart.
 
 Voer `n624-latex admin update status --json` uit om in `toolchain.node` te zien welke Node.js-versie de actieve Updater gebruikt en welke hoofdversies worden ondersteund. `toolchain.corepack` toont de geïnstalleerde Corepack-versie, of `null` als die niet kan worden bepaald.
 
@@ -80,6 +101,28 @@ In het updatebeleid kun je kiezen tussen controleren en melden (standaard) of au
 - Alleen stabiele versies worden automatisch geïnstalleerd.
 - Wanneer een automatische update start, wacht de bijbehorende systemd-service tot die klaar is. De service slaagt zodra de applicatie en de Updater zijn overgeschakeld en registreert een fout als de update stopt of mislukt.
 - Om een release candidate in een aparte testomgeving te proberen, geef je de gepubliceerde tag op in de vorm `vX.Y.Z-rc.N`.
+
+## Instellingen en vereisten voor lettertypen {#font-updates}
+
+Kies in [Beheer](/admin/fonts/) de bronnen en bekijk de gedeelde lettertypen en het resultaat van de laatste update. Bekijk je opslaggebruik bij [Lettertypen](/app/fonts/).
+
+Wekelijkse updates gelden alleen voor lettertypen van beheerders en servereigenaren. Een beheerder staat downloads uit de bron toe. De eigenaar schakelt het doel en de normale wekelijkse updates in. Veiligheidscontroles verlopen automatisch. Vastgezette versies en pauzes na herstel blijven gelden.
+
+Een oude versie mag pas weg na 30 opeenvolgende dagen zonder verwijzingen en nadat de server heeft bevestigd dat de back-up van de huidige installatie is voltooid en gecontroleerd.
+
+Verwijdering wacht niet tot de upload klaar is. U krijgt nog steeds bericht als de upload mislukt.
+
+Bekijk uw updatedoelen en geschiedenis (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+Schakel alleen wekelijkse updates in. Vervang de ID, revisie en reden. Opslaan start geen update (`admin:system:write`).
+
+```sh
+n624-latex admin system set-font-updates '<id>' --expected-revision '<revision>' --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## De vorige versie terugzetten {#前の版へ戻す}
 

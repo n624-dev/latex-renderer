@@ -6,6 +6,26 @@ import subprocess
 import sys
 
 
+# This collector is streamed to the guest in isolation. Never copy a
+# property value, child diagnostic or arbitrary observer label into stage.
+EXPIRY_STAGES = ("ingress-expired-retained", "ingress-expired-boot", "ingress-expired-wait", "ingress-expired-stopped")
+INGRESS_STAGE = re.compile(
+    r"ingress-(?:fixture|lock|preflight|seed|listener|access|helper|stopped|retained|expired-(?:before|after|runtime|completion|accepted)"
+    r"|ledger(?:-(?:read|format|deleting|previous|rank|link|current))?"
+    r"|selection|profile|rollback-refusal|current-pair|candidate(?:-after)?|online-(?:pending|boot|result|after)"
+    r"|(?:timer|service|observer)-(?:fragment|dropins|stale|loaded|bytes)"
+    r"|(?:timer|service)-(?:prepare|live)-(?:query|stale|invalid)"
+    r"|(?:timer|service)-(?:manual|requires|wants|before)"
+    r"|timer-(?:link|elapsed|trigger|read|order)"
+    r"|service-(?:user|group|protectsystem|nonewprivileges|readwritepaths|refusal)"
+    r"|observer(?:-(?:runtime|cat|profile|create|reload|inactive|start|access|result|record))?"
+    r"|(?:before|after)-(?:user|group|protectsystem|protecthome|readwritepaths|privatenetwork|privatetmp"
+    r"|protectproc|procsubset|capabilityboundingset|nonewprivileges)"
+    r"|access-(?:guest|imports|lock|idle|configuration|runtime|modules|account|service|exec-start|interface|workers"
+    r"|cgroup|signals|io|tcp|file|compare-service|compare-sample|final-idle|release))"
+)
+
+
 def output(*args):
     try:
         return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -23,9 +43,12 @@ def redact(line):
 
 def collect(stage, status):
     marker = Path("/run/transition-stage")
-    if stage in ("pause", "apply", "recovered") and marker.is_file():
+    if stage in ("pause", "apply", "recovered", "ingress-online", "ingress-expiry") and marker.is_file():
         detail = marker.read_text().strip()
-        if re.fullmatch("[a-z-]{1,48}", detail):
+        if detail.startswith("ingress-") or stage in ("ingress-online", "ingress-expiry"):
+            if INGRESS_STAGE.fullmatch(detail) or (stage == "ingress-expiry" and detail in EXPIRY_STAGES):
+                stage += "/" + detail
+        elif re.fullmatch("[a-z-]{1,48}", detail):
             stage += "/" + detail
     record = dict(phase="failed", stage=stage, status=status, units=[], journal=[])
     units = output("systemctl", "show", "--all", "--no-pager",
@@ -70,4 +93,7 @@ def logs(root=Path("/var/lib"), limit=24_000):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["ingress-stage"]:
+        # Runner-side validation only. Never inspect the host or print input.
+        sys.exit(0 if INGRESS_STAGE.fullmatch(sys.stdin.read(65)) else 1)
     print(logs() if sys.argv[1] == "logs" else collect(sys.argv[1], int(sys.argv[2])))

@@ -4,9 +4,9 @@ category: WebとCLI
 title: PDF、PNG、SVG を取得する
 description: PDF の保存、ページ画像の取得、数式や TikZ の SVG 出力と再試行の手順です。
 navOrder: 55
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.5.0"
-revision: "5274f6fc75d9"
+revision: "f1ff3601a6e2"
 ---
 
 ## PDF を開く、保存する
@@ -49,7 +49,7 @@ Web アプリと管理画面には、保存前に PNG の予定寸法が表示�
 
 ## 数式と TikZ を SVG で保存する
 
-文書内の外側の数式や最上位の TikZ 図を、個別のベクター画像（SVG）として抽出できます。
+文書内の外側の数式や最上位の TikZ 図を、個別のベクター画像（SVG）として抽出できます。対象の数式や図がなくても変換は成功し、SVG 出力には `manifest.json` だけが作成されます。
 
 - **Web アプリ**：変換前に**保存先と出力オプション**を開き、**数式とTikZをSVGでも出力**を選んで変換します。完了後、結果画面の **SVG成果物** から取得できます。
 - **CLI**：`--svg` を付けて変換します。SVG 本体はおのおの `.render/svg/objects/` に保存され、元の `.tex` の行番号や PDF 上の座標との対応は `.render/svg/manifest.json` で確認できます。

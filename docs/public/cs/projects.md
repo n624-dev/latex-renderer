@@ -4,10 +4,10 @@ category: Projekty
 title: Příprava souborů TeX a ZIP
 description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablony a bibliografii pro jednotlivé překladače.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "9d756b509c08"
-translatedFrom: "b0625e2488c0"
+revision: "57fe25c0fa89"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Struktura projektu {#構成}
@@ -62,6 +62,8 @@ pLaTeX a upLaTeX vyžadují japonskou kolekci. `fontspec` funguje s LuaLaTeX a X
 Způsob zpracování bibliografie určuje dokument. Tradiční bibliografie používá `\bibliographystyle{plain}` (v japonských příkladech `jplain`) a `\bibliography{references}`. Pro Biber vložte do preambule `\usepackage[backend=biber]{biblatex}` a `\addbibresource{references.bib}` a do textu `\printbibliography`. V obou případech potřebujete `\cite{sample}` a soubor `.bib` s odpovídající položkou. Kombinace v tabulce jsou reprezentativní příklady, u nichž CI obrazu rendereru kontroluje vyřešené citace a bibliografii.
 
 ## Uložené projekty a revize {#保存projectと改訂}
+
+V nabídce revize před dalším převodem zkontrolujte názvy souborů a verze uložených písem. V historii převodů nebo při kontrole písem rozbalte další písma. Pokud je dostupný stejný záznam, uvidíte i rodinu a styl. Neověřené verze se nenahrazují aktuálními.
 
 Dokumenty převedené ve webové aplikaci (`/app/`) se ukládají do projektů.
 

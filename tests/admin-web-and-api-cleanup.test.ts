@@ -17,7 +17,13 @@ import {
   renderApiScopes,
 } from "../packages/contracts/src/index.js";
 import { AppProjectsService } from "../apps/admin-api/src/services/app-projects.js";
+import { ServiceAccountsService } from "../apps/admin-api/src/services/service-accounts.js";
 import { AdminApiKeysService } from "../apps/admin-api/src/services/api-keys.js";
+import {
+  authorizeLocalFontPreparation,
+  missingLocalFontPreparationScopes,
+} from "../apps/internal-api/src/local-font-preparation.js";
+import { localOperationAvailability } from "../apps/internal-api/src/local-operation-availability.js";
 import {
   createAdminApp,
   type AdminDependencies,
@@ -35,6 +41,191 @@ const databases: RendererDatabase[] = [];
 afterEach(() => {
   for (const database of databases.splice(0)) database.close();
   vi.unstubAllGlobals();
+});
+
+describe("Local MCP private font preparation", () => {
+  const prepare = "render:fonts:prepare";
+  const required = [
+    prepare,
+    "render:create",
+    "render:project:read",
+    "render:fonts:read",
+    "render:fonts:write",
+  ];
+  const owner = {
+    type: "user",
+    id: "user_owner",
+    userId: "user_owner",
+    role: "owner",
+  } as const;
+  const target = {
+    ownerUserId: owner.userId,
+    scope: "private",
+    thirdParty: false,
+  } as const;
+  function fixture() {
+    const { database, apiKeys, dependencies } = adminApp();
+    const keys = new AdminApiKeysService({ database, apiKeys });
+    const issue = (scopes: string[]) =>
+      keys.create(
+        owner,
+        "sa_seed",
+        createApiKeySchema.parse({ name: "Local", scopes }),
+      );
+    const authorize = (
+      key: string,
+      font: Parameters<typeof authorizeLocalFontPreparation>[2] = target,
+    ) => authorizeLocalFontPreparation(apiKeys, `Bearer ${key}`, font);
+    return { database, dependencies, keys, apiKeys, issue, authorize };
+  }
+
+  it("keeps the two defaults and never expands existing keys on reconnect or rotation", () => {
+    const { keys, apiKeys, authorize, issue } = fixture();
+    const { renderScopes } = keyPermissions((key) => key);
+    const defaults = renderScopes
+      .filter(([, , selected]) => selected)
+      .map(([value]) => value);
+    expect(defaults).toEqual(["render:create", "render:read:own"]);
+    expect(renderScopes).toContainEqual([
+      prepare,
+      "preparePrivateFonts",
+      false,
+    ]);
+    expect(keys.get("key_seed").scopes_json).toBe(JSON.stringify(defaults));
+    const rotated = keys.rotate(owner, "key_seed");
+    expect(apiKeys.authenticate(rotated.apiKey).scopes).toEqual(defaults);
+    expect(() => authorize(rotated.apiKey)).toThrow(
+      expect.objectContaining({
+        code: "INSUFFICIENT_SCOPE",
+        status: 403,
+        details: {
+          purpose: "local_font_preparation",
+          missingScopes: [
+            prepare,
+            "render:project:read",
+            "render:fonts:read",
+            "render:fonts:write",
+          ],
+          alternative: { surface: "api_key" },
+        },
+      }),
+    );
+    const oldScopes = renderApiScopes.filter((scope) => scope !== prepare);
+    const legacy = issue(oldScopes);
+    for (const scope of oldScopes)
+      expect(apiKeys.authenticate(legacy.apiKey, scope).scopes).toEqual(
+        oldScopes,
+      );
+    const replacement = keys.rotate(owner, legacy.id);
+    expect(apiKeys.authenticate(replacement.apiKey).scopes).toEqual(oldScopes);
+    expect(() => authorize(replacement.apiKey)).toThrow(
+      "Missing permissions (render:fonts:prepare)",
+    );
+    expect(() =>
+      authorizeLocalFontPreparation(
+        apiKeys,
+        `Bearer ${replacement.apiKey}`,
+        target,
+        "ja",
+      ),
+    ).toThrow(
+      /権限が不足しています（render:fonts:prepare）。管理者に .*render:fonts:write.*Local MCP/,
+    );
+    for (const storage of [false, true]) {
+      expect(localOperationAvailability(renderApiScopes, storage)).toEqual(
+        localOperationAvailability(oldScopes, storage),
+      );
+      expect(localOperationAvailability([prepare], storage)).toEqual(
+        localOperationAvailability([], storage),
+      );
+    }
+  });
+
+  it.each(required)(
+    "requires %s by name and explains how to obtain a replacement",
+    (missing) => {
+      const { issue, authorize, apiKeys } = fixture();
+      const { apiKey } = issue(required.filter((scope) => scope !== missing));
+      expect(
+        missingLocalFontPreparationScopes(apiKeys.authenticate(apiKey)),
+      ).toEqual([missing]);
+      expect(() => authorize(apiKey)).toThrow(
+        expect.objectContaining({
+          code: "INSUFFICIENT_SCOPE",
+          status: 403,
+          details: {
+            purpose: "local_font_preparation",
+            missingScopes: [missing],
+            alternative: { surface: "api_key" },
+          },
+          message: expect.stringContaining(
+            `Missing permissions (${missing}). Ask an administrator to issue a new render API key`,
+          ) as unknown,
+        }),
+      );
+    },
+  );
+
+  it("restores only valid API keys after enabling a service account", () => {
+    const { database, dependencies, apiKeys, keys, issue } = fixture();
+    const accounts = new ServiceAccountsService(dependencies);
+    const active = issue(required),
+      expired = issue(required),
+      revoked = issue(required);
+    keys.revoke(owner, revoked.id);
+    accounts.changeStatus(owner, "sa_seed", "disable");
+    expect(() => apiKeys.authenticate(active.apiKey)).toThrow(
+      expect.objectContaining({ code: "ACCOUNT_DISABLED" }),
+    );
+    database.raw
+      .prepare("UPDATE api_keys SET expires_at=? WHERE id=?")
+      .run("2000-01-01T00:00:00Z", expired.id);
+    accounts.changeStatus(owner, "sa_seed", "enable");
+    expect(apiKeys.authenticate(active.apiKey).scopes).toEqual(required);
+    for (const key of [expired, revoked])
+      expect(() => apiKeys.authenticate(key.apiKey)).toThrow(
+        expect.objectContaining({ code: "API_KEY_INACTIVE" }),
+      );
+  });
+
+  it("honors only the explicit grant for its owner and rechecks the live key", () => {
+    const { keys, issue, authorize, apiKeys } = fixture();
+    const only = issue([prepare]);
+    expect(apiKeys.authenticate(only.apiKey, prepare).scopes).toEqual([
+      prepare,
+    ]);
+    expect(() =>
+      apiKeys.authenticate(only.apiKey, "render:fonts:write"),
+    ).toThrow();
+    expect(() => authorize(issue(["admin:*"]).apiKey)).toThrow(
+      expect.objectContaining({ code: "INSUFFICIENT_SCOPE" }),
+    );
+    const key = issue(required);
+    expect(authorize(key.apiKey)).toMatchObject({
+      userId: owner.userId,
+      keyKind: "render",
+      scopes: required,
+    });
+    const rotated = keys.rotate(owner, key.id);
+    expect(() => authorize(key.apiKey)).toThrow(
+      expect.objectContaining({ code: "API_KEY_INACTIVE" }),
+    );
+    expect(authorize(rotated.apiKey).scopes).toEqual(required);
+    const privileged = issue([...required, "render:fonts:share"]);
+    for (const denied of [
+      { ...target, ownerUserId: "user_disabled" },
+      { ...target, scope: "shared" },
+      { ...target, thirdParty: true },
+      { ...target, thirdParty: undefined },
+    ] as const)
+      expect(() => authorize(privileged.apiKey, denied)).toThrow(
+        expect.objectContaining({ code: "FORBIDDEN", status: 403 }),
+      );
+    keys.revoke(owner, rotated.id);
+    expect(() => authorize(rotated.apiKey)).toThrow(
+      expect.objectContaining({ code: "API_KEY_INACTIVE" }),
+    );
+  });
 });
 
 describe("admin API cleanup", () => {
@@ -99,15 +290,17 @@ describe("admin API cleanup", () => {
     }
   });
   it("accepts only known, non-mixed API key scopes", () => {
-    const projectScopes = {
+    const optionalScopes = {
+      "render:fonts:prepare": "preparePrivateFonts",
+      "render:fonts:share": "shareFonts",
       "render:project:state:read": "readProjectDocumentState",
       "render:project:state:write": "writeProjectDocumentState",
       "render:project:delete": "applyProjectRevisionCleanup",
     };
     expect(renderApiScopes).toEqual(
-      expect.arrayContaining(Object.keys(projectScopes)),
+      expect.arrayContaining(Object.keys(optionalScopes)),
     );
-    for (const [scope, label] of Object.entries(projectScopes)) {
+    for (const [scope, label] of Object.entries(optionalScopes)) {
       expect(apiKeyScopeSchema.parse(scope)).toBe(scope);
       expect(keyPermissions((key) => key).renderScopes).toContainEqual([
         scope,
@@ -130,6 +323,15 @@ describe("admin API cleanup", () => {
         scopes: ["render:create", "render:read:own"],
       }).success,
     ).toBe(true);
+    const expiry = createApiKeySchema.shape.expiresAt;
+    expect(expiry.parse("2030-01-01T18:00:00+09:00")).toBe(
+      "2030-01-01T09:00:00.000Z",
+    );
+    expect(expiry.parse("2030-01-01T09:00:00Z")).toBe(
+      "2030-01-01T09:00:00.000Z",
+    );
+    expect(expiry.parse(null)).toBeNull();
+    expect(expiry.safeParse("2030-01-01T09:00:00").success).toBe(false);
     expect(
       createApiKeySchema.safeParse({
         name: "unknown",
@@ -549,6 +751,7 @@ describe("admin API cleanup", () => {
   );
 
   it("awaits asynchronous Worker and HTTP service readers in admin status and rendering health", async () => {
+    const generation = vi.fn(() => Promise.resolve("f".repeat(64)));
     const services = {
       managed: true,
       services: [
@@ -563,12 +766,17 @@ describe("admin API cleanup", () => {
       undefined,
       () => Promise.resolve({ operational: true, state: "idle" }),
       () => Promise.resolve(services),
+      { generation, read: vi.fn(() => Promise.resolve(null)) },
     );
     const status = await app.request("/admin/api/v1/system/status", {
       headers: { "Cf-Access-Jwt-Assertion": "test" },
     });
     expect(status.status).toBe(200);
-    expect(await status.json()).toMatchObject({
+    const body: unknown = await status.json();
+    expect(body).not.toHaveProperty("httpsManagement");
+    expect(generation).not.toHaveBeenCalled();
+    expect(body).toMatchObject({
+      reverseProxyWarning: null,
       rendering: { operational: true, state: "idle" },
       httpServices: services,
     });
@@ -760,6 +968,24 @@ describe("admin API cleanup", () => {
       totalPages: 0,
       items: [],
     });
+    database.raw
+      .prepare(
+        `INSERT INTO audit_logs(id,actor_type,actor_id,action,target_type,target_id,result,metadata_json,created_at)
+         VALUES ('audit_boundary','system','test','test.boundary','test','test','success','{}','2026-01-01T00:00:00.000Z')`,
+      )
+      .run();
+    for (const [from, to, total] of [
+      ["2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", 1],
+      ["2026-01-01T09:00:00+09:00", "2025-12-31T16:00:00-08:00", 1],
+      ["2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z", 0],
+    ] as const) {
+      const found = await app.request(
+        "/admin/api/v1/audit-logs?" +
+          new URLSearchParams({ action: "test.boundary", from, to }).toString(),
+        { headers },
+      );
+      await expect(found.json()).resolves.toMatchObject({ total });
+    }
     const keys = await app.request("/admin/api/v1/system/ticket-keys", {
       headers,
     });
@@ -799,11 +1025,14 @@ describe("admin API cleanup", () => {
         headers,
         body: JSON.stringify({
           reason: "rotation",
-          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+          expiresAt: "2099-01-01T20:00:00-08:00",
         }),
       },
     );
     expect(old.status).toBe(200);
+    expect(
+      database.raw.prepare("SELECT expires_at FROM revoked_tickets").all(),
+    ).toEqual([{ expires_at: "2099-01-02T04:00:00.000Z" }]);
     await expect(
       (await app.request("/admin/api/v1/system/status", { headers })).json(),
     ).resolves.toMatchObject({ revokedTicketKids: ["v1"] });
@@ -1113,6 +1342,7 @@ function adminApp(
   storageRoot = "/nonexistent",
   workerStatus?: AdminDependencies["workerStatus"],
   httpServices?: AdminDependencies["httpServices"],
+  httpsStatusSource?: AdminDependencies["httpsStatusSource"],
 ) {
   const database = new RendererDatabase(":memory:");
   databases.push(database);
@@ -1162,10 +1392,11 @@ function adminApp(
     },
     [],
   );
-  const app = createAdminApp({
+  const dependencies: AdminDependencies = {
     database,
     ...(workerStatus && { workerStatus }),
     ...(httpServices && { httpServices }),
+    ...(httpsStatusSource && { httpsStatusSource }),
     apiKeys,
     renderTickets: { tickets, rendererPublicUrl: "https://latex.example.com" },
     browserAuth: legacyTestBrowserAuth(database, access),
@@ -1181,6 +1412,7 @@ function adminApp(
     minFreeStorageBytes: 1,
     activeTicketKid: "v2",
     verificationTicketKids: ["v1"],
-  });
-  return { app, database, apiKeys, tickets };
+  };
+  const app = createAdminApp(dependencies);
+  return { app, database, apiKeys, tickets, dependencies };
 }

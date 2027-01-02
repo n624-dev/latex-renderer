@@ -132,6 +132,35 @@ EXECUTE {end.bib}
       await f.close();
     }
   });
+  it("succeeds with an empty SVG set when the document has nothing to export", async () => {
+    const f = await sourcePipelineFixture();
+    try {
+      const source = await f.renders.createSource(identity, [
+        {
+          path: "main.tex",
+          text: `% pipeline-svg: none\n${pipelineDocument()}`,
+        },
+      ]);
+      const result = await renderSource(f.client, source.id, {
+        outputs: ["pdf", "svg"],
+        outputDirectory: join(f.root, "empty-svg-results"),
+        pollTimeoutMs: 120000,
+        sleep: f.runNext,
+      });
+      expect(result.job).toMatchObject({
+        status: "succeeded",
+        stages: { pdf: { status: "succeeded" }, svg: { status: "succeeded" } },
+      });
+      const path = join(result.outputDirectory, "svg/manifest.json");
+      expect(result.artifacts.svg).toEqual([path]);
+      expect(JSON.parse(await readFile(path, "utf8"))).toMatchObject({
+        schemaVersion: 2,
+        objects: [],
+      });
+    } finally {
+      await f.close();
+    }
+  });
 });
 describe.skipIf(realPipelineImage !== undefined)(
   "independent PDF/SVG HTTP and Worker pipeline (deterministic, not TeX)",

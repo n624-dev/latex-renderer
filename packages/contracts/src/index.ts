@@ -326,9 +326,11 @@ export const fontDetailSchema = fontSummarySchema
         colorTables: z.array(z.string()).optional(),
         math: z.boolean().optional(),
         verticalMetrics: z.boolean().optional(),
-        version: z.string(),
+        version: z.string().default(""),
+        licenseName: z.string().max(128).exactOptional(),
+        licenseText: z.string().max(12288).exactOptional(),
         weight: z.number(),
-        fsType: z.number(),
+        fsType: z.int().min(0).max(65535),
         outlines: z.enum(["truetype", "cff"]),
       }),
     ),
@@ -490,6 +492,24 @@ export const fontCheckSchema = z.union([
   }),
 ]);
 export type FontCheck = z.infer<typeof fontCheckSchema>;
+// Keep the original input and report usable independently of the opt-in extension.
+const fontCheckOptions = {
+  diagnosis: z
+    .strictObject({
+      // Zod maxLength counts code points. Diagnosis also bounds UTF-16 units.
+      characters: documentProbeFontFaceSchema.shape.characters
+        .unwrap()
+        .refine((sample) => sample.length <= 32)
+        .optional(),
+    })
+    .optional(),
+};
+export const fontCheckRequestSchema = z.union([
+  fontCheckSchema.options[0].extend(fontCheckOptions),
+  fontCheckSchema.options[1].extend(fontCheckOptions),
+]);
+export type FontCheckRequest = z.infer<typeof fontCheckRequestSchema>;
+
 export const fontReportSchema = z.object({
   engine: renderEngineSchema,
   truncated: z.boolean(),
@@ -541,7 +561,55 @@ export const fontReportSchema = z.object({
     }),
   ),
 });
-export function fontSearchResult(report: z.infer<typeof fontReportSchema>) {
+const diagnosisPoints = z.array(z.string().regex(/^U\+[0-9A-F]{4,6}$/)).max(32);
+export const fontCheckDiagnosisSchema = z.strictObject({
+  truncated: z.boolean(),
+  items: z
+    .array(
+      z.strictObject({
+        state: fontReportSchema.shape.items.element.shape.status.or(
+          z.enum(["tex_environment", "missing_glyphs", "missing_style"]),
+        ),
+        guidance: z
+          .union([
+            z.strictObject({ action: z.enum(["choose", "not_checked"]) }),
+            z.strictObject({
+              action: z.literal("tex_environment"),
+              packageId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$/),
+            }),
+          ])
+          .optional(),
+        coverage: z
+          .strictObject({
+            checked: z.int().min(0).max(32),
+            missingCodePoints: diagnosisPoints,
+            uncheckedCodePoints: diagnosisPoints,
+          })
+          .optional(),
+      }),
+    )
+    .max(64),
+});
+export const fontCheckResponseSchema = fontReportSchema.extend({
+  diagnosis: fontCheckDiagnosisSchema.optional(),
+});
+
+// Text-only clients get ordered hints. Keep the code point lists in structuredContent.
+export function fontDiagnosisText(value: unknown) {
+  const diagnosis = fontCheckDiagnosisSchema.safeParse(value);
+  if (!diagnosis.success) return undefined;
+  return JSON.stringify({
+    truncated: diagnosis.data.truncated,
+    items: diagnosis.data.items.map(({ state, guidance }) => ({
+      state,
+      guidance,
+    })),
+  });
+}
+
+export function fontSearchResult(
+  report: z.infer<typeof fontCheckResponseSchema>,
+) {
   return {
     report,
     search: {
@@ -1171,6 +1239,8 @@ export const previewRecoverySchema = z.object({
 export type PreviewRecovery = z.infer<typeof previewRecoverySchema>;
 
 export {
+  generatedFileNote,
+  texFileError,
   publicRenderMessage,
   renderFailureMessage,
   splitWarnings,
@@ -1279,8 +1349,68 @@ export const renderApiScopes = [
   "render:fonts:read",
   "render:fonts:write",
   "render:fonts:share",
+  "render:fonts:prepare",
 ] as const;
 export type RenderApiScope = (typeof renderApiScopes)[number];
+export const fontPreparationScopes = [
+  "render:create",
+  "render:project:read",
+  "render:fonts:read",
+  "render:fonts:write",
+] as const satisfies readonly RenderApiScope[];
+export const localFontPreparationScopes = [
+  "render:fonts:prepare",
+  ...fontPreparationScopes,
+] as const satisfies readonly RenderApiScope[];
+
+export const localFontPreparationMessage =
+  "Missing permissions ({missing}). Ask an administrator to issue a new render API key with {required} and configure Local MCP to use it.";
+
+export const localFontPreparationPurpose = "local_font_preparation";
+
+const localFontPreparationDetails = z.strictObject({
+  purpose: z.literal(localFontPreparationPurpose),
+  missingScopes: z
+    .array(z.enum(localFontPreparationScopes))
+    .min(1)
+    .max(localFontPreparationScopes.length)
+    .refine((scopes) => new Set(scopes).size === scopes.length),
+  alternative: z.strictObject({ surface: z.literal("api_key") }),
+});
+
+export function localFontPreparationGuidance(
+  missing: readonly (typeof localFontPreparationScopes)[number][],
+  translate: (message: string) => string,
+) {
+  return translate(localFontPreparationMessage)
+    .replace("{missing}", missing.join(", "))
+    .replace("{required}", localFontPreparationScopes.join(", "));
+}
+
+export function localFontPreparationDiagnostic(
+  code: string,
+  status: number,
+  details: unknown,
+  translate: (message: string) => string = (message) => message,
+) {
+  // Other operations also report missing scopes and API key alternatives.
+  if (
+    typeof details !== "object" ||
+    details === null ||
+    !Object.hasOwn(details, "purpose") ||
+    !("purpose" in details) ||
+    details.purpose !== localFontPreparationPurpose
+  )
+    return;
+  const parsed = localFontPreparationDetails.safeParse(details);
+  if (code !== "INSUFFICIENT_SCOPE" || status !== 403 || !parsed.success)
+    return { details: undefined, message: translate("The operation failed.") };
+  return {
+    details: parsed.data,
+    message: localFontPreparationGuidance(parsed.data.missingScopes, translate),
+  };
+}
+
 export const sourceLimitsSchema = z.object({
   maxUploadBytes: z.int().positive(),
   maxExtractedBytes: z.int().positive(),
@@ -1345,6 +1475,11 @@ export const apiKeyScopeSchema = z.enum([
   ...adminApiScopes,
 ]);
 
+/** Accept an explicit UTC offset and keep one UTC form that sorts by time. */
+export const utcTimestampSchema = z.iso
+  .datetime({ offset: true })
+  .transform((value) => new Date(value).toISOString());
+
 export const createApiKeySchema = z
   .object({
     name: z
@@ -1366,7 +1501,7 @@ export const createApiKeySchema = z
           scopes.every((scope) => scope.startsWith("admin:")),
         "Render and admin scopes cannot be mixed",
       ),
-    expiresAt: z.iso.datetime().nullable().optional(),
+    expiresAt: utcTimestampSchema.nullable().optional(),
   })
   .strict();
 
@@ -1406,6 +1541,7 @@ export const structuredErrorsSchema = z.object({
   coverage: diagnosticCoverageSchema.optional(),
   errors: z.array(
     z.object({
+      type: z.string().optional(),
       file: z.string(),
       line: z.number().int().nullable(),
       message: z.string(),

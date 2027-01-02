@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections (This site)
 description: Connect Remote MCP with OAuth, or use Local MCP to work directly with local files.
 navOrder: 45
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "cc50bac04078"
-translatedFrom: "604efe4c6957"
+revision: "e672118b05a6"
+translatedFrom: "62b7e0f30181"
 ---
 
 Follow these steps if you have an account on this site. [AI connections (Your own server)](/en/docs/ai-connections/)
@@ -33,6 +33,7 @@ The defaults are `mcp:read` and `mcp:render`.
 - **Create, edit and convert documents** (`mcp:render`) — The app can also add and remove files within a document.
 - **Allow stopping conversions** (`mcp:cancel`) — The app can stop queued and running conversions.
 - **Allow deleting projects and conversion results** (`mcp:delete`) — The app can also delete revisions, change how long results are kept and choose the final version.
+- **Allow personal font downloads and registration** (`mcp:fonts:prepare`) — The app can find fonts on Google Fonts and other sites and add them for your own use. If you skip this option, the related tools won’t appear in the list. Off by default.
 
 On Renderer, choose separately whether the app can cancel jobs or delete saved projects and results. Both start off. Deletion needs read or render access, which you can grant at the same time. Connect again to add permissions. Only permitted tools are listed. If the app shows an old list, refresh it. If asked to select a permission, go back and choose one.
 
@@ -159,6 +160,7 @@ Send document text to your AI client to generate PDFs and SVGs, diagnose errors,
 > - **Saved projects and revisions.** For recurring work, use `create_project` to create a destination and `attach_project_revision` to save a ready source as a fixed revision. Edit a revision with `update_project_file` or `delete_project_file`. Each registers a new source and revision together and preserves the original. Render it with `render_project_revision` to link the job to its history. The web app, CLI, and public API share the same user-owned projects. You may also use temporary sources and jobs. Delete only at the user’s explicit request.
 > - **Early PDF availability and SVG retries.** For PDF and SVG jobs, retrieve the PDF as soon as it is finalized. `stages.pdf` and `stages.svg` report individual outcomes and the job status reports the overall result. If only SVG extraction fails, `retry_svg_render` retries it using the same finalized PDF, job ID, and source. Reuse the same `idempotencyKey` for retransmission and a new one for a separate attempt. Up to 8 attempts are allowed including the first. Retrying does not extend PDF retention. Older completed jobs lack a retry checkpoint, so use `retry_render` for those jobs. Pass `pdf` or `svg` as the `stage` for `get_render_diagnostics` to read stage-specific logs. By default SVG failures take precedence.
 > - **Whole-job retries and storage.** `retry_render` can retry an expired job while its original source is ready. If free storage falls below the configured minimum, new renders, draft previews, and both types of retry return `STORAGE_PRESSURE` with status `503`. Replaying a previous request or reusing a draft preview does not require a new registration.
+> - **`create_render`** A render takes exactly one input. It accepts short LaTeX in `inlineSource`, an owned `sourceId` or an owner-scoped `sourceRef`. Local paths are unsupported. The inline limit is 65,536 bytes of UTF-8 TeX. Larger or multi-file inputs require `create_source` or chunked upload. The optional `outputs` array defaults to `["pdf"]`. It requires `pdf` and can include `svg`. Duplicates are invalid.
 > - **Remote render replay.** On `create_render`, `render_project_revision`, and `retry_render`, use the same `idempotencyKey` and inputs to recover an accepted Job within 24 hours. From 24 hours until seven days after acceptance, the key returns `IDEMPOTENCY_EXPIRED` (410). At seven days the key can start a new Job, even if scheduled cleanup has yet to remove the old record. Use a fresh key for each intentional new render.
 > - **Draft preview and save replay.** Supply an optional `idempotencyKey` to `render_project_draft` or `save_project_draft`. Repeat the same input and key within 24 hours to recover the original result. The key returns `IDEMPOTENCY_EXPIRED` until day seven.
 > - **Previews and resources.** Only page 1 is generated initially. Request a specific additional page with `get_render_preview` or a preview resource. While it is being prepared, request the same job and page again. Older jobs with all previews already generated remain usable. `previewPages` and the PDF’s `pageCount` give the total number of pages. The artifact list reports actual sizes and SHA-256 hashes for generated files only. Supporting clients can retrieve full PDFs, logs, and SVGs via resources. See [MCP results and resources](/en/docs/reference/#mcpの結果とresource).
@@ -192,6 +194,8 @@ Pass `idempotencyKey` to `create_project`. If the reply is lost, retry within 24
 Available operations depend on the connected Renderer and its version. Check the MCP tool list and use `get_renderer_capabilities`, when available, to check the rendering environment and attachment support. Local MCP can read or edit shared drafts and inspect PDFs when the server supports those operations and the API key explicitly grants the relevant scopes. Use Local MCP or the CLI to save artifacts to your computer.
 
 On compatible servers, Local MCP's `get_renderer_capabilities` reports availability by tool and suggests alternatives for unavailable operations. Any active rendering key can read the report. Runtime details and effective ZIP limits require `render:create`. An omitted report means the connected server's operation availability is unverified.
+
+`render:fonts:prepare` — Local MCP will fetch and register only the key owner's private fonts. Without this permission the tool stays off the list. The tool also requires `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Existing keys never gain this permission through rotation, updates or reconnection. [Permission changes since v1.12.2 Stable](/en/docs/updates/#permission-changes)
 
 ## Work directly with local files {#ローカルファイルを直接扱う}
 
@@ -286,6 +290,14 @@ Read `get_authoring_guide` with topic `local` for the authoring workflow. Check 
 
 ## Additional fonts {#追加フォント}
 
+**`prepare_personal_fonts`** — `search` finds fonts by name or GitHub owner/repo. `select` checks a zero-based index and Fontsource `subset`. `confirm` registers privately with the latest `reference` and `digest`. `result` returns `fontIds` for rendering.
+
+Remote and public MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Downloads need administrator approval and your explicit choice. You can add fonts only for yourself. After you connect, no separate approval screen is needed.
+
+Google Fonts, GitHub Releases, Fontsource — [Font settings and requirements](/en/docs/server-setup/#font-status)
+
 In Local MCP, `operationAvailability` lists `search_fonts` for runtime search, `search_fonts.registered` for registered font lists and details, and `search_fonts.check` for dependency checks. Call `search_fonts` for all three.
 
 Use collection=registered without query to list IDs for fontIds. `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). On the public gateway, use the references returned by the same connection in `fontIds`.
@@ -301,6 +313,8 @@ One family can use separate Regular and Bold files. Use unique filenames and sty
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 To check fonts, call `search_fonts` with `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` or `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` and read `report`.
+
+Add `"diagnosis":{"characters":"A字"}` to `check` for results in the same order in `report.diagnosis.items`. The sample is optional (up to 32 UTF-16 code units). `tex_environment` suggests checking the TeX environment. No fonts are fetched or selected. `check_fonts` checks installed names only.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

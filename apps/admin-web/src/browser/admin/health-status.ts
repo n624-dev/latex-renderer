@@ -6,17 +6,16 @@ import type {
 } from "../../../../../deploy/scripts/worker-health.mjs";
 import type { AdminMessage } from "../../admin-messages.js";
 import { resourceReasonMessages } from "./resource-status.js";
+import { workerModes } from "./worker-status.js";
 import type { AdminView } from "./view.js";
 
 const stateMessages: Readonly<Record<string, AdminMessage>> = {
-  running: "running",
+  ...workerModes,
   idle: "standbyStartsOnRequest",
   starting: "starting",
   stopped: "healthStopped",
   failed: "failed",
   unavailable: "unavailable",
-  paused: "paused",
-  draining: "waitingForRunningJobsToFinish",
   ready: "running",
   unverified: "healthUnverified",
 };
@@ -27,6 +26,7 @@ const intakeMessages: Readonly<Record<string, AdminMessage>> = {
 };
 const startMessages: Readonly<Record<string, AdminMessage>> = {
   ready: "resourceReady",
+  waiting: "healthWaiting",
   blocked: "unavailable",
   held: "healthHeld",
   busy: "healthBusy",
@@ -37,10 +37,10 @@ const reasonMessages: Readonly<Record<string, AdminMessage>> = {
   ...resourceReasonMessages,
   activation_wait: "workerActivationWait",
   health_outdated: "healthOutdated",
-  measurement_outdated: "healthOutdated",
+  measurement_outdated: "resourceQueuedStale",
   status_unreadable: "couldNotVerifyStatus",
   maintenance: "maintenance",
-  resource_shortage: "shortageLimit",
+  resource_shortage: "resourceIntakeStopped",
   queue_full: "healthQueueFull",
   configuration: "healthConfiguration",
   worker_paused: "paused",
@@ -57,7 +57,6 @@ function healthServices(
   const services: [string, HealthComponent][] = [
     [t("rendererApi"), health.api],
     [t("adminApi"), health.authentication],
-    [t("worker"), health.worker],
     // Docker sleeps together with an idle Worker, which starts it again.
     [
       "Docker",
@@ -84,14 +83,38 @@ export function healthIssues(
     if (
       !["running", "ready", "idle", "busy", "accepting"].includes(item.state)
     ) {
-      const state = labels[item.state] ?? "needsAttention";
-      issues.push(name + " " + t(state));
+      const state = labels[item.state] ?? "couldNotVerify";
+      issues.push(t("systemIssueState", { name, state: t(state) }));
     }
   }
+  check(t("worker"), health.worker, stateMessages);
   for (const [name, item] of healthServices(t, health))
     check(name, item, stateMessages);
-  check(t("healthJobIntake"), health.jobIntake, intakeMessages);
-  check(t("healthRenderStart"), health.renderStart, startMessages);
+  for (const [name, item, labels] of [
+    [t("healthJobIntake"), health.jobIntake, intakeMessages],
+    [t("healthRenderStart"), health.renderStart, startMessages],
+  ] as const) {
+    if (["ready", "busy", "idle", "accepting"].includes(item.state)) continue;
+    const reasons = item.reasons ?? [];
+    if (!reasons.length) check(name, item, labels);
+    for (const reason of reasons) {
+      const key = reasonMessages[reason];
+      if (reason === "storage_low" && item === health.jobIntake)
+        issues.push(t("healthStorageLow"));
+      else if (
+        !key ||
+        !Object.hasOwn(reasonMessages, reason) ||
+        [
+          "maintenance",
+          "worker_paused",
+          "worker_draining",
+          "status_unreadable",
+        ].includes(reason)
+      )
+        check(name, item, labels);
+      else issues.push(t(key));
+    }
+  }
   return issues;
 }
 
@@ -99,77 +122,162 @@ export function healthIssues(
  * unknown value are not mixed up. */
 export function healthStatus(
   { adminMessage: t, esc }: Pick<AdminView, "adminMessage" | "esc">,
-  health: HealthComponents | null,
+  health: HealthComponents | null | undefined,
+  {
+    statusRows = [],
+    startNote,
+    http = [],
+  }: {
+    statusRows?: readonly (readonly [
+      label: string,
+      icon: string,
+      state: string,
+      component?: HealthComponent | undefined,
+    ])[];
+    startNote?: AdminMessage | undefined;
+    http?: ReturnType<typeof serviceStatus>[];
+  } = {},
 ): string {
-  if (!health) return `<p class="muted">${esc(t("healthUnreadable"))}</p>`;
-  const locale = document.documentElement.lang || "en";
-  const describe = (
-    { state, reason, reasons = [] }: HealthComponent,
-    labels: Readonly<Record<string, AdminMessage>>,
+  const renderRow = (
+    label: string,
+    icon: string,
+    state: string,
+    component?: HealthComponent,
     storageLow: AdminMessage = "resourceWaitStorageLow",
-  ) =>
-    [
-      // The resource reasons already say that renders are waiting.
-      state === "waiting" && reasons.length
-        ? ""
-        : t(labels[state] ?? "couldNotVerify"),
-      ...[...(reason === undefined ? [] : [reason]), ...reasons].map((code) =>
-        t(
-          code === "storage_low"
-            ? storageLow
-            : (reasonMessages[code] ?? "unknown"),
-        ),
-      ),
-    ].filter(Boolean);
+    showReasons = true,
+  ) => {
+    const { reason, reasons = [], checkedAt } = component ?? {};
+    const notes = !showReasons
+      ? []
+      : [...(reason === undefined ? [] : [reason]), ...reasons]
+          .map((code) =>
+            t(
+              code === "storage_low"
+                ? storageLow
+                : (reasonMessages[code] ?? "unknown"),
+            ),
+          )
+          .filter((note) => note && note !== state);
+    return {
+      label,
+      badge: statusBadge(icon, state),
+      notes: [...new Set(notes)].join(" "),
+      checkedAt,
+    };
+  };
+  const overviewRows = statusRows.map(([name, icon, value, component]) =>
+    renderRow(name, icon, value, component),
+  );
+  function statusTable(rows: ReturnType<typeof renderRow>[]) {
+    const dates = rows.some((item) => item.checkedAt !== undefined);
+    const reasons = rows.some((item) => item.notes);
+    const heading = (key: AdminMessage) =>
+      `<th scope="col" role="columnheader">${esc(t(key))}</th>`;
+    const head = `<thead role="rowgroup"><tr role="row">${heading("target")}${heading("status")}${dates ? heading("checkedAt") : ""}${reasons ? heading("reason") : ""}</tr></thead>`;
+    const body = rows
+      .map(({ label, badge, notes, checkedAt }) => {
+        const date =
+          checkedAt === undefined
+            ? ""
+            : `<time datetime="${esc(checkedAt)}">${esc(formatDate(checkedAt, document.documentElement.lang || "en"))}</time>`;
+        return `<tr role="row"><td class="main" role="cell">${esc(label)}</td><td role="cell">${badge}</td>
+        ${dates ? `<td class="sub num named" role="cell" data-label="${esc(t("checkedAt"))}">${date}</td>` : ""}
+        ${reasons ? `<td class="sub named" role="cell" data-label="${esc(t("reason"))}">${esc(notes)}</td>` : ""}</tr>`;
+      })
+      .join("");
+    return `<table class="list health" role="table">${head}<tbody role="rowgroup">${body}</tbody></table>`;
+  }
+
   const row = (
     label: string,
     component: HealthComponent,
     labels = stateMessages,
     storageLow?: AdminMessage,
   ) => {
-    const icon = ["running", "ready", "accepting", "busy"].includes(
-      component.state,
-    )
-      ? "success"
-      : component.state === "idle"
-        ? "info"
-        : component.state === "failed"
-          ? "failed"
-          : "warning";
-    const [state, ...notes] = describe(component, labels, storageLow);
-    return `<tr role="row"><td class="main" role="cell">${esc(label)}</td><td role="cell">${statusBadge(icon, state ?? t("unknown"))}${notes.map((note) => `<p class="muted small">${esc(note)}</p>`).join("")}</td><td role="cell" class="sub num">${component.checkedAt === undefined ? "" : esc(formatDate(component.checkedAt, locale))}</td></tr>`;
+    const note = component === health?.renderStart ? startNote : undefined;
+    const icon =
+      note === "healthWaiting"
+        ? "warning"
+        : note
+          ? "info"
+          : ["running", "ready", "accepting", "busy"].includes(component.state)
+            ? "success"
+            : component.state === "idle"
+              ? "info"
+              : component.state === "failed"
+                ? "failed"
+                : "warning";
+    // The summary already explains why the render is waiting.
+    return renderRow(
+      label,
+      icon,
+      t(note ?? labels[component.state] ?? "couldNotVerify"),
+      component,
+      storageLow,
+      note !== "healthWaiting",
+    );
   };
-  const services = healthServices(t, health);
-  const problem = services.some(
-    ([, item]) => !["running", "ready", "idle"].includes(item.state),
-  );
-  const table = (body: string) =>
-    `<table class="list health" role="table"><tbody role="rowgroup">${body}</tbody></table>`;
-  const metrics = health.metrics.enabled
-    ? `${t("enabled")} (${t("healthMetricsHostOnly")})`
-    : t("disabled");
-  const entries = services.map(([name, item]) => row(name, item)).join("");
-  const summary = [...new Set(services.map(([, item]) => item.state))]
+  const status = health
+    ? statusTable([
+        ...overviewRows,
+        row(
+          t("healthJobIntake"),
+          health.jobIntake,
+          intakeMessages,
+          "healthStorageLow",
+        ),
+        row(t("healthRenderStart"), health.renderStart, startMessages),
+      ])
+    : statusTable(overviewRows) +
+      (health === null
+        ? `<p class="muted">${esc(t("healthUnreadable"))}</p>`
+        : "");
+  const services = health ? healthServices(t, health) : [];
+  if (!services.length && !http.length) return status;
+  const problem =
+    http.some((item) => item.icon === "warning") ||
+    services.some(
+      ([, item]) => !["running", "ready", "idle"].includes(item.state),
+    );
+  const counts = new Map<AdminMessage, number>();
+  for (const { state } of [...services.map(([, item]) => item), ...http]) {
+    const name = state === "idle" ? "serviceStandby" : serviceMessage(state);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const summary = [...counts]
     .map(
-      (state) =>
-        `<span class="small muted">${esc(t(stateMessages[state] ?? "unknown"))} ${services.filter(([, item]) => item.state === state).length}</span>`,
+      ([name, count]) =>
+        `<span class="small muted">${esc(t(name))}\u00a0${count}</span>`,
     )
     .join(" ");
-  const states = table(
-    entries +
-      `<tr role="row"><td class="main" role="cell">${esc(t("healthMetrics"))}</td><td role="cell">${esc(metrics)}</td><td role="cell"></td></tr>`,
-  );
+  const entries = services.map(([name, item]) => row(name, item));
+  const web = http.map(({ name, icon, value }) => {
+    const label = services.some(([other]) => other === name)
+      ? `${name} (HTTP)`
+      : name;
+    return renderRow(label, icon, value);
+  });
+  const metrics = health?.metrics.enabled
+    ? `${t("enabled")} (${t("healthMetricsHostOnly")})`
+    : t("disabled");
+  entries.push(...web);
+  if (health)
+    entries.push({
+      label: t("healthMetrics"),
+      badge: esc(metrics),
+      notes: "",
+      checkedAt: undefined,
+    });
   return (
-    table(
-      row(
-        t("healthJobIntake"),
-        health.jobIntake,
-        intakeMessages,
-        "healthStorageLow",
-      ) + row(t("healthRenderStart"), health.renderStart, startMessages),
-    ) +
-    `<details data-service-list${problem ? " open" : ""}><summary>${esc(t("service"))} ${summary}</summary>${states}</details>`
+    status +
+    `<details data-service-list${problem ? " open" : ""}><summary>${esc(t("service"))} ${summary}</summary>${statusTable(entries)}</details>`
   );
+}
+
+export function serviceMessage(state: string): AdminMessage {
+  return Object.hasOwn(stateMessages, state)
+    ? (stateMessages[state] ?? "couldNotVerify")
+    : "couldNotVerify";
 }
 
 export function serviceStatus(
@@ -178,6 +286,7 @@ export function serviceStatus(
   state: string,
 ) {
   const names = new Map([
+    ["web", "Web"],
     ["latex-renderer-web.service", "Web"],
     ["latex-renderer-admin-web.service", "Web"],
     ["latex-renderer-api.service", t("rendererApi")],
@@ -188,12 +297,18 @@ export function serviceStatus(
   const icon =
     state === "running" ? "success" : state === "idle" ? "info" : "warning";
   return {
+    state,
     name: names.get(service) ?? service,
     icon,
-    value: t(
-      Object.hasOwn(stateMessages, state)
-        ? (stateMessages[state] ?? "couldNotVerify")
-        : "couldNotVerify",
-    ),
+    value: t(serviceMessage(state)),
   };
+}
+
+export function fontPauseNotice(
+  { adminMessage: t, esc }: Pick<AdminView, "adminMessage" | "esc">,
+  paused: unknown,
+) {
+  return paused === true
+    ? `${esc(t("fontsourcePaused"))} <a href="/admin/fonts/">${esc(t("fonts"))}</a>`
+    : "";
 }

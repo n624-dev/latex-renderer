@@ -4,10 +4,10 @@ category: Self-hosting
 title: Server setup wizard
 description: Configure authentication, HTTPS, and execution limits on a prepared server from a browser or terminal.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "a99bbb826c82"
-translatedFrom: "2d7dc3f7b833"
+revision: "191be7490c8a"
+translatedFrom: "7d08ec0dafc0"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -50,6 +50,18 @@ On by default for Access, off for OIDC. `authentication.accessRequestsEnabled` (
 
 If the wizard warns that it could not write to the audit log, check the operation result. A missing log entry does not undo an applied change.
 
+On an existing standalone server, open **Update setup-managed HTTPS configuration** in the browser overview or terminal menu. You can turn updates off or back on for verified dedicated Nginx settings. An older file without a record needs an exact match and one administrator confirmation. Leave it unconfirmed if you manage it yourself. Any change you approve applies to future updates. The running Nginx configuration stays the same.
+
+[Admin Web](/admin/system/) — **HTTPS configuration management**
+
+`n624-latex admin system status --json` shows HTTPS management status. If the update helper cannot verify the current state, the result is `unavailable`. A `managed` policy alone does not authorize automatic updates. Keep managing your own proxy separately.
+
+- Check policy on the server — `sudo n624-latex server config ingress-policy status --format text`
+- Check after setup stops unexpectedly — `sudo n624-latex server config status`
+- Only if setup needs recovery — `sudo n624-latex server config recover`
+
+If a reload is pending or records conflict, stop and keep the records for local review.
+
 ## Review an interrupted change {#中断した変更を確認する}
 
 - If the browser or another connection drops after you start applying settings, first check the result of the same operation.
@@ -66,6 +78,10 @@ Open a category and select the items you want to change. Press Enter to keep a v
 
 First setup shows requirements and free space. You can register the agent or skip it. On an installed server, check readiness and update recovery, manage the agent or choose local recovery. Review the target before typing `APPLY`. Revoking all external keys also disables render keys. In `n624-latex admin`, choose `tex` → `history` for reasons and results.
 
+In a terminal, omit `--approval` for `config apply`, HTTPS relay changes and ticket key rotation or removal. Review the plan and type `y` to apply. For `restore apply`, type the exact backup name.
+
+After an interrupted restore, choose `RECOVER` in the restore menu and type `RECOVER` to confirm, even if the archive list cannot load.
+
 ### Non-interactive setup {#non-interactive-server-settings}
 
 Use the non-interactive commands for initial custom HTTPS or Cloudflare setup and to change authentication, publication, Runtime limits or idle policy. Check the schema, review the diff and impact, then set `approval` to the returned ID and repeat the same change.
@@ -79,6 +95,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 JSON is the default. Use `--format text` for tables. Exit codes are 0 for success, 2 for invalid input or approval, 3 for authentication or permission, 4 for operation failure and 5 when recovery is required. After an interruption, check `server config status` and use `server config recover` if needed. Use `server auth prepare-owner` to prepare the Owner before switching methods. Supply secrets through stdin or private files. [Initial setup, private input and JSON reference](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Interactive sign-in recovery {#interactive-auth-recovery}
+
+Use `server auth oidc status` to check OIDC secrets. In a terminal, start `server auth oidc confirm --owner-id ID` before signing in again as owner. Use `server auth oidc discard` to delete the previous local copy. If a secret leaks, revoke it at the provider immediately. Discard the retained copy locally.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Use a private, unrecorded root terminal. For OIDC, disable edge logging of bodies, queries, headers and responses first. Type `POLICY` for the previous sign-in policy or `RETAINED` for the confirmed previous OIDC secret. Input is hidden. `Ctrl+C` cancels before approval.
+
+**OIDC**  In a private window, open `/login/recovery/` on the trusted public site. Verify the HTTPS host and port before entering the one-time code. Check the provider address before signing in.
 
 ### Change the queue limit on a running server {#稼働中のキュー上限を変更する}
 
@@ -95,7 +121,7 @@ To clear the override and restore the host default, run this command.
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-[Settings](/admin/settings/) → **Maximum queue length** → **Edit**. To clear an override, choose **Return to host default**, enter a reason, and confirm. Setting and clearing an override require write access to the admin API. Only an owner can raise a limit.
+[Settings](/admin/settings/) → **Pending job limit** → **Edit**. To clear an override, choose **Return to host default**, enter a reason, and confirm. Setting and clearing an override require write access to the admin API. Only an owner can raise a limit.
 
 In Administration → Users, open **Usage and limits** to see storage and unfinished Jobs, their limits and where they come from. Only owners can raise limits, including by a reset. Lowering a limit keeps files and accepted Jobs. Users can check their limits in Storage or with `n624-latex projects storage <project-id>`.
 
@@ -177,6 +203,8 @@ The [System page](/admin/system/) shows whether the limit is active. Only an own
 - **Data to change** — Outputs (`outputs`) / Input files (`sources`)
 - **Applies to** — One user (`--user <user-id>`) / All users
 
+In the admin interface, search by name and select the user.
+
 In Administration, you can skip a page without changing any deadlines. If you confirm, only the deadlines counted on that page change. If the data changes before you confirm, review the same page again and confirm the new plan.
 
 ```sh
@@ -203,7 +231,9 @@ n624-latex server config preview --set operator.allowProjectArtifactPinning=allo
 
 API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
-Open [Settings in Admin](/admin/settings/) to review the active settings and preview changes, or use `n624-latex admin system config preview <key> [value]`. Adjust one-off and Project artifact retention and one-off Source retention separately. New Jobs record these settings at admission. Draft previews also record their retention settings at admission. Applies to newly accepted jobs. When older records lack a stored retention value, cleanup uses the host default. See [render retention and active downloads](/en/docs/api/#render-retention).
+Open [Settings in Admin](/admin/settings/) to set separate retention periods for project results, one-off results and one-off input files. For retention periods in hours, enter 336 for 14 days. Select **Review changes** to compare the current and proposed values before saving. In the CLI, use `n624-latex admin system config preview <key> [value]`.
+
+Conversions and draft previews record the settings in effect when accepted. Cleanup uses the host default for older records without saved settings. See [render retention and active downloads](/en/docs/api/#render-retention).
 
 ### Older releases and manual installations {#旧版-手動配置の場合}
 
@@ -242,9 +272,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Recovery pending — `sudo n624-latex server config recover`
 
+## Font settings and requirements {#font-status}
+
+On an existing server, the **Font settings and requirements** terminal menu option explains how to check updates.
+
+**Sign in as an administrator → [Fonts](/admin/fonts/) → External font downloads**
+
+External downloads are off by default. Only Google Fonts is preselected. With downloads off, users can still add personal fonts from local files and administrators can add shared fonts.
+
+Select **Allow downloads** and choose the sources. To include regular users, select **Allow regular users to download fonts too** before saving.
+
+Only administrators can use Fontsource in the browser. In MCP, regular users allowed to download fonts can also select Fontsource when searching. Both paths pause after a restore until verification.
+
+[Check your update targets and history](/en/docs/updates/#font-updates)
+
 ## Notification delivery {#notification-delivery}
 
 Delivery is off by default. After installation, the host owner can select events per destination in the browser or terminal, save and send a test. Use HTTPS with an HMAC key of at least 32 characters or SMTP. For SMTP, choose TLS from the start (usually port 465) or STARTTLS (usually port 587).
+
+Choose each font event separately. Messages omit personal font names, filenames, documents and projects.
 
 Select events. Leave all destination fields blank to keep the saved destination. Replacing or disabling it clears pending messages. If you keep the destination, only pending messages for deselected events are deleted.
 
@@ -255,6 +301,22 @@ Queued means the server accepted the test. Check the destination for receipt. If
 If the saved destination or events for this channel change during review, setup cancels the save, disable or test request. Reopen notification delivery and check the current settings.
 
 The server sends openings and resolutions and tries up to five times. Owners can check failures and queue counts, correct the settings and send a test.
+
+**Webhook (JSON)**
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Event ID |
+| `kind` | Notification type |
+| `state` | State |
+| `severity` | Severity |
+| `time` | Event time |
+| `text` | Message |
+| `link` | Link to notifications |
+| `backupFailure` | [Failure reason (optional)](/en/docs/backups/). Example — `data_growth` (The data grew during the backup) |
+| `nextBackupAt` | Next automatic backup (UTC, optional) |
+
+Only `backup_failed` events in the `opened` state can include the last two fields.
 
 ```sh
 sudo n624-latex server notifications status

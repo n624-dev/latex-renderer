@@ -6,6 +6,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import {
   parsePublicMcpRequestedScopes,
   optionalMcpScope,
+  prepareFontsScope,
   type RendererMcpScope,
 } from "@latex-renderer/contracts";
 import type { ConnectionAuthorization } from "./connections.js";
@@ -86,6 +87,7 @@ export interface TokenExchangeStore {
     hash: string,
     resource: string,
     now: number,
+    limitToAccessToken?: boolean,
   ): ConnectionAuthorization | undefined;
 }
 
@@ -240,7 +242,11 @@ export class GatewayOAuthTokens {
     if (
       request.resource !== this.resource ||
       approvedScopes.length === 0 ||
-      // Only the two explicit Renderer choices may exceed the original
+      // An explicit client request is never proof of personal font consent.
+      (authorizationId !== null &&
+        approvedScopes.includes(prepareFontsScope) &&
+        !rendererChoices.includes(prepareFontsScope)) ||
+      // Only explicit Renderer choices may exceed the original
       // request. HTTPS supplies the verified token scopes. For pairing,
       // recordCode requires an exact match with the bound agent approval.
       approvedScopes.some(
@@ -380,12 +386,16 @@ export class GatewayOAuthTokens {
     return tokenResponse(access, refresh, granted, now);
   }
 
-  authenticate(token: string): ConnectionAuthorization | undefined {
+  authenticate(
+    token: string,
+    limitToAccessToken = false,
+  ): ConnectionAuthorization | undefined {
     return validToken(token, "access")
       ? this.storage.accessAuthorization(
           hash(token),
           this.resource,
           this.clock(),
+          limitToAccessToken,
         )
       : undefined;
   }

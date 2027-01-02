@@ -4,11 +4,24 @@ category: Self-hosting
 title: Update or roll back the server
 description: Apply a stable release, verify the update, and choose a recovery or rollback procedure if it fails.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "31888e40db52"
-translatedFrom: "62db26115570"
+revision: "21a0f1c6a687"
+translatedFrom: "e1c0e639383b"
 ---
+
+## Permission changes since v1.12.2 Stable {#permission-changes}
+
+Updates, reconnection and key rotation grant no extra permissions to existing connections, API keys or legacy `mcp` grants.
+
+You can add fonts only for yourself. Downloads need administrator approval and your explicit choice. Both permissions are off by default.
+
+- For Remote and public MCP, reconnect, select **Allow personal font downloads and registration** (`mcp:fonts:prepare`) on the Renderer consent page, approve and refresh the tool list.
+- New Local MCP render key — **Find and add my fonts** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
+
+Administrators can check the next automatic backup time. Older settings may hide it.
+
+[Font settings and requirements](/en/docs/server-setup/#font-status)
 
 ## Before updating {#更新する前に}
 
@@ -18,7 +31,8 @@ translatedFrom: "62db26115570"
 | TeX Live version or languages | **Administration → TeX environment**. See [Configure the TeX environment](/en/docs/self-hosting/#tex環境の初期設定). |
 | Local `n624-latex` APT package | [Update the APT package](/en/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/en/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[Upgrading from v1.6.9 or earlier](/en/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [Create and verify an encrypted backup](/en/docs/backups/#手動で作成する).
 2. Choose a time when few users have active conversion jobs.
 3. Leave maintenance mode at `normal`. The updater stops and starts the necessary services and runs a test conversion.
@@ -45,7 +59,12 @@ The page shows **Failed step** or **Last confirmed step**, the cause, the curren
 
 - If the old update page shows `Release vX has no latex-renderer-server-X.tar.gz asset`, your host needs preflight. If you tried to apply the release, run a successful update check before continuing.
 - `Update preflight paused.` Finish any pending work or required recovery and rerun the same command. Repair or reinstall any listed tool from a trusted package before retrying.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- If the updater switch was interrupted, run this recovery command before retrying.
+
+  ```sh
+  sudo /usr/bin/n624-latex server updater-bootstrap recover
+  ```
+
 - **`UPDATE_MAINTENANCE_ACTIVE`.** Check for ongoing maintenance work. Return maintenance mode to `normal` before starting the update.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** Follow [Review a recovery point after an unsuccessful update](/en/docs/backups/#更新失敗後の復旧点を確認する).
 
@@ -54,12 +73,14 @@ The page shows **Failed step** or **Last confirmed step**, the cause, the curren
 1. Sign in as an owner and open **Administration → Software updates** (`/admin/updates/`).
 2. Select **Check for updates**. Checking only looks for a newer version. Refreshing the list can start an automatic update.
 3. Choose the offered version or use **Specify a version** to enter and check the exact version. Verify the target, enter a reason and select **Download, verify, and update**.
-4. Follow the steps and elapsed time until the status is **Completed successfully**. The operation ID appears beside the elapsed time.
+4. Follow the steps and elapsed time until the status is **Completed successfully**.
    - If the app has updated and the updater switchover is pending, check the results for the same operation and open the updater details.
    - Closing the browser does not stop the update. If a service restart briefly returns `502`, wait for the interface to reconnect automatically. Until it reconnects, the page keeps the last confirmed progress.
    - If the updater running the operation does not record steps yet, only the status and log appear. Updates and rollbacks under **Administration → TeX environment** show their progress in the same way.
    - If the reply was lost, another owner or the automatic updater may have started the operation shown. Check the current version and log before retrying.
 5. Sign in from another browser or a private window. Compile a representative document, download the PDF, and check both the application and updater versions.
+
+If **Node.js, Corepack** shows that the previous versions were restored, check the server logs for the listed services around the time shown. Check the current candidate’s compatibility separately.
 
 Run `n624-latex admin update status --json` to inspect `toolchain.node`, which reports the Node.js version used by the running updater and the supported major versions. `toolchain.corepack` reports the installed Corepack version, or `null` when it cannot be determined.
 
@@ -80,6 +101,28 @@ Under **Update policy**, choose between checking and notifying only (the default
 - Automatic updates apply only to stable releases.
 - When an automatic update starts, its systemd service waits for that update to finish. It succeeds once both the application and the updater have switched over, and it records a failure if the update stops or fails.
 - To test a release candidate in a dedicated test environment, enter its published tag explicitly in the form `vX.Y.Z-rc.N`.
+
+## Font settings and requirements {#font-updates}
+
+In [Administration](/admin/fonts/), choose the sources for shared fonts and check the latest update results. Open [Fonts](/app/fonts/) in the app for your storage usage.
+
+Weekly updates cover only fonts owned by administrators and server owners. An administrator allows downloads from the source. The owner enables the target and weekly normal updates. Safety checks run automatically. Pinned versions and pauses after restore stay in place.
+
+An old version can be removed only after 30 consecutive days without references and once the server confirms a completed, verified backup for the current installation.
+
+The server does not wait for the upload to finish before removing old versions. Upload failures still trigger notifications.
+
+Check your update targets and history (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+Enable weekly updates only (`admin:system:write`). Replace `<id>` and `<revision>` with the numbers shown above and `Review` with your reason. Saving does not start an update.
+
+```sh
+n624-latex admin system set-font-updates '<id>' --expected-revision '<revision>' --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## Roll back to the previous version {#前の版へ戻す}
 

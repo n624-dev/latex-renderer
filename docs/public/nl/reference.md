@@ -4,10 +4,10 @@ category: Beheer en ontwikkeling
 title: Naslag voor beheerders en ontwikkelaars
 description: Lees hoe de client resultaten opslaat en herstelt, hoe MCP-authenticatie werkt en hoe je versies migreert.
 navOrder: 90
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "77fa703ae1b3"
-translatedFrom: "f43191573d43"
+revision: "3f9329b9fbd7"
+translatedFrom: "568277fbfeac"
 ---
 
 ## Resultaten opslaan en herstellen {#成果物の保存-復旧の仕様}
@@ -228,6 +228,8 @@ De editor ondersteunt Engels, Japans, vereenvoudigd Chinees, Koreaans, Spaans, P
 ## Auditlogboek {#監査ログ}
 
 Beheer toont per bewerking de uitvoerder, het doel en het resultaat. Details tonen beide tijdstippen. Een ontbrekend resultaat betekent geen fout.
+
+Filter als eigenaar het auditlogboek op mislukte back-upverzoeken. Als de server heeft bevestigd dat de hoeveelheid gegevens tijdens de back-up toenam, staat de reden naast het resultaat.
 
 `GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
 

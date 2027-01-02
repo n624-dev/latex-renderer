@@ -12,7 +12,7 @@ import {
   projectFinalVersionUpdateSchema,
   projectIdSchema,
   projectRevisionIdSchema,
-  fontCheckSchema,
+  fontCheckRequestSchema,
   fontDiagnosisSchema,
   fontExportSchema,
   fontIdsSchema,
@@ -52,6 +52,7 @@ import { RenderTicketsService } from "./services/render-tickets.js";
 import { SourceTicketsService } from "./services/source-tickets.js";
 import type { InternalApiDependencies } from "./types.js";
 import { mountAuthoringRoutes } from "./authoring.js";
+import { mountLocalFontTool } from "./local-font-transport.js";
 
 const displayName = projectDisplayNameSchema;
 const originalFilename = z
@@ -146,12 +147,13 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       deps.maxUserStorageBytes,
     );
   }
+  mountLocalFontTool(r, deps);
   r.post("/fonts/check", async (c) => {
     const owner = actor(c.req.header("Authorization"), "render:fonts:read");
     actor(c.req.header("Authorization"), "render:project:read");
     fontStoreForRequest(deps, owner, "read");
     const input = parse(
-      fontCheckSchema,
+      fontCheckRequestSchema,
       await c.req.json().catch(() => undefined),
     );
     return c.json(await checkFonts(deps, sourceStore(), owner, input));
@@ -402,16 +404,42 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     sourceDownload(c, "archive"),
   );
   r.get("/sources/downloads/:sourceId/file", (c) => sourceDownload(c, "file"));
+  function resultPage<
+    T extends { items: { id: string; detailAccess?: string }[] },
+  >(include: string | undefined, page: T) {
+    if (include !== "true") return page;
+    const ids = page.items
+      .filter((item) => item.detailAccess === "available")
+      .map((item) => item.id);
+    const results = deps.database.artifacts.availableResults(ids, {
+      retentionHours: deps.artifactRetentionHours ?? 24,
+    });
+    return {
+      ...page,
+      items: page.items.map((item) =>
+        item.detailAccess === "available"
+          ? {
+              ...item,
+              artifactsAvailable: results.has(item.id),
+              pdfAvailable: results.get(item.id)?.pdf ?? false,
+            }
+          : item,
+      ),
+    };
+  }
   r.get("/jobs", (c) =>
     c.json(
-      projects.history(
-        actor(c.req.header("Authorization"), "render:read:own"),
-        {
-          cursor: c.req.query("cursor"),
-          limit: pageSize(c.req.query("pageSize")),
-          status: parse(JobStatusSchema.optional(), c.req.query("status")),
-          retentionHours: deps.artifactRetentionHours,
-        },
+      resultPage(
+        c.req.query("includeAvailability"),
+        projects.history(
+          actor(c.req.header("Authorization"), "render:read:own"),
+          {
+            cursor: c.req.query("cursor"),
+            limit: pageSize(c.req.query("pageSize")),
+            status: parse(JobStatusSchema.optional(), c.req.query("status")),
+            retentionHours: deps.artifactRetentionHours,
+          },
+        ),
       ),
     ),
   );
@@ -510,14 +538,17 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
   );
   r.get("/projects/:id/revisions/:revisionId/jobs", (c) =>
     c.json(
-      projects.jobs(
-        actor(c.req.header("Authorization"), "render:read:own"),
-        parse(projectId, c.req.param("id")),
-        parse(revisionId, c.req.param("revisionId")),
-        {
-          cursor: c.req.query("cursor"),
-          limit: pageSize(c.req.query("pageSize")),
-        },
+      resultPage(
+        c.req.query("includeAvailability"),
+        projects.jobs(
+          actor(c.req.header("Authorization"), "render:read:own"),
+          parse(projectId, c.req.param("id")),
+          parse(revisionId, c.req.param("revisionId")),
+          {
+            cursor: c.req.query("cursor"),
+            limit: pageSize(c.req.query("pageSize")),
+          },
+        ),
       ),
     ),
   );
@@ -657,7 +688,16 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       key,
     );
     return c.json(
-      { ...result.value, projectId: id, revisionId: revision },
+      {
+        ...result.value,
+        projectId: id,
+        revisionId: revision,
+        ...service.fontReceipt(
+          identity,
+          result.value.jobId,
+          c.req.header("Prefer"),
+        ),
+      },
       result.status,
     );
   });

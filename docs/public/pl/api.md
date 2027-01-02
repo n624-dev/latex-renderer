@@ -4,10 +4,10 @@ category: API
 title: Publiczne API
 description: Prześlij ZIP przez HTTP, sprawdź stan konwersji i pobierz PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "3692f06f37fb"
-translatedFrom: "29265f569c35"
+revision: "cfdacc05cd59"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Przebieg operacji {#利用の流れ}
@@ -35,6 +35,7 @@ Wszystkie dane dostępowe przesyłaj w nagłówku HTTP `Authorization: Bearer <T
   - `render:draft:read` — odczyt metadanych i plików wspólnej wersji roboczej.
   - `render:draft:write` — otwieranie, edycja i zapis wspólnych wersji roboczych.
   - `render:pdf:inspect` — zlecanie i odczyt inspekcji PDF dla zadań należących do tego klucza.
+  - `render:fonts:prepare` — Local MCP będzie pobierać i rejestrować tylko prywatne czcionki właściciela klucza. Bez tego uprawnienia narzędzie nie pojawi się na liście. Wymagane są też `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Zmiana klucza, aktualizacja ani ponowne połączenie nie dodają uprawnienia do istniejących kluczy. [Zmiany uprawnień od v1.12.2 Stable](/pl/docs/updates/#permission-changes)
 - **Krótkotrwałe tokeny (`uploadTicket` i `jobTicket`).** Służą do przesyłania ZIP, sprawdzania stanu, anulowania, pobierania plików lub usuwania zadania. Aby anulować lub usunąć zadanie za pomocą odnowionego biletu, klucz potrzebuje też `render:create`.
 
 Uprawnienia do odczytu lub zmiany stanu dokumentu oraz do czyszczenia rewizji wybierz jawnie podczas wydawania klucza.
@@ -89,6 +90,7 @@ Wyniki oznaczone jako `not_checked` nie zostały zweryfikowane. Wyszukiwanie pak
 | `GET` | `/api/v1/environment/packages/search` | Wyszukiwanie nazw pakietów |
 | `GET` | `/api/v1/fonts` | Lista czcionek (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Sprawdź wymagane czcionki (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Importuj pakiet czcionek (Tylko administratorzy, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Eksportuj pakiet czcionek (Tylko administratorzy, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Sprawdź magazyn czcionek (Tylko administratorzy, `render:fonts:share` + `render:fonts:write`) |
@@ -281,7 +283,7 @@ Instrukcje dla strony i CLI znajdziesz w [Pobieranie PDF, PNG i SVG](/pl/docs/ou
 
 > [!DETAILS] Współrzędne i schemat svg/manifest.json (schemaVersion 2)
 >
-> SVG są zapisywane jako `svg/objects/math-NNNNNN.svg` lub `tikz-NNNNNN.svg` z `Content-Type: image/svg+xml` i `Content-Disposition: attachment`. Niezgodna liczba obiektów lub treść aktywna (odwołania zewnętrzne, skrypty, atrybuty zdarzeń) powodują niepowodzenie całego zadania. `svg/manifest.json` określa powiązania. Nowe wyniki zawsze używają `schemaVersion: 2`, a odczyt wersji `1` pozostaje obsługiwany.
+> SVG są zapisywane jako `svg/objects/math-NNNNNN.svg` lub `tikz-NNNNNN.svg` z `Content-Type: image/svg+xml` i `Content-Disposition: attachment`. Niezgodna liczba obiektów lub treść aktywna (odwołania zewnętrzne, skrypty, atrybuty zdarzeń) powodują niepowodzenie całego zadania. `svg/manifest.json` określa powiązania. Nowe wyniki zawsze używają `schemaVersion: 2`, a odczyt wersji `1` pozostaje obsługiwany. Jeśli nic nie wyodrębniono, `objects` jest pustą tablicą.
 >
 > - **Współrzędne (`coordinateSystem`).** `id` i `page` są numerowane od 1. Jednostką jest punkt PDF (1/72 cala). Początek znajduje się w lewym górnym rogu, oś x biegnie w prawo, a y w dół.
 > - **Znane położenie (`placementStatus: "known"`)**
@@ -505,7 +507,7 @@ Przesłane czcionki są prywatne. Tylko administratorzy mogą udostępniać wła
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Wyślij plik TTF/OTF/TTC do 32 MiB na `POST /api/v1/fonts` w formacie `application/octet-stream`. Limit dla `licenseText` wynosi 64 KiB.
+Wyślij plik TTF, OTF, TTC lub OTC do 32 MiB na `POST /api/v1/fonts` w formacie `application/octet-stream`. Limit dla `licenseText` wynosi 64 KiB. Serwer zapisuje pierwotną nazwę `.otc` i przechowuje plik jako `.ttc`. Konflikt nazw zatrzymuje cały import. We wszystkich formatach końcowe nazwy plików są porównywane bez rozróżniania wielkości liter.
 
 Użyj nazwy pliku w ASCII o długości do 128 bajtów wraz z rozszerzeniem.
 Wyślij jeden wiersz JSON w UTF-8, LF i bajty czcionki. W Content-Length podaj łączny rozmiar.
@@ -522,6 +524,8 @@ Można użyć osobnych plików Regular i Bold z jednej rodziny. Nazwy plików i 
 
 Aby sprawdzić czcionki, wyślij `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` lub `{"projectId":"project_…","revisionId":"revision_…"}` na `POST /api/v1/fonts/check`. Odpowiedź zawiera `items`, `candidates`, `unavailable`, `truncated`.
 
+Dodaj `"diagnosis":{"characters":"A字"}`, aby otrzymać wyniki lokalnej diagnostyki w `diagnosis.items` w tej samej kolejności. Próbka może zawierać do 32 jednostek kodowych UTF-16. `not_checked` oznacza brak weryfikacji. Czcionki nie są pobierane ani wybierane.
+
 Wyślij `GET /api/v1/job-tickets/{jobId}/diagnostics` z nagłówkiem `Prefer: diagnostics-fonts`, aby uzyskać `diagnostics.missingFonts`.
 
 Administratorzy mogą wysłać `{"fontIds":["font_…"]}` na `/fonts/export` i przesłać otrzymany plik `application/octet-stream` na `/fonts/import` (≤ 16 czcionek, 32 MiB). Aby usunąć wygasłe przesłane pliki, wyślij `{}` na `/fonts/diagnose` i użyj zwróconego `plan` w `{"repair":"…"}`.
@@ -531,3 +535,5 @@ Zapis sprawdza też zgodność odziedziczonych czcionek z wybranym silnikiem. Ka
 Sprawdź, czy licencja pozwala na użycie na serwerze, osadzanie i udostępnianie. Przesyłaj pliki pojedynczo, bez archiwum.
 
 Do fontów zmiennych użyj LuaLaTeX. Fonty kolorowe nie są obsługiwane. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+W `faces[]` pole `version` zawiera wersję z pliku lub pusty ciąg, jeśli wersja jest nieznana. `licenseName` i `licenseText` pojawiają się tylko wtedy, gdy można je odczytać. Czcionkę można zarejestrować, nawet jeśli `fsType` jest różne od zera. Jeśli podczas konwersji osadzanie zostanie zablokowane, diagnostyka może wskazać `font-embedding-restricted`.

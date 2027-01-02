@@ -7,11 +7,55 @@ const read = (path: string) => readFileSync(path, "utf8");
 
 describe("application updater privilege boundary", () => {
   it.each([
+    ["short", 15_000, 16],
+    ["long", 60_000, 61],
+    ["restore", 0, 1],
+    ["other", 0, 1],
+  ] as const)(
+    "bounds start lock contention (%s)",
+    async (scenario, wait, attempts) => {
+      const controller = read("deploy/scripts/update-manager.mjs");
+      const source = controller.slice(
+        controller.indexOf("async function acquireStartLock("),
+        controller.indexOf("function failedStepStatus("),
+      );
+      const busy =
+        "Another application or TeX environment mutation is already running";
+      expect(read("deploy/scripts/mutation-lock.mjs")).toContain(busy);
+      const error = Object.assign(
+        new Error(scenario === "restore" ? "Finish backup restore" : busy),
+        { code: scenario === "other" ? "EACCES" : "MUTATION_LOCK_BUSY" },
+      );
+      let elapsed = 0;
+      let calls = 0;
+      const lock = {};
+      const pending = runInNewContext(source + "\nacquireStartLock(60_000)", {
+        performance: { now: () => elapsed },
+        delay: (ms: number) => {
+          elapsed += ms;
+        },
+        acquireMutationLock: () => {
+          calls++;
+          if (scenario === "short" && elapsed >= 15_000) return lock;
+          throw error;
+        },
+      }) as Promise<unknown>;
+      if (scenario === "short") await expect(pending).resolves.toBe(lock);
+      else await expect(pending).rejects.toBe(error);
+      expect(elapsed).toBe(wait);
+      expect(calls).toBe(attempts);
+    },
+  );
+
+  it.each([
     "legacy",
+    "unknown-status",
     "old-protocol",
     "stale",
     "activating",
     "stale-rollback",
+    "pending-apply",
+    "pending-rollback",
     "valid",
   ] as const)(
     "executes the real helper dispatch without an unlocked mutation: %s",
@@ -28,11 +72,12 @@ describe("application updater privilege boundary", () => {
       const helperProcess = { exitCode: 0, stderr: { write: () => true } };
       const current = "v1.0.0-aaaaaaaaaaaa";
       const stale = scenario === "stale" || scenario === "stale-rollback";
+      const pending = scenario.startsWith("pending-");
       const request = {
         verb:
           scenario === "legacy"
             ? "apply"
-            : scenario === "stale-rollback"
+            : scenario === "stale-rollback" || scenario === "pending-rollback"
               ? "rollback-locked"
               : "apply-locked",
         lockProtocol: scenario === "old-protocol" ? 1 : 2,
@@ -46,7 +91,12 @@ describe("application updater privilege boundary", () => {
           applyPreparationExitCode,
           process: helperProcess,
           redact: (text: string) => text,
-          readRequest: () => Promise.resolve(request),
+          readRequest: () =>
+            Promise.resolve(
+              scenario === "unknown-status"
+                ? { verb: "ingress-status", nonce: "a".repeat(32) }
+                : request,
+            ),
           helperMutationLock: null,
           recordStep: () => {},
           createHelperProgress: () => () => {},
@@ -55,6 +105,11 @@ describe("application updater privilege boundary", () => {
           rmSync: () => {},
           writeFileSync: () => {},
           hasPendingUpdaterActivation: () => scenario === "activating",
+          assertInstallationSettled: () => {
+            expect(events).toEqual(["locked"]);
+            if (pending)
+              throw new Error("Recover installation before changing releases");
+          },
           acquireInheritedMutationLock: () => {
             events.push("locked");
             return Promise.resolve({
@@ -82,6 +137,9 @@ describe("application updater privilege boundary", () => {
         await run;
         expect(events).toEqual(["locked", "apply", "released"]);
         expect(helperProcess.exitCode).toBe(0);
+      } else if (scenario === "unknown-status") {
+        await expect(run).rejects.toThrow("Update helper verb is not allowed");
+        expect(events).toEqual([]);
       } else if (scenario === "legacy") {
         await expect(run).rejects.toThrow(
           "Legacy unlocked helper request refused",
@@ -94,7 +152,9 @@ describe("application updater privilege boundary", () => {
         await run;
         expect(helperProcess.exitCode).toBe(applyPreparationExitCode);
         expect(events).toEqual(
-          stale || scenario === "activating" ? ["locked", "released"] : [],
+          stale || pending || scenario === "activating"
+            ? ["locked", "released"]
+            : [],
         );
       }
     },
@@ -137,6 +197,16 @@ describe("application updater privilege boundary", () => {
       expect(files).toContain(`deploy/scripts/${name}`);
     const driver = read("deploy/scripts/deploy-production-release.sh");
     expect(driver).toContain('sh "$tools_root/deploy/scripts/prepare-host.sh"');
+    const prepare = read("deploy/scripts/prepare-host.sh");
+    const capture = prepare.indexOf('release-retention.mjs" capture');
+    expect(prepare.indexOf('direct-mutation-lock.mjs"')).toBeGreaterThan(0);
+    expect(capture).toBeGreaterThan(
+      prepare.indexOf('direct-mutation-lock.mjs"'),
+    );
+    expect(capture).toBeLessThan(
+      prepare.indexOf('install-updater "$source_root"'),
+    );
+    expect(capture).toBeLessThan(prepare.indexOf('ln -sfn "$release_root"'));
     expect(driver).toContain(
       'sh "$tools_root/deploy/scripts/prune-production-artifacts.sh"',
     );

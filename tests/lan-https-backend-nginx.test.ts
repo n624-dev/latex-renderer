@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { startNginx } from "./helpers/fixture-server.js";
 import { describe, expect, it } from "vitest";
+import { ingressTemplateChallenge } from "../packages/server-setup-core/src/ingress-nginx.mjs";
 import {
   renderLanHttpsBackendNginx,
   renderServerIngressNginx,
@@ -84,6 +85,7 @@ describe("loopback backend behind LAN TLS bridge", () => {
       const root = mkdtempSync(join(tmpdir(), "lan-nginx-backend-"));
       const upstream = createServer((r, w) => {
         w.setHeader("content-type", "application/json");
+        w.setHeader("X-Latex-Renderer-Template", "upstream");
         w.end(JSON.stringify(r.headers));
       });
       upstream.listen(0, "127.0.0.1");
@@ -92,49 +94,51 @@ describe("loopback backend behind LAN TLS bridge", () => {
       let port: number;
       let child: ReturnType<typeof spawn> | undefined;
       const get = (headers: Record<string, string>) =>
-        new Promise<{ status: number; headers: Record<string, string> }>(
-          (resolve, reject) => {
-            const call = request(
-              {
-                host: "127.0.0.1",
-                port,
-                path: "/api/v1/lan-fixture",
-                agent: false,
-                timeout: 10_000,
-                headers: { Host: "192-168-1-50.lan.example.test", ...headers },
-              },
-              (response) => {
-                let body = "";
-                response.setEncoding("utf8");
-                response.on("data", (chunk: string) => {
-                  body += chunk;
-                });
-                response.on("end", () => {
-                  try {
-                    resolve({
-                      status: response.statusCode ?? 0,
-                      headers:
-                        response.statusCode === 200
-                          ? (JSON.parse(body) as Record<string, string>)
-                          : {},
-                    });
-                  } catch (error) {
-                    reject(
-                      error instanceof Error
-                        ? error
-                        : new Error("Invalid fixture backend response"),
-                    );
-                  }
-                });
-              },
-            );
-            call.on("error", reject);
-            call.on("timeout", () =>
-              call.destroy(new Error("fixture deadline")),
-            );
-            call.end();
-          },
-        );
+        new Promise<{
+          status: number;
+          headers: Record<string, string>;
+          proof: string[] | undefined;
+        }>((resolve, reject) => {
+          const call = request(
+            {
+              host: "127.0.0.1",
+              port,
+              path: "/api/v1/lan-fixture",
+              agent: false,
+              timeout: 10_000,
+              headers: { Host: "192-168-1-50.lan.example.test", ...headers },
+            },
+            (response) => {
+              let body = "";
+              response.setEncoding("utf8");
+              response.on("data", (chunk: string) => {
+                body += chunk;
+              });
+              response.on("end", () => {
+                try {
+                  resolve({
+                    status: response.statusCode ?? 0,
+                    proof:
+                      response.headersDistinct["x-latex-renderer-template"],
+                    headers:
+                      response.statusCode === 200
+                        ? (JSON.parse(body) as Record<string, string>)
+                        : {},
+                  });
+                } catch (error) {
+                  reject(
+                    error instanceof Error
+                      ? error
+                      : new Error("Invalid fixture backend response"),
+                  );
+                }
+              });
+            },
+          );
+          call.on("error", reject);
+          call.on("timeout", () => call.destroy(new Error("fixture deadline")));
+          call.end();
+        });
       try {
         const started = await startNginx(
           root,
@@ -171,6 +175,38 @@ describe("loopback backend behind LAN TLS bridge", () => {
         expect(result.headers["x-forwarded-proto"]).toBe("https");
         expect(result.headers.authorization).toBe("Bearer fixture-only");
         expect(result.headers.forwarded).toBeUndefined();
+        expect(result.proof).toBeUndefined();
+        if (process.env.CI === "true") {
+          const challenge = ingressTemplateChallenge(review);
+          const local = {
+            ...challenge.headers,
+            "X-Latex-Renderer-Lan-Peer": review.listenAddress,
+          };
+          const denied = await get({ ...local, Host: "wrong.test" });
+          expect(denied.status).toBe(421);
+          expect(
+            challenge.matches({
+              status: denied.status,
+              headers: { "x-latex-renderer-template": denied.proof },
+            }),
+          ).toBe(true);
+          const ordinary = await get(local);
+          expect(ordinary.status).toBe(200);
+          expect(ordinary.headers["x-latex-renderer-template"]).toBeUndefined();
+          expect(ordinary.proof).toBeUndefined();
+          for (const [peer, status] of [
+            ["192.168.1.42", 421],
+            ["10.0.0.42", 403],
+          ] as const) {
+            const remote = await get({
+              ...local,
+              Host: "wrong.test",
+              "X-Latex-Renderer-Lan-Peer": peer,
+            });
+            expect(remote.status).toBe(status);
+            expect(remote.proof).toBeUndefined();
+          }
+        }
         expect((await get({})).status).toBe(403);
         expect(
           (await get({ "X-Latex-Renderer-Lan-Peer": "10.0.0.42" })).status,

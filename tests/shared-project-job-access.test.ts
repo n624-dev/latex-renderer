@@ -291,6 +291,25 @@ it("keeps shared Project history and Job permissions consistent across Web, Remo
   if (!localHistory.result) throw new Error("Missing Local MCP history");
   expectHistory(localHistory.result.page, jobs, [localJob, httpJob]);
   const accountHistory = "/job-tickets/list";
+  for (const page of [
+    await successorClient.listJobs({ includeAvailability: true }),
+    await successorClient.listProjectRevisionJobs(projectId, revisionId, {
+      includeAvailability: true,
+    }),
+  ]) {
+    expectHistory(page, jobs, [localJob, httpJob]);
+    for (const item of page.items) {
+      if (item.detailAccess === "available")
+        expect(item).toMatchObject({
+          artifactsAvailable: true,
+          pdfAvailable: true,
+        });
+      else {
+        expect(item).not.toHaveProperty("artifactsAvailable");
+        expect(item).not.toHaveProperty("pdfAvailable");
+      }
+    }
+  }
   expect((await webRequest("/jobs?status=invalid")).status).toBe(400);
   for (const reader of [successor, independent, otherService]) {
     const account = await json<History>(
@@ -302,6 +321,8 @@ it("keeps shared Project history and Job permissions consistent across Web, Remo
       reader === successor ? [localJob, httpJob] : [],
     );
     for (const item of account.items) {
+      expect(item).not.toHaveProperty("artifactsAvailable");
+      expect(item).not.toHaveProperty("pdfAvailable");
       if (item.detailAccess === "different_connection")
         expect(item).not.toHaveProperty("entrypoint");
       expect(item).not.toHaveProperty("api_key_id");

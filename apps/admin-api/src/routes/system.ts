@@ -1,21 +1,34 @@
+import { brandingInput, regenerateIcon } from "../services/server-brand.js";
+import {
+  fontPreferencesSchema,
+  saveFontFetchPolicySchema,
+} from "@latex-renderer/contracts/font-supply";
 import { Hono } from "hono";
 import { z } from "zod";
 import {
   adminMutationReasonSchema,
   adminRetentionCleanupSchema,
   maintenanceModeSchema,
+  utcTimestampSchema,
   type MaintenanceMode,
 } from "@latex-renderer/contracts";
-import { AppError } from "@latex-renderer/shared";
+import { AppError, brandingKey } from "@latex-renderer/shared";
 import {
+  fontsourceContinuity,
   pinningKey,
   reviewExistingRetention,
   retentionSettingKeys,
   runtimeSettingKeys,
 } from "@latex-renderer/database";
+import {
+  fontUpdateView,
+  saveFontPreferences,
+} from "../services/font-updates.js";
+import { createFontsourceRouter, fontWriteOperation } from "./fontsource.js";
 import { requireActor } from "../auth/actor.js";
 import { AdminSystemService } from "../services/system.js";
-import type { AdminDependencies } from "../types.js";
+import { readHttpsManagement } from "../services/https-management.js";
+import type { AdminActor, AdminDependencies } from "../types.js";
 import { parse, readJson } from "./helpers.js";
 
 export const resetSystemConfigRequestSchema = z.strictObject({
@@ -57,8 +70,16 @@ export const enableMaintenanceRequestSchema = z.strictObject({
 });
 export const revokeTicketKeyRequestSchema = z.object({
   reason: z.string().min(1).max(500),
-  expiresAt: z.iso.datetime(),
+  expiresAt: utcTimestampSchema,
 });
+
+function checkFontActor(expected: string | undefined, actor: AdminActor) {
+  if (
+    expected !== undefined &&
+    expected !== `${actor.role}:${encodeURIComponent(actor.userId)}`
+  )
+    throw new AppError("ADMIN_FORBIDDEN", "Admin access is not permitted", 403);
+}
 
 export function createSystemRouter(deps: AdminDependencies): Hono {
   const r = new Hono(),
@@ -75,12 +96,67 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
         : [];
     return c.json({
       ...(await service.status()),
+      ...(fontsourceContinuity(deps.database.raw).paused
+        ? { fontsourcePaused: true }
+        : {}),
       ...(revoked.length
         ? { revokedTicketKids: revoked.map((row) => row.kid) }
         : {}),
       reverseProxyWarning: await service.reverseProxyStatus(),
+      ...(deps.deploymentMode === "standalone"
+        ? { httpsManagement: await readHttpsManagement(deps.httpsStatusSource) }
+        : {}),
     });
   });
+  r.get("/font-fetch-policy", async (c) => {
+    const actor = await requireActor(deps, c, "admin:system:read");
+    checkFontActor(c.req.header("X-Expected-Admin-Actor"), actor);
+    parse(z.strictObject({}), c.req.query());
+    return c.json(service.fontFetchPolicy());
+  });
+  r.patch("/font-fetch-policy", async (c) => {
+    const operation = await fontWriteOperation(deps, c);
+    const { actor, db, signal } = operation;
+    checkFontActor(c.req.header("X-Expected-Admin-Actor"), actor);
+    parse(z.strictObject({}), c.req.query());
+    const version = db.users.get(actor.userId)?.security_version;
+    const input = parse(saveFontFetchPolicySchema, await readJson(c));
+    return c.json(
+      service.saveFontFetchPolicy(
+        actor,
+        input,
+        () =>
+          !signal.aborted &&
+          version !== undefined &&
+          operation.current()?.securityVersion === version,
+      ),
+    );
+  });
+  r.get("/font-updates", async (c) => {
+    const actor = await requireActor(deps, c, "admin:system:read");
+    // A later /me can see a different session. Only the authenticated actor
+    // selects the account, even when the request carries a cached ETag.
+    checkFontActor(c.req.header("X-Expected-Admin-Actor"), actor);
+    return c.json(
+      fontUpdateView(deps, actor, c.req.header("X-Font-Family-Links") === "1"),
+    );
+  });
+  r.patch("/font-updates", async (c) => {
+    const operation = await fontWriteOperation(deps, c);
+    const { actor } = operation;
+    checkFontActor(c.req.header("X-Expected-Admin-Actor"), actor);
+    parse(z.strictObject({}), c.req.query());
+    const input = parse(fontPreferencesSchema, await readJson(c));
+    return c.json(
+      saveFontPreferences(
+        deps,
+        actor,
+        input,
+        () => operation.current() !== undefined,
+      ),
+    );
+  });
+  r.route("/fontsource", createFontsourceRouter(deps));
   r.post("/retention", async (c) => {
     const actor = await requireActor(deps, c, "admin:jobs:write");
     const input = parse(adminRetentionCleanupSchema, await readJson(c));
@@ -91,6 +167,21 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
         { ...input, role: actor.role },
         deps.storageRoot,
       ),
+    );
+  });
+  r.post("/branding", async (c) => {
+    let actor = await requireActor(deps, c, "admin:system:write");
+    const input = parse(brandingInput, await readJson(c));
+    const expected = deps.database.settings.get(brandingKey);
+    if ("reset" in input)
+      return c.json(service.setBrand(actor, input.reason, expected));
+    const images =
+      typeof input.icon === "string"
+        ? await regenerateIcon(deps, actor.userId, input.icon, c.req.raw.signal)
+        : input.icon;
+    if (input.icon) actor = await requireActor(deps, c, "admin:system:write");
+    return c.json(
+      service.setBrand(actor, input.reason, expected, input.name, images),
     );
   });
   r.get("/config", async (c) => {
@@ -180,13 +271,13 @@ export function createAuditRouter(deps: AdminDependencies): Hono {
     outcome: z
       .enum(["succeeded", "failed", "in_progress", "no_result"])
       .optional(),
-    from: z.iso.datetime().optional(),
-    to: z.iso.datetime().optional(),
+    from: utcTimestampSchema.optional(),
+    to: utcTimestampSchema.optional(),
   });
   const r = new Hono(),
     service = new AdminSystemService(deps);
   r.get("/", async (c) => {
-    await requireActor(deps, c, "admin:audit:read");
+    const actor = await requireActor(deps, c, "admin:audit:read");
     const query = parse(querySchema, {
       page: c.req.query("page"),
       pageSize: c.req.query("pageSize"),
@@ -199,7 +290,7 @@ export function createAuditRouter(deps: AdminDependencies): Hono {
       from: c.req.query("from"),
       to: c.req.query("to"),
     });
-    return c.json(await service.audit(query));
+    return c.json(await service.audit(query, actor));
   });
   return r;
 }

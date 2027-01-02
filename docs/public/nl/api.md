@@ -4,10 +4,10 @@ category: API
 title: Openbare API
 description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "235eb30b1929"
-translatedFrom: "29265f569c35"
+revision: "0c845e6a525e"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -35,6 +35,7 @@ Geef alle toegangsgegevens mee in de HTTP-header `Authorization: Bearer <TOKEN>`
   - `render:draft:read` — De metagegevens en bestanden van het gedeelde concept lezen.
   - `render:draft:write` — Gedeelde concepten openen, bewerken en opslaan.
   - `render:pdf:inspect` — PDF-inspecties aanvragen en lezen voor taken van die sleutel.
+  - `render:fonts:prepare` — Local MCP mag alleen privélettertypen van de sleuteleigenaar ophalen en registreren. Zonder deze optie verschijnt het hulpmiddel niet in de lijst. Ook `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` zijn vereist. Bestaande sleutels krijgen dit recht niet bij vervanging, updates of opnieuw verbinden. [Gewijzigde rechten sinds v1.12.2 Stable](/nl/docs/updates/#permission-changes)
 - **Kortlevende tokens (`uploadTicket` en `jobTicket`).** Voor het uploaden van een ZIP, status opvragen, annuleren, bestanden downloaden of een taak verwijderen. Voor annuleren of verwijderen met een vernieuwd ticket heeft de sleutel ook `render:create` nodig.
 
 Selecteer bij het uitgeven van de sleutel uitdrukkelijk de rechten om de documentstatus te lezen of te wijzigen en revisies op te schonen.
@@ -89,6 +90,7 @@ Resultaten met `not_checked` zijn niet geverifieerd. Bij het zoeken naar pakkett
 | `GET` | `/api/v1/environment/packages/search` | Pakketnamen zoeken |
 | `GET` | `/api/v1/fonts` | Lettertypen tonen (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Vereiste lettertypen controleren (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Lettertypepakket importeren (Alleen beheerders, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Lettertypepakket exporteren (Alleen beheerders, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Lettertypeopslag controleren (Alleen beheerders, `render:fonts:share` + `render:fonts:write`) |
@@ -281,7 +283,7 @@ Zie [PDF, PNG en SVG downloaden](/nl/docs/outputs/) voor de werkwijze op het web
 
 > [!DETAILS] Coördinaten en schema van svg/manifest.json (schemaVersion 2)
 >
-> SVG's worden opgeslagen als `svg/objects/math-NNNNNN.svg` of `tikz-NNNNNN.svg` met `Content-Type: image/svg+xml` en `Content-Disposition: attachment`. Een afwijkend aantal objecten of actieve inhoud (externe verwijzingen, scripts of gebeurtenisattributen) laat de hele taak mislukken. `svg/manifest.json` legt de koppelingen vast. Nieuwe uitvoer gebruikt altijd `schemaVersion: 2`, terwijl versie `1` leesbaar blijft.
+> SVG's worden opgeslagen als `svg/objects/math-NNNNNN.svg` of `tikz-NNNNNN.svg` met `Content-Type: image/svg+xml` en `Content-Disposition: attachment`. Een afwijkend aantal objecten of actieve inhoud (externe verwijzingen, scripts of gebeurtenisattributen) laat de hele taak mislukken. `svg/manifest.json` legt de koppelingen vast. Nieuwe uitvoer gebruikt altijd `schemaVersion: 2`, terwijl versie `1` leesbaar blijft. Als er niets wordt geëxtraheerd, is `objects` een lege array.
 >
 > - **Coördinaten (`coordinateSystem`).** `id` en `page` beginnen bij 1. De eenheid is het PDF-punt (1/72 inch). De oorsprong ligt linksboven, met x naar rechts en y naar beneden.
 > - **Bekende positie (`placementStatus: "known"`)**
@@ -505,7 +507,7 @@ Uploads zijn privé. Alleen beheerders kunnen hun eigen lettertypen delen. Ander
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Stuur een TTF/OTF/TTC-bestand van maximaal 32 MiB als `application/octet-stream` naar `POST /api/v1/fonts`. De limiet voor `licenseText` is 64 KiB.
+Stuur een TTF-, OTF-, TTC- of OTC-bestand van maximaal 32 MiB als `application/octet-stream` naar `POST /api/v1/fonts`. De limiet voor `licenseText` is 64 KiB. De server registreert de oorspronkelijke `.otc`-naam en slaat het bestand op als `.ttc`. Bij een naamconflict stopt de hele import. Voor alle indelingen worden de uiteindelijke bestandsnamen vergeleken zonder onderscheid tussen hoofdletters en kleine letters.
 
 Gebruik een ASCII-bestandsnaam van maximaal 128 bytes inclusief de extensie.
 Stuur één JSON-regel in UTF-8, LF en de bytes van het lettertype. Zet de totale grootte in Content-Length.
@@ -522,6 +524,8 @@ Gebruik gerust aparte bestanden voor Regular en Bold van één familie. Kies uni
 
 Stuur `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` of `{"projectId":"project_…","revisionId":"revision_…"}` naar `POST /api/v1/fonts/check` om lettertypen te controleren. Het antwoord bevat `items`, `candidates`, `unavailable`, `truncated`.
 
+Voeg `"diagnosis":{"characters":"A字"}` toe voor lokale resultaten in `diagnosis.items` in dezelfde volgorde. Het tekstvoorbeeld mag maximaal 32 UTF-16-code-eenheden bevatten. `not_checked` betekent dat de controle niet is uitgevoerd. Er worden geen lettertypen gedownload of geselecteerd.
+
 Stuur `GET /api/v1/job-tickets/{jobId}/diagnostics` met `Prefer: diagnostics-fonts` om `diagnostics.missingFonts` te krijgen.
 
 Beheerders kunnen `{"fontIds":["font_…"]}` naar `/fonts/export` sturen en het ontvangen `application/octet-stream`-bestand naar `/fonts/import` (≤ 16 lettertypen, 32 MiB) sturen. Stuur `{}` naar `/fonts/diagnose` en gebruik de ontvangen `plan` in `{"repair":"…"}` om verlopen uploads op te ruimen.
@@ -531,3 +535,5 @@ Bij het opslaan wordt ook gecontroleerd of overgenomen lettertypen met de gekoze
 Controleer of de licentie servergebruik, insluiten en delen toestaat. Upload één bestand tegelijk, zonder archief.
 
 Gebruik LuaLaTeX voor variabele lettertypen. Kleurenlettertypen worden niet ondersteund. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+In `faces[]` bevat `version` de versie uit het bestand of een lege tekenreeks als de versie onbekend is. `licenseName` en `licenseText` verschijnen alleen als ze leesbaar zijn. Je kunt een lettertype ook registreren als `fsType` niet nul is. Als insluiten tijdens de conversie wordt geweigerd, kan de diagnose `font-embedding-restricted` vermelden.

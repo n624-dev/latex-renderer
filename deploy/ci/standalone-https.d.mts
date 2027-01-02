@@ -3,6 +3,7 @@ export function prepareCiCertificate(
   hostname: string,
   privateKey: string,
   cert: string,
+  aliases?: string[],
 ): void;
 export function activateStandaloneHttps(
   run: (command: string, args: string[]) => unknown,

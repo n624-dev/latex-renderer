@@ -1,3 +1,7 @@
+import { once } from "node:events";
+import type { Server } from "node:http";
+import { createRequire } from "node:module";
+import { rendererRelayEnrollmentPaths } from "../packages/contracts/src/renderer-relay.js";
 import { describe, expect, it, vi } from "vitest";
 import { createAgentEnrollmentClient } from "../apps/public-mcp-agent/src/enrollment-http.js";
 import { createAgentEnrollmentHandler } from "../apps/public-mcp-gateway/src/agent-enrollment-http.js";
@@ -126,6 +130,74 @@ describe("optional setup and public agent enrollment", () => {
     await expect(client.getNonce(signal)).rejects.toThrow(
       "registration was rejected",
     );
+  });
+
+  it("accepts only empty challenge POSTs through the Gateway HTTP adapter", async () => {
+    using fixture = createFixture();
+    const allowEnrollment = vi.fn(() => true);
+    const handle = createAgentEnrollmentHandler({
+      enrollment: fixture.enrollment,
+      maximumProofBytes: 4096,
+      allowEnrollment,
+    });
+    const requireGateway = createRequire(
+      new URL("../apps/public-mcp-gateway/package.json", import.meta.url),
+    );
+    const { createAdaptorServer } = requireGateway("@hono/node-server") as {
+      createAdaptorServer: (options: {
+        fetch(request: Request): Promise<Response>;
+      }) => Server;
+    };
+    const server = createAdaptorServer({
+      async fetch(incoming) {
+        const { pathname, search } = new URL(incoming.url);
+        const canonical = new Request(
+          gatewayOrigin + pathname + search,
+          incoming,
+        );
+        return (await handle(canonical)) ?? new Response(null, { status: 404 });
+      },
+    });
+    try {
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const address = server.address();
+      if (!address || typeof address === "string")
+        throw new Error("Missing listener");
+      const origin = "http://127.0.0.1:" + String(address.port);
+      const begin = origin + rendererRelayEnrollmentPaths.begin;
+      const client = createAgentEnrollmentClient(
+        gatewayOrigin,
+        4096,
+        async (request) => {
+          expect(request.body).toBeNull();
+          const response = await fetch(
+            origin + new URL(request.url).pathname,
+            request,
+          );
+          expect(response.status).toBe(201);
+          return response;
+        },
+      );
+      await expect(client.getNonce(AbortSignal.timeout(5000))).resolves.toMatch(
+        /^[A-Za-z0-9_-]{43}$/,
+      );
+
+      const post = { method: "POST" };
+      expect((await fetch(begin, { ...post, body: " " })).status).toBe(400);
+      const chunked = {
+        ...post,
+        body: new Blob(["x"]).stream(),
+        duplex: "half" as const,
+      };
+      expect((await fetch(begin, chunked)).status).toBe(400);
+      expect((await fetch(begin + "?extra=1", post)).status).toBe(400);
+      expect((await fetch(begin)).status).toBe(400);
+      allowEnrollment.mockReturnValue(false);
+      expect((await fetch(begin, post)).status).toBe(429);
+    } finally {
+      server.close();
+    }
   });
 
   it("skips setup without reading connection settings or touching the network", async () => {

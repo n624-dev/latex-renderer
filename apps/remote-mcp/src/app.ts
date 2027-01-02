@@ -1,3 +1,15 @@
+import { fontRelayContext } from "./font-relay.js";
+import { webFontLinks } from "@latex-renderer/shared/web-fonts";
+import {
+  brandLinks,
+  isolatedName,
+  publicBrand,
+  storedBrand,
+  type Brand,
+} from "@latex-renderer/shared";
+import type { OfflineRemoteFonts } from "./font-relay.js";
+import type { RemotePersonalFonts } from "./personal-fonts.js";
+import { extendedFontRelay } from "@latex-renderer/contracts/font-preparation";
 import { aiMessages, permissionList } from "@latex-renderer/shared/ai-messages";
 import { permissionChoices, chosenScopes } from "./permission-choices.js";
 import { maintenanceMode, ordinaryRequest } from "@latex-renderer/database";
@@ -74,6 +86,8 @@ import { dispatchRelayOperation } from "./relay-operations.js";
 import { localApprovalPath } from "./relay-agent.js";
 
 export interface RemoteMcpAppDependencies {
+  personalFonts?: RemotePersonalFonts;
+  offlineFonts?: OfflineRemoteFonts;
   registrationLimiter?: AnonymousRegistrationLimiter;
   database: RendererDatabase;
   browserAuth: BrowserAuthenticationService;
@@ -433,6 +447,8 @@ export function createRemoteMcpApp(
         csrf,
         language,
         offered,
+        publicBrand(storedBrand(deps.database)),
+        new URL(deps.publicOrigin).host,
       ),
     );
   });
@@ -607,8 +623,25 @@ export function createRemoteMcpApp(
       return c.json(identity.proof(access, parsed.data.nonce));
     });
     app.post(rendererRelayRevokePath, (c) => {
-      deps.oauth.revokeAccessGrant(parseBearer(c.req.header("Authorization")));
-      return c.json({ revoked: true });
+      const token = parseBearer(c.req.header("Authorization"));
+      const receipt = deps.offlineFonts?.beforeRevoke(() => {
+        const access = deps.oauth.verifyAccessToken(token);
+        if (access.scopes.includes("mcp")) return;
+        return {
+          kind: "https",
+          instanceId: identity.instance.id,
+          publicOrigin: deps.publicOrigin,
+          userId: access.userId,
+          grantId: access.grantId,
+          clientId: access.clientId,
+          accessToken: token,
+        };
+      });
+      const grantId =
+        deps.personalFonts && deps.oauth.verifyAccessToken(token).grantId;
+      deps.oauth.revokeAccessGrant(token);
+      if (grantId) deps.personalFonts?.disconnect(grantId);
+      return c.json({ revoked: true, ...receipt?.() });
     });
   }
 
@@ -621,9 +654,11 @@ export function createRemoteMcpApp(
       const access = deps.oauth.verifyAccessToken(
         parseBearer(c.req.header("Authorization")),
       );
-      const parsed = rendererRelayRequestSchema.safeParse(
-        await readJson(c.req.raw, 8 * 1024 * 1024),
-      );
+      const parsed = (
+        deps.personalFonts || deps.offlineFonts
+          ? rendererRelayRequestSchema.or(extendedFontRelay)
+          : rendererRelayRequestSchema
+      ).safeParse(await readJson(c.req.raw, 8 * 1024 * 1024));
       if (!parsed.success)
         throw new AppError(
           "INVALID_RELAY_REQUEST",
@@ -681,6 +716,15 @@ export function createRemoteMcpApp(
       }
       const response = await dispatchRelayOperation({
         handler: deps.mcp,
+        ...fontRelayContext(deps, input, {
+          kind: "https" as const,
+          instanceId: input.instanceId,
+          publicOrigin: deps.publicOrigin,
+          userId: access.userId,
+          grantId: access.grantId,
+          clientId: access.clientId,
+          accessToken: access.token,
+        }),
         publicOrigin: deps.publicOrigin,
         operation: input.operation,
         userId: access.userId,
@@ -753,7 +797,11 @@ export function createRemoteMcpApp(
               scopes: access.scopes,
               expiresAt: Math.floor(Date.parse(access.expiresAt) / 1000),
               resource: new URL(access.resource),
-              extra: { userId: access.userId, signal: c.req.raw.signal },
+              extra: {
+                userId: access.userId,
+                grantId: access.grantId,
+                signal: c.req.raw.signal,
+              },
             },
           }),
           {
@@ -975,6 +1023,7 @@ function consentContentSecurityPolicy(redirectUri: string): string {
   return [
     "default-src 'none'",
     "style-src 'self'",
+    "font-src 'self'",
     "img-src 'self'",
     "base-uri 'none'",
     `form-action ${formAction.join(" ")}`,
@@ -1004,9 +1053,9 @@ function consentBinding(
       request.resource,
       new Date().toISOString(),
     );
-  const offered = (gateway ? base : mcpConsentOptions(base, canDelete)).filter(
-    (scope) => scope !== "mcp:delete" || canDelete,
-  );
+  const offered = (
+    gateway ? base : mcpConsentOptions(base, canDelete, true)
+  ).filter((scope) => scope !== "mcp:delete" || canDelete);
   const binding = JSON.stringify([
     principal.session?.token_hash,
     principal.user.id,
@@ -1023,6 +1072,8 @@ function consentPage(
   csrf: string,
   locale: DisplayLocale,
   offered: readonly RendererMcpScope[],
+  brand: Brand,
+  host: string,
 ): string {
   const text = consentCatalog(locale);
   const fields: Record<string, string | undefined> = {
@@ -1037,10 +1088,12 @@ function consentPage(
     csrf,
   };
   const required = offered.filter((scope) => !optionalMcpScope(scope));
-  const heading = escapeHtml(
-    text.request.replace("{clientName}", () => request.clientName),
+  const heading = escapeHtml(text.request).replace(
+    /\{(clientName|serverName)\}/g,
+    (_, key) =>
+      `<bdi>${escapeHtml(key === "clientName" ? request.clientName : brand.name)}</bdi>`,
   );
-  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(text.title)} | LaTeX Renderer</title><link rel="stylesheet" href="/assets/styles.css"></head><body><header class="top full"><a class="brand" href="/"><img src="/favicon.svg" width="22" height="22" alt="" referrerpolicy="no-referrer">LaTeX Renderer</a><div class="top-end consent-account">${accountIcon}<bdi>${escapeHtml(accountName)}</bdi></div></header><main class="auth"><div class="stack"><h1>${escapeHtml(text.authorize)}</h1><p>${heading}</p><h2>${escapeHtml(text.actions)}</h2>${permissionList(required, locale, escapeHtml, "approval")}<p class="muted">${escapeHtml(text.ownership)}</p><form class="actions" method="post" action="/oauth/authorize">${Object.entries(
+  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(text.title)} | ${escapeHtml(isolatedName(brand.name))}</title>${brandLinks(brand)}${webFontLinks(locale, escapeHtml)}<link rel="stylesheet" href="/assets/styles.css"></head><body><header class="top full"><a class="brand" href="/"><img src="${brand.icon ?? "/favicon.svg"}" width="22" height="22" alt="" referrerpolicy="no-referrer"><bdi>${escapeHtml(brand.name)}</bdi></a><div class="top-end consent-account">${accountIcon}<bdi>${escapeHtml(accountName)}</bdi></div></header><main class="auth"><div class="stack"><h1>${escapeHtml(text.authorize)}</h1><dl class="consent-server"><dt class="muted">${escapeHtml(aiMessages[locale].connectionServer)}</dt><dd><strong><bdi dir="ltr">${escapeHtml(host)}</bdi></strong></dd></dl><p>${heading}</p><h2>${escapeHtml(text.actions)}</h2>${permissionList(required, locale, escapeHtml, "approval")}<p class="muted">${escapeHtml(text.ownership)}</p><form class="actions" method="post" action="/oauth/authorize">${Object.entries(
     fields,
   )
     .filter((entry): entry is [string, string] => entry[1] !== undefined)
@@ -1050,7 +1103,7 @@ function consentPage(
     )
     .join(
       "",
-    )}${permissionChoices(offered, locale, escapeHtml)}<div class="actions"><button type="submit" name="decision" value="deny">${escapeHtml(text.deny)}</button><button class="primary" type="submit" name="decision" value="approve">${escapeHtml(text.approve)}</button></div></form></div></main></body></html>`;
+    )}${permissionChoices(offered, locale, escapeHtml)}<div class="actions"><button class="primary" type="submit" name="decision" value="approve">${escapeHtml(text.approve)}</button><button type="submit" name="decision" value="deny">${escapeHtml(text.deny)}</button></div></form></div></main></body></html>`;
 }
 
 function stringField(value: unknown): string {

@@ -4,10 +4,10 @@ category: API
 title: Öffentliche API
 description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung ab und laden Sie das PDF herunter.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "844fda19f2e1"
-translatedFrom: "29265f569c35"
+revision: "adf206bef61f"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -35,6 +35,7 @@ OpenAPI-Definitionen beschreiben [Reservierungen und Auftragserstellung (gateway
   - `render:draft:read` — Metadaten und Dateien des gemeinsamen Entwurfs lesen.
   - `render:draft:write` — Gemeinsame Entwürfe öffnen, bearbeiten und speichern.
   - `render:pdf:inspect` — PDF-Untersuchungen für Aufträge dieses Schlüssels anfordern und lesen.
+  - `render:fonts:prepare` — Local MCP darf nur private Schriften des Schlüsselinhabers abrufen und registrieren. Ohne Auswahl bleibt das Werkzeug in der Liste ausgeblendet. Zusätzlich sind `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` erforderlich. Durch Schlüsselwechsel, Updates oder erneutes Verbinden erhalten bestehende Schlüssel diese Berechtigung nicht. [Geänderte Berechtigungen seit v1.12.2 Stable](/de/docs/updates/#permission-changes)
 - **Kurzlebige Token (`uploadTicket` und `jobTicket`).** Für ZIP-Upload, Statusabfrage, Abbruch, Dateidownload und Löschung eines Auftrags. Zum Abbrechen oder Löschen mit einem erneuerten Ticket braucht der Schlüssel auch `render:create`.
 
 Wählen Sie die Berechtigungen zum Lesen oder Ändern des Dokumentstatus und zum Ausführen der Revisionsbereinigung beim Ausstellen des Schlüssels ausdrücklich aus.
@@ -89,6 +90,7 @@ Ergebnisse mit `not_checked` sind ungeprüft. Die Paketsuche kann auch Namen von
 | `GET` | `/api/v1/environment/packages/search` | Paketnamen suchen |
 | `GET` | `/api/v1/fonts` | Schriften auflisten (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Benötigte Schriften prüfen (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Schriftpaket importieren (Nur für Administratoren, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Schriftpaket exportieren (Nur für Administratoren, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Schriftspeicher prüfen (Nur für Administratoren, `render:fonts:share` + `render:fonts:write`) |
@@ -281,7 +283,7 @@ Hinweise für Web und CLI stehen unter [PDF, PNG und SVG abrufen](/de/docs/outpu
 
 > [!DETAILS] Koordinaten und Schema von svg/manifest.json (schemaVersion 2)
 >
-> SVGs werden als `svg/objects/math-NNNNNN.svg` oder `tikz-NNNNNN.svg` mit `Content-Type: image/svg+xml` und `Content-Disposition: attachment` gespeichert. Bei abweichender Objektzahl oder aktivem Inhalt (externe Verweise, Skripte oder Ereignisattribute) schlägt der gesamte Auftrag fehl. `svg/manifest.json` enthält die Zuordnungen. Neue Ausgaben verwenden immer `schemaVersion: 2`. Version `1` bleibt lesbar.
+> SVGs werden als `svg/objects/math-NNNNNN.svg` oder `tikz-NNNNNN.svg` mit `Content-Type: image/svg+xml` und `Content-Disposition: attachment` gespeichert. Bei abweichender Objektzahl oder aktivem Inhalt (externe Verweise, Skripte oder Ereignisattribute) schlägt der gesamte Auftrag fehl. `svg/manifest.json` enthält die Zuordnungen. Neue Ausgaben verwenden immer `schemaVersion: 2`. Version `1` bleibt lesbar. Wird nichts extrahiert, ist `objects` ein leeres Array.
 >
 > - **Koordinaten (`coordinateSystem`).** `id` und `page` beginnen bei 1. Die Einheit ist der PDF-Punkt (1/72 Zoll), mit Ursprung oben links, x nach rechts und y nach unten.
 > - **Bekannte Position (`placementStatus: "known"`)**
@@ -505,7 +507,7 @@ Hochgeladene Schriften sind privat. Nur Administratoren können eigene Schriften
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Senden Sie eine TTF/OTF/TTC-Datei bis 32 MiB als `application/octet-stream` an `POST /api/v1/fonts`. Für `licenseText` gilt eine Grenze von 64 KiB.
+Senden Sie eine TTF-, OTF-, TTC- oder OTC-Datei bis 32 MiB als `application/octet-stream` an `POST /api/v1/fonts`. Für `licenseText` gilt eine Grenze von 64 KiB. Der Server erfasst den ursprünglichen `.otc`-Namen und speichert die Datei als `.ttc`. Ein Namenskonflikt stoppt den gesamten Import. Bei allen Formaten werden die gespeicherten Dateinamen ohne Beachtung der Groß- und Kleinschreibung verglichen.
 
 Verwenden Sie einen ASCII-Dateinamen mit höchstens 128 Byte einschließlich der Erweiterung.
 Senden Sie eine JSON-Zeile in UTF-8, LF und die Schriftdaten. Setzen Sie Content-Length auf die Gesamtgröße in Bytes.
@@ -522,6 +524,8 @@ Regular und Bold derselben Familie können in separaten Dateien liegen. Datei- u
 
 Senden Sie zur Schriftprüfung `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` oder `{"projectId":"project_…","revisionId":"revision_…"}` an `POST /api/v1/fonts/check`. Die Antwort enthält `items`, `candidates`, `unavailable`, `truncated`.
 
+Ergänzen Sie `"diagnosis":{"characters":"A字"}`, um die lokale Diagnose in `diagnosis.items` in derselben Reihenfolge zu erhalten. Die Textprobe darf bis zu 32 UTF-16-Codeeinheiten enthalten. `not_checked` bedeutet ungeprüft. Es werden keine Schriften heruntergeladen oder ausgewählt.
+
 Senden Sie `GET /api/v1/job-tickets/{jobId}/diagnostics` mit `Prefer: diagnostics-fonts`, um `diagnostics.missingFonts` zu erhalten.
 
 Administratoren können `{"fontIds":["font_…"]}` an `/fonts/export` senden und die erhaltene `application/octet-stream`-Datei an `/fonts/import` (≤ 16 Schriftarten, 32 MiB) übertragen. Senden Sie zum Bereinigen abgelaufener Uploads `{}` an `/fonts/diagnose` und verwenden Sie den zurückgegebenen `plan` in `{"repair":"…"}`.
@@ -531,3 +535,5 @@ Beim Speichern wird auch geprüft, ob übernommene Schriften zur gewählten Engi
 Prüfen Sie die Lizenz für Servernutzung, Einbettung und Freigabe. Laden Sie die Dateien einzeln ohne Archiv hoch.
 
 Verwenden Sie LuaLaTeX für variable Schriften. Farbschriften werden nicht unterstützt. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+In `faces[]` enthält `version` die Version aus der Datei oder bei unbekannter Version eine leere Zeichenfolge. `licenseName` und `licenseText` erscheinen nur, wenn sie lesbar sind. Eine Registrierung ist auch möglich, wenn `fsType` ungleich null ist. Wird das Einbetten bei der Umwandlung verweigert, kann die Diagnose `font-embedding-restricted` melden.

@@ -4,10 +4,10 @@ category: AI a MCP
 title: Připojení k AI (Vlastní server)
 description: Připojte ChatGPT nebo Claude k vlastnímu serveru Renderer a spravujte přístup.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "53193b1c69cc"
-translatedFrom: "8ed97135de9f"
+revision: "1236de9cdecd"
+translatedFrom: "5e0ebbb6d12c"
 ---
 
 Tento návod je pro připojení k vlastnímu serveru přes veřejnou bránu. [Připojení k AI (Tento web)](/cs/docs/mcp/)
@@ -53,7 +53,7 @@ Ověřte, že Renderer otevřete například přes místní síť nebo VPN.
 
 1. Pro soukromý server musí správce zaregistrovat a spustit agenta, který se připojí k bráně. Zvolte **Získat kód připojení**.
 2. Přihlaste se k Rendereru a v nabídce účtu otevřete **Připojení k AI**. Pokud položka chybí, přidejte na konec adresy serveru `/oauth/relay` a otevřete tuto adresu. Do pole **Kód připojení** zadejte osm číslic a zvolte **Pokračovat**. Na schválení máte standardně pět minut od otevření stránky se žádostí. Pak kód vyprší.
-3. Ověřte aplikaci a oprávnění. Zvolte **Povolit přístup** a v původním prohlížeči **Zkontrolovat schválení**.
+3. Ověřte aplikaci a oprávnění. Zvolte **Povolit připojení** a v původním prohlížeči **Zkontrolovat schválení**.
 
 ### Oprávnění {#権限}
 
@@ -63,6 +63,7 @@ Výchozí oprávnění jsou `mcp:read` a `mcp:render`.
 - **Vytváření, úpravy a převod dokumentů** (`mcp:render`) — Aplikace může v dokumentu také přidávat a odebírat soubory.
 - **Povolit zastavení převodů** (`mcp:cancel`) — Může zastavit čekající i probíhající převody.
 - **Povolit mazání projektů a výsledků převodu** (`mcp:delete`) — Může také mazat revize, měnit dobu uchování výsledků a vybírat konečnou verzi.
+- **Povolit stahování a registraci osobních písem** (`mcp:fonts:prepare`) — Aplikace může hledat písma ve službě Google Fonts i jinde a přidávat je pro vaši osobní potřebu. Pokud volbu nezaškrtnete, příslušné nástroje se v seznamu nezobrazí. Ve výchozím nastavení je volba vypnutá. [Změny oprávnění od v1.12.2 Stable](/cs/docs/updates/#permission-changes)
 
 V Rendereru můžete zvlášť povolit rušení úloh a mazání uložených projektů a výsledků. Obě volby jsou ve výchozím stavu vypnuté. Mazání vyžaduje oprávnění ke čtení nebo vykreslování, které můžete udělit současně. Další oprávnění přidáte novým připojením. Zobrazí se jen povolené nástroje. Pokud je seznam zastaralý, obnovte ho v aplikaci.
 
@@ -70,7 +71,7 @@ Při připojení ke staršímu Rendereru přes HTTPS zobrazí brána nezaškrtnu
 
 Pokud se zobrazí výzva k výběru oprávnění, vraťte se a jedno vyberte. Při připojení kódem přes staršího agenta zobrazí Renderer nezaškrtnuté políčko pro rušení pouze na žádost aplikace. Mazání takto povolit nelze.
 
-Na bráně zkontrolujte **Server**, **Účet** a **Oprávnění**. Zvolte **Potvrdit připojení**.
+Na bráně zkontrolujte **Server**, **Účet** a **Oprávnění**. Pokud chybí adresa nebo název účtu, rozbalte položku a ověřte identifikátor. Pokud vše souhlasí, zvolte **Povolit připojení**.
 
 **První zpráva pro ověření připojení**
 
@@ -106,6 +107,7 @@ Brána ukládá údaje o připojení, identifikátory účtů, případná zobra
 
 ## Řešení potíží {#接続できないとき}
 
+- Pokud se po přihlášení přes HTTPS otevřou současně dvě stejné potvrzovací stránky, potvrďte připojení jen na jedné z nich.
 - **Připojení k Rendereru se nepodařilo ověřit** — Zkontrolujte veřejnou adresu HTTPS, verzi Rendereru a nastavení předávání a zkuste to znovu.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Požádejte správce o aktualizaci agenta a Rendereru.
 - `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — Import je vypnutý. Požádejte správce o zapnutí. [Přílohy v ChatGPT](/cs/docs/self-hosting/#chatgpt-attachments)

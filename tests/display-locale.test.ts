@@ -2,8 +2,10 @@ import {
   aiMessages,
   operationMessages,
   permissionList,
+  missingMcpPermission,
 } from "../packages/shared/src/ai-messages.js";
 import { cliCatalog } from "../apps/cli/src/messages.js";
+import { projectCountKey } from "../apps/admin-web/src/browser/app/project-count.js";
 import { readdir, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { AppError } from "@latex-renderer/shared";
@@ -24,11 +26,13 @@ import {
 } from "../apps/admin-web/src/editor/messages.js";
 import { editorContent } from "../apps/admin-web/src/editor/template.js";
 import japanese from "../apps/admin-web/src/editor/locales/ja.js";
+import { kinds } from "../deploy/scripts/notification-settings.mjs";
 import { setupTexts } from "../deploy/scripts/setup-messages.mjs";
 import { menuCatalog } from "../apps/cli/src/menu-messages.js";
 import { adminCliCatalog } from "../apps/admin-cli/src/messages.js";
 import {
   adminCatalog,
+  createAdminMessage,
   validateAdminCatalogs,
 } from "../apps/admin-web/src/admin-messages.js";
 import {
@@ -128,6 +132,28 @@ describe("display locale", () => {
   );
 
   it.each(displayLocales)(
+    "names account actions and external user IDs consistently in %s",
+    (locale) => {
+      const t = adminCatalog(locale);
+      expect(t.externalUserIdentifierSubject).toBe(t.signInSourceId);
+      expect(t.identitySubject).toBe(t.signInSourceId);
+      const questions = [
+        t.disableUserQuestion,
+        t.disableServiceAccountQuestion,
+        t.disableAndRevokeQuestion,
+        t.revokeKeyQuestion,
+      ];
+      expect(new Set(questions).size).toBe(questions.length);
+      for (const question of questions) expect(question).toMatch(/[?？]$/u);
+      // The column label is also visible on phones, so the value stands alone.
+      expect(t.neverExpires.trim()).not.toBe("");
+      expect(t.neverExpires).not.toContain(t.expires);
+      if (locale === "en") expect(t.neverExpires).toBe("Never");
+      if (locale === "ja") expect(t.neverExpires).toBe("なし");
+    },
+  );
+
+  it.each(displayLocales)(
     "distinguishes admin deadline actions in %s",
     (locale) => {
       const admin = adminCatalog(locale);
@@ -176,6 +202,38 @@ describe("display locale", () => {
     },
   );
 
+  it.each(displayLocales)(
+    "distinguishes request decisions and names the selected account in %s",
+    (locale) => {
+      const labels = adminCatalog(locale);
+      expect(labels.approveRequestTitle).not.toBe(labels.approveRequest);
+      expect(labels.declineRequestTitle).not.toBe(labels.declineRequest);
+      expect(labels.approveRequestTitle).not.toBe(labels.declineRequestTitle);
+      expect(labels.confirmLink.split("{account}")).toHaveLength(2);
+      expect(labels.noOpenNotifications).not.toMatch(/\(0\)|（0）/);
+    },
+  );
+
+  it.each(displayLocales)(
+    "names the delivery setting exactly as in server setup in %s",
+    (locale) => {
+      const admin = adminCatalog(locale);
+      const setting = setupTexts(locale).delivery;
+      expect(admin.delivery).toBe(setting);
+      const help = createAdminMessage(admin)("deliverySetupHelp", {
+        delivery: admin.delivery,
+      });
+      expect(help).toContain(setting);
+      for (const text of [
+        admin.deliveryEmail,
+        admin.deliveryPending,
+        admin.deliverySetup,
+        help,
+      ])
+        expect(text).not.toMatch(/[・·/]/);
+    },
+  );
+
   it.each(displayLocales)("uses the Project mode names in %s", (locale) => {
     const project = appCatalog(locale);
     const help = adminCatalog(locale).projectPinningHelp;
@@ -217,6 +275,15 @@ describe("display locale", () => {
   it.each(displayLocales)(
     "uses the connection page name throughout the web menus in %s",
     (locale) => {
+      const { approve, denyConnection, connectionServer } = aiMessages[locale];
+      expect(consentCatalog(locale)).toMatchObject({
+        approve,
+        deny: denyConnection,
+      });
+      expect(browserMessages[locale]).toMatchObject({
+        allowConnection: approve,
+        installation: connectionServer,
+      });
       const name = aiMessages[locale].connections;
       expect(siteCatalog(locale).aiIntegrations).toBe(name);
       expect(siteCatalog(locale).externalName).toBe(name);
@@ -224,7 +291,7 @@ describe("display locale", () => {
     },
   );
   it.each(displayLocales)(
-    "keeps only the deletion explanation in the %s connection overview",
+    "explains each granted permission in the %s connection overview",
     (locale) => {
       const t = aiMessages[locale];
       const scopes = [
@@ -232,7 +299,12 @@ describe("display locale", () => {
         "mcp:render",
         "mcp:cancel",
         "mcp:delete",
+        "mcp:fonts:prepare",
       ] as const;
+      const missing = missingMcpPermission(t, "mcp:fonts:prepare");
+      expect(missing).toContain("mcp:fonts:prepare");
+      expect(missing).toContain(t.prepareFontsScope);
+      expect(missing).toContain(t.missingPermission);
       const approval = permissionList(
         scopes,
         locale,
@@ -245,13 +317,21 @@ describe("display locale", () => {
         (value) => value,
         "overview",
       );
-      for (const key of ["read", "render", "cancel", "delete"] as const) {
+      for (const key of [
+        "read",
+        "render",
+        "cancel",
+        "delete",
+        "prepareFonts",
+      ] as const) {
         const label = t[`${key}Scope`];
         const hint = t[`${key}Hint`];
         expect(approval).toContain(label);
         expect(approval).toContain(hint);
         expect(overview).toContain(label);
-        expect(overview.includes(hint)).toBe(key === "delete");
+        expect(overview).toContain(
+          `<span>${label}</span><small>${hint}</small>`,
+        );
       }
     },
   );
@@ -275,6 +355,12 @@ describe("display locale", () => {
   it.each(translatedLocales)(
     "checks translated interface messages in %s",
     async (locale) => {
+      const { sessionReload, reloadPage } = siteCatalog(locale);
+      expect(appCatalog(locale).reloadThePageToRefreshYour).toBe(sessionReload);
+      expect(adminCatalog(locale).reloadThePageToRefreshYour).toBe(
+        sessionReload,
+      );
+      expect(reloadPage).not.toBe(siteCatalog("en").reloadPage);
       for (const [name, read] of Object.entries({
         appCatalog,
         adminCatalog,
@@ -289,9 +375,16 @@ describe("display locale", () => {
       })) {
         checkCatalog(name, read("en"), read(locale));
       }
-      expect(cliCatalog(locale).connectionMenu).not.toBe(
-        cliCatalog("en").connectionMenu,
-      );
+      const connectionActions = [
+        "connectionAdd",
+        "connectionDefault",
+        "connectionImport",
+        "connectionRemove",
+        "connectionExit",
+      ] as const;
+      expect(
+        connectionActions.map((key) => cliCatalog(locale)[key]),
+      ).not.toEqual(connectionActions.map((key) => cliCatalog("en")[key]));
       checkCatalog("editor controls", editorChrome.en, editorChrome[locale]);
       checkCatalog("connection", browserMessages.en, browserMessages[locale]);
       expect(adminCatalog(locale).dailyMath).toContain("_");
@@ -352,7 +445,62 @@ describe("display locale", () => {
   );
 
   it.each(displayLocales)(
-    "keeps count labels independent of the number in %s",
+    "inflects project counts and deletion messages in %s",
+    (locale) => {
+      const app = appCatalog(locale);
+      const rules = new Intl.PluralRules(locale);
+      for (const key of [
+        "projectRevisionCount",
+        "storageResultsQuestion",
+        "storageRevisionsQuestion",
+        "storageDeleteResults",
+        "storageDeleteRevisions",
+        "storageWorking",
+        "storageDone",
+        "storageLoseTex",
+      ] as const) {
+        for (const count of [0, 1, 2, 5, 11, 21, 22, 25, 50]) {
+          const category = rules.select(count);
+          const selected = projectCountKey(key, count, rules);
+          expect(selected).toBe(
+            key +
+              (category === "one" ? "One" : category === "few" ? "Few" : ""),
+          );
+          expect(parameters(app[selected])).toEqual(["{count}"]);
+          expect(app[selected]).not.toMatch(/[（(]\{count\}[）)]/);
+        }
+      }
+      expect(app.sourceFileNameColumn).not.toBe(app.sourceFileName);
+    },
+  );
+
+  it.each([
+    ["en", 1, "Delete 1 revision?"],
+    ["en", 2, "Delete 2 revisions?"],
+    ["cs", 2, "Smazat 2 revize?"],
+    ["cs", 5, "Smazat 5 revizí?"],
+    ["ru", 21, "Удалить 21 версию?"],
+    ["ru", 22, "Удалить 22 версии?"],
+    ["ru", 25, "Удалить 25 версий?"],
+    ["pl", 1, "Usunąć 1 wersję?"],
+    ["pl", 21, "Usunąć 21 wersji?"],
+    ["pl", 22, "Usunąć 22 wersje?"],
+  ] as const)(
+    "asks for confirmation in %s for %i revisions",
+    (locale, count, question) => {
+      const key = projectCountKey(
+        "storageRevisionsQuestion",
+        count,
+        new Intl.PluralRules(locale),
+      );
+      expect(appCatalog(locale)[key].replace("{count}", String(count))).toBe(
+        question,
+      );
+    },
+  );
+
+  it.each(displayLocales)(
+    "keeps uninflected count labels independent of the number in %s",
     (locale) => {
       // These templates only interpolate. They cannot inflect a noun after the number.
       const categories = new Intl.PluralRules(locale).resolvedOptions()
@@ -364,8 +512,6 @@ describe("display locale", () => {
       for (const message of [
         app.historyDays,
         app.countRevisionsDate,
-        app.projectRevisionCount,
-        app.storageLoseTex,
         app.cleanupDeletePage,
         app.cleanupPageMore,
         app.cleanupPageLast,
@@ -517,6 +663,11 @@ describe("display locale", () => {
   });
 
   it("provides all 18 editor catalogs with matching message parameters and CodeMirror phrases", async () => {
+    expect(english.file).toBe("Files");
+    expect(adminCatalog("en").files).toBe(english.file);
+    expect(appCatalog("en").files).toBe(english.file);
+    expect(adminCatalog("en").file).toBe("File");
+    expect(adminCatalog("en").language).toBe("Languages");
     const root = new URL(
       "../apps/admin-web/src/editor/locales/",
       import.meta.url,
@@ -545,6 +696,8 @@ describe("display locale", () => {
         default: EditorCatalog;
       };
       checkCatalog(name, english, catalog.messages);
+      expect(catalog.messages.file, name).toBe(adminCatalog(name).files);
+      expect(catalog.messages.file, name).toBe(appCatalog(name).files);
       checkCatalog(name, keyedBySource(japanese.phrases), catalog.phrases);
       expect(catalog.messages.saveRevision).toBe(
         appCatalog(name).saveARevision,
@@ -555,12 +708,162 @@ describe("display locale", () => {
     }
   });
 
+  it.each(displayLocales)(
+    "keeps font events and status messages distinct in %s",
+    (locale) => {
+      const admin = adminCatalog(locale);
+      const app = appCatalog(locale);
+      const setup = setupTexts(locale);
+      expect(admin.findMyFonts.trim()).not.toBe("");
+      expect(admin.findMyFonts).not.toMatch(/MCP|render:/);
+      expect(admin.findMyFonts.length).toBeLessThan(
+        admin.preparePrivateFonts.length,
+      );
+      expect(admin.texSecurityAwaitingEvidence).not.toMatch(/evidence|証拠/i);
+      const events = kinds.filter((key) => key.startsWith("font_"));
+      expect(events).toEqual([
+        "font_unavailable",
+        "font_update_available",
+        "font_license_changed",
+        "font_security_issue",
+        "font_original_damaged",
+        "font_compatibility_changed",
+        "font_auto_update_failed",
+        "font_auto_repair_failed",
+      ]);
+      for (const key of events) expect(setup[key], key).toBe(admin[key]);
+      // A restore pause is a status, separate from the notification kinds.
+      const labels = events.map((key) => admin[key]);
+      expect(admin.fontsourcePaused).toContain("Fontsource");
+      expect(setup.restoreFontsourcePaused).toContain("Fontsource");
+      const adminFontMessages = [...labels, admin.fontsourcePaused];
+      const message = createAdminMessage(admin);
+      for (const key of ["fontRecentTargets", "fontHistoryLimit"] as const)
+        expect(message(key, { count: 10 })).toContain("10");
+      const setupFontMessages = [
+        ...events.map((key) => setup[key]),
+        setup.restoreFontsourcePaused,
+      ];
+      expect(adminFontMessages).toHaveLength(9);
+      expect(setupFontMessages).toHaveLength(9);
+      for (const group of [
+        adminFontMessages,
+        setupFontMessages,
+        [admin.fontRecentTargets, admin.fontHistoryLimit, admin.fontRecent],
+        [admin.fontVersionState, admin.role, admin.status],
+        [
+          admin.fontPreparation,
+          admin.fontValidation,
+          admin.fontInterrupted,
+          admin.fontCancelled,
+        ],
+        [
+          admin.httpsSetupPending,
+          admin.httpsReloadPending,
+          admin.httpsClear,
+          admin.httpsUnavailable,
+        ],
+        [
+          admin.texSecurityAwaitingEvidence,
+          admin.texSecurityNoApplicableAdvisory,
+          admin.texSecurityBaseUnidentified,
+          admin.texSecurityUpdateApplied,
+          admin.texAdvisoryFailed,
+          admin.texFixFailed,
+        ],
+        [
+          admin.fontActive,
+          admin.fontLastGood,
+          admin.fontPinned,
+          admin.fontStaged,
+          admin.fontRetained,
+          admin.fontRetired,
+        ],
+        [app.fontVersionsUnknown, app.notRecorded, app.noExtraFontsSaved],
+        [
+          app.fontMissingGlyphs,
+          app.fontAbsent,
+          app.fontChoose,
+          app.fontNoDiagnosis,
+          app.fontTexAdvice,
+        ],
+      ]) {
+        expect(new Set(group).size, group.join(" / ")).toBe(group.length);
+        for (const text of group) expect(text).not.toMatch(/[・·]/);
+      }
+      expect(app.fontSample).not.toMatch(/32|UTF-16|Runtime/);
+      expect(app.fontSampleLimit).toContain("32");
+      expect(app.fontSampleLimit).not.toMatch(/UTF-16|Runtime/);
+      expect(app.unavailableDeadline).not.toBe(app.originalDeadline);
+    },
+  );
+
+  it("uses the Admin font policy and destination in every setup language", () => {
+    for (const locale of displayLocales) {
+      const setup = setupTexts(locale);
+      const admin = adminCatalog(locale);
+      expect(admin.fontCollection, locale).not.toBe(admin.fontFixedCollection);
+      expect(admin.fontFixedCollection, locale).toContain(admin.fontCollection);
+      expect(setup.fontPolicy, locale).toBe(admin.fontUpdatesOff);
+      expect(setup.fontAuthorization, locale).toBe(admin.fontAuthorization);
+      expect(setup.fontSafety, locale).toBe(admin.fontSafety);
+      expect(setup.fontRetirementCheck, locale).toBe(admin.fontRetirementCheck);
+      expect(setup.fontArchiveCheck, locale).toBe(admin.fontArchiveCheck);
+      expect(setup.fontDelivery, locale).toBe(admin.fontDelivery);
+      expect(admin.fontRetirementCheck, locale).toContain("30");
+      expect(admin.fontSaved, locale).not.toMatch(/[（(]/);
+      expect(
+        new Set([
+          admin.fontUpdatesOff,
+          admin.fontAuthorization,
+          admin.fontSafety,
+          admin.fontRetirementCheck,
+          admin.fontArchiveCheck,
+          admin.fontDelivery,
+          admin.fontSaveOnly,
+        ]).size,
+        locale,
+      ).toBe(7);
+      if (locale === "ja" || locale === "en") {
+        expect(admin.fontAuthorization).not.toMatch(
+          /個別の許可|separate authorization/,
+        );
+        expect(admin.fontUploadProtection).toMatch(
+          locale === "ja" ? /読み取り/ : /reading the fonts/,
+        );
+        expect(admin.fontUploadProtection).not.toMatch(/送信|upload/i);
+        expect(admin.fontArchiveCheck).toMatch(
+          locale === "ja" ? /同じ書庫/ : /same archive/,
+        );
+        expect(admin.fontDelivery).toMatch(
+          locale === "ja" ? /送信に失敗/ : /Upload failures/,
+        );
+        expect(admin.fontFixedCollection).toContain(
+          locale === "ja" ? "固定値" : "fixed value",
+        );
+        expect(setup.fontPolicy).not.toMatch(
+          /配布元は未設定|自動修復は無効|Sources are not configured|automatic repair are disabled/,
+        );
+        expect(admin.fontStored).not.toMatch(
+          /更新は無効|Updates remain disabled/,
+        );
+      }
+      expect(setup.fontAdmin, locale).toContain(
+        admin.fonts + " → " + admin.fontFetchHeading,
+      );
+      expect(setup.fontCli, locale).toContain("admin:system:read");
+    }
+  });
+
   it("matches the setup catalog keys and message parameters in all 18 languages", async () => {
     const setupEnglish = setupTexts("en");
     for (const locale of displayLocales) {
       const path = `../deploy/scripts/setup-locales/${locale}.json`;
       const file = await readFile(new URL(path, import.meta.url), "utf8");
       const messages = JSON.parse(file) as Catalog;
+      expect(messages.queuedJobs, locale).toBe(
+        adminCatalog(locale).maximumQueueLength,
+      );
       expect(file.match(/^\s*"([^"]+)":/gm), locale).toHaveLength(
         Object.keys(messages).length,
       );

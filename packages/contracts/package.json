@@ -23,6 +23,18 @@
       "types": "./dist/font-upload.d.ts",
       "import": "./dist/font-upload.js"
     },
+    "./personal-font-tool": {
+      "types": "./dist/personal-font-tool.d.ts",
+      "import": "./dist/personal-font-tool.js"
+    },
+    "./font-preparation": {
+      "types": "./dist/font-preparation.d.ts",
+      "import": "./dist/font-preparation.js"
+    },
+    "./font-supply": {
+      "types": "./dist/font-supply.d.ts",
+      "import": "./dist/font-supply.js"
+    },
     "./draft-replies": {
       "types": "./dist/draft-replies.d.ts",
       "import": "./dist/draft-replies.js"

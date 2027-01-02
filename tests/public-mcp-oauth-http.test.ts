@@ -106,6 +106,7 @@ describe("central OAuth HTTP protocol", () => {
         });
         expect(discovery.scopes_supported).toContain("mcp:cancel");
         expect(discovery.scopes_supported).toContain("mcp:delete");
+        expect(discovery.scopes_supported).toContain("mcp:fonts:prepare");
 
         const registration = await gateway.fetch(
           post(

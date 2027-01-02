@@ -1,4 +1,5 @@
 {
+  "Missing permissions ({missing}). Ask an administrator to issue a new render API key with {required} and configure Local MCP to use it.": "Недостаточно прав ({missing}). Запросите у администратора новый ключ API рендеринга с правами {required} и укажите его в Local MCP.",
   "Accepted fields": "Допустимые поля",
   "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.": "Для поиска проекта пропустите project и sources. Сверьте displayName и передайте nextCursor как cursor для продолжения. project фильтрует исходники только при sources=true.",
   "Chunk does not match the accepted Source data or offset": "Данные или смещение блока не совпадают с принятым исходным файлом",
@@ -398,11 +399,19 @@
   "a string matching the pattern in tools/list": "строку по образцу из tools/list",
   "the format shown in tools/list": "формат из tools/list",
   "Use letters, digits, spaces and . _ + - without a leading or trailing space": "Используйте буквы, цифры, пробелы и знаки . _ + - без пробелов в начале и в конце.",
+  "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:": "Разрешённая папка не найдена. Создайте папку или подключите её диск и повторите попытку. Папка:",
   "The operation failed.": "Операция не выполнена.",
   "Check the status before retrying.": "Перед повтором проверьте состояние.",
   "If acceptance is uncertain, repeat the same request with the same key within 24 hours.": "Если приём не подтверждён, повторите тот же запрос с тем же ключом в течение 24 часов.",
   "The client did not cancel this job.": "Клиент не отменял это задание.",
   "This resource is invalid or unavailable.": "Ресурс неверен или недоступен.",
   "Use the protected download link.": "Используйте защищённую ссылку для скачивания.",
-  "The files changed or expired. Request a new link with {tool}.": "Файлы изменились или истекли. Получите новую ссылку с помощью {tool}."
+  "The files changed or expired. Request a new link with {tool}.": "Файлы изменились или истекли. Получите новую ссылку с помощью {tool}.",
+  "Cannot reach the font provider. Try again later.": "Нет связи с поставщиком шрифта. Повторите позже.",
+  "Font downloads are busy. Try again later.": "Слишком много запросов. Повторите позже.",
+  "Font not found. Choose another font.": "Шрифт не найден. Выберите другой.",
+  "The font download is too large.": "Загрузка слишком велика. Выберите шрифт меньшего размера.",
+  "The font failed safety checks.": "Шрифт не прошёл проверку безопасности. Выберите другой.",
+  "Font downloads are not allowed.": "Этой учётной записи запрещено скачивать шрифты.",
+  "Two files have the same name. Choose files with different names.": "У двух файлов одинаковые имена. Выберите файлы с разными именами."
 }

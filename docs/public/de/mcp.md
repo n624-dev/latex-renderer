@@ -4,10 +4,10 @@ category: KI und MCP
 title: KI-Verbindungen (Diese Website)
 description: Verbinden Sie Remote MCP über OAuth oder arbeiten Sie mit Local MCP direkt mit lokalen Dateien.
 navOrder: 45
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "75dd21bff51b"
-translatedFrom: "604efe4c6957"
+revision: "d228c898fda1"
+translatedFrom: "62b7e0f30181"
 ---
 
 Folgen Sie dieser Anleitung, wenn Sie ein Konto auf dieser Website haben. [KI-Verbindungen (Eigener Server)](/de/docs/ai-connections/)
@@ -33,6 +33,7 @@ Voreingestellt sind `mcp:read` und `mcp:render`.
 - **Dokumente erstellen, bearbeiten und konvertieren** (`mcp:render`) — Die App kann auch Dateien im Dokument hinzufügen und entfernen.
 - **Abbrechen von Konvertierungen erlauben** (`mcp:cancel`) — Die App kann wartende und laufende Konvertierungen abbrechen.
 - **Löschen von Projekten und Konvertierungsergebnissen erlauben** (`mcp:delete`) — Die App kann auch Revisionen löschen, die Aufbewahrungsdauer der Ergebnisse ändern und die endgültige Version festlegen.
+- **Persönliche Schriftarten herunterladen und registrieren** (`mcp:fonts:prepare`) — Die App kann bei Google Fonts und anderen Anbietern Schriften suchen und für Sie persönlich hinzufügen. Ohne diese Auswahl erscheinen die zugehörigen Werkzeuge nicht in der Liste. Standardmäßig deaktiviert.
 
 In Renderer können Sie das Abbrechen von Aufträgen und das Löschen gespeicherter Projekte und Ergebnisse einzeln erlauben. Beide Optionen sind anfangs aus. Zum Löschen ist Lese- oder Renderzugriff nötig. Sie können ihn gleichzeitig gewähren. Verbinden Sie sich erneut, um Rechte hinzuzufügen. Nur erlaubte Werkzeuge werden angezeigt. Aktualisieren Sie bei Bedarf die Liste in der App. Wenn Sie eine Berechtigung auswählen sollen, gehen Sie zurück und wählen Sie eine aus.
 
@@ -156,6 +157,7 @@ Teilen Sie der Administration bei Rückfragen mit, ob Registrierung, Anmeldung, 
 > - **Identität und Berechtigungen.** `get_profile` gibt nur eine stabile, undurchsichtige Benutzerkennung zurück. Sie bleibt nach Tokenerneuerung oder Neuverbindung erhalten und enthält weder E-Mail-Adresse noch Anzeigenamen. Jedes Werkzeug gibt seine OAuth-Berechtigungsbereiche in der Auflistung an und prüft sie bei der Ausführung.
 > - **Projekte und Revisionen.** Erstellen Sie das Ziel mit `create_project` und speichern Sie die vorbereiteten Quellen mit `attach_project_revision` als feste Revision. Überarbeiten Sie diese mit `update_project_file` oder `delete_project_file`, um neue Quellen und Revision gemeinsam zu speichern und die vorige Revision zu behalten. `render_project_revision` erstellt die Umwandlung mit Verknüpfung zum Verlauf. Web, CLI und öffentliche API teilen die Projekte des Benutzers. Der Ablauf ist mit temporären Quellen und Aufträgen kombinierbar. Löschen Sie nur auf ausdrücklichen Benutzerwunsch.
 > - **Frühes PDF und SVG-Wiederholungen.** Laden Sie das PDF herunter, sobald es fertiggestellt ist. `stages.pdf` und `stages.svg` zeigen die Ergebnisse der einzelnen Phasen, der Auftragsstatus das Gesamtergebnis. Scheitert nur SVG, wiederholt `retry_svg_render` die Extraktion mit unverändertem PDF, Auftrag und Quellen. Verwenden Sie dieselbe `idempotencyKey` zum erneuten Senden derselben Anfrage und eine neue für einen weiteren Versuch. Es sind höchstens 8 Versuche einschließlich des ersten möglich, ohne die PDF-Aufbewahrung zu verlängern. Bei älteren Aufträgen ohne Kontrollpunkt verwenden Sie `retry_render`. Geben Sie in `get_render_diagnostics` für `stage` den Wert `pdf` oder `svg` an, um das Protokoll der jeweiligen Phase zu lesen. Ohne Angabe hat der SVG-Fehler Vorrang.
+> - **`create_render`** Rendert `inlineSource` (kurzes LaTeX). Alternativ sind eine eigene `sourceId` oder eine auf den Eigentümer beschränkte `sourceRef` möglich. Lokale Dateisystempfade sind unzulässig. `inlineSource` erlaubt bis zu 65.536 Byte UTF-8-TeX. Größere Eingaben oder mehrere Dateien erfordern `create_source` oder einen Upload in Teilen. `outputs` ist eine optionale Liste mit Standardwert `["pdf"]`. `pdf` ist Pflicht, `svg` optional. Keine Duplikate.
 > - Bei `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` stellen gleiche Eingaben und derselbe `idempotencyKey` binnen 24 Stunden das Ergebnis wieder her. Danach gilt bis Tag sieben `IDEMPOTENCY_EXPIRED`. Für neue Vorgänge neue Schlüssel verwenden. `retry_render` funktioniert bei abgelaufenem Auftrag mit verfügbarer Quelle. Bei `STORAGE_PRESSURE` (`503`) Speicher freigeben.
 > - **Vorschauen und Ressourcen.** Zunächst wird nur die erste Seite erzeugt. Weitere Seiten fordern Sie mit `get_render_preview` oder der Vorschauressource an. Wird eine Seite vorbereitet, fragen Sie dieselbe Seite desselben Auftrags erneut an. Ältere Aufträge mit bereits vollständig erzeugten Seiten werden unterstützt. `previewPages` und der `pageCount` des PDF zeigen die Gesamtzahl. Die Dateiliste enthält tatsächliche Größen und SHA-256-Werte nur für vorhandene Dateien. Geeignete Clients können vollständige PDFs, Protokolle und SVGs über Ressourcen abrufen. Siehe [MCP-Ergebnisse und Ressourcen](/de/docs/reference/#mcpの結果とresource).
 > - **Ablauf und Umgebungssuche.** Ohne das Web zu öffnen, können Sie `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` oder `get_render_preview` → Quellen überarbeiten → `retry_render` oder erneut umwandeln → Ressource lesen ausführen. Der Weblink dient zur Einsicht durch Personen. Verfügbare Satzmotoren und Ausgabeformate zeigt `get_renderer_capabilities`. Der Standard ist `lualatex`. Paket- und Schriftartensuche liefern bis zu 50 Treffer und nur bei weiteren Treffern einen Cursor.
@@ -184,6 +186,8 @@ Nach der automatischen Bereinigung bleiben Aufträge bis zum Ablauf der Aufbewah
 | [KI-Verbindungen](/de/docs/ai-connections/) | Freigabe je Verbindung | Dokumente erstellen, rendern und herunterladen |
 
 Prüfen Sie die Werkzeugliste und `get_renderer_capabilities`. Lokal zeigt der Bericht Verfügbarkeit und Alternativen. Ohne Bericht ist die Unterstützung unklar. Jeder aktive Rendering-Schlüssel kann ihn lesen. Laufzeit und ZIP-Grenzen erfordern `render:create`, weitere Funktionen die unten genannten Rechte.
+
+`render:fonts:prepare` — Local MCP darf nur private Schriften des Schlüsselinhabers abrufen und registrieren. Ohne Auswahl bleibt das Werkzeug in der Liste ausgeblendet. Zusätzlich sind `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` erforderlich. Durch Schlüsselwechsel, Updates oder erneutes Verbinden erhalten bestehende Schlüssel diese Berechtigung nicht. [Geänderte Berechtigungen seit v1.12.2 Stable](/de/docs/updates/#permission-changes)
 
 ## Mit lokalen Dateien arbeiten {#ローカルファイルを直接扱う}
 
@@ -278,6 +282,14 @@ Beim Umbenennen eines Projekts oder Aufheben des Schutzes einer Revision ist `de
 
 ## Zusätzliche Schriften {#追加フォント}
 
+**`prepare_personal_fonts`** — `search` sucht nach Namen oder GitHub-Inhaber/Repository. `select` prüft den Index ab 0 und bei Fontsource das `subset`. `confirm` registriert mit den neuesten Werten für `reference` und `digest` zum privaten Gebrauch. `result` liefert `fontIds` für die Konvertierung.
+
+Remote MCP und öffentliches MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Downloads erfordern die Freigabe durch die Administration und Ihre ausdrückliche Auswahl. Sie können Schriften nur für sich selbst hinzufügen. Nach dem Verbinden ist keine weitere Freigabe auf einer separaten Seite nötig.
+
+Google Fonts, GitHub Releases, Fontsource — [Schriftarten und Voraussetzungen](/de/docs/server-setup/#font-status)
+
 In Local MCP zeigt `operationAvailability` die Verfügbarkeit der Suche in der Laufzeitumgebung (`search_fonts`), der Liste und Details registrierter Schriften (`search_fonts.registered`) und der Abhängigkeitsprüfung (`search_fonts.check`). Rufen Sie jeweils `search_fonts` auf.
 
 Mit collection=registered ohne query erhalten Sie IDs für fontIds. `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). Verwenden Sie beim öffentlichen Gateway in `fontIds` die Referenzen aus derselben Verbindung.
@@ -293,6 +305,8 @@ Regular und Bold derselben Familie können in separaten Dateien liegen. Datei- u
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 Rufen Sie zur Schriftprüfung `search_fonts` mit `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` oder `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` auf und lesen Sie `report`.
+
+Ergänzen Sie `check` um `"diagnosis":{"characters":"A字"}`. Die Ergebnisse stehen in derselben Reihenfolge in `report.diagnosis.items`. Der Beispieltext ist optional (maximal 32 UTF-16-Codeeinheiten). Prüfen Sie bei `tex_environment` die TeX-Umgebung. Es werden keine Schriften heruntergeladen oder ausgewählt. `check_fonts` prüft nur die Namen installierter Schriften.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

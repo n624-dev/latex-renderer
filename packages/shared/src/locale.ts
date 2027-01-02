@@ -261,3 +261,170 @@ export function sourceSearchNotice(
     .filter(Boolean)
     .join(locale === "ja" || locale === "zh-CN" ? "" : " ");
 }
+
+// Browsers disagree on these names, or give only the offset.
+const zoneNames = new Map([
+  ["Asia/Tokyo", "JST"],
+  ["Asia/Seoul", "KST"],
+]);
+
+/** Names a time zone with its offset, such as `JST (GMT+9)`. Zones without a
+ * common short name show the offset alone. */
+export function timeZoneLabel(
+  locale: string,
+  date = new Date(),
+  timeZone?: string,
+): string {
+  const part = (language: string, timeZoneName: "short" | "shortOffset") =>
+    new Intl.DateTimeFormat(language, {
+      ...(timeZone === undefined ? {} : { timeZone }),
+      timeZoneName,
+    })
+      .formatToParts(date)
+      .find(({ type }) => type === "timeZoneName")?.value ?? "";
+  const zone = new Intl.DateTimeFormat(locale, {
+    ...(timeZone === undefined ? {} : { timeZone }),
+  }).resolvedOptions().timeZone;
+  const offset = part("en", "shortOffset");
+  const regionalName = zoneNames.get(zone);
+  if (regionalName) return `${regionalName} (${offset})`;
+  if (offset === "GMT+9") return offset;
+  // English regions name the zones that they use themselves.
+  const name = [locale, "en-US", "en-GB", "en-AU", "en-IN"]
+    .map((language) => part(language, "short"))
+    .find((value) => value && !/\d/.test(value));
+  if (!name) return offset;
+  return /^(?:GMT|UTC)$/.test(name) ? name : `${name} (${offset})`;
+}
+
+const zoneMessages: Record<DisplayLocale, string> = {
+  en: "Times in {zone}",
+  cs: "Časy v {zone}",
+  da: "Tider i {zone}",
+  de: "Zeitzone {zone}",
+  es: "Horas en {zone}",
+  fi: "Aikavyöhyke {zone}",
+  fr: "Heures en {zone}",
+  it: "Orari in {zone}",
+  ja: "日時は{zone}",
+  ko: "시간대 {zone}",
+  nl: "Tijden in {zone}",
+  no: "Tider i {zone}",
+  pl: "Strefa czasowa {zone}",
+  pt: "Horas em {zone}",
+  ru: "Часовой пояс {zone}",
+  sv: "Tider i {zone}",
+  tr: "Saat dilimi {zone}",
+  "zh-CN": "时区为 {zone}",
+};
+
+// Keep the same key for a whole zone across independently loaded page bundles.
+// A change of clocks can give two different instants the same wall time.
+function zoneKey(locale: string, timeZone?: string) {
+  const year = new Date().getUTCFullYear();
+  const key = JSON.stringify([locale, timeZone, year]);
+  if (cached?.key === key) return cached;
+  const offset = new Intl.DateTimeFormat("en", {
+    ...(timeZone === undefined ? {} : { timeZone }),
+    timeZoneName: "shortOffset",
+  });
+  const at = (date: Date) =>
+    offset.formatToParts(date).find((p) => p.type === "timeZoneName")?.value;
+  const samples = [0, 6].map((month) => new Date(Date.UTC(year, month, 15)));
+  const names = new Map(
+    samples.map((d) => [at(d), timeZoneLabel(locale, d, timeZone)]),
+  );
+  const marks = names.size === 1 ? [""] : ["①", "②"];
+  const label = [...names.values()]
+    .map((name, i) => [marks[i], name].filter(Boolean).join(" "))
+    .join(", ");
+  const suffix = (instant: Date) => {
+    const value = at(instant);
+    const index = [...names.keys()].indexOf(value);
+    // An unusual historical or temporary offset must never be assigned the wrong key.
+    const mark = index < 0 ? value : marks[index];
+    return mark ? " " + mark : "";
+  };
+  cached = { key, label, suffix };
+  return cached;
+}
+let cached:
+  { key: string; label: string; suffix: (date: Date) => string } | undefined;
+
+export function dateZone(locale: string, timeZone?: string) {
+  const message = zoneMessages[matchDisplayLocale(locale) ?? "en"];
+  return message.replace("{zone}", zoneKey(locale, timeZone).label);
+}
+
+export function displayTime(
+  value: string | number | Date,
+  locale: string,
+  timeZone?: string,
+  precision: "minute" | "second" | "day" = "minute",
+): string | undefined {
+  const instant = new Date(value);
+  if (!Number.isFinite(instant.getTime())) return;
+  try {
+    const day = precision === "day";
+    const text = new Intl.DateTimeFormat(locale, {
+      ...(day
+        ? { timeZone: "UTC" }
+        : timeZone === undefined
+          ? {}
+          : { timeZone }),
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      ...(!day && { hour: "2-digit", minute: "2-digit" }),
+      ...(precision === "second" && { second: "2-digit" }),
+    }).format(instant);
+    return day ? text : text + zoneKey(locale, timeZone).suffix(instant);
+  } catch {
+    return;
+  }
+}
+
+export function formatDate(
+  value: string | number | Date | null | undefined,
+  locale: string,
+  mode: "minute" | "log" = "minute",
+) {
+  return value == null
+    ? "—"
+    : (displayTime(
+        value,
+        locale,
+        undefined,
+        mode === "log" ? "second" : "minute",
+      ) ?? "—");
+}
+
+/** Native datetime-local controls take wall time, independent of the UI language. */
+export function localInputValue(date: Date) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
+}
+
+// Interpret an entered wall time exactly as the form submission does.
+export function inputZoneMark(value: string, locale: string) {
+  const instant = new Date(value);
+  return Number.isFinite(instant.getTime())
+    ? zoneKey(locale).suffix(instant).trim()
+    : "";
+}
+
+// Terminal confirmation retains the original UTC timestamp including milliseconds.
+export function terminalFontExpiry(value: number, locale: string) {
+  return new Intl.DateTimeFormat(locale, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    fractionalSecondDigits: 3,
+    timeZoneName: "short",
+    timeZone: "UTC",
+  }).format(value);
+}

@@ -41,6 +41,7 @@ import {
 import { standaloneSmokeArgs } from "../standalone-fixture.mjs";
 import { transitionBaselineTag } from "../update-baseline.mjs";
 import { retryCiMutation } from "../retry-ci-mutation.mjs";
+import { stage } from "./transition-stage.mjs";
 import { prepareUnregisteredRuntime } from "../host-runtime.mjs";
 import {
   listBackupArchives,
@@ -48,6 +49,10 @@ import {
 } from "../../scripts/backup-retention.mjs";
 import { UpdaterSlots } from "../../scripts/updater-slots.mjs";
 import { RecoveryStore } from "../../scripts/update-recovery.mjs";
+import {
+  requireRegularVerifier,
+  servingBinding,
+} from "./https-builds-guest.mjs";
 
 const app = "/opt/latex-renderer";
 const current = app + "/current";
@@ -61,7 +66,40 @@ const image = "latex-renderer-image-manager.service";
 const local = "/usr/local/bin/gh";
 const system = "/usr/bin/gh";
 const sentinel = "/var/lib/latex-renderer/storage/update-e2e-sentinel";
-export const stage = (name) => writeFile("/run/transition-stage", name);
+export { stage };
+
+// Keep the installed smoke script and its cleanup trap intact. Only the
+// script's fixed checkpoints may leave either dedicated guest.
+const smokeChecks = new Map([
+  ["Production smoke check: local-credentials-cleanup", "credentials-cleanup"],
+  ["Production smoke check: local-credentials-create", "credentials-create"],
+  ["Production smoke check: client-login", "login"],
+  ["Production smoke check: render-and-preview", "render"],
+  ["Production smoke check: artifact-verification", "artifacts"],
+  ["Production smoke check: job-cleanup", "job-cleanup"],
+  ["Production smoke credential revocation failed", "revocation"],
+]);
+
+export async function rehearsalSmoke(run, mark, phase) {
+  assert(["https-trial-smoke", "config-smoke"].includes(phase));
+  await mark(phase);
+  try {
+    run("/usr/bin/env", standaloneSmokeArgs, {
+      stdio: ["ignore", "ignore", "pipe"],
+      encoding: "utf8",
+    });
+    return;
+  } catch (error) {
+    if (typeof error?.stderr === "string") {
+      const line = error.stderr
+        .split(/\r?\n/)
+        .findLast((line) => smokeChecks.has(line));
+      if (line) await mark(phase + "-" + smokeChecks.get(line));
+    }
+  }
+  // The child error can contain credentials. Never attach it to the report.
+  throw new Error("Installed rehearsal smoke failed");
+}
 const mode = process.env.TRANSITION_MODE;
 const tag = transitionBaselineTag();
 export const baseline = {
@@ -304,11 +342,13 @@ export async function pauseTransition({
   run,
   slots,
   target,
+  httpsBuilds,
   fixture,
   data,
   maintenance,
   baseline: published,
 }) {
+  const serving = servingBinding(httpsBuilds, process.env);
   const { state } = await verifySelectedUpdater(slots, baseline);
   await stage("installed-latest");
   await checkAutomaticPolicy(run, published, "up-to-date");
@@ -329,8 +369,11 @@ export async function pauseTransition({
     await assert.rejects(lstat(app + "/host-runtime"), { code: "ENOENT" });
   }
   await stage("fence");
-  await rename(local, system);
-  if (mode === "classic") await symlink(system, local);
+  if (serving) await requireRegularVerifier();
+  else {
+    await rename(local, system);
+    if (mode === "classic") await symlink(system, local);
+  }
   // Stop the public process after its durable fence, before the first
   // policy publication. No installed file or production code path changes.
   await retryHostJob((options) =>
@@ -381,6 +424,7 @@ with subprocess.Popen(["${cli}", "server", "update-preflight"]) as child:
     "/etc/latex-renderer/ci/transition.json",
     JSON.stringify({
       before,
+      serving,
       data,
       schema: fixture.schema,
       fixtureHash: hash(JSON.stringify(fixture)),
@@ -394,11 +438,12 @@ with subprocess.Popen(["${cli}", "server", "update-preflight"]) as child:
     managedLatest: "unavailable",
     before: before.units,
     version: output("/usr/bin/dpkg-query", "-W", "-f=${Version}", "n624-latex"),
-    verifier: mode === "classic" ? "symlink" : "system",
+    verifier: serving ? "regular" : mode === "classic" ? "symlink" : "system",
+    serving,
   });
 }
 
-async function ready(slots, installed, target) {
+export async function ready(slots, installed, target) {
   const { state } = await verifySelectedUpdater(slots, target);
   const info = await waitForInstalledController(await installedController());
   verifyControllerIdentity(info, installed, state.current, {
@@ -454,7 +499,7 @@ async function rollbackRequest(call, refusal) {
   const { id } = await retryCiMutation(
     () => {
       assert(
-        phaseTimeLeft() > 30_000,
+        phaseTimeLeft() > 90_000,
         "Too little phase time to start rollback",
       );
       return call("/v1/rollback", {}, 202);
@@ -623,7 +668,7 @@ async function verifyLegacyServices(run) {
   await verifyBackup(run);
 }
 
-async function verifyBackup(run) {
+async function verifyBackup(run, automatic = false) {
   const directory = "/var/lib/latex-renderer/backups";
   const before = await listBackupArchives(directory);
   const started = Date.now();
@@ -632,7 +677,27 @@ async function verifyBackup(run) {
   assert.equal(show(create, "Result"), "success");
   const after = await listBackupArchives(directory);
   const verify = "latex-renderer-backup-verify.service";
-  run("/usr/bin/systemctl", ["start", verify]);
+  if (automatic) {
+    // A manual start would hide a missing or broken OnSuccess link.
+    assert(show(create, "OnSuccess").split(/\s+/).includes(verify));
+    const deadline = Date.now() + 10 * 60_000;
+    for (;;) {
+      const state = show(verify, "ActiveState");
+      assert.notEqual(state, "failed");
+      if (state === "inactive") {
+        const receipt = await json(verificationReceiptPath).catch((error) => {
+          if (error.code !== "ENOENT") throw error;
+          return null;
+        });
+        if (Date.parse(receipt?.verifiedAt) >= started) break;
+      }
+      assert(Date.now() < deadline, "Automatic verification did not finish");
+      await delay(500);
+    }
+  } else {
+    // After recovery the predecessor still requires a manual start.
+    run("/usr/bin/systemctl", ["start", verify]);
+  }
   assert.equal(show(verify, "Result"), "success");
   verifyNewBackup(before, after, started, await json(verificationReceiptPath));
 }
@@ -742,7 +807,96 @@ with socket.socket(socket.AF_UNIX) as client:
     }
   }
   const resume = await idleDatabase(run);
-  await withRestoration(() => verifyBackup(run), resume);
+  await withRestoration(() => verifyBackup(run, true), resume);
+}
+
+// Use the installed client and the actual socket policy. Never grant the
+// application account access to the host lock just to test contention.
+function verifyRetirementBackup(run, slot) {
+  const client = String.raw`
+import assert from "node:assert/strict";
+import { open } from "node:fs/promises";
+import { readSync, writeSync } from "node:fs";
+import { createBackupControls } from "./apps/admin-api/dist/routes/backups.js";
+import { installedBackup, confirmedBackup } from "./apps/admin-api/dist/services/font-backup.js";
+import { RendererDatabase, lockdownGeneration } from "./packages/database/dist/index.js";
+import { backupCoordinationDirectory as directory, backupRecords, readWorkRecords } from "./deploy/scripts/management-work.mjs";
+import { withExclusiveBackupRun } from "./deploy/scripts/backup-run-lock.mjs";
+import { withBackupLeaseState } from "./deploy/scripts/backup-source-protection.mjs";
+
+assert(process.getuid() > 0);
+const db = new RendererDatabase("/var/lib/latex-renderer/renderer.sqlite3", { readonly: true });
+const handle = await open(directory, "r");
+try {
+  const host = await installedBackup(directory, db.raw.location(), "/var/lib/latex-renderer/storage");
+  assert(host?.current() && host.verificationDrained());
+  const records = readWorkRecords(backupRecords(directory), host.uid);
+  assert.equal(records.backup?.archiveReady?.readersExited, true, "The installed launcher must leave only the coordinator before upload");
+  assert.equal(records.backupFailure, undefined);
+  const pin = { handle, rootUid: 0, gid: process.getgid() };
+  assert.equal(await withExclusiveBackupRun(directory, pin, async current => {
+    let guard;
+    try {
+      const status = await createBackupControls(0).status(value => { guard = value });
+      assert(guard.current());
+      const check = confirmedBackup(directory, host, lockdownGeneration(db), process.argv[1], status);
+      assert(check?.(), "Automatic verification must match this deployment and work record");
+      return await withBackupLeaseState(directory, (state, held) => {
+        assert.equal(state.hasActiveLease, false);
+        writeSync(1, "held\n");
+        assert.equal(readSync(0, Buffer.alloc(1)), 1);
+        return current() && held() && guard.current() && host.current() && host.verificationDrained() && !!check();
+      });
+    } finally {
+      guard?.release();
+    }
+  }), true);
+} finally {
+  await handle.close();
+  db.close();
+}
+`;
+  run(
+    "/usr/bin/python3",
+    [
+      "-I",
+      "-B",
+      "-S",
+      "-c",
+      String.raw`
+import fcntl, os, pwd, subprocess, sys
+account = pwd.getpwnam("latex-renderer")
+with subprocess.Popen(
+    ["/usr/local/bin/node", "--input-type=module", "--eval", *sys.argv[1:]],
+    cwd="/opt/latex-renderer/current", user=account.pw_uid, group=account.pw_gid,
+    extra_groups=[], env={"PATH": "/usr/local/bin:/usr/bin:/bin"},
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+) as child:
+    try:
+        assert child.stdout.readline() == b"held\n"
+        for path in ("/run/latex-renderer-backup-coordination",
+                     "/run/latex-renderer-backup-coordination/snapshot.lock",
+                     "/run/latex-renderer-mutation/mutation.lock",
+                     "/var/lib/latex-renderer-backup-verification"):
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                raise AssertionError(path)
+            except BlockingIOError:
+                pass
+            finally:
+                os.close(fd)
+        child.communicate(b"1", timeout=15)
+        assert child.returncode == 0
+    finally:
+        if child.poll() is None:
+            child.kill()
+`,
+      client,
+      slot,
+    ],
+    { timeout: 90000 },
+  );
 }
 
 export function verifyNewBackup(before, after, started, receipt) {
@@ -757,13 +911,16 @@ export async function resumeTransition({
   root,
   run,
   target,
+  httpsBuilds,
   maintenance,
   completeDeferredRuntimeRebuild,
 }) {
   const slots = new UpdaterSlots(app + "/updater", 0);
-  const { before, data, schema, fixtureHash } = await json(
+  const { before, data, schema, fixtureHash, serving } = await json(
     "/etc/latex-renderer/ci/transition.json",
   );
+  assert.deepEqual(servingBinding(httpsBuilds, process.env), serving);
+  if (serving) assert.equal(process.env.TRANSITION_PHASE, "apply");
   assert.equal(await readFile(sentinel, "utf8"), data);
   if (process.env.TRANSITION_PHASE === "recovered") {
     await stage("final-boot");
@@ -814,6 +971,30 @@ export async function resumeTransition({
   );
   const fixture = readPredecessorFixture(schema);
   assert.equal(hash(JSON.stringify(fixture)), fixtureHash);
+  if (serving) {
+    const { servePredecessor } = await import("./https-serving-guest.mjs");
+    const result = await servePredecessor({
+      root,
+      run,
+      stage,
+      target,
+      httpsBuilds,
+      maintenance,
+      historical: baselineRoot,
+      fixture,
+      data,
+      completeDeferredRuntimeRebuild,
+    });
+    return evidence(target, "serving-a", result.slot, {
+      serving,
+      result,
+      notify: true,
+      render: true,
+      routesVerified: true,
+      recoveryVerified: true,
+      listenerStopped: true,
+    });
+  }
   const databaseBefore = readRecoveryDatabase(undefined, fixture.job.id);
   let host, resumeTriggers;
   await stage("bootstrap");
@@ -849,13 +1030,72 @@ export async function resumeTransition({
   await completeDeferredRuntimeRebuild();
   await stage("candidate-smoke");
   const slot = await ready(slots, target, target);
+  const configRecovery = process.env.HTTPS_CONFIG_RECOVERY === "true";
+  if (configRecovery) await stage("config-fixture");
   await verifyPredecessorFixture(fixture, await expectedSchema(target.source));
   assert.equal(await readFile(sentinel, "utf8"), data);
-  run("/usr/bin/env", standaloneSmokeArgs);
+  if (configRecovery) await rehearsalSmoke(run, stage, "config-smoke");
+  else run("/usr/bin/env", standaloneSmokeArgs);
+  // Recovery restores the predecessor's Manager state. Keep only the
+  // candidate's public identity in the already bounded applied record.
+  let fontRuntime;
+  if (
+    target.sourceRef &&
+    process.env.INGRESS_REHEARSAL === "false" &&
+    mode === "classic" &&
+    tag === transitionBaselineTag("earliest") &&
+    /^ID=debian$/m.test(await readFile("/etc/os-release", "utf8"))
+  ) {
+    const { captureRuntime } = await import("./font-images.mjs");
+    fontRuntime = await captureRuntime(imageRoot, target.source);
+  }
+  if (configRecovery) await stage("config-resume");
   maintenance.resume();
-  await evidence(target, "applied", slot, { data: true, render: true });
+  if (configRecovery) await stage("config-applied");
+  await evidence(target, "applied", slot, {
+    data: true,
+    render: true,
+    fontRuntime,
+  });
+  if (configRecovery) await stage("config-pause");
   await maintenance.pause();
-  if (idleBackup) await verifyIdleBackup(run);
+  if (process.env.INGRESS_REHEARSAL === "true") {
+    assert(
+      target.sourceRef &&
+        process.env.GITHUB_WORKFLOW_REF?.includes(
+          "/server-update-validation.yml@refs/heads/",
+        ),
+    );
+    let control;
+    if (
+      mode === "classic" &&
+      tag === transitionBaselineTag("earliest") &&
+      process.env.HOSTNAME_ACCEPTANCE === "false" &&
+      /^ID=debian$/m.test(await readFile("/etc/os-release", "utf8"))
+    ) {
+      await stage("https-pair");
+      const { rehearsePair } = await import("./https-pair-guest.mjs");
+      control = await rehearsePair(target, slot, baselineRoot, stage);
+    }
+    await stage("ingress-fixture");
+    const { rehearseIngress } = await import("./ingress-fixture.mjs");
+    if (configRecovery) {
+      await stage("config-context");
+      assert(control);
+      const { recoveryContext } = await import("./https-recovery-guest.mjs");
+      return rehearseIngress(
+        baselineRoot,
+        stage,
+        fixture.owner.id,
+        recoveryContext(target, slot, baselineRoot, control),
+      );
+    }
+    return rehearseIngress(baselineRoot, stage, fixture.owner.id);
+  }
+  if (idleBackup) {
+    await verifyIdleBackup(run);
+    if (target.sourceRef) verifyRetirementBackup(run, slot);
+  }
   await stage("recovery-point");
   const store = new RecoveryStore("/var/lib/latex-renderer-update-recovery");
   const { recovered, retained } = await verifyUpdateRecoveryPoint({

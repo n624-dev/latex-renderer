@@ -101,6 +101,7 @@ const gatewayRouteProbes = [
   ["POST", "/api/v1/fonts/diagnose"],
   ["POST", "/api/v1/fonts/export"],
   ["POST", "/api/v1/fonts/import"],
+  ["POST", "/api/v1/fonts/preparation"],
   ["GET", font],
   ["DELETE", font],
   ["POST", `${font}/share`],

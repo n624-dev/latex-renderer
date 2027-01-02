@@ -4,10 +4,10 @@ category: Oma palvelin
 title: LaTeX Rendererin ylläpito omalla palvelimella
 description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön palvelu päivityksineen ja varmuuskopioineen.
 navOrder: 63
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "7a09202a9dc2"
-translatedFrom: "d4e91e101993"
+revision: "179bd225b956"
+translatedFrom: "c6bf33bd1db8"
 ---
 
 ## Asennusvaihtoehdot {#現在の提供状況}
@@ -77,12 +77,12 @@ Varaa Updaterille 4 GiB vapaata tilaa. Jos lähetät varmuuskopioita, määritä
 
 ### Käyttäjien rekisteröiminen ja avainten myöntäminen {#利用者と-api-キーの発行}
 
-Kun pystyt kirjautumaan omistajana kohteeseen `/admin/`, rekisteröi käyttäjät.
+Kun pystyt kirjautumaan omistajana kohteeseen `/admin/`, rekisteröi käyttäjät. Jos kirjautumistapoja on useita, valitse ensin yksi.
 
 - Jos käytät salasanakirjautumista, kirjoita vähintään 12 merkkiä tai valitse **Luo salasana**. Valitse **Kopioi** ja tallenna salasana turvalliseen paikkaan ennen käyttäjän luomista. Et voi tarkastella sitä myöhemmin.
 - **Cloudflare Access / OIDC** — Lähetä ensin sovelluksen osoite. Valitse kirjautumisen jälkeen **Pyydä käyttöoikeutta**. Tarkista henkilöllisyys kohdassa **Hallinta → Käyttäjät**, valitse rooli ja hyväksy tai hylkää pyyntö. Vain omistaja voi valita tilin nimellä tai sähköpostilla. Liittäminen antaa kaikki tilin oikeudet. Kirjaudu hyväksynnän jälkeen uudelleen. Pyyntö vanhenee 14 päivässä. Odota hylkäyksen jälkeen 7 päivää. Jos pyynnöt ovat poissa käytöstä, valitse käyttäjää luodessasi **Lisää tunnisteella**.
 - **Verkko ja etä-MCP.** Luo käyttäjä kohdassa **Käyttäjät**, rekisteröi valitun kirjautumistavan tunniste ja anna käyttäjälle verkkosovelluksen osoite.
-- **Komentorivi, paikallinen MCP ja HTTP API.** Luo käyttäjään sidottu palvelutili. Myönnä kohdassa **API-avaimet → Myönnä API-avain** käännösavain, jolla on oikeudet `render:create` ja `render:read:own` (etuliite `lrk_...`). Toimita se suojatun kanavan kautta.
+- **Komentorivi, paikallinen MCP ja HTTP API.** Luo käyttäjään sidottu palvelutili. Myönnä kohdassa **API-avaimet → Myönnä API-avain** käännösavain, jolla on oikeudet `render:create` ja `render:read:own` (etuliite `lrk_...`). Toimita se suojatun kanavan kautta. API-avaimet eivät toimi, kun tili on poistettu käytöstä. Kun tili otetaan käyttöön, vanhentumattomat ja peruuttamattomat avaimet toimivat, jos omistaja on aktiivinen.
 
 ### Korvaa API-avain, jonka salaisuutta ei koskaan saatu {#発行済み-api-キーのシークレットを受け取れなかった場合}
 
@@ -141,8 +141,9 @@ Muokkaa tiedostoa `/etc/latex-renderer-mcp-gateway/gateway.env`. Keskeytä uudet
 
 Kun agentti muodostaa yhteyden ulospäin, yhdyskäytävä hakee tiedostot. Jos `GATEWAY_FILE_ORIGINS` puuttuu, vain `https://files.oaiusercontent.com` sallitaan. Tyhjä arvo estää tuonnin. Anna tarkistetut alkuperät pilkuilla erotettuina tai käytä ChatGPT:lle asetusta `GATEWAY_FILE_ORIGINS=*`. Samat [käyttörajat ja estot](#chatgpt-attachments) pätevät. Päivitä työkalut käynnistyksen jälkeen ja kokeile ZIP- ja PDF-tiedostoja.
 
+- [Liitteiden rajat](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Välitys agentin kautta (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - Kutsuilla on yhteiset rajat `GATEWAY_MAX_OPERATIONS` (256 prosessia kohti) ja `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (yleensä 32 profiilia kohti). `0` poistaa kyseisen rajan. Suurenna aiempaa arvoa `GATEWAY_MAX_OPERATIONS=2` tai poista rivi, jos tarvitset yli kaksi kutsua.
-- `GATEWAY_QUEUE_WAIT_MS` sallii yleensä 10000 ms odotusta. `0` hylkää heti. Jonon rajat ovat `GATEWAY_MAX_QUEUED` (yhteensä 16) ja `GATEWAY_MAX_QUEUED_PER_PROFILE` (yleensä 4 profiilia kohti). Kun jono on täynnä tai odotusaika päättyy, yhdyskäytävä palauttaa virheen `gateway_busy`.
+- `GATEWAY_QUEUE_WAIT_MS` sallii yleensä 10000 ms odotusta. `0` hylkää heti. Jonon rajat ovat `GATEWAY_MAX_QUEUED` (yhteensä 16) ja `GATEWAY_MAX_QUEUED_PER_PROFILE` (yleensä 4 profiilia kohti). Kun jono on täynnä tai odotusaika päättyy, yhdyskäytävä palauttaa virheen `gateway_busy`. Raja koskee myös latauksen alkamisen odotusta.
 - Rajan `GATEWAY_ORDINARY_RESPONSE_BYTES` (oletus 160 KiB) ylittävät vastaukset lasketaan kokonaan kiintiöön `GATEWAY_LARGE_BUDGET_BYTES` (oletus 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` rajoittaa yhtä vastausta (esimerkissä 24 MiB). Kun yleinen tai profiilikohtainen raja (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) täyttyy, uudet kutsut ja lukeminen HTTPS-yhteyden ja agentin tiedostokanavan kautta odottavat. Toimintoja voi yhä perua. Jos vastaus varaa suorituspaikan tai muistia, sen toimittamiseen on koosta riippumatta oletuksena 60 sekuntia siitä, kun se on valmis (`GATEWAY_REPLY_DELIVERY_MS`). Katso [palvelujen muistirajat](#service-memory-limits) ja [kaikki asetukset](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` piilottaa suorat lähetykset oletuksena. `test` sallii ne luetelluille profiileille ja `on` kaikille. Molemmat vaativat oikeuden `mcp:render`. Täysillä oikeuksilla työkaluja on oletuksena 74 ja lähetykset käytössä 77. Lataukset ja URL-tuonti ovat erillisiä.

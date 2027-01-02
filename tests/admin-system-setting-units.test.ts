@@ -23,7 +23,20 @@ afterEach(() => vi.unstubAllGlobals());
 const mib = 1024 ** 2;
 
 async function renderSettings(database: RendererDatabase, status: object = {}) {
-  vi.stubGlobal("document", { documentElement: { lang: "en" } });
+  vi.stubGlobal("document", {
+    documentElement: { lang: "en" },
+    querySelector(selector: string) {
+      switch (selector) {
+        case 'meta[name="server-name"]':
+        case 'meta[name="standard-name"]':
+          return { content: "LaTeX Renderer" };
+        case 'link[rel="icon"]':
+          return { href: "https://example.test/favicon.svg" };
+        default:
+          return null;
+      }
+    },
+  });
   const effective = new AdminSystemService({
     database,
     maxQueueLength: 60,
@@ -45,7 +58,7 @@ async function renderSettings(database: RendererDatabase, status: object = {}) {
   const dialogs: { fields?: string }[] = [];
   const input = {
     adminMessage: createAdminMessage(adminCatalog("en")),
-    me: { role: "admin" as const },
+    me: { role: "admin" as const, userId: "user_owner" },
     out,
     err: out,
     ok: out,
@@ -116,11 +129,52 @@ it("shows why scheduled management work waits and when the wait ends", async () 
 });
 
 describe("admin system setting units", () => {
+  it("keeps retention values, defaults and input bounds in their configured units", async () => {
+    const database = new RendererDatabase(":memory:");
+    try {
+      database.migrate();
+      const { effective, html, edit } = await renderSettings(database);
+      const durations = effective.filter(
+        (entry) =>
+          entry.key.includes("_retention_") &&
+          ["hours", "days", "minutes"].includes(entry.unit),
+      );
+      expect(durations).toHaveLength(10);
+      for (const {
+        key,
+        unit,
+        value,
+        fallback,
+        minimum,
+        maximum,
+      } of durations) {
+        const fields = edit(key);
+        const row = html
+          .split("<tr")
+          .find((part) => part.includes(`data-config="${key}"`));
+        expect(fields).toContain(`(${unit === "minutes" ? "min" : unit})`);
+        expect(fields).toContain(
+          `min="${minimum}" max="${maximum}" value="${value}"`,
+        );
+        for (const n of [value, fallback]) {
+          const suffix =
+            unit === "minutes" ? "min" : n === 1 ? unit.slice(0, -1) : unit;
+          expect(row).toContain(`>${n} ${suffix}<`);
+          expect(fields).toContain(`<dd>${n} ${suffix}</dd>`);
+        }
+      }
+    } finally {
+      database.close();
+    }
+  });
+
   it("shows every byte-valued runtime setting in MiB with its defaults", async () => {
     const database = new RendererDatabase(":memory:");
     try {
       database.migrate();
       const { effective, html, edit } = await renderSettings(database);
+      expect(html).toContain("<h2>Server name and icon</h2>");
+      expect(html).toContain('data-brand="edit"');
       expect(effective).toHaveLength(26);
       expect(html.match(/data-config=/g)).toHaveLength(effective.length);
       for (const entry of effective.filter((e) =>
@@ -252,7 +306,7 @@ describe("admin system setting units", () => {
         return { text, fields: edit(key) };
       };
       const off = await row();
-      expect(off.text).toContain(">off<");
+      expect(off.text).toContain(">Off<");
       expect(off.fields).toContain('min="0"');
       expect(off.fields).toContain('value="0"');
       expect(off.fields).toContain("Enter 5 to 1440, or 0 to turn this off.");

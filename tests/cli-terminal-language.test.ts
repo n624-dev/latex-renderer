@@ -1,7 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { expect, it, vi } from "vitest";
 import { ticketCommand } from "../deploy/scripts/ticket-key-command.mjs";
-import { restoreCommand } from "../deploy/scripts/restore-command.mjs";
+import {
+  restoreCommand,
+  restoreMenu,
+} from "../deploy/scripts/restore-command.mjs";
+import { setupTexts } from "../deploy/scripts/setup-messages.mjs";
 import {
   displayLocales,
   terminalDisplayLocale,
@@ -17,6 +21,8 @@ import {
   terminalWidth,
   wrapTerminal,
 } from "../packages/server-setup-core/src/text-view.mjs";
+import { actionQuestion } from "../packages/server-setup-core/src/terminal-picker.mjs";
+import { pickerMessages } from "../apps/admin-cli/src/picker-messages.js";
 import { adminKeys } from "../apps/admin-cli/src/web-keys.js";
 import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import { renderRecoveryMessage } from "../packages/client-core/src/index.js";
@@ -38,6 +44,12 @@ it.each(displayLocales)(
       expect(slots(value), key).toEqual(slots(en[key as keyof typeof en]));
     }
     for (const key of [
+      "keyInUse",
+      "planHelp",
+      "deniedList",
+      "approvalHelp",
+      "archiveHelp",
+      "pickHelp",
       "listOneOffSources",
       "sourceFileName",
       "sourceProject",
@@ -60,6 +72,32 @@ it.each(displayLocales)(
       catalog.includeInput,
     ])
       expect(line).toMatch(/[.。]$/u);
+    const setup = setupTexts(locale);
+    for (const key of ["backupConfirm", "relayDisable", "relayEnable"]) {
+      const label = setup[key];
+      if (!label) throw Error("Missing " + key);
+      if (locale !== "en") expect(label).not.toBe(setupTexts("en")[key]);
+      expect(actionQuestion(label, locale).match(/[?？]/gu)).toHaveLength(1);
+    }
+    expect(
+      actionQuestion(catalog.applySettings, locale).match(/[?？]/gu),
+    ).toHaveLength(1);
+    const prompts = pickerMessages[locale];
+    expect(Object.keys(prompts).sort()).toEqual(
+      Object.keys(pickerMessages.en).sort(),
+    );
+    for (const operation of Object.keys(prompts) as (keyof typeof prompts)[]) {
+      const words: readonly string[] = prompts[operation];
+      const reference: readonly string[] = pickerMessages.en[operation];
+      expect(words.map(slots), operation).toEqual(reference.map(slots));
+      if (words[1])
+        expect(words[1].match(/[?？]/gu), operation).toHaveLength(1);
+      for (const text of words) {
+        expect(text.trim(), operation).not.toBe("");
+        expect(text, operation).not.toMatch(separators);
+        if (locale !== "en") expect(reference, operation).not.toContain(text);
+      }
+    }
     const web = adminCatalog(locale);
     for (const key of adminKeys) {
       expect(web[key].trim(), key).not.toBe("");
@@ -159,12 +197,52 @@ it.each(["en", "ja"] as const)(
         ["source", "list"],
         [t.listOneOffSources, t.sourceFileName, t.sourceProject, t.sourceDate],
       ],
-      [document, ["jobs", "download"], [t.jobDownload, t.jobBundle]],
+      [
+        document,
+        ["jobs", "download"],
+        [t.jobDownload, t.jobBundle, t.pickHelp],
+      ],
       [document, ["projects", "retention"], [t.showOutputRetention]],
       [
         document,
         ["projects", "set-retention"],
-        ["cleanup", t.immediateCleanup, t.outputHours, t.reviewedPlanHash],
+        [
+          "cleanup",
+          t.immediateCleanup,
+          t.outputHours,
+          t.reviewedPlanHash,
+          formatTerminal(t.planHelp, { option: "--plan-hash" }),
+        ],
+      ],
+      [
+        document,
+        ["projects", "cleanup"],
+        [formatTerminal(t.planHelp, { option: "--plan-hash" })],
+      ],
+      [
+        admin,
+        ["system", "set-font-updates"],
+        [
+          adminCatalog(locale).fontPreferences,
+          adminCatalog(locale).fontWeekly,
+          adminCatalog(locale).fontSaveOnly,
+          adminCatalog(locale).fontAuthorization,
+          adminCatalog(locale).fontWeeklyOwners,
+        ],
+      ],
+      [
+        admin,
+        ["system", "font-updates"],
+        [
+          adminCatalog(locale).fontUpdates,
+          adminCatalog(locale).fontUpdatesOff,
+          adminCatalog(locale).fontAuthorization,
+          adminCatalog(locale).fontWeeklyOwners,
+          adminCatalog(locale).fontSafety,
+          adminCatalog(locale).fontRetirementCheck,
+          adminCatalog(locale).fontArchiveCheck,
+          adminCatalog(locale).fontDelivery,
+        ],
       ],
       [admin, ["system", "plan-retention"], [t.planRetention]],
       [
@@ -253,6 +331,47 @@ it("explains how to include the input files in the admin download", () => {
   );
 }, 90000);
 
+it.each([
+  { input: false, output: false, interactive: false },
+  { input: false, output: true, interactive: false },
+  { input: true, output: false, interactive: false },
+  { input: true, output: true, interactive: true },
+])(
+  "shows server help for stdin TTY=$input and stdout TTY=$output",
+  ({ input, output, interactive }) => {
+    const result = run(
+      "--input-type=module",
+      "en",
+      [
+        "-e",
+        `
+          import { restoreCommand } from "./deploy/scripts/restore-command.mjs";
+          import { ticketCommand } from "./deploy/scripts/ticket-key-command.mjs";
+          Object.defineProperty(process.stdin, "isTTY", { value: ${input} });
+          await restoreCommand(["--help"], console.log);
+          await ticketCommand(["--help"], console.log);
+        `,
+      ],
+      output ? 120 : undefined,
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const help = result.stdout;
+    if (interactive) {
+      expect(help).toContain("server restore preview [ARCHIVE]");
+      expect(help).toContain("server restore apply [ARCHIVE] [--approval ID]");
+      expect(help).toContain(terminalMessages("en").archiveHelp);
+      expect(help).toContain("server ticket-keys remove [KID] --reason TEXT");
+    } else {
+      expect(help).toContain("server restore preview ARCHIVE");
+      expect(help).toContain("server restore apply ARCHIVE --approval ID");
+      expect(help).not.toContain(terminalMessages("en").archiveHelp);
+      expect(help).toContain("server ticket-keys remove KID --reason TEXT");
+    }
+    expect(help).toContain("server restore recover");
+  },
+  30000,
+);
+
 it.each(displayLocales)(
   "shows key and restore advice in %s",
   async (locale) => {
@@ -262,12 +381,16 @@ it.each(displayLocales)(
       const print = (line: string) => {
         output.push(line);
       };
-      await ticketCommand(["--help"], print);
-      await restoreCommand(["--help"], print, undefined);
+      const review = vi.fn(() => Promise.resolve(undefined));
+      await ticketCommand(["--help"], print, undefined, review);
+      await restoreCommand(["--help"], print, undefined, review);
+      expect(review).not.toHaveBeenCalled();
       const [keys = "", restore = ""] = output;
       const t = terminalMessages(locale);
       const unwrapped = (line: string) => line.replace(/\s/g, "");
       expect(unwrapped(keys)).toContain(unwrapped(t.leak));
+      expect(unwrapped(keys)).toContain(unwrapped(t.approvalHelp));
+      expect(unwrapped(restore)).toContain(unwrapped(t.archiveHelp));
       expect(keys).not.toMatch(separators);
       expect(restore).not.toMatch(separators);
       if (locale !== "en")
@@ -276,6 +399,35 @@ it.each(displayLocales)(
             formatTerminal(t.restore, { command: "server restore recover" }),
           ),
         );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it.each(displayLocales)(
+  "reports owner readiness errors in the restore command and menu in %s",
+  async (locale) => {
+    vi.stubEnv("N624_SETUP_LOCALE", locale);
+    try {
+      const host = {
+        lock() {
+          throw Object.assign(new Error("private detail"), {
+            code: "OWNER_NOT_READY",
+          });
+        },
+      };
+      const print = vi.fn();
+      const message = setupTexts(locale).OWNER_NOT_READY;
+      expect(await restoreCommand(["preview", "archive"], print, host)).toBe(1);
+      expect(print).toHaveBeenCalledWith(
+        JSON.stringify({ code: "OWNER_NOT_READY", message }),
+      );
+      print.mockClear();
+      expect(await restoreMenu({ ask: () => "archive", print }, host)).toEqual({
+        applied: false,
+      });
+      expect(print).toHaveBeenCalledWith(message);
     } finally {
       vi.unstubAllEnvs();
     }

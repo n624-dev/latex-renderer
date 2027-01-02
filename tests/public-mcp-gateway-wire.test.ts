@@ -28,6 +28,7 @@ import { describe, expect, it, vi } from "vitest";
 import { RelayRpc } from "@latex-renderer/shared/relay-rpc";
 import type { ResourceLimits } from "@latex-renderer/shared";
 import {
+  attachmentRelayVersion,
   rendererRelayAgentPaths,
   rendererRelayOperationPath,
   rendererRelayRequestSchema,
@@ -252,6 +253,7 @@ function catalogFixture(
         concurrency: 2,
       }),
     }),
+    agentSupportsAttachments: () => true,
     references,
     maxRequestBytes: 1024 * 1024,
     maxResponseBytes,
@@ -713,17 +715,217 @@ describe("public gateway wire", () => {
     };
     const checked = await gateway.call("search_fonts", { check });
     expect(JSON.stringify(checked)).not.toContain(font.id);
-    const report = checked.result.structuredContent.result?.report as {
-      unavailable: string[];
-      candidates: { id: string }[];
-      selectionIssues: { id: string }[];
+    expect(checked.result.structuredContent.result).not.toHaveProperty(
+      "report.diagnosis",
+    );
+    const optIn = { ...check, diagnosis: {} };
+    gateway.forward.mockClear();
+    for (const fontId of [font.id, gateway.sealOther(font.id)]) {
+      const refused = await gateway.call("search_fonts", {
+        check: { ...optIn, fontIds: [fontId] },
+      });
+      expect(refused.result.structuredContent.error?.code).toBe(
+        "invalid_reference",
+      );
+      expect(JSON.stringify(refused)).not.toContain(font.id);
+    }
+    expect(gateway.forward).not.toHaveBeenCalled();
+    const diagnosed = await gateway.call("search_fonts", { check: optIn });
+    expect(JSON.stringify(diagnosed)).not.toContain(font.id);
+    expect(diagnosed.result.structuredContent.result).toHaveProperty(
+      "report.diagnosis.items",
+    );
+    for (const reply of [checked, diagnosed]) {
+      const report = reply.result.structuredContent.result?.report as {
+        unavailable: string[];
+        candidates: { id: string }[];
+        selectionIssues: { id: string }[];
+      };
+      for (const id of [
+        report.unavailable[0],
+        report.candidates[0]?.id,
+        report.selectionIssues[0]?.id,
+      ])
+        expect(gateway.open(id ?? "")).toBe(font.id);
+    }
+  });
+
+  it("rechecks the same Source and saved revision on direct and public read-only calls", async () => {
+    await using fixture = await rendererFixture();
+    const { storage, renders, gateway, direct, userId } = fixture;
+    const root = join(storage, "environment");
+    await mkdir(root, { recursive: true });
+    await writeFile(
+      join(root, "document-requirements.json"),
+      JSON.stringify({
+        version: 1,
+        runtime: "renderer:test",
+        entries:
+          "package\tamsmath\nfont\tMath\tRegular\t41\nfont\tLatin\tRegular\t41\n",
+      }),
+    );
+    const owner = { userId, scopes: ["mcp:render", "mcp:read"] } as const;
+    const entrypoint = "main.tex";
+    const sourceId = (
+      await renders.createSource(owner, [
+        {
+          path: entrypoint,
+          text: "\\usepackage{unicode-math}\n\\setmathfont{Math}\n\\setmainfont{Latin}",
+        },
+      ])
+    ).id;
+    const projectId = renders.createProject(owner, "Fonts").id;
+    const engine = "xelatex";
+    const revisionId = renders.attachProjectRevision(owner, {
+      sourceId,
+      projectId,
+      entrypoint,
+      engine,
+      displayName: "Fonts",
+      originalFilename: "files.zip",
+      outputs: ["pdf"],
+    }).id;
+    const diagnosis = { characters: "A字" };
+    const expected = {
+      truncated: false,
+      items: [
+        {
+          state: "tex_environment",
+          guidance: { action: "tex_environment", packageId: "unicode-math" },
+        },
+        {
+          state: "missing_glyphs",
+          coverage: {
+            checked: 2,
+            missingCodePoints: ["U+5B57"],
+            uncheckedCodePoints: [],
+          },
+        },
+      ],
     };
-    for (const id of [
-      report.unavailable[0],
-      report.candidates[0]?.id,
-      report.selectionIssues[0]?.id,
-    ])
-      expect(gateway.open(id ?? "")).toBe(font.id);
+    const name = "search_fonts";
+    const listing = await gateway.catalog();
+    assertCatalogHeadroom(listing);
+    const tool = listing.result.tools.find((item) => item.name === name);
+    if (!tool) throw new Error("Missing font search");
+    const accepts = new Ajv2020().compile(tool.inputSchema);
+    for (const [raw, check] of [
+      [
+        { sourceId, entrypoint, engine, diagnosis },
+        { sourceId: gateway.seal(sourceId), entrypoint, engine, diagnosis },
+      ],
+      [
+        { projectId, revisionId, diagnosis },
+        {
+          projectId: gateway.seal(projectId),
+          revisionId: gateway.seal(revisionId),
+          diagnosis,
+        },
+      ],
+    ] as const) {
+      expect(accepts({ check })).toBe(true);
+      expect(accepts({ check: raw })).toBe(false);
+      const reply = await direct(name, { check: raw });
+      expect(reply.result.structuredContent.result).toMatchObject({
+        report: { diagnosis: expected },
+      });
+      expect(reply.result.content[0]?.text).toContain("unicode-math");
+      gateway.forward.mockClear();
+      for (const refused of [
+        await gateway.call(name, { check: raw }),
+        await gateway.call(name, { check }, true),
+      ])
+        expect(refused.result.structuredContent.error?.code).toBe(
+          "invalid_reference",
+        );
+      expect(gateway.forward).not.toHaveBeenCalled();
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const result = await gateway.call(name, { check });
+        expect(result.result.structuredContent.result).toEqual(
+          reply.result.structuredContent.result,
+        );
+        const wire = JSON.stringify(result);
+        expect(wire).not.toMatch(
+          /(?:source|project|revision|font)_[a-f0-9]{32}|A字|amsmath|renderer:test/,
+        );
+        expect(Buffer.byteLength(wire)).toBeLessThan(16 * 1024);
+      }
+      expect(gateway.forward).toHaveBeenCalledTimes(2);
+      expect(gateway.forward.mock.lastCall?.[0].operation).toMatchObject({
+        name,
+        arguments: { check: raw },
+      });
+    }
+    const invalid = await gateway.call(name, {
+      check: {
+        projectId: gateway.seal(projectId),
+        revisionId: gateway.seal(revisionId),
+        diagnosis: { characters: "private".repeat(5) },
+      },
+    });
+    expect(invalid.result.isError).toBe(true);
+    expect(JSON.stringify(invalid)).not.toContain("private");
+  });
+
+  it("refuses private evidence and reports older renderers without retrying a different check", async () => {
+    const store = new SqliteConnectionStore(":memory:");
+    try {
+      const gateway = catalogFixture(store);
+      const check = {
+        projectId: gateway.seal("project_" + "a".repeat(32)),
+        revisionId: gateway.seal("revision_" + "b".repeat(32)),
+        diagnosis: {},
+      };
+      const report = {
+        engine: "xelatex",
+        items: [],
+        candidates: [],
+        unavailable: [],
+        selectionIssues: [],
+        truncated: false,
+      };
+      for (const [extension, code] of [
+        [{}, "renderer_upgrade_required"],
+        [
+          {
+            diagnosis: {
+              items: [],
+              truncated: false,
+              evidence: "private-evidence",
+            },
+          },
+          "renderer_unavailable",
+        ],
+        [
+          {
+            diagnosis: {
+              items: Array.from({ length: 65 }, () => ({ state: "missing" })),
+              truncated: true,
+            },
+          },
+          "renderer_unavailable",
+        ],
+      ] as const) {
+        gateway.forward.mockResolvedValueOnce({
+          result: {
+            structuredContent: {
+              success: true,
+              operation: "search_fonts",
+              result: {
+                report: { ...report, ...extension },
+                search: { query: "check", matches: [], nextCursor: null },
+              },
+            },
+          },
+        });
+        const reply = await gateway.call("search_fonts", { check });
+        expect(reply.result.structuredContent.error?.code).toBe(code);
+        expect(JSON.stringify(reply)).not.toContain("private-evidence");
+      }
+      expect(gateway.forward).toHaveBeenCalledTimes(3);
+    } finally {
+      store.close();
+    }
   });
 
   it("shares references across grants for one client without sharing permissions", async () => {
@@ -821,6 +1023,146 @@ describe("public gateway wire", () => {
       store.close();
     }
   });
+
+  it.each(["https", "agent"] as const)(
+    "requires a live font grant on %s when recomputing tool scopes",
+    async (kind) => {
+      const store = new SqliteConnectionStore(":memory:");
+      try {
+        const read = ["mcp:read"] as const;
+        const all = [...read, "mcp:fonts:prepare"] as const;
+        const { auth } = authorization(store, kind, [...all]);
+        const old = authorization(store, kind, [...read]).auth;
+        const relay = vi
+          .fn<DispatchTransport>()
+          .mockResolvedValue({ available: true, scopes: all });
+        const dispatch = new RendererDispatch(
+          store,
+          { https: relay, agent: relay },
+          2,
+        );
+        const signal = new AbortController().signal;
+        expect(await dispatch.toolScopes(auth, signal)).toEqual(all);
+        expect(
+          await dispatch.toolScopes({ ...auth, scopes: read }, signal),
+        ).toEqual(read);
+        expect(
+          await dispatch.toolScopes({ ...old, scopes: all }, signal),
+        ).toEqual(read);
+        expect(
+          await dispatch.toolScopes(
+            { ...auth, localGrantId: "previous" },
+            signal,
+          ),
+        ).toEqual(read);
+        expect(
+          await dispatch.toolScopes(
+            { ...auth, transportId: old.transportId },
+            signal,
+          ),
+        ).toEqual(read);
+        relay.mockRejectedValueOnce(new DispatchFailure("connection_revoked"));
+        expect(await dispatch.toolScopes(auth, signal)).toEqual([]);
+        for (const reply of [
+          { available: true },
+          { available: true, scopes: ["mcp:read", "mcp"] },
+          { available: false },
+        ]) {
+          relay.mockResolvedValueOnce(reply);
+          expect(await dispatch.toolScopes(auth, signal)).toEqual(read);
+        }
+        relay.mockRejectedValueOnce(new DispatchFailure("connection_offline"));
+        expect(await dispatch.toolScopes(auth, signal)).toEqual(read);
+      } finally {
+        store.close();
+      }
+    },
+  );
+
+  it.each(["https", "agent"] as const)(
+    "limits %s capability operations to the current catalog with one probe per reply",
+    async (kind) => {
+      const store = new SqliteConnectionStore(":memory:");
+      try {
+        const f = catalogFixture(
+          store,
+          undefined,
+          undefined,
+          undefined,
+          ["mcp:read", "mcp:render"],
+          kind,
+        );
+        const read = ["get_profile", "get_renderer_capabilities"];
+        const attachments = [
+          "import_source_attachment",
+          "request_attached_pdf_inspection",
+        ];
+        const operations = [
+          ...read,
+          ...attachments,
+          "cancel_render",
+          "verify_attachment_delivery_origin",
+          "unknown_tool",
+        ];
+        f.forward.mockResolvedValue({
+          attachmentRelay: attachmentRelayVersion,
+          result: {
+            structuredContent: {
+              success: true,
+              result: {
+                capabilities: {
+                  connection: {
+                    operations,
+                    deliveryModes: [],
+                    previewLimits: {},
+                  },
+                },
+              },
+            },
+          },
+        });
+        const check = async (expected: string[]) => {
+          f.probe.mockClear();
+          const listing = await f.catalog();
+          assertCatalogHeadroom(listing);
+          assertToolListingMetadata(listing.result);
+          assertFactualDescriptions(listing.result);
+          const catalog = listing.result.tools.map(({ name }) => name);
+          expect(f.probe).toHaveBeenCalledTimes(1);
+          expect(operations.filter((name) => catalog.includes(name))).toEqual(
+            expected,
+          );
+          f.probe.mockClear();
+          const reply = await f.call("get_renderer_capabilities", {});
+          expect(f.probe).toHaveBeenCalledTimes(1);
+          expect(reply).toHaveProperty(
+            `${capabilitiesPath}.connection.operations`,
+            expected,
+          );
+          if (kind === "agent")
+            expect(reply).toHaveProperty(
+              `${capabilitiesPath}.attachmentImport`,
+              expected.includes("import_source_attachment"),
+            );
+          for (const name of operations)
+            expect(reply.result.content[0]?.text?.includes(name)).toBe(
+              expected.includes(name),
+            );
+        };
+        f.probe.mockResolvedValue({
+          available: true,
+          scopes: ["mcp:read", "mcp:cancel"],
+        });
+        await check(read);
+        f.probe.mockRejectedValue(new DispatchFailure("connection_revoked"));
+        await check(["get_profile"]);
+        f.probe.mockResolvedValue({ available: true });
+        await check([...read, ...attachments]);
+      } finally {
+        store.close();
+      }
+    },
+  );
 
   it.each(
     [[], ["mcp:cancel"], ["mcp:delete"], ["mcp:cancel", "mcp:delete"]].map(
@@ -2964,10 +3306,57 @@ describe("public gateway wire", () => {
     }
   });
 
+  it.each(["https", "agent"] as const)(
+    "checks %s native upload permissions only after receiving an operation list",
+    async (kind) => {
+      const store = new SqliteConnectionStore(":memory:");
+      try {
+        const { call, forward, probe } = catalogFixture(
+          store,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          kind,
+          true,
+        );
+        const capabilities = (connection: object) => ({
+          result: {
+            structuredContent: {
+              success: true,
+              result: { capabilities: { connection } },
+            },
+          },
+        });
+        forward
+          .mockResolvedValueOnce(capabilities({}))
+          .mockResolvedValueOnce({ result: { isError: true } })
+          .mockRejectedValueOnce(new Error("disconnected"))
+          .mockResolvedValueOnce(
+            capabilities({ operations: ["get_profile", "create_render"] }),
+          );
+        const read = () => call("get_renderer_capabilities", {});
+        await read();
+        await read();
+        await read();
+        expect(probe).not.toHaveBeenCalled();
+        probe.mockResolvedValueOnce({ available: true, scopes: ["mcp:read"] });
+        expect(await read()).toHaveProperty(
+          `${capabilitiesPath}.connection.operations`,
+          ["get_profile"],
+        );
+        expect(probe).toHaveBeenCalledOnce();
+        expect(forward).toHaveBeenCalledTimes(4);
+      } finally {
+        store.close();
+      }
+    },
+  );
+
   it("keeps Source limits unavailable for older or unreachable Renderer connections", async () => {
     const store = new SqliteConnectionStore(":memory:");
     try {
-      const { call, forward } = catalogFixture(store);
+      const { call, forward, probe } = catalogFixture(store);
       forward.mockResolvedValueOnce({
         result: {
           structuredContent: { success: true, result: { capabilities: {} } },
@@ -2987,6 +3376,7 @@ describe("public gateway wire", () => {
         },
       });
       expect(unreachable).not.toHaveProperty(capabilitiesPath);
+      expect(probe).not.toHaveBeenCalled();
     } finally {
       store.close();
     }
@@ -4391,7 +4781,10 @@ describe("public gateway wire", () => {
         "https",
         true,
       );
-      const { result } = await fixture.catalog();
+      const listing = await fixture.catalog();
+      assertCatalogHeadroom(listing);
+      const { result } = listing;
+      assertToolListingMetadata(result);
       expect(result.tools).toHaveLength(77);
       assertFactualDescriptions(result);
     } finally {
@@ -4409,7 +4802,25 @@ describe("public gateway wire", () => {
       const inputs: Record<string, Record<string, unknown>[]> = catalogInputs(
         fixture.seal,
       );
+      assertFactualDescriptions(result);
       const { toolCount, bytes } = assertCompleteWireCatalog(result);
+      const render = result.tools.find(({ name }) => name === "create_render");
+      expect(render?.description).toBe(
+        "Creates a render from inlineSource (short LaTeX) with optional outputs (default PDF only). It also accepts an owned sourceId or an owner-scoped sourceRef instead of inlineSource. Local paths are unsupported. PDFs are downloadable. External publishing is unavailable.",
+      );
+      expect(render?.inputSchema).toMatchObject({
+        additionalProperties: false,
+        properties: {
+          inlineSource: {
+            description:
+              "inlineSource accepts up to 65,536 bytes of UTF-8 TeX. Larger or multi-file inputs require create_source or chunked upload.",
+          },
+          outputs: {
+            description:
+              'outputs is an optional array, default ["pdf"]. pdf is required, svg is optional. No duplicates.',
+          },
+        },
+      });
       expect(toolCount).toBe(Object.keys(inputs).length);
       expect(bytes).toBeLessThan(256 * 1024);
       expect(result.tools.map(({ name }) => name).sort()).toEqual(
@@ -5371,6 +5782,8 @@ describe("public gateway wire", () => {
 
   it.each([
     ["create_render", () => ({})],
+    ["create_render", ({ inlineSource }) => ({ latex: inlineSource })],
+    ["create_render", (args) => ({ ...args, output: ["pdf"] })],
     ["create_source", () => ({ files: [{ path: "main.tex" }] })],
     [
       "import_source_attachment",
@@ -6919,7 +7332,13 @@ describe("public gateway wire", () => {
     },
   );
 
-  it.each(["v1.7.8", "both then neither", "individual headers", "body flags"])(
+  it.each([
+    "v1.7.8",
+    "both then neither",
+    "individual headers",
+    "body flags",
+    "personal fonts",
+  ])(
     "negotiates pair.claim over the gateway control channel (%s)",
     async (scenario) => {
       const tls = signedIngressTlsFixture();
@@ -6996,7 +7415,11 @@ describe("public gateway wire", () => {
         };
         const claim = async (
           headers: Record<string, string>,
-          flags: { clientLabel?: true; permissionChoices?: true } = {},
+          flags: {
+            clientLabel?: true;
+            permissionChoices?: true;
+            prepareFonts?: true;
+          } = {},
         ) => {
           const consent = tokens.beginConsent(request, {
             lifetimeMs: 60_000,
@@ -7047,6 +7470,17 @@ describe("public gateway wire", () => {
               },
             );
           expect(claims).toHaveLength(2);
+        } else if (scenario === "personal fonts") {
+          const negotiated = await claim({
+            ...choices,
+            "Relay-Fonts-Prepare": "1",
+          });
+          expect(negotiated).toMatchObject({
+            scopes: [...offered, "mcp:fonts:prepare"],
+          });
+          expect(
+            legacyResponse.parse(await claim(choices, { prepareFonts: true })),
+          ).toMatchObject({ scopes: offered });
         } else if (scenario === "both then neither") {
           expect(labeledResponse(await claim(both))).toMatchObject({
             clientId: request.clientId,

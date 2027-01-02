@@ -4,10 +4,10 @@ category: Projekt
 title: Förbered TeX- och ZIP-filer
 description: Välj vilka filer som ska skickas, kontrollera gränserna och ställ in mallar och litteraturförteckningar för varje motor.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "8fcd630db702"
-translatedFrom: "b0625e2488c0"
+revision: "90501122e456"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Projektets struktur {#構成}
@@ -62,6 +62,8 @@ pLaTeX och upLaTeX kräver den japanska samlingen. `fontspec` fungerar med LuaLa
 Dokumentet avgör hur litteraturförteckningen behandlas. En traditionell litteraturförteckning använder `\bibliographystyle{plain}` (`jplain` i de japanska exemplen) och `\bibliography{references}`. För Biber lägger du `\usepackage[backend=biber]{biblatex}` och `\addbibresource{references.bib}` i ingressen och `\printbibliography` i brödtexten. Båda kräver `\cite{sample}` och en `.bib`-fil med motsvarande post. Kombinationerna i tabellen är de representativa exempel där CI för renderaravbildningen kontrollerar att citeringar och litteraturförteckning har lösts.
 
 ## Sparade projekt och versioner {#保存projectと改訂}
+
+Kontrollera teckensnittens sparade filnamn och versioner i versionsmenyn före nästa konvertering. Visa extra teckensnitt i konverteringshistoriken eller teckensnittskontrollen. Om samma registrering är tillgänglig visas även familj och stil. Obekräftade versioner ersätts inte med aktuella.
 
 Dokument som konverteras i webbappen (`/app/`) sparas i projekt.
 

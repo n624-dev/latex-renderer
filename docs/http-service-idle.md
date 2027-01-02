@@ -29,14 +29,19 @@ boot links and the standalone gateway dependency under the shared mutation lock.
 Use [server setup status and recovery](server-settings-wizard.md#non-interactive-server-settings)
 after an interruption. An unchanged review leaves services running as before.
 
+Standalone reconciliation checks for pending setup, ingress reload and
+authentication work under the same lock. It checks again after probing
+services. A setup or reload journal, an interrupted journal write or uncertain
+metadata stops reconciliation before it changes timers, listeners or unit files.
+
 The timeout starts after the last real response and request body have finished.
 An active upload, download, or stream prevents sleep. An idle keep-alive
 connection does not. OAuth authorization state remains in SQLite; short-lived
 refresh retry replies and anonymous registration rate-limit windows also hold
 the process awake until their existing expiry. Pending OIDC login state and
-its 15-minute start-rate windows keep the owning authentication service awake,
-including when a shorter HTTP timeout is configured. Sleep does not revoke sessions
-or add an authentication requirement.
+the separate 15-minute limits on login starts and recovery pairing keep the
+owning authentication service awake, including when a shorter HTTP timeout is
+configured. Sleep does not revoke sessions or add an authentication requirement.
 
 ## Status and monitoring
 

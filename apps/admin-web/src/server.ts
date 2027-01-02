@@ -1,3 +1,4 @@
+import { loadBrand } from "./branding.js";
 import { createAdaptorServer } from "@hono/node-server";
 import {
   startHttpService,
@@ -18,6 +19,7 @@ const config = loadWebConfig(),
     undefined,
     config.siteOrigin,
     () => appAvailable(config),
+    () => loadBrand(config),
   );
 const activity = createHttpActivity();
 startHttpService(

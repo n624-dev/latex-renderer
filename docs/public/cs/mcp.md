@@ -4,10 +4,10 @@ category: AI a MCP
 title: Připojení k AI (Tento web)
 description: Připojte Remote MCP přes OAuth nebo pomocí Local MCP pracujte přímo s místními soubory.
 navOrder: 45
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "a0babe95770d"
-translatedFrom: "604efe4c6957"
+revision: "56f650bd8250"
+translatedFrom: "62b7e0f30181"
 ---
 
 Pokud máte účet na tomto webu, postupujte podle následujících kroků. [Připojení k AI (Vlastní server)](/cs/docs/ai-connections/)
@@ -33,6 +33,7 @@ Výchozí oprávnění jsou `mcp:read` a `mcp:render`.
 - **Vytváření, úpravy a převod dokumentů** (`mcp:render`) — Aplikace může v dokumentu také přidávat a odebírat soubory.
 - **Povolit zastavení převodů** (`mcp:cancel`) — Může zastavit čekající i probíhající převody.
 - **Povolit mazání projektů a výsledků převodu** (`mcp:delete`) — Může také mazat revize, měnit dobu uchování výsledků a vybírat konečnou verzi.
+- **Povolit stahování a registraci osobních písem** (`mcp:fonts:prepare`) — Aplikace může hledat písma ve službě Google Fonts i jinde a přidávat je pro vaši osobní potřebu. Pokud volbu nezaškrtnete, příslušné nástroje se v seznamu nezobrazí. Ve výchozím nastavení je volba vypnutá.
 
 V Rendereru můžete zvlášť povolit rušení úloh a mazání uložených projektů a výsledků. Obě volby jsou ve výchozím stavu vypnuté. Mazání vyžaduje oprávnění ke čtení nebo vykreslování, které můžete udělit současně. Další oprávnění přidáte novým připojením. Zobrazí se jen povolené nástroje. Pokud je seznam zastaralý, obnovte ho v aplikaci. Pokud se zobrazí výzva k výběru oprávnění, vraťte se a jedno vyberte.
 
@@ -156,6 +157,7 @@ Předejte asistentovi text dokumentu pro vytvoření PDF a SVG, diagnostiku chyb
 > - **Identita a oprávnění.** `get_profile` vrací pouze neprůhledné stabilní ID ověřeného uživatele. Zůstává stejné při obnovení tokenů i opětovném připojení. E-mail a zobrazované jméno se nevracejí. Každý nástroj v seznamu uvádí své rozsahy OAuth a ověřuje je při spuštění.
 > - **Projekty a revize.** Vytvořte cílový projekt přes `create_project` a připravený vstup uložte jako pevnou revizi přes `attach_project_revision`. Úpravou pomocí `update_project_file` nebo `delete_project_file` společně vytvoříte nový vstup a revizi a původní zachováte. `render_project_revision` vytvoří převod spojený s historií. Projekty daného uživatele sdílí web, CLI i veřejné API. Tyto operace lze kombinovat s dočasnými vstupy a úlohami. Mažte jen na výslovnou žádost uživatele.
 > - **Včasné PDF a opakování SVG.** Stáhněte PDF, jakmile je definitivní. `stages.pdf` a `stages.svg` popisují jednotlivé fáze, stav úlohy celkový výsledek. Selže-li jen SVG, `retry_svg_render` zopakuje extrakci se zachováním PDF, ID úlohy a vstupu. Pro opětovné odeslání stejného požadavku použijte stejné `idempotencyKey`, pro další pokus jiné. Nejvýše 8 pokusů včetně prvního neprodlužuje dobu uchování PDF. U starých úloh bez kontrolního bodu použijte `retry_render`. V `get_render_diagnostics` nastavte `stage` na `pdf` nebo `svg` pro načtení protokolu příslušné fáze. Při vynechání má přednost selhání SVG.
+> - **`create_render`** Vykreslí `inlineSource` (krátký LaTeX). Přijímá i vlastní `sourceId` nebo `sourceRef` omezený na vlastníka. Místní cesty k souborům nepřijímá. `inlineSource` přijímá TeX v UTF-8 do 65 536 bajtů. Větší vstup nebo více souborů vyžaduje `create_source` nebo nahrávání po částech. `outputs` je volitelné pole, výchozí hodnota je `["pdf"]`. `pdf` je povinné, `svg` volitelné. Bez duplicit.
 > - Pro `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` zopakujte do 24 hodin stejné vstupy a `idempotencyKey` pro získání výsledku. Poté se do sedmého dne vrací `IDEMPOTENCY_EXPIRED`. Pro novou akci použijte nový klíč. `retry_render` funguje u prošlé úlohy s dostupným zdrojem. Při `STORAGE_PRESSURE` (`503`) uvolněte místo.
 > - **Náhledy a zdroje.** Nejprve vznikne první strana. Další si vyžádejte přes `get_render_preview` nebo zdroj náhledu. Je-li některá v přípravě, zopakujte požadavek na stejnou úlohu a stranu. Podporovány jsou také starší úlohy se všemi již vytvořenými stranami. `previewPages` a `pageCount` PDF uvádějí celkový počet. Seznam souborů vrací skutečné velikosti a SHA-256 pouze existujících souborů. Podporovaní klienti mohou stahovat celá PDF, protokoly a SVG jako zdroje. Viz [Výsledky a zdroje MCP](/cs/docs/reference/#mcpの結果とresource).
 > - **Průběh práce a vyhledávání v prostředí.** Bez otevření webu můžete postupovat `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` nebo `get_render_preview` → oprava vstupu → `retry_render` nebo nový převod → načtení zdroje. Webový odkaz je určen pro uživatele. Dostupné enginy a výstupní formáty zjistíte pomocí `get_renderer_capabilities`. Výchozí engine je `lualatex`. Hledání balíčků a písem vrací nejvýše 50 výsledků a kurzor pouze tehdy, pokud zbývají další.
@@ -184,6 +186,8 @@ Předejte `idempotencyKey` volání `create_project`. Pokud odpověď nedorazí,
 | [Připojení k AI](/cs/docs/ai-connections/) | Souhlas pro každé připojení | Vytváření, vykreslování a stahování |
 
 Ověřte nástroje a `get_renderer_capabilities`. Místně lze s každým aktivním klíčem pro vykreslování zobrazit dostupnost a alternativy. Bez zprávy není podpora ověřena. Prostředí a limity ZIP vyžadují `render:create`. Viz oprávnění níže.
+
+`render:fonts:prepare` — Local MCP bude stahovat a registrovat pouze soukromá písma vlastníka klíče. Bez této volby se nástroj v seznamu nezobrazí. Nástroj vyžaduje také `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Výměna klíče, aktualizace ani opětovné připojení toto oprávnění ke stávajícím klíčům nepřidá. [Změny oprávnění od v1.12.2 Stable](/cs/docs/updates/#permission-changes)
 
 ## Práce s místními soubory {#ローカルファイルを直接扱う}
 
@@ -278,6 +282,14 @@ Při přejmenování projektu nebo zrušení ochrany revize má `destructiveHint
 
 ## Další písma {#追加フォント}
 
+**`prepare_personal_fonts`** — `search` hledá podle názvu nebo dvojice vlastník/repozitář GitHubu. `select` ověří písmo podle indexu od 0 a `subset` pro Fontsource. `confirm` registruje pro osobní použití s posledními `reference` a `digest`. `result` vrátí `fontIds` pro převod.
+
+Remote MCP a veřejné MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+Stahování vyžaduje souhlas správce a vaši výslovnou volbu. Písma můžete přidávat jen pro sebe. Po připojení není třeba další schvalovací obrazovka.
+
+Google Fonts, GitHub Releases, Fontsource — [Nastavení písem a požadavky](/cs/docs/server-setup/#font-status)
+
 V Local MCP uvádí `operationAvailability` dostupnost hledání v běhovém prostředí (`search_fonts`), seznamu a podrobností registrovaných písem (`search_fonts.registered`) a kontroly závislostí (`search_fonts.check`). Vždy volejte `search_fonts`.
 
 Pomocí collection=registered bez query získáte ID pro fontIds. `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). Na veřejné bráně použijte v `fontIds` odkazy získané přes stejné připojení.
@@ -293,6 +305,8 @@ V jedné rodině lze použít samostatné soubory Regular a Bold. Názvy soubor�
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 Pro kontrolu písem zavolejte `search_fonts` s `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` nebo `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` a přečtěte `report`.
+
+Do `check` přidejte `"diagnosis":{"characters":"A字"}`. Výsledky najdete ve stejném pořadí v `report.diagnosis.items`. Ukázkový text je volitelný (nejvýše 32 kódových jednotek UTF-16). Při `tex_environment` zkontrolujte prostředí TeX. Písma se nestahují ani nevybírají. `check_fonts` ověřuje pouze názvy nainstalovaných písem.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

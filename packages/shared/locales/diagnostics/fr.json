@@ -1,4 +1,5 @@
 {
+  "Missing permissions ({missing}). Ask an administrator to issue a new render API key with {required} and configure Local MCP to use it.": "Autorisations manquantes ({missing}). Demandez à un administrateur une nouvelle clé API de rendu avec {required} et configurez-la dans Local MCP.",
   "Accepted fields": "Champs acceptés",
   "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.": "Pour les projets, omettez project et sources. Comparez displayName et passez nextCursor comme cursor pour continuer. project filtre les sources uniquement avec sources=true.",
   "Chunk does not match the accepted Source data or offset": "Les données ou la position du bloc ne correspondent pas à la source reçue",
@@ -398,11 +399,19 @@
   "a string matching the pattern in tools/list": "une chaîne conforme au modèle indiqué dans tools/list",
   "the format shown in tools/list": "le format indiqué dans tools/list",
   "Use letters, digits, spaces and . _ + - without a leading or trailing space": "Utilisez des lettres, des chiffres, des espaces et les signes . _ + - sans espace au début ni à la fin.",
+  "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:": "Le dossier autorisé est introuvable. Créez le dossier ou connectez son lecteur, puis réessayez. Dossier :",
   "The operation failed.": "L’opération a échoué.",
   "Check the status before retrying.": "Vérifiez l’état avant de réessayer.",
   "If acceptance is uncertain, repeat the same request with the same key within 24 hours.": "En cas de doute sur l’acceptation, répétez la même demande avec la même clé dans les 24 heures.",
   "The client did not cancel this job.": "Le client n’a pas annulé cette tâche.",
   "This resource is invalid or unavailable.": "Ressource invalide ou indisponible.",
   "Use the protected download link.": "Utilisez le lien de téléchargement protégé.",
-  "The files changed or expired. Request a new link with {tool}.": "Les fichiers ont changé ou expiré. Demandez un nouveau lien avec {tool}."
+  "The files changed or expired. Request a new link with {tool}.": "Les fichiers ont changé ou expiré. Demandez un nouveau lien avec {tool}.",
+  "Cannot reach the font provider. Try again later.": "Fournisseur inaccessible. Réessayez plus tard.",
+  "Font downloads are busy. Try again later.": "Trop de demandes. Réessayez plus tard.",
+  "Font not found. Choose another font.": "Police introuvable. Choisissez-en une autre.",
+  "The font download is too large.": "Téléchargement trop volumineux. Choisissez une police plus petite.",
+  "The font failed safety checks.": "La police a échoué au contrôle de sécurité. Choisissez-en une autre.",
+  "Font downloads are not allowed.": "Ce compte ne permet pas de télécharger des polices.",
+  "Two files have the same name. Choose files with different names.": "Deux fichiers portent le même nom. Choisissez des fichiers de noms différents."
 }

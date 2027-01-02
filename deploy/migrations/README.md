@@ -265,3 +265,68 @@ storage to downgrade.
 Migration 63 records when a recovered Job returns to the queue. Existing
 Jobs retain their original queue times. Upgrade Workers together. Restore
 the matching pre-upgrade database and storage to downgrade.
+
+Upgrade v1.12.0 from schema 063 through the latest migration. Each migration commits separately.
+Keep the ledger intact for retries. The private-copy preflight checks the
+completed font schema and file references. Verify the files separately with
+`restore-test.mjs`. Finish the upgrade before taking a new backup.
+
+The [font registration evidence migration](../../docs/font-supply-contract.md#registration-evidence-and-recovery)
+leaves existing registrations and pins unchanged. Earlier releases reject the
+schema. Keep `rollbackCompatible: false` and restore the matching pre-upgrade
+release, database and storage together.
+
+The [font update migration](../../docs/font-supply-contract.md#font-update-records)
+creates empty targets, operations and registration references with a
+[private preparation view and publication guard](../../docs/font-supply-contract.md#hidden-registration-and-selection-b16).
+Deploy the matching cleanup and backup tools. Retry interrupted migration on this release.
+For an earlier release restore its verified database and storage together.
+
+Migration 066 adds [Fontsource file pins](../../docs/font-supply-contract.md#fontsource-snapshots-and-recovery).
+The empty pin table and one continuity generation commit together. The
+v1.12.0 `host-restore` marker on `lockdown_generation` starts that generation
+paused. Registrations, documents and saved selections stay intact. No download
+is enabled.
+Deploy matching services, backup and restore tools after the backup, restore
+rehearsal and private-copy preflight. Retry interrupted startup on this release.
+Keep `rollbackCompatible: false`. Earlier releases require their verified
+pre-upgrade database and storage together. A snapshot preserves only the pins
+already committed when it was taken.
+
+The [font preparation claim migration](../../MIGRATIONS.md#migration-067-font-preparation-claims)
+adds temporary requests and single-use Worker lease offers. Browser requests
+also carry a fixed binding and expiry through the final approval transaction.
+The generation and database file checks block restored requests immediately.
+Offline API startup removes stale requests and revokes their open approvals.
+The claims remain spent. These records add no files. Upgrade services and
+backup tools together. Retry interrupted startup on the same release.
+Earlier releases require the matching verified pre-upgrade database and storage.
+
+The [font storage inventory](../../MIGRATIONS.md#migration-068-font-storage-inventory)
+exposes registration files for backup and cleanup. Upgrade storage tools and services together.
+Retry interrupted startup on this release. Restore the matching verified
+pre-upgrade database and storage to return to the previous release.
+
+The [font generation retention migration](../../MIGRATIONS.md#migration-069-font-generation-retention)
+adds no historical observations. Upgrade the services and backup tools
+together. Retry interrupted startup on the same release. Restore the verified
+previous database and storage with the previous release for rollback.
+
+The [font family migration](../../MIGRATIONS.md#migration-070-font-family-members)
+preserves ordered registrations and retirement history. Upgrade the services,
+Worker and backup tools together. Retry on this release after interruption.
+Restore the matching pre-upgrade database and storage to downgrade.
+
+The [font intake migration](../../MIGRATIONS.md#migration-071-font-intake)
+preserves original OTC names and provides one cache slot for the Google index.
+
+The [Debian font migration](../../MIGRATIONS.md#migration-072-debian-font-releases)
+retains signed dates and payload digests. Restore the database and files together
+and check the trusted date before resuming intake.
+
+The [font observation migration](../../MIGRATIONS.md#migration-073-font-source-observations)
+retains artifact and inspection hashes across restarts. It starts no transfers.
+
+The [family lookup migration](../../MIGRATIONS.md#migration-074-font-family-lookups)
+binds stable provider keys to verified generations without backfilling older
+groups. Restore the database and matching storage together.

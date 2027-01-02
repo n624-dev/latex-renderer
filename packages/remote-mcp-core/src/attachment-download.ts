@@ -1,7 +1,7 @@
 import { createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import {
-  attachmentTimeoutMs,
+  attachmentSetting,
   openAttachment,
   type AttachmentFormat,
 } from "@latex-renderer/shared/attachment-download";
@@ -17,7 +17,9 @@ export async function downloadAttachment(
   destination: string,
   maxBytes: number,
   format: AttachmentFormat = "ZIP",
-  signal = AbortSignal.timeout(attachmentTimeoutMs),
+  signal = AbortSignal.timeout(
+    attachmentSetting("REMOTE_MCP_ATTACHMENT_TIMEOUT_MS"),
+  ),
   onPendingLookup?: (pending: Promise<unknown>) => void,
   ownUrls?: readonly string[],
 ): Promise<void> {

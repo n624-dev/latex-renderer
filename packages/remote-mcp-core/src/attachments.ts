@@ -41,7 +41,7 @@ import {
 } from "../../../deploy/scripts/durable-storage.mjs";
 import { rendererMcpEnglishMessages } from "@latex-renderer/contracts/renderer-mcp-messages";
 import {
-  attachmentTimeoutMs,
+  attachmentSettings,
   type AttachmentFormat,
 } from "@latex-renderer/shared/attachment-download";
 import {
@@ -109,11 +109,6 @@ function looseZipError() {
     rendererMcpEnglishMessages.sourceAttachmentInput,
     422,
   );
-}
-
-function downloadDeadline(caller?: AbortSignal) {
-  const deadline = AbortSignal.timeout(attachmentTimeoutMs);
-  return requestSignal(caller ? AbortSignal.any([deadline, caller]) : deadline);
 }
 
 function assertStagedActive(signal?: AbortSignal) {
@@ -210,6 +205,7 @@ async function isUtf8(path: string, signal?: AbortSignal): Promise<boolean> {
 }
 
 export class RemoteAttachments {
+  private readonly settings = attachmentSettings();
   private attachmentImportsInFlight = 0;
 
   constructor(
@@ -225,6 +221,22 @@ export class RemoteAttachments {
   }
 
   private readonly ownUrls: readonly string[];
+
+  private importsFull() {
+    return (
+      this.attachmentImportsInFlight >=
+      this.settings.REMOTE_MCP_MAX_ATTACHMENT_IMPORTS
+    );
+  }
+
+  private downloadDeadline(caller?: AbortSignal) {
+    const deadline = AbortSignal.timeout(
+      this.settings.REMOTE_MCP_ATTACHMENT_TIMEOUT_MS,
+    );
+    return requestSignal(
+      caller ? AbortSignal.any([deadline, caller]) : deadline,
+    );
+  }
 
   /** The OS resolver keeps working on a lookup after its import has timed out.
    * It takes over the place of that import until it ends. */
@@ -366,7 +378,7 @@ export class RemoteAttachments {
     const stagedReplay = replayStaged();
     if (stagedReplay) return stagedReplay;
     assertStagedActive(stagedSignal);
-    if (this.attachmentImportsInFlight >= 2)
+    if (this.importsFull())
       throw new AppError(
         "ATTACHMENT_IMPORT_BUSY",
         "Attachment import capacity is in use. Retry shortly.",
@@ -393,7 +405,7 @@ export class RemoteAttachments {
                   delivery,
                   root,
                   archive,
-                  stagedSignal ?? downloadDeadline(caller),
+                  stagedSignal ?? this.downloadDeadline(caller),
                   readStaged,
                 )
               : undefined;
@@ -404,7 +416,7 @@ export class RemoteAttachments {
               archive,
               this.resourceLimits.maxUploadBytes,
               "ZIP",
-              downloadDeadline(caller),
+              this.downloadDeadline(caller),
               undefined,
               this.holdForLookup,
             );
@@ -690,7 +702,7 @@ export class RemoteAttachments {
     requireScope(identity.scopes, "mcp:render");
     const delivery = attachmentDelivery(this.ownUrls, readStaged, relay);
     assertSourceWritable(this.database);
-    if (this.attachmentImportsInFlight >= 2)
+    if (this.importsFull())
       throw new AppError(
         "ATTACHMENT_IMPORT_BUSY",
         "Attachment import capacity is in use",
@@ -750,7 +762,7 @@ export class RemoteAttachments {
         path,
         maxBytes,
         "PDF",
-        stagedSignal ?? downloadDeadline(caller),
+        stagedSignal ?? this.downloadDeadline(caller),
         readStaged,
         this.holdForLookup,
       );

@@ -14,6 +14,7 @@ import type {
   WorkerHealth,
 } from "../../../deploy/scripts/worker-health.mjs";
 import type { ImageManagerClient } from "./services/image-manager.js";
+import type { createOidcRecoveryClient } from "./services/oidc-recovery.js";
 import type { createBackupControls } from "./routes/backups.js";
 import type { UpdateManagerClient } from "./services/update-manager.js";
 
@@ -36,7 +37,34 @@ export interface HttpServices {
 }
 
 export interface AdminDependencies extends RenderStorageLimits {
+  httpsStatusSource?: import("./services/https-management.js").HttpsStatusSource;
+  hostnameEvidence?: ReturnType<
+    typeof import("./services/hostname-evidence.js").hostnameEvidence
+  >;
+  // Trusted service wiring only. Saving a policy never activates intake.
+  fontFamilyIntake?: {
+    service?: ReturnType<
+      typeof import("./services/font-fetch-service.js").fontFetchService
+    >;
+    hold?: () => () => void;
+    current?: () => boolean;
+    debian?:
+      import("@latex-renderer/renderer-core").DebianFetchPolicy | undefined;
+  };
+  fontInspection?: { workerUid: number };
   backupControls?: ReturnType<typeof createBackupControls>;
+  // Read-only scheduler observation for this exact target and policy.
+  // No reader means no scheduler. A reader without a current answer returns null.
+  fontUpdateActivity?: (target: {
+    ownerId: string;
+    targetId: number;
+    revision: number;
+    fontId: string;
+    provider: import("@latex-renderer/contracts/font-supply").FontProvider;
+    scope: "shared" | "private";
+    policyRevision: number;
+  }) => boolean | null;
+  fontNotificationEvidence?: () => readonly import("./services/font-notifications.js").FontEvidence[];
   notificationDelivery?: import("./services/notification-delivery.js").NotificationDelivery;
   refreshNotifications?: () => Promise<void>;
   workerStatus?: () => WorkerHealth | Promise<WorkerHealth>;
@@ -47,6 +75,7 @@ export interface AdminDependencies extends RenderStorageLimits {
   database: RendererDatabase;
   apiKeys: ApiKeyService;
   browserAuth: BrowserAuthenticationService;
+  oidcRecovery?: ReturnType<typeof createOidcRecoveryClient>;
   deploymentMode: DeploymentMode;
   publicOrigin: string;
   allowedOrigins: ReadonlySet<string>;

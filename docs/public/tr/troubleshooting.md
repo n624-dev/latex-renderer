@@ -4,19 +4,21 @@ category: Sorun giderme ve güvenlik
 title: Sorun giderme
 description: Giriş, kurulum, dönüştürme ve indirme sorunlarının nedenlerini belirleyin.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "60699fe186f8"
-translatedFrom: "2692697dfa8b"
+revision: "42fab0a6667e"
+translatedFrom: "ff0af188ed88"
 ---
 
 ## Nereden başlamalı {#確認する順序}
 
 1. Genel bir olay veya bakım olup olmadığını görmek için **[hizmet durumunu](/status/) kontrol edin**.
 2. **Mevcut işi kontrol edin.** Dönüştürmeyi başlattıysanız **Geçmiş** bölümünde aynı işi açın veya CLI’de `n624-latex jobs get <jobId>` çalıştırın.
-3. **Tanılamayı ve günlüğü inceleyin.** Web’de sonuç sayfasındaki tanılamayı açın. CLI’de `.render/errors.json` ile ayrıntılı `.render/compile.log` günlüğüne bakın.
+3. **Tanılamayı ve günlüğü inceleyin.** Web’de sonuç sayfasındaki tanılamayı açın. CLI’de `.render/errors.json` ile ayrıntılı `.render/compile.log` günlüğüne bakın. Oluşturulan dosyalardaki hatalar için tanılama iletisinde belirtilen kaynak dosyayı düzeltin.
 
 Açık sorunları ve geçmişi görmek için yönetim menüsünden [Bildirimler](/admin/notifications/) sayfasını açın. Sayı, okunmamış açık bildirimleri gösterir. Sorunu incelemek için bildirimdeki bağlantıyı izleyin. Herkes için okundu olarak işaretlemek sorunu kapatmaz.
+
+Yazı tipi bildirimlerini yalnızca sahipler görür. Son 24 saatteki geçici hatalar doğrulanmış hasardan ayrı gösterilir. Lisans ve güvenlik uyarıları inceleme gerektirir. Hasar ve uyumluluk değişiklikleri için yeniden denetim başarılı olmalıdır. Otomatik işlem hatalarında başarılı bir yeniden deneme veya açık müdahale gerekir.
 
 Yöneticiler `n624-latex admin notifications list` komutunu çalıştırabilir veya `n624-latex admin` menüsünden `notifications` seçebilir. Geçmiş için `--all` ekleyin. `n624-latex admin notifications get ID` ayrıntıları gösterir. `n624-latex admin notifications seen ID --yes` bildirimi herkes için okundu olarak işaretler. Sorun giderildiğinde bildirim kapanır. Yedek uyarılarını yalnızca sahipler görebilir.
 
@@ -93,6 +95,8 @@ Herkese açık MCP ağ geçidi ve aracıda `GATEWAY_MAX_*` veya `RENDERER_RELAY_
 
 Sunucu kaynaklarını bekleyen bir iş kuyrukta kalır ve koşullar karşılanınca otomatik olarak başlar. Yalnızca beklemek işin başarısız olmasına yol açmaz. Artık gerekmiyorsa iptal edebilirsiniz.
 
+Worker boştaysa ve bekleyen iş yoksa son ölçümün eski olması normaldir. Kaynaklar bir sonraki dönüştürmeden önce yeniden ölçülecek.
+
 Yöneticiler karşılanmayan koşulları, ölçülen ve gereken değerleri ve ölçüm zamanını [Sistem sayfasındaki](/admin/system/) **Başlama koşulu** satırında veya `n624-latex admin system status --json` çıktısındaki `rendering.admission` alanında görebilir. Sunucuyu incelemek için şu komutları çalıştırın.
 
 ```sh
@@ -104,7 +108,7 @@ df -i
 
 - **Boş RAM az.** Gerekmeyen hizmetleri durdurun veya RAM ekleyin. Gereken boş RAM sunucunun RAM’inden büyükse hiçbir iş başlayamaz. Bu durumda bir uyarı görünür; ayarı gözden geçirin.
 - **Baskı yüksek.** `vmstat 5` ile yedeklemeleri, büyük kopyalama işlemlerini ve swap kullanımını araştırın. Bir sınırı yükseltmeden önce nedeni bulun.
-- **Ölçüm başarısız oluyor.** PSI okunamazsa işler en fazla 30 saniye bekler, ardından bu denetim olmadan başlar. Sayfada **denetlenmedi** görünür.
+- **Ölçüm başarısız oluyor.** PSI okunamazsa işler en fazla 30 saniye bekler, ardından bu denetim olmadan başlar. Sayfada **Ölçüm yok** görünür.
 
 ## Yardım isteme {#問い合わせ}
 

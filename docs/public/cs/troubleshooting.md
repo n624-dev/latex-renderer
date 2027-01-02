@@ -4,19 +4,21 @@ category: Řešení potíží a zabezpečení
 title: Řešení potíží
 description: Najděte příčinu chyb přihlášení, instalace, převodu a stahování.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "84e9ce9cc15b"
-translatedFrom: "2692697dfa8b"
+revision: "87b7c6c2238b"
+translatedFrom: "ff0af188ed88"
 ---
 
 ## Kde začít {#確認する順序}
 
 1. **Zkontrolujte [stav služby](/status/)**, zda není hlášen výpadek nebo údržba.
 2. **Zkontrolujte existující úlohu.** Pokud převod již začal, otevřete tutéž úlohu v **Historie** nebo v CLI spusťte `n624-latex jobs get <jobId>`.
-3. **Přečtěte si diagnostiku a protokol.** Na webu otevřete diagnostiku na stránce výsledku. V CLI zkontrolujte `.render/errors.json` a podrobný protokol `.render/compile.log`.
+3. **Přečtěte si diagnostiku a protokol.** Na webu otevřete diagnostiku na stránce výsledku. V CLI zkontrolujte `.render/errors.json` a podrobný protokol `.render/compile.log`. Při chybě ve vygenerovaném souboru opravte zdrojový soubor uvedený v diagnostice.
 
 V nabídce správy otevřete [Oznámení](/admin/notifications/) a zobrazte otevřené problémy a historii. Číslo udává počet nepřečtených otevřených oznámení. Pro kontrolu použijte odkaz v oznámení. Označení za přečtené pro všechny problém neuzavře.
+
+Oznámení o písmech vidí jen vlastníci. Dočasné chyby za posledních 24 hodin se zobrazují odděleně od potvrzených poškození. Licence a zabezpečení vyžadují posouzení. Poškození a změny kompatibility vyžadují úspěšnou opakovanou kontrolu. Po automatickém selhání je nutný úspěšný pokus nebo výslovný zásah.
 
 Správci mohou spustit `n624-latex admin notifications list` nebo vybrat `notifications` v nabídce `n624-latex admin`. Pro historii přidejte `--all`. `n624-latex admin notifications get ID` zobrazí podrobnosti. `n624-latex admin notifications seen ID --yes` označí oznámení všem jako přečtené. Po odstranění problému se oznámení zavře. Upozornění na zálohy vidí jen vlastníci.
 
@@ -93,6 +95,8 @@ U veřejné brány MCP a agenta zkontrolujte také, zda nebyly zvýšeny `GATEWA
 
 Úloha čekající na prostředky serveru zůstává ve frontě a po splnění podmínek se spustí automaticky. Samotné čekání ji neukončí chybou. Pokud ji už nepotřebujete, můžete ji zrušit.
 
+Pokud je Worker v klidu a žádná úloha nečeká, je starší výsledek měření v pořádku. Před dalším převodem se prostředky změří znovu.
+
 Správci najdou nesplněné podmínky, naměřené a požadované hodnoty i čas měření na [stránce Systém](/admin/system/) v položce **Podmínka spuštění** nebo v `rendering.admission` ve výstupu `n624-latex admin system status --json`. Stav hostitele zjistíte těmito příkazy.
 
 ```sh
@@ -104,7 +108,7 @@ df -i
 
 - **Málo volné RAM.** Zastavte nepotřebné služby nebo přidejte RAM. Pokud požadovaná volná RAM přesahuje RAM hostitele, žádná úloha se nespustí. V takovém případě se zobrazí varování a nastavení je třeba upravit.
 - **Vysoký tlak.** Pomocí `vmstat 5` zjistěte, zda neběží zálohování nebo velké kopírování a zda se nepoužívá swap. Limit zvyšujte až po zjištění příčiny.
-- **Měření selhalo.** Když PSI nelze přečíst, úlohy čekají nejvýše 30 sekund a pak se spustí bez této kontroly. Stránka zobrazí **nekontrolováno**.
+- **Měření selhalo.** Když PSI nelze přečíst, úlohy čekají nejvýše 30 sekund a pak se spustí bez této kontroly. Stránka zobrazí **Bez měření**.
 
 ## Žádost o pomoc {#問い合わせ}
 

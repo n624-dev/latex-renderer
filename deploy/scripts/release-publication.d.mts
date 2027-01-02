@@ -11,6 +11,7 @@ export function publishRelease(options: {
   ) => Promise<void>;
 }): Promise<{ releaseId: string; reused: boolean }>;
 export function collectReleasePublications(options: {
+  beforeCollection?: () => Promise<void>;
   releasesRoot: string;
   journalRoot: string;
   uid?: number;

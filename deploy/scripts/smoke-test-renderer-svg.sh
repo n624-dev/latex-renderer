@@ -88,4 +88,48 @@ for (const [index, object] of manifest.objects.entries()) {
 }
 NODE
 
+# A document without formulas or diagrams has an empty SVG set. An error in the
+# same kind of document must still fail the capture.
+plain="$smoke_root/plain"
+mkdir "$plain"
+printf '%s\n' '\documentclass{article}' '\begin{document}' 'Only text.' \
+  '\end{document}' > "$plain/empty.tex"
+# The PDF uses the entrypoint as its job name, so only the capture fails.
+printf '%s\n' '\documentclass{article}' '\begin{document}' 'Only text.' \
+  '\def\capture{objects}\edef\capture{\detokenize\expandafter{\capture}}' \
+  '\edef\current{\jobname}\ifx\current\capture\undefinedcommand\fi' \
+  '\end{document}' > "$plain/broken.tex"
+chmod -R a+rX "$plain"
+for engine in lualatex pdflatex xelatex uplatex platex; do
+  for name in empty broken; do
+    echo "Checking SVG capture with $engine and $name.tex"
+    plain_output="$smoke_root/$engine-$name"
+    mkdir -m 0770 "$plain_output"
+    plain_status=0
+    run_smoke_container "$image" "$plain_output" \
+      --network none --read-only --cap-drop ALL \
+      --security-opt "seccomp=$repo_root/deploy/security/seccomp.json" \
+      --pids-limit 128 --memory 1g --cpus 1.5 \
+      --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m \
+      --env "LATEX_ENGINE=$engine" --env "LATEX_ENTRYPOINT=$name.tex" \
+      --env LATEX_OUTPUTS=pdf,svg \
+      --mount "type=bind,src=$plain,dst=/work/input,readonly" \
+      "$image" || plain_status=$?
+    expected=0
+    [ "$name" = empty ] || expected=79
+    if [ "$plain_status" -ne "$expected" ] || [ ! -s "$plain_output/result.pdf" ]; then
+      echo "$engine $name.tex: expected exit code $expected, got $plain_status." >&2
+      [ ! -s "$plain_output/compile.log" ] || tail -n 200 "$plain_output/compile.log" >&2
+      exit 70
+    fi
+  done
+  node --input-type=module - "$smoke_root/$engine-empty/svg/manifest.json" <<'NODE'
+import { readFile } from "node:fs/promises";
+
+const manifest = JSON.parse(await readFile(process.argv[2], "utf8"));
+if (manifest.schemaVersion !== 2 || !Array.isArray(manifest.objects) || manifest.objects.length !== 0)
+  throw new Error("a document without formulas must have an empty SVG set");
+NODE
+done
+
 printf '%s\n' 'Renderer SVG smoke test passed.'

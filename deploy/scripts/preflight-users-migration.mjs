@@ -9,6 +9,7 @@ import {
   RendererDatabase,
 } from "../../packages/database/dist/index.js";
 import { parseEnvironmentFile } from "../../packages/server-setup-core/src/production-profile.mjs";
+import { fontBackupRows } from "./backup-boundary.mjs";
 
 const [sourcePath, rendererEnvironmentFile] = process.argv.slice(2);
 if (!sourcePath || !rendererEnvironmentFile)
@@ -238,6 +239,8 @@ function assertSchema(db) {
     job_preview_variants,pdf_inspections,document_probes LIMIT 0`);
   if (db.prepare("PRAGMA foreign_key_check").all().length !== 0)
     throw new Error("SQLite foreign_key_check failed");
+  // Validate the completed schema and references on the migrated copy.
+  fontBackupRows(db);
 }
 
 function assertNullAndUniqueBehavior(db) {

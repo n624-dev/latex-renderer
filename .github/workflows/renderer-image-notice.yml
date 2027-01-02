@@ -31,6 +31,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           RESULT: ${{ github.event.workflow_run.conclusion }}
           WORKFLOW: ${{ github.event.workflow_run.name }}
@@ -40,25 +42,170 @@ jobs:
             renderer-image-daily|renderer-image-scan|renderer-security-advisories) ;;
             *) exit 65 ;;
           esac
+          [[ "$RUN_ID" =~ ^[1-9][0-9]{0,19}$ && "$ATTEMPT" =~ ^[1-9][0-9]{0,19}$ ]]
+          RESULT="${RESULT-}"
+          if [[ "$RESULT" == skipped ]]; then
+            exit 0
+          fi
           repo="repos/$GITHUB_REPOSITORY"
           link="https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT"
           status='Run did not succeed'
+          ack=''
           if [[ "$RESULT" == success ]]; then
-            reviews=$(gh api --paginate "$repo/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
-              --jq '.jobs[].steps[]? | select(.name=="Review Base findings" and .conclusion=="success") | .number')
-            [[ -n "$reviews" ]] || exit 0
-            status='Review reported findings, including those without a fix'
+            # Count markers across all pages before acknowledging a delivery.
+            reviews=$(gh api --paginate "$repo/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" |
+              jq -sr --arg workflow "$WORKFLOW" '
+                [.[].jobs[].steps[]?] as $steps |
+                ($workflow == "renderer-image-scan") as $scan |
+                [$steps[] | select($scan and .conclusion=="success") | .name |
+                  strings | select(startswith("Base notice "))] as $markers |
+                [any($steps[]; .name=="Review Base findings" and .conclusion=="success"),
+                 ($scan and any($steps[]; .name=="Review Base daily evidence" and .conclusion=="success")),
+                 (if ($markers | length)==1 and
+                     ($markers[0] | test("^Base notice v1 [0-9a-f]{64}\\z"))
+                  then ($markers[0] | ltrimstr("Base notice v1 ")) else "-" end)] | @tsv')
+            read -r findings daily digest <<< "$reviews"
+            if [[ "$findings" == true ]]; then
+              status='Review reported findings, including those without a fix'
+              if [[ "$daily" == true ]]; then
+                status+='. Also investigate optional daily evidence'
+              fi
+            elif [[ "$daily" == true ]]; then
+              status='Investigate optional daily evidence. It does not establish impact'
+            else
+              exit 0
+            fi
+            if [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+              ack=" <!-- base-notice-v1 run=$RUN_ID attempt=$ATTEMPT sha256=$digest -->"
+            fi
           fi
           title='TeX Base security and publication review'
           marker='<!-- renderer-image-notice-v1 -->'
           number=$(gh api --paginate "$repo/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100" \
             --jq '.[] | select(.pull_request==null and .user.login=="github-actions[bot]" and ((.body // "") | startswith("<!-- renderer-image-notice-v1 -->"))) | .number')
-          line="- $WORKFLOW $status [Run $RUN_ID/$ATTEMPT]($link)"
+          line="- $WORKFLOW $status [Run $RUN_ID/$ATTEMPT]($link)$ack"
+          header=$(printf '%s\nReview the linked run summaries. Use the private security reporting channel for undisclosed issues.' "$marker")
           if [[ -z "$number" ]]; then
-            body=$(printf '%s\nReview the linked run summaries. Use the private security reporting channel for undisclosed issues.\n\n%s' "$marker" "$line")
+            body=$(printf '%s\n\n%s' "$header" "$line")
             gh api --silent -X POST "$repo/issues" -f title="$title" -f body="$body"
           else
             [[ "$number" =~ ^[0-9]+$ ]]
+            # Optional proof only. Any error, missing field or timeout falls through to delivery.
+            if [[ "$WORKFLOW" == renderer-image-scan && "$RESULT" == success && "$ATTEMPT" == 1 && -n "$ack" && "$SECONDS" -lt 150 ]] &&
+              timeout -k 2s 25s python3 -I - "$number" "$header" "$status" "$digest" "$findings" "$daily" 2>/dev/null <<'PY'
+          import json, os, subprocess, sys
+          from datetime import datetime, timedelta
+
+          number, header, status, digest, findings, daily = sys.argv[1:]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          workflow = int(os.environ["WORKFLOW_ID"])
+          current = int(os.environ["RUN_ID"])
+          sequence = int(os.environ["RUN_NUMBER"])
+          issue_path = f"issues/{number}"
+          runs_path = f"actions/workflows/{workflow}/runs?per_page=100"
+
+          def require(ok):
+              if not ok:
+                  raise ValueError()
+
+          def get(path):
+              data = subprocess.check_output(["gh", "api", f"repos/{repo}/{path}"],
+                                             stdin=subprocess.DEVNULL, timeout=4)
+              return json.loads(data)
+
+          def stamp(value):
+              return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+
+          def bot(item):
+              user = item["user"]
+              return (user["login"] == "github-actions[bot]" and user["type"] == "Bot"
+                      and user["id"] == 41898282)
+
+          def same_scan(run):
+              rid = run["id"]
+              require(run["run_attempt"] == 1 and run["status"] == "completed"
+                      and run["conclusion"] == "success")
+              require(stamp(run["created_at"]) <= stamp(run["run_started_at"]) <= stamp(run["updated_at"]))
+              page = get(f"actions/runs/{rid}/attempts/1/jobs?per_page=100")
+              require(page["total_count"] == 1)
+              job, = page["jobs"]
+              require(job["run_id"] == rid and job["run_attempt"] == 1 and job["name"] == "published"
+                      and job["status"] == "completed" and job["conclusion"] == "success")
+              steps = job["steps"]
+              def check(name, expected):
+                  step, = [s for s in steps if s["name"] == name]
+                  require(step["conclusion"] == expected)
+              check("Scan the Debian packages of every retained Base", "success")
+              check("Review Base findings", "success" if findings == "true" else "skipped")
+              check("Review Base daily evidence", "success" if daily == "true" else "skipped")
+              identity, = [s for s in steps if s["name"].startswith("Base notice ")]
+              require(identity["name"] == "Base notice v1 " + digest and identity["conclusion"] == "success")
+
+          def proven():
+              issue = get(issue_path)
+              require(issue["number"] == int(number) and "pull_request" not in issue and bot(issue)
+                      and issue["state"] == "open" and issue["body"].startswith(header + "\n\n"))
+              deliveries = []
+              if issue["created_at"] == issue["updated_at"]:
+                  deliveries.append((issue["body"][len(header)+2:], stamp(issue["created_at"])))
+              count = issue["comments"]
+              require(type(count) is int and count >= 0)
+              if count:
+                  page = (count - 1) // 100 + 1
+                  comments = get(f"{issue_path}/comments?per_page=100&page={page}")
+                  require(len(comments) == count - (page - 1) * 100)
+                  deliveries.extend((c["body"], stamp(c["created_at"])) for c in comments
+                                    if bot(c) and c["created_at"] == c["updated_at"])
+              if not deliveries:
+                  return False
+
+              # Unfiltered numbering detects missing runs even across pull requests.
+              history = get(runs_path)
+              rows = history["workflow_runs"]
+              require(type(history["total_count"]) is int and len(rows) == min(history["total_count"], 100))
+              require(len({r["id"] for r in rows}) == len(rows))
+              eligible = []
+              for index, run in enumerate(rows):
+                  require(type(run["id"]) is int and run["id"] > 0 and run["workflow_id"] == workflow
+                          and run["run_number"] == sequence - index)
+                  if index:
+                      require(stamp(run["created_at"]) <= stamp(rows[index-1]["created_at"]))
+                  if run["event"] == "pull_request":
+                      continue
+                  require(run["event"] in ("schedule", "workflow_dispatch"))
+                  if run["head_branch"] != "main":
+                      require(run["event"] == "workflow_dispatch" and isinstance(run["head_branch"], str)
+                              and run["head_branch"])
+                      continue
+                  require(run["head_repository"]["full_name"] == repo and run["name"] == "renderer-image-scan"
+                          and run["path"] == ".github/workflows/renderer-image-scan.yml")
+                  eligible.append(run)
+              require(eligible[0]["id"] == current)
+              same_scan(eligible[0])
+              for i, run in enumerate(eligible[1:8], 1):
+                  end = stamp(eligible[i-1]["created_at"])
+                  completed = stamp(run["updated_at"])
+                  require(completed < end)
+                  same_scan(run)
+                  rid = run["id"]
+                  link = f"https://github.com/{repo}/actions/runs/{rid}/attempts/1"
+                  expected = (f"- renderer-image-scan {status} [Run {rid}/1]({link})"
+                              f" <!-- base-notice-v1 run={rid} attempt=1 sha256={digest} -->")
+                  if not any(body == expected and completed <= when < end for body, when in deliveries):
+                      continue
+                  # An older run can be retried for 30 days. Do not overlook a later attempt.
+                  start = stamp(run["created_at"])
+                  require(rows[-1]["run_number"] == 1 or stamp(rows[-1]["created_at"]) < start - timedelta(days=31))
+                  require(all(r["status"] == "completed" and stamp(r["updated_at"]) < start
+                              for r in eligible[i+1:]))
+                  return get(runs_path) == history and get(issue_path) == issue
+              return False
+
+          sys.exit(0 if proven() else 1)
+          PY
+            then
+              exit 0
+            fi
             gh api --silent -X POST "$repo/issues/$number/comments" -f body="$line"
             gh api --silent -X PATCH "$repo/issues/$number" -f state=open
           fi

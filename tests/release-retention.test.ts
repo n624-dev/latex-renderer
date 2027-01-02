@@ -12,14 +12,17 @@ import {
   utimes,
   writeFile,
 } from "node:fs/promises";
+import filesystem from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { holdGeneration } from "./fixtures/hold-generation.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   captureReleaseRetention,
   collectReleases,
   collectHelperStages,
+  validateLedger,
 } from "../deploy/scripts/release-retention.mjs";
 
 const roots: string[] = [];
@@ -78,11 +81,53 @@ describe.skipIf(process.platform !== "linux")(
         mode: 0o600,
       });
       await symlink(f.releasesRoot, join(managed, "outside"));
+      await expect(
+        collectHelperStages({
+          root: f.root,
+          beforeCollection: () =>
+            Promise.reject(new Error("uncertain metadata")),
+        }),
+      ).rejects.toThrow("uncertain metadata");
+      for (const name of [
+        "privileged-abcdef",
+        ".gc-privileged-rollback-ABCDEF",
+      ])
+        expect(await readFile(join(f.root, name, "data"), "utf8")).toBe(
+          "retained",
+        );
       expect(await collectHelperStages({ root: f.root })).toBe(2);
       expect(
         await readFile(join(f.root, "privileged-legacy", "data"), "utf8"),
       ).toBe("retained");
       expect((await lstat(f.releasesRoot)).isDirectory()).toBe(true);
+    });
+    it("rechecks after moving a helper stage to trash and on retry", async () => {
+      const f = await fixture();
+      const stage = join(f.root, "bootstrap-ABCDEF");
+      const trash = join(f.root, ".gc-bootstrap-ABCDEF");
+      await mkdir(stage, { mode: 0o700 });
+      await writeFile(join(stage, ".helper-stage-v2"), '{"format":2}', {
+        mode: 0o600,
+      });
+      await writeFile(join(stage, "payload"), "keep");
+      let pending = true;
+      const collect = () =>
+        collectHelperStages({
+          root: f.root,
+          beforeCollection: async () => {
+            if (
+              pending &&
+              (await readdir(f.root)).includes(".gc-bootstrap-ABCDEF")
+            )
+              throw new Error("pending setup");
+          },
+        });
+      await expect(collect()).rejects.toThrow("pending setup");
+      await expect(collect()).rejects.toThrow("pending setup");
+      expect(await readFile(join(trash, "payload"), "utf8")).toBe("keep");
+      pending = false;
+      expect(await collect()).toBe(1);
+      expect(await readdir(f.root)).toEqual(["releases"]);
     });
     it("refuses helper-stage mount traversal", async () => {
       const f = await fixture(),
@@ -139,6 +184,19 @@ describe.skipIf(process.platform !== "linux")(
         const entries = await readdir(f.releasesRoot);
         expect(entries.includes(f.id(2))).toBe(phase === "deletion-recorded");
         expect(entries.includes(trash)).toBe(phase === "trashed");
+        const before = await readFile(f.statePath);
+        const next = f.statePath + ".next";
+        await writeFile(next, "interrupted write", { mode: 0o600 });
+        await expect(
+          collectReleases({
+            ...retry,
+            beforeCollection: () =>
+              Promise.reject(new Error("recovery pending")),
+          }),
+        ).rejects.toThrow("recovery pending");
+        expect(await readFile(f.statePath)).toEqual(before);
+        expect(await readFile(next, "utf8")).toBe("interrupted write");
+        expect(await readdir(f.releasesRoot)).toEqual(entries);
         if (busy) {
           // A launcher can obtain the shared lock after the collector dies,
           // before noticing that its previously opened directory is gone.
@@ -159,6 +217,130 @@ describe.skipIf(process.platform !== "linux")(
         expect(await journal()).toEqual([]);
       },
     );
+    it.each(["deletion-recorded", "trashed", "deleted"])(
+      "stops at a late conflict after %s and resumes only the recorded deletion",
+      async (phase) => {
+        const f = await fixture();
+        await f.create(1);
+        await f.activate(1);
+        await captureReleaseRetention(f);
+        await f.create(2);
+        let conflict = false;
+        const options = {
+          ...f,
+          releaseId: f.id(1),
+          markVerified: false,
+          beforeCollection: () => {
+            if (conflict) return Promise.reject(new Error("pending reload"));
+            return Promise.resolve();
+          },
+        };
+        await expect(
+          collectReleases({
+            ...options,
+            checkpoint: (step) => {
+              conflict = step === phase;
+              return Promise.resolve();
+            },
+          }),
+        ).rejects.toThrow("pending reload");
+        const ledger = validateLedger(
+          JSON.parse(await readFile(f.statePath, "utf8")),
+        );
+        const trash = ledger.deleting[0]?.trash;
+        if (!trash) throw new Error("Missing trash name");
+        expect(trash).toEqual(expect.any(String));
+        expect(ledger.deleting).toEqual([{ id: f.id(2), trash }]);
+        const entries = await readdir(f.releasesRoot);
+        expect(entries.includes(f.id(2))).toBe(phase === "deletion-recorded");
+        expect(entries.includes(trash)).toBe(phase === "trashed");
+        conflict = false;
+        expect((await collectReleases(options)).removed).toBe(1);
+        expect(await readdir(f.releasesRoot)).toEqual([f.id(1)]);
+      },
+    );
+    it("publishes the root ledger through a fresh private descriptor even under the GC group", async () => {
+      const f = await fixture();
+      await f.create(1);
+      await f.activate(1);
+      const host = { ...f, uid: 0 };
+      const next = f.statePath + ".next";
+      // Simulate only ownership so unprivileged CI can exercise the host path.
+      const { open, lstat: inspect } = filesystem;
+      let group = 901;
+      let fault = "";
+      const owners: number[][] = [];
+      const metadata = vi
+        .spyOn(filesystem, "lstat")
+        .mockImplementation(async (path) => {
+          const info = await inspect(path);
+          if (String(path).startsWith(f.root + "/") || path === f.root)
+            info.uid = 0;
+          if (path === next) info.gid = group;
+          return info;
+        });
+      const files = vi
+        .spyOn(filesystem, "open")
+        .mockImplementation(async (...args) => {
+          const file = await open(...args);
+          if (args[0] === next) {
+            expect(args.slice(1)).toEqual(["wx", 0o600]);
+            group = 901;
+            file.chown = (uid, gid) => {
+              owners.push([uid, gid]);
+              if (fault === "chown")
+                return Promise.reject(new Error("chown failed"));
+              if (fault !== "group") group = gid;
+              return Promise.resolve();
+            };
+            if (fault === "chmod")
+              file.chmod = () => Promise.reject(new Error("chmod failed"));
+          }
+          return file;
+        });
+      syncBuiltinESMExports();
+      try {
+        await captureReleaseRetention(host);
+        const releaseId = await f.create(2);
+        await f.activate(2);
+        await collectReleases({ ...host, releaseId });
+        const gc = () =>
+          collectReleases({ ...host, releaseId, markVerified: false });
+        const old = await readFile(f.statePath, "utf8");
+        await gc();
+        expect(owners).toEqual([
+          [0, 0],
+          [0, 0],
+          [0, 0],
+        ]);
+        expect(group).toBe(0);
+        expect((await inspect(f.statePath)).mode & 0o7777).toBe(0o600);
+        expect(await readFile(f.statePath, "utf8")).toBe(old);
+        expect(validateLedger(JSON.parse(old))).toMatchObject({
+          previous: f.id(1),
+          successful: [{ id: releaseId }, { id: f.id(1) }],
+          deleting: [],
+        });
+        const published = await inspect(f.statePath);
+        await f.create(3);
+        for (fault of ["chown", "chmod", "group"]) {
+          await expect(gc()).rejects.toThrow(
+            fault === "group" ? "Unsafe staged" : fault + " failed",
+          );
+          expect((await inspect(f.statePath)).ino).toBe(published.ino);
+          expect(await readFile(f.statePath, "utf8")).toBe(old);
+          expect((await readdir(f.releasesRoot)).sort()).toEqual([
+            f.id(1),
+            releaseId,
+            f.id(3),
+          ]);
+        }
+      } finally {
+        files.mockRestore();
+        metadata.mockRestore();
+        syncBuiltinESMExports();
+      }
+    });
     it("periodic GC does not label a failed active candidate as a successful release", async () => {
       const f = await fixture();
       await f.create(1);

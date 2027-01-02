@@ -4,17 +4,23 @@ category: CLI
 title: 通过 CLI 转换文档并获取结果
 description: 在终端编译 TeX，下载 PDF、日志和页面预览。
 navOrder: 30
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "bbc68ac010ec"
-translatedFrom: "1200e0c5d49f"
+revision: "d7573d2149d3"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 在 `main.tex` 所在目录运行 `n624-latex main.tex`，即可将 PDF 保存到同一目录。首次使用请参见[安装 CLI](/zh-CN/docs/client/)配置连接。
 
 运行 `n624-latex render --help` 或 `n624-latex admin --help` 可用终端语言查看帮助。在服务器上运行 `sudo n624-latex server config --help --format text`。服务器配置默认输出 JSON。脚本中的文档和管理命令请加 `--json`。
 
-在终端中运行不带参数的 `n624-latex`，或运行 `n624-latex menu` (`latex-render menu`)。输入数字选择操作，按 Esc 或 Ctrl+C 返回或退出。切换连接仅对本次会话有效。确认删除或替换时，按回车取消。使用 `--json` 或重定向输入或输出时不会打开菜单。
+在终端中运行不带参数的 `n624-latex`，或运行 `n624-latex menu` (`latex-render menu`)。输入数字选择操作，按 Esc 返回上一级菜单，按 Ctrl+C 或结束输入可退出。切换连接仅对本次会话有效。确认删除或替换时，按回车取消。使用 `--json` 或重定向输入或输出时不会打开菜单。
+
+在终端运行 `n624-latex jobs download` 或 `n624-latex admin api-keys rotate` 时可省略 ID。用上下键移动 `>` 后按 Enter，或输入编号。删除或轮换前请确认名称。
+
+在管理 CLI 中，`api-keys get` 显示所有密钥，`revoke` 包括已过期但未吊销的密钥，`rotate` 仅显示有效密钥。如果列表和详情均返回 403，请核对输入的 ID 后再确认更改。批准登录申请前，请核对姓名、邮箱和身份提供商。无法识别申请人时不能批准。关联已有账号时，还要核对该账号的姓名和邮箱。
+
+批准或拒绝前，CLI 会将所选申请的详情与列表核对。请核对登录提供方和该提供方的账号 ID。批准前，确认是新建账号还是关联已有账号，核对权限后输入小写 y。
 
 从列表选择 Project、保存版本、Job 或 Source。选择“更多”翻页。可按状态筛选账户任务，包括一次性渲染，不含草稿预览。选择 Source 可查看文件。上次选择或新建的项目排在首位，切换连接后清空选择。
 
@@ -140,7 +146,7 @@ Git，即可在其他设备上使用相同的引擎。
 | XeLaTeX | 支持 `fontspec`。请检查是否有 LuaTeX 专用宏包。 |
 | pLaTeX / upLaTeX | 选择匹配引擎的日文文档类。用 upLaTeX 编译 `jsarticle` 时需指定类选项 `uplatex`。 |
 
-参考文献按文档中的宏包及设置处理。请一并上传 `.bib` 文件和自定义 `.bst` 文件。使用 BibTeX 的 pLaTeX 和 upLaTeX 文档分别由 pBibTeX 和 upBibTeX 处理。可在[渲染环境](/app/environment/)中分别查看 PDF、SVG 及 SVG 定位的验证情况。
+参考文献按文档中的宏包及设置处理。请一并上传 `.bib` 文件和自定义 `.bst` 文件。使用 BibTeX 的 pLaTeX 和 upLaTeX 文档分别由 pBibTeX 和 upBibTeX 处理。可在[渲染环境](/app/environment/)中分别查看 PDF 和 SVG的验证情况。
 
 ### 转换 ZIP 或获取多种输出 {#zip-複数の出力を指定する}
 
@@ -163,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - 未指定路径时使用当前目录；未指定 `--entrypoint` 时使用 `main.tex`。CLI 准备最多包含 500 个文件的输入包，并等待作业完成。入口可以是任意相对 `.tex` 路径，服务器会验证该文件是否存在及路径是否安全。
-- 指定 `--svg` 可在 PDF 之外，将最外层公式和顶层 TikZ 图形分别提取为独立的 SVG。
+- 指定 `--svg` 可在 PDF 之外，将最外层公式和顶层 TikZ 图形分别提取为独立的 SVG。即使没有可提取的公式或图形，转换也会成功，SVG 输出中只会生成 `manifest.json`。
 
 ### 复用同一份输入转换多个文档 {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -311,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+在终端中，`cleanup` 和 `set-retention` 可省略 `--plan-hash`。查看新计划后输入 y 应用。 使用 `--plan-hash` 时，请指定项目和所有目标的 ID。 在菜单中选择本次会话提交的清理操作。其他情况下请提供原始 `planHash`。
+
 - **`storage`** 显示源文件、产物和预留空间的大小，使用各源文件的版本、草稿和作业，以及账户上限。它不测量实际磁盘用量。
 - **`plan-cleanup`** 只检查所选版本，不删除任何内容。`reasons` 为空的版本可以删除。`estimatedSourceBytes` 是以后可以释放的空间。`sharedSourceBytes` 会保留，因为其他版本、草稿或作业仍在使用相同的源文件。
 - **会保留的版本。** 最新版本、已采用的版本、用 `protect` 保护的版本、有 PDF 检查记录的版本、草稿的起始版本，以及作业历史仍在引用的版本，都不能删除。
@@ -341,7 +349,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000)：查看输入、条件和各阶段的测量值。用 `--limit` 指定数量，下一页将 `page.nextOffset` 传给 `--offset`。 有了 `render:pdf:inspect` 权限，还可以查看已保存的 qpdf 消息。 即使结构检查失败，PDF 也可能正常打开。
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000)：查看输入、条件和各阶段的测量值。用 `--limit` 指定数量，下一页将 `page.nextOffset` 传给 `--offset`。 有了 `render:pdf:inspect` 权限，还可以查看已保存的 qpdf 消息。 即使结构检查失败，PDF 也可能正常打开。 执行 `projects render` 或 `jobs retry` 后，在同一连接中用返回的任务 ID 运行 `jobs manifest <jobId>`。`fontEvidence.pinned` 显示固定的版本和 ID。如果服务器在受理时返回这些信息，命令行会自动在终端的标准错误输出或菜单结果中显示，无需额外请求。 固定的字体不一定在 PDF 中使用。
   - **PDF 结构检查**
     - `passed` — 通过
     - `failed` — 失败
@@ -415,6 +423,9 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 - `render:fonts:share`：与所有人共享（仅管理员）
 
 - 检查字体依赖 (`render:fonts:read` + `render:project:read`)：`fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - 只读诊断源文件或修订版 — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — 配合 `--diagnosis` 指定一个含 1–32 个 UTF-16 代码单元的样本。 仅在运行环境中能确定唯一字体时检查单个字符。未检查的字符也可能受支持。
+  - `tex_environment` — 请管理员检查 TeX 宏包和语言支持后重试。
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - 仅限管理员 (`render:fonts:write` + `render:fonts:share`)
   - 导出字体包：`fonts export pack.bin <id> [ids...]`
@@ -429,3 +440,5 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 ## 审计日志 {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` 列出失败，包括拒绝和超时。JSON 保留每条记录并添加 `outcome`。
+
+如果所有者的密钥可读取审计日志和系统状态，文本输出可能会在备份创建失败的结果旁显示“备份期间数据量增加了”。

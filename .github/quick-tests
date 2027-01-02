@@ -1,0 +1,14 @@
+tests/admin-cli-operations.test.ts
+tests/admin-web-and-api-cleanup.test.ts
+tests/browser/admin-information.browser.ts
+tests/browser/admin-read-responses.browser.ts
+tests/browser/app-production.browser.ts
+tests/browser/auth-methods.browser.ts
+tests/browser/layout-final.browser.ts
+tests/browser/server-setup.browser.ts
+tests/browser/update-progress.browser.ts
+tests/browser/web-audit.browser.ts
+tests/cli-terminal-language.test.ts
+tests/display-locale.test.ts
+tests/docs-validation.test.ts
+tests/server-setup-ui-state.test.ts

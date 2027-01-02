@@ -28,10 +28,16 @@ export function managementWork(
         ? "managementWorkActive"
         : (resourceReasonMessages[value] ?? "unknown"),
     );
-  return `<p class="muted">${esc(t("managementWorkNote"))}</p>${table(items, [
-    [t("managementWorkTask"), ({ work }) => t(workMessages[work] ?? "unknown")],
-    [t("reason"), ({ reasons }) => reasons.map(reason).join(" ")],
-    [t("managementWorkSince"), ({ since }) => time(since)],
-    [t("managementWorkLimit"), ({ until }) => time(until)],
-  ])}`;
+  return `<p class="muted" data-dated>${esc(t("managementWorkNote"))}</p>${table(
+    items,
+    [
+      [
+        t("managementWorkTask"),
+        ({ work }) => t(workMessages[work] ?? "unknown"),
+      ],
+      [t("reason"), ({ reasons }) => reasons.map(reason).join(" ")],
+      [t("managementWorkSince"), ({ since }) => time(since), "date"],
+      [t("managementWorkLimit"), ({ until }) => time(until), "date"],
+    ],
+  )}`;
 }

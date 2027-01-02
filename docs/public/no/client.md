@@ -4,10 +4,10 @@ category: Installasjon
 title: Installer CLI
 description: Installer kommandolinjeverktøyet i Windows, macOS eller Linux og lag din første PDF fra terminalen.
 navOrder: 15
-updated: "2026-12-25"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "2f6d931c6115"
-translatedFrom: "9936c39fd7c9"
+revision: "01e6c1f5cbd6"
+translatedFrom: "40e5ed11e42d"
 ---
 
 ## Støttede plattformer {#対応環境}
@@ -136,6 +136,8 @@ brew upgrade n624-dev/tap/n624-latex
 4. Avinstaller Homebrew-pakken med `brew uninstall n624-dev/tap/n624-latex`. Den lagrede API-nøkkelen beholdes.
 
 ### Oppdater klienten fra det nedlastbare installasjonsprogrammet {#配布インストーラー版の更新}
+
+Oppdateringer beholder valgene dine for Skill og MCP. Bruk `--skill-target` og `--mcp-target` for å endre dem.
 
 Kjør følgende kommando eller kjør den opprinnelige installasjonskommandoen på nytt.
 

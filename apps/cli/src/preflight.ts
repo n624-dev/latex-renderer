@@ -1,3 +1,4 @@
+import { back, exit } from "./picker.js";
 import { missingFilesHint } from "./terminal.js";
 import { AppError } from "@latex-renderer/shared";
 import type {
@@ -49,12 +50,15 @@ export function reviewFiles(
           t.addFile + resultSeparator + t.localFile + " [" + t.optional + "]",
         );
         const local = await io.ask();
-        if (local == null) throw new AppError("CANCELED", t.back, 400);
+        if (local === null) throw exit;
+        if (local === undefined) throw back;
         if (local.trim()) return { path: item.path, local: local.trim() };
       }
       write(t.continueRender + " [y/N]");
-      if (!/^y(es)?$/i.test((await io.ask())?.trim() ?? ""))
-        throw new AppError("CANCELED", t.back, 400);
+      const answer = await io.ask();
+      if (answer === null) throw exit;
+      if (answer === undefined) throw back;
+      if (answer !== "y") throw new AppError("CANCELED", t.back, 400);
     };
   if (!options.checkFiles && !options.addFile) return;
   const pending = (options.addFile ?? []).map((value) => {

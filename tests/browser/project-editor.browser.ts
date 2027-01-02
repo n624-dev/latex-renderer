@@ -1,8 +1,9 @@
-import { localizedAppScript } from "../../apps/admin-web/src/assets/localized-app-script.js";
 import { once } from "node:events";
 import { readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { appCatalog } from "../../apps/admin-web/src/app-messages.js";
+import { checkSingleLine, checkTextReflow } from "../helpers/browser-layout.js";
 import type { Browser } from "playwright";
 import type { DisplayLocale } from "../../packages/shared/src/locale.js";
 import {
@@ -11,6 +12,7 @@ import {
 } from "../../apps/admin-web/src/editor/messages.js";
 import {
   browserSettings,
+  holdResponse,
   triggerRefreshAndWaitForBody,
   launchTestBrowser,
   newTestPage,
@@ -53,7 +55,6 @@ const jobId = `job_${"1".repeat(32)}`;
 const failedJobId = `job_${"2".repeat(32)}`;
 const editorPath = `/app/projects/${projectId}/edit/`;
 const draftPath = `/app/api/v1/projects/${projectId}/draft`;
-const appScript = localizedAppScript("ja", "editor");
 let browser: Browser | undefined;
 
 beforeAll(async () => {
@@ -267,14 +268,6 @@ describe("Project editor", () => {
         const json = (value: unknown) => route.fulfill({ json: value });
         if (retiredPdfAssets && path.startsWith(assetRoot + "pdf/"))
           return route.fulfill({ status: 404 });
-        if (path === "/app/assets/app.js")
-          return route.fulfill({
-            body:
-              url.searchParams.get("page") === "projects"
-                ? localizedAppScript("ja", "projects")
-                : appScript,
-            contentType: "text/javascript",
-          });
         if (path === "/auth/session") return json({ csrfToken: "fixture" });
         if (path === "/app/api/v1/me")
           return json({ isAdmin: false, resolvedDisplayLocale: locale });
@@ -415,7 +408,9 @@ describe("Project editor", () => {
             body: png,
             contentType: "image/png",
           });
-        const response = await app.request(url);
+        const response = await app.request(url, {
+          headers: { "Accept-Language": locale },
+        });
         return route.fulfill({
           status: response.status,
           headers: Object.fromEntries(response.headers),
@@ -429,6 +424,21 @@ describe("Project editor", () => {
         })
         .toContain("プロジェクトはありません。");
       await page.setViewportSize({ width: 390, height: 780 });
+      // Finish the current Japanese font requests before navigating away
+      // or removing the regional stylesheet on a language switch.
+      const finishFonts = async () => {
+        await page.waitForFunction(() =>
+          Boolean(
+            document.querySelector<HTMLLinkElement>("#regional-web-font")
+              ?.sheet,
+          ),
+        );
+        await page.evaluate(async () => {
+          document.body.getBoundingClientRect();
+          await document.fonts.ready;
+        });
+      };
+      await finishFonts();
       expect(observed).not.toContain(entrypoint);
       expect(observed.some((path) => path.startsWith(assetRoot + "pdf/"))).toBe(
         false,
@@ -495,6 +505,7 @@ describe("Project editor", () => {
       await page.locator("#editor-zoom").selectOption("150%");
       await page.keyboard.press("Escape");
       await openOptions("settings");
+      await finishFonts();
       await page.locator("#editor-language").selectOption("en");
       await expect
         .poll(() => page.locator("#editor-preview-status").textContent())
@@ -546,6 +557,7 @@ describe("Project editor", () => {
         .getAttribute("href");
       expect(activeJob).toBe(`/app/jobs/${failedJobId}/`);
       await openOptions("settings");
+      await finishFonts();
       await page.locator("#editor-language").selectOption("en");
       await expect
         .poll(() => page.locator("#app-editor").getAttribute("lang"))
@@ -704,9 +716,26 @@ describe("Project editor", () => {
       await expect
         .poll(() => text, { timeout: 5000 })
         .toContain("\\documentclass{report}");
+      const listGate = holdResponse();
+      await page.route(
+        "**/app/api/v1/fonts?*",
+        async (route) => {
+          await listGate.wait;
+          await route.fallback();
+        },
+        { times: 1 },
+      );
       await page.locator("#editor-more summary").click();
       await page.locator("#editor-fonts").click();
-      await page.locator("#editor-revision-fonts input").waitFor();
+      const picker = page.locator("#editor-revision-fonts");
+      try {
+        await picker.locator("[aria-busy=true] input").waitFor();
+        expect(await picker.innerText()).not.toContain(font.id);
+        expect(await picker.locator("input").inputValue()).toBe(font.id);
+      } finally {
+        listGate.release();
+      }
+      await picker.getByText(font.filename, { exact: true }).waitFor();
       await page.keyboard.press("Escape");
       await openOptions("settings");
       await page.locator("#editor-engine").selectOption("xelatex");
@@ -724,8 +753,9 @@ describe("Project editor", () => {
           .locator("#editor-revision-fonts [role=status]")
           .textContent(),
       ).toContain("LuaLaTeX");
-      // Opening the picker starts the font list request. Until it resolves,
-      // the engine warning identifies an inherited font by its ID.
+      expect(
+        await page.locator("#editor-revision-fonts").innerText(),
+      ).not.toContain(font.id);
       await page
         .locator("#editor-revision-fonts")
         .getByText(font.filename, { exact: true })
@@ -1023,6 +1053,9 @@ describe("Project editor failure recovery", () => {
         expect(await discard.isDisabled()).toBe(true);
         hold.resolve();
         await checkDialog("restoreUnsavedFailed");
+        expect(await dialog.getByRole("status").getAttribute("data-icon")).toBe(
+          "failure",
+        );
         expect(await discard.isEnabled()).toBe(true);
         expect(f.state.writes).toEqual([]);
 
@@ -1463,6 +1496,11 @@ describe("Project editor failure recovery", () => {
           await expect
             .poll(() => dialog.locator("#editor-conflict-status").textContent())
             .toBe("Draft file read failed");
+          expect(
+            await dialog
+              .locator("#editor-conflict-status")
+              .getAttribute("data-icon"),
+          ).toBe("failure");
           expect(await f.source.textContent()).toBe(pending);
           expect(await files.inputValue()).toBe(path);
           expect(f.state.writes).toHaveLength(1);
@@ -1576,6 +1614,62 @@ describe("Project editor failure recovery", () => {
       await f.page.close();
     }
   });
+  it.each([true, false])(
+    "preserves an unsaved edit across history verification (same user: %s)",
+    async (same) => {
+      const f = await editorRecoveryFixture({ pausedClock: true });
+      const profile = holdResponse();
+      let reads = 0;
+      try {
+        await f.source.press("End");
+        await f.page.keyboard.insertText(" local");
+        await f.page.route(
+          "**/app/api/v1/me",
+          async (route) => {
+            reads++;
+            await profile.wait;
+            await route.fallback();
+          },
+          { times: 1 },
+        );
+        if (!same) f.state.userId = "another-user";
+        await f.page.evaluate(() => {
+          for (const type of ["pagehide", "pageshow"])
+            window.dispatchEvent(
+              new PageTransitionEvent(type, { persisted: true }),
+            );
+        });
+        await f.page.clock.runFor(10);
+        await expect.poll(() => reads).toBe(1);
+        await f.page.clock.runFor(2000);
+        expect(await f.source.isVisible()).toBe(false);
+        expect(await f.source.textContent()).toBe("Original local");
+        expect(f.state.writes).toEqual([]);
+        profile.release();
+        if (!same) {
+          await f.page.waitForURL(
+            (url) =>
+              url.pathname === "/login/" &&
+              url.searchParams.get("return_to") === editorPath,
+          );
+          expect(f.state.writes).toEqual([]);
+          f.state.userId = "fixture-user";
+          await f.page.goto(origin + editorPath);
+          await f.restoreUnsavedEdit();
+        }
+        await f.source.waitFor();
+        expect(await f.source.textContent()).toBe("Original local");
+        await f.page.clock.runFor(1500);
+        await expect
+          .poll(() => f.state.files.get("main.tex"))
+          .toBe("Original local");
+        expect(f.state.writes).toHaveLength(1);
+      } finally {
+        profile.release();
+        await f.page.close();
+      }
+    },
+  );
   it("keeps edits on session expiry and resumes only for the same account", async () => {
     const f = await editorRecoveryFixture();
     try {
@@ -1767,6 +1861,65 @@ describe("Project editor failure recovery", () => {
     }
   });
 
+  it.each(["ja", "en"] as const)(
+    "names the unreadable file and keeps the open buffer until retry in %s",
+    async (locale) => {
+      const path = "chapter.tex";
+      const f = await editorRecoveryFixture({
+        locale,
+        extraFiles: { [path]: "Chapter" },
+        viewport: { width: 390, height: 850 },
+      });
+      try {
+        const files = f.page.locator("#editor-files");
+        const notice = f.page.locator("#editor-message");
+        const generic = appCatalog(locale).couldNotCompleteTheOperationPlease;
+        await f.page.route(
+          "**/draft/file?*",
+          (route) =>
+            route.fulfill({
+              status: 503,
+              json: { error: { code: "UNAVAILABLE", message: generic } },
+            }),
+          { times: 1 },
+        );
+        await files.selectOption(path);
+        await expect
+          .poll(() => notice.textContent())
+          .toBe(
+            locale === "ja"
+              ? "「chapter.tex」を読み込めませんでした。もう一度開いてください。"
+              : "Could not read “chapter.tex”. Try opening it again.",
+          );
+        expect(await notice.getAttribute("data-icon")).toBe("failure");
+        expect(await files.inputValue()).toBe("main.tex");
+        expect(await f.source.textContent()).toBe("Original");
+        for (const width of [1280, 320, 390]) {
+          await f.page.setViewportSize({ width, height: 850 });
+          await checkTextReflow(notice);
+          const band = defined(await notice.boundingBox());
+          expect(band.x).toBeGreaterThanOrEqual(8);
+          expect(width - band.x - band.width).toBeCloseTo(band.x, 0);
+        }
+        f.state.failRead = path;
+        await files.selectOption(path);
+        await expect
+          .poll(() => notice.textContent())
+          .toContain("Draft file read failed");
+        expect(await notice.textContent()).toContain(path);
+        expect(await f.source.textContent()).toBe("Original");
+        f.state.failRead = undefined;
+        await files.selectOption(path);
+        await expect.poll(() => f.source.textContent()).toBe("Chapter");
+        expect(await notice.textContent()).toBe("");
+        expect(await notice.getAttribute("data-icon")).toBeNull();
+        expect(f.state.writes).toEqual([]);
+      } finally {
+        await f.page.close();
+      }
+    },
+  );
+
   it("discards the old buffer when a committed rename is followed by a failed read", async () => {
     const f = await editorRecoveryFixture();
     try {
@@ -1775,6 +1928,9 @@ describe("Project editor failure recovery", () => {
       await expect
         .poll(() => f.page.locator("#editor-message").textContent())
         .toContain("Draft file read failed");
+      await f.page
+        .locator('#editor-message.notice[data-icon="failure"]')
+        .waitFor();
       expect(f.state.files).toEqual(new Map([["renamed.tex", "Original"]]));
       expect(f.state.version).toBe(2);
       expect(await f.source.count()).toBe(0);
@@ -1787,6 +1943,277 @@ describe("Project editor failure recovery", () => {
         "renamed.tex",
       );
       expect(await f.source.textContent()).toBe("Original");
+    } finally {
+      await f.page.close();
+    }
+  });
+
+  it("explains unsupported file names without closing the dialog", async () => {
+    const f = await editorRecoveryFixture();
+    const input = f.page.locator("#editor-input");
+    const error = f.page.locator("#editor-question-error");
+    try {
+      await f.fileAction("#editor-new-file", "chapter1");
+      await error.waitFor();
+      expect(await error.textContent()).toContain(".tex");
+      expect(await error.textContent()).not.toContain(".png");
+      expect(await input.inputValue()).toBe("chapter1");
+      await input.fill("chapter1.docx");
+      expect(await error.isVisible()).toBe(false);
+      await f.page.locator("#editor-accept").click();
+      await error.waitFor();
+      expect(f.state.writes).toEqual([]);
+      await input.fill("chapter1.tex");
+      await f.page.locator("#editor-accept").click();
+      await expect
+        .poll(() => f.page.locator("#editor-files").inputValue())
+        .toBe("chapter1.tex");
+
+      await f.fileAction("#editor-rename-file", "chapter2");
+      await error.waitFor();
+      expect(await error.textContent()).toContain(".png");
+      await input.fill("chapter1.tex");
+      await f.page.locator("#editor-dismiss").click();
+      await input.waitFor({ state: "hidden" });
+
+      await f.page.locator("#editor-upload").setInputFiles({
+        name: "notes.docx",
+        mimeType: "application/octet-stream",
+        buffer: Buffer.from("notes"),
+      });
+      await input.waitFor();
+      expect(await error.isVisible()).toBe(false);
+      await f.page.locator("#editor-accept").click();
+      await error.waitFor();
+      expect(await error.textContent()).toContain(".png");
+      await f.page.locator("#editor-dismiss").click();
+      await input.waitFor({ state: "hidden" });
+
+      await f.page.locator("#editor-files").selectOption("main.tex");
+      await f.source.filter({ hasText: "Original" }).waitFor();
+      await f.fileAction("#editor-rename-file", "main.txt");
+      await error.waitFor();
+      expect(await error.textContent()).toBe(
+        "ファイル名の末尾を .tex にしてください。",
+      );
+      expect([...f.state.files.keys()]).toEqual(["main.tex", "chapter1.tex"]);
+    } finally {
+      await f.page.close();
+    }
+  });
+
+  it.each(["ja", "en"] as const)(
+    "keeps each extension together in file name alerts in %s",
+    async (locale) => {
+      const f = await editorRecoveryFixture({
+        locale,
+        extraFiles: { "chapter.tex": "Chapter" },
+        viewport: { width: 320, height: 850 },
+      });
+      const { page } = f;
+      const input = page.locator("#editor-input");
+      const error = page.locator("#editor-question-error");
+      const editable = [
+        ".tex",
+        ".sty",
+        ".cls",
+        ".bib",
+        ".bst",
+        ".csv",
+        ".dat",
+        ".txt",
+      ];
+      const all = [...editable, ".png", ".jpg", ".jpeg", ".pdf"];
+      const checkAlert = async (extensions: string[], originalName: string) => {
+        await error.waitFor();
+        const list = await page.evaluate(
+          ({ locale, extensions }) =>
+            new Intl.ListFormat(locale, { type: "disjunction" }).format(
+              extensions,
+            ),
+          { locale, extensions },
+        );
+        expect(await error.textContent()).toBe(
+          locale === "ja"
+            ? `ファイル名の末尾を ${list.replace(/または(?=\.)/, "または ")} にしてください。`
+            : `The file name must end in ${list}.`,
+        );
+        expect(await error.getAttribute("role")).toBe("alert");
+        expect(await input.getAttribute("aria-describedby")).toBe(
+          "editor-question-error",
+        );
+        expect(await input.getAttribute("aria-invalid")).toBe("true");
+        expect(await error.getAttribute("data-icon")).toBe("failure");
+        const items = error.locator(".nowrap");
+        expect(await items.allTextContents()).toEqual(extensions);
+        for (const width of [320, 390, 1280]) {
+          await page.setViewportSize({ width, height: 850 });
+          await checkTextReflow(error);
+          if (locale === "ja") {
+            await checkSingleLine(error, "ください。");
+            if (extensions.length > 1) {
+              const conjunction = error.locator(".extension-conjunction");
+              expect(await conjunction.textContent()).toBe("または");
+              await checkSingleLine(conjunction);
+            }
+          }
+          const dialog = defined(
+            await page.locator("#editor-question").boundingBox(),
+          );
+          expect(
+            Math.abs(dialog.x + dialog.width / 2 - width / 2),
+          ).toBeLessThan(2);
+          expect(Math.abs(dialog.y + dialog.height / 2 - 425)).toBeLessThan(2);
+          for (const item of await items.all()) await checkSingleLine(item);
+        }
+        await input.fill("corrected.tex");
+        expect(await error.isHidden()).toBe(true);
+        expect(await input.getAttribute("aria-invalid")).toBeNull();
+        await input.fill(originalName);
+        await page.locator("#editor-dismiss").click();
+        await input.waitFor({ state: "hidden" });
+      };
+      try {
+        await f.fileAction("#editor-new-file", "chapter");
+        await checkAlert(editable, "");
+        await page.locator("#editor-upload").setInputFiles({
+          name: "notes.docx",
+          mimeType: "application/octet-stream",
+          buffer: Buffer.from("notes"),
+        });
+        await page.locator("#editor-accept").click();
+        await checkAlert(all, "notes.docx");
+        await f.fileAction("#editor-rename-file", "main.txt");
+        await checkAlert([".tex"], "main.tex");
+        await page.setViewportSize({ width: 320, height: 850 });
+        await page.locator("#editor-files").selectOption("chapter.tex");
+        await expect.poll(() => f.source.textContent()).toBe("Chapter");
+        await f.fileAction("#editor-rename-file", "chapter.docx");
+        await checkAlert(all, "chapter.tex");
+        expect(f.state.mutations).toBe(0);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  it.each(["ja", "en"] as const)(
+    "keeps a duplicate rename editable in %s",
+    async (locale) => {
+      const f = await editorRecoveryFixture({
+        locale,
+        extraFiles: { "chapter.tex": "Chapter" },
+        viewport: { width: 1280, height: 850 },
+      });
+      const { page } = f;
+      try {
+        expect(await page.locator("#editor-files-pane h2").innerText()).toBe(
+          locale === "en" ? "Files" : "ファイル",
+        );
+        await page.locator('#editor-tree button[value="chapter.tex"]').click();
+        await expect.poll(() => f.source.textContent()).toBe("Chapter");
+        const main = page.locator('#editor-tree button[value="main.tex"]');
+        expect(
+          await main.evaluate(
+            (node) => getComputedStyle(node).textDecorationLine,
+          ),
+        ).toBe("none");
+        expect(
+          await main
+            .locator("span")
+            .evaluate((node) => getComputedStyle(node).textDecorationLine),
+        ).toBe("underline");
+        expect(
+          await main
+            .locator("small")
+            .evaluate((node) => getComputedStyle(node).textDecorationLine),
+        ).toBe("none");
+        await f.fileAction("#editor-rename-file", "main.tex");
+        const error = page.locator(
+          '#editor-question[open] #editor-question-error.notice[data-icon="failure"]',
+        );
+        await error.waitFor();
+        expect(await error.innerText()).toBe(
+          locale === "en"
+            ? english.existingFile
+            : "同じ名前のファイルがすでにあります。",
+        );
+        const input = page.locator("#editor-input");
+        expect(await input.inputValue()).toBe("main.tex");
+        expect(await input.getAttribute("aria-invalid")).toBe("true");
+        expect(
+          await input.evaluate((node) => node === document.activeElement),
+        ).toBe(true);
+        expect(await page.locator("#editor-message").textContent()).toBe("");
+        expect(f.state.mutations).toBe(0);
+        await input.fill("renamed.tex");
+        expect(await error.isHidden()).toBe(true);
+        expect(await input.getAttribute("aria-invalid")).toBeNull();
+        await input.press("Enter");
+        await expect
+          .poll(() => page.locator("#editor-files").inputValue())
+          .toBe("renamed.tex");
+        expect(f.state.files).toEqual(
+          new Map([
+            ["main.tex", "Original"],
+            ["renamed.tex", "Chapter"],
+          ]),
+        );
+        expect(f.state.mutations).toBe(1);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  it("removes an old file error but keeps an unrelated notice on the next file action", async () => {
+    const f = await editorRecoveryFixture();
+    const message = f.page.locator("#editor-message");
+    const selected = () => f.page.locator("#editor-files").inputValue();
+    try {
+      await f.fileAction("#editor-new-file", "main.tex");
+      const duplicate = f.page.locator(
+        '#editor-question[open] #editor-question-error.notice[data-icon="failure"]',
+      );
+      await duplicate.waitFor();
+      expect(await duplicate.textContent()).toBe(
+        "同じ名前のファイルがすでにあります。",
+      );
+      expect(await message.textContent()).toBe("");
+      const input = f.page.locator("#editor-input");
+      expect(await input.inputValue()).toBe("main.tex");
+      expect(f.state.mutations).toBe(0);
+      f.state.failSaves = 1;
+      await input.fill("chapter.tex");
+      expect(await duplicate.isHidden()).toBe(true);
+      await f.page.locator("#editor-accept").click();
+      await expect
+        .poll(() => message.textContent())
+        .toContain("Temporary save failure");
+      expect(await message.getAttribute("data-icon")).toBe("failure");
+      await f.fileAction("#editor-new-file", "chapter.tex");
+      await expect.poll(selected).toBe("chapter.tex");
+      expect(await message.textContent()).toBe("");
+      expect(await message.getAttribute("data-icon")).toBeNull();
+
+      await f.page.route("**/app/api/v1/me/locale", (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: { code: "FIXTURE", message: "Language not saved" } },
+        }),
+      );
+      await f.openOptions("settings");
+      await f.page.locator("#editor-language").selectOption("en");
+      await expect
+        .poll(() => message.textContent())
+        .toContain("Language not saved");
+      await f.page.locator("#editor-settings-dialog .foot button").click();
+      await f.page
+        .locator("#editor-settings-dialog")
+        .waitFor({ state: "hidden" });
+      await f.fileAction("#editor-new-file", "appendix.tex");
+      await expect.poll(selected).toBe("appendix.tex");
+      expect(await message.textContent()).toContain("Language not saved");
     } finally {
       await f.page.close();
     }
@@ -1822,6 +2249,63 @@ describe("Project editor failure recovery", () => {
     }
   });
 
+  it.each(["ja", "en"] as const)(
+    "shows one local date and zone while reconnecting in %s",
+    async (locale) => {
+      const { page } = await editorRecoveryFixture({ locale });
+      try {
+        await triggerRefreshAndWaitForBody(page, draftPath, "focus");
+        await page.route("**" + draftPath, (route) =>
+          route.fulfill({ status: 503 }),
+        );
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        const panel = page.locator("#editor-connection-label");
+        await panel
+          .locator("time")
+          .waitFor({ state: "attached", timeout: 8000 });
+        expect(await panel.locator("time").textContent()).toMatch(
+          locale === "ja"
+            ? /^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}(?: [①②])?$/
+            : /^\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}\s[AP]M(?: [①②])?$/,
+        );
+        expect(await panel.locator(".tz").allTextContents()).toEqual([
+          expect.stringMatching(locale === "ja" ? /^日時は.+/ : /^Times in .+/),
+        ]);
+        expect(await panel.innerText()).toContain(
+          locale === "ja" ? "自動で再接続" : english.reconnect,
+        );
+        for (const width of [320, 390, 1280]) {
+          await page.setViewportSize({ width, height: 800 });
+          await checkSingleLine(panel.locator("time"));
+          const bounds = await panel.evaluate((node) => {
+            const layout = document.querySelector("#editor-layout");
+            if (!layout) throw new Error("Missing editor");
+            const rect = node.getBoundingClientRect();
+            return {
+              top: rect.top,
+              bottom: rect.bottom,
+              layout: layout.getBoundingClientRect().bottom,
+              overflow: document.documentElement.scrollWidth > innerWidth,
+            };
+          });
+          expect(bounds.top).toBeGreaterThanOrEqual(bounds.layout);
+          expect(bounds.bottom).toBeLessThanOrEqual(800);
+          expect(bounds.overflow).toBe(false);
+        }
+        await page.unroute("**" + draftPath);
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await page
+          .locator('#editor-connection-label[data-state="recovered"]')
+          .waitFor();
+        expect(await panel.innerText()).toBe(
+          locale === "ja" ? "再接続しました" : english.recovered,
+        );
+        expect(await panel.locator("time,.tz").count()).toBe(0);
+      } finally {
+        await page.close();
+      }
+    },
+  );
   it("recovers on reconnect after exhausting five autosave retries", async () => {
     const f = await editorRecoveryFixture({ pausedClock: true });
     try {
@@ -2009,6 +2493,38 @@ describe("Project editor failure recovery", () => {
     }
   });
 
+  it.each(["ja", "en"] as const)(
+    "keeps the PNG fallback notice readable in %s",
+    async (locale) => {
+      const f = await editorRecoveryFixture({
+        locale,
+        format: "pdf",
+        viewport: { width: 390, height: 850 },
+        loadPdf: () => Buffer.from("invalid PDF"),
+      });
+      try {
+        await f.page.locator('button[data-panel="preview"]').click();
+        const notice = f.page.locator("#editor-preview-notice");
+        await notice.waitFor();
+        expect(await notice.textContent()).toBe(
+          locale === "ja"
+            ? "PDFを表示できないため、PNGで表示しています。"
+            : english.previewFallback,
+        );
+        for (const width of [390, 320, 1280]) {
+          await f.page.setViewportSize({ width, height: 850 });
+          await checkTextReflow(notice);
+          await checkSingleLine(
+            notice,
+            locale === "ja" ? "います。" : "PNG instead.",
+          );
+        }
+      } finally {
+        await f.page.close();
+      }
+    },
+  );
+
   it("releases obsolete workers and canvases and falls back to the requested PNG page", async () => {
     const f = await editorRecoveryFixture({
       locale: "en",
@@ -2111,6 +2627,169 @@ describe("Project editor failure recovery", () => {
     }
   });
 
+  it.each(["en", "ja"] as const)(
+    "spaces the PDF controls at narrow and wide widths in %s",
+    async (locale) => {
+      const f = await editorRecoveryFixture({
+        locale,
+        viewport: { width: 320, height: 850 },
+        loadPdf: () => fixturePdf(false),
+      });
+      const { page } = f;
+      try {
+        await page.locator('button[data-panel="preview"]').click();
+        const bar = page.locator("#editor-preview .editor-pane-bar");
+        const save = page.locator("#editor-pdf");
+        const menu = bar.locator("#editor-view-menu");
+        const panel = menu.locator(":scope > div");
+        const summary = menu.locator("summary");
+        await save.waitFor();
+        for (const width of [320, 390, 1280]) {
+          await page.setViewportSize({ width, height: 850 });
+          expect(await menu.getAttribute("open")).toBeNull();
+          expect(await panel.isHidden()).toBe(true);
+          await checkTextReflow(bar);
+          const bounds = defined(await bar.boundingBox());
+          const prev = defined(
+            await page.locator("#editor-prev").boundingBox(),
+          );
+          const fit = defined(await summary.boundingBox());
+          const pdf = defined(await save.boundingBox());
+          const inset = prev.x - bounds.x;
+          expect(inset).toBeGreaterThanOrEqual(8);
+          expect(
+            bounds.x + bounds.width - pdf.x - pdf.width,
+          ).toBeGreaterThanOrEqual(inset - 1);
+          expect(pdf.x - fit.x - fit.width).toBeGreaterThanOrEqual(8);
+
+          // A closed details element can still report rectangles for its contents.
+          // Check the positioned panel and both controls while they are in use.
+          await summary.click();
+          await checkTextReflow(panel);
+          await checkTextReflow(bar);
+          for (const id of ["editor-zoom", "editor-preview-mode"]) {
+            const control = panel.locator("#" + id);
+            await checkTextReflow(control);
+            await control.click({ trial: true });
+          }
+          expect(await save.boundingBox()).toEqual(pdf);
+          await page.keyboard.press("Escape");
+          await panel.waitFor({ state: "hidden" });
+          expect(await menu.getAttribute("open")).toBeNull();
+          await checkTextReflow(bar);
+        }
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  it.each(["new result", "format switch"] as const)(
+    "clears the previous desktop preview on failure and retries the requested page: %s",
+    async (action) => {
+      const nextJob = `job_${"6".repeat(32)}`;
+      const f = await editorRecoveryFixture({
+        locale: "en",
+        format: "pdf",
+        viewport: { width: 1280, height: 850 },
+        loadPdf: () => fixturePdf(false),
+        previewRequest: (version) =>
+          version === undefined
+            ? Response.json({
+                latest: null,
+                successful: { jobId, version: 1, pageCount: 2 },
+              })
+            : Response.json({ jobId: nextJob, version }, { status: 202 }),
+        jobStatus: () => ({ status: "succeeded", pdfPageCount: 2 }),
+      });
+      const { page } = f;
+      try {
+        await page.getByRole("img", { name: "PDF page 1 of 2" }).waitFor();
+        await page.locator("#editor-next").click();
+        await page.getByRole("img", { name: "PDF page 2 of 2" }).waitFor();
+        const currentJob = action === "new result" ? nextJob : jobId;
+        const root = `/app/api/v1/jobs/${currentJob}`;
+        await page.route(
+          "**" + root + "/previews/page-2.png",
+          (route) => route.fulfill({ status: 500 }),
+          { times: 1 },
+        );
+        if (action === "new result") {
+          await page.route("**" + root + "/artifacts/result.pdf", (route) =>
+            route.fulfill({ status: 404 }),
+          );
+          await f.source.fill("New draft");
+          await page.locator("#editor-build").click();
+        } else {
+          await f.openOptions("preview");
+          await page.locator("#editor-preview-mode").selectOption("png");
+          await page.keyboard.press("Escape");
+        }
+        const retry = page.getByRole("button", { name: "Retry preview" });
+        await retry.waitFor();
+        expect(
+          await page
+            .locator(".editor-preview-scroll > :visible")
+            .evaluateAll((nodes) => nodes.map((node) => node.id)),
+        ).toEqual(["editor-pdf-error", "editor-retry-preview"]);
+        expect(await page.locator("#editor-pdf-error").innerText()).toBe(
+          english.pngUnavailable,
+        );
+        expect(
+          await page
+            .locator("#editor-canvas")
+            .evaluate((c: HTMLCanvasElement) => [
+              c.width,
+              c.height,
+              c.getAttribute("aria-label"),
+            ]),
+        ).toEqual([0, 0, null]);
+        expect(
+          await page.locator("#editor-pdf").getAttribute("href"),
+        ).toBeNull();
+        expect(await page.locator("#editor-page").textContent()).toBe("");
+        expect(await page.locator("#editor-prev").isDisabled()).toBe(true);
+        expect(await page.locator("#editor-next").isDisabled()).toBe(true);
+        await retry.click();
+        await page.getByRole("img", { name: "PNG page 2 of 2" }).waitFor();
+        expect(
+          await page
+            .locator(".editor-preview-scroll")
+            .evaluate((node) => node === document.activeElement),
+        ).toBe(true);
+        expect(await retry.isHidden()).toBe(true);
+        expect(await page.locator("#editor-pdf-error").isHidden()).toBe(true);
+        expect(await page.locator("#editor-pdf").getAttribute("href")).toBe(
+          root + "/artifacts/result.pdf",
+        );
+        expect(await page.locator("#editor-preview-notice").isVisible()).toBe(
+          action === "new result",
+        );
+        if (action === "new result") {
+          // A failed page turn must remove the fallback notice along with the image.
+          await page.route(
+            "**" + root + "/previews/page-1.png",
+            (route) => route.fulfill({ status: 500 }),
+            { times: 1 },
+          );
+          await page.locator("#editor-prev").click();
+          await retry.waitFor();
+          expect(await page.locator("#editor-preview-notice").isHidden()).toBe(
+            true,
+          );
+          expect(await page.locator("#editor-canvas").isHidden()).toBe(true);
+          await retry.click();
+        } else {
+          await page.locator("#editor-prev").click();
+        }
+        await page.getByRole("img", { name: "PNG page 1 of 2" }).waitFor();
+        expect(f.state.previewPosts).toBe(action === "new result" ? 1 : 0);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
   it("keeps paging usable across held, failed and successful PDF switches", async () => {
     const hold = holdEditorRequest();
     const holdPng = holdEditorRequest();
@@ -2156,10 +2835,12 @@ describe("Project editor failure recovery", () => {
       await mode.selectOption("pdf");
       await f.page.keyboard.press("Escape");
       await error.waitFor({ state: "visible" });
-      expect(await canvas.getAttribute("aria-label")).toBe(
-        "PNG 全2ページ中2ページ目",
+      expect(await canvas.isHidden()).toBe(true);
+      expect(await canvas.getAttribute("aria-label")).toBeNull();
+      expect(await previous.isDisabled()).toBe(true);
+      expect(await f.page.locator("#editor-retry-preview").isVisible()).toBe(
+        true,
       );
-      await expect.poll(() => previous.isEnabled()).toBe(true);
 
       await f.openOptions("preview");
       f.state.holdPng = holdPng.promise;
@@ -2193,6 +2874,405 @@ describe("Project editor failure recovery", () => {
       await f.page.close();
     }
   });
+
+  it.each(["", "Second "])(
+    "adopts its own save when the reply is lost (later edit: %j)",
+    async (later) => {
+      const f = await editorRecoveryFixture({ pausedClock: true });
+      try {
+        f.state.lostReplies = 1;
+        await f.source.press("Home");
+        await f.page.keyboard.insertText("First ");
+        await f.page.clock.runFor(1500);
+        await expect
+          .poll(() => f.saveStatus.getAttribute("data-state"))
+          .toBe("notSaved");
+        expect(f.state.files.get("main.tex")).toBe("First Original");
+        if (later) await f.page.keyboard.insertText(later);
+        await f.page.clock.runFor(1500);
+        await expect
+          .poll(() => f.saveStatus.getAttribute("data-state"))
+          .toBe("saved");
+        const text = `First ${later}Original`;
+        expect(await f.source.textContent()).toBe(text);
+        expect(f.state.files.get("main.tex")).toBe(text);
+        expect(f.state.writes).toEqual([
+          { path: "main.tex", version: 1, text: "First Original" },
+          { path: "main.tex", version: 1, text },
+          ...(later ? [{ path: "main.tex", version: 2, text }] : []),
+        ]);
+        expect(await f.page.locator("#editor-banner").isHidden()).toBe(true);
+      } finally {
+        await f.page.close();
+      }
+    },
+  );
+
+  it("reviews a change from elsewhere after a lost save reply", async () => {
+    const f = await editorRecoveryFixture({ pausedClock: true });
+    try {
+      f.state.lostReplies = 1;
+      await f.source.press("Home");
+      await f.page.keyboard.insertText("Local ");
+      await f.page.clock.runFor(1500);
+      await expect
+        .poll(() => f.saveStatus.getAttribute("data-state"))
+        .toBe("notSaved");
+      f.state.files.set("main.tex", "Remote");
+      f.state.version++;
+      await f.page.clock.runFor(1500);
+      await expect
+        .poll(() => f.saveStatus.getAttribute("data-state"))
+        .toBe("conflict");
+      expect(await f.source.textContent()).toBe("Local Original");
+      expect(f.state.files.get("main.tex")).toBe("Remote");
+
+      // Applying the reviewed edits can lose its reply as well.
+      await f.page.locator("#editor-review-conflict").click();
+      const apply = f.page.locator("#editor-conflict-apply");
+      f.state.lostReplies = 1;
+      await apply.click();
+      await expect
+        .poll(() => f.page.locator("#editor-conflict-status").textContent())
+        .toContain("サーバーに接続できませんでした");
+      await apply.click();
+      await expect
+        .poll(() => f.saveStatus.getAttribute("data-state"))
+        .toBe("saved");
+      expect(f.state.version).toBe(4);
+      expect(f.state.files.get("main.tex")).toBe("Local Original");
+      expect(await f.source.textContent()).toBe("Local Original");
+    } finally {
+      await f.page.close();
+    }
+  });
+
+  it.each(["add", "rename", "delete", "attach"] as const)(
+    "finishes a file action whose reply is lost: %s",
+    async (action) => {
+      const f = await editorRecoveryFixture({
+        extraFiles: { "extra.tex": "Extra" },
+      });
+      try {
+        const files = f.page.locator("#editor-files");
+        if (action === "delete") {
+          await files.selectOption("extra.tex");
+          await expect.poll(() => f.source.textContent()).toBe("Extra");
+        }
+        f.state.lostReplies = 1;
+        if (action === "add")
+          await f.fileAction("#editor-new-file", "chapter.tex");
+        else if (action === "rename")
+          await f.fileAction("#editor-rename-file", "renamed.tex");
+        else if (action === "delete") {
+          await f.openOptions("file");
+          await f.page.locator("#editor-remove-file").click();
+          await f.page.locator("#editor-accept").click();
+        } else {
+          await f.page.locator("#editor-upload").setInputFiles({
+            name: "data.txt",
+            mimeType: "text/plain",
+            buffer: Buffer.from("Attached"),
+          });
+          await f.page.locator("#editor-accept").click();
+        }
+        const [path, text] = {
+          add: ["chapter.tex", ""],
+          rename: ["renamed.tex", "Original"],
+          delete: ["main.tex", "Original"],
+          attach: ["data.txt", "Attached"],
+        }[action];
+        await expect.poll(() => f.state.version).toBe(2);
+        await expect.poll(() => files.inputValue()).toBe(path);
+        await expect.poll(() => f.source.textContent()).toBe(text);
+        expect(
+          await files
+            .locator("option")
+            .evaluateAll((options) =>
+              options.map((option) => (option as HTMLOptionElement).value),
+            ),
+        ).toEqual([...f.state.files.keys()]);
+        expect(await f.page.locator("#editor-message").textContent()).toBe("");
+        expect(await f.page.locator("#editor-banner").isHidden()).toBe(true);
+        expect(f.state.version).toBe(2);
+      } finally {
+        await f.page.close();
+      }
+    },
+  );
+
+  it.each([
+    "add",
+    "overwrite",
+    "delete upload",
+    "rename",
+    "rename source path",
+    "rename main",
+    "unreadable upload",
+  ] as const)(
+    "reviews a lost file reply when the resulting file cannot be confirmed: %s",
+    async (action) => {
+      const f = await editorRecoveryFixture({
+        extraFiles: { "extra.tex": "Extra" },
+      });
+      try {
+        const target =
+          action === "add" || action.startsWith("rename")
+            ? "new.tex"
+            : "extra.tex";
+        f.state.lostReplies = 1;
+        f.state.afterLostReply = () => {
+          if (action === "delete upload") f.state.files.delete(target);
+          else if (action === "rename source path")
+            f.state.sourcePaths.set(target, "other.tex");
+          else if (action === "rename main") f.state.entrypoint = "extra.tex";
+          else if (action === "unreadable upload") f.state.failRead = target;
+          else f.state.files.set(target, "Remote");
+          f.state.version++;
+        };
+        if (action === "add") await f.fileAction("#editor-new-file", target);
+        else if (action.startsWith("rename"))
+          await f.fileAction("#editor-rename-file", target);
+        else {
+          await f.page.locator("#editor-upload").setInputFiles({
+            name: target,
+            mimeType: "text/plain",
+            buffer: Buffer.from("Attached"),
+          });
+          await f.page.locator("#editor-accept").click();
+          await f.page.locator("#editor-accept").click();
+        }
+        await expect
+          .poll(() => f.saveStatus.getAttribute("data-state"))
+          .toBe("conflict");
+        expect(
+          await f.page.locator("#editor-review-conflict").isVisible(),
+        ).toBe(true);
+        expect(await f.source.textContent()).toBe("Original");
+        expect(f.state.version).toBe(3);
+        expect(f.state.mutations).toBe(1);
+        if (action === "delete upload")
+          expect(f.state.files.has(target)).toBe(false);
+        if (["add", "overwrite", "rename"].includes(action))
+          expect(f.state.files.get(target)).toBe("Remote");
+      } finally {
+        await f.page.close();
+      }
+    },
+  );
+
+  it("accepts an identical replacement even when storage reuses the source", async () => {
+    const f = await editorRecoveryFixture({
+      extraFiles: { "extra.tex": "Attached" },
+    });
+    try {
+      f.state.lostReplies = 1;
+      await f.page.locator("#editor-upload").setInputFiles({
+        name: "extra.tex",
+        mimeType: "text/plain",
+        buffer: Buffer.from("Attached"),
+      });
+      await f.page.locator("#editor-accept").click();
+      await f.page.locator("#editor-accept").click();
+      await expect.poll(() => f.source.textContent()).toBe("Attached");
+      expect(f.state.mutations).toBe(1);
+      expect(await f.saveStatus.getAttribute("data-state")).toBe("saved");
+    } finally {
+      await f.page.close();
+    }
+  });
+
+  it.each(["entrypoint", "engine"] as const)(
+    "confirms a lost %s reply without another patch",
+    async (setting) => {
+      const f = await editorRecoveryFixture({
+        extraFiles: { "extra.tex": "Extra" },
+      });
+      try {
+        f.state.lostReplies = 1;
+        if (setting === "entrypoint") {
+          await f.page.locator("#editor-files").selectOption("extra.tex");
+          await expect.poll(() => f.source.textContent()).toBe("Extra");
+          await f.openOptions("file");
+          await f.page.locator("#editor-entrypoint").click();
+          await expect
+            .poll(() => f.page.locator("#editor-entrypoint").isDisabled())
+            .toBe(true);
+          expect(f.state.entrypoint).toBe("extra.tex");
+        } else {
+          await f.openOptions("settings");
+          await f.page.locator("#editor-engine").selectOption("xelatex");
+          await f.page.locator("#editor-engine:enabled").waitFor();
+          expect(await f.page.locator("#editor-engine").inputValue()).toBe(
+            "xelatex",
+          );
+          expect(f.state.engine).toBe("xelatex");
+        }
+        expect(f.state.files.size).toBe(2);
+        expect(f.state.version).toBe(2);
+        expect(f.state.mutations).toBe(1);
+        expect(await f.page.locator("#editor-banner").isHidden()).toBe(true);
+      } finally {
+        await f.page.close();
+      }
+    },
+  );
+
+  it("keeps later typing for review when the same source points to another file", async () => {
+    const f = await editorRecoveryFixture({ pausedClock: true });
+    try {
+      await f.page.route(
+        "**" + draftPath,
+        (route) => route.abort("connectionreset"),
+        { times: 1 },
+      );
+      f.state.lostReplies = 1;
+      await f.fileAction("#editor-new-file", "chapter.tex");
+      await expect
+        .poll(() => f.page.locator("#editor-message").textContent())
+        .toContain("サーバーに接続できませんでした");
+      f.state.sourcePaths.set("main.tex", "other.tex");
+      f.state.version++;
+      await f.source.press("Home");
+      await f.page.keyboard.insertText("Typed ");
+      await f.page.clock.runFor(1500);
+      await expect
+        .poll(() => f.saveStatus.getAttribute("data-state"))
+        .toBe("conflict");
+      expect(await f.source.textContent()).toBe("Typed Original");
+      expect(f.state.files.get("main.tex")).toBe("Original");
+      expect(f.state.version).toBe(3);
+      await f.page.locator("#editor-review-conflict").click();
+      await expect
+        .poll(() => f.page.locator("#editor-conflict-local").textContent())
+        .toContain("Typed Original");
+    } finally {
+      await f.page.close();
+    }
+  });
+
+  it("keeps typing after a file action whose result could not be read", async () => {
+    const f = await editorRecoveryFixture({ pausedClock: true });
+    try {
+      await f.page.route(
+        "**" + draftPath,
+        (route) => route.abort("connectionreset"),
+        { times: 1 },
+      );
+      f.state.lostReplies = 1;
+      await f.fileAction("#editor-new-file", "chapter.tex");
+      await expect
+        .poll(() => f.page.locator("#editor-message").textContent())
+        .toContain("サーバーに接続できませんでした");
+      await f.source.press("Home");
+      await f.page.keyboard.insertText("Typed ");
+      await f.page.clock.runFor(1500);
+      await expect
+        .poll(() => f.saveStatus.getAttribute("data-state"))
+        .toBe("saved");
+      expect(f.state.files).toEqual(
+        new Map([
+          ["main.tex", "Typed Original"],
+          ["chapter.tex", ""],
+        ]),
+      );
+      expect(await f.source.textContent()).toBe("Typed Original");
+      expect(await f.page.locator("#editor-files option").count()).toBe(2);
+    } finally {
+      await f.page.close();
+    }
+  });
+
+  it("repeats an unanswered revision save as the same request", async () => {
+    const f = await editorRecoveryFixture();
+    try {
+      const keys: (string | undefined)[] = [];
+      await f.page.route("**/draft?includeFonts=true", (route) =>
+        route.fulfill({ json: { fontIds: [] } }),
+      );
+      await f.page.route("**/app/api/v1/fonts?*", (route) =>
+        route.fulfill({ json: { items: [], nextCursor: null } }),
+      );
+      await f.page.route("**/draft/revisions", (route) => {
+        keys.push(route.request().headers()["idempotency-key"]);
+        return keys.length === 1
+          ? route.abort("connectionreset")
+          : route.fulfill({
+              json: { revisionId: "revision_" + "c".repeat(32) },
+            });
+      });
+      const message = f.page.locator("#editor-message");
+      for (const expected of [
+        "サーバーに接続できませんでした",
+        "保存しました",
+      ]) {
+        await f.openOptions("keep");
+        await f.page.locator("#editor-revision-name").fill("Version");
+        await f.page.locator("#editor-keep-form button.primary").click();
+        await expect.poll(() => message.textContent()).toContain(expected);
+      }
+      expect(keys[0]).toBeTruthy();
+      expect(keys).toEqual([keys[0], keys[0]]);
+    } finally {
+      await f.page.close();
+    }
+  });
+
+  it.each([true, false])(
+    "replaces a PDF that loads too slowly on a narrow screen (PNG available: %s)",
+    async (available) => {
+      const hold = holdEditorRequest();
+      const f = await editorRecoveryFixture({
+        autoCompile: true,
+        format: "pdf",
+        locale: "en",
+        viewport: { width: 390, height: 800 },
+        async loadPdf(requestNumber) {
+          if (requestNumber > 1) return fixturePdf(false);
+          await hold.promise;
+          return undefined;
+        },
+      });
+      try {
+        if (!available)
+          await f.page.route("**/previews/page-1.png", (route) =>
+            route.fulfill({ status: 500 }),
+          );
+        await f.page.locator('button[data-panel="preview"]').click();
+        await expect.poll(() => f.state.pdfRequests, { timeout: 5000 }).toBe(1);
+        const canvas = f.page.locator("#editor-canvas");
+        const error = f.page.locator("#editor-pdf-error");
+        const retry = f.page.getByRole("button", { name: "Retry preview" });
+        if (available) {
+          await expect
+            .poll(() => canvas.getAttribute("aria-label"), { timeout: 16_000 })
+            .toBe("PNG page 1 of 2");
+          expect(
+            await f.page.locator("#editor-preview-notice").innerText(),
+          ).toBe(english.previewFallback);
+          expect(await error.isHidden()).toBe(true);
+          expect(await retry.isHidden()).toBe(true);
+          return;
+        }
+        await error.waitFor({ timeout: 16_000 });
+        expect(await error.innerText()).toBe(english.pngUnavailable);
+        expect(await canvas.isHidden()).toBe(true);
+        expect(await f.page.locator("#editor-pdf").isHidden()).toBe(true);
+        expect(
+          await f.page.locator("#editor-pdf").getAttribute("href"),
+        ).toBeNull();
+        await retry.click();
+        await expect
+          .poll(() => canvas.getAttribute("aria-label"), { timeout: 5000 })
+          .toBe("PDF page 1 of 2");
+        expect(await error.isHidden()).toBe(true);
+        expect(await retry.isHidden()).toBe(true);
+      } finally {
+        hold.resolve();
+        await f.page.close();
+      }
+    },
+  );
 
   it("shows a successful preview whose display was interrupted before a failed compilation", async () => {
     const holdPng = holdEditorRequest();
@@ -2331,6 +3411,7 @@ async function editorRecoveryFixture({
   pausedClock = false,
   format = "png",
   previewRequest,
+  viewport = { width: 1100, height: 800 },
 }: {
   autoCompile?: boolean;
   extraFiles?: Record<string, string>;
@@ -2345,6 +3426,7 @@ async function editorRecoveryFixture({
     version: number | undefined,
     files: ReadonlyMap<string, string>,
   ) => Promise<Response> | Response;
+  viewport?: { width: number; height: number };
 } = {}) {
   if (!browser) throw new Error("Test browser did not start");
   const appPath = new URL("../../apps/admin-web/dist/app.js", import.meta.url)
@@ -2355,20 +3437,24 @@ async function editorRecoveryFixture({
   const app = createWebApp({ archive: new Uint8Array() } as ClientDistribution);
   const page = await newTestPage(browser, {
     locale,
-    viewport: { width: 1100, height: 800 },
+    viewport,
   });
-  const editorAppScript = localizedAppScript(locale, "editor");
   page.setDefaultTimeout(4000);
   const state = {
     userId: "fixture-user",
     version: 1,
     entrypoint: "main.tex",
+    engine: "lualatex",
+    sourcePaths: new Map<string, string>(),
+    mutations: 0,
+    afterLostReply: undefined as (() => void) | undefined,
     files: new Map([["main.tex", "Original"], ...Object.entries(extraFiles)]),
     writes: [] as Array<{ version: number; path: string; text: string }>,
     failRead: undefined as string | undefined,
     holdRead: undefined as Promise<void> | undefined,
     holdDraftCheck: undefined as Promise<void> | undefined,
     failSaves: 0,
+    lostReplies: 0,
     holdSave: undefined as Promise<void> | undefined,
     holdPng: undefined as Promise<void> | undefined,
     pdfRequests: 0,
@@ -2377,8 +3463,12 @@ async function editorRecoveryFixture({
   const draft = () => ({
     version: state.version,
     entrypoint: state.entrypoint,
-    engine: "lualatex",
-    files: Array.from(state.files.keys(), (path) => ({ path })),
+    engine: state.engine,
+    files: Array.from(state.files, ([path, content]) => ({
+      path,
+      sourceId: `source:${content}`,
+      sourcePath: state.sourcePaths.get(path) ?? path,
+    })),
   });
   const png = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
@@ -2411,13 +3501,16 @@ async function editorRecoveryFixture({
           status,
           json: { error: { code, message } },
         });
+      // The change is committed, but the connection may drop before the reply.
+      const committed = () => {
+        if (state.lostReplies-- <= 0) return json(draft());
+        state.afterLostReply?.();
+        return route.abort("connectionreset");
+      };
+      if (request.method() === "PATCH" || request.method() === "PUT")
+        state.mutations++;
       const staleDraft = () =>
         error(409, "Stale Draft version", "DRAFT_VERSION_CONFLICT");
-      if (path === "/app/assets/app.js")
-        return route.fulfill({
-          body: editorAppScript,
-          contentType: "text/javascript",
-        });
       if (path === "/auth/session") return json({ csrfToken: "fixture" });
       if (path === "/app/api/v1/me")
         return json({
@@ -2426,7 +3519,7 @@ async function editorRecoveryFixture({
           resolvedDisplayLocale: locale,
         });
       if (path === "/app/api/v1/environment")
-        return json({ engines: ["lualatex"] });
+        return json({ engines: ["lualatex", "xelatex"] });
       const otherDraft = `/app/api/v1/projects/${otherProjectId}/draft`;
       if (path === draftPath.slice(0, -6) || path === otherDraft.slice(0, -6))
         return json({ displayName: "Long document ".repeat(8), revisions: [] });
@@ -2444,17 +3537,35 @@ async function editorRecoveryFixture({
         if (request.method() === "PATCH") {
           const edit = request.postDataJSON() as {
             version: number;
-            entrypoint: string;
+            entrypoint?: string;
+            engine?: string;
+            files: { path: string; remove?: boolean; sourcePath?: string }[];
           };
           if (edit.version !== state.version) return staleDraft();
-          const content = state.files.get(state.entrypoint);
-          if (content === undefined) return error(404, "Missing rename source");
-          state.files.delete(state.entrypoint);
-          state.entrypoint = edit.entrypoint;
-          state.files.set(edit.entrypoint, content);
+          const removed = edit.files.find((file) => file.remove);
+          const added = edit.files.find((file) => !file.remove);
+          if (removed && added) {
+            const content = state.files.get(removed.path);
+            if (content === undefined || !added.sourcePath)
+              return error(404, "Missing rename source");
+            state.files.set(added.path, content);
+            state.sourcePaths.set(added.path, added.sourcePath);
+          }
+          if (removed) state.files.delete(removed.path);
+          if (edit.entrypoint) state.entrypoint = edit.entrypoint;
+          if (edit.engine) state.engine = edit.engine;
           state.version++;
+          return committed();
         }
         return json(draft());
+      }
+      if (path === draftPath + "/file/content") {
+        if (Number(url.searchParams.get("version")) !== state.version)
+          return staleDraft();
+        // Playwright cannot read a Blob body in WebKit.
+        state.files.set(url.searchParams.get("path") ?? "", "Attached");
+        state.version++;
+        return committed();
       }
       if (path === draftPath + "/file") {
         if (request.method() === "PUT") {
@@ -2468,7 +3579,7 @@ async function editorRecoveryFixture({
           if (edit.version !== state.version) return staleDraft();
           state.files.set(edit.path, edit.text);
           state.version++;
-          return json(draft());
+          return committed();
         }
         const filePath = url.searchParams.get("path") ?? "";
         if (state.holdRead) await state.holdRead;
@@ -2521,7 +3632,9 @@ async function editorRecoveryFixture({
           .fulfill({ body: png, contentType: "image/png" })
           .catch(() => {});
       }
-      const response = await app.request(url);
+      const response = await app.request(url, {
+        headers: { "Accept-Language": locale },
+      });
       return route.fulfill({
         status: response.status,
         headers: Object.fromEntries(response.headers),

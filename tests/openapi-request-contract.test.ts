@@ -1,3 +1,16 @@
+import {
+  fontTransferSchema,
+  fontChoiceSchema,
+} from "../apps/admin-api/src/routes/font-transfers.js";
+import { brandingInput } from "../apps/admin-api/src/services/server-brand.js";
+import {
+  fontPreferencesSchema,
+  saveFontFetchPolicySchema,
+} from "../packages/contracts/src/font-supply.js";
+import {
+  fontsourcePreviewSchema,
+  fontsourceConfirmSchema,
+} from "../apps/admin-api/src/routes/fontsource.js";
 import { jobDownloadSchema } from "../apps/admin-api/src/routes/jobs.js";
 import { sourceDownloadSchema } from "../apps/admin-api/src/routes/sources.js";
 import { contentAccessSchema } from "../apps/admin-api/src/routes/index.js";
@@ -49,6 +62,7 @@ import {
   projectNameRequestSchema,
   renderProjectRevisionRequestSchema,
 } from "../apps/internal-api/src/routes.js";
+import { localFontExchange } from "../apps/internal-api/src/local-font-transport.js";
 import {
   adminMutationReasonRequestSchema,
   adminRetentionCleanupSchema,
@@ -64,7 +78,7 @@ import {
   projectRetentionUpdateSchema,
   projectDraftOpenRequestSchema,
   fontIdSchema,
-  fontCheckSchema,
+  fontCheckRequestSchema,
   fontExportSchema,
   fontDiagnosisSchema,
   projectIdSchema,
@@ -313,7 +327,7 @@ function fontBodies(prefix: string): ContractCase[] {
   return [
     [
       `POST ${prefix}/fonts/check`,
-      fontCheckSchema,
+      fontCheckRequestSchema,
       [
         {
           sourceId,
@@ -322,8 +336,17 @@ function fontBodies(prefix: string): ContractCase[] {
           fontIds: [fontId],
         },
         { projectId, revisionId },
+        { projectId, revisionId, diagnosis: {} },
+        {
+          sourceId,
+          entrypoint: "main.tex",
+          engine: "xelatex",
+          diagnosis: { characters: "A字" },
+        },
       ],
       [
+        { projectId, revisionId, diagnosis: { characters: "a".repeat(33) } },
+        { projectId, revisionId, diagnosis: { readiness: [] } },
         { projectId },
         { projectId, revisionId, fontIds: [] },
         { sourceId, engine: "unknown" },
@@ -343,8 +366,49 @@ function fontBodies(prefix: string): ContractCase[] {
     ],
   ];
 }
+const connectionId = "a".repeat(43);
+const fontLookup = { reference: "b".repeat(43), digest: sha256 };
+const fontCall = (input: object) => ({ action: "call", connectionId, input });
 const gatewayBodies: readonly ContractCase[] = [
   ...fontBodies("/api/v1"),
+  [
+    "POST /api/v1/fonts/preparation",
+    localFontExchange,
+    [
+      { action: "available" },
+      { action: "connect" },
+      { action: "disconnect", connectionId },
+      { action: "renew", connectionId, sequence: 1 },
+      fontCall({
+        action: "search",
+        source: "github-releases",
+        query: "Example/Demo",
+      }),
+      fontCall({
+        action: "search",
+        source: "google-fonts",
+        query: "Noto Sans",
+      }),
+      fontCall({ action: "preview", input: { projectId, revisionId } }),
+      fontCall({ action: "select", ...fontLookup, index: 0, subset: "latin" }),
+      ...["confirm", "cancel", "result"].map((action) =>
+        fontCall({ action, ...fontLookup }),
+      ),
+    ],
+    [
+      { action: "connect", connectionId },
+      { action: "renew", connectionId, sequence: 0 },
+      fontCall({
+        action: "search",
+        source: "fontsource",
+        query: "https://example.test",
+      }),
+      fontCall({ action: "search", source: "debian-main", query: "Test" }),
+      fontCall({ action: "confirm", ...fontLookup, scope: "shared" }),
+      fontCall({ action: "confirm", ...fontLookup, ownerUserId: "other" }),
+      fontCall({ action: "select", ...fontLookup, index: 64 }),
+    ],
+  ],
   [
     "POST /api/v1/projects",
     projectNameRequestSchema,
@@ -845,6 +909,20 @@ describe("Gateway OpenAPI request contracts", () => {
 });
 
 const reason = { reason: " Review completed " };
+const fetchPolicy = {
+  expectedRevision: 0,
+  enabled: true,
+  providers: ["google-fonts", "github-releases", "fontsource"],
+  allowUsers: false,
+};
+const preferences = {
+  id: 1,
+  expectedRevision: 0,
+  enabled: false,
+  normalUpdates: true,
+  securityUpdates: false,
+  ...reason,
+};
 const config = { key: "max_queue_length", reason: "Capacity change" };
 const tex = {
   selector: { mode: "latest" },
@@ -1113,6 +1191,52 @@ const adminBodies: readonly ContractCase[] = [
     [{ reason: " " }],
   ],
   [
+    "PATCH /system/font-fetch-policy",
+    saveFontFetchPolicySchema,
+    [fetchPolicy, { ...fetchPolicy, enabled: false, providers: [] }],
+    [
+      {},
+      { ...fetchPolicy, expectedRevision: -1 },
+      { ...fetchPolicy, expectedRevision: Number.MAX_SAFE_INTEGER },
+      { ...fetchPolicy, enabled: 1 },
+      { ...fetchPolicy, allowUsers: "true" },
+      { ...fetchPolicy, providers: [] },
+      { ...fetchPolicy, providers: ["debian-main"] },
+      {
+        ...fetchPolicy,
+        enabled: false,
+        providers: ["google-fonts", "debian-main"],
+      },
+      { ...fetchPolicy, providers: ["fontsource", "fontsource"] },
+      { ...fetchPolicy, providers: ["https://example.test"] },
+      { ...fetchPolicy, fontsourcePaused: false },
+    ],
+  ],
+  [
+    "PATCH /system/font-updates",
+    fontPreferencesSchema,
+    [preferences],
+    [
+      { ...preferences, id: 0 },
+      { ...preferences, expectedRevision: Number.MAX_SAFE_INTEGER },
+      { ...preferences, enabled: 1 },
+      { ...preferences, reason: " " },
+      { ...preferences, pin: null },
+    ],
+  ],
+  [
+    "POST /system/fontsource/preview",
+    fontsourcePreviewSchema,
+    [{}],
+    [{ path: "file" }, { previewToken: sha256 }],
+  ],
+  [
+    "POST /system/fontsource/confirm",
+    fontsourceConfirmSchema,
+    [{ previewToken: sha256 }],
+    [{}, { previewToken: "bad" }, { previewToken: sha256, override: true }],
+  ],
+  [
     "POST /system/retention",
     adminRetentionCleanupSchema,
     [
@@ -1128,6 +1252,20 @@ const adminBodies: readonly ContractCase[] = [
       { kind: "projects" },
       { kind: "outputs", planHash: "a".repeat(64) },
       { kind: "sources", cursor: "" },
+    ],
+  ],
+  [
+    "POST /system/branding",
+    brandingInput,
+    [
+      { name: "School", ...reason },
+      { name: "School", icon: null, ...reason },
+      { reset: true, ...reason },
+    ],
+    [
+      { name: "", ...reason },
+      { name: "School", reset: true, ...reason },
+      { name: "x".repeat(49), ...reason },
     ],
   ],
   [
@@ -1304,6 +1442,110 @@ describe("Browser App OpenAPI request contracts", () => {
   };
   const bodyCases: readonly ContractCase[] = [
     ...fontBodies(""),
+    [
+      "POST /fonts/transfers",
+      fontTransferSchema,
+      [
+        {
+          scope: "private",
+          request: { source: "github-releases", query: "Org/Fonts" },
+        },
+        {
+          scope: "shared",
+          request: { source: "fontsource", query: "Noto", offset: 64 },
+        },
+        {
+          scope: "private",
+          request: { source: "google-fonts", query: "modern", offset: 10000 },
+        },
+        {
+          scope: "private",
+          request: { source: "google-fonts", query: "Sample" },
+        },
+        {
+          scope: "shared",
+          request: {
+            source: "github-releases",
+            repository: "Org/Fonts",
+            repositoryId: 1,
+            releaseId: 2,
+            assetId: 3,
+          },
+        },
+        {
+          scope: "shared",
+          request: {
+            source: "fontsource",
+            id: "sample",
+            subset: "latin",
+            version: "1.2.0",
+            format: "woff2",
+          },
+        },
+        {
+          scope: "private",
+          request: {
+            source: "local",
+            files: [{ filename: "Sample.otc", size: 12, sha256 }],
+          },
+        },
+      ],
+      [
+        {
+          scope: "private",
+          request: {
+            source: "google-fonts",
+            query: "Sample",
+            url: "https://example.test",
+          },
+        },
+        {
+          scope: "shared",
+          request: { source: "debian-main", packageName: "../pool" },
+        },
+        {
+          scope: "private",
+          request: { source: "debian-main", packageName: "fonts-lmodern" },
+        },
+        {
+          scope: "shared",
+          request: { source: "debian-main", query: "modern", offset: 10000 },
+        },
+        {
+          scope: "shared",
+          request: {
+            source: "github-releases",
+            query: "https://github.com/Org/Fonts",
+          },
+        },
+        {
+          scope: "private",
+          request: { source: "google-fonts", query: "modern", offset: 10001 },
+        },
+        {
+          scope: "shared",
+          request: { source: "fontsource", query: "Noto", format: "woff" },
+        },
+      ],
+    ],
+    [
+      "POST /fonts/transfers/{transferId}/selection",
+      fontChoiceSchema,
+      [
+        { index: 0 },
+        { index: 63 },
+        { index: 0, subset: "japanese" },
+        { confirm: true },
+      ],
+      [
+        { confirm: false },
+        { index: 0, confirm: true },
+        { index: -1 },
+        { index: 64 },
+        { index: 0, names: [] },
+        { index: 0, subset: "../latin" },
+      ],
+    ],
     [
       "POST /pdf-inspections/compare",
       tools.compare_render_quality.inputSchema,
@@ -1562,6 +1804,16 @@ describe("Browser App OpenAPI request contracts", () => {
         },
       },
       {
+        method: "POST",
+        path: "/fonts/transfers/{transferId}/files",
+        required: true,
+        content: {
+          "application/octet-stream": {
+            schema: { type: "string", format: "binary" },
+          },
+        },
+      },
+      {
         method: "PUT",
         path: `${draft}/file/content`,
         required: false,
@@ -1594,6 +1846,7 @@ describe("Browser App OpenAPI request contracts", () => {
             : projectId;
         const examples: Record<string, string> = {
           fontId,
+          transferId: "01234567-89ab-4cde-8012-3456789abcde",
           id,
           jobId,
           revisionId,

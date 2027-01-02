@@ -4,10 +4,10 @@ category: API
 title: Genel API
 description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulayın ve PDF’yi indirin.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "f39f061294be"
-translatedFrom: "29265f569c35"
+revision: "cc634be22251"
+translatedFrom: "ce91cc588729"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -35,6 +35,7 @@ Tüm kimlik bilgilerini HTTP `Authorization: Bearer <TOKEN>` üstbilgisinde gön
   - `render:draft:read` — Paylaşılan taslağın meta verilerini ve dosyalarını okuma.
   - `render:draft:write` — Paylaşılan taslakları açma, düzenleme ve kaydetme.
   - `render:pdf:inspect` — Bu anahtara ait işler için PDF denetimi isteme ve sonuçları okuma.
+  - `render:fonts:prepare` — Local MCP yalnızca anahtar sahibinin özel yazı tiplerini alıp kaydedebilir. Seçilmezse araç listede görünmez. Araç için `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` izinleri de gerekir. Anahtar değişimi, güncelleme veya yeniden bağlanma mevcut anahtarlara bu izni eklemez. [v1.12.2 Stable sonrasındaki izin değişiklikleri](/tr/docs/updates/#permission-changes)
 - **Kısa ömürlü belirteçler (`uploadTicket` ve `jobTicket`).** ZIP yükleme, durum sorgulama, iptal, dosya indirme veya işi silme için kullanılır. Yenilenen biletle iptal veya silme için anahtarda `render:create` izni de gerekir.
 
 Belge durumunu okuma veya değiştirme ve revizyon temizliğini uygulama izinlerini anahtarı oluştururken açıkça seçin.
@@ -89,6 +90,7 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 | `GET` | `/api/v1/environment/packages/search` | Paket adlarını arama |
 | `GET` | `/api/v1/fonts` | Yazı tiplerini listele (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Gerekli yazı tiplerini denetle (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Yazı tipi paketini içe aktar (Yalnızca yöneticiler, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Yazı tipi paketini dışa aktar (Yalnızca yöneticiler, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Yazı tipi deposunu denetle (Yalnızca yöneticiler, `render:fonts:share` + `render:fonts:write`) |
@@ -281,7 +283,7 @@ Web ve CLI için [PDF, PNG ve SVG alma](/tr/docs/outputs/) bölümüne bakın.
 
 > [!DETAILS] svg/manifest.json koordinatları ve şeması (schemaVersion 2)
 >
-> SVG’ler `svg/objects/math-NNNNNN.svg` veya `tikz-NNNNNN.svg` olarak `Content-Type: image/svg+xml` ve `Content-Disposition: attachment` ile kaydedilir. Nesne sayısı uyuşmazsa veya etkin içerik (dış başvurular, betikler veya olay öznitelikleri) varsa işin tamamı başarısız olur. `svg/manifest.json` eşlemeleri tanımlar. Yeni çıktılar her zaman `schemaVersion: 2` kullanır, `1` sürümü okunmaya devam eder.
+> SVG’ler `svg/objects/math-NNNNNN.svg` veya `tikz-NNNNNN.svg` olarak `Content-Type: image/svg+xml` ve `Content-Disposition: attachment` ile kaydedilir. Nesne sayısı uyuşmazsa veya etkin içerik (dış başvurular, betikler veya olay öznitelikleri) varsa işin tamamı başarısız olur. `svg/manifest.json` eşlemeleri tanımlar. Yeni çıktılar her zaman `schemaVersion: 2` kullanır, `1` sürümü okunmaya devam eder. Hiçbir öğe çıkarılmazsa `objects` boş bir dizidir.
 >
 > - **Koordinatlar (`coordinateSystem`).** `id` ve `page` 1’den başlar. Birim PDF noktasıdır (1/72 inç). Başlangıç sol üst köşedir; x sağa, y aşağıya artar.
 > - **Konum biliniyor (`placementStatus: "known"`)**
@@ -505,7 +507,7 @@ Yüklenen yazı tipleri özeldir. Yalnızca yöneticiler kendi yazı tiplerini p
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-En fazla 32 MiB boyutundaki TTF/OTF/TTC dosyasını `application/octet-stream` biçiminde `POST /api/v1/fonts` ile gönderin. `licenseText` sınırı 64 KiB değeridir.
+En fazla 32 MiB boyutundaki TTF, OTF, TTC veya OTC dosyasını `application/octet-stream` biçiminde `POST /api/v1/fonts` ile gönderin. `licenseText` sınırı 64 KiB değeridir. Sunucu özgün `.otc` adını kaydeder ve dosyayı `.ttc` olarak saklar. Ad çakışması tüm içe aktarmayı durdurur. Tüm biçimlerde kayıtlı dosya adları büyük ve küçük harf ayrımı yapılmadan karşılaştırılır.
 
 Uzantı dahil en fazla 128 baytlık bir ASCII dosya adı kullanın.
 Tek satır UTF-8 JSON, LF ve yazı tipi baytlarını gönderin. Content-Length için toplam boyutu kullanın.
@@ -522,6 +524,8 @@ Aynı ailede Regular ve Bold için ayrı dosyalar kullanabilirsiniz. Dosya ve st
 
 Yazı tiplerini denetlemek için `POST /api/v1/fonts/check` ile `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` veya `{"projectId":"project_…","revisionId":"revision_…"}` gönderin. Yanıt `items`, `candidates`, `unavailable`, `truncated` alanlarını içerir.
 
+Yerel tanılama sonuçlarını `diagnosis.items` içinde aynı sırayla almak için `"diagnosis":{"characters":"A字"}` ekleyin. Örnek metin en fazla 32 UTF-16 kod birimi içerebilir. `not_checked` doğrulanmadığı anlamına gelir. Yazı tipi indirilmez veya seçilmez.
+
 `diagnostics.missingFonts` almak için `GET /api/v1/job-tickets/{jobId}/diagnostics` isteğine `Prefer: diagnostics-fonts` ekleyin.
 
 Yöneticiler `/fonts/export` ile `{"fontIds":["font_…"]}` gönderip aldıkları `application/octet-stream` dosyasını `/fonts/import` (≤ 16 yazı tipi, 32 MiB) ile aktarabilir. Süresi dolan yüklemeleri temizlemek için `/fonts/diagnose` ile `{}` gönderin ve dönen `plan` değerini `{"repair":"…"}` içinde kullanın.
@@ -531,3 +535,5 @@ Kaydederken devralınan yazı tiplerinin seçili motorla uyumu da denetlenir. He
 Lisansın sunucuda kullanıma, gömmeye ve paylaşıma izin verdiğini doğrulayın. Dosyaları arşivlemeden tek tek yükleyin.
 
 Değişken yazı tipleri için LuaLaTeX kullanın. Renkli yazı tipleri desteklenmez. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+`faces[]` içinde `version` dosyadaki sürümü belirtir. Sürüm bilinmiyorsa boş dizedir. `licenseName` ve `licenseText` yalnızca okunabiliyorsa döndürülür. `fsType` sıfır olmasa da yazı tipini kaydedebilirsiniz. Dönüştürme sırasında gömme engellenirse tanı sonucunda `font-embedding-restricted` görünebilir.

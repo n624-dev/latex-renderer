@@ -168,5 +168,7 @@ export class ApiKeyService {
 export * from "./access.js";
 export * from "./browser.js";
 export * from "./oidc.js";
+export * from "./oidc-recovery.js";
+export * from "./oidc-recovery-ipc.js";
 export * from "./config.js";
 export * from "./bootstrap-owner.js";

@@ -23,6 +23,7 @@ export function writeAuditCheckpoint(
   checkpoint: AuditCheckpoint,
 ): Promise<void>;
 export function syncAuditDirectory(path: string): Promise<void>;
+export function readAuditDatabaseId(database: DatabaseSync): string;
 export function readAuditDatabaseState(
   database: DatabaseSync,
 ): AuditDatabaseState;

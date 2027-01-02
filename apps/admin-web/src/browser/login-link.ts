@@ -4,7 +4,10 @@ import { safeLoginReturnTo } from "@latex-renderer/shared/login-redirect";
 // shared across tabs. Neither the identity nor any credential is persisted.
 declare global {
   interface Window {
-    rendererSessionHistory?: { signedIn: boolean };
+    rendererSessionHistory?: {
+      signedIn: boolean;
+      readonly logoutVersion?: string | undefined;
+    };
   }
 }
 
@@ -13,6 +16,13 @@ export function installSessionHistory() {
   const logout = "latex-renderer-sign-out";
   let current = false;
   window.rendererSessionHistory = {
+    get logoutVersion() {
+      try {
+        return localStorage.getItem(logout) ?? "0";
+      } catch {
+        return undefined;
+      }
+    },
     get signedIn() {
       try {
         return (

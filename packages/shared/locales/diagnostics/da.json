@@ -1,4 +1,5 @@
 {
+  "Missing permissions ({missing}). Ask an administrator to issue a new render API key with {required} and configure Local MCP to use it.": "Du mangler tilladelser ({missing}). Bed administratoren om en ny API-nøgle til gengivelse med {required}, og angiv den i Local MCP.",
   "Accepted fields": "Tilladte felter",
   "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.": "Udelad project og sources for projekter. Sammenlign displayName og angiv nextCursor som cursor for næste side. project filtrerer kun kilder med sources=true.",
   "Chunk does not match the accepted Source data or offset": "Blokkens data eller placering stemmer ikke med den modtagne kilde",
@@ -398,11 +399,19 @@
   "a string matching the pattern in tools/list": "en tekststreng, der følger mønsteret i tools/list",
   "the format shown in tools/list": "formatet i tools/list",
   "Use letters, digits, spaces and . _ + - without a leading or trailing space": "Brug bogstaver, cifre, mellemrum og tegnene . _ + - uden mellemrum først eller sidst.",
+  "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:": "Den tilladte mappe blev ikke fundet. Opret mappen, eller tilslut dens drev, og prøv igen. Mappe:",
   "The operation failed.": "Handlingen mislykkedes.",
   "Check the status before retrying.": "Tjek status, før du prøver igen.",
   "If acceptance is uncertain, repeat the same request with the same key within 24 hours.": "Hvis modtagelsen er usikker, gentag samme anmodning med samme nøgle inden for 24 timer.",
   "The client did not cancel this job.": "Klienten annullerede ikke dette job.",
   "This resource is invalid or unavailable.": "Ressourcen er ugyldig eller utilgængelig.",
   "Use the protected download link.": "Brug det beskyttede downloadlink.",
-  "The files changed or expired. Request a new link with {tool}.": "Filerne er ændret eller udløbet. Bed om et nyt link med {tool}."
+  "The files changed or expired. Request a new link with {tool}.": "Filerne er ændret eller udløbet. Bed om et nyt link med {tool}.",
+  "Cannot reach the font provider. Try again later.": "Kan ikke kontakte udbyderen. Prøv igen senere.",
+  "Font downloads are busy. Try again later.": "For mange anmodninger. Prøv igen senere.",
+  "Font not found. Choose another font.": "Skrifttypen blev ikke fundet. Vælg en anden.",
+  "The font download is too large.": "Overførslen er for stor. Vælg en mindre skrifttype.",
+  "The font failed safety checks.": "Skrifttypen bestod ikke sikkerhedskontrollen. Vælg en anden.",
+  "Font downloads are not allowed.": "Denne konto må ikke hente skrifttyper.",
+  "Two files have the same name. Choose files with different names.": "To filer har samme navn. Vælg filer med forskellige navne."
 }

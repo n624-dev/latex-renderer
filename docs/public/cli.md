@@ -4,16 +4,24 @@ category: CLI
 title: CLI で変換と結果取得
 description: ターミナルでTeXを変換し、PDF、ログ、プレビューを取得する方法です。
 navOrder: 30
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "1200e0c5d49f"
+revision: "97c9b3fde5e1"
 ---
 
 `main.tex` のあるフォルダーで `n624-latex main.tex` を実行すると、同じフォルダーに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。
 
 端末の言語でヘルプを読むには `n624-latex render --help` または `n624-latex admin --help` を実行します。サーバーでは `sudo n624-latex server config --help --format text` を使います。サーバー設定の既定の出力は JSON です。スクリプトでは文書コマンドや管理コマンドに `--json` を付けます。
 
-端末で `n624-latex` を引数なしで実行するか、`n624-latex menu` (`latex-render menu`) を実行するとメニューが開きます。番号を入力し、Esc または Ctrl+C で戻ります。接続先の変更は今回だけ有効です。削除や置き換えの確認では、Enter で中止します。標準入力か標準出力が端末でない場合や `--json` を付けた場合は開きません。
+端末で `n624-latex` を引数なしで実行するか、`n624-latex menu` (`latex-render menu`) を実行するとメニューが開きます。番号で選びます。Esc で一つ前のメニューに戻ります。Ctrl+C または入力の終了でメニューを閉じます。接続先の変更は今回だけ有効です。削除や置き換えの確認では、Enter で中止します。標準入力か標準出力が端末でない場合や `--json` を付けた場合は開きません。
+
+端末では `n624-latex jobs download` や `n624-latex admin api-keys rotate` で ID を省けます。上下キーで `>` を動かして Enter を押すか、番号を入力します。削除や交換の前に対象名を確認してください。
+
+管理 CLI の `api-keys get` は全キー、`revoke` は期限切れを含む未失効のキー、`rotate` は有効なキーを表示します。一覧も詳細も 403 なら、入力した ID を確認してから変更してください。
+
+ログイン申請の承認では名前、メール、ログイン元を確認します。申請者を識別できない場合は承認できません。既存アカウントに紐付ける場合は、その名前とメールも確認してください。
+
+申請を承認する前や断る前に、選んだ申請の詳細と一覧が一致することを CLI が確認します。ログイン元とログイン元のIDを照合してください。承認する場合は、新規作成か既存アカウントへの紐付けかを確認し、権限を確かめてから小文字の y を入力します。
 
 Project、改訂、ジョブ、Source は一覧から選べます。「続きを見る」で次のページに進みます。単発を含むアカウントのジョブを状態で絞り込めます。下書きのプレビューは除きます。Source を選ぶとファイルを確認できます。最後に選んだものや新しく作ったものが先頭に出ます。接続先を切り替えると選択は消えます。
 
@@ -139,7 +147,7 @@ Runtime に日本語コレクションがある場合に使えます。
 | XeLaTeX | `fontspec` を使えます。LuaTeX 専用のパッケージがないか確認します。 |
 | pLaTeX / upLaTeX | エンジンに対応した日本語クラスを使います。`jsarticle` を upLaTeX で使う場合はクラスに `uplatex` を指定します。 |
 
-書誌処理は文書のパッケージと設定に従います。`.bib` や独自の `.bst` は文書と一緒に送ります。pLaTeX と upLaTeX の BibTeX 文書では、対応する pBibTeX と upBibTeX が使われます。PDF、SVG、SVG の配置は、接続先の[レンダリング環境](/app/environment/)でそれぞれ確認できます。
+書誌処理は文書のパッケージと設定に従います。`.bib` や独自の `.bst` は文書と一緒に送ります。pLaTeX と upLaTeX の BibTeX 文書では、対応する pBibTeX と upBibTeX が使われます。PDF と SVG は、接続先の[レンダリング環境](/app/environment/)でそれぞれ確認できます。
 
 ### ZIP、複数の出力を指定する
 
@@ -162,7 +170,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - パスを省略すると現在のフォルダー、`--entrypoint` を省略すると `main.tex` が選ばれ、最大 500 ファイルを含む Source を準備して完了まで待機します（任意の相対 `.tex` パスを指定でき、サーバー側でも存在と安全性を検証します）。
-- `--svg` を付けると、PDF に加えて外側の数式と最上位の TikZ 図を自己完結 SVG として抽出します。
+- `--svg` を付けると、PDF に加えて外側の数式と最上位の TikZ 図を自己完結 SVG として抽出します。対象の数式や図がなくても変換は成功し、SVG 出力には `manifest.json` だけが作成されます。
 
 ### 同じ入力から複数の文書を作る（Source の再利用）
 
@@ -310,6 +318,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+端末では `cleanup` と `set-retention` の `--plan-hash` を省略できます。新しい計画を確認し、y で適用します。`--plan-hash` を使う場合は、プロジェクトとすべての対象の ID を指定してください。メニューでは今回の接続で実行を依頼した整理を選びます。それ以外では元の `planHash` が必要です。
+
 - **`storage`**：Source、成果物、予約の容量、各 Source を使っている改訂、下書き、ジョブ、アカウントの上限を表示します。ディスク上の実容量は計測しません。
 - **`plan-cleanup`**：選択した改訂を確認するだけで、何も削除しません。`reasons` が空の改訂を整理できます。`estimatedSourceBytes` は後で解放できる見込みの容量、`sharedSourceBytes` は他の改訂、下書き、ジョブも使っているため残る容量です。
 - **整理できない改訂**：最新、採用版、`protect` で保護した版、PDF 確認記録のある版、下書きの起点、ジョブ履歴が残っている版です。
@@ -340,7 +350,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000)：入力、条件、工程の計測値を確認します。`--limit` で件数を指定し、次のページでは `page.nextOffset` を `--offset` に渡します。 `render:pdf:inspect` があれば、保存済みの qpdf メッセージも確認できます。 構造検査でエラーが出ても、PDFを開ける場合があります。
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000)：入力、条件、工程の計測値を確認します。`--limit` で件数を指定し、次のページでは `page.nextOffset` を `--offset` に渡します。 `render:pdf:inspect` があれば、保存済みの qpdf メッセージも確認できます。 構造検査でエラーが出ても、PDFを開ける場合があります。 `projects render` または `jobs retry` の後、同じ接続で、返されたジョブ ID を指定して `jobs manifest <jobId>` を実行すると、`fontEvidence.pinned` で固定した版と ID を確認できます。受付時にサーバーが固定版と ID を返すと、端末の標準エラー出力と対話メニューの結果に自動で表示します。追加の問い合わせはしません。 固定したフォントが PDF 内で使われたとは限りません。
   - **PDFの構造検査**
     - `passed` — 合格
     - `failed` — 不合格
@@ -414,6 +424,9 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 - `render:fonts:share`：全員と共有（管理者のみ）
 
 - 必要なフォントを確認 (`render:fonts:read` + `render:project:read`)：`fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Source または保存済みリビジョンを読み取り専用で診断 — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — `--diagnosis` と一緒に、UTF-16 で1～32コード単位の文字列を1つ指定します。 Runtime の書体を1つに絞れる場合に単独の文字だけを調べます。未確認の文字も使える場合があります。
+  - `tex_environment` — 管理者に TeX パッケージと言語対応の確認を依頼し、再試行してください。
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - 管理者のみ (`render:fonts:write` + `render:fonts:share`)
   - フォントパックを書き出す：`fonts export pack.bin <id> [ids...]`
@@ -428,3 +441,5 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 ## 監査ログ
 
 `n624-latex admin audit list --format text --outcome failed` で受付拒否や時間切れを含む失敗を検索できます。JSON では各記録の `outcome` に操作の結果が入ります。
+
+所有者のキーで監査ログとシステム状態の両方を読める場合、テキスト出力ではバックアップ作成の失敗に「実行中にデータが増えた」と付くことがあります。

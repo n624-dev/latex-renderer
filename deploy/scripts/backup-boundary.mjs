@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import { createInterface } from "node:readline";
 export { openStorageFile as openBackupFile } from "../../packages/database/src/storage-file.ts";
 
@@ -26,31 +27,237 @@ export function availableUnbackedArtifactSql(database) {
   }`;
 }
 
-export function fontBackupRows(database) {
+function fontStoragePath(sha256, size) {
   if (
+    typeof sha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(sha256) ||
+    !Number.isSafeInteger(size) ||
+    size <= 0 ||
+    size > 32 * 1024 ** 2
+  )
+    throw new Error("Font backup metadata is invalid");
+  return `fonts/${sha256}`;
+}
+
+// The last published schema (63) only stored font outputs. A partially
+// committed upgrade can resume on startup but cannot be used as a backup.
+const currentFontObjects = {
+  font_registration_evidence: "table",
+  font_registration_blobs: "view",
+  insert_font_registration_evidence: "trigger",
+  immutable_font_registration_evidence: "trigger",
+  retain_font_registration_evidence: "trigger",
+  font_update_targets: "table",
+  font_update_operations: "table",
+  font_update_registrations: "table",
+  font_collection_names: "table",
+  insert_font_collection_name: "trigger",
+  immutable_font_collection_name: "trigger",
+  keep_font_collection_name: "trigger",
+  font_google_index: "table",
+  font_debian_releases: "table",
+  guard_font_debian_release: "trigger",
+  advance_font_debian_release: "trigger",
+  retain_font_debian_release: "trigger",
+  font_fetch_observations: "table",
+  font_family_lookups: "table",
+  guard_font_family_lookup: "trigger",
+  immutable_font_family_lookup: "trigger",
+  keep_font_family_lookup: "trigger",
+  font_local_members: "table",
+  insert_font_local_member: "trigger",
+  immutable_font_local_member: "trigger",
+  keep_font_local_member: "trigger",
+  idx_font_update_running: "index",
+  idx_font_update_slot: "index",
+  idx_font_update_version: "index",
+  immutable_font_update_request: "trigger",
+  retain_font_update_registration: "trigger",
+  font_update_staging: "view",
+  guard_font_update_publication: "trigger",
+  fontsource_pins: "table",
+  unique_fontsource_pin: "trigger",
+  immutable_fontsource_pin: "trigger",
+  retain_fontsource_pin: "trigger",
+  fontsource_continuity: "table",
+  font_preparation_claims: "table",
+  idx_font_preparation_pending: "index",
+  font_preparation_epochs: "table",
+  font_preparation_approvals: "table",
+  font_preparation_commits: "table",
+  idx_font_preparation_live: "index",
+  font_preparation_dispatches: "table",
+  idx_font_preparation_dispatch_expiry: "index",
+  single_font_preparation_lease: "trigger",
+  expire_font_preparation_dispatches: "trigger",
+  revoke_font_preparation_dispatch: "trigger",
+  font_storage_blobs: "view",
+  font_generation_retention: "table",
+  font_generation_retirements: "table",
+  font_retired_registrations: "table",
+};
+
+function fontInventory(database) {
+  const schema = new Map(
+    database
+      .prepare(
+        `SELECT name,type FROM main.sqlite_schema WHERE name='schema_migrations'
+         OR name GLOB '*font*'`,
+      )
+      .all()
+      .map(({ name, type }) => [name, type]),
+  );
+  // Setup imports this module before the application has been built.
+  const load = createRequire(import.meta.url);
+  if (
+    schema.has("font_debian_releases") ||
+    schema.has("font_registration_evidence") ||
+    schema.has("font_update_operations") ||
+    schema.has("font_generation_retirements") ||
+    schema.has("font_pack_evidence") ||
+    schema.has("font_catalogue_reviews")
+  )
+    load(
+      "../../packages/database/dist/migrations.js",
+    ).assertCompatibleFontSchema(database);
+  const hasStore = schema.has("font_versions");
+  let version = 0;
+  if (schema.has("schema_migrations")) {
+    if (schema.get("schema_migrations") !== "table")
+      throw new Error("Incomplete font backup schema");
+    for (const row of database
+      .prepare("SELECT version FROM main.schema_migrations ORDER BY version")
+      .iterate()) {
+      version += 1;
+      if (row.version !== version)
+        throw new Error("Incomplete font backup schema");
+    }
+    if (
+      !version ||
+      hasStore !== version >= 55 ||
+      ["job_fonts", "revision_fonts"].some((name) =>
+        hasStore ? schema.get(name) !== "table" : schema.has(name),
+      )
+    )
+      throw new Error("Incomplete font backup schema");
+  }
+  if (hasStore && schema.get("font_versions") !== "table")
+    throw new Error("Incomplete font backup schema");
+
+  if (version <= 63) {
+    if (
+      Object.keys(currentFontObjects).some((name) => schema.has(name)) ||
+      [...schema.keys()].some((name) => name.startsWith("font_retention_"))
+    )
+      throw new Error("Incomplete font backup schema");
+    if (!hasStore) return [];
+    return database
+      .prepare(
+        "SELECT sha256,size FROM font_versions WHERE state IN ('ready','disabled')",
+      )
+      .iterate();
+  }
+
+  if (
+    version !==
+      load("../../packages/database/dist/migrations.js")
+        .latestDatabaseMigration ||
+    Object.entries(currentFontObjects).some(
+      ([name, type]) => schema.get(name) !== type,
+    ) ||
     !database
       .prepare(
-        "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='font_versions'",
+        `SELECT count(*) FROM pragma_table_xinfo('font_debian_releases','main')
+         HAVING count(*)=3 AND count(*) FILTER (WHERE hidden=0 AND (
+           (name='codename' AND type='TEXT' AND pk=1)
+           OR (name='release_date' AND type='INTEGER' AND "notnull"=1)
+           OR (name='release_sha256' AND type='TEXT' AND "notnull"=1)
+         ))=3`,
+      )
+      .get() ||
+    !database
+      .prepare(
+        `SELECT count(*) FROM pragma_table_xinfo('font_family_lookups','main')
+         HAVING count(*)=4 AND count(*) FILTER (WHERE hidden=0 AND type='TEXT' AND (
+           (name='operation_id' AND pk=1)
+           OR (name IN ('lookup_json','observations_json','binding') AND "notnull"=1)
+         ))=4`,
+      )
+      .get() ||
+    !database
+      .prepare(
+        `SELECT count(*) FROM pragma_table_xinfo('font_fetch_observations','main')
+         HAVING count(*)=3 AND count(*) FILTER (WHERE hidden=0 AND type='TEXT' AND (
+           (name='identity' AND pk=1)
+           OR (name IN ('artifact','inspection') AND "notnull"=1)
+         ))=3`,
+      )
+      .get() ||
+    database
+      .prepare(
+        `SELECT count(*) AS n FROM pragma_table_info('font_update_targets')
+          WHERE name='removed_revision' AND type='INTEGER' AND "notnull"=1 AND dflt_value='0'`,
+      )
+      .get().n !== 1 ||
+    database
+      .prepare(
+        `SELECT count(*) AS n FROM pragma_table_info('font_update_operations')
+          WHERE (name IN ('stage_expires_at','directory_id','cancellation_reason') AND type='TEXT' AND "notnull"=0)
+             OR (name='stage_prepared' AND type='INTEGER' AND "notnull"=1 AND dflt_value='0')`,
+      )
+      .get().n !== 4 ||
+    database
+      .prepare(
+        `SELECT count(*) AS n FROM pragma_table_info('font_preparation_claims')
+      WHERE name IN ('exchanged','dispatched') AND type='INTEGER' AND "notnull"=1 AND dflt_value='0'`,
+      )
+      .get().n !== 2 ||
+    !database
+      .prepare(
+        `SELECT count(*) FROM pragma_table_xinfo('font_preparation_commits')
+         HAVING count(*)=6 AND count(*) FILTER (WHERE hidden=0 AND type='TEXT' AND (
+           (name='preparation_hash' AND pk=1)
+           OR (name IN ('operation_hash','request_hash','binding_hash') AND "notnull"=1)
+           OR (name IN ('reference_hash','local_receipt') AND "notnull"=0)
+         ))=6`,
+      )
+      .get() ||
+    !database
+      .prepare(
+        `SELECT count(*) FROM pragma_table_xinfo('font_preparation_dispatches')
+         HAVING count(*)=14 AND count(*) FILTER (WHERE hidden=0 AND (
+           (name='preparation_hash' AND type='TEXT' AND pk=1)
+           OR (name IN ('request_id','api_id','epoch','generation','request_json','request_hash') AND type='TEXT' AND "notnull"=1)
+           OR (name IN ('deadline','expires_at') AND type='INTEGER' AND "notnull"=1)
+           OR (name IN ('worker_id','lease_id','session_binding','result_id') AND type='TEXT' AND "notnull"=0)
+           OR (name='session_expires_at' AND type='INTEGER' AND "notnull"=0)
+         ))=14`,
       )
       .get()
   )
-    return [];
-  return database
-    .prepare(
-      `SELECT DISTINCT sha256,size FROM font_versions
-    WHERE state IN ('ready','disabled') ORDER BY sha256`,
-    )
-    .all()
-    .map(({ sha256, size }) => {
-      if (
-        typeof sha256 !== "string" ||
-        !/^[a-f0-9]{64}$/.test(sha256) ||
-        !Number.isSafeInteger(size) ||
-        size <= 0
-      )
-        throw new Error("Font backup metadata is invalid");
-      return { sha256, size, storagePath: `fonts/${sha256}` };
-    });
+    throw new Error("Incomplete font backup schema");
+  load(
+    "../../packages/database/dist/font-generation-retention.js",
+  ).validateFontRetention(database);
+  load("../../packages/database/dist/font-updates.js").validateFontUpdates(
+    database,
+  );
+  const evidence = load("../../packages/database/dist/font-evidence.js");
+  evidence.fontsourceContinuity(database);
+  return evidence.registrationBlobs(database);
+}
+
+export function fontBackupRows(database) {
+  const rows = fontInventory(database);
+  const files = new Map();
+  for (const { sha256, size } of rows) {
+    const storagePath = fontStoragePath(sha256, size);
+    const previous = files.get(sha256);
+    if (previous && previous.size !== size)
+      throw new Error("Font backup metadata is invalid");
+    if (!previous) files.set(sha256, { sha256, size, storagePath });
+  }
+  return [...files.keys()].sort().map((sha256) => files.get(sha256));
 }
 
 export function projectFinalArtifactRows(database) {
@@ -248,7 +455,11 @@ function expectedBackupEntries(manifest) {
   }
   const fonts = manifest.fonts ?? [];
   if (!Array.isArray(fonts)) throw new Error("Font backup manifest is invalid");
-  for (const font of fonts) add(font?.storagePath, font?.size);
+  for (const font of fonts) {
+    if (fontStoragePath(font?.sha256, font?.size) !== font.storagePath)
+      throw new Error("Font backup manifest is invalid");
+    add(font.storagePath, font.size);
+  }
   const artifacts = manifest.projectFinalArtifacts ?? [];
   if (!Array.isArray(artifacts))
     throw new Error("Project final artifact manifest is invalid");
@@ -256,7 +467,7 @@ function expectedBackupEntries(manifest) {
   return { files, directories };
 }
 
-export async function validateBackupArchive(path, manifest) {
+export async function validateBackupArchive(path, manifest, runFd) {
   const { files, directories } = expectedBackupEntries(manifest);
   // GNU tar escapes control characters in names. Parse each verbose line once
   // and match its member type, exact path and size against the backup boundary.
@@ -264,7 +475,12 @@ export async function validateBackupArchive(path, manifest) {
     "/usr/bin/tar",
     ["-tvf", path, "--numeric-owner", "--full-time", "--quoting-style=escape"],
     {
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [
+        "ignore",
+        "pipe",
+        "pipe",
+        ...(runFd === undefined ? [] : [runFd]),
+      ],
       shell: false,
       env: { ...process.env, LC_ALL: "C" },
     },

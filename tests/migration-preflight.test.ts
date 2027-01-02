@@ -83,6 +83,12 @@ function run(
 describe("real migration preflight", () => {
   it.each([
     {
+      baseline: "v1.12.0 (schema 63)",
+      version: 63,
+      environment: "",
+      hours: 24,
+    },
+    {
       baseline: "before output retention",
       version: 52,
       environment: "",
@@ -142,6 +148,30 @@ describe("real migration preflight", () => {
     },
   );
 
+  it("explains how to recover from a development font schema without changing the source", () => {
+    const f = fixture(latestDatabaseMigration);
+    const db = new DatabaseSync(f.path);
+    try {
+      db.exec(
+        "ALTER TABLE font_registration_evidence DROP COLUMN record_sha256",
+      );
+    } finally {
+      db.close();
+    }
+    const before = readFileSync(f.path);
+    const result = run(f);
+    expect(result.error).toBeUndefined();
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("development build");
+    expect(result.stderr).toContain(
+      "Keep the database and original files unchanged",
+    );
+    expect(result.stderr).toContain(
+      "same verified v1.12.x backup (schema 063)",
+    );
+    expect(readFileSync(f.path).equals(before)).toBe(true);
+  });
+
   it("preserves a saved orphan default and rejects a missing retention trigger", () => {
     const f = fixture(52);
     const source = new DatabaseSync(f.path);
@@ -163,6 +193,32 @@ describe("real migration preflight", () => {
     }
     expect(run(broken).stderr).toContain("record_kept_artifacts is absent");
   });
+
+  it.each([
+    [
+      "DELETE FROM fontsource_continuity",
+      "Invalid Fontsource continuity state",
+    ],
+    ["DROP VIEW font_storage_blobs", "Incomplete font backup schema"],
+    [
+      "DROP TRIGGER immutable_font_registration_evidence",
+      "Incomplete font backup schema",
+    ],
+  ] as const)(
+    "rejects font damage despite a complete ledger (%s)",
+    (sql, error) => {
+      const f = fixture(latestDatabaseMigration);
+      const db = new DatabaseSync(f.path);
+      try {
+        db.exec(sql);
+      } finally {
+        db.close();
+      }
+      const result = run(f);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(error);
+    },
+  );
 
   it("rejects incomplete preview fencing even with current migration markers", () => {
     const f = fixture(latestDatabaseMigration);

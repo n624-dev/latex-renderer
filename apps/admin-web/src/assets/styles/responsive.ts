@@ -2,7 +2,7 @@ export const narrowLists = `
   /* List rows: title first, state next, the rest as one quiet line. The title link covers the row. */
   .list, .list tbody { display: block; }
   .list thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-  .list tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.625rem; position: relative; padding-block: 0.6875rem; }
+  .list tr { --list-gap: 0.625rem; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--list-gap); position: relative; padding-block: 0.6875rem; }
   .list tbody tr + tr { border-block-start: var(--border); }
   .list tbody tr:where(:has(.main a):hover) { background: none; box-shadow: none; }
   .list td, .list td:first-child, .list td:last-child { display: block; block-size: auto; padding: 0; border: 0; }
@@ -13,6 +13,11 @@ export const narrowLists = `
   .list.stack tr::after { content: ""; order: 2; flex: 1 1 100%; }
   .list.stack td { order: 3; }
   .list.stack .main { order: 0; flex: 1 1 0; min-inline-size: 0; }
+  /* Wrap the date before squeezing the name. Keep the checkbox on its first line. */
+  [data-page=users] .list.stack .main:has(~ .when),
+  .list.jobs.stack .main:has(~ .when),
+  :where(#app-recent-jobs, #app-history, #app-source-jobs) .list.stack .main { flex-basis: max-content; }
+  .list.jobs.stack .pick + .main:has(~ .when) { max-inline-size: calc(100% - var(--control) - var(--list-gap)); }
   .list.stack .when, .list.stack .r1 { order: 1; }
   .list .main a::after, .list .main label::after { content: ""; position: absolute; inset: 0; }
   .list .main a, .list .main label { display: block; }
@@ -47,6 +52,20 @@ export const responsive = `
   .lead-state:has(> .actions), .alerts li:has(> .btn) { --row: 1.75rem; }
   .head .actions.fill { inline-size: 100%; }
   .head .actions.fill > .btn { flex: 1 1 auto; padding-inline: 0.5rem; }
+  /* Let long labels wrap inside the buttons, keeping the menu on the same row. */
+  #app-project-detail .head > .actions.fill { flex-wrap:nowrap; align-items:stretch; }
+  #app-project-detail .head > .actions.fill .btn { white-space:normal; overflow-wrap:anywhere; text-wrap:balance; }
+  #app-project-detail .head > .actions.fill > .menu { flex:none; max-inline-size:40%; }
+  #app-project-detail .head > .actions.fill > .menu > summary { block-size:100%; max-inline-size:100%; }
+  /* Keep end-aligned menus on the page edge even when their trigger wraps. */
+  body[data-app-page] .head:has(.crumb) > .actions.fill > .menu,
+  .fin > .actions { margin-inline-start: auto; }
+  .fin > .actions { justify-content: flex-end; }
+  @media (max-width:360px) {
+    body[data-app-page] .head:has(.crumb) > .actions.fill,
+    #app-job-detail .primary-actions { column-gap:.25rem; }
+    body[data-app-page] .head:has(.crumb) > .actions.fill .btn { padding-inline:.25rem; gap:.25rem; }
+  }
   .files.long:not(.all) li:nth-child(n + 5) { display: none; }
   ${narrowLists}
   .list.proj tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 0.75rem; padding-inline-end: 0; }
@@ -63,8 +82,9 @@ export const responsive = `
 }
 /* Zoom can leave only a phone-width column beside the administration sidebar. */
 @media (min-width: 721px) {
-  #content:has(> .list.jobs) { container: job-list / inline-size; }
-  @container job-list (max-width: 40rem) {
+  [data-page=users] #content:has(> .list[data-daily]),
+  #content:has(> .list.jobs), #content > .sec:has(> .list.jobs) { container: daily-list / inline-size; }
+  @container daily-list (max-width: 40rem) {
     ${narrowLists}
     .list.stack { display: block; }
     .list.stack .pick { order: 0; align-self: center; }
@@ -77,6 +97,6 @@ export const responsive = `
   .list.proj .main { grid-column: 1 / -1; }
 }
 @media (max-width: 720px) { .kv:has(.btn) { row-gap: 0.75rem; } .kv dd .btn { margin-block: 0.375rem; } }
-@media (max-width: 400px) { .solo-top:has(.btn.quiet:not(summary)) .brand { font-size: 0; } }
+@media (max-width: 400px) { .solo-top:has(.btn.quiet:not(summary)) .brand:not(:has(bdi)) { font-size: 0; } }
 .check + p { margin-block-start: 0.375rem; } .small + .kv { margin-block-start: 0.75rem; }
 `;

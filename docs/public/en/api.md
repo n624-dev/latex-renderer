@@ -4,10 +4,10 @@ category: API
 title: Public API
 description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "92721d642a88"
-translatedFrom: "29265f569c35"
+revision: "77f0cb682a65"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Workflow {#利用の流れ}
@@ -35,6 +35,7 @@ Send all credentials in the HTTP header `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Read the shared draft metadata and files.
   - `render:draft:write` — Open, edit, and save shared drafts.
   - `render:pdf:inspect` — Request and read PDF inspections for jobs owned by that key.
+  - `render:fonts:prepare` — Local MCP will fetch and register only the key owner's private fonts. Without this permission the tool stays off the list. The tool also requires `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Existing keys never gain this permission through rotation, updates or reconnection. [Permission changes since v1.12.2 Stable](/en/docs/updates/#permission-changes)
 - **Short-lived tokens (`uploadTicket` and `jobTicket`).** Use these to upload a ZIP, read job status, cancel a job, retrieve artifacts, or delete a job. To cancel or delete a Job with a renewed ticket, the key also needs `render:create`.
 
 Select the scopes for reading or changing document state and applying revision cleanup explicitly when issuing a key.
@@ -89,6 +90,7 @@ Results marked `not_checked` are unverified. Package searches may also match dis
 | `GET` | `/api/v1/environment/packages/search` | Search package names |
 | `GET` | `/api/v1/fonts` | List fonts (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Check font dependencies (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Import a font pack (Administrators only, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Export a font pack (Administrators only, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Check font storage (Administrators only, `render:fonts:share` + `render:fonts:write`) |
@@ -281,7 +283,7 @@ For web and CLI instructions, see [Get PDF, PNG, and SVG output](/en/docs/output
 
 > [!DETAILS] Coordinates and schema for svg/manifest.json (schemaVersion 2)
 >
-> Extracted SVGs are saved as `svg/objects/math-NNNNNN.svg` or `tikz-NNNNNN.svg` with `Content-Type: image/svg+xml` and `Content-Disposition: attachment`. An object count mismatch or active content, such as external references, scripts, or event attributes, fails the entire job. `svg/manifest.json` maps the SVGs. New output always uses `schemaVersion: 2`, and version `1` remains readable.
+> Extracted SVGs are saved as `svg/objects/math-NNNNNN.svg` or `tikz-NNNNNN.svg` with `Content-Type: image/svg+xml` and `Content-Disposition: attachment`. An object count mismatch or active content, such as external references, scripts, or event attributes, fails the entire job. `svg/manifest.json` maps the SVGs. New output always uses `schemaVersion: 2`, and version `1` remains readable. If nothing is extracted, `objects` is an empty array.
 >
 > - **Coordinates (`coordinateSystem`).** `id` and `page` start at 1. Units are PDF points (1/72 inch). The origin is the top-left corner of the page, with x increasing to the right and y downward.
 > - **Known position (`placementStatus: "known"`)**
@@ -503,7 +505,7 @@ Uploads are private. Only administrators can share their own fonts. Share only i
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Send a TTF/OTF/TTC file of up to 32 MiB to `POST /api/v1/fonts` as `application/octet-stream`. Limit `licenseText` to 64 KiB.
+Send a TTF, OTF, TTC or OTC file of up to 32 MiB to `POST /api/v1/fonts` as `application/octet-stream`. Limit `licenseText` to 64 KiB. The server records the original `.otc` name and saves the file as `.ttc`. A name conflict stops the entire import. The server compares final filenames without regard to case for all formats.
 
 Use an ASCII filename of up to 128 bytes including the extension.
 Send a single UTF-8 JSON line, LF, then the font bytes. Use the full body length for Content-Length.
@@ -520,6 +522,8 @@ One family can use separate Regular and Bold files. Use unique filenames and sty
 
 To check fonts, send `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` or `{"projectId":"project_…","revisionId":"revision_…"}` to `POST /api/v1/fonts/check`. The response includes `items`, `candidates`, `unavailable`, `truncated`.
 
+Add `"diagnosis":{"characters":"A字"}` for local findings in `diagnosis.items` in the same order. The sample can contain up to 32 UTF-16 code units. `not_checked` means unverified. No fonts are fetched or selected.
+
 Send `GET /api/v1/job-tickets/{jobId}/diagnostics` with `Prefer: diagnostics-fonts` to get `diagnostics.missingFonts`.
 
 Administrators can export `{"fontIds":["font_…"]}` with `/fonts/export` and send the resulting `application/octet-stream` file to `/fonts/import` (≤ 16 fonts, 32 MiB). To clean up expired uploads, send `{}` to `/fonts/diagnose` and use the returned `plan` in `{"repair":"…"}`.
@@ -529,3 +533,5 @@ Saving also checks inherited fonts against the selected engine. Each process can
 Check the licence for server use, embedding and sharing. Upload one file at a time without an archive.
 
 Use LuaLaTeX for variable fonts. Colour fonts are unsupported. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+In `faces[]`, `version` is the embedded version or an empty string if unknown. `licenseName` and `licenseText` appear only when readable. You can register a font with nonzero `fsType`. If embedding is denied during conversion, diagnostics may report `font-embedding-restricted`.

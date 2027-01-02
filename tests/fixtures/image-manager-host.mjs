@@ -118,7 +118,27 @@ filePromises.open = async (path, ...args) => {
   return handle;
 };
 const realLstat = filePromises.lstat;
+const transaction = join(proxyDirectory, "installation-transaction");
+const realRealpath = filePromises.realpath;
+filePromises.realpath = (path, ...args) =>
+  path === proxyDirectory || path === transaction
+    ? Promise.resolve(path)
+    : realRealpath(path, ...args);
 filePromises.lstat = async (path, ...args) => {
+  if (
+    path === transaction ||
+    (typeof path === "string" && path.startsWith(transaction + "/"))
+  ) {
+    try {
+      const info = await realLstat(
+        join(root, path.slice(proxyDirectory.length)),
+        ...args,
+      );
+      return Object.assign(info, { uid: 0, gid: 0 });
+    } catch (error) {
+      throw Object.assign(error, { path });
+    }
+  }
   const info = await realLstat(mapProxyPath(path), ...args);
   return path === proxyDirectory ? Object.assign(info, { uid: 0 }) : info;
 };

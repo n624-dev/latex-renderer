@@ -4,10 +4,10 @@ category: 自托管
 title: 服务器设置向导
 description: 从浏览器或终端为已准备好的服务器配置身份验证、HTTPS 和运行限制。
 navOrder: 64
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "350c6250fd2a"
-translatedFrom: "2d7dc3f7b833"
+revision: "cf4a63741c5d"
+translatedFrom: "7d08ec0dafc0"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -50,6 +50,18 @@ Access 默认开启，OIDC 默认关闭。 `authentication.accessRequestsEnabled
 
 如果向导提示无法写入审计日志，请检查操作结果。写入失败不会撤销已应用的更改。
 
+在现有独立服务器上，从浏览器概览或终端菜单打开**更新由安装程序管理的 HTTPS 配置**。对于管理方已验证的专用 Nginx 配置，可以关闭或重新开启更新。没有管理记录的旧文件必须完全匹配，并由管理员确认一次。如果自行管理，请勿确认。只保存今后的更新策略。运行中的 Nginx 配置保持不变。
+
+[Admin Web](/admin/system/) — **HTTPS 配置管理**
+
+`n624-latex admin system status --json` 显示 HTTPS 管理状态。更新助手无法验证当前状态时，显示 `unavailable`。`managed` 本身并不表示可以自动更新。请继续单独管理自有代理。
+
+- 在服务器上检查策略 — `sudo n624-latex server config ingress-policy status --format text`
+- 设置中断后检查 — `sudo n624-latex server config status`
+- 仅在需要恢复设置时执行 — `sudo n624-latex server config recover`
+
+如果重新加载尚未完成或记录冲突，请停止操作并保留记录以供本地检查。
+
 ## 检查中断的变更 {#中断した変更を確認する}
 
 - 若开始应用设置后浏览器等连接中断，请先检查同一操作的结果。
@@ -66,6 +78,10 @@ sudo /usr/bin/n624-latex server setup --cui
 
 首次设置会显示前提条件和可用空间。可以注册代理或跳过。已安装的服务器可查看就绪状态和更新后的恢复状态，管理代理或选择本地恢复。输入 `APPLY` 前请核对目标。撤销所有外部密钥也会禁用渲染密钥。在 `n624-latex admin` 中选择 `tex` → `history` 查看原因和结果。
 
+在终端执行 `config apply`、切换 HTTPS 中继、轮换或移除票据密钥时可省略 `--approval`。核对内容后输入 `y` 应用。执行 `restore apply` 时须准确输入备份名称。
+
+恢复中断后，即使无法加载备份列表，也可在恢复菜单中选择 `RECOVER`，再输入 `RECOVER` 确认。
+
 ### 非交互式设置 {#non-interactive-server-settings}
 
 使用这些命令进行首次自定义 HTTPS 或 Cloudflare 安装，也可修改身份验证、公开范围、运行限制和空闲策略。查看设置架构，并检查预览中的差异和影响。将返回的审批 ID 保存到 `approval`，然后提交同样的变更。
@@ -79,6 +95,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 默认输出 JSON。使用 `--format text` 查看表格。退出代码为 0 成功，2 输入或审批无效，3 身份验证或权限不足，4 操作失败，5 需要恢复。中断后先检查 `server config status`，必要时运行 `server config recover`。切换身份验证方式前，用 `server auth prepare-owner` 为现有所有者准备新方式。通过标准输入或私有文件传递机密。 [首次安装、机密输入和 JSON 说明](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### 交互式登录恢复 {#interactive-auth-recovery}
+
+用 `server auth oidc status` 查看 OIDC 状态。在终端运行 `server auth oidc confirm --owner-id ID`，所有者重新登录后再确认。用 `server auth oidc discard` 删除上一个密钥的本地副本。 如果密钥泄露，请立即在提供商处撤销该密钥，并删除本地保留的副本。
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+请使用私密且不记录会话的 root 终端。使用 OIDC 前，先禁止边缘节点记录正文、查询参数、标头和响应。 输入 `POLICY` 恢复先前的登录策略，或输入 `RETAINED` 恢复已确认的上一个 OIDC 密钥。输入内容不可见。批准前可按 `Ctrl+C` 取消。
+
+**OIDC**  在隐私窗口中打开可信公共站点的 `/login/recovery/`。核对 HTTPS 主机和端口后再输入一次性代码。登录前请核对提供商地址。
 
 ### 更改运行中服务器的队列上限 {#稼働中のキュー上限を変更する}
 
@@ -95,7 +121,7 @@ n624-latex admin system config set max_queue_length 50 --reason "Queue capacity 
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-[设置](/admin/settings/) → **队列长度上限** → **编辑**。要清除覆盖值，请选择**恢复主机默认值**，输入原因并确认。设置和清除覆盖值需要 Admin API 的写入权限。只有所有者可以提高上限。
+[设置](/admin/settings/) → **等待任务上限** → **编辑**。要清除覆盖值，请选择**恢复主机默认值**，输入原因并确认。设置和清除覆盖值需要 Admin API 的写入权限。只有所有者可以提高上限。
 
 在管理页面的用户菜单中打开**用量和上限**，查看存储空间和未完成任务的用量、上限及设置来源。只有所有者可以提高上限，包括重置后上限变高的情况。降低上限会保留文件和已接受的任务。用户可在存储页面或通过 `n624-latex projects storage <project-id>` 查看自己的上限。
 
@@ -177,6 +203,8 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 - **要更改的数据** — 转换结果 (`outputs`) / 输入文件 (`sources`)
 - **适用范围** — 一位用户 (`--user <user-id>`) / 所有用户
 
+在管理界面按名称搜索并选择用户。
+
 在管理界面中跳过某一页，该页的数据将保持不变。应用更改时，只会缩短本页计入更改数量的项目的期限。如果数据发生变化，请重新查看同一页并确认新方案。
 
 ```sh
@@ -204,6 +232,8 @@ n624-latex server config preview --set operator.allowProjectArtifactPinning=allo
 API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 在[管理端的设置页面](/admin/settings/)查看当前设置和更改影响，也可以使用 `n624-latex admin system config preview <key> [value]`。单次渲染结果、项目渲染结果和单次源文件的保留时长可分别设置，新任务在受理时记录这些值。草稿预览也会在受理时记录保留设置。适用于新接收的任务。清理未记录保留设置的旧条目时，使用主机的默认值。请参阅[输出保留期与下载保护](/zh-CN/docs/api/#render-retention)。
+
+保存期限以小时为单位时，保存14天请输入336。 保存前选择**检查更改**。
 
 ### 旧版本和手动部署 {#旧版-手動配置の場合}
 
@@ -242,9 +272,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 等待恢复：`sudo n624-latex server config recover`
 
+## 字体设置和运行条件 {#font-status}
+
+在已安装的服务器上，终端菜单中的“**字体设置和运行条件**”会说明如何查看更新。
+
+**以管理员身份登录 → [字体](/admin/fonts/) → 从外部下载字体**
+
+即使是现有服务器，外部下载和普通用户访问也默认关闭。初始只选中 Google Fonts。保存不会启动下载或自动更新。即使关闭下载，也能从文件添加字体。
+
+选择来源，允许下载并保存。普通用户的下载权限需单独开启。
+
+在浏览器中，只有管理员能使用 Fontsource。在 MCP 中，获准下载的普通用户也可以在搜索时选择 Fontsource。恢复后，两种方式都会暂停，直到验证完成。
+
+[查看自己的更新目标和历史记录](/zh-CN/docs/updates/#font-updates)
+
 ## 通知发送 {#notification-delivery}
 
 默认不发送。安装后，服务器所有者可以在浏览器或终端中为每个目标选择事件，保存并发送测试。使用 HTTPS 和至少 32 个字符的 HMAC 密钥，或使用 SMTP。SMTP 可选择从连接开始使用 TLS（通常为端口 465），或使用 STARTTLS（通常为端口 587）。
+
+可单独选择每种字体事件。消息不含个人字体名、文件名、文档名或项目名。
 
 选择事件。所有地址字段留空可保留当前目标。更换或停用目标会清除待发消息。保留目标时，仅删除已取消选择的事件所对应的待发消息。
 
@@ -255,6 +301,22 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 如果在核对期间此渠道已保存的目标或所选事件发生变化，设置向导会取消保存、停用或测试操作。请重新打开通知发送设置，核对当前配置。
 
 问题出现和解决时各发送一次，最多尝试五次。所有者可检查失败状态和排队数量，修正设置后发送测试。
+
+**Webhook (JSON)**
+
+| 字段 | 含义 |
+| --- | --- |
+| `id` | 事件 ID |
+| `kind` | 通知类型 |
+| `state` | 状态 |
+| `severity` | 严重程度 |
+| `time` | 事件时间 |
+| `text` | 消息 |
+| `link` | 通知页面链接 |
+| `backupFailure` | [失败原因（可选）](/zh-CN/docs/backups/)。示例：`data_growth`（备份期间数据量增加了） |
+| `nextBackupAt` | 下次自动备份时间（UTC，可选） |
+
+只有状态为 `opened` 的 `backup_failed` 事件才可能包含最后两个字段。
 
 ```sh
 sudo n624-latex server notifications status

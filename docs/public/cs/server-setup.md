@@ -4,10 +4,10 @@ category: Vlastní server
 title: Průvodce nastavením serveru
 description: Nastavte přihlášení, HTTPS a provozní limity připraveného serveru z prohlížeče nebo terminálu.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "ad93a11da919"
-translatedFrom: "2d7dc3f7b833"
+revision: "6b9fb55a25d3"
+translatedFrom: "7d08ec0dafc0"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -50,6 +50,18 @@ Ve výchozím stavu zapnuto pro Access a vypnuto pro OIDC. `authentication.acces
 
 Pokud průvodce upozorní na chybu zápisu do protokolu auditu, zkontrolujte výsledek operace. Chyba zápisu nevrátí již provedené změny.
 
+Na již nainstalovaném samostatném serveru otevřete v přehledu v prohlížeči nebo v nabídce terminálu **Aktualizovat konfiguraci HTTPS spravovanou průvodcem**. Po ověření správy konfigurace vyhrazeného Nginx můžete aktualizace vypnout nebo znovu zapnout. Starší soubor bez záznamu vyžaduje přesnou shodu a jednorázové potvrzení správce. Pokud soubor spravujete sami, nepotvrzujte. Volba platí pro budoucí aktualizace. Aktivní konfigurace Nginx se nezmění.
+
+[Admin Web](/admin/system/) — **Správa konfigurace HTTPS**
+
+`n624-latex admin system status --json` zobrazí stav správy HTTPS. Pokud ho pomocný program aktualizací nemůže ověřit, výsledkem je `unavailable`. Samotný stav `managed` nepovoluje automatické aktualizace. Vlastní proxy nadále spravujte samostatně.
+
+- Ověřit zásady na serveru — `sudo n624-latex server config ingress-policy status --format text`
+- Kontrola po přerušení nastavení — `sudo n624-latex server config status`
+- Pouze pokud nastavení vyžaduje obnovu — `sudo n624-latex server config recover`
+
+Pokud čeká opětovné načtení nebo jsou záznamy v rozporu, zastavte se a uchovejte je pro místní kontrolu.
+
 ## Kontrola přerušené změny {#中断した変更を確認する}
 
 - Při výpadku spojení po zahájení změn zkontrolujte nejprve výsledek stejné operace.
@@ -66,6 +78,10 @@ Otevřete kategorii a vyberte položky, které chcete změnit. Enter zachová st
 
 První nastavení zobrazí požadavky a volné místo. Agenta můžete zaregistrovat nebo krok přeskočit. Na nainstalovaném serveru ověřte stav a obnovu po aktualizaci, spravujte agenta nebo zvolte místní obnovu. Před zadáním `APPLY` zkontrolujte cíl. Zrušením všech externích klíčů vypnete i klíče vykreslování. Důvody a výsledky najdete v `n624-latex admin` pod `tex` → `history`.
 
+V terminálu můžete u `config apply`, při změně přenosu HTTPS a výměně nebo odstranění klíčů tiketů vynechat `--approval`. Zkontrolujte plán a potvrďte ho zadáním `y`. U `restore apply` zadejte přesný název zálohy.
+
+Po přerušení obnovy vyberte v nabídce obnovení `RECOVER` a potvrďte zadáním `RECOVER`, i když se seznam nenačte.
+
 ### Neinteraktivní nastavení {#non-interactive-server-settings}
 
 Neinteraktivními příkazy nastavíte vlastní HTTPS nebo Cloudflare při instalaci a změníte ověřování, zveřejnění, limity a režim nečinnosti. Zkontrolujte schéma a náhled změn a dopadu. Do proměnné `approval` vložte získané ID a použijte stejné parametry.
@@ -79,6 +95,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 Výchozí formát je JSON. Pro tabulky použijte `--format text`. Návratové kódy jsou 0 pro úspěch, 2 pro neplatný vstup nebo schválení, 3 pro ověření či oprávnění, 4 pro selhání a 5 pro nutnou obnovu. Po přerušení zkontrolujte `server config status` a podle potřeby použijte `server config recover`. Před změnou ověřování připravte vlastníka příkazem `server auth prepare-owner`. Tajné údaje předávejte přes standardní vstup nebo soukromé soubory. [První instalace, soukromý vstup a formát JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Interaktivní obnovení přihlášení {#interactive-auth-recovery}
+
+Stav OIDC zjistíte příkazem `server auth oidc status`. V terminálu použijte `server auth oidc confirm --owner-id ID` k potvrzení nového přihlášení vlastníka nebo `server auth oidc discard` ke smazání předchozí místní kopie. Při úniku tajný klíč okamžitě zneplatněte u poskytovatele. Smažte uloženou místní kopii.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Použijte soukromý terminál uživatele root bez záznamu. Pro OIDC nejdřív vypněte na okrajových serverech záznam těl požadavků, parametrů dotazu, hlaviček a odpovědí. Pro návrat k předchozím pravidlům přihlášení zadejte `POLICY`, pro návrat k potvrzenému předchozímu tajnému klíči OIDC zadejte `RETAINED`. Vstup je skrytý. Před schválením lze akci zrušit pomocí `Ctrl+C`.
+
+**OIDC**  V soukromém okně otevřete `/login/recovery/` na důvěryhodném veřejném webu. Před zadáním jednorázového kódu ověřte hostitele a port HTTPS. Před přihlášením zkontrolujte adresu poskytovatele.
 
 ### Změna limitu fronty za provozu {#稼働中のキュー上限を変更する}
 
@@ -95,7 +121,7 @@ Tímto příkazem přepsání zrušíte a obnovíte výchozí hodnotu hostitele.
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-[Nastavení](/admin/settings/) → **Maximální délka fronty** → **Upravit**. Přepsání zrušíte volbou **Obnovit výchozí hodnotu hostitele**, zadáním důvodu a potvrzením. Nastavení i zrušení vyžaduje právo zápisu do Admin API. Limit může zvýšit pouze vlastník.
+[Nastavení](/admin/settings/) → **Limit čekajících úloh** → **Upravit**. Přepsání zrušíte volbou **Obnovit výchozí hodnotu hostitele**, zadáním důvodu a potvrzením. Nastavení i zrušení vyžaduje právo zápisu do Admin API. Limit může zvýšit pouze vlastník.
 
 Ve správě uživatelů otevřete **Využití a limity**. Uvidíte obsazené místo, nedokončené úlohy, limity a jejich zdroj. Limity smí zvýšit pouze vlastník, a to i návratem k výchozí hodnotě. Snížení zachová soubory i přijaté úlohy. Vlastní limity zjistíte v úložišti nebo příkazem `n624-latex projects storage <project-id>`.
 
@@ -177,6 +203,8 @@ Zda je omezení aktivní, ukazuje [stránka Systém](/admin/system/). Prodlouži
 - **Měněná data** — Výsledky převodu (`outputs`) / Vstupní soubory (`sources`)
 - **Rozsah** — Jeden uživatel (`--user <user-id>`) / Všichni uživatelé
 
+Ve správě vyhledejte uživatele podle jména a vyberte ho.
+
 Ve správě můžete stránku přeskočit beze změn. Zkrátí se jen lhůty započítané na této stránce. Pokud se údaje změní, znovu zkontrolujte stejnou stránku a potvrďte nový plán.
 
 ```sh
@@ -204,6 +232,8 @@ n624-latex server config preview --set operator.allowProjectArtifactPinning=allo
 API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Na stránce [Nastavení ve správě](/admin/settings/) zkontrolujte platná nastavení a náhled dopadu změn, nebo použijte `n624-latex admin system config preview <key> [value]`. Nastavte zvlášť uchovávání jednorázových výstupů, výstupů projektu a jednorázových vstupů. Nové úlohy si hodnoty uloží při přijetí. Také u náhledů konceptů se nastavení ukládá při přijetí. Platí pro nově přijaté úlohy. Při úklidu starších položek bez uložené hodnoty se používá výchozí nastavení hostitele. Viz [uchovávání a ochrana probíhajícího stahování](/cs/docs/api/#render-retention).
+
+Pokud se doba uchování zadává v hodinách, zadejte pro 14 dní hodnotu 336. Před uložením vyberte **Zkontrolovat změny**.
 
 ### Starší verze a ruční instalace {#旧版-手動配置の場合}
 
@@ -242,9 +272,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Čeká se na obnovu — `sudo n624-latex server config recover`
 
+## Nastavení písem a požadavky {#font-status}
+
+Na nainstalovaném serveru najdete pokyny ke kontrole v nabídce terminálu pod položkou **Nastavení písem a požadavky**.
+
+**Přihlaste se jako správce → [Písma](/admin/fonts/) → Stahování externích písem**
+
+Stahování a přístup běžných uživatelů jsou ve výchozím stavu vypnuté i na stávajících serverech. Předem je vybrána pouze služba Google Fonts. Uložením se nespustí stahování ani automatické aktualizace. Soubory můžete přidat i při vypnutém stahování.
+
+Vyberte zdroje, povolte stahování a uložte nastavení. Stahování pro běžné uživatele povolte zvlášť.
+
+V prohlížeči mohou Fontsource používat jen správci. V MCP mohou Fontsource při hledání zvolit i běžní uživatelé s povoleným stahováním. Po obnovení musí obě možnosti počkat na ověření.
+
+[Zkontrolujte své cíle aktualizací a historii](/cs/docs/updates/#font-updates)
+
 ## Odesílání oznámení {#notification-delivery}
 
 Odesílání je ve výchozím nastavení vypnuté. Po instalaci může vlastník serveru v prohlížeči nebo terminálu vybrat události pro každý cíl, uložit nastavení a odeslat test. Použijte HTTPS s klíčem HMAC o délce alespoň 32 znaků nebo SMTP. Pro SMTP zvolte TLS od začátku spojení (obvykle port 465) nebo STARTTLS (obvykle port 587).
+
+Každou událost písma vyberte zvlášť. Názvy osobních písem, souborů, dokumentů a projektů se neposílají.
 
 Vyberte události. Chcete-li zachovat cíl, nechte všechna jeho pole prázdná. Změna nebo vypnutí cíle smaže čekající zprávy. Pokud cíl ponecháte, odstraní se pouze čekající zprávy pro události, jejichž výběr zrušíte.
 
@@ -255,6 +301,22 @@ Zařazení do fronty znamená, že server test přijal. Doručení ověřte v c�
 Pokud se během kontroly změní uložený cíl nebo události tohoto kanálu, průvodce zruší ukládání, vypnutí nebo test. Znovu otevřete nastavení odesílání oznámení a zkontrolujte aktuální hodnoty.
 
 Server hlásí vznik i vyřešení problému a provede až pět pokusů. Vlastníci mohou zkontrolovat chyby a délku fronty, opravit nastavení a odeslat test.
+
+**Webhook (JSON)**
+
+| Pole | Význam |
+| --- | --- |
+| `id` | ID události |
+| `kind` | Typ oznámení |
+| `state` | Stav |
+| `severity` | Závažnost |
+| `time` | Čas události |
+| `text` | Zpráva |
+| `link` | Odkaz na oznámení |
+| `backupFailure` | [Důvod chyby (volitelné)](/cs/docs/backups/). Příklad — `data_growth` (Během zálohování přibylo dat) |
+| `nextBackupAt` | Další automatická záloha (UTC, volitelné) |
+
+Poslední dvě pole může obsahovat jen událost `backup_failed` ve stavu `opened`.
 
 ```sh
 sudo n624-latex server notifications status

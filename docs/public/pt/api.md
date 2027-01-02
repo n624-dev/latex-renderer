@@ -4,10 +4,10 @@ category: API
 title: API pública
 description: Envie um ZIP por HTTP, consulte o estado da conversão e baixe o PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "9a2c2551d428"
-translatedFrom: "29265f569c35"
+revision: "b1bf7bc1929e"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Fluxo de trabalho {#利用の流れ}
@@ -35,6 +35,7 @@ Envie todas as credenciais no cabeçalho HTTP `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Ler os metadados e arquivos do rascunho compartilhado.
   - `render:draft:write` — Abrir, editar e salvar rascunhos compartilhados.
   - `render:pdf:inspect` — Solicitar e ler inspeções de PDF dos trabalhos pertencentes a essa chave.
+  - `render:fonts:prepare` — O Local MCP só poderá obter e registrar fontes privadas do titular da chave. Sem essa opção, a ferramenta não aparece na lista. A ferramenta também exige `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. A rotação, a atualização e a reconexão não adicionam a permissão às chaves existentes. [Alterações de permissões desde a v1.12.2 Stable](/pt/docs/updates/#permission-changes)
 - **Tokens de curta duração (`uploadTicket` e `jobTicket`).** Usados para enviar o ZIP, consultar o estado, cancelar, baixar arquivos ou excluir um trabalho. Para cancelar ou excluir com um ticket renovado, a chave também precisa de `render:create`.
 
 Ao emitir a chave, selecione explicitamente as permissões para ler ou alterar o estado do documento e executar a limpeza de revisões.
@@ -89,6 +90,7 @@ Os resultados com `not_checked` não foram verificados. A pesquisa de pacotes ta
 | `GET` | `/api/v1/environment/packages/search` | Pesquisar nomes de pacotes |
 | `GET` | `/api/v1/fonts` | Listar fontes (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Verificar fontes necessárias (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Importar pacote de fontes (Só administradores, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Exportar pacote de fontes (Só administradores, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Verificar armazenamento de fontes (Só administradores, `render:fonts:share` + `render:fonts:write`) |
@@ -281,7 +283,7 @@ Para instruções sobre a web e a CLI, consulte [Obter PDF, PNG e SVG](/pt/docs/
 
 > [!DETAILS] Coordenadas e esquema de svg/manifest.json (schemaVersion 2)
 >
-> Os SVGs são salvos como `svg/objects/math-NNNNNN.svg` ou `tikz-NNNNNN.svg` com `Content-Type: image/svg+xml` e `Content-Disposition: attachment`. Se a quantidade de objetos divergir ou houver conteúdo ativo (referências externas, scripts ou atributos de evento), o trabalho inteiro falha. `svg/manifest.json` registra as correspondências. Novas saídas usam sempre `schemaVersion: 2`, mantendo a leitura da versão `1`.
+> Os SVGs são salvos como `svg/objects/math-NNNNNN.svg` ou `tikz-NNNNNN.svg` com `Content-Type: image/svg+xml` e `Content-Disposition: attachment`. Se a quantidade de objetos divergir ou houver conteúdo ativo (referências externas, scripts ou atributos de evento), o trabalho inteiro falha. `svg/manifest.json` registra as correspondências. Novas saídas usam sempre `schemaVersion: 2`, mantendo a leitura da versão `1`. Se nada for extraído, `objects` será um array vazio.
 >
 > - **Coordenadas (`coordinateSystem`).** `id` e `page` começam em 1. A unidade é o ponto PDF (1/72 de polegada), com origem no canto superior esquerdo, eixo x para a direita e eixo y para baixo.
 > - **Posição conhecida (`placementStatus: "known"`)**
@@ -505,7 +507,7 @@ As fontes enviadas são privadas. Só administradores podem compartilhar as pró
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Envie um ficheiro TTF/OTF/TTC de até 32 MiB para `POST /api/v1/fonts` no formato `application/octet-stream`. O limite de `licenseText` é 64 KiB.
+Envie um ficheiro TTF, OTF, TTC ou OTC de até 32 MiB para `POST /api/v1/fonts` no formato `application/octet-stream`. O limite de `licenseText` é 64 KiB. O servidor registra o nome original `.otc` e salva o arquivo como `.ttc`. Um conflito de nomes interrompe toda a importação. Em todos os formatos, os nomes finais dos arquivos são comparados sem distinguir maiúsculas de minúsculas.
 
 Use um nome de arquivo em ASCII de até 128 bytes, incluindo a extensão.
 Envie uma linha JSON em UTF-8, LF e os bytes da fonte. Informe o tamanho total em Content-Length.
@@ -522,6 +524,8 @@ Você pode usar arquivos Regular e Bold da mesma família. Use nomes de arquivo 
 
 Para verificar os tipos de letra, envie `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` ou `{"projectId":"project_…","revisionId":"revision_…"}` para `POST /api/v1/fonts/check`. A resposta inclui `items`, `candidates`, `unavailable`, `truncated`.
 
+Adicione `"diagnosis":{"characters":"A字"}` para obter o diagnóstico local em `diagnosis.items` na mesma ordem. A amostra admite até 32 unidades de código UTF-16. `not_checked` indica que não houve verificação. Nenhuma fonte é baixada ou selecionada.
+
 Envie `GET /api/v1/job-tickets/{jobId}/diagnostics` com `Prefer: diagnostics-fonts` para obter `diagnostics.missingFonts`.
 
 Os administradores podem enviar `{"fontIds":["font_…"]}` para `/fonts/export` e passar o ficheiro `application/octet-stream` recebido para `/fonts/import` (≤ 16 tipos de letra, 32 MiB). Para limpar envios expirados, envie `{}` para `/fonts/diagnose` e use o `plan` recebido em `{"repair":"…"}`.
@@ -531,3 +535,5 @@ Ao guardar, também é verificada a compatibilidade dos tipos de letra herdados 
 Confira se a licença permite o uso no servidor, a incorporação e o compartilhamento. Envie um arquivo por vez, sem compactar.
 
 Use LuaLaTeX para fontes variáveis. Fontes coloridas não são aceitas. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+Em `faces[]`, `version` indica a versão do arquivo ou uma string vazia se a versão for desconhecida. `licenseName` e `licenseText` só aparecem quando podem ser lidos. É possível registrar uma fonte com `fsType` diferente de zero. Se a incorporação for negada durante a conversão, o diagnóstico poderá indicar `font-embedding-restricted`.

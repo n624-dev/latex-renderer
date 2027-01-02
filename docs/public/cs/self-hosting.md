@@ -4,10 +4,10 @@ category: Vlastní server
 title: Provoz LaTeX Renderer na vlastním serveru
 description: Vyberte podporovanou konfiguraci, připravte hostitele a nainstalujte službu s aktualizacemi a zálohami.
 navOrder: 63
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "e571f9952cb1"
-translatedFrom: "d4e91e101993"
+revision: "696efefffda4"
+translatedFrom: "c6bf33bd1db8"
 ---
 
 ## Možnosti instalace {#現在の提供状況}
@@ -77,12 +77,12 @@ Pro Updater ponechte 4 GiB volného místa. Pokud odesíláte zálohy, nastavte 
 
 ### Registrace uživatelů a vydávání klíčů {#利用者と-api-キーの発行}
 
-Po přihlášení vlastníka do `/admin/` zaregistrujte uživatele.
+Po přihlášení vlastníka do `/admin/` zaregistrujte uživatele. Je-li k dispozici více způsobů přihlášení, nejprve jeden vyberte.
 
 - Pro přihlášení heslem zadejte alespoň 12 znaků nebo zvolte **Vygenerovat heslo**. Před vytvořením účtu klikněte na **Kopírovat** a heslo bezpečně uložte. Později ho už nepůjde zobrazit.
 - **Cloudflare Access / OIDC** — Nejprve pošlete adresu aplikace. Po přihlášení vyberte **Požádat o přístup**. Ve **Správě → Uživatelé** ověřte totožnost, vyberte roli a žádost schvalte nebo zamítněte. Jen vlastník může vybrat stávající účet podle jména nebo e-mailu. Propojením se udělí všechna práva účtu. Po schválení se znovu přihlaste. Žádost vyprší po 14 dnech. Po zamítnutí počkejte 7 dní. Pokud jsou žádosti vypnuté, při vytváření uživatele zvolte **Přidat pomocí identifikátoru**.
 - **Web a Remote MCP.** V části **Uživatelé** vytvořte uživatele, zaregistrujte jeho identitu pro zvolený způsob přihlášení a předejte mu adresu webové aplikace.
-- **CLI, Local MCP a HTTP API.** Vytvořte účet služby propojený s uživatelem. V části **Klíče API → Vydat klíč API** vydejte vykreslovací klíč s `render:create` a `render:read:own` (předpona `lrk_...`) a předejte jej bezpečným kanálem.
+- **CLI, Local MCP a HTTP API.** Vytvořte účet služby propojený s uživatelem. V části **Klíče API → Vydat klíč API** vydejte vykreslovací klíč s `render:create` a `render:read:own` (předpona `lrk_...`) a předejte jej bezpečným kanálem. Klíče API nefungují, když je účet zakázán. Po povolení fungují neodvolané klíče s platnou dobou platnosti, pokud je vlastník aktivní.
 
 ### Náhrada klíče API, jehož tajná hodnota nebyla doručena {#発行済み-api-キーのシークレットを受け取れなかった場合}
 
@@ -141,8 +141,9 @@ Upravte `/etc/latex-renderer-mcp-gateway/gateway.env`. Pozastavte nová nahráv�
 
 U agenta s odchozím připojením soubory načítá brána. Pokud `GATEWAY_FILE_ORIGINS` chybí, je povoleno jen `https://files.oaiusercontent.com`. Prázdná hodnota import vypne. Použijte ověřené původy oddělené čárkami nebo pro ChatGPT `GATEWAY_FILE_ORIGINS=*`. Platí stejná [pravidla přístupu a vyloučení](#chatgpt-attachments). Po restartu obnovte nástroje a vyzkoušejte ZIP a PDF.
 
+- [Limity příloh](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Přenos přes agenta (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - Volání sdílejí limity `GATEWAY_MAX_OPERATIONS` (256 na proces) a `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (obvykle 32 na profil). `0` příslušný limit zruší. Pro více než dvě volání zvyšte nebo odstraňte staré nastavení `GATEWAY_MAX_OPERATIONS=2`.
-- `GATEWAY_QUEUE_WAIT_MS` běžně umožňuje čekat 10000 ms. `0` znamená okamžité odmítnutí. Frontu omezují `GATEWAY_MAX_QUEUED` (16 celkem) a `GATEWAY_MAX_QUEUED_PER_PROFILE` (obvykle 4 na profil). Při plné frontě nebo po vypršení doby čekání vrátí brána `gateway_busy`.
+- `GATEWAY_QUEUE_WAIT_MS` běžně umožňuje čekat 10000 ms. `0` znamená okamžité odmítnutí. Frontu omezují `GATEWAY_MAX_QUEUED` (16 celkem) a `GATEWAY_MAX_QUEUED_PER_PROFILE` (obvykle 4 na profil). Při plné frontě nebo po vypršení doby čekání vrátí brána `gateway_busy`. Limit platí i při čekání na zahájení stahování.
 - Odpovědi nad `GATEWAY_ORDINARY_RESPONSE_BYTES` (výchozí hodnota 160 KiB) se celé započítají do `GATEWAY_LARGE_BUDGET_BYTES` (výchozí hodnota 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` omezuje každou odpověď (v příkladu 24 MiB). Při dosažení celkového limitu nebo limitu profilu (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) čekají nová volání i čtení přes HTTPS a souborový kanál agenta. Operace lze stále zrušit. Pokud odpověď drží místo nebo paměť, je na její doručení od okamžiku, kdy je připravena, standardně 60 sekund bez ohledu na velikost (`GATEWAY_REPLY_DELIVERY_MS`). Viz [paměťové limity služeb](#service-memory-limits) a [úplná tabulka nastavení](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` ve výchozím stavu skrývá přímé nahrávání. `test` je nabízí uvedeným profilům a `on` všem. Obě možnosti vyžadují `mcp:render`. S plnými právy máte standardně 74 nástrojů, s nahráváním 77. Na stahování ani import z URL to nemá vliv.

@@ -4,17 +4,23 @@ category: CLI
 title: Compile and download results with the CLI
 description: Compile TeX in a terminal and download PDFs, logs, and previews.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "26cf961d21ca"
-translatedFrom: "1200e0c5d49f"
+revision: "bee32c8232b9"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 Run `n624-latex main.tex` in the folder containing `main.tex` to save the PDF in that folder. If this is your first run, [install the CLI and configure the connection](/en/docs/client/).
 
 For help in your terminal language, run `n624-latex render --help` or `n624-latex admin --help`. On the server, run `sudo n624-latex server config --help --format text`. Server configuration defaults to JSON. For scripts, use `--json` on document and admin commands.
 
-Run `n624-latex` without arguments or use `n624-latex menu` (`latex-render menu`) in a terminal. Enter a number to choose an action. Esc or Ctrl+C goes back or exits. Switching connections lasts only for this session. Press Enter to decline deletion or replacement. The menu stays closed with `--json` or when either input or output is redirected.
+Run `n624-latex` without arguments or use `n624-latex menu` (`latex-render menu`) in a terminal. Enter a number to choose an action. Esc goes back one menu. Ctrl+C or end of input exits. Switching connections lasts only for this session. Press Enter to decline deletion or replacement. The menu stays closed with `--json` or when either input or output is redirected.
+
+In a terminal, omit the ID with `n624-latex jobs download` or `n624-latex admin api-keys rotate`. Move `>` with the arrow keys and press Enter, or type a number. Check the name before deleting or rotating.
+
+In the admin CLI, `api-keys get` lists all keys, `revoke` includes expired keys that have not been revoked, and `rotate` lists only active keys. If both reads return 403, check the ID you entered before confirming the change. Before approving a sign-in request, check the name, email and provider. Approval stops if the requester cannot be identified. When linking an existing account, check its name and email too.
+
+Before approval or rejection, the CLI checks the selected request’s details against the list. Check the sign-in provider and the ID at that provider. To approve, check whether the account will be created or linked, verify the role and type lowercase y.
 
 Choose a Project, revision, Job or Source from the list. Select **More** for the next page. Filter account Jobs by status, including one-off renders. Draft previews are excluded. Select a Source to see its files. Your last choice or newly created item comes first until you switch connections.
 
@@ -140,7 +146,7 @@ runtime includes the Japanese collection.
 | XeLaTeX | You can use `fontspec`. Check for packages specific to LuaTeX. |
 | pLaTeX / upLaTeX | Choose a Japanese document class compatible with the engine. With upLaTeX and `jsarticle`, specify the `uplatex` class option. |
 
-Bibliography processing follows the document’s packages and settings. Include `.bib` files and any custom `.bst` files. BibTeX documents compiled with pLaTeX or upLaTeX use pBibTeX or upBibTeX respectively. Check the server’s [rendering environment](/app/environment/) for PDF output, SVG output, and SVG placement verification.
+Bibliography processing follows the document’s packages and settings. Include `.bib` files and any custom `.bst` files. BibTeX documents compiled with pLaTeX or upLaTeX use pBibTeX or upBibTeX respectively. Check the server’s [rendering environment](/app/environment/) for verification of PDF and SVG output.
 
 ### Render a ZIP or request multiple outputs {#zip-複数の出力を指定する}
 
@@ -163,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - The path defaults to the current directory and `--entrypoint` defaults to `main.tex`. The CLI prepares a source containing up to 500 files and waits for completion. You can specify any relative `.tex` path. The server verifies that the path is safe and the file exists.
-- Add `--svg` to extract outermost math expressions and top-level TikZ diagrams as self-contained SVGs alongside the PDF.
+- Add `--svg` to extract outermost math expressions and top-level TikZ diagrams as self-contained SVGs alongside the PDF. If there are no formulas or diagrams to extract, conversion succeeds and the SVG output contains only `manifest.json`.
 
 ### Reuse a source to compile multiple documents {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -311,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+In a terminal, omit `--plan-hash` for `cleanup` or `set-retention`. Review the new plan and type y to apply it. When using `--plan-hash`, specify the project and every target ID. In the menu, select a `cleanup` submitted in this session. Otherwise supply the original `planHash`.
+
 - **`storage`** shows the bytes used by sources, outputs and reservations, the revisions, drafts and jobs that use each source, and your account limit. It does not measure actual disk usage.
 - **`plan-cleanup`** only checks the selected revisions and removes nothing. A revision with empty `reasons` can be removed. `estimatedSourceBytes` is the storage that can be reclaimed later. `sharedSourceBytes` stays because other revisions, drafts or jobs use the same sources.
 - **Revisions that are kept.** The latest and adopted revisions, revisions protected with `protect`, revisions with a recorded PDF review, the starting revision of a draft, and revisions still linked to job history cannot be removed.
@@ -341,7 +349,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Read inputs, conditions and stage measurements. Use `--limit` and pass `page.nextOffset` as `--offset` for the next page. With `render:pdf:inspect`, you can also read saved qpdf messages. The PDF may still open even if the structure check fails.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Read inputs, conditions and stage measurements. Use `--limit` and pass `page.nextOffset` as `--offset` for the next page. With `render:pdf:inspect`, you can also read saved qpdf messages. The PDF may still open even if the structure check fails. After `projects render` or `jobs retry`, use `jobs manifest <jobId>` on the same connection with the returned Job ID. `fontEvidence.pinned` shows the pinned versions and IDs. If the server returns these details on acceptance, the CLI shows them automatically on stderr in a terminal or in the menu result, without another request. A selection does not prove use in the PDF.
   - **PDF structure check**
     - `passed` — Passed
     - `failed` — Failed
@@ -415,6 +423,9 @@ One family can use separate Regular and Bold files. Use unique filenames and sty
 - `render:fonts:share` — Share with everyone (administrators only)
 
 - Check font dependencies (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Read-only diagnosis for a Source or revision — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — With `--diagnosis`, supply one sample of 1–32 UTF-16 code units. Only isolated characters in a unique Runtime face can be checked. Unchecked characters may still be supported.
+  - `tex_environment` — Ask the administrator to check TeX packages and language support, then retry.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Administrators only (`render:fonts:write` + `render:fonts:share`)
   - Export a font pack — `fonts export pack.bin <id> [ids...]`
@@ -429,3 +440,5 @@ Use LuaLaTeX for variable fonts. Colour fonts are unsupported. `fonts show <id>`
 ## Audit log {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` lists failures, including rejections and timeouts. JSON keeps each event and adds `outcome`.
+
+With an owner key that can read both audit logs and system status, text output can show “The data grew during the backup” beside a failed backup request.

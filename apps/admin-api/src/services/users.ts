@@ -419,15 +419,36 @@ export class UsersService {
       if (this.deps.database.users.update(id, input, nowIso()) !== 1) {
         throw new AppError("USER_NOT_FOUND", "User does not exist", 404);
       }
-      this.deps.database.audit({
+      const entry = {
         actorType: actor.type,
         actorId: actor.id,
-        action: input.role !== undefined ? "user.role_changed" : "user.updated",
         targetType: "user",
         targetId: id,
         result: "success",
-        metadata: input,
-      });
+      };
+      // Edit forms also send unchanged values. Record only actual changes.
+      const roleChanged =
+        input.role !== undefined && input.role !== target.role;
+      const profile = {
+        ...(input.email !== undefined &&
+          input.email !== target.email && { email: input.email }),
+        ...(input.displayName !== undefined &&
+          input.displayName !== target.display_name && {
+            displayName: input.displayName,
+          }),
+      };
+      if (roleChanged)
+        this.deps.database.audit({
+          ...entry,
+          action: "user.role_changed",
+          metadata: { role: input.role },
+        });
+      if (!roleChanged || Object.keys(profile).length)
+        this.deps.database.audit({
+          ...entry,
+          action: "user.updated",
+          metadata: profile,
+        });
     });
   }
 

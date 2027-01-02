@@ -1,4 +1,5 @@
 import { authenticatedActor } from "../middleware/conditional-read.js";
+import { observeHostnamePrincipal } from "../services/hostname-evidence.js";
 import type { Context } from "hono";
 import { AppError, parseBearer } from "@latex-renderer/shared";
 import { isMutation } from "../middleware/request-policy.js";
@@ -49,6 +50,7 @@ export async function requireActor(
   ) {
     throw new AppError("ADMIN_FORBIDDEN", "Admin access is not permitted", 403);
   }
+  observeHostnamePrincipal(c, principal);
   return authenticatedActor(c, {
     type: "user",
     id: row.id,

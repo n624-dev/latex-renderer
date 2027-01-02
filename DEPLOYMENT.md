@@ -49,8 +49,40 @@ Migration 060 records reviewed cleanup of existing results and Sources.
 Migration 061 records the policy behind new Job and Source deadlines.
 Migration 062 adds separate administrative Source grants, initially empty.
 Migration 063 records when a recovered Job returns to the queue.
+Migration 064 records source bindings and optional licence metadata for individual font registrations.
+Migration 065 adds empty tables for font update targets, operations and
+registration references. [Prepared updates](docs/font-supply-contract.md#hidden-registration-and-selection-b16)
+stay private until the final switch. The migration grants no update permissions. See the
+[font update migration notes](MIGRATIONS.md#migration-065-font-update-references).
+Migration 066 creates [Fontsource file pins and restore continuity](MIGRATIONS.md#migration-066-fontsource-file-pins)
+together. A guided restore marker from v1.12.0 pauses Fontsource downloads.
+Migration 067 records [font preparation claims](MIGRATIONS.md#migration-067-font-preparation-claims), temporary storage reservations and short-lived Worker lease offers.
+Migration 068 exposes the [font storage inventory](MIGRATIONS.md#migration-068-font-storage-inventory) for backup, restore and cleanup.
+Migration 069 adds [font generation retention](MIGRATIONS.md#migration-069-font-generation-retention) accounting. Retirement requires 30 continuous days without references, an idle application updater and [matching backup creation and verification records](docs/font-fetch.md#retirement-and-rollback) for the same archive and current deployment generation. The server checks locks and leases. It confirms archive creation, inspection and publication and the end of font reads by the backup creator. An ongoing or failed upload does not block retirement. Upload failures still trigger notifications. Uncertainty defers retirement. File cleanup runs separately.
+
+Migration 074 stores [font family lookup records](MIGRATIONS.md#migration-074-font-family-lookups) for new external registrations. Restore the database and matching font files together. Existing groups without a verified lookup remain pending.
+
+Migration 073 keeps [font source observations](MIGRATIONS.md#migration-073-font-source-observations) in the database. Restore it with the matching font files and check for later observations before resuming intake.
+
+Migration 072 retains [verified Debian font release dates and digests](MIGRATIONS.md#migration-072-debian-font-releases). Debian is unavailable for new font downloads. For internal verification after restore, check the independent `minimumReleaseDate`. The later of that date and the restored date applies.
+
+Migration 071 stores [original collection names and the cached index](MIGRATIONS.md#migration-071-font-intake) in the database. Back up and restore the database together with the font files.
+
+Migration 070 preserves [font family members](MIGRATIONS.md#migration-070-font-family-members) through update and rollback. Upgrade services, Worker and backup tools together.
+
+External font downloads and access for regular users default to off. Review the
+[existing permissions](ADMIN_GUIDE.md#external-font-permissions) before upgrading.
+The writable API and Worker accept local files even when downloads are off
+or the update manager is unavailable. For [weekly normal updates](docs/font-fetch.md#update-authorization), an
+administrator allows downloads from the source and the owner enables the
+target and normal updates. Fonts owned by regular users are excluded from weekly updates. The API automatically checks the family and the
+Worker inspects it before switching. Pinned versions and restore pauses stay
+in force. Each attempt needs an idle updater with no nominated candidate
+and a successful scheduled check less than 24 hours old. See
+[host setup](docs/font-fetch.md#host-setup).
+Existing registrations and saved selections remain unchanged.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 63 after
+application services and scheduled cleanup together. Verify the latest schema after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),
@@ -219,6 +251,13 @@ a direct connection and is unnecessary for `*`. Set
 and call the tool with a sample attachment. It returns only the origin
 without downloading the file. Check the origin before trusting it and
 remove the verification account setting.
+
+Set `REMOTE_MCP_MAX_ATTACHMENT_IMPORTS` and `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS`
+in `renderer.env` for the shared import count and retrieval deadline.
+See [attachment and PDF settings](RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections)
+for ranges, storage sizing and Worker settings. Keep Renderer and Worker
+settings aligned. For agent connections also review the
+[gateway transfer settings](docs/public-mcp-gateway.md#dispatch-capacity).
 
 Restart the fetching service after changes, refresh the client tools and
 test a ZIP import and a PDF inspection. The uploaded PDF and results expire

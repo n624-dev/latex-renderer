@@ -348,7 +348,7 @@ jobs:
           fi
           node deploy/scripts/ghcr-base-publication.mjs stage "$base" "$RUNNER_TEMP/native-receipt" "${transfer[@]}"
 
-          node deploy/ci/scan-base-vulnerabilities.mjs bind "$RUNNER_TEMP/base-scan.json" "$RUNNER_TEMP/native-receipt" latex-renderer-texlive-base.cdx.json
+          node deploy/ci/scan-base-vulnerabilities.mjs bind "$RUNNER_TEMP/base-scan.json" "$RUNNER_TEMP/native-receipt" latex-renderer-texlive-base.cdx.json --tex-inventory
 
       - name: Transfer bounded validation receipt, not image layers or a cache
         if: needs.validate-source.outputs.mode != 'legacy'
@@ -502,7 +502,7 @@ jobs:
           BASE_VALIDATION_ATTEMPT: ${{ needs.validate-source.outputs.validation-attempt }}
           GHCR_TOKEN: ${{ github.token }}
           GHCR_ACTOR: ${{ github.actor }}
-        run: node deploy/scripts/ghcr-base-publication.mjs publish "$RUNNER_TEMP/receipts"
+        run: node deploy/ci/publish-base-with-tex.mjs publish "$RUNNER_TEMP/receipts"
 
   verify-public:
     if: >-

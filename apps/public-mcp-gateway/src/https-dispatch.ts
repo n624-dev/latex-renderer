@@ -1,7 +1,13 @@
+import {
+  fontRelayFields,
+  type FontRoute,
+  type FontRevoke,
+} from "./font-relay-transport.js";
 import { currentGatewayRequestId } from "./request-context.js";
 import { randomBytes } from "node:crypto";
 import {
   rendererMcpToolPolicies,
+  prepareFontsScope,
   rendererRelayIdentityMessage,
   rendererRelayIdentityProofSchema,
   rendererRelayOperationPath,
@@ -220,7 +226,44 @@ export function createHttpsDispatch(options: {
   }
 
   return {
+    fontRoute(
+      authorizationId: string,
+      grant: string,
+      mcpUrl: string,
+    ): FontRoute | undefined {
+      const stored = options.store.httpsCredentials(
+        authorizationId,
+        clock(),
+        grant,
+      );
+      if (
+        !stored ||
+        !Number.isSafeInteger(stored.generation) ||
+        stored.generation < 1
+      )
+        return;
+      const { expiresAt } = options.keys.open(authorizationId, stored.envelope);
+      return {
+        connectionId: String(stored.generation),
+        expiresAt,
+        source: { kind: "https", authorizationId, mcpUrl, ...stored },
+        current() {
+          const live = options.store.httpsCredentials(
+            authorizationId,
+            clock(),
+            grant,
+          );
+          return (
+            expiresAt > clock() &&
+            live?.generation === stored.generation &&
+            live.envelope === stored.envelope &&
+            !refreshes.has(stored.envelope)
+          );
+        },
+      };
+    },
     async dispatch({
+      fontRelay,
       authorization,
       transport,
       operation,
@@ -255,17 +298,40 @@ export function createHttpsDispatch(options: {
       let credentials: HttpsCredentials;
       try {
         requestSignal.throwIfAborted();
-        ({ credentials } = await credentialsFor(
-          authorization.id,
-          connection,
-          authorization.localGrantId,
-          undefined,
-          false,
-          undefined,
-          // A write is not repeated after a 401, so its token must stay valid
-          // for as long as the Renderer may accept the request.
-          readOnly ? 0 : remainingMs,
-        ));
+        if (fontRelay) {
+          const stored = options.store.httpsCredentials(
+            authorization.id,
+            clock(),
+            authorization.localGrantId,
+          );
+          if (!stored) throw new DispatchFailure("connection_revoked");
+          credentials = options.keys.open(authorization.id, stored.envelope);
+          if (
+            credentials.expiresAt <= clock() ||
+            refreshes.has(stored.envelope)
+          )
+            throw new DispatchFailure("connection_revoked");
+          fontRelay.check(
+            {
+              kind: "https",
+              mcpUrl: transport.endpoint.mcpUrl,
+              authorizationId: authorization.id,
+              ...stored,
+            },
+            credentials.scopes,
+          );
+        } else
+          ({ credentials } = await credentialsFor(
+            authorization.id,
+            connection,
+            authorization.localGrantId,
+            undefined,
+            false,
+            undefined,
+            // A write is not repeated after a 401, so its token must stay valid
+            // for as long as the Renderer may accept the request.
+            readOnly ? 0 : remainingMs,
+          ));
         requestSignal.throwIfAborted();
       } catch (error) {
         if (error instanceof DispatchFailure) throw error;
@@ -300,6 +366,7 @@ export function createHttpsDispatch(options: {
               grant: authorization.localGrantId,
               scopes,
               operation,
+              ...fontRelayFields(fontRelay, acceptance.before),
             }),
           },
         }).catch((error: unknown) => {
@@ -316,7 +383,9 @@ export function createHttpsDispatch(options: {
             throw new DispatchFailure("insufficient_scope");
           throw error;
         });
+        if (fontRelay) requestSignal.throwIfAborted();
         recordHttpsContact(options.store, transport.id, clock(), maintenance);
+        if (fontRelay) return result;
         // A refresh may have narrowed the downstream token even on a peer
         // that predates scope reporting in availability replies.
         if (
@@ -326,7 +395,10 @@ export function createHttpsDispatch(options: {
           "available" in result &&
           result.available === true
         ) {
-          const reported = "scopes" in result ? result.scopes : scopes;
+          const reported =
+            "scopes" in result
+              ? result.scopes
+              : scopes.filter((scope) => scope !== prepareFontsScope);
           return {
             ...result,
             scopes: scopes.filter(
@@ -339,7 +411,11 @@ export function createHttpsDispatch(options: {
       try {
         return await call(credentials);
       } catch (error) {
-        if (error instanceof HttpsResponseError && error.status === 401) {
+        if (
+          !fontRelay &&
+          error instanceof HttpsResponseError &&
+          error.status === 401
+        ) {
           return retryReadAfterUnauthorized(
             authorization.id,
             connection,
@@ -422,29 +498,47 @@ export function createHttpsDispatch(options: {
       authorizationId: string,
       mcpUrl: string,
       detached?: HttpsRevocation | HttpsCredentials,
+      observe?: FontRevoke,
     ) => {
       const connection = connectionFor(mcpUrl);
-      const credentials =
+      const snapshot =
         detached && "accessToken" in detached
           ? detached
-          : (
-              await credentialsFor(
-                authorizationId,
-                connection,
-                undefined,
-                undefined,
-                true,
-                detached,
-              )
-            ).credentials;
-      await request({
+          : await credentialsFor(
+              authorizationId,
+              connection,
+              undefined,
+              undefined,
+              true,
+              detached,
+            );
+      const credentials =
+        "credentials" in snapshot ? snapshot.credentials : snapshot;
+      const signal = AbortSignal.timeout(options.timeoutMs);
+      const result = await request({
         url: new URL(rendererRelayRevokePath, connection.issuer),
         trustedOrigin: connection.issuer,
         maxResponseBytes: options.maxResponseBytes,
-        signal: AbortSignal.timeout(options.timeoutMs),
+        signal,
         bearer: credentials.accessToken,
         body: { contentType: "application/json", text: "{}" },
       });
+      if (
+        request !== requestHttpsJson &&
+        observe &&
+        !signal.aborted &&
+        "credentials" in snapshot
+      )
+        observe(
+          {
+            kind: "https",
+            authorizationId,
+            mcpUrl,
+            generation: snapshot.generation,
+            envelope: snapshot.envelope,
+          },
+          result,
+        );
     },
   };
 }

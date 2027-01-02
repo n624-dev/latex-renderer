@@ -1,86 +1,143 @@
-import { createInterface } from "node:readline/promises";
-import { Writable } from "node:stream";
+import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
+import {
+  chooseTerminal,
+  actionQuestion,
+  interrupted,
+  menuBack,
+  terminalIO,
+  readMenuAnswer,
+  writeMenuLine,
+} from "../../../packages/server-setup-core/src/terminal-picker.mjs";
+import { Writable, type Readable } from "node:stream";
+import { terminalMessages } from "../../../packages/server-setup-core/src/terminal-messages.mjs";
 import { AppError } from "@latex-renderer/shared";
 import { humanText } from "./messages.js";
 import { clientConnections } from "@latex-renderer/setup-core";
 
-export async function connectionMenu(): Promise<void> {
-  if (!process.stdin.isTTY || !process.stdout.isTTY)
+export async function connectionMenu(
+  stdin: Readable & { isTTY?: boolean } = process.stdin,
+  stdout: Writable & { isTTY?: boolean; columns?: number } = process.stdout,
+  connectionsStore?: Pick<
+    ReturnType<typeof clientConnections>,
+    "list" | "select" | "remove" | "target" | "save" | "migrate"
+  >,
+): Promise<void> {
+  if (!stdin.isTTY || !stdout.isTTY)
     throw new AppError(
       "TERMINAL_REQUIRED",
       "Open a terminal or use a connection subcommand",
       400,
     );
-  const store = clientConnections();
+  const store = connectionsStore ?? clientConnections();
   let hidden = false;
   const output = new Writable({
     write(chunk: Buffer, _encoding, done) {
       if (hidden) done();
-      else process.stdout.write(chunk, done);
+      else stdout.write(chunk, done);
     },
   });
   const controller = new AbortController();
-  const terminal = createInterface({
-    input: process.stdin,
-    output,
-    terminal: true,
-    historySize: 0,
-  });
-  terminal.on("SIGINT", () => controller.abort());
-  terminal.on("close", () => controller.abort());
-  const ask = async (prompt: string) =>
-    (await terminal.question(prompt, { signal: controller.signal })).trim();
+  const io = terminalIO(stdin, stdout);
+  const locale = terminalDisplayLocale(process.env);
+  const words = terminalMessages(locale);
+  const actions = [
+    humanText("connectionAdd"),
+    humanText("connectionDefault"),
+    humanText("connectionImport"),
+    humanText("connectionRemove"),
+  ];
+  const ask = async (prompt: string, exact = false) => {
+    const answer = await readMenuAnswer(stdin, output, undefined, prompt);
+    if (answer === undefined) throw menuBack;
+    if (answer === null) controller.abort();
+    controller.signal.throwIfAborted();
+    return exact ? (answer ?? "") : (answer?.trim() ?? "");
+  };
   try {
     for (;;) {
       controller.signal.throwIfAborted();
       const connections = await store.list();
-      for (const { name, origin, default: selected } of connections)
-        process.stdout.write(`${selected ? "*" : " "} ${name}  ${origin}\n`);
-      const action = await ask(`\n${humanText("connectionMenu")}\n> `);
-      if (action === "0" || action === "") return;
-      if (!["1", "2", "3", "4"].includes(action)) continue;
-      const name = await ask(humanText("connectionName") + ": ");
-      if (!name) continue;
+      const labels = connections.map(
+        ({ name, origin, default: selected }) =>
+          (selected ? "* " : "") + name + "  " + origin,
+      );
+      labels.forEach((label) => writeMenuLine(io, label));
+      const index = await chooseTerminal(
+        io,
+        humanText("manageConnections"),
+        actions,
+        humanText("connectionExit"),
+        locale,
+      );
+      if (index == null) return;
       try {
+        const action = String(index + 1);
+        let name: string | undefined;
+        if ((action === "2" || action === "4") && connections.length) {
+          const target = await chooseTerminal(
+            io,
+            actions[index] ?? "",
+            labels,
+            words.back,
+            locale,
+          );
+          if (target === null) return;
+          if (target === undefined) continue;
+          name = connections[target]?.name;
+        } else name = await ask(humanText("connectionName") + ": ");
+        if (!name) continue;
         if (action === "2") await store.select(name);
         else if (action === "4") {
-          if (
-            (await ask(humanText("removeConnection", { name }) + " [y/N] ")) ===
-            "y"
-          )
-            await store.remove(name);
+          const current = connections.find((item) => item.name === name);
+          if (current) writeMenuLine(io, current.origin);
+          writeMenuLine(
+            io,
+            humanText("removeConnection", { name }) +
+              " " +
+              words.cannotUndo +
+              " [y/N]",
+          );
+          if ((await ask("> ", true)) === "y") await store.remove(name);
         } else {
           const url = await ask(humanText("connectionUrl") + ": ");
           if (!url) continue;
           const { origin } = await store.target(name, url);
+          writeMenuLine(io, name + "  " + origin);
+          if (connections.some((item) => item.name === name)) {
+            writeMenuLine(
+              io,
+              actionQuestion(humanText("confirmReplace"), locale) +
+                " " +
+                words.cannotUndo +
+                " [y/N]",
+            );
+            if ((await ask("> ", true)) !== "y") continue;
+          }
           if (action === "3") {
-            if (
-              (await ask(humanText("useSavedKey", { origin }) + " [y/N] ")) ===
-              "y"
-            )
+            writeMenuLine(io, humanText("useSavedKey", { origin }) + " [y/N]");
+            if ((await ask("> ", true)) === "y")
               await store.migrate(name, origin);
           } else {
-            process.stdout.write(humanText("hiddenApiKey") + ": ");
+            stdout.write(humanText("hiddenApiKey") + ": ");
             hidden = true;
             let key: string;
             try {
               key = await ask("");
             } finally {
               hidden = false;
-              process.stdout.write("\n");
+              stdout.write("\n");
             }
             if (key) await store.save(name, origin, key);
           }
         }
       } catch (error) {
-        if (controller.signal.aborted) return;
+        if (error === menuBack) continue;
+        if (controller.signal.aborted || error === interrupted) return;
         if (!(error instanceof AppError)) throw error;
-        process.stdout.write(error.message + "\n");
+        stdout.write(error.message + "\n");
       }
     }
   } catch (error) {
-    if (!controller.signal.aborted) throw error;
-  } finally {
-    terminal.close();
+    if (!controller.signal.aborted && error !== interrupted) throw error;
   }
 }

@@ -16,6 +16,7 @@
       "@latex-renderer/shared/audit-messages": ["./packages/shared/src/audit-messages.ts"],
       "@latex-renderer/shared/retention-labels": ["./packages/shared/src/retention-labels.ts"],
       "@latex-renderer/shared/locale": ["./packages/shared/src/locale.ts"],
+      "@latex-renderer/shared/web-fonts": ["./packages/shared/src/web-fonts.ts"],
       "@latex-renderer/shared/ai-messages": ["./packages/shared/src/ai-messages.ts"],
       "@latex-renderer/shared/draft-reply-quota": [
         "./packages/shared/src/draft-reply-quota.ts"
@@ -70,6 +71,15 @@
       "@latex-renderer/contracts/font-upload": [
         "./packages/contracts/src/font-upload.ts"
       ],
+      "@latex-renderer/contracts/personal-font-tool": [
+        "./packages/contracts/src/personal-font-tool.ts"
+      ],
+      "@latex-renderer/contracts/font-preparation": [
+        "./packages/contracts/src/font-preparation.ts"
+      ],
+      "@latex-renderer/contracts/font-supply": [
+        "./packages/contracts/src/font-supply.ts"
+      ],
       "@latex-renderer/contracts/draft-replies": [
         "./packages/contracts/src/draft-replies.ts"
       ],
@@ -92,6 +102,9 @@
         "./packages/contracts/src/storage-diagnostics.ts"
       ],
       "@latex-renderer/database": ["./packages/database/src/index.ts"],
+      "@latex-renderer/database/font-handoff": [
+        "./packages/database/src/font-handoff.ts"
+      ],
       "@latex-renderer/auth": ["./packages/auth/src/index.ts"],
       "@latex-renderer/ticket": ["./packages/ticket/src/index.ts"],
       "@latex-renderer/zip-validation": [
@@ -102,6 +115,9 @@
       "@latex-renderer/client-core": ["./packages/client-core/src/index.ts"],
       "@latex-renderer/client-core/browser-refresh": [
         "./packages/client-core/src/browser-refresh.ts"
+      ],
+      "@latex-renderer/client-core/personal-fonts": [
+        "./packages/client-core/src/personal-fonts.ts"
       ],
       "@latex-renderer/client-core/status-interval": [
         "./packages/client-core/src/status-interval.ts"
@@ -115,6 +131,9 @@
       ],
       "@latex-renderer/gateway-core": ["./packages/gateway-core/src/index.ts"],
       "@latex-renderer/setup-core": ["./packages/setup-core/src/index.ts"],
+      "@latex-renderer/setup-core/windows-credential": [
+        "./packages/setup-core/src/windows-credential.ts"
+      ],
       "@latex-renderer/setup-web": ["./packages/setup-web/src/index.ts"]
     }
   },

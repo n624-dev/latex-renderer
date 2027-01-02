@@ -129,8 +129,11 @@ export interface ConnectionStore {
     input: NewAuthorization,
     now: number,
     sealHttpsCredentials?: (authorizationId: string) => string,
+    /** The staged revocation that these credentials no longer need. */
+    stagedId?: string,
   ): ConnectionAuthorization;
   authorization(id: string): ConnectionAuthorization | undefined;
+  watchFontRequest?(id: string, request: AbortController): () => void;
   authorizationClient(
     id: string,
   ): { id: string; callbackHost?: string } | undefined;
@@ -155,6 +158,8 @@ export interface ConnectionStore {
       localGrantId: string;
       scopes: readonly RendererMcpScope[];
       envelope: string;
+      /** The staged revocation that these credentials no longer need. */
+      stagedId?: string;
     },
     now: number,
   ): boolean;

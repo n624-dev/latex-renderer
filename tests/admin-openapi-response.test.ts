@@ -260,7 +260,9 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   const proxy = vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.pathname === comparePath && failure === "tls")
-      return Promise.reject(new Error("fixture offline route"));
+      return Promise.reject(
+        new Error("fixture offline route /private/tls.key token=fixture"),
+      );
     if (url.pathname === comparePath && failure === "method")
       return Promise.resolve(new Response(null, { status: 405 }));
     const headers = new Headers();
@@ -303,7 +305,15 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
       checkedAt: "2026-12-24T01:00:00.000Z",
     },
   ];
+  const generation = "f".repeat(64);
+  const readHttps = vi
+    .fn<(nonce: string) => Promise<string | null>>()
+    .mockResolvedValue(null);
   const app = createAdminApp({
+    httpsStatusSource: {
+      generation: () => Promise.resolve(generation),
+      read: readHttps,
+    },
     healthComponents: () =>
       Promise.resolve({
         checkedAt: "2026-11-27T00:00:00.000Z",
@@ -413,6 +423,23 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
 
   const issue = "POST /service-accounts/{id}/api-keys";
   const issuePath = "/service-accounts/sa_owner/api-keys";
+  const privateFonts = {
+    name: "Private fonts",
+    scopes: ["render:fonts:prepare"],
+  };
+  await expect(
+    conform(issue, await call("POST", issuePath, admin, privateFonts), 403),
+  ).resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
+  const explicit = (await conform(
+    issue,
+    await call("POST", issuePath, owner, privateFonts),
+    201,
+  )) as { apiKey: string };
+  expect(apiKeys.authenticate(explicit.apiKey)).toMatchObject({
+    keyKind: "render",
+    userId: "user_owner",
+    scopes: privateFonts.scopes,
+  });
   const issueInput = { name: "operation fixture", scopes: ["admin:jobs:read"] };
   await expect(
     conform(issue, await call("POST", issuePath, admin, issueInput), 403),
@@ -428,6 +455,26 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     201,
   );
 
+  const branding = "POST /system/branding";
+  const school = { name: "School", reason: "New term" };
+  await conform(
+    branding,
+    await call("POST", "/system/branding", admin, school),
+    403,
+  );
+  await conform(
+    branding,
+    await call("POST", "/system/branding", owner, school),
+    200,
+  );
+  await conform(
+    branding,
+    await call("POST", "/system/branding", owner, {
+      reset: true,
+      reason: "Reset",
+    }),
+    200,
+  );
   const reset = "POST /system/config/reset";
   await conform(
     reset,
@@ -444,16 +491,22 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     }),
     400,
   );
-  await conform(
-    "POST /worker/{action}",
-    await call("POST", "/worker/pause", owner),
-    200,
-  );
-  await conform(
-    "POST /worker/{action}",
-    await call("POST", "/worker/pause", admin),
-    403,
-  );
+  for (const [action, mode] of [
+    ["pause", "paused"],
+    ["drain", "draining"],
+    ["resume", "running"],
+  ] as const) {
+    const path = "/worker/" + action;
+    await expect(
+      conform("POST /worker/{action}", await call("POST", path, owner), 200),
+    ).resolves.toMatchObject({ mode });
+    expect(database.settings.value("worker_mode", null)).toBe(mode);
+    await conform(
+      "POST /worker/{action}",
+      await call("POST", path, admin),
+      403,
+    );
+  }
   await conform(
     "GET /audit-logs",
     await call("GET", "/audit-logs", owner),
@@ -614,12 +667,21 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     "/sources/source_" + "0".repeat(32),
   );
 
+  await check("GET", "/system/font-fetch-policy", 200);
+  await check("PATCH", "/system/font-fetch-policy", 200, {
+    expectedRevision: 0,
+    enabled: false,
+    providers: ["google-fonts"],
+    allowUsers: false,
+  });
+  await check("GET", "/system/font-updates", 200);
   await conform(
     "GET /system/status",
     await call("GET", "/system/status", admin),
     403,
   );
   expect(proxy).not.toHaveBeenCalled();
+  expect(readHttps).not.toHaveBeenCalled();
   let monotonicTime = 0;
   const clock = vi
     .spyOn(performance, "now")
@@ -630,7 +692,13 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     check("GET", "/system/status", 200),
   ]);
   expect(concurrentStatus).toEqual(outdatedStatus);
+  const httpsManagement = {
+    policy: "unavailable",
+    eligibility: "unavailable",
+    recovery: "unavailable",
+  };
   expect(outdatedStatus).toMatchObject({
+    httpsManagement,
     managementWork,
     reverseProxyWarning: {
       code: "REVERSE_PROXY_OUTDATED",
@@ -683,18 +751,66 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     "rewritten-path",
     "rewritten-query",
     "rewritten-method",
-  ] as const)
-    await expect(refreshStatus()).resolves.toMatchObject({
+  ] as const) {
+    const result = await refreshStatus();
+    expect(result).toMatchObject({
+      httpsManagement,
       reverseProxyWarning: { code: "REVERSE_PROXY_UNKNOWN" },
     });
+    expect(JSON.stringify(result)).not.toMatch(/private\/tls|token=fixture/);
+  }
   failure = undefined;
   await expect(refreshStatus()).resolves.toMatchObject({
+    httpsManagement,
     reverseProxyWarning: null,
   });
   failure = "tls";
   await expect(check("GET", "/system/status", 200)).resolves.toMatchObject({
     reverseProxyWarning: null,
   });
+  const reader = key("admin", ["admin:system:read"], "https-reader");
+  for (const status of [
+    { policy: "managed", eligibility: "host-unproven", recovery: "none" },
+    {
+      policy: "confirmation-required",
+      eligibility: "management-unconfirmed",
+      recovery: "none",
+    },
+    { policy: "disabled", eligibility: "disabled", recovery: "none" },
+    {
+      policy: "unmanaged",
+      eligibility: "configuration-changed",
+      recovery: "none",
+    },
+    { ...httpsManagement, recovery: "setup-pending" },
+    { ...httpsManagement, recovery: "reload-pending" },
+  ]) {
+    readHttps.mockImplementationOnce((nonce) =>
+      Promise.resolve(
+        JSON.stringify({
+          version: 1,
+          nonce,
+          generation,
+          checkedAt: Date.now(),
+          status,
+        }),
+      ),
+    );
+    const result = await conform(
+      "GET /system/status",
+      await call("GET", "/system/status", reader),
+      200,
+    );
+    expect(result).toMatchObject({
+      httpsManagement: status,
+      reverseProxyWarning: null,
+    });
+    expect(JSON.stringify(result)).not.toContain(generation);
+  }
+  readHttps.mockRejectedValueOnce(new Error("/private/record"));
+  const lost = await check("GET", "/system/status", 200);
+  expect(lost).toMatchObject({ httpsManagement, reverseProxyWarning: null });
+  expect(JSON.stringify(lost)).not.toContain("/private/record");
   clock.mockRestore();
   await check("GET", "/system/config", 200);
   const plan = (await check("POST", "/system/retention", 200, {
@@ -891,7 +1007,17 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     );
   }
   const notifications = new Notifications(database);
-  notifications.observe(notifications.beginPoll(), { storage_low: true });
+  notifications.observe(notifications.beginPoll(), {
+    storage_low: true,
+    fonts: [
+      {
+        cause: "font_update_available",
+        target: "font-1",
+        result: "available",
+        at: "2026-01-01T00:00:00.000Z",
+      },
+    ],
+  });
   const list = (await conform(
     "GET /notifications",
     await call("GET", "/notifications", owner),
@@ -910,6 +1036,10 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     200,
   );
   conform.expectComplete([
+    // admin-fontsource.test.ts uses a file-backed database for these operations.
+    "PATCH /system/font-updates",
+    "POST /system/fontsource/preview",
+    "POST /system/fontsource/confirm",
     // browser-auth-method-policy.test.ts
     "POST /users/{id}/password",
     // admin-backup-retention.test.ts
@@ -1063,4 +1193,36 @@ it("limits issued and rotated admin API key scopes to the calling key's scopes",
     expect(database.apiKeys.get(wider.id)?.revoked_at).toBeNull();
     await conform(rotate, await post(`/api-keys/${wider.id}/rotate`, all), 201);
   }
+});
+
+it("allows optional backup details only on an open backup failure", async () => {
+  const notice = {
+    id: "2ef2f219-3037-4250-b33e-000000000001",
+    cause: "backup_failed",
+    severity: "critical",
+    openedAt: "2026-12-04T10:00:00.000Z",
+    seenAt: "2026-12-04T10:03:00.000Z",
+    closedAt: null,
+    backupFailure: "mismatch",
+    nextBackupAt: "2030-01-01T02:27:43.000Z",
+  };
+  const validate = responseContract("admin");
+  const check = (fields: object) =>
+    validate(
+      "POST /notifications/{id}/seen",
+      Response.json({ ...notice, ...fields }),
+      200,
+    );
+  await expect(check({})).resolves.toEqual(notice);
+  const growth = { backupFailure: "data_growth" };
+  await expect(check(growth)).resolves.toEqual({ ...notice, ...growth });
+  await expect(check({ ...growth, closedAt: notice.seenAt })).rejects.toThrow();
+  await expect(check({ ...growth, cause: "backup_stale" })).rejects.toThrow();
+  for (const fields of [
+    { cause: "backup_stale" },
+    { closedAt: notice.seenAt },
+    { backupFailure: "private" },
+    { nextBackupAt: "2030-01-01T02:27:43Z" },
+  ])
+    await expect(check(fields)).rejects.toThrow();
 });

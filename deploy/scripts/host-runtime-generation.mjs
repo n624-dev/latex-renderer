@@ -32,6 +32,7 @@ export async function stageHostRuntime({
   corepackVersion,
   owner = 0,
   verify = verifyExecutables,
+  beforeChange,
 }) {
   const generation = `node-${validStableVersion(nodeVersion)}-corepack-${validStableVersion(corepackVersion)}`;
   const target = join(root, generation);
@@ -41,6 +42,7 @@ export async function stageHostRuntime({
     return generation;
   }
   await assertTrustedTree(library, owner);
+  await beforeChange?.();
   const stage = await mkdtemp(join(root, ".runtime-stage-"));
   try {
     await cp(join(library, "bin"), join(stage, "bin"), { recursive: true });
@@ -60,6 +62,7 @@ export async function stageHostRuntime({
     } finally {
       await directory.close();
     }
+    await beforeChange?.();
     await rename(stage, target);
     await syncDirectory(root);
     return generation;

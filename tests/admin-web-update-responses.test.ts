@@ -15,7 +15,11 @@ describe("Admin Update Manager responses", () => {
         installed: { version: "1.7.2", releaseId: "release-1" },
         policy: { channel: "stable", mode: "automatic" },
         toolchain: {
-          node: { version: "26.13.0" },
+          node: { version: "26.13.0", compatible: true },
+          update: {
+            status: "rolled-back",
+            checkedAt: "2026-12-03T12:00:00.000Z",
+          },
           corepack: { version: null },
           apt: {
             status: "available",
@@ -39,6 +43,7 @@ describe("Admin Update Manager responses", () => {
     [{}],
     [{ activeOperationId: null, previousRollbackCompatible: "false" }],
     [{ activeOperationId: null, toolchain: { node: { version: 20 } } }],
+    [{ activeOperationId: null, toolchain: { node: { compatible: "false" } } }],
     [{ activeOperationId: null, updater: { running: [] } }],
     [
       {

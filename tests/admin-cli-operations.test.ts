@@ -348,6 +348,16 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
         "render:create",
         "render:read:own",
       ],
+      [
+        "api-keys",
+        "create",
+        "--service-account",
+        "account_one",
+        "--name",
+        "Private fonts",
+        "--scope",
+        "render:fonts:prepare",
+      ],
       ["api-keys", "rotate", "key_one", "--yes"],
       ["api-keys", "rotate", "key_lost", "--yes"],
       ["api-keys", "get", "key_committed"],
@@ -395,7 +405,7 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
       const deleted = args[1] === "delete";
       if (args[0] === "system" && args[2] === undefined) {
         expect(stdout).toContain(
-          "max_queue_length\n  Effective value: 15 jobs (Admin override) Host default: 60 jobs",
+          "max_queue_length Pending job limit\n  Effective value: 15 jobs (Admin override) Host default: 60 jobs",
         );
         expect(stdout).toContain("524288000 bytes (Host setting)");
         expect(stdout).toContain("20 jobs (Built-in default)");
@@ -448,6 +458,7 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
       ["POST", configPath + "/reset"],
       ["GET", "/admin/api/v1/audit-logs?actor=user+%2F+owner&result=failed"],
       ["POST", "/admin/api/v1/service-accounts/account_one/api-keys"],
+      ["POST", "/admin/api/v1/service-accounts/account_one/api-keys"],
       ["POST", "/admin/api/v1/api-keys/key_one/rotate"],
       ["POST", "/admin/api/v1/api-keys/key_lost/rotate"],
       ["GET", "/admin/api/v1/api-keys/key_committed"],
@@ -479,6 +490,10 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
       name: "Fixture",
       scopes: ["render:create", "render:read:own"],
     });
+    expect(
+      requests.filter(({ path }) => path.endsWith("/account_one/api-keys"))[1]
+        ?.body,
+    ).toEqual({ name: "Private fonts", scopes: ["render:fonts:prepare"] });
     expect(requests.at(-1)?.body).toEqual({
       loginName: "test-user",
       password: "Fixture password only",

@@ -1,8 +1,30 @@
+import {
+  installRenderWorkflow,
+  type AdminRenderText,
+} from "../admin-render/workflow.js";
+import { fetchRenderArtifact } from "../admin-render/api.js";
+import { type Identity } from "../session-recovery.js";
+
+import { fillMessage } from "../message-template.js";
+import {
+  batchActions,
+  updatePdfSaveScope,
+  canSaveAllPdfs,
+  confirmStop,
+  conversionSelection,
+  downloadPdfs,
+} from "./batch-actions.js";
+import { finishedPdf } from "../render/job-status.js";
+import { statusLabel } from "./job-labels.js";
+import { issueAccess, type Job } from "./job-access.js";
+
+import { fontCheck, type MountFontReview } from "./font-check.js";
 import { fontChoice } from "../font-choice.js";
 import { required } from "../admin/view.js";
 import type { ResourceLimits } from "@latex-renderer/shared/resource-limits";
 import {
   type Fetcher,
+  retryTicket,
   createProject,
   createSource,
   json,
@@ -11,11 +33,12 @@ import {
   withRequestKey,
 } from "./api.js";
 import { errorNodes, showError } from "./errors.js";
-import { retryRefused } from "./job-actions.js";
+import { retryRefused, mutateConversion } from "./job-actions.js";
 import { loadJobs } from "./job-list.js";
 import { followJob } from "./job-result.js";
 import { escape, messageHtml as m } from "./html.js";
-import { appMessage } from "./messages.js";
+import { statusBadge, statusIcon } from "../status.js";
+import { appLanguage, appMessage, type AppBrowserConfig } from "./messages.js";
 import { missingFileNotice } from "./missing-file-notice.js";
 import { loadSourceDownloads } from "./source-downloads.js";
 import { runBoundedBatch } from "../render/batch.js";
@@ -52,6 +75,8 @@ export function installRender(
   limits: Readonly<ResourceLimits>,
   jobDetails: string,
   upload: UploadMessages,
+  batch: { me: Identity; labels: NonNullable<AppBrowserConfig["batch"]> },
+  mountReview?: MountFontReview,
 ) {
   const form = document.querySelector<HTMLFormElement>("#app-render-form"),
     input = document.querySelector<HTMLInputElement>("#app-files"),
@@ -100,6 +125,8 @@ export function installRender(
     !recent
   )
     return;
+  const refreshRecent = () =>
+    void loadJobs(fetcher, recent, 5).catch(showError);
   const picker = form.querySelector<HTMLDetailsElement>("#app-render-fonts");
   const fonts =
     picker && engineSelect
@@ -116,6 +143,13 @@ export function installRender(
     card: HTMLElement;
     project?: Project;
     multiple: boolean;
+    extraFonts?: boolean;
+    job?: Job;
+    source?: string;
+    retry?: { jobId: string; key: string };
+    previousResult?: DocumentFragment;
+    canceled?: boolean;
+    localError?: boolean;
     state:
       | { kind: "pending" }
       | { kind: "unknown"; source: string; body: string }
@@ -126,11 +160,17 @@ export function installRender(
     origin: "generated" | "user";
     label: string;
     original: string;
+    separate?: boolean;
     entrypoint: string;
     bytes: Uint8Array<ArrayBuffer>;
     selected: boolean;
+    choice?: HTMLLabelElement;
+    row?: HTMLDivElement;
     submission?: Submission;
   };
+  const message: AdminRenderText = (key, values = {}) =>
+    fillMessage(batch.labels[key], values);
+  let admin: ReturnType<typeof installRenderWorkflow> | undefined;
   const summary = document.querySelector("#app-output-summary"),
     size = document.querySelector("#app-selection-size"),
     limit = document.querySelector("#app-limit"),
@@ -139,16 +179,31 @@ export function installRender(
     limit.textContent = appMessage("uploadLimit", {
       limit: formatBytes(limits.maxUploadBytes),
     });
+  let namedByUser = false;
+  const documentName = (task: Task) =>
+    task.original.replace(/\.tex$/i, "").trim() || appMessage("document");
   function describe() {
     if (!summary || !projectSelect || !projectName || !svgOutput) return;
+    if (admin?.describeOwner(summary)) return;
     const name = projectSelect.value
       ? (projectSelect.selectedOptions[0]?.text ?? "")
-      : appMessage("newProject") + " " + projectName.value.trim();
+      : tasks.filter((task) => task.selected).length > 1
+        ? appMessage("projectPerDocument")
+        : projectName.value.trim()
+          ? message("namedProjectDestination", {
+              project: appMessage("newProject"),
+              name: projectName.value.trim(),
+            })
+          : appMessage("newProject");
     summary.innerHTML = `<dt>${m("destination")}</dt><dd>${escape(name)}</dd>
       <dt>${m("engine")}</dt><dd>${escape(formatEngine(engineSelect?.value ?? "lualatex"))}</dd>
       <dt>${m("outputFormat")}</dt><dd>${svgOutput.checked && !svgOutput.disabled ? "PDF + SVG" : "PDF"}</dd>`;
   }
-  projectName.oninput = svgOutput.onchange = describe;
+  projectName.oninput = () => {
+    namedByUser = !!projectName.value.trim();
+    describe();
+  };
+  svgOutput.onchange = describe;
   let addedBytes = 0;
   const describeSize = () => {
     if (size)
@@ -196,14 +251,22 @@ export function installRender(
   const modes = [
     ...(fileMode?.querySelectorAll<HTMLInputElement>("input") ?? []),
   ];
-  // Losing a reply does not end a Job. Even deselected requests can still
-  // occupy slots, but only selected ones may be replayed.
+  // A retry can outlive both its original selection and its result card's batch.
+  const retained = new Map<Submission, Task>();
+  // A new conversion cannot spend a retry slot, even if its row is unchecked.
   const holdsSlot = (submission: Submission | undefined) =>
+    !!submission?.retry ||
     submission?.state.kind === "accepted" ||
     submission?.state.kind === "unknown";
+  const retainedTask = (task: Task) =>
+    !!task.submission && retained.has(task.submission);
   const availableSlots = () =>
     3 -
-    tasks.filter((task) => !task.selected && holdsSlot(task.submission)).length;
+    retained.size -
+    tasks.filter(
+      (task) =>
+        !task.selected && !retainedTask(task) && holdsSlot(task.submission),
+    ).length;
   const singleArchive = () =>
     tasks.every((task) => task.bytes === tasks[0]?.bytes)
       ? tasks[0]?.bytes
@@ -215,26 +278,74 @@ export function installRender(
   hint.hidden = true;
   start.after(hint);
   start.setAttribute("aria-describedby", hint.id);
+  let toggle: HTMLButtonElement | undefined,
+    chosenCount: HTMLElement | undefined;
+  let svgUnavailable = false;
   const updateStart = () => {
+    const delegated = admin?.active() ?? false;
+    if (engineNotice) engineNotice.hidden = !svgUnavailable;
+    svgOutput.disabled = svgUnavailable;
+    fonts?.restrictToShared(!!admin?.foreign);
+    const fields = form.querySelector<HTMLElement>("#app-project-fields");
+    if (fields) fields.hidden = delegated;
+    if (reset) reset.disabled = busy || !!admin?.running;
+    admin?.setBusy(busy || adding !== undefined);
+    const count = tasks.filter((task) => task.selected).length;
+    if (toggle) {
+      toggle.textContent = message(
+        count === tasks.length ? "deselectAll" : "selectAll",
+      );
+      toggle.disabled = adding !== undefined || busy;
+    }
+    if (chosenCount)
+      chosenCount.textContent = message("selectedCount", { count });
+    const first = tasks.find((task) => task.selected);
+    if (!namedByUser && first?.separate)
+      projectName.value = documentName(first);
+    describe();
     const blocked =
-      !!form.closest("[data-readonly]") || busy || adding !== undefined;
-    const selected = tasks.some((task) => task.selected);
+      !!form.closest("[data-readonly]") ||
+      busy ||
+      !!admin?.running ||
+      adding !== undefined ||
+      (delegated && (!admin?.valid || retained.size > 0));
+    const selected = conversionSelection(tasks, retainedTask).length > 0;
     start.disabled = blocked || !selected || availableSlots() <= 0;
-    hint.hidden = blocked || selected || tasks.length < 2;
+    hint.hidden = blocked || selected || tasks.length < 2 || retained.size > 0;
     hint.textContent = hint.hidden ? "" : appMessage("selectDocument");
     const resume = items.querySelector<HTMLButtonElement>(
       "[data-resume-batch]",
     );
-    if (resume) resume.disabled = start.disabled;
+    if (resume) resume.disabled = start.disabled || delegated;
     if (uploadOnly) {
-      uploadOnly.hidden = !singleArchive();
-      uploadOnly.disabled = blocked || uploadOnly.hidden;
+      uploadOnly.hidden = !delegated && !singleArchive();
+      uploadOnly.textContent = delegated
+        ? message("registerInputFiles")
+        : appMessage("uploadOnly");
+      uploadOnly.disabled =
+        blocked || uploadOnly.hidden || (!count && !singleArchive());
     }
+    // Regrouping rebuilds the tasks and loses their receipt associations.
+    for (const mode of modes)
+      mode.disabled = busy || adding !== undefined || tasks.some(retainedTask);
     // Another choice would discard the file being added.
-    for (const control of [...modes, ...choices.querySelectorAll("input")])
-      control.disabled = adding !== undefined;
+    for (const control of choices.querySelectorAll<HTMLInputElement>(
+      ".document-row > label.check > input",
+    ))
+      control.disabled = busy || adding !== undefined;
   };
   document.addEventListener("conversion-resume", updateStart);
+  if (
+    batch.me.isAdmin &&
+    (batch.me.role === "admin" || batch.me.role === "owner")
+  )
+    admin = installRenderWorkflow(
+      batch.me,
+      message,
+      upload,
+      fetcher,
+      updateStart,
+    );
   let looseBytes = 0;
   // Converting now would send the archive from before the addition.
   let adding: symbol | undefined;
@@ -269,6 +380,7 @@ export function installRender(
         updateStart();
       });
       if (!updated || !isCurrent()) return;
+      check?.dispose();
 
       const names = updated.names.sort();
       for (const task of tasks) {
@@ -280,7 +392,14 @@ export function installRender(
       if (fileMode) fileMode.hidden = true;
       if (shared) {
         const list = listFiles(names);
-        if (selectionFiles?.firstElementChild)
+        const manifest = selectionFiles?.querySelector(
+          "details[data-manifest]",
+        );
+        if (manifest)
+          manifest
+            .querySelector("summary")
+            ?.nextElementSibling?.replaceWith(list);
+        else if (selectionFiles?.firstElementChild)
           selectionFiles.firstElementChild.replaceWith(list);
         else selectionFiles?.append(list);
         filesSummary(names.length);
@@ -298,10 +417,33 @@ export function installRender(
       checkFiles();
     },
   );
+  let check: ReturnType<typeof fontCheck> | undefined;
+  if (mountReview) {
+    svgOutput.addEventListener("change", () => check?.clear());
+    projectSelect.addEventListener("change", () => check?.clear());
+  }
   const checkFiles = () => {
+    admin?.sync(tasks);
     void warnings.check(tasks.filter((task) => task.selected));
   };
+  const restoreChoices = () => {
+    if (results.parentElement !== choices) return;
+    form.after(results);
+    for (const task of tasks) {
+      if (!task.row) continue;
+      const card = task.row.querySelector(".render-result-card");
+      if (card) task.row.before(card);
+      choices.append(task.row);
+    }
+    start.classList.add("primary");
+    for (const button of items.querySelectorAll(
+      "#app-retry-failed-render, #app-check-retry, #app-download-successful-render",
+    ))
+      button.classList.remove("primary");
+  };
   const beginSelection = () => {
+    restoreChoices();
+    check?.dispose();
     warnings.clear();
     const status = document.querySelector("#app-file-added");
     if (status) status.textContent = "";
@@ -312,6 +454,9 @@ export function installRender(
     for (const notice of fileNotices) notice.remove();
     fileNotices = [];
     tasks = [];
+    toggle = undefined;
+    chosenCount = undefined;
+    admin?.sync(tasks);
     choices.replaceChildren();
     choices.hidden = true;
     selectionFiles?.replaceChildren();
@@ -335,7 +480,9 @@ export function installRender(
     fileNotices =
       error instanceof UploadDiagnostic
         ? [document.createTextNode(upload.error(error))]
-        : errorNodes(error);
+        : error instanceof DOMException && error.name === "NotReadableError"
+          ? [document.createTextNode(error.message)]
+          : errorNodes(error);
     if (selection.omitted.size) fileNotices.push(omissions());
     if (output instanceof HTMLElement) {
       displayError(output, ...fileNotices);
@@ -365,9 +512,7 @@ export function installRender(
         assertUploadSize(file.size);
         const bytes = new Uint8Array(await file.arrayBuffer()),
           inspected = inspectSourceZip(bytes, limits),
-          entrypoints = inspected.hasMainTex
-            ? ["main.tex"]
-            : inspected.texFiles;
+          entrypoints = inspected.texFiles;
         lists.push(
           listFiles(inspected.members.map((member) => member.name).sort()),
         );
@@ -377,14 +522,22 @@ export function installRender(
           original: file.name,
           entrypoint,
           bytes,
-          selected: inspected.hasMainTex || entrypoints.length === 1,
+          selected: entrypoint === "main.tex" || entrypoints.length === 1,
         }));
       } else if (
         files.length > 0 &&
         files.every(({ path }) => isLooseTex(path)) &&
         (files.length === 1 || !modes.some(isTogether))
       ) {
-        for (const { file } of files) assertUploadSize(file.size);
+        if (files.length > 200)
+          throw new Error(message("renderDocumentLimit", { limit: 200 }));
+        for (const { file } of files) {
+          if (files.length > 1 && !file.size)
+            throw new Error(
+              message("selectedFileIsEmpty", { name: file.name }),
+            );
+          assertUploadSize(file.size);
+        }
         looseBytes = files.reduce((total, { file }) => total + file.size, 0);
         if (looseBytes > limits.maxExtractedBytes)
           throw UploadDiagnostic.create("totalSize", {
@@ -401,6 +554,7 @@ export function installRender(
             origin: "generated",
             label: file.name,
             original: file.name,
+            separate: files.length > 1,
             entrypoint: "main.tex",
             bytes,
             selected: true,
@@ -422,16 +576,18 @@ export function installRender(
         );
         if (packed === undefined) return;
         const { archive, names } = packed,
-          entrypoints = names.includes("main.tex")
-            ? ["main.tex"]
-            : packed.entrypoints.sort();
+          entrypoints =
+            names.includes("main.tex") &&
+            !files.some((file) => file.path.includes("/"))
+              ? ["main.tex"]
+              : packed.entrypoints.sort();
         inspectedTasks = entrypoints.map((entrypoint) => ({
           origin: "generated",
           label: entrypoint,
           original: entrypoint.split("/").at(-1) ?? entrypoint,
           entrypoint,
           bytes: archive,
-          selected: entrypoints.length === 1,
+          selected: entrypoint === "main.tex" || entrypoints.length === 1,
         }));
         packedCount = names.length;
         lists.push(listFiles(names.sort()));
@@ -451,8 +607,30 @@ export function installRender(
         heading.id = "app-entrypoints-title";
         heading.textContent = shared
           ? appMessage("whichDocumentDoYouWantTo")
-          : appMessage("documentToConvert");
+          : appMessage("documentsToConvert");
         choices.append(heading);
+        const actions = document.createElement("div");
+        actions.className = "actions";
+        chosenCount = document.createElement("span");
+        chosenCount.id = "chosen-count";
+        chosenCount.setAttribute("role", "status");
+        toggle = document.createElement("button");
+        toggle.id = "toggle-choices";
+        toggle.className = "btn quiet";
+        toggle.type = "button";
+        toggle.onclick = () => {
+          const value = tasks.some((task) => !task.selected);
+          for (const task of tasks) task.selected = value;
+          for (const box of choices.querySelectorAll<HTMLInputElement>(
+            ".document-row > label.check > input",
+          ))
+            box.checked = value;
+          check?.clear();
+          updateStart();
+          checkFiles();
+        };
+        actions.append(toggle, chosenCount);
+        choices.append(actions);
         tasks.forEach((task) => {
           const label = document.createElement("label"),
             checkbox = document.createElement("input");
@@ -460,22 +638,40 @@ export function installRender(
           checkbox.type = "checkbox";
           checkbox.checked = task.selected;
           checkbox.onchange = () => {
+            if (mountReview) check?.clear();
             task.selected = checkbox.checked;
             updateStart();
             checkFiles();
           };
-          label.append(checkbox, document.createTextNode(` ${task.label}`));
-          choices.append(label);
+          const text = document.createElement("span");
+          text.textContent = task.label;
+          label.append(checkbox, text);
+          task.choice = label;
+          task.row = document.createElement("div");
+          task.row.className = "document-row";
+          task.row.append(label);
+          choices.append(task.row);
         });
       }
-      if (!lists.length) lists.push(listFiles(files.map((f) => f.path)));
-      // Keep the complete upload manifest available even for unchecked documents.
+      if (!lists.length && tasks.length <= 1)
+        lists.push(listFiles(files.map((f) => f.path)));
+      // Keep supporting files inspectable without repeating a list of just the documents.
+      const entries = new Set(tasks.map((task) => task.entrypoint));
+      if (tasks.length > 1 && lists.length === 1) {
+        const listed = Array.from(lists[0]?.querySelectorAll("li") ?? []);
+        if (
+          listed.length === entries.size &&
+          listed.every((file) => entries.has(file.textContent))
+        )
+          lists.length = 0;
+      }
       if (
         tasks.length > 1 &&
         lists.length === 1 &&
-        (lists[0]?.querySelectorAll("li").length ?? 0) > 4
+        lists[0]?.querySelector("li")
       ) {
         const manifest = document.createElement("details");
+        manifest.dataset.manifest = "";
         const title = document.createElement("summary");
         title.textContent = appMessage("showFileNames");
         manifest.append(title, ...lists);
@@ -495,7 +691,13 @@ export function installRender(
       checkFiles();
     } catch (error) {
       if (current === generation) showSelectionError(error);
+      return;
     }
+    document.dispatchEvent(
+      new CustomEvent("latex-renderer:preflight-ready", {
+        detail: { count: tasks.length },
+      }),
+    );
   };
   const select = (selected: SourceSelection) => {
     selection = selected;
@@ -513,6 +715,7 @@ export function installRender(
     reset.onclick = () => {
       input.value = "";
       if (directory) directory.value = "";
+      namedByUser = false;
       projectName.value = "";
       select({ files: [], omitted: new Set() });
       input.focus();
@@ -557,8 +760,8 @@ export function installRender(
     let loaded = false;
     let svgSupport: ReadonlyMap<string, boolean> = new Map();
     engineSelect.onchange = () => {
-      svgOutput.disabled = svgSupport.get(engineSelect.value) === false;
-      if (engineNotice) engineNotice.hidden = !svgOutput.disabled;
+      svgUnavailable = svgSupport.get(engineSelect.value) === false;
+      updateStart();
       describe();
     };
     options.ontoggle = () => {
@@ -626,9 +829,7 @@ export function installRender(
       if (cursor) seen.add(cursor);
       if (!cursor && document.activeElement === more) projectSelect.focus();
       more.hidden = !cursor;
-      count.textContent = appMessage("projectsLoaded", {
-        count: projects.size,
-      });
+      count.textContent = "";
     } catch (error) {
       more.hidden = false;
       count.replaceChildren(...errorNodes(error));
@@ -676,8 +877,23 @@ export function installRender(
   }
   if (uploadOnly)
     uploadOnly.onclick = async () => {
+      if (
+        uploadOnly.disabled ||
+        busy ||
+        adding ||
+        form.closest("[data-readonly]")
+      )
+        return;
+      if (admin?.active()) {
+        if (admin.valid && !admin.running) {
+          check?.dispose();
+          admin.register();
+        }
+        return;
+      }
       const bytes = singleArchive();
-      if (!bytes || busy || adding || form.closest("[data-readonly]")) return;
+      if (!bytes) return;
+      restoreChoices();
       busy = true;
       updateStart();
       document.querySelector("#app-error")?.replaceChildren();
@@ -688,17 +904,52 @@ export function installRender(
       message.innerHTML = `${m("uploading")} <span class="small muted">${formatBytes(bytes.length)}</span>`;
       card.append(message);
       results.querySelector("#app-render-status")?.replaceChildren();
-      items.replaceChildren(card);
+      check?.dispose();
+      if (retained.size) {
+        items.querySelector("[data-registration]")?.remove();
+        card.dataset.registration = "";
+        items.prepend(card);
+      } else items.replaceChildren(card);
       results.hidden = false;
       try {
         const id = await createSource(fetcher, bytes);
-        message.textContent = id;
+        message.remove();
         const downloads = document.createElement("section");
         downloads.dataset.source = "";
         card.append(downloads);
-        loadSourceDownloads(fetcher, downloads, id, true);
+        loadSourceDownloads(fetcher, downloads, id, true, (archive, paths) => {
+          if (
+            !archive ||
+            !engineSelect ||
+            !picker ||
+            !fonts ||
+            singleArchive() !== bytes ||
+            !card.isConnected
+          )
+            return;
+          const entries = tasks
+            .filter((task) => paths?.includes(task.entrypoint))
+            .map((task) => task.entrypoint);
+          if (!entries.length) return;
+          check = fontCheck(
+            fetcher,
+            {
+              sourceId: id,
+              paths: entries,
+              render: {
+                engine: engineSelect,
+                picker,
+                options: options ?? null,
+                fonts,
+              },
+            },
+            mountReview,
+          );
+          card.append(check.root);
+        });
       } catch (error) {
-        results.hidden = true;
+        card.remove();
+        results.hidden = !retained.size;
         showError(error);
       } finally {
         busy = false;
@@ -707,14 +958,38 @@ export function installRender(
     };
   form.onsubmit = (event) => {
     event.preventDefault();
-    if (busy || adding || form.closest("[data-readonly]")) return;
-    const selected = tasks.filter((task) => task.selected);
+    if (event.submitter && results.contains(event.submitter)) return;
+    if (
+      form.hidden ||
+      busy ||
+      adding ||
+      form.closest("[data-readonly]") ||
+      admin?.running
+    )
+      return;
+    if (admin?.active()) {
+      if (admin.valid && !retained.size) {
+        const chosen = fonts?.selection();
+        if (chosen === null) {
+          if (options) options.open = true;
+          picker?.querySelector<HTMLElement>("[role=status]")?.focus();
+          return;
+        }
+        check?.dispose();
+        admin.submit(chosen?.fontIds);
+      }
+      return;
+    }
+    const selected = conversionSelection(tasks, retainedTask);
     const slots = availableSlots();
     if (selected.length === 0 || slots <= 0) return;
     // A completed batch can be converted again. An interrupted batch keeps
     // its original requests even when the user selects only some cards.
     const continuing = tasks.some(
-      ({ submission }) => submission && submission.state.kind !== "finished",
+      (task) =>
+        !retainedTask(task) &&
+        task.submission &&
+        task.submission.state.kind !== "finished",
     );
     const previous = (task: Task) =>
       continuing && task.submission?.bytes === task.bytes
@@ -732,17 +1007,33 @@ export function installRender(
       return;
     }
     const projectId = projectSelect.value,
+      explicitName = namedByUser,
       name = projectName.value.trim(),
       engine = engineSelect?.value ?? "lualatex",
       outputs =
         svgOutput.checked && !svgOutput.disabled ? ["pdf", "svg"] : ["pdf"];
+    check?.dispose();
     busy = true;
 
     document.querySelector("#app-error")?.replaceChildren();
     updateStart();
     results.hidden = false;
     results.querySelector("#app-render-status")?.replaceChildren();
+    restoreChoices();
     items.replaceChildren();
+    const group = document.createElement("div");
+
+    const multiple = selected.length + retained.size > 1;
+    if (multiple) {
+      if (!choices.hidden) choices.append(results);
+      group.innerHTML = batchActions(message, "app-");
+      items.append(group);
+      for (const task of tasks) if (task.row) items.append(task.row);
+      for (const [submission, task] of retained) {
+        const row = task.row && items.contains(task.row) ? task.row : items;
+        row.append(submission.card);
+      }
+    }
     const cards = selected.flatMap((task) => {
       let submission = previous(task);
       if (!submission) {
@@ -751,13 +1042,14 @@ export function installRender(
         submission = {
           bytes: task.bytes,
           card,
-          multiple: selected.length > 1,
+          multiple,
           state: { kind: "pending" },
         };
         task.submission = submission;
       }
       const { state } = submission;
-      items.append(submission.card);
+      if (multiple && task.row) task.row.append(submission.card);
+      else items.append(submission.card);
       if (state.kind === "finished") return [];
       const container = document.createElement("div");
       container.textContent = appMessage("taskWaitingToStart", {
@@ -771,7 +1063,318 @@ export function installRender(
     const sources = new Map<Uint8Array<ArrayBuffer>, Promise<string>>();
 
     type Card = (typeof cards)[number];
-    function upload({ task, submission, container }: Card) {
+    let downloading = false;
+    const members = [
+      ...Array.from(retained, ([submission, task]) => ({ task, submission })),
+      ...selected.flatMap((task) =>
+        task.submission ? [{ task, submission: task.submission }] : [],
+      ),
+    ];
+    const pdfTasks = () =>
+      members.map(({ task, submission }) => ({
+        label: task.label,
+        ...(submission.job ? { job: submission.job } : {}),
+      }));
+    const retryable = ({ submission: s }: (typeof members)[number]) =>
+      !retained.has(s) &&
+      !!s.job &&
+      ["failed", "timeout", "rejected"].includes(s.job.status);
+    // Replays reuse their own workers. Other unresolved requests still reserve theirs.
+    const retrySlots = () => {
+      const occupied = new Set([
+        ...tasks.map((task) => task.submission),
+        ...members.map((member) => member.submission),
+      ]);
+      let slots = 3;
+      for (const submission of occupied)
+        if (submission && !retained.has(submission) && holdsSlot(submission))
+          slots--;
+      return slots;
+    };
+    const unfinished = ({ submission: s }: (typeof members)[number]) =>
+      s.state.kind !== "finished" && !s.localError && !s.canceled;
+    const retry = group.querySelector<HTMLButtonElement>(
+        "#app-retry-failed-render",
+      ),
+      download = group.querySelector<HTMLButtonElement>(
+        "#app-download-successful-render",
+      ),
+      stop = group.querySelector<HTMLButtonElement>("#app-cancel-all-render");
+    const closeHint = document.createElement("p");
+    closeHint.className = "muted small";
+    const retryNotice = document.createElement("p");
+    retryNotice.className = "notice";
+    retryNotice.dataset.icon = statusIcon("unconfirmed");
+    retryNotice.setAttribute("role", "status");
+    retryNotice.dataset.retryNotice = "";
+    retryNotice.id = "app-retry-notice";
+    const checkRetry = document.createElement("button");
+    checkRetry.id = "app-check-retry";
+    checkRetry.type = "button";
+    checkRetry.dataset.mutation = "";
+    checkRetry.setAttribute("aria-describedby", retryNotice.id);
+    checkRetry.textContent = message("checkRetryAgain");
+    const confirmation = document.createElement("div");
+    confirmation.className = "actions";
+    confirmation.append(retryNotice, checkRetry);
+    group.append(closeHint, confirmation);
+    function showUnconfirmed(task: Task, submission: Submission) {
+      if (submission.previousResult) return;
+      const previous = document.createDocumentFragment();
+      previous.append(...submission.card.childNodes);
+      submission.previousResult = previous;
+      const row = document.createElement("div");
+      row.dataset.run = "unconfirmed";
+      row.className = "conversion";
+      const jobId =
+        submission.retry?.jobId ??
+        (submission.state.kind === "accepted"
+          ? submission.state.jobId
+          : undefined);
+      const title = jobId
+        ? `<a href="/app/jobs/${encodeURIComponent(jobId)}/" title="${escape(jobDetails)}">${escape(task.label)}</a>`
+        : escape(task.label);
+      row.innerHTML = `<div class="head"><div><h2>${title}</h2><div class="meta">${statusBadge("unconfirmed", message("progressUnconfirmed"))}</div></div></div>`;
+      submission.card.append(row);
+    }
+    const progress = () => {
+      if (!retry || !download || !stop || !group.isConnected) return;
+      const remaining = members.filter(unfinished).length;
+      const dialog = document.querySelector<HTMLDialogElement>(
+        "#cancel-batch[open]",
+      );
+      if (dialog && dialog.dataset.remaining !== String(remaining)) {
+        required(
+          dialog.querySelector<HTMLButtonElement>(".danger"),
+          "stop",
+        ).disabled = true;
+        required(dialog.querySelector("[role=status]"), "status").textContent =
+          message("dailyChanged");
+      }
+      const totals = new Map<string, number>();
+      for (const { submission: s } of members) {
+        const label = s.previousResult
+          ? message("progressUnconfirmed")
+          : s.localError
+            ? message(holdsSlot(s) ? "resourceUnverified" : "failed")
+            : s.canceled && s.state.kind === "finished"
+              ? message("canceled")
+              : s.job
+                ? statusLabel(s.job.status)
+                : s.state.kind === "finished"
+                  ? message("deleted")
+                  : s.state.kind === "pending"
+                    ? message("renderStateWaiting")
+                    : message("processing");
+        totals.set(label, (totals.get(label) ?? 0) + 1);
+      }
+      const counts = required(group.querySelector(".counts"), "counts");
+      const completed = members.filter(
+        ({ submission }) =>
+          (!submission.retry && submission.state.kind === "finished") ||
+          (submission.localError && !holdsSlot(submission)),
+      ).length;
+      const overall = document.createElement("strong");
+      overall.textContent = message("renderProgress", {
+        completed,
+        total: members.length,
+      });
+      const uploading = members.some(
+        ({ submission }) =>
+          submission.state.kind === "pending" ||
+          submission.state.kind === "unknown",
+      );
+      closeHint.hidden =
+        !busy ||
+        !remaining ||
+        members.some(({ submission }) => submission.localError);
+      closeHint.textContent = uploading
+        ? appMessage("keepOpen")
+        : appMessage("canClose");
+      counts.replaceChildren(
+        overall,
+        ...Array.from(totals, ([label, count]) => {
+          const field = document.createElement("span");
+          field.textContent = label + " " + String(count);
+          return field;
+        }),
+      );
+      const uncertain = members.filter(({ submission }) =>
+        retained.has(submission),
+      );
+      confirmation.hidden = busy || !uncertain.length;
+      if (!confirmation.hidden) {
+        const names = uncertain.map(({ task }) => task.label);
+        const language = appLanguage();
+        const documents =
+          language === "ja"
+            ? names.join("、")
+            : new Intl.ListFormat(language).format(names);
+        const notice = message("retryUnconfirmed", { documents });
+        if (retryNotice.textContent !== notice)
+          retryNotice.textContent = notice;
+      } else retryNotice.textContent = "";
+      const slots = retrySlots();
+      checkRetry.disabled =
+        confirmation.hidden || !!form.closest("[data-readonly]") || slots <= 0;
+      stop.hidden = !busy || !remaining;
+      retry.hidden =
+        busy ||
+        !members.some(retryable) ||
+        (uncertain.length > 0 && slots <= retained.size);
+      const pdfs = pdfTasks();
+      const all =
+        !busy && !uncertain.length && retry.hidden && canSaveAllPdfs(pdfs);
+      const attached = results.parentElement === choices;
+      checkRetry.classList.toggle("primary", !confirmation.hidden);
+      retry.classList.toggle(
+        "primary",
+        attached && confirmation.hidden && !retry.hidden,
+      );
+      download.classList.toggle("primary", attached && all);
+      if (attached)
+        start.classList.toggle(
+          "primary",
+          confirmation.hidden && retry.hidden && !all,
+        );
+      retry.disabled =
+        retry.hidden ||
+        !!form.closest("[data-readonly]") ||
+        slots <= retained.size;
+      download.hidden = !pdfs.some(({ job }) => finishedPdf(job));
+      download.disabled = downloading || download.hidden;
+      updatePdfSaveScope(download, pdfs);
+    };
+    const cancel = async (s: Submission) => {
+      if (s.state.kind !== "accepted") return;
+      try {
+        await mutateConversion(fetcher, s.state.jobId, "cancel", "");
+      } catch (error) {
+        if ((error as { code?: string }).code !== "JOB_NOT_CANCELABLE") {
+          delete s.canceled;
+          progress();
+          showError(error);
+        }
+      }
+    };
+    if (stop)
+      stop.onclick = () => {
+        const left = members.filter(unfinished);
+        confirmStop(
+          required(form.closest("main"), "main"),
+          stop,
+          message,
+          left.length,
+          () => {
+            if (form.closest("[data-readonly]")) return;
+            for (const member of left) {
+              if (!unfinished(member)) continue;
+              member.submission.canceled = true;
+              void cancel(member.submission);
+            }
+            progress();
+          },
+        );
+      };
+    if (download)
+      download.onclick = async () => {
+        downloading = true;
+        progress();
+        try {
+          await downloadPdfs(pdfTasks(), async ({ job }, artifact) => {
+            if (!job) throw new Error(appMessage("artifactNotFound"));
+            const access = await issueAccess(fetcher, job.id);
+            return fetchRenderArtifact(
+              fetcher,
+              location.origin,
+              access.jobTicket,
+              artifact,
+            );
+          });
+        } catch (error) {
+          showError(
+            error instanceof UploadDiagnostic
+              ? new Error(upload.error(error))
+              : error,
+          );
+        } finally {
+          downloading = false;
+          progress();
+        }
+      };
+    const retryBatch = async (checking: boolean) => {
+      if (busy || admin?.running || form.closest("[data-readonly]")) return;
+      // Confirmation only reuses reserved slots. A separate retry spends free slots.
+      const slots = retrySlots() - (checking ? 0 : retained.size);
+      const targets = checking
+        ? members.filter(({ submission }) => retained.has(submission))
+        : members.filter(retryable);
+      if (slots <= 0 || !targets.length) return;
+      document.querySelector("#app-error")?.replaceChildren();
+      results.querySelector("#app-render-status")?.replaceChildren();
+      busy = true;
+      updateStart();
+      progress();
+      try {
+        await runBoundedBatch(
+          targets,
+          slots,
+          async ({ task, submission }) => {
+            try {
+              let ticket: ReturnType<typeof parseRender> | undefined;
+              if (submission.state.kind !== "accepted") {
+                if (!submission.job) return;
+                const request = (submission.retry ??= {
+                  jobId: submission.job.id,
+                  key: crypto.randomUUID(),
+                });
+                retained.set(submission, task);
+                showUnconfirmed(task, submission);
+                progress();
+                ticket = await retryTicket(fetcher, request.jobId, request.key);
+                submission.state = {
+                  kind: "accepted",
+                  source: submission.source ?? "",
+                  jobId: ticket.jobId,
+                };
+                delete submission.retry;
+                delete submission.job;
+                delete submission.canceled;
+              }
+              delete submission.previousResult;
+              const container = document.createElement("div");
+              submission.card.replaceChildren(container);
+              await run(
+                { task, submission, state: submission.state, container },
+                ticket,
+              );
+            } catch (error) {
+              if (submission.retry && retryRefused(error)) {
+                delete submission.retry;
+                if (submission.previousResult)
+                  submission.card.replaceChildren(submission.previousResult);
+                delete submission.previousResult;
+              }
+              if (!submission.retry) showError(error);
+            } finally {
+              if (holdsSlot(submission)) showUnconfirmed(task, submission);
+              else retained.delete(submission);
+              progress();
+            }
+          },
+          ({ submission }) => !holdsSlot(submission),
+        );
+      } finally {
+        busy = false;
+        updateStart();
+        progress();
+        refreshRecent();
+      }
+    };
+    if (retry) retry.onclick = () => retryBatch(false);
+    checkRetry.onclick = () => retryBatch(true);
+    progress();
+    function uploadCard({ task, submission, container }: Card) {
       const { bytes } = submission;
       container.className = "wait";
       container.innerHTML =
@@ -781,7 +1384,7 @@ export function installRender(
       required(container.children[1], "container.children[1]").innerHTML =
         `${escape(task.label)} <span class="small muted">${formatBytes(bytes.length)}</span>`;
       required(container.children[2], "container.children[2]").textContent =
-        appMessage("keepOpen");
+        multiple ? "" : appMessage("keepOpen");
 
       let sourcePromise = sources.get(bytes);
       if (!sourcePromise) {
@@ -794,15 +1397,20 @@ export function installRender(
 
     async function renderRequest({ task, submission }: Card, source: string) {
       // Retrying just one card must keep its original destination name.
-      const displayName = submission.multiple
-        ? `${name || appMessage("document")} - ${task.label}`
-        : name || task.label;
+      submission.extraFonts = !!selection?.fontIds?.length;
+      const displayName =
+        task.separate && !explicitName
+          ? documentName(task)
+          : submission.multiple
+            ? `${name || appMessage("document")} - ${task.label}`
+            : name || task.label;
       if (!projectId && submission.project?.displayName !== displayName)
         submission.project = await createProject(
           fetcher,
           submission,
           displayName,
         );
+      if (submission.canceled) throw new DOMException("Canceled", "AbortError");
       return JSON.stringify({
         sourceId: source,
         entrypoint: task.entrypoint,
@@ -837,12 +1445,17 @@ export function installRender(
         async (key, forget) => {
           const admitted = parseRender(
             await retryRenderCapacity(
-              () =>
-                json(fetcher, "/app/api/v1/render-tickets", {
+              () => {
+                if (submission.canceled && state.kind !== "unknown") {
+                  submission.state = { kind: "pending" };
+                  throw new DOMException("Canceled", "AbortError");
+                }
+                return json(fetcher, "/app/api/v1/render-tickets", {
                   method: "POST",
                   headers: { "Idempotency-Key": key },
                   body,
-                }),
+                });
+              },
               () => {
                 container.textContent = appMessage(
                   "taskServerBusyWaitingToRetry",
@@ -875,12 +1488,24 @@ export function installRender(
         Number(holdsSlot(b.submission)) - Number(holdsSlot(a.submission)),
     );
     let started = 0;
-    async function run(card: Card) {
+    async function run(card: Card, retried?: ReturnType<typeof parseRender>) {
       started++;
       const { task, submission, state, container } = card;
+      const stopped = () => {
+        if (!submission.canceled || submission.state.kind !== "pending")
+          return false;
+        submission.state = { kind: "finished" };
+        container.textContent =
+          task.label + " " + message("canceledBeforeStart");
+        return true;
+      };
+      delete submission.localError;
       try {
+        if (stopped()) return;
         const source =
-          state.kind === "pending" ? await upload(card) : state.source;
+          state.kind === "pending" ? await uploadCard(card) : state.source;
+        if (stopped()) return;
+        submission.source = source;
         const downloads = document.createElement("section");
         downloads.dataset.source = "";
         container.after(downloads);
@@ -891,7 +1516,12 @@ export function installRender(
           true,
         );
 
-        const { jobId, ticket } = await admit(card, source);
+        const { jobId, ticket } = retried
+          ? { jobId: retried.jobId, ticket: retried }
+          : await admit(card, source);
+        if (ticket) refreshRecent();
+        if (submission.canceled) void cancel(submission);
+        progress();
         container.className = "";
         const detailPath = `/app/jobs/${encodeURIComponent(jobId)}/`;
         const completion = followJob(
@@ -900,21 +1530,39 @@ export function installRender(
           container,
           task.label,
           ticket,
+          undefined,
+          "",
+          (job) => {
+            const changed = submission.job?.status !== job.status;
+            submission.job = job;
+            if (changed) progress();
+          },
+          submission.extraFonts,
         );
         const detail = document.createElement("a");
         detail.href = detailPath;
-        detail.textContent = appMessage("resultLink");
+        detail.textContent = multiple ? task.label : appMessage("resultLink");
         detail.title = jobDetails;
-        required(container.querySelector(".head .meta"), ".head .meta").prepend(
-          detail,
-        );
+        if (multiple) {
+          required(container.querySelector(".head h2"), "h2").replaceChildren(
+            detail,
+          );
+        } else {
+          required(
+            container.querySelector(".head .meta"),
+            ".head .meta",
+          ).prepend(detail);
+        }
         refreshDownloads?.();
         // A reload must not lose the other documents of a batch.
-        if (!submission.multiple && selected.length === 1)
+        if (!submission.multiple && !multiple)
           history.replaceState(null, "", detailPath);
 
-        if (await completion) submission.state = { kind: "finished" };
-        else {
+        if (await completion) {
+          submission.state = { kind: "finished" };
+          delete submission.canceled;
+        } else {
+          submission.localError = true;
           const notice = document.createElement("p");
           notice.textContent = appMessage("taskTheStatusCheckWasInterrupted", {
             task: task.label,
@@ -922,6 +1570,8 @@ export function installRender(
           container.append(notice);
         }
       } catch (error) {
+        if (stopped()) return;
+        submission.localError = true;
         if (submission.state.kind === "accepted") {
           showError(error);
           return;
@@ -951,26 +1601,33 @@ export function installRender(
           action.textContent = appMessage("freeStorage");
           container.append(action);
         } else if (selected.length === 1) container.append(sendAgain());
+      } finally {
+        progress();
       }
     }
     void runBoundedBatch(
       cards,
       slots,
-      run,
+      (card) => run(card),
       ({ submission }) => !holdsSlot(submission),
     )
       .catch(showError)
       .finally(() => {
         busy = false;
-        const waiting = cards[started];
+        progress();
+        const waiting =
+          cards[started] ??
+          (multiple
+            ? cards.find(({ submission }) => holdsSlot(submission))
+            : undefined);
         if (waiting) {
           const resume = sendAgain();
           resume.dataset.resumeBatch = "";
           waiting.container.after(resume);
         }
         updateStart();
-        void loadJobs(fetcher, recent, 5).catch(showError);
+        refreshRecent();
       });
   };
-  void loadJobs(fetcher, recent, 5).catch(showError);
+  refreshRecent();
 }

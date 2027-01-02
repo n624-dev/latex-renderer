@@ -357,6 +357,7 @@ class Preflight:
                     and stat.S_IMODE(entry.st_mode) == mode for entry, mode in ((parent, 0o750), (compat, 0o1770)))
                 and stat.S_IMODE(info.st_mode) == 0o440 and info.st_gid == self.gid
                 and os.path.samestat(info, COMPAT.lstat()), "Restore the protected host mutation layout first.")
+        self.rt.require_updater_journals_idle()
         # An unused helper may have no lock yet. Check busy hosts before creation.
         require(not (POLICY.parent / "host-policy-bootstrap.json").exists(), "Finish Updater bootstrap first.")
         require(not (POLICY.parent / "host-policy-installer.json").exists(),

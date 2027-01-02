@@ -153,4 +153,17 @@ export const fontDiffSchema = z.strictObject({
   pinned: fontChanges(pinnedFont, 16),
 });
 export type FontEvidence = z.infer<typeof fontEvidenceSchema>;
+
+export const renderFontReceiptPreference = "render-font-receipt-v1";
+export const renderFontReceiptSchema = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("recorded"),
+    items: z.array(pinnedFont.pick({ id: true, version: true })).max(16),
+  }),
+  z.strictObject({
+    status: z.enum(["not_recorded", "unavailable"]),
+    items: z.tuple([]),
+  }),
+]);
+export type RenderFontReceipt = z.infer<typeof renderFontReceiptSchema>;
 export type FontDiff = z.infer<typeof fontDiffSchema>;

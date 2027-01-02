@@ -92,6 +92,22 @@ export class SqliteConnectionStore
   implements ConnectionStore, DcrClientStore, AgentEnrollmentStore
 {
   readonly #database: DatabaseSync;
+  readonly #fontRequests = new Map<string, Set<AbortController>>();
+
+  watchFontRequest(id: string, request: AbortController) {
+    const requests = this.#fontRequests.get(id) ?? new Set<AbortController>();
+    requests.add(request);
+    this.#fontRequests.set(id, requests);
+    return () => {
+      requests.delete(request);
+      if (!requests.size) this.#fontRequests.delete(id);
+    };
+  }
+
+  #stopFontRequests(id: string) {
+    for (const request of this.#fontRequests.get(id) ?? []) request.abort();
+  }
+
   readonly oauth: TokenExchangeStore;
   readonly agentPairing: SqliteAgentPairing;
 
@@ -470,10 +486,16 @@ export class SqliteConnectionStore
     input: NewAuthorization,
     now: number,
     sealHttpsCredentials?: (authorizationId: string) => string,
+    stagedId?: string,
   ): ConnectionAuthorization {
-    return this.#transaction(() =>
-      this.#createAuthorization(input, now, sealHttpsCredentials),
-    );
+    return this.#transaction(() => {
+      if (
+        stagedId !== undefined &&
+        !this.#releaseHttpsRevocation(stagedId, now)
+      )
+        throw new Error("The HTTPS approval is no longer available");
+      return this.#createAuthorization(input, now, sealHttpsCredentials);
+    });
   }
 
   #createAuthorization(
@@ -683,7 +705,12 @@ export class SqliteConnectionStore
           input.instance.publicKey,
           input.mcpUrl,
         );
-      if (!existing) return false;
+      if (
+        !existing ||
+        (input.stagedId !== undefined &&
+          !this.#releaseHttpsRevocation(input.stagedId, now))
+      )
+        return false;
       this.#database
         .prepare(
           `
@@ -697,6 +724,7 @@ export class SqliteConnectionStore
           "UPDATE authorizations SET local_grant_id = ?, reauth_required = 0 WHERE id = ?",
         )
         .run(input.localGrantId, input.id);
+      this.#stopFontRequests(input.id);
       if (input.displayName)
         this.#profileFor(
           grant.instanceId,
@@ -757,6 +785,17 @@ export class SqliteConnectionStore
     `,
       )
       .all({ $now: now, $id: id ?? null }) as unknown as HttpsRevocation[];
+  }
+
+  /** Once delivery is due, the credentials can no longer be used. */
+  #releaseHttpsRevocation(id: string, now: number): boolean {
+    return (
+      this.#database
+        .prepare(
+          "DELETE FROM switch_https_revocations WHERE id = ? AND due_at > ?",
+        )
+        .run(id, now).changes === 1
+    );
   }
 
   refreshHttpsRevocation(item: HttpsRevocation, envelope: string): void {
@@ -877,6 +916,7 @@ export class SqliteConnectionStore
         UPDATE authorizations SET transport_id = ?, local_grant_id = ?, scopes = ? WHERE id = ?
       `,
       ).run(transportId, localGrantId, JSON.stringify(target.scopes), grant.id);
+      this.#stopFontRequests(grant.id);
       if (old.endpoint.kind === "https")
         db.prepare(
           `DELETE FROM transports WHERE id = ?
@@ -990,6 +1030,7 @@ export class SqliteConnectionStore
   }
 
   #revoke(id: string, now: number): boolean {
+    this.#stopFontRequests(id);
     const updated =
       this.#database
         .prepare(

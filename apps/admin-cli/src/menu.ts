@@ -4,8 +4,25 @@ import {
 } from "../../../packages/server-setup-core/src/retention-options.mjs";
 import { adminLabels as a, words as t, locale } from "./terminal.js";
 import { terminalText } from "../../../packages/server-setup-core/src/text-view.mjs";
+import { fontSaveHelp } from "./font-updates.js";
+import { fontsourceLabels } from "./system-status.js";
 import { auditMenuOptions } from "./audit.js";
-import { createInterface } from "node:readline/promises";
+import {
+  chooseTerminal,
+  actionQuestion,
+  writeReviewFields,
+  menuBack,
+  interrupted,
+  readMenuAnswer,
+  writeMenuLine,
+} from "../../../packages/server-setup-core/src/terminal-picker.mjs";
+import {
+  pickFields,
+  roleLabel,
+  pickAdmin,
+  cancelled,
+  type PickerContext,
+} from "./picker.js";
 import { Writable } from "node:stream";
 import { humanText } from "./messages.js";
 import type { Command } from "commander";
@@ -62,6 +79,7 @@ export async function openAdminMenu(
   program: Command,
   loadRenderEngines: (signal: AbortSignal) => Promise<readonly string[]>,
   loadSettings?: (signal: AbortSignal) => Promise<string>,
+  ctx?: PickerContext,
 ): Promise<AdminMenuInvocation | undefined> {
   let hidden = false;
   const output = new Writable({
@@ -70,42 +88,49 @@ export async function openAdminMenu(
       else process.stdout.write(chunk, done);
     },
   });
-  const controller = new AbortController();
-  const line = createInterface({
-    input: process.stdin,
-    output,
-    terminal: true,
-    historySize: 0,
-  });
-  line.on("SIGINT", () => controller.abort());
-  line.on("close", () => controller.abort());
+  const controller = ctx?.menu?.controller ?? new AbortController();
+  const abort = () => controller.abort();
+  process.on("SIGINT", abort);
   try {
     return await chooseAdminInvocation(
       program,
       {
         write: (text) => process.stdout.write(text),
         ask: async (prompt, secret = false) => {
-          if (!secret)
-            return line.question(prompt, { signal: controller.signal });
-          process.stdout.write(prompt);
-          hidden = true;
+          if (secret) process.stdout.write(prompt);
+          hidden = secret;
           try {
-            return await line.question("", { signal: controller.signal });
+            const answer = await readMenuAnswer(
+              process.stdin,
+              output,
+              undefined,
+              secret ? "" : prompt,
+              controller.signal,
+            );
+            if (answer === undefined && ctx?.menu) throw menuBack;
+            if (answer == null) throw cancelled;
+            return answer;
           } finally {
             hidden = false;
-            process.stdout.write("\n");
+            if (secret) process.stdout.write("\n");
           }
         },
       },
       terminalDisplayLocale(process.env) === "ja",
       () => loadRenderEngines(controller.signal),
       loadSettings && (() => loadSettings(controller.signal)),
+      ctx,
     );
   } catch (error) {
-    if (!controller.signal.aborted) throw error;
+    if (
+      !controller.signal.aborted &&
+      error !== cancelled &&
+      error !== interrupted
+    )
+      throw error;
     return undefined;
   } finally {
-    line.close();
+    process.off("SIGINT", abort);
   }
 }
 
@@ -115,6 +140,7 @@ export async function chooseAdminInvocation(
   japanese: boolean,
   loadRenderEngines?: () => Promise<readonly string[]>,
   loadSettings?: () => Promise<string>,
+  ctx?: PickerContext,
 ): Promise<AdminMenuInvocation | undefined> {
   const message = japanese
     ? {
@@ -128,7 +154,6 @@ export async function chooseAdminInvocation(
         invalidList:
           "引用符が閉じていないか、末尾のバックスラッシュの後に文字がありません。\n",
         advanced: "任意の設定を指定しますか？ [y/N] ",
-        confirm: "この操作を実行しますか？ [y/N] ",
         apiKey: "管理用APIキー（非表示）: ",
         password: "パスワード（非表示）: ",
       }
@@ -143,7 +168,6 @@ export async function chooseAdminInvocation(
           invalidChoice: a.selectAnOption + "\n",
           invalidList: t.invalidList + "\n",
           advanced: t.options + " (" + t.optional + ")? [y/N] ",
-          confirm: t.confirm + "? [y/N] ",
           apiKey: a.auditAdminKey + " (" + t.secret + "): ",
           password: a.password + " (" + t.secret + "): ",
         }
@@ -157,30 +181,41 @@ export async function chooseAdminInvocation(
           invalidChoice: "Choose a listed value.\n",
           invalidList: "Unclosed quote or trailing backslash.\n",
           advanced: "Set optional fields? [y/N] ",
-          confirm: "Run this operation? [y/N] ",
           apiKey: "Admin API key (hidden): ",
           password: "Password (hidden): ",
         };
   const ask = async (prompt: string) => (await terminal.ask(prompt)).trim();
   const confirm = async (prompt: string) =>
-    /^y(?:es)?$/i.test(await ask(prompt));
+    (await terminal.ask(prompt)) === "y";
   async function select(
     command: Command,
     path: string[],
   ): Promise<{ command: Command; path: string[] } | undefined> {
     if (command.commands.length === 0) return { command, path };
+    const resume = ctx?.menu?.parent.shift();
+    if (resume) {
+      const child = command.commands.find((item) => item.name() === resume);
+      if (child) {
+        const selected = await select(child, [...path, resume]);
+        if (selected) return selected;
+      }
+    }
     for (;;) {
-      terminal.write(
-        `\n${path.length === 0 ? message.title : path.join(" ")}\n`,
-      );
+      if (!ctx)
+        terminal.write(
+          `\n${path.length === 0 ? message.title : path.join(" ")}\n`,
+        );
+      const labels: string[] = [];
       for (const [index, child] of command.commands.entries()) {
         const description =
           path.length === 1 && path[0] === "tex" && child.name() === "history"
             ? humanText("texHistory")
             : child.description();
-        terminal.write(
-          `  ${index + 1}. ${child.name()}${description ? `  ${description}` : ""}\n`,
-        );
+        labels.push([child.name(), description].filter(Boolean).join("  "));
+        if (!ctx)
+          terminal.write(
+            `  ${index + 1}. ${child.name()}${description ? `  ${description}` : ""}\n`,
+          );
       }
       // Subcommands keep their numbers; the parent's own operation follows.
       // A parent with positional arguments is only reachable through its
@@ -191,14 +226,27 @@ export async function chooseAdminInvocation(
         command.registeredArguments.length === 0;
       if (runnable) {
         const description = command.description();
-        terminal.write(
-          `  ${command.commands.length + 1}. ${message.runCommand}${description ? `  ${description}` : ""}\n`,
-        );
+        labels.push(message.runCommand);
+        if (!ctx)
+          terminal.write(
+            `  ${command.commands.length + 1}. ${message.runCommand}${description ? `  ${description}` : ""}\n`,
+          );
       }
-      terminal.write(
-        `  0. ${path.length === 0 ? message.exit : message.back}\n`,
-      );
-      const input = await ask("> ");
+      if (!ctx)
+        terminal.write(
+          `  0. ${path.length === 0 ? message.exit : message.back}\n`,
+        );
+      const index = ctx
+        ? await chooseTerminal(
+            ctx.io,
+            path.join(" ") || message.title,
+            labels,
+            path.length ? message.back : message.exit,
+            locale,
+          )
+        : undefined;
+      if (index === null) throw cancelled;
+      const input = ctx ? String((index ?? -1) + 1) : await ask("> ");
       if (input === "0" || input === "") return undefined;
       if (runnable && input === String(command.commands.length + 1))
         return { command, path };
@@ -244,6 +292,23 @@ export async function chooseAdminInvocation(
     required: boolean,
     showWords = false,
   ) {
+    if (ctx) {
+      const index = await chooseTerminal(
+        ctx.io,
+        label,
+        [
+          ...options.map(([word, name]) =>
+            showWords ? name + " " + word : name,
+          ),
+          ...(required ? [] : [message.optional]),
+        ],
+        message.back,
+        locale,
+      );
+      if (index === undefined && ctx.menu) throw menuBack;
+      if (index == null) throw cancelled;
+      return options[index]?.[0];
+    }
     terminal.write(
       options
         .map(
@@ -273,14 +338,20 @@ export async function chooseAdminInvocation(
   const selection = await select(program, []);
   if (selection === undefined) return undefined;
   const { command: selected, path } = selection;
+  if (ctx?.menu) {
+    ctx.menu.parent = selected.commands.length ? path : path.slice(0, -1);
+    delete ctx.menu.link;
+  }
 
   if (
     loadSettings &&
     ["system config set", "system config reset"].includes(path.join(" "))
   )
     terminal.write(await loadSettings());
+  const fields = ctx ? pickFields(selected, path.join(" ")) : undefined;
   const positions: string[] = [];
   for (const item of selected.registeredArguments) {
+    if (fields?.positional) continue;
     const key = positions[0];
     const choices =
       key &&
@@ -319,20 +390,25 @@ export async function chooseAdminInvocation(
   )
     chain.unshift(command);
   const flags: string[] = [];
+  const filterTargets: string[] = [];
   const flagsByCommand = new Map<Command, string[]>(
     chain.map((command) => [command, []]),
   );
   let secretPrompt: string | undefined;
   const approval = path.join(" ") === "users requests approve";
-  if (approval) terminal.write(humanText("providerEmail") + "\n");
   const approvalOption =
-    approval && (await confirm(humanText("linkExisting") + "? [y/N] "))
+    approval &&
+    (await confirm(
+      actionQuestion(a.linkExisting || "Link to an existing account", locale) +
+        " [y/N] ",
+    ))
       ? "--user"
       : "--role";
   const options = chain.flatMap((command) =>
     command.options
       .filter(
         (option) =>
+          !fields?.flags.includes(option.attributeName()) &&
           !option.hidden &&
           option.long !== "--yes" &&
           (!approval || option.long === approvalOption),
@@ -378,6 +454,44 @@ export async function chooseAdminInvocation(
       !flags.includes("--render")
     )
       continue;
+    if (
+      ctx &&
+      ["--user", "--service-account-id", "--source-id"].includes(flag)
+    ) {
+      const group =
+        flag === "--user"
+          ? "users"
+          : flag === "--source-id"
+            ? "sources"
+            : "service-accounts";
+      const choice = await pickAdmin(
+        ctx,
+        group,
+        selected.name(),
+        [],
+        !valueRequired(command, option),
+        approval ? "users approve" : group + " filter",
+      );
+      if (choice.id) {
+        if (approval && ctx.menu) ctx.menu.link = choice;
+        if (!approval) filterTargets.push(choice.target);
+        if (!approval && fields?.enabled) writeMenuLine(ctx.io, choice.target);
+        push(command, flag + "=" + choice.id);
+      }
+      continue;
+    }
+    if (ctx && approval && flag === "--role") {
+      const value = await chooseOption(
+        a.role || "Role",
+        ["user", "admin", "owner"].map(
+          (word) => [word, roleLabel(word)] as const,
+        ),
+        true,
+      );
+      if (!value) throw cancelled;
+      push(command, flag + "=" + value);
+      continue;
+    }
     if (path[0] === "audit") {
       if (flag === "--result" || flag === "--view") continue;
       const options = auditMenuOptions(flag);
@@ -434,7 +548,36 @@ export async function chooseAdminInvocation(
       push(command, `${flag}${value}`);
     }
   }
-  if (userLimit) {
+  if (ctx && !fields?.enabled) {
+    for (const value of [...positions, ...filterTargets])
+      writeMenuLine(ctx.io, value);
+    const labels: Record<string, string> = {
+      role: a.role || "Role",
+      "display-name": a.displayName || "Display name",
+      email: a.email || "Email",
+      authentication: a.authentication || "Authentication",
+      "login-name": a.loginName || "Login name",
+      subject: t.signInSourceId,
+      "preferred-username":
+        a.usernameAtTheIdentityProviderOptional || "Username at provider",
+      "email-at-provider": a.email || "Email",
+    };
+    const rows: string[][] = [];
+    for (const flag of flags) {
+      const match = /^--([^=]+)=([\s\S]*)$/.exec(flag);
+      const label =
+        match?.[1] && Object.hasOwn(labels, match[1])
+          ? labels[match[1]]
+          : undefined;
+      if (label)
+        rows.push([
+          label,
+          match?.[1] === "role" ? roleLabel(match[2]) : (match?.[2] ?? ""),
+        ]);
+    }
+    writeReviewFields(ctx.io, rows);
+  }
+  if (userLimit && (!ctx || !filterTargets.length)) {
     const scoped = flags.find((flag) => flag.startsWith("--user="));
     terminal.write(
       (scoped ? terminalText(scoped) : humanText("hostSetting")) + "\n",
@@ -453,8 +596,25 @@ export async function chooseAdminInvocation(
         : humanText("returnToHostDefault")) + "\n",
     );
   }
-  if (!(await confirm(message.confirm))) return undefined;
-  if (selected.options.some((option) => option.long === "--yes"))
+  if (path.join(" ") === "system set-font-updates")
+    terminal.write(fontSaveHelp.join("\n") + "\n");
+  if (!fields?.enabled && path.join(" ") === "system confirm-fontsource")
+    terminal.write(fontsourceLabels.fontsourceRisk + "\n");
+  if (
+    !fields?.enabled &&
+    path.join(" ") !== "system preview-fontsource" &&
+    !(await confirm(
+      actionQuestion(
+        selected.description() || path.join(" "),
+        japanese ? "ja" : locale,
+      ) + " [y/N] ",
+    ))
+  )
+    return undefined;
+  if (
+    !fields?.enabled &&
+    selected.options.some((option) => option.long === "--yes")
+  )
     push(selected, "--yes");
   const args = [
     ...chain.flatMap((command) => [

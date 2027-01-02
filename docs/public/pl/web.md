@@ -4,10 +4,10 @@ category: Aplikacja internetowa
 title: Konwersja dokumentów w przeglądarce
 description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcześniejszych konwersji.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "8caa943b4e7e"
-translatedFrom: "c5350b2aeec2"
+revision: "c34882b990f7"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -28,9 +28,27 @@ Wybierz folder lub ZIP i kliknij **Prześlij bez konwersji**, aby zapisać tymcz
 
 Do limitu trzech zadań wliczają się też te o nieznanym stanie. Jeśli dokumenty czekają, po przywróceniu połączenia wybierz **Wyślij ponownie**. Przeglądarka wznowi sprawdzanie przyjętych zadań.
 
-Aby użyć innego silnika niż LuaLaTeX, wybierz go w **Miejsce zapisu i opcje wyjściowe → Silnik**. [Środowisko renderowania](/app/environment/) pokazuje dostępne silniki i wyniki weryfikacji PDF, SVG oraz położenia SVG. pLaTeX i upLaTeX wymagają kolekcji japońskiej na serwerze.
+Jeśli na telefonie konwertujesz kilka dokumentów osobno, w wierszu nieudanej konwersji otwórz **Więcej działań** i wybierz **Wybierz poprawione pliki**.
 
-**[Dodatkowe czcionki](/app/fonts/)** — Podczas przesyłania podaj wersję, nazwę i pełną treść licencji. Wybierz czcionki w opcjach konwersji lub podczas zapisywania wersji w edytorze. Tylko administratorzy mogą je udostępniać. Wymagany LuaLaTeX lub XeLaTeX. Czcionki zmienne wymagają LuaLaTeX. Do 16 plików i łącznie 64 MiB. Zapisz wersję, aby użyć czcionek w następnym podglądzie. Istniejące zadania zachowają tę wersję. Wyłączenie blokuje nowe konwersje. Nie można usunąć czcionki używanej przez zadanie lub zapisaną wersję.
+Aby użyć innego silnika niż LuaLaTeX, wybierz go w **Miejsce zapisu i opcje wyjściowe → Silnik**. [Środowisko renderowania](/app/environment/) pokazuje dostępne silniki i wyniki weryfikacji PDF i SVG. pLaTeX i upLaTeX wymagają kolekcji japońskiej na serwerze.
+
+**Sprawdź czcionki** Otwórz przesłane źródło lub menu zapisanej wersji. Kontrola używa wybranego silnika i czcionek. Nie pobiera ani nie zastępuje czcionek. Zapisz zmiany jako nową wersję. **Przykładowy tekst (opcjonalnie)** Wpisz do 32 znaków. Niektóre znaki, np. emoji, liczą się podwójnie. Sama rejestracja nie potwierdza wczytania, kształtowania glifów ani osadzenia w PDF. Sprawdź dziennik i PDF.
+
+**[Czcionki](/app/fonts/)** Sprawdź zajęte miejsce. Wybierz nazwę, aby zobaczyć odmiany, datę dodania i licencję. Przed udostępnieniem sprawdź ograniczenia osadzania każdej odmiany.
+
+W [panelu zarządzania czcionkami](/admin/fonts/) rozwiń wiersz aktualizacji automatycznych, aby zobaczyć historię dodanej przez siebie czcionki udostępnionej. Pozostałe historie aktualizacji znajdziesz pod listą. Czcionki należące do zwykłych użytkowników nie są aktualizowane co tydzień.
+
+**Jeśli odłożono usunięcie** Serwer zachował starą wersję. Przed kolejną próbą sprawdzi, czy można ją bezpiecznie usunąć.
+
+Wybierz dozwolone źródło. W Google Fonts i Fontsource wyszukaj nazwę. W Fontsource wybierz podzbiór. Użyta zostanie najnowsza wersja w formacie WOFF2. W GitHub Releases wpisz `owner/repository` i wybierz plik. Domyślnie wybrana jest najnowsza stabilna wersja. Przesyłanie plików wymaga osobnego uprawnienia.
+
+Wszystkie style i powiązane rodziny są dodawane razem. Wybierz czcionki w opcjach konwersji lub podczas zapisywania wersji w edytorze. Wymagany LuaLaTeX lub XeLaTeX. Czcionki zmienne wymagają LuaLaTeX. Wybierz do 16 grup. Łączny limit dla wszystkich stylów to 64 pliki i 64 MiB. Zapisz wersję, aby użyć czcionek w następnym podglądzie. Istniejące zadania zachowają tę wersję. Wyłączenie blokuje nowe konwersje. Nie można usunąć czcionki używanej przez zadanie lub zapisaną wersję. Po usunięciu projektu jego wersje nie blokują już usunięcia czcionki.
+
+Przed ponowną konwersją sprawdź nazwy plików i wersje przypiętych czcionek w wyniku lub w menu historii. Pierwotny PDF pozostaje bez zmian. Bieżące wersje nie zastępują tych, których nie można potwierdzić. Szczegóły konwersji pokazują również rodzinę i styl czcionki, jeśli te informacje są dostępne. Czcionki użyte w PDF znajdziesz w szczegółach tworzenia.
+
+Przesłane czcionki są prywatne. Tylko administratorzy mogą udostępniać własne czcionki. Inni użytkownicy mogą odczytać oryginał przez TeX. Udostępniaj tylko wtedy, gdy wolno rozpowszechniać plik.
+
+Przed udostępnieniem sprawdź warunki każdego pliku. Wyświetlony zakaz nie blokuje tej czynności. Administrator musi ustalić, czy udostępnianie jest dozwolone.
 
 ## Edycja dokumentu w przeglądarce {#ブラウザーで文書を編集する}
 
@@ -57,6 +75,8 @@ Początkowo powstaje tylko podgląd PNG pierwszej strony. Kolejne są generowane
 
 ## Otwieranie wcześniejszych dokumentów i wyników {#以前の文書や結果を開く}
 
+Godziny są podane w strefie czasowej przeglądarki. Przy zmianie czasu porównaj znak ① lub ② obok godziny z oznaczeniami pod nagłówkiem.
+
 - **[Historia](/app/history/)** pokazuje postęp i pliki wynikowe. Do tej samej strony wyników możesz wrócić po zamknięciu przeglądarki.
 - W sekcji **[Projekty](/app/projects/)** znajdziesz zapisane dokumenty i rewizje. Aby ponownie przetworzyć wcześniejsze źródła, otwórz rewizję i kliknij **Konwertuj ponownie**.
 - Otwórz [Miejsce](/app/storage/) w menu konta. Na początku listy są największe wyniki. Przed wybraniem wyników do usunięcia możesz też posortować je od najnowszych lub od najstarszych. Najpierw zapisz dane bez projektu.
@@ -68,7 +88,7 @@ Otwórz konwersję w historii. Szczegóły pokazują czas etapów i oznaczają p
 
 Nazwy, osadzenie i podzbiory czcionek w PDF są porównywane oddzielnie od zarejestrowanych wersji przypiętych do każdego zadania. Nowa kontrola się nie rozpoczyna. Brakujące lub niepełne wpisy są pomijane.
 
-Właściciel widzi powód i termin przechowywania w szczegółach projektu oraz konwersji. Przed zapisem zmiany sprawdź w podglądzie, ile wyników wygaśnie od razu.
+Właściciel widzi powód i termin przechowywania w szczegółach projektu oraz konwersji. Przed zapisaniem wybierz **Sprawdź zmiany**. Porównaj obecny i nowy termin dla wybranego wyniku. Jeśli jakieś wyniki wygasną od razu, zobaczysz ich liczbę.
 
 Otwórz projekt dla nowych konwersji lub szczegóły jednego niechronionego wyniku. W polu **Czas przechowywania (godziny)** wpisz liczbę całkowitą z podanego zakresu lub wybierz **Dziedzicz czas przechowywania**. Wynik dziedziczy czas z projektu. Na stronie pamięci nie można usuwać wersji końcowych ani wyników zachowanych oddzielnie.
 

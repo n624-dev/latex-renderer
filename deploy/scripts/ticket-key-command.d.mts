@@ -5,6 +5,8 @@ export function ticketCommand(
   args: string[],
   print: (message: string) => void,
   run?: Run,
+  review?: () => Promise<string | undefined>,
+  io?: import("../../packages/server-setup-core/src/terminal-picker.mjs").MenuTerminal,
 ): Promise<number>;
 export function ticketMenu(
   io: {

@@ -1,5 +1,7 @@
-import { observeStatus, publicStatus } from "../services/audit-operations.js";
+import { observeStatus } from "../services/audit-operations.js";
 import { createConnection } from "node:net";
+import { readFileSync } from "node:fs";
+import { processIdentity } from "../../../../deploy/scripts/management-work.mjs";
 import { Hono } from "hono";
 import { z } from "zod";
 import { adminMutationReasonSchema } from "@latex-renderer/contracts";
@@ -7,6 +9,63 @@ import { AppError, nowIso } from "@latex-renderer/shared";
 import { requireOwnerActor } from "../auth/actor.js";
 import type { AdminDependencies } from "../types.js";
 import { parse, readJson } from "./helpers.js";
+
+const failureReason = z.enum([
+  "insufficient_space",
+  "timeout",
+  "mismatch",
+  "key",
+  "conflict",
+  "data_growth",
+  "other",
+]);
+const automaticStart = z.iso.datetime({ precision: 3 });
+
+// Keep control diagnostics out of the public response, including nested fields.
+const unitStatus = z.object({ active: z.string(), result: z.string() });
+const nextRun = z.string().nullable().optional();
+const statusFields = z.object({
+  backup: unitStatus,
+  verification: unitStatus,
+  automaticVerification: z
+    .enum(["after_backup", "waiting", "no_key", "disabled", "unknown"])
+    .optional()
+    .catch(undefined),
+  verificationOutcome: z
+    .enum(["succeeded", "failed"])
+    .optional()
+    .catch(undefined),
+  latestVerification: z
+    .object({ archive: z.string(), verifiedAt: z.string() })
+    .nullable(),
+  nextRuns: z
+    .object({ backup: nextRun, verification: nextRun, cleanup: nextRun })
+    .optional(),
+  backupFailure: z.unknown().optional(),
+  nextBackupAt: z.unknown().optional(),
+});
+
+function publicBackupStatus(
+  value: object,
+  action: "status" | "create" | "verify",
+) {
+  const status = statusFields.safeParse(value);
+  if (!status.success) throw unavailable();
+  const { backupFailure, nextBackupAt, ...base } = status.data;
+  if (action !== "status") return base;
+  const unit = base.backup;
+  // While a new invocation runs, its result may already have reset to success.
+  const canReport =
+    ["failed", "active", "activating", "deactivating"].includes(unit.active) ||
+    (unit.active === "inactive" &&
+      !["success", "unknown"].includes(unit.result));
+  return {
+    ...base,
+    ...(canReport &&
+      failureReason.safeParse(backupFailure).success && { backupFailure }),
+    ...(automaticStart.safeParse(nextBackupAt).success && { nextBackupAt }),
+  };
+}
 
 function backupOperationId(value: object, action: string) {
   const info = z
@@ -116,11 +175,33 @@ function requestRetention(
   return requestBackup(timeoutMs, `retention ${JSON.stringify(options)}`, true);
 }
 
+export interface RetirementGuard {
+  current(): boolean;
+  release(): void;
+}
+
+function liveHolder(pid: number, start: string) {
+  try {
+    const state = /^State:\s+(\w)/m.exec(
+      readFileSync(`/proc/${pid}/status`, "utf8"),
+    )?.[1];
+    return (
+      !!state &&
+      !["X", "Z"].includes(state) &&
+      processIdentity(pid)?.start === start
+    );
+  } catch {
+    return false;
+  }
+}
+
 function requestBackup(
   timeoutMs: number,
   action: string,
   retention = false,
+  hold?: (guard: RetirementGuard) => void,
 ): Control {
+  const started = performance.now();
   const socket = createConnection("/run/latex-renderer-backup-control.sock");
   const closed = new Promise<void>((resolve) => {
     // The service cannot run longer than this, even if the caller gave up.
@@ -137,6 +218,35 @@ function requestBackup(
     const finish = (result?: object) => {
       if (settled) return;
       settled = true;
+      if (result && hold) {
+        const parsed = z
+          .object({
+            holder: z.object({
+              pid: z.int().positive(),
+              start: z.string().regex(/^\d+$/),
+            }),
+          })
+          .safeParse(result);
+        if (parsed.success) {
+          const { pid, start } = parsed.data.holder;
+          // Leave ample time before systemd's 60-second service limit.
+          // Recheck the actual holder even while SQLite blocks event delivery.
+          hold({
+            current: () =>
+              !socket.destroyed &&
+              socket.writable &&
+              !socket.readableEnded &&
+              performance.now() - started < 30000 &&
+              liveHolder(pid, start),
+            release: () => {
+              socket.end();
+            },
+          });
+          resolve(result);
+          return;
+        }
+        result = undefined;
+      }
       if (result) resolve(result);
       else reject(unavailable());
       socket.end();
@@ -205,8 +315,15 @@ export function createBackupControls(minFreeStorageBytes: number) {
   return {
     change,
     changeQueue,
-    status: () =>
-      read("status", (timeoutMs) => requestBackup(timeoutMs, "status")),
+    verifyLatest: () =>
+      change((timeoutMs) => requestBackup(timeoutMs, "verify")),
+    // Retirement must not join a request started before exclusive admission.
+    status: (hold?: (guard: RetirementGuard) => void) =>
+      hold
+        ? readQueue((timeoutMs) =>
+            requestBackup(timeoutMs, "status retirement", false, hold),
+          )
+        : read("status", (timeoutMs) => requestBackup(timeoutMs, "status")),
     retention: (proposedPolicy?: z.infer<typeof limits>) =>
       read(`retention ${JSON.stringify(proposedPolicy)}`, (timeoutMs) =>
         requestRetention(timeoutMs, minFreeStorageBytes, proposedPolicy),
@@ -222,7 +339,7 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
     await requireOwnerActor(deps, c, "admin:system:read");
     const value = await status();
     observeStatus(deps, "backup", value);
-    return c.json(publicStatus(value));
+    return c.json(publicBackupStatus(value, "status"));
   });
   for (const action of ["create", "verify"] as const) {
     router.post(`/${action}`, async (c) => {
@@ -239,7 +356,7 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
         result: "requested",
       });
       observeStatus(deps, "backup", status);
-      return c.json(publicStatus(status), 202);
+      return c.json(publicBackupStatus(status, action), 202);
     });
   }
   router.get("/retention", async (c) => {

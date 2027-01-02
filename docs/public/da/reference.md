@@ -4,10 +4,10 @@ category: Drift og udvikling
 title: Reference til drift og udvikling
 description: Find oplysninger om lagring og gendannelse af klientoutput, MCP-godkendelse og migrering.
 navOrder: 90
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "4f8d061f1376"
-translatedFrom: "f43191573d43"
+revision: "3d2934a84fa3"
+translatedFrom: "568277fbfeac"
 ---
 
 ## Gem og gendan resultater {#成果物の保存-復旧の仕様}
@@ -228,6 +228,8 @@ Editoren understøtter engelsk, japansk, forenklet kinesisk, koreansk, spansk, p
 ## Revisionslog {#監査ログ}
 
 Administration viser aktør, mål og resultat for hver handling. Detaljerne viser begge tidspunkter. Manglende resultat betyder ikke fejl.
+
+Som ejer kan du filtrere revisionsloggen efter mislykkede sikkerhedskopieringer. Hvis serveren har bekræftet, at datamængden voksede under sikkerhedskopieringen, vises årsagen ved siden af resultatet.
 
 `GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
 

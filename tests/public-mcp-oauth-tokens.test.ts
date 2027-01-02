@@ -88,6 +88,37 @@ function refreshForm(token: string, scope?: string) {
 }
 
 describe("public OAuth grants and token rotation", () => {
+  it("requires a separate verified font choice even when explicitly requested", () => {
+    using store = disposableStore();
+    const { tokens, auth, form } = setup(store.value, () => start);
+    const params = new URLSearchParams(request);
+    params.set("scope", "mcp:fonts:prepare");
+    const requested = validateOAuthAuthorizationRequest(
+      params,
+      client,
+      resource,
+    );
+    const session = tokens.beginConsent(requested, {
+      lifetimeMs: 500,
+      capacity: 5,
+    });
+    expect(() =>
+      tokens.completeConsent(session, requested, auth.id, requested.scopes),
+    ).toThrow("exceeds");
+    const first = tokens.exchangeCode(client.id, form);
+    expect(() =>
+      tokens.refresh(
+        client.id,
+        refreshForm(first.refresh_token, "mcp:fonts:prepare"),
+      ),
+    ).toThrow();
+    const rotated = tokens.refresh(client.id, refreshForm(first.refresh_token));
+    expect(tokens.authenticate(rotated.access_token)?.scopes).toEqual([
+      "mcp:read",
+      "mcp:render",
+    ]);
+  });
+
   it("binds the request and final consent to the starting browser", () => {
     using store = disposableStore();
     let now = start;

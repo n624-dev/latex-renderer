@@ -4,10 +4,10 @@ category: Yapay zekâ ve MCP
 title: Yapay zekâ bağlantıları (Bu site)
 description: Remote MCP’yi OAuth ile bağlayın veya yerel dosyalarda doğrudan çalışmak için Local MCP kullanın.
 navOrder: 45
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "b5a9e3870760"
-translatedFrom: "604efe4c6957"
+revision: "a9dc1f39e797"
+translatedFrom: "62b7e0f30181"
 ---
 
 Bu sitede hesabınız varsa aşağıdaki adımları izleyin. [Yapay zekâ bağlantıları (Kendi sunucunuz)](/tr/docs/ai-connections/)
@@ -33,6 +33,7 @@ Varsayılan izinler `mcp:read` ve `mcp:render` seçenekleridir.
 - **Belge oluşturma, düzenleme ve dönüştürme** (`mcp:render`) — Belgeye dosya da ekleyebilir ve belgeden dosya silebilir.
 - **Dönüştürmeleri durdurmaya izin ver** (`mcp:cancel`) — Sırada bekleyen ve devam eden dönüştürmeleri durdurabilir.
 - **Projelerin ve dönüştürme sonuçlarının silinmesine izin ver** (`mcp:delete`) — Revizyonları da silebilir, sonuçların saklama süresini ve son sürümü değiştirebilir.
+- **Kişisel yazı tiplerini indirmeye ve kaydetmeye izin ver** (`mcp:fonts:prepare`) — Uygulama Google Fonts ve diğer kaynaklarda yazı tipi arayıp kişisel kullanımınız için ekleyebilir. Bu seçeneği işaretlemezseniz ilgili araçlar listede görünmez. Varsayılan olarak kapalıdır.
 
 Renderer’da görevleri iptal etme ve kayıtlı projelerle sonuçları silme izinlerini ayrı ayrı seçin. İkisi de başlangıçta kapalıdır. Silme için okuma veya işleme izni gerekir. Bu izni aynı anda verebilirsiniz. İzin eklemek için yeniden bağlanın. Yalnızca izin verilen araçlar listelenir. Liste eskiyse uygulamada yenileyin. Bir izin seçmeniz istenirse geri dönüp birini seçin.
 
@@ -156,6 +157,7 @@ PDF ve SVG üretmek, hataları incelemek, sayfaları görmek ve kullanılabilir 
 > - **Kimlik ve izinler.** `get_profile` yalnızca giriş yapan kullanıcının sabit, içeriği anlam taşımayan kimliğini döndürür. Belirteç yenilenince veya yeniden bağlanılınca değişmez, e-posta ve görünen adı içermez. Her araç OAuth kapsamlarını listede bildirir ve çağrıldığında denetler.
 > - **Projeler ve revizyonlar.** Hedefi `create_project` ile oluşturun ve hazırlanmış girdiyi `attach_project_revision` ile sabit revizyon olarak kaydedin. `update_project_file` veya `delete_project_file` ile düzenleyerek önceki revizyonu koruyup yeni girdiyle revizyonu birlikte kaydedin. `render_project_revision` geçmişe bağlanan dönüştürme işini oluşturur. Kullanıcının projeleri web, CLI ve genel API ile ortaktır. Bu akışı geçici girdiler ve işlerle birlikte kullanabilirsiniz. Yalnızca kullanıcı açıkça isterse silin.
 > - **Erken PDF ve SVG’yi yeniden deneme.** PDF kesinleştiğinde indirin. `stages.pdf` ve `stages.svg` aşamaları, iş durumu da genel sonucu bildirir. Yalnızca SVG başarısızsa `retry_svg_render` PDF’yi, iş kimliğini ve girdiyi koruyarak çıkarmayı yineler. Bir isteği yeniden gönderirken aynı `idempotencyKey`, yeni bir denemede farklı bir değer kullanın. İlk deneme dahil en fazla 8 deneme yapılabilir, PDF’nin saklama süresi uzamaz. Denetim noktası olmayan eski işler için `retry_render` kullanın. `get_render_diagnostics` içinde `stage` değerini `pdf` veya `svg` yaparak her aşamanın günlüğünü okuyun. Belirtilmezse SVG hatası önceliklidir.
+> - **`create_render`** `inlineSource` (kısa LaTeX) işlenir. Kullanıcının kendi `sourceId` değeri veya sahibine özel `sourceRef` de kabul edilir. Yerel dosya sistemi yolları kabul edilmez. `inlineSource` en fazla 65.536 bayt UTF-8 TeX kabul eder. Daha büyük girdiler veya birden çok dosya için `create_source` veya parçalı yükleme gerekir. `outputs` isteğe bağlı bir dizidir, varsayılanı `["pdf"]`. `pdf` zorunlu, `svg` isteğe bağlıdır. Tekrara izin verilmez.
 > - `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` için aynı girdileri ve `idempotencyKey` değerini 24 saat içinde yineleyerek sonucu alın. Ardından yedinci güne kadar `IDEMPOTENCY_EXPIRED` döner. Yeni işlem için yeni anahtar kullanın. Kaynak duruyorsa `retry_render` süresi dolmuş işlerde de çalışır. `STORAGE_PRESSURE` (`503`) durumunda yer açın.
 > - **Önizlemeler ve kaynaklar.** Başlangıçta ilk sayfa üretilir. Ek sayfaları `get_render_preview` veya önizleme kaynağından isteyin. Hazırlanıyorsa aynı işi ve sayfayı yeniden isteyin. Tüm sayfaları önceden üretilmiş eski işler de desteklenir. `previewPages` ve PDF’nin `pageCount` alanı toplamı gösterir. Dosya listesi yalnızca var olan dosyaların gerçek boyut ve SHA-256 değerlerini döndürür. Uyumlu istemciler tam PDF, günlük ve SVG’leri kaynaklardan indirir. [MCP sonuçları ve kaynakları](/tr/docs/reference/#mcpの結果とresource) bölümüne bakın.
 > - **Akış ve ortam araması.** Web’i açmadan `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` ya da `get_render_preview` → girdiyi düzeltme → `retry_render` veya yeniden dönüştürme → kaynak okuma yolunu izleyebilirsiniz. Web bağlantısı insanların incelemesi içindir. Kullanılabilir motorları ve çıktı biçimlerini `get_renderer_capabilities` ile kontrol edin. Varsayılan motor `lualatex` motorudur. Paket ve yazı tipi aramaları en fazla 50 sonuç ve yalnızca devamı varsa imleç döndürür.
@@ -184,6 +186,8 @@ Otomatik temizlikten sonra işler kayıt süresi dolana kadar geçmişte kalır.
 | [Yapay zekâ bağlantıları](/tr/docs/ai-connections/) | Her bağlantı için onay | Oluşturma, derleme ve indirme |
 
 Araçları ve `get_renderer_capabilities` sonucunu kontrol edin. Yerel raporda her etkin oluşturma anahtarıyla kullanılabilir araçlar ve alternatifleri görülebilir. Rapor yoksa destek belirsizdir. Ortam ve ZIP sınırları `render:create` gerektirir. Aşağıdaki izinlere bakın.
+
+`render:fonts:prepare` — Local MCP yalnızca anahtar sahibinin özel yazı tiplerini alıp kaydedebilir. Seçilmezse araç listede görünmez. Araç için `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` izinleri de gerekir. Anahtar değişimi, güncelleme veya yeniden bağlanma mevcut anahtarlara bu izni eklemez. [v1.12.2 Stable sonrasındaki izin değişiklikleri](/tr/docs/updates/#permission-changes)
 
 ## Yerel dosyalarla çalışma {#ローカルファイルを直接扱う}
 
@@ -278,6 +282,14 @@ Projenin adını değiştirdiğinizde veya bir sürümün korumasını kaldırd�
 
 ## Ek yazı tipleri {#追加フォント}
 
+**`prepare_personal_fonts`** — `search` ada veya GitHub sahibi/deposuna göre arar. `select` 0’dan başlayan dizin ve Fontsource için `subset` ile yazı tipini denetler. `confirm` son `reference` ve `digest` ile kişisel kullanım için kaydeder. `result` dönüştürme için `fontIds` döndürür.
+
+Remote MCP ve herkese açık MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+İndirme için yönetici izni ve sizin açık seçiminiz gerekir. Yalnızca kendi kullanımınız için yazı tipi ekleyebilirsiniz. Bağlandıktan sonra ayrı bir ekranda onay vermeniz gerekmez.
+
+Google Fonts, GitHub Releases, Fontsource — [Yazı tipi ayarları ve gereksinimleri](/tr/docs/server-setup/#font-status)
+
 Local MCP’de `operationAvailability`, çalışma ortamında arama (`search_fonts`), kayıtlı yazı tiplerinin listesi ve ayrıntıları (`search_fonts.registered`) ve bağımlılık denetimi (`search_fonts.check`) için kullanılabilirliği gösterir. Üçü için de `search_fonts` çağrısı yapın.
 
 fontIds için kimlikleri listelemek üzere query olmadan collection=registered kullanın. `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). Genel ağ geçidinde `fontIds` için aynı bağlantıdan gelen referansları kullanın.
@@ -293,6 +305,8 @@ Aynı ailede Regular ve Bold için ayrı dosyalar kullanabilirsiniz. Dosya ve st
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
 Yazı tiplerini denetlemek için `search_fonts` aracını `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` veya `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` ile çağırıp `report` alanını okuyun.
+
+`check` içine `"diagnosis":{"characters":"A字"}` ekleyin. Sonuçlar `report.diagnosis.items` içinde aynı sırayla görünür. Örnek metin isteğe bağlıdır (en fazla 32 UTF-16 kod birimi). `tex_environment` görünürse TeX ortamını kontrol edin. Yazı tipi indirilmez veya seçilmez. `check_fonts` yalnızca yüklü yazı tipi adlarını kontrol eder.
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

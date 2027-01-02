@@ -1,10 +1,67 @@
+export {
+  readFontLookup,
+  readFontFamilyLookup,
+  recordFontLookup,
+  matchesFontLookup,
+} from "./font-lookup.js";
+export { FontGenerationRetention } from "./font-generation-retention.js";
+export type { OfflineActivity } from "./font-retirement-exclusion.js";
+export { claimFontPreparation } from "./font-preparation-claims.js";
+export {
+  catalogueKey,
+  fontDestination,
+  indexFontSnapshot,
+  validFontSnapshot,
+} from "./font-catalogue-snapshot.js";
 export { retentionFor } from "./retention.js";
 import { installAuditOutcomes } from "./audit-outcomes.js";
 export {
   assertDistinctFontFaces,
+  brokenFontReferences,
   pinnedFontIds,
   revisionFontIds,
+  selectableFont,
+  validateFontSelection,
 } from "./font-selection.js";
+export { fontRetirementStatus } from "./font-retirement-deferral.js";
+export {
+  assertFamilyFileCount,
+  checkCollectionNames,
+  fontFamilyGroups,
+  familyItemId,
+  isFamilyItem,
+  familyPin,
+  familyDetails,
+  maxFamilyMembers,
+} from "./font-family.js";
+export {
+  fontFetchAccess,
+  fontFetchPolicyKey,
+  readFontFetchPolicy,
+  readStoredFontFetchPolicy,
+  type FontFetchGrant,
+} from "./font-fetch-policy.js";
+export { FontUpdates } from "./font-updates.js";
+export {
+  personalFamilyResult,
+  reconcileFontUpdate,
+  withFontUpdateOwner,
+  withFontUpdateWorker,
+  type FontRetryReview,
+  type FontUpdateAttempt,
+} from "./font-update-restart.js";
+export {
+  registrationBlobs,
+  fontBackupCondition,
+  fontsourceContinuity,
+  requireFontsourceContinuity,
+  checkFontsourcePin,
+  bindInspectedFontsource,
+} from "./font-evidence.js";
+export {
+  verifyFontLoad,
+  type FontUpdateWorker,
+} from "./font-update-readiness.js";
 import { FontsRepository } from "./repositories/fonts.js";
 export type {
   FontFace,
@@ -87,7 +144,10 @@ import {
   assertSupportedDatabaseVersion,
 } from "./migrations.js";
 import { notifyWorkerAfterCommit } from "../../../deploy/scripts/worker-demand.mjs";
-import { resourceShortageLimitMinutes } from "./runtime-settings.js";
+import {
+  attachmentSettings,
+  resourceShortageLimitMinutes,
+} from "./runtime-settings.js";
 export * from "./operation-requests.js";
 export {
   DraftReplyQuotaError,
@@ -169,6 +229,7 @@ export class RendererDatabase {
   );
   /** Direct SQL is retained for local recovery and migrations only. Runtime code should use repositories. */
   public readonly raw: DatabaseSync;
+  public readonly readOnly: boolean;
   public readonly users: UsersRepository;
   public readonly serviceAccounts: ServiceAccountsRepository;
   public readonly apiKeys: ApiKeysRepository;
@@ -192,8 +253,10 @@ export class RendererDatabase {
   public readonly sourceTrees: SourceTreesRepository;
 
   constructor(path: string, options: DatabaseOptions = {}) {
+    const limits = attachmentSettings();
+    this.readOnly = options.readonly ?? false;
     this.raw = new DatabaseSync(path, {
-      readOnly: options.readonly ?? false,
+      readOnly: this.readOnly,
       enableForeignKeyConstraints: true,
     });
     this.raw.exec("PRAGMA busy_timeout=5000");
@@ -220,7 +283,7 @@ export class RendererDatabase {
     this.browserAuth = new BrowserAuthRepository(this.raw);
     this.outputStages = new OutputStagesRepository(this.raw);
     this.previews = new PreviewsRepository(this.raw);
-    this.pdfInspections = new PdfInspectionsRepository(this.raw);
+    this.pdfInspections = new PdfInspectionsRepository(this.raw, limits);
     this.documentProbes = new DocumentProbesRepository(this.raw);
     this.sourceTrees = new SourceTreesRepository(this.raw);
   }
@@ -261,6 +324,11 @@ export class RendererDatabase {
 
   cleanupBacklog(retentionHours?: number) {
     return readCleanupBacklog(this.raw, retentionHours);
+  }
+
+  /** A deferred read snapshot alone cannot authorize a final write. */
+  get inWriteTransaction(): boolean {
+    return this.inTransaction && this.raw.isTransaction;
   }
 
   readSnapshot<T>(operation: () => T): T {
@@ -355,6 +423,22 @@ export class RendererDatabase {
         JSON.stringify(input.metadata ?? {}),
         event?.at ?? nowIso(),
       );
+  }
+
+  /** Record journal events that are new and still within the retention period. */
+  replayAudit<T extends { id: string; at: string }>(
+    events: T[],
+    record: (event: T) => void,
+  ): void {
+    const cutoff = this.settings.auditLogCutoff();
+    const isNew = ({ id, at }: T) =>
+      Date.parse(at) >= cutoff && this.auditLogs.canReplay("audit_" + id, at);
+    const pending = events.filter(isNew);
+    if (!pending.length) return;
+    // Cleanup can commit after the check above. Check again under the write lock.
+    this.transaction(() => {
+      for (const event of pending) if (isNew(event)) record(event);
+    });
   }
 
   transitionJob(
@@ -525,4 +609,8 @@ export * from "./repositories/index.js";
 export { latestDatabaseMigration } from "./migrations.js";
 export { schemaSql } from "./schema.js";
 
-export { openStorageDirectory, verifyStorageFile } from "./storage-file.js";
+export {
+  openStorageDirectory,
+  StorageFileMismatchError,
+  verifyStorageFile,
+} from "./storage-file.js";

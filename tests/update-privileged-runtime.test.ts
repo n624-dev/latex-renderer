@@ -6,7 +6,7 @@ function runFixtures(...suites: string[]) {
     "/usr/bin/python3",
     ["-I", "-B", "-S", "tests/privileged-runtime-fixtures.py", ...suites],
     {
-      stdio: "inherit",
+      stdio: ["ignore", "inherit", "inherit"],
       timeout: 290_000,
       env: { ...process.env, FIXTURE_NODE: process.execPath },
     },
@@ -25,6 +25,7 @@ it
     "CheckedFiles",
     "Runtime",
     "Isolation",
+    "HelperAdmission",
     "SlotProcess",
     ...[5, 6, 7, 8].map((patch) => `TaggedPreflight.test_v17${patch}`),
   ])("checks privileged runtime %s", (suite) => runFixtures(suite), 300_000);

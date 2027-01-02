@@ -4,9 +4,9 @@ category: API
 title: 公開API
 description: HTTP リクエストで ZIP を送り、変換の状態を確認して PDF を取得します。
 navOrder: 70
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "29265f569c35"
+revision: "ce91cc588729"
 ---
 
 ## 利用の流れ
@@ -34,6 +34,7 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
   - `render:draft:read`：共有下書きの一覧と本文を読む。
   - `render:draft:write`：共有下書きを開き、編集、保存する。
   - `render:pdf:inspect`：そのキーが所有するジョブのPDF品質検査を要求し、結果を読む。
+  - `render:fonts:prepare`：Local MCP で本人の個人用フォントだけを取得して登録します。ほかに `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` が必要です。既存のキーには、交換、更新、再接続でも追加されません。 [v1.12.2 Stable からの権限変更](/docs/updates/#permission-changes)
 - **短時間トークン（`uploadTicket` / `jobTicket`）を使う操作**：ZIP アップロード、ジョブの状態取得、キャンセル、成果物取得、削除。更新したチケットでジョブをキャンセルまたは削除するには、キーに `render:create` も必要です。
 
 文書状態の閲覧、変更と改訂整理の実行には、キー発行時に対応するスコープを明示的に選択してください。
@@ -89,6 +90,7 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 | `GET`                      | `/api/v1/environment/packages/search`                        | パッケージ名を検索                                                                             |
 | `GET` | `/api/v1/fonts` | フォント一覧 (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | 必要なフォントを確認 (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | フォントパックを取り込む (管理者のみ、`render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | フォントパックを書き出す (管理者のみ、`render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | フォントの保存状態を確認 (管理者のみ、`render:fonts:share` + `render:fonts:write`) |
@@ -281,7 +283,7 @@ Web、CLI での操作手順は[PDF、PNG、SVG を取得する](/docs/outputs/)
 
 > [!DETAILS] svg/manifest.json（schemaVersion: 2）の座標、スキーマ仕様を表示
 >
-> 抽出された SVG は `svg/objects/math-NNNNNN.svg` または `tikz-NNNNNN.svg`（`Content-Type: image/svg+xml`、`Content-Disposition: attachment`。個数不一致や外部参照、script、イベント属性等の能動コンテンツがあればジョブ全体を失敗させます）として保存され、`svg/manifest.json`（新規出力は常に `schemaVersion: 2`、旧 `1` の読み取りも互換維持）で対応付けます。
+> 抽出された SVG は `svg/objects/math-NNNNNN.svg` または `tikz-NNNNNN.svg`（`Content-Type: image/svg+xml`、`Content-Disposition: attachment`。個数不一致や外部参照、script、イベント属性等の能動コンテンツがあればジョブ全体を失敗させます）として保存され、`svg/manifest.json`（新規出力は常に `schemaVersion: 2`、旧 `1` の読み取りも互換維持）で対応付けます。抽出対象がない場合、`objects` は空の配列です。
 >
 > - **座標系（`coordinateSystem`）**：`id` と `page` は 1 始まり。単位は PDF point（$1/72\text{ inch}$）、原点はページ左上、x 軸は右向き、y 軸は下向きです。
 > - **位置が特定できた場合（`placementStatus: "known"`）**：
@@ -512,7 +514,9 @@ Linux の Bash で、`source.zip` があるフォルダーから予約、送信�
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-32 MiB以下のTTF/OTF/TTCファイルを`application/octet-stream`形式で`POST /api/v1/fonts`に送信します。`licenseText`の上限は64 KiBです。
+32 MiB以下のTTF、OTF、TTC、OTCファイルを`application/octet-stream`形式で`POST /api/v1/fonts`に送信します。`licenseText`の上限は64 KiBです。
+
+`.otc` は元の名前を記録し、`.ttc` の名前で保存します。名前が重なると一括登録全体を中止します。全形式で保存名の大文字と小文字を区別しません。
 
 ファイル名は拡張子を含めて ASCII で 128 バイトまでです。
 UTF-8 の JSON 1行、LF、フォントの原本の順に送り、Content-Length に全体のバイト数を指定します。
@@ -521,13 +525,15 @@ UTF-8 の JSON 1行、LF、フォントの原本の順に送り、Content-Length
 {"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
 ```
 
-Source の描画と改訂の作成に `fontIds` を指定します。編集や下書きのプレビューは元の改訂の指定を引き継ぎます。MCP からは登録できません。追加フォントには LuaLaTeX または XeLaTeX が必要です。フォントは合計64 MiB、16件まで選べます。 `"fontIds": ["font_…"]`
+Source の描画と改訂の作成に `fontIds` を指定します。編集や下書きのプレビューは元の改訂の指定を引き継ぎます。MCP では手元のファイルをアップロードできません。追加フォントには LuaLaTeX または XeLaTeX が必要です。フォントは合計64 MiB、16件まで選べます。 `"fontIds": ["font_…"]`
 
 下書き保存の再送では `fontIds` の順序は問いません。省略すると引き継ぎ、`[]` で解除します。
 
 同じファミリーの Regular と Bold を別ファイルで使えます。ファイル名とスタイル名を分け、太さと傾き、幅のいずれかが異なるものを選んでください。可変フォントは同じファミリーの他の書体と併用できません。
 
 必要なフォントを調べるには、`POST /api/v1/fonts/check`に`{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}`か`{"projectId":"project_…","revisionId":"revision_…"}`を送信します。応答には`items`、`candidates`、`unavailable`、`truncated`が含まれます。
+
+`"diagnosis":{"characters":"A字"}`を加えると、`diagnosis.items`に同じ順序でローカル診断が返ります。例の文字列は最大32 UTF-16コード単位です。`not_checked`は未確認を示します。フォントの取得や選択は行いません。
 
 `GET /api/v1/job-tickets/{jobId}/diagnostics`に`Prefer: diagnostics-fonts`を付けると、`diagnostics.missingFonts`を取得できます。
 
@@ -538,3 +544,5 @@ Source の描画と改訂の作成に `fontIds` を指定します。編集や�
 サーバー利用、埋め込み、共有の許諾を確認し、圧縮せずに1ファイルずつ登録します。
 
 可変フォントには LuaLaTeX を使います。カラーフォントは未対応です。 `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+`faces[]` の `version` はファイル内の版で、不明なら空文字です。`licenseName` と `licenseText` は読み取れた場合だけ返します。`fsType` が 0 以外でも登録できます。変換時に埋め込みが拒否されると、診断に `font-embedding-restricted` が出ることがあります。

@@ -1,3 +1,5 @@
+import { brandContext } from "./branding.js";
+import type { Brand } from "@latex-renderer/shared";
 import { escapeHtml } from "./templates-shared.js";
 import { appCatalog } from "./app-messages.js";
 import { assetHash, publicAssetUrl } from "./asset-url.js";
@@ -9,13 +11,10 @@ import {
   resolveDisplayLocale,
   type DisplayLocale,
 } from "@latex-renderer/shared/locale";
-import { Hono, type Context } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { secureHeaders } from "hono/secure-headers";
-import {
-  localizedAdminRenderScript,
-  localizedAdminScript,
-} from "./assets/admin-script.js";
+import { localizedAdminScript } from "./assets/admin-script.js";
 import { localizedAppScript } from "./assets/localized-app-script.js";
 import { readBrowserAsset } from "./browser-assets.js";
 import {
@@ -28,7 +27,7 @@ import { styles } from "./assets/styles.js";
 import { isVersionedWebFont, webFontAsset } from "./assets/font-assets.js";
 import { sharedContentSecurityPolicy } from "./content-security-policy.js";
 import { createEditorAssets } from "./editor-assets.js";
-import { favicon } from "./favicon.js";
+import { favicon, faviconETag, faviconUrl } from "./favicon.js";
 import { policyPages, policyTranslations } from "./policy-pages.js";
 import { robotsTxt, sitemapXml } from "./search-metadata.js";
 import type { StatusProbe } from "./status-probe.js";
@@ -43,7 +42,6 @@ import {
 import { publicDocsSearchJson } from "./markdown-docs.js";
 import {
   adminPage,
-  adminRenderPage,
   adminDocsPage,
   appEnvironmentPage,
   appHistoryPage,
@@ -59,10 +57,12 @@ import {
   homePage,
   loginPage,
   publicPage404,
+  recoveryPage,
   statusPage,
 } from "./templates.js";
 
 const displayLocaleCookie = "latex_renderer_locale";
+const recoveryPath = "/login/recovery/";
 
 function pageLocale(c: Context, routeLocale?: DisplayLocale): DisplayLocale {
   const choice = c.req.query("locale");
@@ -95,6 +95,7 @@ export function createWebApp(
   editorAssets = createEditorAssets(),
   origin?: string,
   appAvailable?: () => Promise<boolean>,
+  readBrand?: () => Promise<Brand>,
 ): Hono {
   const app = new Hono();
   const editorVersion = editorAssets.version;
@@ -108,20 +109,26 @@ export function createWebApp(
   const staticRequests = new WeakMap<Request, boolean>();
   function asset(c: Context, content: string) {
     const version = c.req.query("v");
-    // Earlier HTML can still load the current bundle during a rollout.
-    staticRequests.set(
-      c.req.raw,
-      version !== undefined && version === assetHash(content),
-    );
+    const matches = version !== undefined && version === assetHash(content);
+    // A controller from another release can disagree with the HTML gate.
+    if (
+      version !== undefined &&
+      !matches &&
+      /^\/(app|admin)\/assets\/[^/]+\.js$/.test(c.req.path)
+    )
+      return c.body(null, 404);
+    staticRequests.set(c.req.raw, matches);
     return c.body(content);
   }
 
   app.use("*", async (c, next) => {
     await next();
+    const legacyIcon =
+      c.req.path === "/favicon.svg" &&
+      (c.res.status === 200 || c.res.status === 304);
     const isAsset =
       c.res.status === 200 &&
       (staticRequests.has(c.req.raw) ||
-        c.req.path === "/favicon.svg" ||
         c.req.path.startsWith("/assets/fonts/") ||
         c.req.path.startsWith("/app/assets/"));
     const immutable =
@@ -133,35 +140,69 @@ export function createWebApp(
       "Cache-Control",
       immutable
         ? "public, max-age=31536000, immutable"
-        : isAsset
-          ? "public, max-age=0, must-revalidate"
-          : "private, no-store, no-cache, max-age=0, must-revalidate, no-transform",
+        : legacyIcon
+          ? "public, max-age=300, must-revalidate"
+          : isAsset
+            ? "public, max-age=0, must-revalidate"
+            : "private, no-store, no-cache, max-age=0, must-revalidate, no-transform",
     );
     c.header("Cloudflare-CDN-Cache-Control", "no-store");
     c.header("CDN-Cache-Control", "no-store");
-    if (!immutable) {
+    if (!immutable && !legacyIcon) {
       c.header("Pragma", "no-cache");
       c.header("Expires", "0");
     }
   });
 
-  app.use(
-    "*",
-    secureHeaders({
-      contentSecurityPolicy: {
-        ...sharedContentSecurityPolicy,
-        styleSrc: [
-          "'self'",
-          (c) => {
-            const nonce = editorNonces.get(c.req.raw);
-            return nonce === undefined ? "'self'" : `'nonce-${nonce}'`;
-          },
-        ],
-        workerSrc: ["'self'"],
-      },
-    }),
-  );
+  // A native POST under no-referrer can send Origin: null. Keep the
+  // exact-origin check and restrict this exception to the pairing page.
+  const recoveryHeaders = secureHeaders({
+    referrerPolicy: "strict-origin",
+    contentSecurityPolicy: {
+      ...sharedContentSecurityPolicy,
+      baseUri: ["'none'"],
+      scriptSrc: ["'none'"],
+      connectSrc: ["'none'"],
+      workerSrc: ["'none'"],
+    },
+  });
+  const webHeaders = secureHeaders({
+    contentSecurityPolicy: {
+      ...sharedContentSecurityPolicy,
+      styleSrc: [
+        "'self'",
+        (c) => {
+          const nonce = editorNonces.get(c.req.raw);
+          return nonce === undefined ? "'self'" : `'nonce-${nonce}'`;
+        },
+      ],
+      workerSrc: ["'self'"],
+    },
+  });
+  const applyHeaders: MiddlewareHandler = (c, next) =>
+    c.req.path === recoveryPath && ["GET", "HEAD"].includes(c.req.method)
+      ? recoveryHeaders(c, next)
+      : webHeaders(c, next);
+  app.use("*", applyHeaders);
 
+  if (readBrand)
+    app.use("*", async (c: Context, next) => {
+      const path = c.req.path;
+      if (
+        !path.endsWith("/") ||
+        path.includes("/assets/") ||
+        !(
+          path === "/" ||
+          /^\/(?:admin|app|login|status|downloads)\//.test(path) ||
+          displayLocales.some(
+            (lang) =>
+              path === "/" + lang + "/" || path === "/" + lang + "/downloads/",
+          )
+        )
+      )
+        return next();
+      return brandContext.run(await readBrand(), next);
+    });
   if (appAvailable)
     app.use("*", async (c: Context, next) => {
       // Scripts and styles hold no user data. An open page may still need them.
@@ -196,12 +237,34 @@ export function createWebApp(
 
   app.get("/favicon.svg", (c) => {
     c.header("Content-Type", "image/svg+xml");
+    c.header("ETag", faviconETag);
+    const tags = c.req.header("If-None-Match")?.split(",") ?? [];
+    if (
+      tags.some(
+        (tag) =>
+          tag.trim() === "*" || tag.trim().replace(/^W\//, "") === faviconETag,
+      )
+    )
+      return c.body(null, 304);
+    return c.body(favicon);
+  });
+  app.get(faviconUrl, (c) => {
+    c.header("Content-Type", "image/svg+xml");
+    staticRequests.set(c.req.raw, true);
     return c.body(favicon);
   });
   function publicAsset(path: string, type: string, read: () => string) {
     app.get(path, (c) => {
       c.header("Content-Type", type + "; charset=utf-8");
       return asset(c, read());
+    });
+    if (path.startsWith("/assets/icons/")) return;
+    app.get(path.replace("/assets/", "/assets/:digest{[a-f0-9]{24}}/"), (c) => {
+      const content = read();
+      if (c.req.path !== publicAssetUrl(path, content)) return c.notFound();
+      c.header("Content-Type", type + "; charset=utf-8");
+      staticRequests.set(c.req.raw, true);
+      return c.body(content);
     });
   }
   for (const file of publicIcons)
@@ -219,10 +282,9 @@ export function createWebApp(
       (await webFontAsset(c.req.param("name"), c.req.method === "HEAD")) ??
       c.notFound(),
   );
-  app.get("/assets/login.js", (c) => {
-    c.header("Content-Type", "text/javascript; charset=utf-8");
-    return asset(c, readBrowserAsset("login"));
-  });
+  publicAsset("/assets/login.js", "text/javascript", () =>
+    readBrowserAsset("login"),
+  );
   for (const locale of displayLocales) {
     app.get(`/${locale}`, (c) => c.redirect(`/${locale}/`, 308));
     app.get(`/${locale}/downloads`, (c) =>
@@ -251,15 +313,6 @@ export function createWebApp(
   app.get("/admin/assets/styles.css", (c) => {
     c.header("Content-Type", "text/css; charset=utf-8");
     return asset(c, styles);
-  });
-  app.get("/admin/assets/render.js", (c) => {
-    c.header("Content-Type", "text/javascript; charset=utf-8");
-    return asset(
-      c,
-      localizedAdminRenderScript(
-        resolveDisplayLocale({ selected: c.req.query("locale") ?? "ja" }),
-      ),
-    );
   });
   app.get("/app/assets/app.js", (c) => {
     const locale = resolveDisplayLocale({ selected: c.req.query("locale") });
@@ -297,6 +350,8 @@ export function createWebApp(
 
   app.get("/", (c) => c.html(homePage(pageLocale(c), origin)));
   app.get("/login", (c) => c.redirect("/login/", 308));
+  app.get("/login/recovery", (c) => c.redirect(recoveryPath, 308));
+  app.get(recoveryPath, (c) => c.html(recoveryPage(pageLocale(c))));
   app.get("/login/", (c) => {
     const locale = pageLocale(c);
     return c.html(
@@ -516,6 +571,7 @@ export function createWebApp(
   );
   app.get("/admin/updates", (c) => c.redirect("/admin/updates/", 308));
   for (const path of [
+    "/admin/fonts",
     "/admin/settings",
     "/admin/backups",
     "/admin/notifications",
@@ -528,9 +584,11 @@ export function createWebApp(
     c.html(adminDocsPage(pageLocale(c), origin ?? new URL(c.req.url).origin)),
   );
   app.get("/admin/render", (c) =>
-    c.redirect("/admin/render/" + new URL(c.req.url).search, 308),
+    c.redirect("/app/" + new URL(c.req.url).search, 308),
   );
-  app.get("/admin/render/", (c) => c.html(adminRenderPage(pageLocale(c))));
+  app.get("/admin/render/", (c) =>
+    c.redirect("/app/" + new URL(c.req.url).search, 308),
+  );
   for (const [path, page] of Object.entries(adminPageRoutes))
     app.get(path, (c) => c.html(adminPage(page, pageLocale(c))));
 

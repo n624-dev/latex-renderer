@@ -459,7 +459,10 @@ export async function installedController({
       );
       const timeout = globalThis.setTimeout(
         () => req.destroy(new Error("Controller request timed out")),
-        30_000,
+        body !== null &&
+          ["/v1/apply", "/v1/rollback", "/v1/refresh"].includes(path)
+          ? 90_000
+          : 30_000,
       );
       req.once("close", () => globalThis.clearTimeout(timeout));
       req.once("error", reject);
@@ -524,7 +527,7 @@ async function startApply({
   let waitedMs = 0;
   for (let attempt = 1; ; attempt++) {
     assert(
-      phaseTimeLeft() > (automatic ? 60_000 : 30_000),
+      phaseTimeLeft() >= (automatic ? 120_000 : 100_000),
       "Too little phase time to start Apply",
     );
     try {

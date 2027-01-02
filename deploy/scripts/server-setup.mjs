@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { createInterface } from "node:readline/promises";
+import { menuBack } from "../../packages/server-setup-core/src/terminal-picker.mjs";
 import { Writable } from "node:stream";
 import { promisify } from "node:util";
 import {
@@ -18,7 +18,7 @@ import {
 } from "./server-setup-initial-host.mjs";
 import { freshPreflight } from "./server-setup-preflight.mjs";
 import { setupAgent, setupUpdateRecovery } from "./server-host-commands.mjs";
-import { offerAgent } from "./server-host-cui.mjs";
+import { offerAgent, setupTerminal } from "./server-host-cui.mjs";
 import { prepareServerApplication } from "./server-setup-prepare.mjs";
 import {
   createExistingSetupWizardHost,
@@ -163,7 +163,8 @@ export async function createPreparedServerSetupHost({
     preview: (candidate, preparation) =>
       run("--inspect", { candidate, preparation }),
     apply: (review) => run("--setup-apply", review),
-    recover: () => run("--recover"),
+    recover: () => run("--recover", "terminal"),
+    recoverWeb: () => run("--recover", "web"),
   });
 }
 
@@ -176,18 +177,24 @@ async function runPreparedHostOperation(action) {
   const host = createExistingSetupWizardHost(release);
   let result;
   try {
+    // All prepared operations use the bounded private pipe. A missing
+    // recovery source must never fall back to terminal privileges.
+    if (action === "--recover" && process.stdin.isTTY)
+      throw new Error("Prepared recovery requires the private pipe");
+    const chunks = [];
+    let length = 0;
+    for await (const chunk of process.stdin) {
+      length += chunk.length;
+      if (length > maxPreparedHostMessageBytes)
+        throw new Error("Setup request too large");
+      chunks.push(chunk);
+    }
+    const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (action === "--recover") {
-      result = await host.recover();
+      if (input !== "web" && input !== "terminal")
+        throw new Error("Invalid setup recovery source");
+      result = await (input === "web" ? host.recoverWeb() : host.recover());
     } else {
-      const chunks = [];
-      let length = 0;
-      for await (const chunk of process.stdin) {
-        length += chunk.length;
-        if (length > maxPreparedHostMessageBytes)
-          throw new Error("Setup request too large");
-        chunks.push(chunk);
-      }
-      const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
       result =
         action === "--inspect"
           ? await host.preview(input.candidate, input.preparation)
@@ -254,8 +261,13 @@ async function main() {
           scope === "--initial" ? "initial" : "ingress",
           { readOnly: scope === "--ingress" },
         );
+  const ingressPolicy =
+    scope === "--initial" || recoveringRestore || webOptions.listenAddress
+      ? undefined
+      : (await import("./n624-latex-server.mjs")).setupIngressPolicy;
   if (mode === "--cui") {
     const operations = {
+      ingressPolicy,
       notifications: (await import("./setup-notifications.mjs"))
         .setupNotifications,
       agent: setupAgent,
@@ -273,21 +285,19 @@ async function main() {
     Object.defineProperty(output, "columns", {
       get: () => process.stdout.columns,
     });
-    const terminal = createInterface({
-      input: process.stdin,
-      output,
-      terminal: true,
-      historySize: 0,
-    });
     const controller = new globalThis.AbortController();
-    terminal.on("SIGINT", () => controller.abort());
-    terminal.on("close", () => controller.abort());
-    const question = (prompt) => {
-      controller.signal.throwIfAborted();
-      return terminal.question(prompt, { signal: controller.signal });
-    };
+    const abort = () => controller.abort();
+    process.on("SIGINT", abort);
+    const { picker, question } = setupTerminal(
+      process.stdin,
+      process.stdout,
+      output,
+      controller,
+    );
     try {
       const io = {
+        picker,
+        recoveringRestore,
         get columns() {
           return process.stdout.columns;
         },
@@ -340,10 +350,11 @@ async function main() {
         if (!controller.signal.aborted) await offerAgent(io, operations);
       }
     } catch (error) {
+      if (error === menuBack) return;
       if (!controller.signal.aborted || error.name !== "AbortError")
         throw error;
     } finally {
-      terminal.close();
+      process.off("SIGINT", abort);
     }
   } else {
     const { startServerSetupWeb } = await import("./server-setup-web.mjs");
@@ -360,6 +371,7 @@ async function main() {
       });
     }
     const web = await startServerSetupWeb(host, {
+      ingressPolicy,
       dashboard,
       prerequisites,
       openHost: (section) =>

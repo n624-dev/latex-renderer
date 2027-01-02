@@ -25,7 +25,7 @@
     "test:browser": "pnpm --filter @latex-renderer/web build && node packages/setup-web/build-browser.mjs && vitest run --config vitest.browser.config.ts",
     "test:browser:built": "vitest run --config vitest.browser.config.ts",
     "test:watch": "vitest",
-    "lint": "eslint .",
+    "lint": "node --max-old-space-size=6144 node_modules/eslint/bin/eslint.js .",
     "check:routing": "node deploy/scripts/generate-public-routing.mjs --check",
     "check:docs": "tsx docs-check.ts",
     "docs:stamp": "tsx docs-stamp.ts",

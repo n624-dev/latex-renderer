@@ -4,10 +4,10 @@ category: Verkkosovellus ja CLI
 title: PDF-, PNG- ja SVG-tiedostojen lataaminen
 description: Tallenna PDF, lataa sivuja kuvina ja vie kaavat ja TikZ-kuvat SVG-muodossa tai yritä niiden erotusta uudelleen.
 navOrder: 55
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.5.0"
-revision: "89e3d65ebcad"
-translatedFrom: "5274f6fc75d9"
+revision: "03bc2a4cba27"
+translatedFrom: "f1ff3601a6e2"
 ---
 
 ## PDF:n avaaminen ja tallentaminen {#pdf-を開く-保存する}
@@ -50,7 +50,7 @@ Oletusrajat ovat 1 200 DPI, 8 192 px sivua kohti ja 16 miljoonaa kuvapistettä k
 
 ## Kaavojen ja TikZ-kuvien tallennus SVG-muodossa {#数式と-tikz-を-svg-で保存する}
 
-Uloimmat matemaattiset lausekkeet ja ylimmän tason TikZ-kuvat voidaan erottaa omiksi vektorikuvikseen.
+Uloimmat matemaattiset lausekkeet ja ylimmän tason TikZ-kuvat voidaan erottaa omiksi vektorikuvikseen. Jos poimittavia kaavoja tai kaavioita ei ole, muunnos onnistuu ja SVG-tuloksena syntyy vain `manifest.json`.
 
 - **Verkkosovellus.** Avaa ennen muunnosta **Kohde ja tulostusasetukset** ja valitse **Vie myös kaavat ja TikZ SVG-muodossa**. Lataa SVG-tiedostot tulossivulta erotuksen valmistuttua.
 - **CLI.** Muunna valitsimella `--svg`. SVG-tiedostot tallennetaan kansioon `.render/svg/objects/`. Alkuperäisen `.tex`-tiedoston rivit ja vastaavat PDF-koordinaatit löytyvät tiedostosta `.render/svg/manifest.json`.

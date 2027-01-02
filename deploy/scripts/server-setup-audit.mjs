@@ -12,7 +12,7 @@ const actions = ["server.settings.applied", "server.settings.recovered"];
 // Below the input limit of runServerSetupChild.
 const maximumBytes = 24 * 1024;
 // These mean that the reviewed change was rejected before it started.
-const rejected = ["STALE_APPROVAL", "SETTINGS_CHANGED"];
+const rejected = ["STALE_APPROVAL", "SETTINGS_CHANGED", "RECOVERY_REQUIRED"];
 
 function invokingUid(value = process.env.SUDO_UID) {
   return /^(?:0|[1-9][0-9]{0,9})$/.test(value ?? "") ? Number(value) : null;
@@ -45,6 +45,21 @@ export function setupChangeAudit(
     action: "server.settings.applied",
     result: error ? "failure" : "success",
     metadata,
+  };
+}
+
+export function ingressPolicyAudit(action, before, after, result) {
+  return {
+    action: "server.settings.applied",
+    result,
+    metadata: {
+      scope: "ingress",
+      invokedByUid: invokingUid(),
+      reason: null,
+      changes: [{ name: "ingress.management", before, after }],
+      policyAction: action,
+      credentialChanges: [],
+    },
   };
 }
 

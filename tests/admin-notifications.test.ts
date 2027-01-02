@@ -1,3 +1,4 @@
+import type { FontEvidence } from "../apps/admin-api/src/services/font-notifications.js";
 import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +13,10 @@ import {
   type AdminDependencies,
 } from "../apps/admin-api/src/app.js";
 import { NotificationDelivery } from "../apps/admin-api/src/services/notification-delivery.js";
-import { Notifications } from "../apps/admin-api/src/services/notifications.js";
+import {
+  Notifications,
+  type Observations,
+} from "../apps/admin-api/src/services/notifications.js";
 import {
   backupSignals,
   createNotificationMonitor,
@@ -176,6 +180,32 @@ const healthyImage = {
   updatePolicy: { lastSecurityCheckStatus: "no-applicable-advisory" },
 };
 
+it("does not notify for an idle Worker with an old resource reading and setup advice", async () => {
+  const { db, store } = fixture();
+  const at = "2026-01-01T00:00:00Z";
+  db.settings.upsert(
+    "worker_admission",
+    {
+      checkedAt: at,
+      reasons: [],
+      findings: [
+        { code: "start_memory_below_render_limit", severity: "warning" },
+      ],
+    },
+    "system",
+    at,
+  );
+  const monitor = createNotificationMonitor({
+    database: db,
+    storageRoot: "/",
+    minFreeStorageBytes: 100,
+    readFreeStorageBytes: () => 1000,
+    workerStatus: () => ({ state: "idle", operational: true }),
+  } as unknown as AdminDependencies);
+  await monitor.refresh();
+  expect(store.list(owner)).toEqual([]);
+});
+
 it("keeps output failures active through recovery without duplicating a storage warning", async () => {
   const { db, store } = fixture();
   let free = 100;
@@ -263,7 +293,15 @@ it("samples real controller shapes without storing free text, credentials or ide
           backup: {
             active: failed ? "failed" : "inactive",
             result: failed ? "exit-code" : "success",
+            invocationId: secret,
           },
+          backupFailure: "insufficient_space",
+          nextBackupAt: "2027-01-02T03:04:05.006Z",
+          nextRuns: { backup: "waiting" },
+          path: secret,
+          project: secret,
+          keyId: secret,
+          lastError: secret,
         }),
       retention: () =>
         Promise.resolve({
@@ -296,10 +334,173 @@ it("samples real controller shapes without storing free text, credentials or ide
   expect(db.settings.get("admin_notifications")?.value_json).not.toContain(
     secret,
   );
+  expect(store.open("backup_failed")).toMatchObject({
+    backupFailure: "insufficient_space",
+    nextBackupAt: "2027-01-02T03:04:05.006Z",
+  });
   failed = false;
   await createNotificationMonitor(deps).refresh();
   expect(store.list(owner)).toEqual([]);
   expect(store.list(owner, true)).toHaveLength(10);
+  expect(db.settings.get("admin_notifications")?.value_json).not.toMatch(
+    /backupFailure|nextBackupAt/,
+  );
+});
+
+it("uses only top-level backup details and preserves the last failure during a retry", () => {
+  const { db, store } = fixture();
+  const backup = { active: "inactive", result: "exit-code" };
+  const nextBackupAt = "2028-02-29T12:00:00.123Z";
+  const legacy = backupSignals({
+    backup: { ...backup, backupFailure: "key", nextBackupAt },
+    nextRuns: { backup: nextBackupAt },
+    verification: { backupFailure: "timeout" },
+  });
+  expect(legacy).toStrictEqual({ backup_failed: true });
+  const late = store.beginPoll();
+  store.observe(store.beginPoll(), legacy);
+  const first = required(store.open("backup_failed"));
+  const seen = store.markSeen(owner, first.id);
+  const details = { backupFailure: "mismatch", nextBackupAt };
+  store.observe(
+    store.beginPoll(),
+    backupSignals({
+      backup,
+      ...details,
+      nextRuns: { backup: "waiting" },
+    }),
+  );
+  store.observe(late, backupSignals({ backup, backupFailure: "conflict" }));
+  for (const unit of [
+    { active: "activating", result: "success" },
+    { active: "inactive", result: "unknown" },
+  ]) {
+    store.observe(
+      store.beginPoll(),
+      backupSignals({
+        backup: unit,
+        backupFailure: "other",
+        nextRuns: { backup: "waiting" },
+      }),
+    );
+  }
+  expect(new Notifications(db).list(owner)).toEqual([{ ...seen, ...details }]);
+  store.observe(
+    store.beginPoll(),
+    backupSignals({ backup, backupFailure: "timeout" }),
+  );
+  expect(store.get(owner, first.id)).toEqual({
+    ...seen,
+    backupFailure: "timeout",
+  });
+  store.observe(
+    store.beginPoll(),
+    backupSignals({
+      backup: { active: "inactive", result: "success" },
+      ...details,
+    }),
+  );
+  const closed = store.get(owner, first.id);
+  expect(closed.closedAt).toBeTruthy();
+  expect(closed).toStrictEqual({ ...seen, closedAt: closed.closedAt });
+  store.observe(store.beginPoll(), legacy);
+  const reopened = required(store.open("backup_failed"));
+  expect(reopened.id).not.toBe(first.id);
+  expect(reopened.seenAt).toBeNull();
+  expect(reopened).not.toHaveProperty("backupFailure");
+  expect(reopened).not.toHaveProperty("nextBackupAt");
+});
+
+it("requires a valid previous failure classification while a backup is running", () => {
+  const nextBackupAt = "2027-02-28T12:34:56.000Z";
+  for (const active of ["activating", "active", "deactivating"]) {
+    const backup = { active, result: "exit-code" };
+    for (const extra of [
+      {},
+      { nextBackupAt },
+      { backupFailure: null },
+      { backupFailure: "unknown", nextBackupAt },
+      { backupFailure: ["timeout"], nextBackupAt },
+      { verification: { backupFailure: "key" } },
+    ])
+      expect(backupSignals({ backup, ...extra })).toStrictEqual({});
+    const signals = backupSignals({
+      backup,
+      backupFailure: "other",
+      nextBackupAt: "waiting",
+    });
+    expect(signals).toMatchObject({
+      backup_failed: true,
+      backupFailure: "other",
+    });
+    expect(signals).not.toHaveProperty("nextBackupAt");
+  }
+});
+
+it("drops invalid optional details independently at observation, storage and reload", () => {
+  const { db, store } = fixture();
+  const backup = { active: "failed", result: "timeout" };
+  const nextBackupAt = "2027-02-28T12:34:56.000Z";
+  for (const bad of [
+    "waiting",
+    null,
+    123,
+    [nextBackupAt],
+    "2027-02-29T12:34:56.000Z",
+    "2027-02-28T12:34:56Z",
+    "2027-02-28T12:34:56.000+00:00",
+    "2027-02-28T12:34:56.0000Z",
+    nextBackupAt + "\nprivate",
+  ]) {
+    expect(
+      backupSignals({ backup, backupFailure: "key", nextBackupAt: bad }),
+    ).toStrictEqual({ backup_failed: true, backupFailure: "key" });
+  }
+  for (const bad of [
+    "timeout\nprivate",
+    "KEY",
+    "__proto__",
+    ["key"],
+    { key: "private" },
+  ])
+    expect(
+      backupSignals({ backup, backupFailure: bad, nextBackupAt }),
+    ).toStrictEqual({ backup_failed: true, nextBackupAt });
+  store.observe(store.beginPoll(), {
+    backup_failed: true,
+    storage_low: true,
+    backupFailure: "private",
+    nextBackupAt: "private",
+  } as unknown as Observations);
+  const key = "admin_notifications";
+  expect(db.settings.get(key)?.value_json).not.toMatch(
+    /private|backupFailure|nextBackupAt/,
+  );
+  const failed = required(store.open("backup_failed"));
+  const storage = required(store.open("storage_low"));
+  const state = db.settings.value(key, { versions: {}, entries: [] });
+  db.settings.upsert(
+    key,
+    {
+      ...state,
+      entries: [
+        { ...failed, backupFailure: "private", nextBackupAt, keyId: "private" },
+        { ...storage, backupFailure: "key", nextBackupAt },
+      ],
+    },
+    "system",
+    failed.openedAt,
+  );
+  const restarted = new Notifications(db);
+  expect(restarted.get(owner, failed.id)).toStrictEqual({
+    ...failed,
+    nextBackupAt,
+  });
+  expect(restarted.get({ ...owner, role: "admin" }, storage.id)).toEqual(
+    storage,
+  );
+  restarted.markSeen(owner, failed.id);
+  expect(db.settings.get(key)?.value_json).not.toMatch(/private|backupFailure/);
 });
 
 it("keeps an outstanding fix open on failed checks and preserves failure state during retries", () => {
@@ -392,13 +593,52 @@ it("uses the configured backup interval and never infers age from verification o
   expect(retentionSignals({ schedule: "custom", latestBackup })).toEqual({});
 });
 
+const firstAt = "2026-01-01T00:00:00.000Z";
+const nextAt = "2026-01-02T00:00:00.000Z";
+const target = "private-font-id";
+const findings: FontEvidence[] = [
+  { cause: "font_update_available", target, at: firstAt, result: "available" },
+  {
+    cause: "font_license_changed",
+    target,
+    at: firstAt,
+    result: "requires_review",
+  },
+  {
+    cause: "font_security_issue",
+    target,
+    at: firstAt,
+    result: "requires_review",
+  },
+  { cause: "font_original_damaged", target, at: firstAt, result: "missing" },
+  {
+    cause: "font_compatibility_changed",
+    target,
+    at: firstAt,
+    result: "changed",
+  },
+  {
+    cause: "font_auto_update_failed",
+    target: 1,
+    revision: 2,
+    result: "failed",
+  },
+  { cause: "font_auto_repair_failed", target, at: firstAt, result: "failed" },
+];
+
 it("filters list, detail and seen by admin role and scopes, including on the legacy prefix", async () => {
   const { db, store } = fixture();
+  const details = {
+    backupFailure: "conflict",
+    nextBackupAt: "2027-01-02T03:04:05.000Z",
+  } as const;
   store.observe(store.beginPoll(), {
     storage_low: true,
     backup_failed: true,
+    ...details,
     update_failed: true,
     image_failed: true,
+    fonts: findings,
   });
   const lookup = (cause: string) =>
     required(store.list(owner).find((item) => item.cause === cause)).id;
@@ -455,7 +695,12 @@ it("filters list, detail and seen by admin role and scopes, including on the leg
   expect((await call("?all=invalid")).status).toBe(400);
   expect((await call("/" + visible + "/seen", "POST")).status).toBe(403);
   scopes.push("admin:system:write");
-  for (const id of [hidden, lookup("image_failed"), lookup("update_failed")]) {
+  for (const id of [
+    hidden,
+    lookup("image_failed"),
+    lookup("update_failed"),
+    ...findings.map((item) => lookup(item.cause)),
+  ]) {
     expect((await call("/" + id)).status).toBe(404);
     expect((await call("/" + id + "/seen", "POST")).status).toBe(404);
   }
@@ -483,9 +728,212 @@ it("filters list, detail and seen by admin role and scopes, including on the leg
       { channel: "smtp", enabled: false, pending: 0, failed: false },
     ],
   });
-  expect((await call("/" + hidden)).status).toBe(200);
-  expect((await call("/" + hidden + "/seen", "POST")).status).toBe(200);
+  const fontId = lookup("font_security_issue");
+  expect((await call("/" + fontId + "/seen", "POST")).status).toBe(200);
+  expect(store.get(owner, fontId).closedAt).toBeNull();
+  const detail = await call("/" + hidden);
+  expect(detail.status).toBe(200);
+  expect(await detail.json()).toMatchObject(details);
+  const marked = await call("/" + hidden + "/seen", "POST");
+  expect(marked.status).toBe(200);
+  expect(await marked.json()).toMatchObject(details);
   expect(store.get(owner, hidden).seenAt).toBeTruthy();
   deps.writeEnabled = false;
   expect((await call("/" + visible + "/seen", "POST")).status).toBe(503);
+  expect((await call("/" + fontId + "/seen", "POST")).status).toBe(503);
+});
+
+it("keeps the scope unknown for a first automatic update failure before registration", () => {
+  const { store } = fixture();
+  store.observe(store.beginPoll(), {
+    fonts: [
+      {
+        cause: "font_auto_update_failed",
+        target: 1,
+        revision: 1,
+        result: "failed",
+      },
+    ],
+  });
+  const notice = required(store.list(owner)[0]);
+  expect(notice.cause).toBe("font_auto_update_failed");
+  expect(notice).not.toHaveProperty("fontScope");
+  expect(store.get(owner, notice.id)).not.toHaveProperty("fontScope");
+  expect(store.list({ ...owner, role: "admin" })).toEqual([]);
+});
+
+it("routes registered fonts by scope without exposing the registration", () => {
+  const { db, store } = fixture();
+  db.users.insertInvitation({
+    id: "fixture",
+    role: "owner",
+    displayName: "Owner",
+    createdBy: "test",
+    timestamp: firstAt,
+  });
+  for (const scope of ["shared", "private"] as const) {
+    const id = "registration-" + scope;
+    db.raw
+      .prepare(
+        `INSERT INTO font_versions(id,owner_user_id,scope,origin,version,license_name,license_text,filename,faces_json,sha256,size,charged_bytes,state,created_at)
+      VALUES (?, 'fixture', ?, 'manual', '1', 'OFL', 'Terms', 'A.ttf', '[]', printf('%064d',0), 1, 1, 'ready', ?)`,
+      )
+      .run(id, scope, firstAt);
+    store.observe(store.beginPoll(), {
+      fonts: [
+        {
+          cause: "font_original_damaged",
+          target: id,
+          result: "missing",
+          at: firstAt,
+        },
+      ],
+    });
+    const notice = required(store.list(owner)[0]);
+    expect(notice.fontScope).toBe(scope);
+    expect(store.get(owner, notice.id).fontScope).toBe(scope);
+    expect(store.markSeen(owner, notice.id).fontScope).toBe(scope);
+    expect(JSON.stringify(notice)).not.toContain(id);
+  }
+  db.raw.exec(`
+    INSERT INTO font_update_targets(id, owner_user_id, provider, item_id) VALUES (1,'fixture','debian-main','demo');
+    INSERT INTO font_update_operations(id,target_id,revision,type,requested_version,pin_json,started_at,finished_at,status,role,registrations_sha256)
+      VALUES ('previous',1,1,'apply','1','{"version":"1"}','date','date','succeeded','active',printf('%064d',0));
+    INSERT INTO font_update_registrations VALUES ('previous',0,'registration-shared');
+  `);
+  store.observe(store.beginPoll(), {
+    fonts: [
+      {
+        cause: "font_auto_update_failed",
+        target: 1,
+        revision: 2,
+        result: "failed",
+      },
+    ],
+  });
+  expect(store.list(owner)[0]).toMatchObject({
+    cause: "font_auto_update_failed",
+    fontScope: "shared",
+  });
+  expect(store.list({ ...owner, role: "admin" })).toEqual([]);
+});
+
+it("keeps each font cause owner-only, including detail, history and shared receipts", () => {
+  const { db, store } = fixture();
+  const legacy = {
+    id: "17f95818-b6d0-42db-a556-f40edb407969",
+    cause: "font_unavailable",
+    seenAt: firstAt,
+    openedAt: firstAt,
+    closedAt: null,
+  };
+  db.settings.upsert(
+    "admin_notifications",
+    { entries: [legacy], versions: { font_unavailable: 1 } },
+    "system",
+    firstAt,
+  );
+  store.observe(store.beginPoll(), { fonts: findings });
+  expect(store.get(owner, legacy.id)).toEqual({
+    ...legacy,
+    severity: "warning",
+  });
+  const key: AdminActor = {
+    ...owner,
+    type: "admin_key",
+    scopes: ["admin:system:read"],
+  };
+  expect(store.list(key)).toHaveLength(findings.length + 1);
+  for (const actor of [
+    { ...key, role: "admin" as const, scopes: ["admin:*"] },
+    { ...key, scopes: ["admin:system:write"] },
+    { ...owner, role: "admin" as const },
+  ]) {
+    expect(store.list(actor, true)).toEqual([]);
+    for (const { id } of store.list(owner)) {
+      expect(() => store.get(actor, id)).toThrow(/not found/);
+      expect(() => store.markSeen(actor, id)).toThrow(/not found/);
+    }
+  }
+  for (const [index, issue] of findings.entries()) {
+    const item = required(store.list(key).find((i) => i.cause === issue.cause));
+    expect(item.severity).toBe(index < 1 ? "info" : "critical");
+    store.markSeen(owner, item.id);
+  }
+  const seen = store.list(owner);
+  store.observe(store.beginPoll(), { fonts: findings });
+  store.observe(store.beginPoll(), { fonts: [] });
+  expect(new Notifications(db).list(owner)).toEqual(seen);
+  expect(JSON.stringify(seen)).not.toMatch(/fingerprint|target|private-font/);
+  expect(db.settings.get("admin_notifications")?.value_json).not.toContain(
+    target,
+  );
+});
+
+it("resolves only matching evidence and rejects stale results even after explicit action", () => {
+  const { store } = fixture();
+  const observe = (fonts: FontEvidence[]) =>
+    store.observe(store.beginPoll(), { fonts });
+  const other = {
+    cause: "font_original_damaged",
+    target: "other",
+    at: firstAt,
+    result: "damaged",
+  } as const;
+  observe([...findings, other]);
+  store.observe(store.beginPoll(), {
+    font_unavailable: true,
+    storage_low: true,
+  });
+  store.observe(store.beginPoll(), {
+    font_unavailable: false,
+    storage_low: false,
+  });
+  observe([
+    {
+      ...other,
+      target,
+      at: nextAt,
+      result: "reviewed",
+    } as unknown as FontEvidence,
+  ]);
+  expect(store.list(owner)).toHaveLength(findings.length + 1);
+  const originals = store.list(owner).filter((i) => i.cause === other.cause);
+  expect(originals).toHaveLength(2);
+  observe([
+    { cause: "font_update_available", target, at: nextAt, result: "applied" },
+    { cause: "font_license_changed", target, at: nextAt, result: "reviewed" },
+    { cause: "font_security_issue", target, at: nextAt, result: "reviewed" },
+    {
+      cause: "font_original_damaged",
+      target,
+      at: nextAt,
+      result: "recheck_passed",
+    } as unknown as FontEvidence,
+    {
+      cause: "font_compatibility_changed",
+      target,
+      at: nextAt,
+      result: "recheck_passed",
+    },
+    {
+      cause: "font_auto_update_failed",
+      target: 1,
+      revision: 2,
+      result: "handled",
+    },
+    { cause: "font_auto_repair_failed", target, at: nextAt, result: "handled" },
+  ]);
+  observe(findings);
+  expect(store.list(owner)).toEqual(originals);
+  observe([
+    {
+      ...other,
+      at: nextAt,
+      result: "recheck_passed",
+    } as unknown as FontEvidence,
+  ]);
+  expect(store.list(owner)).toEqual(originals);
+  observe([{ ...other, at: "2026-01-03T00:00:00.000Z" }]);
+  expect(store.list(owner)).toEqual(originals);
 });

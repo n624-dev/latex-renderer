@@ -5,6 +5,7 @@ on:
     paths:
       - "renderer/**"
       - "apps/renderer-worker/src/**"
+      - "packages/log-parser/src/**"
       - "deploy/security/seccomp.json"
       - "deploy/scripts/*texlive*.sh"
       - "deploy/scripts/resolve-texlive-ci-snapshot.mjs"
@@ -40,6 +41,7 @@ on:
     paths:
       - "renderer/**"
       - "apps/renderer-worker/src/**"
+      - "packages/log-parser/src/**"
       - "deploy/security/seccomp.json"
       - "deploy/scripts/*texlive*.sh"
       - "deploy/scripts/resolve-texlive-ci-snapshot.mjs"

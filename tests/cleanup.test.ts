@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  brokenFontReferences,
   reviewExistingRetention,
   retentionFor,
   ProjectDraftOperations,
@@ -1756,6 +1757,65 @@ describe("scheduled cleanup", () => {
     }
   });
 
+  it("releases fonts pinned only by previously deleted Projects", async () => {
+    const f = await cleanupBacklogFixture(1);
+    const { db } = f;
+    try {
+      const timestamp = new Date().toISOString();
+      const source = await f.addSource(1, "2999-01-01T00:00:00.000Z");
+      const fontId = `font_${"1".repeat(32)}`;
+      db.fonts.reserve({
+        id: fontId,
+        userId: "user",
+        filename: "Regular.ttf",
+        version: "1",
+        licenseName: "fixture",
+        licenseText: "",
+        faces: "[]",
+        sha256: "b".repeat(64),
+        size: 1,
+        charge: 1,
+      });
+      db.fonts.finish(fontId, "ready");
+      for (const id of ["deleted", "active"]) {
+        db.projects.insert({
+          id,
+          ownerUserId: "user",
+          displayName: id,
+          timestamp,
+        });
+        db.projects.insertRevision({
+          id: `revision-${id}`,
+          projectId: id,
+          sourceId: source.id,
+          displayName: id,
+          originalFilename: "main.tex",
+          entrypoint: "main.tex",
+          engine: "lualatex",
+          fontIds: [fontId],
+          timestamp,
+        });
+        db.raw
+          .prepare("INSERT INTO revision_fonts VALUES (?,?)")
+          .run(`revision-${id}`, fontId);
+      }
+      // Earlier releases marked only the Project on deletion.
+      db.projects.softDelete("deleted", "user", timestamp);
+      const pins = () =>
+        db.raw.prepare("SELECT revision_id FROM revision_fonts").all();
+      expect(JSON.parse((await f.runProcess()).stdout)).toMatchObject({
+        result: "success",
+      });
+      expect(pins()).toEqual([{ revision_id: "revision-active" }]);
+      expect(brokenFontReferences(db.raw)).toEqual([]);
+
+      db.raw.exec("DELETE FROM revision_fonts");
+      expect(brokenFontReferences(db.raw)).toEqual([{ id: "revision-active" }]);
+    } finally {
+      db.close();
+    }
+  });
+
   it("clears input metadata when retiring artifacts and keeps recent manifests", async () => {
     const f = await cleanupBacklogFixture(1);
     try {
@@ -3394,7 +3454,7 @@ describe("scheduled cleanup", () => {
     }
   });
 
-  it("prunes only retained audit rows covered by the export checkpoint", async () => {
+  it("prunes ended key revocations and only retained audit rows covered by the export checkpoint", async () => {
     const root = await mkdtemp(join(tmpdir(), "latex-renderer-audit-prune-"));
     roots.push(root);
     const databasePath = join(root, "renderer.sqlite3"),
@@ -3413,6 +3473,15 @@ describe("scheduled cleanup", () => {
     database.settings.upsert("audit_log_retention_days", 365, "test", recent);
     insert.run("audit_old", old);
     insert.run("audit_recent", recent);
+    const revoke = database.raw.prepare(
+      "INSERT INTO revoked_tickets VALUES ('kid',?,'rotation',?,?)",
+    );
+    const atOffset = (minutes: number, hours: number, offset: string) =>
+      new Date(Date.now() + minutes * 60_000 + hours * 3_600_000)
+        .toISOString()
+        .replace("Z", offset);
+    revoke.run("active", atOffset(60, -8, "-08:00"), recent);
+    revoke.run("ended", atOffset(-60, 9, "+09:00"), recent);
     const state = readAuditDatabaseState(database.raw);
     const anchor = database.raw
       .prepare(
@@ -3445,6 +3514,9 @@ describe("scheduled cleanup", () => {
     expect(
       verified.raw.prepare("SELECT id FROM audit_logs ORDER BY id").all(),
     ).toEqual([{ id: "audit_recent" }]);
+    expect(
+      verified.raw.prepare("SELECT selector_value FROM revoked_tickets").all(),
+    ).toEqual([{ selector_value: "active" }]);
     verified.close();
   });
 

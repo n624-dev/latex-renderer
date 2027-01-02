@@ -156,7 +156,7 @@ it("keeps secrets out of command arguments and requires explicit confirmation", 
   expect(cancelled.ask).toHaveBeenCalledTimes(3);
   expect(run).not.toHaveBeenCalled();
 
-  const accepted = terminal(["1", "1", "yes", "fixture-secret"]);
+  const accepted = terminal(["1", "1", "y", "fixture-secret"]);
   const invocation = await chooseAdminInvocation(program, accepted, false);
   expect(invocation).toEqual({
     args: ["auth", "login", "--api-key-stdin"],
@@ -169,7 +169,7 @@ it("keeps secrets out of command arguments and requires explicit confirmation", 
   expect(run).toHaveBeenCalledTimes(1);
 });
 
-it("explains render:read:own in issuance help and the existing scope prompt", async () => {
+it("explains job access and private font preparation in issuance help and the scope prompt", async () => {
   const keys = defined(program.commands.find((c) => c.name() === "api-keys"));
   const create = defined(keys.commands.find((c) => c.name() === "create"));
   const io = terminal([
@@ -188,7 +188,19 @@ it("explains render:read:own in issuance help and the existing scope prompt", as
   const note = adminCatalog(locale).renderReadOwnNote;
   for (const text of [defined(prompt)[0], create.helpInformation()]) {
     expect(text).toContain("render:read:own");
+    for (const scope of [
+      "render:create",
+      "render:project:read",
+      "render:fonts:read",
+      "render:fonts:write",
+    ])
+      expect(text.replace(/\s/g, "")).toContain(scope);
     expect(text.replace(/\s/g, "")).toContain(note.replace(/\s/g, ""));
+    expect(text.replace(/\s/g, "")).toContain(
+      (
+        "(render:fonts:prepare)" + adminCatalog(locale).preparePrivateFonts
+      ).replace(/\s/g, ""),
+    );
   }
   expect(io.ask).toHaveBeenCalledTimes(7);
 });
@@ -948,7 +960,7 @@ it("asks for every parent option but lets one with a default stay blank", async 
     "--limit <count>: ",
     "--limit <count>: ",
     "--verbose? [y/N] ",
-    "Run this operation? [y/N] ",
+    "group leaf? [y/N] ",
   ]);
   expect(io.write).toHaveBeenCalledWith("Enter a value.\n");
   expect(invocation?.args).toEqual(["group", "--limit=5", "--verbose", "leaf"]);
@@ -968,7 +980,7 @@ it("selects TeX history from the registered command and cancels before dispatch"
       tex.commands.findIndex((command) => command.name() === "history") + 1,
     ),
   ];
-  const io = terminal([...choices, "yes"]);
+  const io = terminal([...choices, "y"]);
   expect(await chooseAdminInvocation(program, io, false)).toEqual({
     args: ["tex", "history"],
   });
@@ -1164,4 +1176,74 @@ it("offers named audit actions and four outcome choices", async () => {
     "--action=render.completed",
     "--outcome=failed",
   ]);
+});
+
+it("checks Fontsource files without a prompt and explains the gap before a single approval", async () => {
+  const system = defined(program.commands.find((c) => c.name() === "system"));
+  const select = (name: string) => [
+    String(program.commands.indexOf(system) + 1),
+    String(system.commands.findIndex((c) => c.name() === name) + 1),
+  ];
+  const review = terminal(select("preview-fontsource"));
+  expect((await chooseAdminInvocation(program, review, false))?.args).toEqual([
+    "system",
+    "preview-fontsource",
+  ]);
+  const token = "d".repeat(64);
+  for (const reply of ["n", "y"]) {
+    const io = terminal([...select("confirm-fontsource"), token, reply]);
+    const invocation = await chooseAdminInvocation(program, io, false);
+    expect(io.write).toHaveBeenCalledWith(
+      adminCatalog(locale).fontsourceRisk + "\n",
+    );
+    expect(invocation?.args).toEqual(
+      reply === "n"
+        ? undefined
+        : ["system", "confirm-fontsource", "--preview-token=" + token, "--yes"],
+    );
+  }
+});
+
+it("explains saving and weekly requirements before confirming all three font preferences", async () => {
+  const system = defined(program.commands.find((c) => c.name() === "system"));
+  for (const reply of ["n", "y"]) {
+    const io = terminal([
+      String(program.commands.indexOf(system) + 1),
+      String(
+        system.commands.findIndex((c) => c.name() === "set-font-updates") + 1,
+      ),
+      "42",
+      "7",
+      "on",
+      "off",
+      "on",
+      "Review",
+      reply,
+    ]);
+    const result = await chooseAdminInvocation(program, io, false);
+    expect(io.write).toHaveBeenCalledWith(
+      [
+        adminCatalog(locale).fontSaveOnly,
+        adminCatalog(locale).fontAuthorization,
+        adminCatalog(locale).fontWeeklyOwners,
+        "",
+      ].join("\n"),
+    );
+    expect(result?.args).toEqual(
+      reply === "n"
+        ? undefined
+        : [
+            "system",
+            "set-font-updates",
+            "--expected-revision=7",
+            "--enabled=on",
+            "--normal-updates=off",
+            "--security-updates=on",
+            "--reason=Review",
+            "--yes",
+            "--",
+            "42",
+          ],
+    );
+  }
 });

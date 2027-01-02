@@ -23,6 +23,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { ApiKeyService } from "../packages/auth/src/index.js";
 import {
   ordinaryRequest,
+  requestSignal,
   RendererDatabase,
 } from "../packages/database/src/index.js";
 import { proxyGatewayJson } from "../packages/gateway-core/src/index.js";
@@ -208,7 +209,8 @@ it("blocks views, tickets, archives, previews and both MCP transports while admi
     undefined,
     async () => (await config()).headers.get("X-Renderer-Access") === "open",
   );
-  expect((await web.request("/admin/render/")).status).toBe(503);
+  for (const path of ["/admin/render", "/admin/render/"])
+    expect((await web.request(path)).status).toBe(503);
   const page = await web.request("/app/?locale=ja");
   expect(page.status).toBe(503);
   expect(await page.text()).toContain("一時停止");
@@ -438,6 +440,32 @@ it("forwards an upstream failure while the consumer leaves a chunk unread", asyn
   expect(vi.getTimerCount()).toBe(0);
   await expect(reader.read()).rejects.toBe(reason);
 });
+
+it.each(["client", "route"] as const)(
+  "keeps client cancellation opt-in across request replacement (%s abort)",
+  async (source) => {
+    const client = new AbortController();
+    const route = new AbortController();
+    const context = {
+      req: {
+        raw: new Request("https://renderer.test/", { signal: client.signal }),
+      },
+      res: new Response(null),
+    };
+    await ordinaryRequest(normalDatabase(), context, "test", () => {
+      context.req.raw = new Request(context.req.raw, { signal: route.signal });
+      const ordinary = requestSignal(context.req.raw.signal);
+      const linked = requestSignal(context.req.raw.signal, {
+        includeClient: true,
+      });
+      const reason = new Error(source);
+      (source === "client" ? client : route).abort(reason);
+      expect(linked.reason).toBe(reason);
+      expect(ordinary.aborted).toBe(source === "route");
+      return Promise.resolve();
+    });
+  },
+);
 
 it("cancels a response produced after the client disconnects", async () => {
   const client = new AbortController();
@@ -702,7 +730,7 @@ it("keeps the app shell on missing or failed probes and shows the stop page only
     if (status === 503) {
       const html = await page.text();
       const href = html.match(
-        /<link rel="stylesheet" href="(\/assets\/styles\.css\?v=[a-f0-9]+)"/,
+        /<link rel="stylesheet" href="(\/assets\/[a-f0-9]{24}\/styles\.css)"/,
       )?.[1];
       if (!href) throw new Error("Missing stop page stylesheet");
       const stylesheet = await web.request(href);

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@latex-renderer/auth": "workspace:*",
+    "@latex-renderer/contracts": "workspace:*",
     "@latex-renderer/database": "workspace:*",
     "@latex-renderer/shared": "workspace:*",
     "commander": "^15.1.0"

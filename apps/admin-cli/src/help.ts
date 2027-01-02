@@ -1,3 +1,9 @@
+import { fontPreparationScopes } from "@latex-renderer/contracts";
+import { pickFields } from "./picker.js";
+import { keyWords } from "./terminal.js";
+import { formatTerminal } from "../../../packages/server-setup-core/src/terminal-messages.mjs";
+import { fontLabels, fontSaveHelp, fontUpdateHelp } from "./font-updates.js";
+import { fontsourceLabels } from "./system-status.js";
 import { commandLabels, optionLabels, conditionLabels } from "./labels.js";
 import { adminLabels, locale, words } from "./terminal.js";
 import { terminalHelp } from "../../../packages/server-setup-core/src/terminal-help.mjs";
@@ -76,6 +82,10 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   "worker drain": ["Request a worker drain", "worker drain --yes"],
   system: ["Inspect status and runtime settings", "system status"],
   "system status": ["Read system status, including the effective output mode and output protection", "system status --json"],
+  "system font-updates": [fontLabels.fontUpdates, "system font-updates --json"],
+  "system set-font-updates": [fontLabels.fontPreferences, "system set-font-updates 1 --expected-revision 0 --enabled on --normal-updates on --security-updates off --reason Review --yes"],
+  "system preview-fontsource": [fontsourceLabels.fontsourcePreview, "system preview-fontsource"],
+  "system confirm-fontsource": [fontsourceLabels.fontsourceConfirm, "system confirm-fontsource --preview-token <preview-token> --yes"],
   "system config": ["Read current runtime settings and their effective sources", "system config --json"],
   "system plan-retention": [words.planRetention, "system plan-retention outputs --json"],
   "system apply-retention": [words.applyRetention, "system apply-retention outputs --plan-hash <hash> --reason Capacity --yes"],
@@ -148,7 +158,6 @@ const optionDescriptions: Readonly<Record<string, string>> = {
 };
 
 const conditions: Readonly<Record<string, string>> = {
-  "users requests approve": humanText("providerEmail"),
   "users get":
     "system config set max_user_active_jobs 3 --user <id> --reason Capacity --yes\nsystem config reset max_user_storage_bytes --user <id> --reason Capacity --yes",
   "maintenance enable": humanText("emergencyStop"),
@@ -196,6 +205,37 @@ export function configureAdminHelp(command: Command, path = ""): void {
       command.description(names[path] ?? description);
     const note = [
       notes[path] ?? conditions[path],
+      pickFields(command, path).positional ||
+      path === "service-accounts create" ||
+      path === "sources create" ||
+      path === "api-keys create"
+        ? words.pickHelp + "\n" + formatTerminal(words.pickKeys, { keys: "▲▼" })
+        : undefined,
+      path === "api-keys rotate" ? humanText("rotationEffect") : undefined,
+      path === "api-keys create"
+        ? [
+            keyWords.renderingKey + " (render:create, render:read:own)",
+            keyWords.advancedActions + " (--scope)",
+          ].join("\n")
+        : undefined,
+      path === "system apply-retention" ||
+      path === "backup retention set" ||
+      path === "system confirm-fontsource"
+        ? formatTerminal(words.planHelp, {
+            option:
+              path !== "system apply-retention"
+                ? "--preview-token"
+                : "--plan-hash",
+          })
+        : undefined,
+      path === "system font-updates"
+        ? fontUpdateHelp.join("\n")
+        : path === "system set-font-updates"
+          ? fontSaveHelp.join("\n")
+          : undefined,
+      path === "system confirm-fontsource"
+        ? fontsourceLabels.fontsourceRisk
+        : undefined,
       path === "jobs download" || path === "sources download"
         ? words.inputGrant
         : undefined,
@@ -228,6 +268,8 @@ export function configureAdminHelp(command: Command, path = ""): void {
       if (
         option.description &&
         (["--user", "--role", "--login-name"].includes(flag) ||
+          (flag === "--preview-token" &&
+            path === "system confirm-fontsource") ||
           (flag === "--reason" &&
             (path === "jobs download" || path === "sources download")))
       )
@@ -245,7 +287,10 @@ export function configureAdminHelp(command: Command, path = ""): void {
       const note = localized
         ? adminLabels.renderReadOwnNote
         : "This key can read the input files and results of the user linked to the service account.";
-      scope.description = `${scope.description || "Scopes"} (render:read:own) ${note}`;
+      const prepare = localized
+        ? adminLabels.preparePrivateFonts
+        : "Local MCP can add private fonts for the key owner from sources allowed by the administrator.";
+      scope.description = `${scope.description || "Scopes"} (render:read:own) ${note} (render:fonts:prepare) ${prepare} (+ ${fontPreparationScopes.join(" + ")})`;
     }
   }
   command.configureHelp({

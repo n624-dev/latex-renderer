@@ -4,10 +4,10 @@ category: API
 title: Offentlig API
 description: Send et ZIP-arkiv via HTTP, kontroller konverteringsstatusen og last ned PDF-filen.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "cabd740fae3f"
-translatedFrom: "29265f569c35"
+revision: "3112e6055236"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Arbeidsflyt {#利用の流れ}
@@ -35,6 +35,7 @@ Send alle påloggingsopplysninger i HTTP-hodet `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Lese metadata og filer i det delte utkastet.
   - `render:draft:write` — Åpne, redigere og lagre delte utkast.
   - `render:pdf:inspect` — Be om og lese PDF-kontroller for jobber som eies av nøkkelen.
+  - `render:fonts:prepare` — Local MCP kan bare hente og registrere nøkkeleierens private skrifter. Uten dette valget vises ikke verktøyet i listen. Verktøyet krever også `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Eksisterende nøkler får ikke tillatelsen ved nøkkelbytte, oppdatering eller ny tilkobling. [Endrede tillatelser siden v1.12.2 Stable](/no/docs/updates/#permission-changes)
 - **Kortlivede token (`uploadTicket` og `jobTicket`).** Brukes til å laste opp ZIP, sjekke status, avbryte, laste ned filer eller slette en jobb. For å avbryte eller slette med en fornyet billett trenger nøkkelen også `render:create`.
 
 Velg uttrykkelig tilgangene for å lese eller endre dokumenttilstand og utføre opprydding av versjoner når nøkkelen utstedes.
@@ -89,6 +90,7 @@ Resultater merket med `not_checked` er ikke bekreftet. Pakkesøk kan også finne
 | `GET` | `/api/v1/environment/packages/search` | Søke etter pakkenavn |
 | `GET` | `/api/v1/fonts` | Vis skrifter (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Kontroller nødvendige skrifter (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Importer skriftpakke (Kun administratorer, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Eksporter skriftpakke (Kun administratorer, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Kontroller skriftlageret (Kun administratorer, `render:fonts:share` + `render:fonts:write`) |
@@ -281,7 +283,7 @@ For nettappen og CLI, se [Hent PDF, PNG og SVG](/no/docs/outputs/).
 
 > [!DETAILS] Koordinater og skjema for svg/manifest.json (schemaVersion 2)
 >
-> SVG-filene lagres som `svg/objects/math-NNNNNN.svg` eller `tikz-NNNNNN.svg` med `Content-Type: image/svg+xml` og `Content-Disposition: attachment`. Feil antall objekter eller aktivt innhold (eksterne referanser, skript eller hendelsesattributter) gjør at hele jobben mislykkes. `svg/manifest.json` beskriver koblingene. Nye utdata bruker alltid `schemaVersion: 2`, og lesing av versjon `1` støttes fortsatt.
+> SVG-filene lagres som `svg/objects/math-NNNNNN.svg` eller `tikz-NNNNNN.svg` med `Content-Type: image/svg+xml` og `Content-Disposition: attachment`. Feil antall objekter eller aktivt innhold (eksterne referanser, skript eller hendelsesattributter) gjør at hele jobben mislykkes. `svg/manifest.json` beskriver koblingene. Nye utdata bruker alltid `schemaVersion: 2`, og lesing av versjon `1` støttes fortsatt. Hvis ingenting hentes ut, er `objects` en tom tabell.
 >
 > - **Koordinater (`coordinateSystem`).** `id` og `page` begynner på 1. Enheten er PDF-punkt (1/72 tomme), med origo øverst til venstre, x mot høyre og y nedover.
 > - **Kjent posisjon (`placementStatus: "known"`)**
@@ -505,7 +507,7 @@ Opplastede skrifter er private. Bare administratorer kan dele sine egne skrifter
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Send en TTF/OTF/TTC-fil på opptil 32 MiB til `POST /api/v1/fonts` som `application/octet-stream`. Grensen for `licenseText` er 64 KiB.
+Send en TTF-, OTF-, TTC- eller OTC-fil på opptil 32 MiB til `POST /api/v1/fonts` som `application/octet-stream`. Grensen for `licenseText` er 64 KiB. Serveren registrerer det opprinnelige `.otc`-navnet og lagrer filen som `.ttc`. En navnekonflikt stopper hele importen. For alle formater sammenlignes de lagrede filnavnene uten å skille mellom store og små bokstaver.
 
 Bruk et ASCII-filnavn på høyst 128 byte inkludert filtypen.
 Send én JSON-linje i UTF-8, LF og skriftens byte. Oppgi total størrelse i Content-Length.
@@ -522,6 +524,8 @@ Regular og Bold i samme familie kan ha egne filer. Bruk unike filnavn og stilnav
 
 Send `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` eller `{"projectId":"project_…","revisionId":"revision_…"}` til `POST /api/v1/fonts/check` for å kontrollere skrifter. Svaret inneholder `items`, `candidates`, `unavailable`, `truncated`.
 
+Legg til `"diagnosis":{"characters":"A字"}` for å få lokal diagnostikk i `diagnosis.items` i samme rekkefølge. Tekstprøven kan inneholde opptil 32 UTF-16-kodeenheter. `not_checked` betyr at opplysningen er ubekreftet. Ingen skrifter lastes ned eller velges.
+
 Send `GET /api/v1/job-tickets/{jobId}/diagnostics` med `Prefer: diagnostics-fonts` for å få `diagnostics.missingFonts`.
 
 Administratorer kan sende `{"fontIds":["font_…"]}` til `/fonts/export` og sende den mottatte `application/octet-stream`-filen til `/fonts/import` (≤ 16 skrifter, 32 MiB). Fjern utløpte opplastinger ved å sende `{}` til `/fonts/diagnose` og bruke returnert `plan` i `{"repair":"…"}`.
@@ -531,3 +535,5 @@ Ved lagring sjekkes også om arvede skrifter fungerer med den valgte motoren. Hv
 Sjekk at lisensen tillater bruk på serveren, innebygging og deling. Last opp én fil om gangen uten arkiv.
 
 Bruk LuaLaTeX for variable skrifter. Fargeskrifter støttes ikke. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+I `faces[]` er `version` versjonen fra filen eller en tom streng hvis versjonen er ukjent. `licenseName` og `licenseText` vises bare når de kan leses. Du kan registrere en skrift selv om `fsType` ikke er null. Hvis innbygging avvises under konverteringen, kan diagnostikken vise `font-embedding-restricted`.

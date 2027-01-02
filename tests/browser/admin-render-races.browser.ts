@@ -1,3 +1,6 @@
+import { fontPage, own, shared } from "../fixtures/fonts.js";
+import { localizedAppScript } from "../../apps/admin-web/src/assets/localized-app-script.js";
+import { appRenderPage } from "../../apps/admin-web/src/templates-app.js";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,14 +15,9 @@ import {
 } from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
 import { holdLongTimers } from "../helpers/held-timers.js";
-import {
-  localizedAdminRenderScript,
-  localizedAdminScript,
-} from "../../apps/admin-web/src/assets/admin-script.js";
-import {
-  adminPage,
-  adminRenderPage,
-} from "../../apps/admin-web/src/templates-admin.js";
+import { localizedAdminScript } from "../../apps/admin-web/src/assets/admin-script.js";
+import { adminPage } from "../../apps/admin-web/src/templates-admin.js";
+import { siteCatalog } from "../../apps/admin-web/src/site-messages.js";
 import { adminLabels } from "../../apps/admin-web/src/admin-messages.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
@@ -87,12 +85,14 @@ async function fixture(
       };
       File.prototype.arrayBuffer = async function () {
         const bytes = await Blob.prototype.arrayBuffer.bind(this)();
-        if (this.name.startsWith("A."))
+        if (this.name.startsWith("A.")) {
           await new Promise<void>((resolve) => {
             (
               globalThis as typeof globalThis & { releaseA?: () => void }
             ).releaseA = resolve;
           });
+          document.body.dataset.readA = "complete";
+        }
         return bytes;
       };
     });
@@ -103,23 +103,40 @@ async function fixture(
     if (url.pathname === "/admin/api/v1/notifications")
       return route.fulfill({ json: { items: [] } });
     if (await intercept(route)) return;
-    if (url.pathname === "/admin/render/")
+    if (url.pathname === "/app/")
       return route.fulfill({
         contentType: "text/html",
-        body: adminRenderPage(locale),
+        body: appRenderPage(locale),
       });
-    if (url.pathname === "/admin/assets/render.js")
+    if (url.pathname === "/app/assets/app.js")
       return route.fulfill({
         contentType: "application/javascript",
-        body: localizedAdminRenderScript(locale),
+        body: localizedAppScript(locale, "render"),
       });
-    if (url.pathname === "/admin/assets/site.js")
+    if (
+      url.pathname === "/admin/assets/site.js" ||
+      url.pathname === "/app/assets/site.js"
+    )
       return route.fulfill({
         contentType: "application/javascript",
         body: readBrowserAsset("site"),
       });
-    if (url.pathname === "/admin/assets/styles.css")
+    if (
+      url.pathname === "/admin/assets/styles.css" ||
+      url.pathname === "/app/assets/styles.css"
+    )
       return route.fulfill({ contentType: "text/css", body: styles });
+    if (
+      url.pathname === "/app/api/v1/jobs" ||
+      url.pathname === "/app/api/v1/projects"
+    )
+      return route.fulfill({
+        json: { items: [], hasMore: false, nextCursor: null },
+      });
+    if (url.pathname === "/app/api/v1/me")
+      return route.fulfill({
+        json: { role: "owner", userId: "user_fixture", isAdmin: true },
+      });
     if (url.pathname === "/admin/api/v1/me")
       return route.fulfill({ json: { role: "owner", userId: "user_fixture" } });
     if (url.pathname === "/auth/session")
@@ -165,7 +182,16 @@ async function fixture(
   });
   await routeConnectionCheck(page, origin);
   await routeWebFonts(page, origin);
-  await page.goto(`${origin}/admin/render/`);
+  await page.goto(`${origin}/app/`);
+  await page
+    .locator("#app-files:visible,#session-pending #app-error:not(:empty)")
+    .first()
+    .waitFor({ state: "attached" });
+  await page
+    .locator("#app-render-options")
+    .evaluate((node: HTMLDetailsElement) => {
+      node.open = true;
+    });
   return { page, errors };
 }
 function ticket(n: number) {
@@ -194,14 +220,150 @@ function zip(names = ["main.tex"], content = "Fixture") {
   );
 }
 async function prepare(page: (typeof pages)[number], names = ["main.tex"]) {
-  await page.locator("#project-files").setInputFiles({
+  await page.locator("#app-files").setInputFiles({
     name: "project.zip",
     mimeType: "application/zip",
     buffer: zip(names),
   });
+  await page.locator("#app-render-form").waitFor();
+  await page
+    .locator("#app-render-options")
+    .evaluate((node: HTMLDetailsElement) => {
+      node.open = true;
+    });
+  if (names.length > 1 && !names.includes("main.tex"))
+    await page.locator("#toggle-choices").click();
   await page.locator("#render-target").selectOption("key_fixture");
-  await expect.poll(() => page.locator("#start-render").isEnabled()).toBe(true);
+  await expect
+    .poll(() => page.locator("#app-render-start").isEnabled())
+    .toBe(true);
 }
+
+it("keeps management options out of the document when job write access is denied", async () => {
+  let attempts = 0;
+  const { page, errors } = await fixture(async (route) => {
+    if (!route.request().url().endsWith("/render-targets")) return false;
+    attempts++;
+    await route.fulfill({
+      status: 403,
+      json: { error: { code: "ADMIN_FORBIDDEN" } },
+    });
+    return true;
+  });
+  await expect.poll(() => attempts).toBe(1);
+  await page.locator("#app-files").setInputFiles({
+    name: "one.tex",
+    mimeType: "text/plain",
+    buffer: Buffer.from("fixture"),
+  });
+  await page.locator("#app-render-start:enabled").waitFor();
+  expect(
+    await page
+      .locator(
+        "#render-target,#render-now,#create-source-ref,#render-items,#toggle-choices",
+      )
+      .count(),
+  ).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+it("shows who will own delegated results and keeps those jobs out of personal detail links", async () => {
+  const submitted: unknown[] = [];
+  const { page, errors } = await fixture(async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/app/api/v1/fonts") {
+      await route.fulfill({ json: fontPage });
+      return true;
+    }
+    if (path.endsWith("/render-tickets"))
+      submitted.push(route.request().postDataJSON());
+    if (!route.request().url().endsWith("/render-targets")) return false;
+    await route.fulfill({
+      json: {
+        items: [
+          {
+            apiKeyId: "key_fixture",
+            apiKeyName: "Key",
+            serviceAccountId: "sa",
+            serviceAccountName: "Account",
+            userId: "other",
+            userLabel: "Other Owner",
+          },
+          {
+            apiKeyId: "key_second",
+            apiKeyName: "Key",
+            serviceAccountId: "sa_second",
+            serviceAccountName: "PDF",
+            userId: "second",
+            userLabel: "Aki",
+          },
+        ],
+      },
+    });
+    return true;
+  });
+  await page.locator("#app-files").setInputFiles({
+    name: "one.tex",
+    mimeType: "text/plain",
+    buffer: Buffer.from("fixture"),
+  });
+  await page.locator("#render-target").waitFor();
+  expect(await page.locator("#render-target").inputValue()).toBe("");
+  expect(
+    await page.locator('label[for="render-target"] strong').innerText(),
+  ).toBe("使用するAPIキー");
+  expect(
+    await page
+      .locator('#render-target option[value="key_fixture"]')
+      .getAttribute("aria-label"),
+  ).toBe("名前: Key — 所有者: Other Owner — サービスアカウント: Account");
+  await page.locator("#app-render-fonts > summary").click();
+  const privateFont = page.locator(
+    `#app-render-fonts input[value="${own.id}"]`,
+  );
+  await privateFont.check();
+  await page.locator("#render-target").selectOption("key_fixture");
+  expect(await privateFont.isHidden()).toBe(true);
+  expect(await privateFont.isChecked()).toBe(false);
+  const target = page.locator("#render-target");
+  const owner = page.locator("#app-output-summary #result-owner[role=status]");
+  expect(await target.getAttribute("aria-describedby")).toBe("result-owner");
+  await target.selectOption("key_second");
+  expect(await target.locator("option:checked").textContent()).toBe(
+    "Key（Aki、PDF）",
+  );
+  expect(await page.locator("#app-output-summary dt").innerText()).toBe(
+    "結果の持ち主",
+  );
+  expect(await owner.innerText()).toBe("Aki");
+  expect(await page.locator("#app-output-summary").innerText()).not.toContain(
+    "Other Owner",
+  );
+  await target.selectOption("key_fixture");
+  expect(await owner.innerText()).not.toContain("Aki");
+  await page.locator(`#app-render-fonts input[value="${shared.id}"]`).check();
+  expect(
+    await page.locator("#result-owner[role=status]").innerText(),
+  ).toContain("Other Owner");
+  expect(await target.locator("option:checked").textContent()).toBe(
+    "Key（Other Owner、Account）",
+  );
+  expect(
+    await target.locator("option:checked").getAttribute("title"),
+  ).toContain("サービスアカウント: Account");
+  await page.locator("#app-render-start").click();
+  await page
+    .locator(`#render-items a[href="/admin/jobs/?job=${jobId(1)}"]`)
+    .waitFor({ state: "attached" });
+  expect(submitted).toMatchObject([
+    { apiKeyId: "key_fixture", fontIds: [shared.id] },
+  ]);
+  expect(
+    await page.locator("#render-items a[href^='/app/jobs/']").count(),
+  ).toBe(0);
+  expect(await page.locator("#render-batch-summary").isVisible()).toBe(false);
+  expect(errors).toEqual([]);
+});
 
 it("requires a verified account and retries the session before accepting a batch", async () => {
   let profiles = 0,
@@ -209,21 +371,20 @@ it("requires a verified account and retries the session before accepting a batch
   const { page, errors } = await fixture(async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/render-targets")) targets++;
-    if (path !== "/admin/api/v1/me" || ++profiles > 1) return false;
+    if (path !== "/app/api/v1/me" || ++profiles > 1) return false;
     await route.fulfill({ status: 503, json: {} });
     return true;
   });
-  const t = adminLabels("ja");
-  await page
-    .locator("#render-error")
-    .filter({ hasText: t("couldNotSignIn") })
-    .waitFor();
+  await page.locator("#session-pending #app-error:not(:empty)").waitFor();
   expect(targets).toBe(0);
-  expect(await page.locator("#start-render").isDisabled()).toBe(true);
-  await page.getByRole("button", { name: t("refresh"), exact: true }).click();
+  expect(await page.locator("#app-render-start").isDisabled()).toBe(true);
+  await page
+    .getByRole("link", { name: siteCatalog("ja").reloadPage, exact: true })
+    .click();
+  await page.locator("#app-files").waitFor();
   await prepare(page);
   expect(profiles).toBe(2);
-  expect(await page.locator("#render-error").textContent()).toBe("");
+  expect(await page.locator("#app-error").textContent()).toBe("");
   expect(errors).toEqual([]);
 });
 
@@ -236,14 +397,14 @@ it("uses recovered render targets for inspection after the first read fails", as
     return true;
   });
   await expect
-    .poll(() => page.locator("#render-error").textContent())
+    .poll(() => page.locator("#app-error").textContent())
     .toContain("503");
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page
     .locator("#render-target option[value=key_fixture]")
     .waitFor({ state: "attached" });
   await prepare(page);
-  expect(await page.locator("#render-error").textContent()).toBe("");
+  expect(await page.locator("#app-error").textContent()).toBe("");
   expect(errors).toEqual([]);
 });
 
@@ -267,15 +428,15 @@ it.each(["source-tickets", "render-tickets"])(
       return true;
     });
     await prepare(page);
-    await page.locator("#render-svg").check();
-    await page.locator("#start-render").click();
+    await page.locator("#app-render-svg").check();
+    await page.locator("#app-render-start").click();
     const t = adminLabels("ja");
     const retry = page.getByRole("button", {
       name: t("retryWithTheSameInput"),
     });
     await retry.waitFor();
     await page.evaluate(() => {
-      (document.querySelector("#render-svg") as HTMLInputElement).checked =
+      (document.querySelector("#app-render-svg") as HTMLInputElement).checked =
         false;
       (document.querySelector("#render-target") as HTMLSelectElement).value =
         "";
@@ -319,14 +480,14 @@ it.each(["reserve", "upload"])(
     });
     try {
       await prepare(page, ["a.tex", "b.tex", "c.tex"]);
-      await page.locator("#render-selection input").last().uncheck();
-      await page.locator("#start-render").click();
+      await page.locator("#app-entrypoints input").last().uncheck();
+      await page.locator("#app-render-start").click();
       await expect.poll(() => held).toBe(true);
       await page.locator("#cancel-all-render").click();
       await page.locator("#cancel-batch .danger").click();
       if (stage === "reserve") release();
       await expect
-        .poll(() => page.locator("#project-files").isEnabled())
+        .poll(() => page.locator("#app-files").isEnabled())
         .toBe(true);
       expect(uploads).toBe(stage === "reserve" ? 0 : 1);
       expect(jobs).toBe(0);
@@ -343,8 +504,8 @@ it.each(["reserve", "upload"])(
 it("finishes a batch without counting unselected ZIP entrypoints as processing", async () => {
   const { page, errors } = await fixture(() => Promise.resolve(false));
   await prepare(page, ["main.tex", "other.tex"]);
-  expect(await page.locator("#render-selection input:checked").count()).toBe(1);
-  await page.locator("#start-render").click();
+  expect(await page.locator("#app-entrypoints input:checked").count()).toBe(1);
+  await page.locator("#app-render-start").click();
   const t = adminLabels("ja");
   await expect
     .poll(() => page.locator("#render-status").textContent())
@@ -359,10 +520,16 @@ it("finishes a batch without counting unselected ZIP entrypoints as processing",
 it("shows the French ZIP limit in the admin alert and reports readiness after reselection", async () => {
   const { page, errors } = await fixture(
     async (route) => {
-      if (!route.request().url().endsWith("/render-targets")) return false;
+      if (route.request().url().endsWith("/render-targets")) {
+        await route.fulfill({ json: { items: [] } });
+        return true;
+      }
+      if (!route.request().url().endsWith("/app/api/v1/me")) return false;
       await route.fulfill({
         json: {
-          items: [],
+          userId: "user_fixture",
+          role: "owner",
+          isAdmin: true,
           sourceLimits: {
             maxUploadBytes: 10_000,
             maxExtractedBytes: 1_234,
@@ -375,8 +542,8 @@ it("shows the French ZIP limit in the admin alert and reports readiness after re
     },
     { locale: "fr" },
   );
-  const files = page.locator("#project-files");
-  const alert = page.getByRole("alert").and(page.locator("#render-error"));
+  const files = page.locator("#app-files");
+  const alert = page.getByRole("alert").and(page.locator("#app-error"));
   await files.setInputFiles({
     name: "too-large.zip",
     mimeType: "application/zip",
@@ -387,18 +554,16 @@ it("shows the French ZIP limit in the admin alert and reports readiness after re
     .poll(() => alert.textContent())
     .toBe(`Le contenu extrait du ZIP doit faire au plus ${limit} B.`);
   expect(await page.locator("#render-status").textContent()).toBe("");
-  expect(await page.locator("#render-summary").isHidden()).toBe(true);
+  expect(await page.locator("#app-render-form").isHidden()).toBe(true);
 
   await files.setInputFiles({
     name: "valid.zip",
     mimeType: "application/zip",
     buffer: zip(),
   });
-  await page.locator("#render-summary:visible").waitFor();
+  await page.locator("#app-render-form:visible").waitFor();
   expect(await page.locator("#render-status").textContent()).toBe("");
-  expect(await page.locator("#chosen-count").textContent()).toBe(
-    adminLabels("fr")("selectedCount").replace("{count}", "1"),
-  );
+  expect(await page.locator("#toggle-choices").count()).toBe(0);
   expect(await page.locator("#no-key").isVisible()).toBe(true);
   expect(await alert.textContent()).toBe("");
   expect(errors).toEqual([]);
@@ -439,8 +604,8 @@ it("uses the Runtime's engines and submits the selected engine for every documen
   });
 
   await prepare(page, ["main.tex", "report.tex"]);
-  await page.locator("#render-selection input").nth(1).check();
-  const select = page.locator("#render-engine");
+  await page.locator("#app-entrypoints input").nth(1).check();
+  const select = page.locator("#app-render-engine");
   await expect.poll(() => select.locator("option").count()).toBe(5);
   expect(
     await select
@@ -450,16 +615,20 @@ it("uses the Runtime's engines and submits the selected engine for every documen
       ),
   ).toEqual(engines);
   expect(await select.inputValue()).toBe("lualatex");
-  const svg = page.locator("#render-svg");
+  const svg = page.locator("#app-render-svg");
   await svg.check();
   await select.selectOption("xelatex");
   expect(await svg.isDisabled()).toBe(true);
-  expect(await page.locator("#render-engine-notice").isVisible()).toBe(true);
+  expect(await page.locator("#app-render-engine-notice").isVisible()).toBe(
+    true,
+  );
   await select.selectOption("pdflatex");
   expect(await svg.isEnabled()).toBe(true);
-  expect(await page.locator("#render-engine-notice").isVisible()).toBe(false);
+  expect(await page.locator("#app-render-engine-notice").isVisible()).toBe(
+    false,
+  );
   await select.selectOption("xelatex");
-  await page.locator("#start-render").click();
+  await page.locator("#app-render-start").click();
   const rows = page.locator("#render-items tr");
   await expect
     .poll(() => rows.getByText("XeLaTeX", { exact: true }).count())
@@ -508,7 +677,7 @@ it.each(["zip", "tex"])(
       extension === "zip"
         ? zip(["main.tex"], "Current B")
         : Buffer.from("Current B");
-    const input = f.page.locator("#project-files");
+    const input = f.page.locator("#app-files");
     await input.setInputFiles({
       name: `A.${extension}`,
       mimeType: "application/octet-stream",
@@ -525,39 +694,21 @@ it.each(["zip", "tex"])(
       buffer: b,
     });
     await expect
-      .poll(() => f.page.locator("#render-selection").innerText())
+      .poll(() => f.page.locator("#app-render-form").innerText())
       .toContain(`B.${extension}`);
+    // Hashing now happens at submission. Finish the older read before the
+    // current archive is hashed, then check the reservation and upload bytes.
     await f.page.evaluate(() => {
-      const subtle = crypto.subtle,
-        digest = subtle.digest.bind(subtle);
-      subtle.digest = async (...args) => {
-        const result = await digest(...args);
-        await new Promise<void>((resolve) => {
-          document.body.addEventListener("release-digest", () => resolve(), {
-            once: true,
-          });
-          document.body.dataset.oldDigest = "pending";
-        });
-        subtle.digest = digest;
-        document.body.dataset.oldDigest = "complete";
-        return result;
-      };
       (globalThis as typeof globalThis & { releaseA: () => void }).releaseA();
     });
     await f.page
-      .locator('body[data-old-digest="pending"]')
+      .locator('body[data-read-a="complete"]')
       .waitFor({ state: "attached" });
-    expect(await f.page.locator("#render-selection").innerText()).toContain(
+    expect(await f.page.locator("#app-render-form").innerText()).toContain(
       `B.${extension}`,
     );
-    await f.page.evaluate(() =>
-      document.body.dispatchEvent(new Event("release-digest")),
-    );
-    await expect
-      .poll(() => f.page.locator("body").getAttribute("data-old-digest"))
-      .toBe("complete");
     await f.page.locator("#render-target").selectOption("key_fixture");
-    await f.page.locator("#start-render").click();
+    await f.page.locator("#app-render-start").click();
     await expect.poll(() => uploads).toBe(1);
     const expected = extension === "zip" ? b : Buffer.from(zipSingleTex(b));
     const bodies = await f.page.evaluate(
@@ -622,7 +773,7 @@ it("queues the third Source upload and waits for Retry-After before retrying", a
   // The page clock can advance independently of the test runner's clock.
   const retryTimer = await holdLongTimers(page, 2_000);
   try {
-    await page.locator("#project-files").setInputFiles(
+    await page.locator("#app-files").setInputFiles(
       ["a", "b", "c"].map((name) => ({
         name: `${name}.tex`,
         mimeType: "text/plain",
@@ -630,8 +781,7 @@ it("queues the third Source upload and waits for Retry-After before retrying", a
       })),
     );
     await page.locator("#render-target").selectOption("key_fixture");
-    await page.locator("#render-now").uncheck();
-    await page.locator("#start-render").click();
+    await page.locator("#app-upload-source").click();
     await expect.poll(() => attempts.slice().sort()).toEqual([1, 2]);
     await page.clock.fastForward(2_300);
     expect(attempts.slice().sort()).toEqual([1, 2]);
@@ -724,10 +874,12 @@ it.each(
     });
     try {
       await prepare(f.page, [entrypoint]);
-      await f.page.locator("#start-render").click();
+      await f.page.locator("#app-render-start").click();
       await expect.poll(() => reserved).toBe(retry ? 2 : 1);
-      await f.page.locator("#cancel-all-render").click();
-      await f.page.locator("#cancel-batch .danger").click();
+      await f.page
+        .locator("#render-items [data-primary-action]")
+        .first()
+        .click();
       release();
       await expect.poll(() => canceled).toBe(1);
       if (cancelFailure) {
@@ -735,7 +887,7 @@ it.each(
           .poll(() => f.page.locator("#render-items").innerText())
           .toContain("中止を確認できませんでした");
         await expect
-          .poll(() => f.page.locator("#project-files").isEnabled())
+          .poll(() => f.page.locator("#app-files").isEnabled())
           .toBe(true);
         expect(await f.page.locator("#render-status").textContent()).not.toBe(
           "すべての処理が終了しました。",
@@ -782,14 +934,13 @@ it("shows a cancellation at once during a longer wait for resources", async () =
   });
   await prepare(f.page);
   const timers = await holdLongTimers(f.page);
-  await f.page.locator("#start-render").click();
+  await f.page.locator("#app-render-start").click();
   const waits = async () => (await timers.delays()).filter((d) => d < 10000);
   await expect.poll(waits).toHaveLength(1);
   const [delay = 0] = await waits();
   expect(delay).toBeGreaterThanOrEqual(3_000);
   expect(delay).toBeLessThanOrEqual(5_000);
-  await f.page.locator("#cancel-all-render").click();
-  await f.page.locator("#cancel-batch .danger").click();
+  await f.page.locator("#render-items [data-primary-action]").first().click();
   await expect
     .poll(() => f.page.locator("#render-status").textContent())
     .toBe("すべての処理が終了しました。");
@@ -813,24 +964,24 @@ it("keeps monitoring a running Job when an inspection submit is forced", async (
     return false;
   });
   await prepare(f.page);
-  await f.page.locator("#start-render").click();
+  await f.page.locator("#app-render-start").click();
   await expect.poll(() => polls).toBeGreaterThan(0);
-  expect(await f.page.locator("#inspect-files").isDisabled()).toBe(true);
+  expect(await f.page.locator("#app-files").isDisabled()).toBe(true);
   await f.page
-    .locator("#render-preflight")
+    .locator("#app-render-form")
     .evaluate((element) =>
       element.dispatchEvent(
         new Event("submit", { bubbles: true, cancelable: true }),
       ),
     );
   await expect.poll(() => polls, { timeout: 5_000 }).toBeGreaterThan(1);
-  expect(await f.page.locator("#project-files").isDisabled()).toBe(true);
+  expect(await f.page.locator("#app-files").isDisabled()).toBe(true);
   expect(await f.page.locator("#render-status").textContent()).not.toBe(
     "すべての処理が終了しました。",
   );
   completed = true;
   await expect
-    .poll(() => f.page.locator("#inspect-files").isEnabled(), {
+    .poll(() => f.page.locator("#app-files").isEnabled(), {
       timeout: 5_000,
     })
     .toBe(true);
@@ -910,7 +1061,7 @@ async function checkJobResume(mode: "sign-in" | "manual") {
   });
   await prepare(f.page);
   const timers = await holdLongTimers(f.page);
-  await f.page.locator("#start-render").click();
+  await f.page.locator("#app-render-start").click();
   const resume = f.page.getByRole("button", {
     name: adminLabels("ja")("resumeMonitoring"),
   });
@@ -1005,10 +1156,24 @@ it.each([false, true])(
       return false;
     });
     await prepare(f.page, ["a.tex", "b.tex"]);
-    await f.page.locator("#start-render").click();
+    await f.page.locator("#app-render-start").click();
     await expect
       .poll(() => f.page.locator("#retry-failed-render").isEnabled())
       .toBe(true);
+    expect(await f.page.locator("#render-items tr").count()).toBe(2);
+    expect(
+      await f.page
+        .locator("#render-items td.main input:checked:disabled")
+        .count(),
+    ).toBe(2);
+    expect(
+      await f.page
+        .locator('#render-items td.main a[href^="/admin/jobs/?job="]')
+        .allTextContents(),
+    ).toEqual(["a.tex", "b.tex"]);
+    expect(await f.page.locator("#render-batch-title").innerText()).toBe(
+      "2件中2件完了",
+    );
     await f.page.locator("#retry-failed-render").click();
     await expect.poll(() => retries.size).toBe(2);
     if (loseSecond) {
@@ -1024,7 +1189,7 @@ it.each([false, true])(
       .toBe(1);
     await expect.poll(() => renewals).toBe(2);
     await expect
-      .poll(() => f.page.locator("#project-files").isEnabled())
+      .poll(() => f.page.locator("#app-files").isEnabled())
       .toBe(true);
     expect(await f.page.locator("#retry-failed-render").isEnabled()).toBe(
       false,
@@ -1035,13 +1200,16 @@ it.each([false, true])(
   },
 );
 
-it("requires a render key even with Render now cleared and no keys available", async () => {
+it("keeps personal upload separate until an authorized API key is available", async () => {
   let issued = false;
   const reads: string[] = [];
   const mutations: string[] = [];
   const f = await fixture(async (route) => {
     const request = route.request();
-    if (request.headers()["x-background-refresh"])
+    if (
+      request.headers()["x-background-refresh"] &&
+      request.url().includes("/admin/api/")
+    )
       reads.push(new URL(request.url()).pathname);
     if (request.url().endsWith("/render-targets")) {
       if (issued) return false;
@@ -1052,24 +1220,27 @@ it("requires a render key even with Render now cleared and no keys available", a
       mutations.push(request.url());
     return false;
   });
-  await f.page.locator("#project-files").setInputFiles({
+  await f.page.locator("#app-files").setInputFiles({
     name: "project.zip",
     mimeType: "application/zip",
     buffer: zip(["one.tex", "two.tex"]),
   });
-  await f.page.locator("#render-summary").waitFor();
-  await f.page.locator("#render-now").uncheck();
+  await f.page.locator("#app-render-form").waitFor();
+  expect(await f.page.locator("#render-now").count()).toBe(0);
+  expect(await f.page.locator("#app-upload-source").innerText()).toBe(
+    "変換せずにアップロード",
+  );
   expect(await f.page.locator("#render-target").isDisabled()).toBe(true);
-  expect(await f.page.locator("#render-target").textContent()).toContain(
+  expect(await f.page.locator("#no-key").textContent()).toContain(
     adminLabels("ja")("noSourceOwnerKeys"),
   );
-  expect(await f.page.locator("#start-render").isDisabled()).toBe(true);
-  await f.page.locator("#render-start").dispatchEvent("submit");
+  expect(await f.page.locator("#app-render-start").isDisabled()).toBe(true);
+  await f.page.locator("#app-render-form").dispatchEvent("submit");
   expect(mutations).toEqual([]);
   const link = f.page.locator("#no-key a");
   expect(await link.getAttribute("target")).toBe("_blank");
   expect(await link.getAttribute("href")).toBe("/admin/api-keys/");
-  const choices = f.page.locator("#render-selection input");
+  const choices = f.page.locator("#app-entrypoints input");
   await choices.nth(0).uncheck();
   await choices.nth(1).check();
   issued = true;
@@ -1077,7 +1248,9 @@ it("requires a render key even with Render now cleared and no keys available", a
   await f.page.locator("#render-target").selectOption("key_fixture");
   expect(await choices.nth(0).isChecked()).toBe(false);
   expect(await choices.nth(1).isChecked()).toBe(true);
-  expect(await f.page.locator("#render-now").isChecked()).toBe(false);
+  expect(await f.page.locator("#app-upload-source").innerText()).toBe(
+    adminLabels("ja")("registerInputFiles"),
+  );
   expect(reads).toEqual(["/admin/api/v1/jobs/render-targets"]);
   expect(mutations).toEqual([]);
   expect(f.errors).toEqual([]);
@@ -1104,11 +1277,11 @@ it("reuses the Source reservation key when issuing a reference after a lost resp
     return true;
   });
   await prepare(page);
-  await page.locator("#render-start details summary").click();
+  await page.locator("#reference-options > summary").click();
   const issue = page.locator("#create-source-ref");
   await issue.click();
   await expect
-    .poll(() => page.locator("#render-error").textContent())
+    .poll(() => page.locator("#app-error").textContent())
     .not.toBe("");
   await issue.click();
   await page.locator("dialog .key").waitFor();
@@ -1142,13 +1315,13 @@ it.each(["lost reply", "rate limit"])(
       return true;
     });
     await prepare(page, ["main.tex", "other.tex"]);
-    await page.locator("#render-start details summary").click();
+    await page.locator("#reference-options > summary").click();
     const issue = page.locator("#create-source-ref");
     await issue.click();
-    await page.locator("#render-error:not(:empty)").waitFor();
+    await page.locator("#app-error:not(:empty)").waitFor();
     if (failure === "rate limit") {
       // Different entrypoints in this ZIP still refer to the same Source.
-      const choices = page.locator("#render-selection input");
+      const choices = page.locator("#app-entrypoints input");
       await choices.first().uncheck();
       await choices.last().check();
     }
@@ -1194,14 +1367,14 @@ it("keeps reference creation disabled when the engine capabilities arrive during
 
   try {
     await prepare(page);
-    await page.locator("#render-start details summary").click();
+    await page.locator("#reference-options > summary").click();
     const createRef = page.locator("#create-source-ref");
     await createRef.click();
     await expect.poll(() => references).toBe(1);
     expect(await createRef.isDisabled()).toBe(true);
     releaseCapabilities();
     await page
-      .locator('#render-engine option[value="xelatex"]')
+      .locator('#app-render-engine option[value="xelatex"]')
       .waitFor({ state: "attached" });
     expect(await createRef.isDisabled()).toBe(true);
     await createRef.dispatchEvent("click");
@@ -1293,20 +1466,19 @@ it("registers a ZIP without a Job and later converts the stored Source with XeLa
   const archive = zip(
     Array.from({ length: 21 }, (_, i) => `chapter-${i + 1}.tex`),
   );
-  await f.page.locator("#project-files").setInputFiles({
+  await f.page.locator("#app-files").setInputFiles({
     name: "project.zip",
     mimeType: "application/zip",
     buffer: archive,
   });
-  await f.page.locator("#render-summary").waitFor();
-  const renderNow = f.page.locator("#render-now");
-  expect(await renderNow.isChecked()).toBe(true);
-  await renderNow.uncheck();
-  expect(await f.page.locator("#render-engine").isDisabled()).toBe(true);
-  expect(await f.page.locator("#render-svg").isDisabled()).toBe(true);
-  expect(await f.page.locator("#start-render").isDisabled()).toBe(true);
+  await f.page.locator("#app-render-form").waitFor();
+  expect(await f.page.locator("#render-now,#batch-limits").count()).toBe(0);
+  expect(await f.page.locator("#app-render-start").isDisabled()).toBe(true);
   await f.page.locator("#render-target").selectOption("key_fixture");
-  await f.page.locator("#start-render").click();
+  expect(await f.page.locator("#app-render-start").isDisabled()).toBe(true);
+  const register = f.page.locator("#app-upload-source");
+  expect(await register.isEnabled()).toBe(true);
+  await register.click();
   const link = f.page.locator(`a[href="/admin/sources/?source=${sourceId}"]`);
   await link.waitFor();
   expect(await link.textContent()).toBe(adminLabels("ja")("dailyOpenSource"));
@@ -1378,15 +1550,15 @@ it("packages a folder and links to the Source and Job under the selected render 
         throw new Error("Folder packing read an entire input File");
       };
     });
-    await f.page.locator("#project-directory").setInputFiles(folder);
+    await f.page.locator("#app-directory").setInputFiles(folder);
     await f.page
-      .locator("#render-selection")
+      .locator("#app-entrypoints")
       .getByRole("checkbox", { name: new RegExp(sourceArchiveEntrypoint) })
       .check();
     await f.page.locator("#render-target").selectOption("key_fixture");
-    expect(await f.page.locator("#render-now").isChecked()).toBe(true);
-    await f.page.locator("#render-svg").check();
-    await f.page.locator("#start-render").click();
+    expect(await f.page.locator("#app-render-engine").isEnabled()).toBe(true);
+    await f.page.locator("#app-render-svg").check();
+    await f.page.locator("#app-render-start").click();
     await f.page
       .locator(`a[href="/admin/jobs/?job=${jobId(1)}"]`)
       .waitFor({ state: "attached" });
@@ -1464,15 +1636,15 @@ it.each([
           });
         };
       }, condition);
-      await page.locator("#project-directory").setInputFiles(folder);
+      await page.locator("#app-directory").setInputFiles(folder);
       await page
         .locator("#render-target")
         .selectOption("key_fixture", { force: true });
       await expect
-        .poll(() => page.locator("#render-error").textContent())
+        .poll(() => page.locator("#app-error").textContent())
         .toBe(message);
-      expect(await page.locator("#render-summary").isHidden()).toBe(true);
-      expect(await page.locator("#start-render").isDisabled()).toBe(true);
+      expect(await page.locator("#app-render-form").isHidden()).toBe(true);
+      expect(await page.locator("#app-render-start").isDisabled()).toBe(true);
       expect(await page.locator("#create-source-ref").isDisabled()).toBe(true);
       expect(reservations).toBe(0);
       expect(errors).toEqual([]);
@@ -1498,10 +1670,9 @@ it.each(["en", "ja"] as const)(
       { locale },
     );
     const t = adminLabels(locale);
-    await expect
-      .poll(() => page.locator("#render-target option").first().textContent())
-      .toBe(t("couldNotLoadRenderTargets"));
-    expect(await page.locator("#render-error").textContent()).toBe(
+    await page.locator("#app-error:not(:empty)").waitFor();
+    expect(await page.locator("#render-target").count()).toBe(0);
+    expect(await page.locator("#app-error").textContent()).toBe(
       t("theServerReturnedHttpStatus").replace("{status}", "503"),
     );
     expect(errors).toEqual([]);
@@ -1525,7 +1696,7 @@ it("logs out from the render page", async () => {
     return false;
   });
   await page.locator(".top .menu > summary").click();
-  await page.locator("[data-session-logout]").last().click();
+  await page.locator("#app-logout").last().click();
   await page.waitForURL(`${origin}/login/`);
   expect(logouts).toEqual(["fixture-csrf"]);
   expect(errors).toEqual([]);
@@ -1549,7 +1720,7 @@ it.each(["completes", "fails"])(
       return true;
     });
     await prepare(page);
-    await page.locator("#start-render").click();
+    await page.locator("#app-render-start").click();
     const row = page.locator("#render-items tr");
     await row.getByRole("button").click();
     await expect.poll(() => row.getByRole("button").count()).toBe(0);
@@ -1600,7 +1771,7 @@ it("downloads more than 100 successful PDFs together", async () => {
     );
     return true;
   });
-  await page.locator("#project-files").setInputFiles({
+  await page.locator("#app-files").setInputFiles({
     name: "project.zip",
     mimeType: "application/zip",
     buffer: Buffer.from(
@@ -1611,26 +1782,32 @@ it("downloads more than 100 successful PDFs together", async () => {
     ),
   });
   await page.locator("#render-target").selectOption("key_fixture");
-  await page.locator("#render-selection input").last().waitFor();
+  await page.locator("#app-entrypoints input").last().waitFor();
   await page.evaluate(() => {
     for (const box of document.querySelectorAll<HTMLInputElement>(
-      "#render-selection input",
+      "#app-entrypoints input",
     ))
       if (!box.checked) box.click();
   });
-  await expect.poll(() => page.locator("#start-render").isEnabled()).toBe(true);
-  await page.locator("#start-render").click();
+  await expect
+    .poll(() => page.locator("#app-render-start").isEnabled())
+    .toBe(true);
+  await page.locator("#app-render-start").click();
   await expect
     .poll(() => page.locator("#render-status").textContent(), {
       timeout: 20_000,
     })
     .toBe("すべての処理が終了しました。");
+  expect(
+    await page.locator("#download-successful-render.primary").innerText(),
+  ).toBe("PDFをまとめて保存");
+  expect(await page.locator("#pdf-save-scope").isHidden()).toBe(true);
   const downloading = page.waitForEvent("download").catch(() => undefined);
   await page.locator("#download-successful-render").click();
   await expect
     .poll(() => page.locator("#download-successful-render").isEnabled())
     .toBe(true);
-  expect(await page.locator("#render-error").textContent()).toBe("");
+  expect(await page.locator("#app-error").textContent()).toBe("");
   const path = await (await downloading)?.path();
   if (!path) throw new Error("No archive was downloaded");
   const archive = await readFile(path);
@@ -1684,10 +1861,17 @@ it("bundles a PDF whose SVG output failed", async () => {
     });
     return true;
   });
-  await prepare(page);
-  await page.locator("#start-render").click();
+  await prepare(page, ["a.tex", "b.tex"]);
+  await page.locator("#app-render-start").click();
   const bulk = page.locator("#download-successful-render");
   await expect.poll(() => bulk.isEnabled()).toBe(true);
+  expect(await bulk.getAttribute("aria-describedby")).toBe("pdf-save-scope");
+  expect(await page.locator("#pdf-save-scope").innerText()).toBe(
+    "PDFの生成に成功した分だけ保存します。",
+  );
+  expect(
+    await bulk.evaluate((node) => node.classList.contains("primary")),
+  ).toBe(false);
   const downloading = page.waitForEvent("download");
   await bulk.click();
   const archive = await readFile(await (await downloading).path());
@@ -1714,13 +1898,12 @@ it("shows the result of a Job that ended before its cancellation", async () => {
     return true;
   });
   await prepare(page);
-  await page.locator("#start-render").click();
+  await page.locator("#app-render-start").click();
   const state = page.locator("#render-items tr td").nth(1);
   await expect
     .poll(() => state.innerText())
     .toBe(adminLabels("ja")("processing"));
-  await page.locator("#cancel-all-render").click();
-  await page.locator("#cancel-batch .danger").click();
+  await page.locator("#render-items [data-primary-action]").first().click();
   await expect
     .poll(() => page.locator("#render-status").textContent())
     .toBe("すべての処理が終了しました。");
@@ -1748,7 +1931,7 @@ it("drops a Source reference that was requested for an earlier selection", async
   });
   try {
     await prepare(page);
-    await page.locator("#render-start details summary").click();
+    await page.locator("#reference-options > summary").click();
     const createRef = page.locator("#create-source-ref");
     await createRef.click();
     await expect.poll(() => references).toBe(1);
@@ -1766,10 +1949,16 @@ it("drops a Source reference that was requested for an earlier selection", async
 it("leaves hidden and unsupported folder files out and limits the total size", async () => {
   const { page, errors } = await fixture(
     async (route) => {
-      if (!route.request().url().endsWith("/render-targets")) return false;
+      if (route.request().url().endsWith("/render-targets")) {
+        await route.fulfill({ json: { items: [] } });
+        return true;
+      }
+      if (!route.request().url().endsWith("/app/api/v1/me")) return false;
       await route.fulfill({
         json: {
-          items: [],
+          userId: "user_fixture",
+          role: "owner",
+          isAdmin: true,
           sourceLimits: {
             maxUploadBytes: 1_000,
             maxExtractedBytes: 1_500,
@@ -1786,8 +1975,8 @@ it("leaves hidden and unsupported folder files out and limits the total size", a
   try {
     for (const name of ["main.tex", ".env", "figure.eps"])
       await writeFile(join(folder, name), "Fixture");
-    await page.locator("#project-directory").setInputFiles(folder);
-    const lists = page.locator("#render-selection details");
+    await page.locator("#app-directory").setInputFiles(folder);
+    const lists = page.locator("#app-selection-files ul");
     await expect.poll(() => lists.count()).toBe(2);
     expect(await lists.nth(0).locator("li").allTextContents()).toEqual([
       "main.tex",
@@ -1801,12 +1990,12 @@ it("leaves hidden and unsupported folder files out and limits the total size", a
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
-  const error = page.locator("#render-error");
+  const error = page.locator("#app-error");
   for (const [names, message] of [
     [["main.tex", "figure.eps"], "figure.eps cannot be used."],
     [["a.tex", "b.tex"], "The files must be 1,500 B or smaller in total."],
   ] as const) {
-    await page.locator("#project-files").setInputFiles(
+    await page.locator("#app-files").setInputFiles(
       names.map((name) => ({
         name,
         mimeType: "text/plain",

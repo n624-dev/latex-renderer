@@ -4,6 +4,7 @@ import type { IncomingMessage } from "node:http";
 import { get } from "node:https";
 import { AppError } from "./index.js";
 import { pinPublicHttps } from "./public-https.js";
+import { attachmentSettingDefinitions } from "../../server-setup-core/src/runtime-settings.mjs";
 import { parseAttachmentUrl } from "../../server-setup-core/src/attachment-origins.mjs";
 export { attachmentOrigins } from "../../server-setup-core/src/attachment-origins.mjs";
 
@@ -41,7 +42,12 @@ function invalidOrigin() {
   );
 }
 
-export const attachmentTimeoutMs = 30_000;
+export const attachmentTimeoutMs =
+  attachmentSettingDefinitions.REMOTE_MCP_ATTACHMENT_TIMEOUT_MS.fallback;
+export {
+  attachmentSetting,
+  attachmentSettings,
+} from "../../server-setup-core/src/runtime-settings.mjs";
 export type AttachmentFormat = "ZIP" | "PDF" | "loose";
 
 export async function openAttachment(

@@ -7,6 +7,7 @@ const en = {
   insertSymbols: "Insert a symbol",
   close: "Close",
   retrySave: "Retry save",
+  retryPreview: "Retry preview",
 };
 
 export type EditorChromeMessage = keyof typeof en;
@@ -20,6 +21,7 @@ export const editorChrome = {
     insertSymbols: "記号を入力",
     close: "閉じる",
     retrySave: "保存を再試行",
+    retryPreview: "プレビューを再試行",
   },
   "zh-CN": {
     manageFiles: "管理文件",
@@ -28,6 +30,7 @@ export const editorChrome = {
     insertSymbols: "插入符号",
     close: "关闭",
     retrySave: "重试保存",
+    retryPreview: "重试预览",
   },
   ko: {
     manageFiles: "파일 관리",
@@ -36,6 +39,7 @@ export const editorChrome = {
     insertSymbols: "기호 삽입",
     close: "닫기",
     retrySave: "저장 다시 시도",
+    retryPreview: "미리보기 다시 시도",
   },
   es: {
     manageFiles: "Gestionar archivos",
@@ -44,6 +48,7 @@ export const editorChrome = {
     insertSymbols: "Insertar un símbolo",
     close: "Cerrar",
     retrySave: "Reintentar guardado",
+    retryPreview: "Reintentar vista previa",
   },
   pt: {
     manageFiles: "Gerir ficheiros",
@@ -52,6 +57,7 @@ export const editorChrome = {
     insertSymbols: "Inserir um símbolo",
     close: "Fechar",
     retrySave: "Tentar guardar novamente",
+    retryPreview: "Tentar pré-visualização novamente",
   },
   fr: {
     manageFiles: "Gérer les fichiers",
@@ -60,6 +66,7 @@ export const editorChrome = {
     insertSymbols: "Insérer un symbole",
     close: "Fermer",
     retrySave: "Réessayer d’enregistrer",
+    retryPreview: "Réessayer l’aperçu",
   },
   de: {
     manageFiles: "Dateien verwalten",
@@ -68,6 +75,7 @@ export const editorChrome = {
     insertSymbols: "Symbol einfügen",
     close: "Schließen",
     retrySave: "Erneut speichern",
+    retryPreview: "Vorschau erneut versuchen",
   },
   it: {
     manageFiles: "Gestisci file",
@@ -76,6 +84,7 @@ export const editorChrome = {
     insertSymbols: "Inserisci un simbolo",
     close: "Chiudi",
     retrySave: "Riprova a salvare",
+    retryPreview: "Riprova anteprima",
   },
   ru: {
     manageFiles: "Управление файлами",
@@ -84,6 +93,7 @@ export const editorChrome = {
     insertSymbols: "Вставить символ",
     close: "Закрыть",
     retrySave: "Повторить сохранение",
+    retryPreview: "Повторить предпросмотр",
   },
   tr: {
     manageFiles: "Dosyaları yönet",
@@ -92,6 +102,7 @@ export const editorChrome = {
     insertSymbols: "Simge ekle",
     close: "Kapat",
     retrySave: "Kaydetmeyi yeniden dene",
+    retryPreview: "Önizlemeyi yeniden dene",
   },
   pl: {
     manageFiles: "Zarządzaj plikami",
@@ -100,6 +111,7 @@ export const editorChrome = {
     insertSymbols: "Wstaw symbol",
     close: "Zamknij",
     retrySave: "Ponów zapisywanie",
+    retryPreview: "Ponów próbę podglądu",
   },
   cs: {
     manageFiles: "Spravovat soubory",
@@ -108,6 +120,7 @@ export const editorChrome = {
     insertSymbols: "Vložit symbol",
     close: "Zavřít",
     retrySave: "Zkusit uložit znovu",
+    retryPreview: "Zkusit náhled znovu",
   },
   nl: {
     manageFiles: "Bestanden beheren",
@@ -116,6 +129,7 @@ export const editorChrome = {
     insertSymbols: "Symbool invoegen",
     close: "Sluiten",
     retrySave: "Opnieuw opslaan",
+    retryPreview: "Voorbeeld opnieuw proberen",
   },
   sv: {
     manageFiles: "Hantera filer",
@@ -124,6 +138,7 @@ export const editorChrome = {
     insertSymbols: "Infoga en symbol",
     close: "Stäng",
     retrySave: "Försök spara igen",
+    retryPreview: "Försök förhandsvisa igen",
   },
   no: {
     manageFiles: "Behandle filer",
@@ -132,6 +147,7 @@ export const editorChrome = {
     insertSymbols: "Sett inn et symbol",
     close: "Lukk",
     retrySave: "Prøv å lagre på nytt",
+    retryPreview: "Prøv forhåndsvisning på nytt",
   },
   da: {
     manageFiles: "Administrer filer",
@@ -140,6 +156,7 @@ export const editorChrome = {
     insertSymbols: "Indsæt et symbol",
     close: "Luk",
     retrySave: "Prøv at gemme igen",
+    retryPreview: "Prøv forhåndsvisning igen",
   },
   fi: {
     manageFiles: "Hallitse tiedostoja",
@@ -148,6 +165,7 @@ export const editorChrome = {
     insertSymbols: "Lisää merkki",
     close: "Sulje",
     retrySave: "Yritä tallentaa uudelleen",
+    retryPreview: "Yritä esikatselua uudelleen",
   },
 } satisfies Record<DisplayLocale, typeof en>;
 

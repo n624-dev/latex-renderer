@@ -23,6 +23,13 @@ export const kinds = [
   "worker_unavailable",
   "updater_unavailable",
   "font_unavailable",
+  "font_update_available",
+  "font_license_changed",
+  "font_security_issue",
+  "font_original_damaged",
+  "font_compatibility_changed",
+  "font_auto_update_failed",
+  "font_auto_repair_failed",
 ];
 export const deliveryFields = {
   webhook: ["url", "key", "privateHost"],

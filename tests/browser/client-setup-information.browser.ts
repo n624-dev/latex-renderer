@@ -1,5 +1,6 @@
 import { checkScreenSpacing } from "../helpers/browser-layout.js";
 import { startClientFixture } from "../helpers/client-screen.js";
+import { clientSetupTrace } from "../helpers/client-setup-trace.js";
 import type { Browser, Request, Response } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -57,12 +58,20 @@ it.each([
     const web = await startClientFixture(packageManager, "both");
     const requests = new Map<string, Request>();
     const responses = new Map<string, Response>();
+    const trace = clientSetupTrace();
     page.on("request", (request) => {
-      requests.set(new URL(request.url()).pathname, request);
+      const pathname = new URL(request.url()).pathname;
+      requests.set(pathname, request);
+      trace.start(request, pathname);
     });
     page.on("response", (response) => {
       responses.set(new URL(response.url()).pathname, response);
+      trace.respond(response.request(), response.status());
     });
+    page.on("requestfinished", (request) => trace.end(request, "finished"));
+    page.on("requestfailed", (request) => trace.end(request, "failed"));
+    page.on("domcontentloaded", () => trace.domContentLoaded());
+    page.on("load", () => trace.load());
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     try {
@@ -177,6 +186,10 @@ it.each([
         ).toBe(true);
       }
       expect(errors).toEqual([]);
+    } catch (error) {
+      // Capture pending requests before closing the page can cancel them.
+      console.error("Client setup navigation", trace.report());
+      throw error;
     } finally {
       await Promise.all([page.close(), web.close()]);
     }

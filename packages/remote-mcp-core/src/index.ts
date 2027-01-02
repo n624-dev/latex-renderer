@@ -16,6 +16,7 @@ export type {
 } from "@latex-renderer/renderer-core";
 export {
   REMOTE_MCP_SCOPES,
+  requirePersonalFontPreparation,
   RemoteOAuthService,
   type AuthorizationRequest,
   type OAuthDiagnostic,
@@ -31,3 +32,11 @@ export {
   oauthLoginCookieName,
 } from "./login-continuations.js";
 export type { RenderJobSummary as RemoteJobSummary } from "@latex-renderer/renderer-core";
+
+export {
+  bindPersonalFontPreparation,
+  createFontPreparationViews,
+  fontPreparationDigest,
+  planFor,
+  RendererSourceStore,
+} from "@latex-renderer/renderer-core";

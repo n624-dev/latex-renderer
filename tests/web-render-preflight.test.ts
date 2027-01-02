@@ -1,3 +1,9 @@
+import {
+  canSaveAllPdfs,
+  conversionSelection,
+  downloadPdfs,
+  maxBulkDownloadBytes,
+} from "../apps/admin-web/src/browser/app/batch-actions.js";
 import { mutateConversion } from "../apps/admin-web/src/browser/app/job-actions.js";
 import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
@@ -32,13 +38,15 @@ import {
   zipSingleTex,
   zipSourceFiles,
 } from "../apps/admin-web/src/browser/render/zip-writer.js";
-import { adminRenderPage } from "../apps/admin-web/src/templates-admin.js";
+import { appRenderPage } from "../apps/admin-web/src/templates-app.js";
+import { displayLocales } from "../packages/shared/src/locale.js";
 import { SOURCE_FILE_EXTENSIONS } from "../packages/shared/src/resource-limits.js";
 import {
   appBrowserConfig,
   localizedAppScript,
 } from "../apps/admin-web/src/assets/localized-app-script.js";
 import { installApp } from "../apps/admin-web/src/browser/app.js";
+import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import {
   loweredSourceLimits,
   raisedSourceLimits,
@@ -522,6 +530,22 @@ describe("Web render ZIP preflight", () => {
       );
   });
 
+  it.each([1, 2, 3])(
+    "does not silently resubmit siblings of %i selected unconfirmed retries",
+    (count) => {
+      const finished = { selected: true };
+      const pending = Array.from({ length: count }, () => ({ selected: true }));
+      const tasks = [finished, ...pending];
+      const retained = (task: typeof finished) => pending.includes(task);
+      for (const task of pending) {
+        expect(conversionSelection(tasks, retained)).toEqual([]);
+        task.selected = false;
+      }
+      expect(conversionSelection(tasks, retained)).toEqual([finished]);
+      expect(conversionSelection(tasks, retained)[0]).toBe(finished);
+    },
+  );
+
   it("runs at most three browser batch items concurrently", async () => {
     let active = 0,
       maximum = 0,
@@ -556,10 +580,56 @@ describe("Web render ZIP preflight", () => {
     expect(started).toEqual([1, 2, 3, 4, 5]);
   });
 
+  it("refuses a combined PDF payload above 512 MiB before fetching artifacts", async () => {
+    expect(maxBulkDownloadBytes).toBe(512 * 1024 * 1024);
+    const read = vi.fn(() => Promise.resolve(new Blob()));
+    const entries = [maxBulkDownloadBytes, 1].map((size, index) => ({
+      label: String(index),
+      job: {
+        id: JOB_ID,
+        status: "succeeded" as const,
+        errorCode: null,
+        errorMessage: null,
+        retentionExpiresAt: null,
+        previews: [],
+        artifacts: [
+          {
+            type: "pdf",
+            relativePath: "result.pdf",
+            downloadUrl: "/result.pdf",
+            sha256: "a".repeat(64),
+            createdAt: "2026-01-01T00:00:00Z",
+            size,
+          },
+        ],
+      },
+    }));
+    expect(canSaveAllPdfs(entries)).toBe(false);
+    const small = entries.map((entry) => ({
+      ...entry,
+      job: {
+        ...entry.job,
+        artifacts: entry.job.artifacts.map((file) => ({ ...file, size: 1 })),
+      },
+    }));
+    expect(canSaveAllPdfs(small)).toBe(true);
+    expect(
+      canSaveAllPdfs(
+        small.map((entry) => ({
+          ...entry,
+          job: { ...entry.job, artifacts: [] },
+        })),
+      ),
+    ).toBe(false);
+    await expect(downloadPdfs(entries, read)).rejects.toMatchObject({
+      code: "totalSize",
+    });
+    expect(read).not.toHaveBeenCalled();
+  });
   it("ships a self-contained script without credential persistence", () => {
     const renderScript = readFileSync(
       new URL(
-        "../apps/admin-web/dist/browser-assets/admin-render.js",
+        "../apps/admin-web/dist/browser-assets/app-render.js",
         import.meta.url,
       ),
       "utf8",
@@ -669,8 +739,34 @@ describe("Web render ZIP preflight", () => {
     },
   );
 
+  it.each(displayLocales)(
+    "supplies distinct receipt and retry controls in %s",
+    (locale) => {
+      const { batch: labels, messages } = appBrowserConfig(locale);
+      expect(adminCatalog(locale).moreActions).toBe(messages.more);
+      if (locale === "en") {
+        expect(messages.more).toBe("More");
+        expect(adminCatalog(locale).other).toBe("Other");
+        expect(labels.saveAllPdfs).toBe("Save all PDFs");
+        expect(labels.downloadAllSuccessfulPdfs).toBe(labels.saveAllPdfs);
+      }
+      expect(appRenderPage(locale)).toContain(
+        `<span class="short-history">${messages.history}</span>`,
+      );
+      expect(labels.pdfSaveScope.trim()).not.toBe("");
+      expect(labels.pdfSaveScope).not.toBe(labels.saveAllPdfs);
+      expect(labels.checkRetryAgain.trim()).not.toBe("");
+      expect(labels.checkRetryAgain).not.toBe(labels.retryFailedJobsOnly);
+      expect(labels.progressUnconfirmed.trim()).not.toBe("");
+      expect(labels.retryUnconfirmed).toContain("{documents}");
+      expect(labels.retryUnconfirmed).not.toContain("{action}");
+      expect(labels.namedProjectDestination).toContain("{project}");
+      expect(labels.namedProjectDestination).toContain("{name}");
+    },
+  );
+
   it("renders an accessible batch workflow without operator details", () => {
-    const page = adminRenderPage();
+    const page = appRenderPage();
 
     expect(page).toContain('type="file"');
     expect(page).toContain(
@@ -680,22 +776,37 @@ describe("Web render ZIP preflight", () => {
     expect(page).toContain("multiple");
     expect(page).toContain('role="status"');
     expect(page).toContain('role="alert"');
-    expect(page).toContain('id="render-target" name="render-target" required');
-    expect(page).toContain(
-      'id="render-now" name="render-now" type="checkbox" checked',
-    );
-    expect(page).not.toContain('id="render-api-key"');
-    expect(page).toContain('id="cancel-all-render"');
-    expect(page).toContain('id="render-items"');
-    expect(page).toContain('id="render-batch-summary"');
-    expect(page).toContain('id="download-successful-render"');
-    expect(page).toContain('id="retry-failed-render"');
-    expect(page).toContain('id="create-source-ref"');
+    for (const id of [
+      "render-target",
+      "render-now",
+      "render-api-key",
+      "cancel-all-render",
+      "render-items",
+      "render-batch-summary",
+      "download-successful-render",
+      "pdf-save-scope",
+      "retry-failed-render",
+      "create-source-ref",
+    ])
+      expect(page).not.toContain(`id="${id}"`);
+    const script = localizedAppScript("ja", "render");
+    expect(script).not.toContain("render-now");
+    for (const id of [
+      "render-target",
+      "cancel-all-render",
+      "render-items",
+      "render-batch-summary",
+      "download-successful-render",
+      "pdf-save-scope",
+      "retry-failed-render",
+      "create-source-ref",
+    ])
+      expect(script).toContain(id);
     expect(page).not.toContain("ZIP validator");
     expect(page).not.toContain("Gateway Worker");
     expect(page).not.toContain("sandbox");
     expect(page).not.toContain("quota");
-    expect(page).toContain('src="/admin/assets/render.js?v=');
+    expect(page).toContain('src="/app/assets/app.js?locale=ja&amp;page=render');
   });
 
   it("creates an owner-scoped Remote MCP source reference with the admin session", async () => {

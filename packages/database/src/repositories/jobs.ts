@@ -1,5 +1,10 @@
+import { pendingPreparationBytesSql } from "../font-preparation-claims.js";
 import type { DatabaseSync } from "node:sqlite";
-import { projectLinkedJobIdsSql, userJobSql } from "../user-visible.js";
+import {
+  internalPrincipalLabelSql,
+  projectLinkedJobIdsSql,
+  userJobSql,
+} from "../user-visible.js";
 import { readySourceSql } from "../source-lifecycle.js";
 import { previewQueueSql } from "../preview-queue.js";
 import { jobCredentialId } from "../job-credentials.js";
@@ -267,6 +272,42 @@ export class JobsRepository {
       FROM jobs WHERE ${userJobSql()} ORDER BY created_at DESC LIMIT ?`,
       )
       .all(limit) as unknown as ReturnType<JobsRepository["list"]>;
+  }
+
+  // Only resolve labels for the current administrator session's visible page.
+  // Revocation, disabling an account and deleting a Job all retain its owner.
+  adminJobUsers(ids: readonly string[]) {
+    const labels = new Map<
+      string,
+      { job_user_name: string | null; job_user_deleted?: true }
+    >();
+    if (!ids.length) return labels;
+    const rows = this.db
+      .prepare(
+        `
+      SELECT j.id, u.id IS NULL AS missing,
+        CASE WHEN s.owner_user_id=u.id AND ${internalPrincipalLabelSql} IS NULL
+          THEN COALESCE(NULLIF(trim(k.name),''),NULLIF(trim(s.name),''),u.display_name)
+          ELSE u.display_name END AS name
+      FROM jobs j JOIN service_accounts s ON s.id=j.service_account_id AND s.purpose='user'
+      LEFT JOIN users u ON u.id=j.user_id
+      LEFT JOIN api_keys k ON k.id=j.api_key_id AND k.service_account_id=s.id AND k.kind='render'
+        AND NOT EXISTS (SELECT 1 FROM web_principals WHERE api_key_id=k.id)
+        AND NOT EXISTS (SELECT 1 FROM remote_mcp_principals WHERE api_key_id=k.id)
+      WHERE j.id IN (SELECT value FROM json_each(?)) AND length(trim(j.user_id))>0
+    `,
+      )
+      .all(JSON.stringify(ids)) as unknown as {
+      id: string;
+      missing: number;
+      name: string | null;
+    }[];
+    for (const row of rows)
+      labels.set(row.id, {
+        job_user_name: row.name,
+        ...(row.missing ? { job_user_deleted: true as const } : {}),
+      });
+    return labels;
   }
 
   /** Admin job search: filtering happens before keyset pagination in SQLite. */
@@ -544,10 +585,14 @@ export class JobsRepository {
       : (this.db
           .prepare(
             `SELECT COALESCE(SUM(reserved_bytes),0) AS bytes,
-              (SELECT COALESCE(SUM(charged_bytes),0) FROM font_versions WHERE owner_user_id=:id) AS fontBytes
+              (SELECT COALESCE(SUM(charged_bytes),0) FROM font_versions WHERE owner_user_id=:id) +
+              (${pendingPreparationBytesSql} AND owner_user_id=:id) AS fontBytes
               FROM source_trees WHERE owner_user_id=:id`,
           )
-          .get({ id }) as { bytes: number; fontBytes: number });
+          .get({ id, now: Date.now() }) as {
+          bytes: number;
+          fontBytes: number;
+        });
     const draftWork = this.db
       .prepare(
         "SELECT COALESCE(SUM(bytes),0) AS bytes FROM draft_work_cache WHERE user_id=?",

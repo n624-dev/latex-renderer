@@ -4,9 +4,11 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { readSetupDatabase } from "./server-setup-state.mjs";
+import { authenticationOwnerReadiness } from "./authentication-owner-readiness.mjs";
 import { archivePattern } from "./backup-retention.mjs";
 import {
   assertBackupDatabase,
+  fontBackupRows,
   projectSourceRows,
   projectSourceStorageKey,
   readBackupApplicationIdentity,
@@ -120,11 +122,54 @@ function checkSchema(db, schema, version) {
 }
 
 function preserveTicketRevocations(db) {
+  // Older records can use a UTC offset, so compare times instead of text.
+  db.function("timestamp_ms", (value) => Date.parse(value));
   db.exec(`INSERT INTO saved.revoked_tickets(selector_type,selector_value,reason,expires_at,created_at)
     SELECT selector_type,selector_value,reason,expires_at,created_at FROM main.revoked_tickets WHERE selector_type='kid'
     ON CONFLICT(selector_type,selector_value) DO UPDATE SET
       reason=excluded.reason, expires_at=excluded.expires_at, created_at=excluded.created_at
-      WHERE excluded.expires_at > revoked_tickets.expires_at`);
+      WHERE timestamp_ms(excluded.expires_at) > timestamp_ms(revoked_tickets.expires_at)`);
+}
+
+// Compare before taking the union. A second pass after stopping writers
+// sees the already normalized private copy, so a pause must be sticky.
+function preserveFontsource(db) {
+  const live = db
+    .prepare(
+      "SELECT generation,paused FROM main.fontsource_continuity WHERE singleton=1",
+    )
+    .get();
+  const saved = db
+    .prepare(
+      "SELECT generation,paused FROM saved.fontsource_continuity WHERE singleton=1",
+    )
+    .get();
+  requireRestore(live && saved);
+  requireRestore(
+    !db
+      .prepare(
+        `SELECT 1 FROM main.fontsource_pins a
+    JOIN saved.fontsource_pins b USING(path)
+    WHERE a.sha256<>b.sha256 OR a.size<>b.size OR a.review_sha256<>b.review_sha256 LIMIT 1`,
+      )
+      .get(),
+  );
+  const different =
+    live.paused ||
+    saved.paused ||
+    live.generation !== saved.generation ||
+    db
+      .prepare(
+        `SELECT 1 FROM main.fontsource_pins a FULL JOIN saved.fontsource_pins b USING(path)
+      WHERE a.path IS NULL OR b.path IS NULL LIMIT 1`,
+      )
+      .get();
+  if (different) {
+    db.exec(`UPDATE saved.fontsource_continuity SET paused=1;
+      INSERT INTO saved.fontsource_pins
+      SELECT a.* FROM main.fontsource_pins a
+      WHERE NOT EXISTS (SELECT 1 FROM saved.fontsource_pins b WHERE b.path=a.path)`);
+  }
 }
 
 function compare(current, backup, version, createdAt) {
@@ -145,6 +190,7 @@ function compare(current, backup, version, createdAt) {
     // Both preview and the post-stop comparison use a private copy of live data.
     if (tables.some(({ name }) => name === "revoked_tickets"))
       preserveTicketRevocations(db);
+    preserveFontsource(db);
     const sources = inputs(backup, createdAt);
     const lostOrChanged = {},
       newer = {};
@@ -291,13 +337,6 @@ function inputs(path, createdAt) {
       );
     }
     requireRestore(
-      db
-        .prepare(
-          "SELECT 1 FROM users WHERE status='active' AND role='owner' LIMIT 1",
-        )
-        .get(),
-    );
-    requireRestore(
       !db
         .prepare(
           `SELECT 1 FROM (
@@ -325,8 +364,41 @@ function inputs(path, createdAt) {
   }
 }
 
+// Use the same read-only check after snapshot normalization and after staging.
+export function restoreOwnerMethods(backup, plan, approved) {
+  const { ready, methods } = readSetupDatabase(backup, (db) =>
+    authenticationOwnerReadiness(db, plan),
+  );
+  requireRestore(ready, "OWNER_NOT_READY");
+  if (approved !== undefined)
+    requireRestore(isDeepStrictEqual(methods, approved), "RESTORE_CHANGED");
+  return methods;
+}
+
+// Keep protected file errors and the private binding out of operator output.
+export async function restoreAuthenticationSnapshot(host, expected) {
+  try {
+    const evidence = await host.readAuthentication();
+    if (
+      evidence?.plan &&
+      typeof evidence.binding === "string" &&
+      /^[a-f0-9]{64}$/.test(evidence.binding) &&
+      (expected === undefined || expected === evidence.binding)
+    )
+      return evidence;
+  } catch {
+    // Missing or unreadable evidence invalidates the approval too.
+  }
+  requireRestore(
+    false,
+    expected === undefined ? "RESTORE_INVALID" : "RESTORE_CHANGED",
+  );
+}
+
 export async function previewRestore(host, name, work, previous) {
   requireRestore(typeof name === "string" && archivePattern.test(name));
+  const { plan: authPlan, binding: authentication } =
+    await restoreAuthenticationSnapshot(host);
   const archive = join(host.backups, name);
   const info = await lstat(archive);
   requireRestore(
@@ -387,6 +459,7 @@ export async function previewRestore(host, name, work, previous) {
   );
   const plan = {
     archive: name,
+    ownerReadiness: restoreOwnerMethods(backup, authPlan),
     sha256,
     createdAt: manifest.createdAt,
     application: report.application,
@@ -409,6 +482,7 @@ export async function previewRestore(host, name, work, previous) {
   // writing the approval to disk can change the available block count.
   const approval = hash([
     plan,
+    authentication,
     fingerprint,
     previous,
     host.data,
@@ -416,6 +490,7 @@ export async function previewRestore(host, name, work, previous) {
     host.reserve,
   ]);
   return {
+    authentication,
     preview: {
       ...plan,
       requiredBytes,
@@ -446,8 +521,15 @@ export async function stageRestore(host, work, candidate) {
     await rename(join(work, "project-sources", source.id, "source.zip"), path);
   }
   const db = new DatabaseSync(backup);
+  let fontsourcePaused;
   try {
     db.exec("PRAGMA trusted_schema=OFF; BEGIN");
+    fontsourcePaused =
+      db
+        .prepare(
+          "UPDATE fontsource_continuity SET generation=lower(hex(randomblob(32))) WHERE singleton=1 AND paused=1",
+        )
+        .run().changes === 1;
     const setting = db.prepare(
       "INSERT OR REPLACE INTO system_settings(key,value_json,updated_by,updated_at) VALUES(?,?,'host-restore',?)",
     );
@@ -479,7 +561,7 @@ export async function stageRestore(host, work, candidate) {
   );
   await syncDirectory(work);
   await capacity(host, 0);
-  return { files, expected };
+  return { files, expected, fontsourcePaused };
 }
 
 export async function verifyInstalled(host, { files, expected }) {
@@ -488,6 +570,12 @@ export async function verifyInstalled(host, { files, expected }) {
   readSetupDatabase(backup, (db) => {
     checkSchema(db, "main", host.version);
     requireRestore(mode(db) === "lockdown");
+    requireRestore(
+      isDeepStrictEqual(
+        fontBackupRows(db),
+        files.filter(({ storagePath }) => storagePath.startsWith("fonts/")),
+      ),
+    );
   });
   for (const file of files)
     await verifyStorageFile(

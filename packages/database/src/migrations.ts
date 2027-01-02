@@ -6,7 +6,7 @@ const canonicalDirectory = new URL(
   "../../../deploy/migrations/",
   import.meta.url,
 );
-export const latestDatabaseMigration = 63;
+export const latestDatabaseMigration = 74;
 const numberedSqlFiles = readdirSync(canonicalDirectory)
   .filter((name) => name.endsWith(".sql"))
   .sort();
@@ -150,7 +150,43 @@ export const sourceUploadBootstrapColumnsSql = sourceUploadMigration.columns
   .join(",\n  ");
 export const apiKeyKindBootstrapColumnSql = apiKeyKindColumn.definition;
 
+// Development builds reused migration numbers and one went beyond the
+// current release. Identify the stored layout before comparing versions.
+export function assertCompatibleFontSchema(db: DatabaseSync): void {
+  if (
+    db
+      .prepare(
+        `SELECT 1 FROM main.sqlite_schema
+         WHERE name IN ('font_pack_evidence','font_catalogue_reviews')
+            OR (name='font_debian_releases' AND EXISTS (
+              SELECT 1 FROM pragma_table_info('font_debian_releases','main')
+              WHERE name IN ('target','released','digest')
+            ))
+            OR (name='font_registration_evidence' AND NOT EXISTS (
+              SELECT 1 FROM pragma_table_info('font_registration_evidence','main')
+              WHERE name='record_sha256' AND type='TEXT' AND "notnull"=1
+            ))
+            OR (name='font_update_operations' AND EXISTS (
+              SELECT 1 FROM pragma_table_info('font_update_operations','main')
+              WHERE name='pack_files_sha256'
+            ))
+            OR (name='font_generation_retirements' AND EXISTS (
+              SELECT 1 FROM pragma_table_info('font_generation_retirements','main')
+              WHERE name='pack_json'
+            )) LIMIT 1`,
+      )
+      .get()
+  )
+    throw new Error(
+      "This database uses an incompatible font format from a development build. " +
+        "Keep the database and original files unchanged. In a separate directory, " +
+        "restore the database and original files from the same verified v1.12.x backup (schema 063) before upgrading. " +
+        "If no such backup exists, keep the services stopped and contact the administrator.",
+    );
+}
+
 export function assertSupportedDatabaseVersion(db: DatabaseSync): void {
+  assertCompatibleFontSchema(db);
   if (
     !db
       .prepare(

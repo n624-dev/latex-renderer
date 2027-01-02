@@ -11,6 +11,7 @@ export function runSetupBackupCui(
 export function runServerSetupCui(
   host: ServerSetupSessionHost,
   io: {
+    picker?: import("../../packages/server-setup-core/src/terminal-picker.mjs").MenuTerminal;
     interfaces?: unknown;
     columns?: number;
     askSecret?(prompt: string): Promise<string>;

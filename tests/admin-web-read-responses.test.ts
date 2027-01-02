@@ -96,9 +96,47 @@ it("checks services, controls, audit entries and sign-in requests before display
     }),
   ).toBe(true);
   for (const fields of [
+    { fontsourcePaused: "true" },
     { jobs: [{ status: "queued", count: "1" }] },
     { health: {} },
     { managementWork: [null] },
+    { httpsManagement: { policy: "managed" } },
+    {
+      httpsManagement: {
+        policy: "managed",
+        eligibility: "eligible",
+        recovery: "none",
+      },
+    },
+    {
+      httpsManagement: {
+        policy: "managed",
+        eligibility: "disabled",
+        recovery: "none",
+      },
+    },
+    {
+      httpsManagement: {
+        policy: "managed",
+        eligibility: "host-unproven",
+        recovery: "reload-pending",
+      },
+    },
+    {
+      httpsManagement: {
+        policy: "disabled",
+        eligibility: "unavailable",
+        recovery: "unavailable",
+      },
+    },
+    {
+      httpsManagement: {
+        policy: "unavailable",
+        eligibility: "unavailable",
+        recovery: "unavailable",
+        error: "/private/record",
+      },
+    },
     { httpServices: { managed: true } },
     { rendering: { output: {} } },
     { rendering: { admission: { reasons: [] } } },

@@ -257,17 +257,19 @@ export function createTransportSwitch(
     );
   }
 
+  /** Saves new credentials for revocation until their flow is confirmed. */
   async function stage(
-    entry: PendingSwitch,
+    entry: PendingFlow,
+    id: string,
+    authorizationId: string,
     mcpUrl: string,
     credentials: HttpsCredentials,
   ) {
-    const authorizationId = entry.original.id;
     entry.expiresAt = Math.min(entry.expiresAt, credentials.expiresAt);
     try {
       store.stageHttpsRevocation(
         {
-          id: entry.session.id,
+          id,
           authorizationId,
           mcpUrl,
           generation: 1,
@@ -277,10 +279,10 @@ export function createTransportSwitch(
         tokens.clock(),
       );
       // An abandoned flow has no further request. The hourly cleanup retries.
-      setTimeout(
-        () => void cleanup(entry.expiresAt),
-        entry.expiresAt - tokens.clock(),
-      ).unref();
+      setTimeout(() => {
+        pending.delete(entry.session.id);
+        void cleanup(entry.expiresAt, id);
+      }, entry.expiresAt - tokens.clock()).unref();
     } catch (error) {
       try {
         await options.revokeHttps(authorizationId, mcpUrl, credentials);

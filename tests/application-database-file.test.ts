@@ -229,6 +229,8 @@ it.each([
   "preparation-failure",
   "deployment-failure",
   "existing-update",
+  "initial-conflict",
+  "update-conflict",
 ])(
   "serializes initial database preparation and releases its lock (%s)",
   async (scenario) => {
@@ -243,9 +245,29 @@ it.each([
       )
       .replace("export async function", "async function");
     const events: string[] = [];
-    const initial = scenario !== "existing-update";
+    const initial =
+      scenario !== "existing-update" && scenario !== "update-conflict";
+    let preparing = false;
     const invoke = runInNewContext(`${entry}; deploySealedAssembly`, {
       helperMutationLock: null,
+      acquireInitialMutationLock: () => {
+        preparing = true;
+        return {
+          fd: 4,
+          release: () => {
+            preparing = false;
+          },
+        };
+      },
+      assertInstallationSettled: (
+        _journal: undefined,
+        held: { primaryFd: number },
+      ) => {
+        expect(held.primaryFd).toBe(initial ? 4 : 3);
+        expect(preparing).toBe(initial);
+        expect(events.at(-1)).toBe(initial ? "sealed" : "common-lock");
+        if (scenario.endsWith("-conflict")) throw new Error("pending journal");
+      },
       recordStep: () => {},
       acquireInheritedMutationLock: () => {
         events.push("common-lock");
@@ -256,6 +278,7 @@ it.each([
         expect(releaseId).toBe("v9.8.7-aaaaaaaaaaaa");
       },
       acquireMutationLockForPath: (path: string) => {
+        expect(preparing).toBe(true);
         expect(path).toBe("/sealed-staging/initial-install.lock");
         events.push("lock");
         return { release: () => events.push("release") };
@@ -263,6 +286,7 @@ it.each([
       join,
       privilegedStagingRoot: "/sealed-staging",
       prepareDeploymentTrees: () => {
+        expect(preparing).toBe(initial);
         events.push("trees");
         return {};
       },
@@ -278,9 +302,15 @@ it.each([
         _assembly: string,
         _deployment: unknown,
         _releaseId: string,
-        options: { ownsParentMutationLock: boolean },
+        options: {
+          ownsParentMutationLock: boolean;
+          initialMutation?: { release: () => void };
+        },
       ) => {
         expect(options.ownsParentMutationLock).toBe(!initial);
+        expect(preparing).toBe(initial);
+        options.initialMutation?.release();
+        expect(preparing).toBe(false);
         events.push("deploy");
         if (scenario === "deployment-failure") throw new Error("deploy failed");
       },
@@ -298,9 +328,18 @@ it.each([
       { commit: "a".repeat(40) },
       initial,
     );
+    if (scenario.endsWith("-conflict")) {
+      await expect(result).rejects.toThrow("pending journal");
+      expect(preparing).toBe(false);
+      expect(events).toEqual(
+        initial ? ["sealed"] : ["sealed", "common-lock", "common-release"],
+      );
+      return;
+    }
     if (scenario.includes("failure"))
       await expect(result).rejects.toThrow("failed");
     else expect(await result).toBe("v9.8.7-aaaaaaaaaaaa");
+    expect(preparing).toBe(false);
     expect(events).toEqual(
       scenario === "existing-update"
         ? [

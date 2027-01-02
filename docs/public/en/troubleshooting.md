@@ -4,19 +4,21 @@ category: Troubleshooting and security
 title: Troubleshooting
 description: Diagnose problems with sign-in, installation, conversion, and downloads.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "e1da52b915bd"
-translatedFrom: "2692697dfa8b"
+revision: "c34fcd5f81f4"
+translatedFrom: "ff0af188ed88"
 ---
 
 ## Where to start {#確認する順序}
 
 1. **Check [service status](/status/)** for outages or scheduled maintenance.
 2. **Check the existing job.** If you already started a conversion, open the same job in **History** or run `n624-latex jobs get <jobId>`.
-3. **Read the diagnostics and log.** In the web app, open **Diagnostics** on the results page. In the CLI, check `.render/errors.json` and the detailed log at `.render/compile.log`.
+3. **Read the diagnostics and log.** In the web app, open **Diagnostics** on the results page. In the CLI, check `.render/errors.json` and the detailed log at `.render/compile.log`. For errors in generated files, edit the source file named in the diagnostic.
 
 Open [Notifications](/admin/notifications/) in the administration menu to see open issues and history. The number counts unseen open issues. Follow the link in each entry to investigate. Marking an entry as seen for everyone leaves the issue open.
+
+Only owners see font notices. A temporary failure in the last 24 hours is separate from confirmed damage. Licence and security alerts stay open until reviewed. Damage and compatibility alerts need a successful recheck. Automatic failures need a successful retry or explicit action.
 
 Administrators can run `n624-latex admin notifications list` or choose `notifications` in the `n624-latex admin` menu. Add `--all` for history. `n624-latex admin notifications get ID` shows one entry. `n624-latex admin notifications seen ID --yes` marks it seen for everyone. It closes after recovery. Only owners see backup alerts.
 
@@ -93,6 +95,8 @@ For the public MCP gateway and the agent, also check whether `GATEWAY_MAX_*` or 
 
 A job that waits for server resources stays queued and starts automatically once the conditions are met. Waiting alone does not make it fail. You can cancel it if you no longer need it.
 
+When the Worker is idle and no jobs are waiting, an old reading is normal. Resources will be measured again before the next render.
+
 Administrators can see the unmet conditions, the measured and required values, and the time of the reading under **Start condition** on the [System page](/admin/system/), or in `rendering.admission` from `n624-latex admin system status --json`. To inspect the host, run these commands.
 
 ```sh
@@ -104,7 +108,7 @@ df -i
 
 - **Free RAM is low.** Stop services you do not need or add RAM. If the required free RAM exceeds the host’s RAM, no job can start. A warning appears in this case, so review the setting.
 - **Pressure is high.** Look for backups, large copies and swapping with `vmstat 5`. Find the cause before you raise a limit.
-- **A reading fails.** If PSI cannot be read, jobs wait up to 30 seconds and then start without that check. The page shows **not checked**.
+- **A reading fails.** If PSI cannot be read, jobs wait up to 30 seconds and then start without that check. The page shows **No reading**.
 
 ## Get help {#問い合わせ}
 

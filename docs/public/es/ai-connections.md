@@ -4,10 +4,10 @@ category: IA y MCP
 title: Conexiones con IA (Tu propio servidor)
 description: Conecta ChatGPT o Claude a tu propio Renderer y gestiona el acceso.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "197f0f1d6c11"
-translatedFrom: "8ed97135de9f"
+revision: "bf1f66dac5bf"
+translatedFrom: "5e0ebbb6d12c"
 ---
 
 Usa esta guía para conectarte a tu propio servidor a través de la pasarela pública. [Conexiones con IA (Este sitio)](/es/docs/mcp/)
@@ -53,7 +53,7 @@ Comprueba que puedes abrir Renderer, por ejemplo desde tu red local o una VPN.
 
 1. Para un servidor privado, el administrador debe registrar e iniciar un agente que se conecta a la pasarela. Elige **Obtener un código de conexión**.
 2. Inicia sesión en Renderer y abre **Conexiones con IA** en el menú de tu cuenta. Si no aparece, añade `/oauth/relay` al final de la dirección del servidor y ábrela. Introduce las ocho cifras en **Código de conexión** y elige **Continuar**. Por defecto, tienes cinco minutos para autorizar el acceso desde que abres la página de consentimiento. Al terminar ese plazo, el código caduca.
-3. Revisa la aplicación y los permisos. Elige **Permitir el acceso** y vuelve al navegador original para seleccionar **Comprobar la aprobación**.
+3. Revisa la aplicación y los permisos. Elige **Permitir la conexión** y vuelve al navegador original para seleccionar **Comprobar la aprobación**.
 
 ### Permisos {#権限}
 
@@ -63,6 +63,7 @@ Los permisos predeterminados son `mcp:read` y `mcp:render`.
 - **Crear, editar y convertir documentos** (`mcp:render`) — También puede añadir y quitar archivos del documento.
 - **Permitir detener conversiones** (`mcp:cancel`) — Puede detener las conversiones en cola y en curso.
 - **Permitir eliminar proyectos y resultados de conversiones** (`mcp:delete`) — También puede eliminar revisiones, cambiar el plazo de conservación de los resultados y elegir la versión final.
+- **Permitir descargar y registrar fuentes personales** (`mcp:fonts:prepare`) — La aplicación puede buscar fuentes en Google Fonts y otros sitios y añadirlas para tu uso personal. Si no marcas esta casilla, las herramientas correspondientes no aparecerán en la lista. Desactivado de forma predeterminada. [Cambios de permisos desde v1.12.2 Stable](/es/docs/updates/#permission-changes)
 
 En Renderer, elige por separado si la aplicación puede cancelar trabajos o eliminar proyectos guardados y resultados. Ambas opciones están desactivadas de inicio. Para eliminar se necesita permiso de lectura o renderizado, que puedes conceder a la vez. Vuelve a conectarte para añadir permisos. Solo se muestran las herramientas permitidas. Si la lista está desactualizada, actualízala en la aplicación.
 
@@ -70,7 +71,7 @@ Con versiones anteriores de Renderer por HTTPS, la pasarela muestra la casilla d
 
 Si se le pide que elija un permiso, vuelva atrás y seleccione uno. Al conectar por código con un agente antiguo, Renderer solo muestra la casilla de cancelación si la aplicación lo solicita. Está desmarcada de forma predeterminada. No puede conceder permiso para borrar por esta vía.
 
-En la pasarela, revisa **Servidor**, **Cuenta** y **Permisos**. Elige **Confirmar la conexión**.
+En la pasarela, revisa **Servidor**, **Cuenta** y **Permisos**. Si falta la dirección o el nombre de la cuenta, despliega la entrada para ver su identificador. Si todo coincide, elige **Permitir la conexión**.
 
 **Primer mensaje para comprobar la conexión**
 
@@ -106,6 +107,7 @@ La pasarela guarda datos de conexión, identificadores de cuenta, nombres visibl
 
 ## Resolver problemas {#接続できないとき}
 
+- Si al iniciar sesión por HTTPS se abren dos páginas de confirmación idénticas a la vez, confirma la conexión en una sola de ellas.
 - **No se pudo verificar la conexión con Renderer** — Comprueba la URL HTTPS pública, la versión de Renderer y la configuración de retransmisión y vuelve a intentarlo.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Pide al administrador que actualice el agente y Renderer.
 - `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — La importación está desactivada. Pide al administrador que la active. [Adjuntos de ChatGPT](/es/docs/self-hosting/#chatgpt-attachments)

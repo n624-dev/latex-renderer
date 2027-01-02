@@ -4,10 +4,10 @@ category: AI and MCP
 title: AI connections (Your own server)
 description: Connect ChatGPT or Claude to your own Renderer and manage access.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "71e5a1e20d11"
-translatedFrom: "8ed97135de9f"
+revision: "921bfcdaf6eb"
+translatedFrom: "5e0ebbb6d12c"
 ---
 
 Use this guide to connect to your own server through the public gateway. [AI connections (This site)](/en/docs/mcp/)
@@ -53,7 +53,7 @@ Make sure you can open your Renderer, for example over your LAN or VPN.
 
 1. For a private server, your administrator must register and run an agent that connects out to the gateway. Choose **Get a connection code**.
 2. Sign in to Renderer and open **AI connections** from your account menu. If it’s missing, add `/oauth/relay` to the end of your server address and open that page. Enter the eight digits under **Connection code** and choose **Continue**. By default, you have five minutes to approve access from the moment the consent page opens. The code expires at that deadline.
-3. Review the app and permissions and choose **Approve access**. Return to the original browser and choose **Check approval**.
+3. Review the app and permissions and choose **Allow connection**. Return to the original browser and choose **Check approval**.
 
 ### Permissions {#権限}
 
@@ -63,6 +63,7 @@ The defaults are `mcp:read` and `mcp:render`.
 - **Create, edit and convert documents** (`mcp:render`) — The app can also add and remove files within a document.
 - **Allow stopping conversions** (`mcp:cancel`) — The app can stop queued and running conversions.
 - **Allow deleting projects and conversion results** (`mcp:delete`) — The app can also delete revisions, change how long results are kept and choose the final version.
+- **Allow personal font downloads and registration** (`mcp:fonts:prepare`) — The app can find fonts on Google Fonts and other sites and add them for your own use. If you skip this option, the related tools won’t appear in the list. Off by default. [Permission changes since v1.12.2 Stable](/en/docs/updates/#permission-changes)
 
 On Renderer, choose separately whether the app can cancel jobs or delete saved projects and results. Both start off. Deletion needs read or render access, which you can grant at the same time. Connect again to add permissions. Only permitted tools are listed. If the app shows an old list, refresh it.
 
@@ -70,7 +71,7 @@ With older HTTPS Renderers, the gateway shows an unchecked cancellation box only
 
 If asked to select a permission, go back and choose one. When you connect by code through an older agent, Renderer shows an unchecked cancellation box only if the app requested it. You can’t grant deletion this way.
 
-At the gateway, check **Server**, **Account** and **Permissions**. Choose **Confirm connection**.
+At the gateway, check **Server**, **Account** and **Permissions**. If the address or account name is missing, expand the entry to check its ID. Choose **Allow connection** if the details match.
 
 **First message to check the connection**
 
@@ -106,6 +107,7 @@ The gateway stores connection details, account IDs, display names when supplied 
 
 ## Troubleshooting {#接続できないとき}
 
+- If two identical confirmation pages open together after you sign in over HTTPS, confirm the connection on only one of them.
 - **Renderer connection could not be verified** — Check the public HTTPS URL, Renderer version and relay settings, then try again.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Ask the administrator to update the agent and Renderer.
 - `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — Imports are disabled. Ask your administrator to enable them. [ChatGPT attachments](/en/docs/self-hosting/#chatgpt-attachments)

@@ -149,6 +149,7 @@ describe("public OAuth client validation", () => {
     "https://claude.ai/api/mcp/auth_callback#",
     "https://claude.ai/api/mcp/auth_callback#fragment",
     `${gateway}/oauth/renderer/callback`,
+    `${gateway}/oauth/renderer/callback?state=example&code=example`,
   ])("checks callback rules even on the allowlist (%s)", (uri) => {
     expect(() =>
       parseDcrClientRegistration(
@@ -350,6 +351,7 @@ describe("CIMD callbacks without an operator entry", () => {
         "https://client.example.com:8443/oauth/callback",
         `${redirect}#fragment`,
         `${gateway}/oauth/renderer/callback`,
+        `${gateway}/oauth/renderer/callback?state=example&code=example`,
       ]),
     ).toEqual([
       redirect,

@@ -245,7 +245,8 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
         );
         expect(prompt).toBeGreaterThan(0);
         const before = io.lines.slice(0, prompt).join("\n");
-        for (const field of review) expect(before).toContain(field);
+        for (const field of review)
+          expect(before.replaceAll("\n    ", "")).toContain(field);
         for (const hidden of [secret, subject, reason])
           expect(io.lines.join("\n")).not.toContain(hidden);
         if (choice === "APPLY")
@@ -265,6 +266,17 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
     const output = io.lines.join("\n");
     expect(output).toContain(message);
     expect(output).toContain("sudo n624-latex server recovery status");
+    expect(output).not.toContain(secret);
+  });
+  it("explains how to enter a ticket key expiry", async () => {
+    const { api, run } = fixture();
+    run.mockRejectedValueOnce(
+      Object.assign(new Error(secret), { code: "INVALID_EXPIRY" }),
+    );
+    const io = terminal(["10", "v1", "2030-01-01T09:00:00", "Lost", "APPLY"]);
+    await runHostChoice(io, api, 3);
+    const output = io.lines.join("\n");
+    expect(output).toContain("Enter a future expiry with its time zone");
     expect(output).not.toContain(secret);
   });
   it("cancels before selecting a read-only operation and stops on EOF", async () => {
@@ -336,7 +348,17 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
     const keys = hostChoices();
     let i = 0;
     const restore = terminalSetupText("restoreMenu");
-    const choices = [keys[0], keys[1], keys[2], "3", keys[3], "3", restore, ""];
+    const choices = [
+      keys[0],
+      keys[1],
+      keys[2],
+      "3",
+      keys[3],
+      "3",
+      terminalSetupText("fontStatus"),
+      restore,
+      "",
+    ];
     io.ask.mockImplementation(() => {
       const label = choices[i++];
       if (!label || label === "3") return Promise.resolve(label ?? "");
@@ -349,6 +371,7 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
       applied: false,
     });
     expect(finish).not.toHaveBeenCalled();
+    expect(io.lines).toContain(terminalSetupText("fontAccount"));
     const inventory = terminalSetupText("environmentInventory");
     const start = io.lines.findIndex((line) => line.endsWith(". " + inventory));
     expect(start).toBeGreaterThanOrEqual(0);

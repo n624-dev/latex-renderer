@@ -4,10 +4,10 @@ category: 웹 및 CLI
 title: PDF, PNG, SVG 받기
 description: PDF와 페이지 이미지를 저장하고 수식 및 TikZ 그림을 SVG로 추출하거나 다시 시도합니다.
 navOrder: 55
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.5.0"
-revision: "607a530606ba"
-translatedFrom: "5274f6fc75d9"
+revision: "aee936e0713f"
+translatedFrom: "f1ff3601a6e2"
 ---
 
 ## PDF 열기와 저장 {#pdf-を開く-保存する}
@@ -50,7 +50,7 @@ n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 
 ## 수식과 TikZ 그림을 SVG로 저장하기 {#数式と-tikz-を-svg-で保存する}
 
-가장 바깥쪽 수식과 최상위 TikZ 그림을 각각 독립된 벡터 이미지(SVG)로 추출할 수 있습니다.
+가장 바깥쪽 수식과 최상위 TikZ 그림을 각각 독립된 벡터 이미지(SVG)로 추출할 수 있습니다. 추출할 수식이나 그림이 없어도 변환은 성공하며 SVG 출력에는 `manifest.json` 파일만 생성됩니다.
 
 - **웹 앱.** 변환 전 **저장 위치 및 출력 옵션**에서 **수식과 TikZ도 SVG로 출력**을 선택합니다. 완료 후 결과 화면의 **SVG 결과 파일**에서 내려받습니다.
 - **CLI.** `--svg`를 지정하여 변환합니다. 각 SVG는 `.render/svg/objects/`에 저장됩니다. 원본 `.tex`의 줄 번호와 PDF 좌표에 대응하는 정보는 `.render/svg/manifest.json`에서 확인할 수 있습니다.

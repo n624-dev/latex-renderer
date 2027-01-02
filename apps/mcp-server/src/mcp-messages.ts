@@ -73,7 +73,8 @@ const english = {
   changeOnlyTheProjectDisplayName: "Change only the Project display name.",
   createAProjectTemporaryRendersRemain:
     "Create a Project; temporary renders remain independent.",
-  registeredFontSearch: "Searches installed families in pages of up to 50. collection=registered without query lists IDs for fontIds on this connection. fontId returns details. Variable fonts require LuaLaTeX. Colour fonts are unsupported. not_checked means unverified. check lists font dependencies in report.",
+  renderOutputs: "outputs is an optional array, default [\"pdf\"]. pdf is required, svg is optional. No duplicates.",
+  registeredFontSearch: "Searches installed families in pages of up to 50. collection=registered without query lists IDs for fontIds on this connection. fontId returns details. Variable fonts require LuaLaTeX. Colour fonts are unsupported. not_checked means unverified. check lists font dependencies in report. check.diagnosis provides optional TeX guidance.",
   fontSelection: "Regular and Bold can have separate files. File and style names must be unique. Weight, slant or width must differ. A variable font must be alone in its family.",
   createOneRenderJobFromAn:
     "Creates a Job from an owned Source and relative TeX entrypoint (default main.tex). PDFs are downloadable. External publishing is unavailable.",
@@ -179,7 +180,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "変換：{value1}, リビジョン：{value2}",
     packageALocalProjectDirectoryOr:
       "ローカルのプロジェクトディレクトリをまとめるか既存のZIPを1回アップロードし、所有者に限定された入力IDと機密性のないメタデータだけを返します。",
-    registeredFontSearch: "インストール済みのフォントファミリーを1ページ最大50件検索します。query なしの collection=registered はこの接続の fontIds 用IDを返し、fontId で詳細が得られます。 可変フォントには LuaLaTeX が必要です。 カラーフォントは未対応です。 not_checked の検索結果は未確認です。 check でフォントの依存関係を調べ、report に返します。",
+    renderOutputs: "outputs は任意の配列で、既定は [\"pdf\"] です。pdf は必須、svg は任意で、重複は不可です。",
+    registeredFontSearch: "インストール済みのフォントファミリーを1ページ最大50件検索します。query なしの collection=registered はこの接続の fontIds 用IDを返し、fontId で詳細が得られます。 可変フォントには LuaLaTeX が必要です。 カラーフォントは未対応です。 not_checked の検索結果は未確認です。 check でフォントの依存関係を調べ、report に返します。 check.diagnosis で TeX 環境の案内も得られます。",
     fontSelection: "同じファミリーの Regular と Bold は別ファイルにできます。ファイル名とスタイル名は一意で、太さ、傾き、幅のいずれかが異なる必要があります。可変フォントは同じファミリーで単独使用に限ります。",
     createOneRenderJobFromAn:
       "所有者に限定された既存の入力と、明示した相対TeXエントリーポイントからジョブを1件作成します。既定はmain.texです。 PDFはダウンロード可能です。他サイトへの公開には対応していません。",
@@ -297,7 +299,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     renderValue1ForRevisionValue2: "渲染任务：{value1}, 修订：{value2}",
     packageALocalProjectDirectoryOr:
       "将本地项目目录打包，或上传一次已有的 ZIP，只返回限定于所有者的输入 ID 及非机密元数据。",
-    registeredFontSearch: "搜索已安装字体系列，每页最多 50 个。未指定 query 时，collection=registered 列出本连接可用的 fontIds，fontId 返回详情。 可变字体需要 LuaLaTeX。 不支持彩色字体。 标有 not_checked 的搜索结果未经验证。 check 检查字体依赖，结果见 report。",
+    renderOutputs: "outputs 是可选数组，默认为 [\"pdf\"]。pdf 必填，svg 可选，不能重复。",
+    registeredFontSearch: "搜索已安装字体系列，每页最多 50 个。未指定 query 时，collection=registered 列出本连接可用的 fontIds，fontId 返回详情。 可变字体需要 LuaLaTeX。 不支持彩色字体。 标有 not_checked 的搜索结果未经验证。 check 检查字体依赖，结果见 report。 check.diagnosis 可提供 TeX 环境建议。",
     fontSelection: "同一字体系列的 Regular 和 Bold 可分文件。文件名和样式名须唯一，字重、倾斜或宽度至少一项不同。可变字体在同系列中只能单独使用。",
     createOneRenderJobFromAn:
       "从已有且限定于所有者的输入和明确指定的相对 TeX 入口文件创建一个渲染任务。默认入口为 main.tex。 PDF 可下载，不支持发布到其他网站。",
@@ -410,7 +413,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     renderValue1ForRevisionValue2: "렌더링 작업: {value1}, 리비전: {value2}",
     packageALocalProjectDirectoryOr:
       "로컬 프로젝트 디렉터리를 패키징하거나 기존 ZIP을 한 번 업로드하고 소유자 범위의 입력 ID와 비밀이 아닌 메타데이터만 반환합니다.",
-    registeredFontSearch: "설치된 글꼴 모음을 페이지당 최대 50개 검색합니다. query 없이 collection=registered를 지정하면 이 연결의 fontIds용 ID를 반환하며 fontId로 세부 정보를 조회합니다. 가변 글꼴에는 LuaLaTeX가 필요합니다. 컬러 글꼴은 지원하지 않습니다. not_checked로 표시된 검색 결과는 확인되지 않았습니다. check로 확인한 글꼴 의존성이 report에 표시됩니다.",
+    renderOutputs: "outputs는 선택 배열이며 기본값은 [\"pdf\"]입니다. pdf는 필수이고 svg는 선택 사항이며 중복은 허용되지 않습니다.",
+    registeredFontSearch: "설치된 글꼴 모음을 페이지당 최대 50개 검색합니다. query 없이 collection=registered를 지정하면 이 연결의 fontIds용 ID를 반환하며 fontId로 세부 정보를 조회합니다. 가변 글꼴에는 LuaLaTeX가 필요합니다. 컬러 글꼴은 지원하지 않습니다. not_checked로 표시된 검색 결과는 확인되지 않았습니다. check로 확인한 글꼴 의존성이 report에 표시됩니다. check.diagnosis는 TeX 환경 안내를 제공합니다.",
     fontSelection: "한 글꼴 모음의 Regular와 Bold는 별도 파일일 수 있습니다. 파일명과 스타일명은 고유해야 하며 굵기, 기울기, 너비 중 하나가 달라야 합니다. 가변 글꼴은 같은 모음에서 단독으로만 허용됩니다.",
     createOneRenderJobFromAn:
       "소유자 범위의 기존 입력과 명시적인 상대 TeX 진입점으로 렌더링 작업 하나를 만듭니다. 기본값은 main.tex입니다. PDF 다운로드가 가능하며 외부 사이트 게시는 지원하지 않습니다.",
@@ -530,7 +534,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Trabajo de renderizado: {value1}, Revisión: {value2}",
     packageALocalProjectDirectoryOr:
       "Empaqueta un directorio de proyecto local o sube un ZIP existente una vez. Solo devuelve el ID de entrada limitado al propietario y metadatos no secretos.",
-    registeredFontSearch: "Busca familias instaladas, hasta 50 por página. Sin query, collection=registered lista los ID para fontIds de esta conexión. fontId devuelve detalles. Las fuentes variables requieren LuaLaTeX. No se admiten fuentes de color. Los resultados marcados como not_checked no están verificados. check devuelve las dependencias en report.",
+    renderOutputs: "outputs es una lista opcional con valor predeterminado [\"pdf\"]. pdf es obligatorio y svg opcional. Sin duplicados.",
+    registeredFontSearch: "Busca familias instaladas, hasta 50 por página. Sin query, collection=registered lista los ID para fontIds de esta conexión. fontId devuelve detalles. Las fuentes variables requieren LuaLaTeX. No se admiten fuentes de color. Los resultados marcados como not_checked no están verificados. check devuelve las dependencias en report. check.diagnosis ofrece sugerencias sobre TeX.",
     fontSelection: "Regular y Bold admiten archivos separados. Los nombres de archivo y estilo deben ser únicos y variar el peso, la inclinación o el ancho. Una fuente variable debe ser la única de su familia.",
     createOneRenderJobFromAn:
       "Crea un trabajo con una entrada existente limitada al propietario y una ruta TeX de entrada relativa explícita. La predeterminada es main.tex. El PDF se puede descargar, sin publicación externa.",
@@ -651,7 +656,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Tarefa de renderização: {value1}, Revisão: {value2}",
     packageALocalProjectDirectoryOr:
       "Empacota um diretório local de projeto ou envia um ZIP existente uma vez. Só devolve o ID da entrada restrito ao proprietário e metadados não secretos.",
-    registeredFontSearch: "Busca famílias instaladas, até 50 por página. Sem query, collection=registered lista os IDs para fontIds desta conexão. fontId retorna detalhes. Fontes variáveis exigem LuaLaTeX. Fontes coloridas não são aceitas. Os resultados com not_checked não foram verificados. check retorna as dependências em report.",
+    renderOutputs: "outputs é uma lista opcional com padrão [\"pdf\"]. pdf é obrigatório e svg é opcional. Sem duplicatas.",
+    registeredFontSearch: "Busca famílias instaladas, até 50 por página. Sem query, collection=registered lista os IDs para fontIds desta conexão. fontId retorna detalhes. Fontes variáveis exigem LuaLaTeX. Fontes coloridas não são aceitas. Os resultados com not_checked não foram verificados. check retorna as dependências em report. check.diagnosis fornece orientações sobre TeX.",
     fontSelection: "Regular e Bold admitem arquivos separados. Nomes de arquivo e estilo devem ser únicos. Peso, inclinação ou largura devem diferir. Uma fonte variável deve ser a única da família.",
     createOneRenderJobFromAn:
       "Cria uma tarefa a partir de uma entrada existente restrita ao proprietário e de um ponto de entrada TeX relativo explícito. A predefinição é main.tex. O PDF pode ser baixado, sem publicação externa.",
@@ -771,7 +777,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Tâche de rendu : {value1}, Révision : {value2}",
     packageALocalProjectDirectoryOr:
       "Empaquète un répertoire de projet local ou téléverse une seule fois un ZIP existant. Renvoie uniquement l’ID source limité au propriétaire et des métadonnées non confidentielles.",
-    registeredFontSearch: "Recherche les familles installées, 50 par page au plus. Sans query, collection=registered liste les ID pour fontIds de cette connexion. fontId donne les détails. Les polices variables exigent LuaLaTeX. Les polices couleur ne sont pas prises en charge. Les résultats marqués not_checked ne sont pas vérifiés. check renvoie les dépendances dans report.",
+    renderOutputs: "outputs est une liste facultative, par défaut [\"pdf\"]. pdf est obligatoire, svg facultatif. Aucun doublon.",
+    registeredFontSearch: "Recherche les familles installées, 50 par page au plus. Sans query, collection=registered liste les ID pour fontIds de cette connexion. fontId donne les détails. Les polices variables exigent LuaLaTeX. Les polices couleur ne sont pas prises en charge. Les résultats marqués not_checked ne sont pas vérifiés. check renvoie les dépendances dans report. check.diagnosis fournit des conseils sur TeX.",
     fontSelection: "Regular et Bold acceptent des fichiers séparés. Les noms de fichier et de style sont uniques. Graisse, inclinaison ou largeur doivent différer. Une police variable doit être seule dans sa famille.",
     createOneRenderJobFromAn:
       "Crée une tâche à partir d’une source existante réservée au propriétaire et d’un point d’entrée TeX relatif explicite. Valeur par défaut : main.tex. Le PDF est téléchargeable, sans publication externe.",
@@ -891,7 +898,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Renderauftrag: {value1}, Revision: {value2}",
     packageALocalProjectDirectoryOr:
       "Packt ein lokales Projektverzeichnis oder lädt einmal ein vorhandenes ZIP hoch. Gibt nur die auf den Eigentümer beschränkte Quell-ID und nicht vertrauliche Metadaten zurück.",
-    registeredFontSearch: "Sucht installierte Schriftfamilien, höchstens 50 pro Seite. Ohne query listet collection=registered die IDs für fontIds dieser Verbindung. fontId liefert Details. Variable Schriften erfordern LuaLaTeX. Farbschriften werden nicht unterstützt. Ergebnisse mit not_checked sind ungeprüft. check liefert Schriftabhängigkeiten in report.",
+    renderOutputs: "outputs ist eine optionale Liste mit Standardwert [\"pdf\"]. pdf ist Pflicht, svg optional. Keine Duplikate.",
+    registeredFontSearch: "Sucht installierte Schriftfamilien, höchstens 50 pro Seite. Ohne query listet collection=registered die IDs für fontIds dieser Verbindung. fontId liefert Details. Variable Schriften erfordern LuaLaTeX. Farbschriften werden nicht unterstützt. Ergebnisse mit not_checked sind ungeprüft. check liefert Schriftabhängigkeiten in report. check.diagnosis gibt Hinweise zur TeX-Umgebung.",
     fontSelection: "Regular und Bold können getrennte Dateien haben. Datei- und Stilnamen müssen eindeutig sein. Stärke, Neigung oder Breite müssen sich unterscheiden. Variable Schriften stehen allein in ihrer Familie.",
     createOneRenderJobFromAn:
       "Erstellt einen Renderauftrag aus einer vorhandenen, auf den Eigentümer beschränkten Quelle und einem expliziten relativen TeX-Einstiegspunkt. Standard ist main.tex. PDF-Download möglich, keine externe Veröffentlichung.",
@@ -1011,7 +1019,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Processo di rendering: {value1}, Revisione: {value2}",
     packageALocalProjectDirectoryOr:
       "Prepara una directory di progetto locale o carica una sola volta uno ZIP esistente. Restituisce solo l’ID sorgente riservato al proprietario e metadati non segreti.",
-    registeredFontSearch: "Cerca famiglie installate, fino a 50 per pagina. Senza query, collection=registered elenca gli ID per fontIds della connessione. fontId mostra i dettagli. I font variabili richiedono LuaLaTeX. I font a colori non sono supportati. I risultati con not_checked non sono verificati. check restituisce le dipendenze in report.",
+    renderOutputs: "outputs è un elenco facoltativo, predefinito [\"pdf\"]. pdf è obbligatorio, svg facoltativo. Nessun duplicato.",
+    registeredFontSearch: "Cerca famiglie installate, fino a 50 per pagina. Senza query, collection=registered elenca gli ID per fontIds della connessione. fontId mostra i dettagli. I font variabili richiedono LuaLaTeX. I font a colori non sono supportati. I risultati con not_checked non sono verificati. check restituisce le dipendenze in report. check.diagnosis fornisce indicazioni su TeX.",
     fontSelection: "Regular e Bold ammettono file separati. Nomi di file e stili devono essere univoci. Peso, inclinazione o larghezza devono differire. Un font variabile deve essere solo nella sua famiglia.",
     createOneRenderJobFromAn:
       "Crea un processo da una sorgente esistente limitata al proprietario e da un punto di ingresso TeX relativo esplicito. Il valore predefinito è main.tex. PDF scaricabile, senza pubblicazione esterna.",
@@ -1131,7 +1140,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Задание рендеринга: {value1}, Ревизия: {value2}",
     packageALocalProjectDirectoryOr:
       "Упаковывает локальный каталог проекта или однократно загружает имеющийся ZIP. Возвращает только ID источника с доступом для владельца и несекретные метаданные.",
-    registeredFontSearch: "Поиск установленных семейств, до 50 на странице. Без query режим collection=registered даёт ID для fontIds этого подключения. fontId даёт сведения. Для вариативных шрифтов нужен LuaLaTeX. Цветные шрифты не поддерживаются. Результаты с пометкой not_checked не проверены. check возвращает зависимости шрифтов в report.",
+    renderOutputs: "outputs — необязательный массив, по умолчанию [\"pdf\"]. pdf обязателен, svg необязателен. Повторы недопустимы.",
+    registeredFontSearch: "Поиск установленных семейств, до 50 на странице. Без query режим collection=registered даёт ID для fontIds этого подключения. fontId даёт сведения. Для вариативных шрифтов нужен LuaLaTeX. Цветные шрифты не поддерживаются. Результаты с пометкой not_checked не проверены. check возвращает зависимости шрифтов в report. check.diagnosis даёт подсказки по TeX.",
     fontSelection: "Regular и Bold могут быть в разных файлах. Имена файлов и стилей уникальны. Нужна разная насыщенность, ширина или наклон. Вариативный шрифт должен быть единственным в семействе.",
     createOneRenderJobFromAn:
       "Создаёт одно задание из существующего источника с доступом для владельца и явно указанной относительной точки входа TeX. По умолчанию используется main.tex. PDF доступен для скачивания без внешней публикации.",
@@ -1249,7 +1259,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     renderValue1ForRevisionValue2: "İşleme işi: {value1}, Revizyon: {value2}",
     packageALocalProjectDirectoryOr:
       "Yerel proje dizinini paketler veya mevcut ZIP’i bir kez yükler. Yalnızca sahiple sınırlı kaynak kimliğini ve gizli olmayan meta verileri döndürür.",
-    registeredFontSearch: "Kurulu aileleri sayfa başına en çok 50 sonuçla arar. query yokken collection=registered bu bağlantının fontIds kimliklerini listeler. fontId ayrıntıları verir. Değişken yazı tipleri LuaLaTeX gerektirir. Renkli yazı tipleri desteklenmez. not_checked işaretli sonuçlar doğrulanmamıştır. check yazı tipi bağımlılıklarını report içinde döndürür.",
+    renderOutputs: "outputs isteğe bağlı bir dizidir, varsayılanı [\"pdf\"]. pdf zorunlu, svg isteğe bağlıdır. Tekrara izin verilmez.",
+    registeredFontSearch: "Kurulu aileleri sayfa başına en çok 50 sonuçla arar. query yokken collection=registered bu bağlantının fontIds kimliklerini listeler. fontId ayrıntıları verir. Değişken yazı tipleri LuaLaTeX gerektirir. Renkli yazı tipleri desteklenmez. not_checked işaretli sonuçlar doğrulanmamıştır. check yazı tipi bağımlılıklarını report içinde döndürür. check.diagnosis TeX önerileri sunar.",
     fontSelection: "Regular ve Bold ayrı dosyalarda olabilir. Dosya ve stil adları benzersiz olmalı, kalınlık, eğim veya genişlik farklı olmalıdır. Değişken yazı tipi ailesinde tek olmalıdır.",
     createOneRenderJobFromAn:
       "Sahiple sınırlı mevcut kaynaktan ve açıkça belirtilen göreli TeX giriş noktasından bir iş oluşturur. Varsayılan main.tex’tir. PDF indirilebilir, dış sitelerde yayımlanamaz.",
@@ -1369,7 +1380,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Zadanie renderowania: {value1}, Rewizja: {value2}",
     packageALocalProjectDirectoryOr:
       "Pakuje lokalny katalog projektu lub jednorazowo przesyła istniejące archiwum ZIP. Zwraca tylko ID źródła dostępnego dla właściciela oraz niepoufne metadane.",
-    registeredFontSearch: "Wyszukuje zainstalowane rodziny, do 50 na stronę. Bez query tryb collection=registered podaje ID dla fontIds tego połączenia. fontId zwraca szczegóły. Fonty zmienne wymagają LuaLaTeX. Fonty kolorowe nie są obsługiwane. Wyniki oznaczone jako not_checked nie zostały zweryfikowane. check zwraca zależności czcionek w report.",
+    renderOutputs: "outputs to opcjonalna tablica, domyślnie [\"pdf\"]. pdf jest wymagany, svg opcjonalny. Bez powtórzeń.",
+    registeredFontSearch: "Wyszukuje zainstalowane rodziny, do 50 na stronę. Bez query tryb collection=registered podaje ID dla fontIds tego połączenia. fontId zwraca szczegóły. Fonty zmienne wymagają LuaLaTeX. Fonty kolorowe nie są obsługiwane. Wyniki oznaczone jako not_checked nie zostały zweryfikowane. check zwraca zależności czcionek w report. check.diagnosis podaje wskazówki dotyczące TeX.",
     fontSelection: "Regular i Bold mogą mieć osobne pliki. Nazwy plików i stylów muszą być unikalne. Wymagana jest różnica grubości, pochylenia lub szerokości. Font zmienny musi być jedyny w rodzinie.",
     createOneRenderJobFromAn:
       "Tworzy jedno zadanie z istniejącego źródła dostępnego dla właściciela i jawnej względnej ścieżki wejściowej TeX. Domyślnie jest to main.tex. PDF można pobrać, bez publikacji w innych serwisach.",
@@ -1489,7 +1501,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Úloha vykreslování: {value1}, Revize: {value2}",
     packageALocalProjectDirectoryOr:
       "Zabalí místní adresář projektu nebo jednou nahraje existující ZIP. Vrátí jen ID zdroje omezeného na vlastníka a metadata bez tajných údajů.",
-    registeredFontSearch: "Hledá instalované rodiny písem, nejvýše 50 na stránku. Bez query vrací collection=registered ID pro fontIds tohoto připojení. fontId vrací podrobnosti. Variabilní písma vyžadují LuaLaTeX. Barevná písma nejsou podporována. Výsledky označené jako not_checked nejsou ověřené. check vrací závislosti písem v report.",
+    renderOutputs: "outputs je volitelné pole, výchozí hodnota je [\"pdf\"]. pdf je povinné, svg volitelné. Bez duplicit.",
+    registeredFontSearch: "Hledá instalované rodiny písem, nejvýše 50 na stránku. Bez query vrací collection=registered ID pro fontIds tohoto připojení. fontId vrací podrobnosti. Variabilní písma vyžadují LuaLaTeX. Barevná písma nejsou podporována. Výsledky označené jako not_checked nejsou ověřené. check vrací závislosti písem v report. check.diagnosis poskytuje tipy k prostředí TeX.",
     fontSelection: "Regular a Bold mohou mít samostatné soubory. Názvy souborů a stylů musí být jedinečné. Lišit se musí tloušťka, sklon nebo šířka. Variabilní písmo musí být v rodině jediné.",
     createOneRenderJobFromAn:
       "Vytvoří jednu úlohu z existujícího zdroje omezeného na vlastníka a z výslovně zadané relativní cesty ke vstupnímu souboru TeXu. Výchozí je main.tex. PDF lze stáhnout bez možnosti zveřejnění jinde.",
@@ -1607,7 +1620,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     renderValue1ForRevisionValue2: "Rendertaak: {value1}, Revisie: {value2}",
     packageALocalProjectDirectoryOr:
       "Pakt een lokale projectmap in of uploadt een bestaande ZIP één keer. Geeft alleen de tot de eigenaar beperkte bron-ID en niet-geheime metadata terug.",
-    registeredFontSearch: "Zoekt geïnstalleerde families, maximaal 50 per pagina. Zonder query geeft collection=registered ID’s voor fontIds van deze verbinding. fontId geeft details. Variabele lettertypen vereisen LuaLaTeX. Kleurenlettertypen worden niet ondersteund. Resultaten met not_checked zijn niet geverifieerd. check geeft lettertypeafhankelijkheden in report.",
+    renderOutputs: "outputs is een optionele lijst, standaard [\"pdf\"]. pdf is verplicht en svg is optioneel. Geen duplicaten.",
+    registeredFontSearch: "Zoekt geïnstalleerde families, maximaal 50 per pagina. Zonder query geeft collection=registered ID’s voor fontIds van deze verbinding. fontId geeft details. Variabele lettertypen vereisen LuaLaTeX. Kleurenlettertypen worden niet ondersteund. Resultaten met not_checked zijn niet geverifieerd. check geeft lettertypeafhankelijkheden in report. check.diagnosis geeft advies over TeX.",
     fontSelection: "Regular en Bold mogen aparte bestanden hebben. Bestands- en stijlnamen moeten uniek zijn. Gewicht, helling of breedte moet verschillen. Een variabel lettertype moet alleen in de familie staan.",
     createOneRenderJobFromAn:
       "Maakt één rendertaak vanuit een bestaande bron met toegang beperkt tot de eigenaar en een expliciet relatief TeX-ingangspunt. Standaard main.tex. De PDF is te downloaden, zonder externe publicatie.",
@@ -1727,7 +1741,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Renderingsjobb: {value1}, Revision: {value2}",
     packageALocalProjectDirectoryOr:
       "Packar en lokal projektkatalog eller laddar upp en befintlig ZIP en gång. Returnerar bara käll-ID:t som är begränsat till ägaren och icke-hemliga metadata.",
-    registeredFontSearch: "Söker installerade familjer, högst 50 per sida. Utan query visar collection=registered ID:n för fontIds i denna anslutning. fontId ger detaljer. Variabla teckensnitt kräver LuaLaTeX. Färgteckensnitt stöds inte. Resultat med not_checked har inte verifierats. check visar teckensnittsberoenden i report.",
+    renderOutputs: "outputs är en valfri lista, standardvärde [\"pdf\"]. pdf är obligatoriskt och svg är valfritt. Inga dubbletter.",
+    registeredFontSearch: "Söker installerade familjer, högst 50 per sida. Utan query visar collection=registered ID:n för fontIds i denna anslutning. fontId ger detaljer. Variabla teckensnitt kräver LuaLaTeX. Färgteckensnitt stöds inte. Resultat med not_checked har inte verifierats. check visar teckensnittsberoenden i report. check.diagnosis ger råd om TeX.",
     fontSelection: "Regular och Bold kan ha egna filer. Fil- och stilnamn måste vara unika. Vikt, lutning eller bredd måste skilja sig. Ett variabelt teckensnitt måste vara ensamt i familjen.",
     createOneRenderJobFromAn:
       "Skapar ett renderingsjobb från en befintlig källa med åtkomst begränsad till ägaren och en uttrycklig relativ sökväg till TeX-startfilen. Standard är main.tex. PDF kan hämtas men inte publiceras externt.",
@@ -1846,7 +1861,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Gjengivelsesjobb: {value1}, Revisjon: {value2}",
     packageALocalProjectDirectoryOr:
       "Pakker en lokal prosjektmappe eller laster opp en eksisterende ZIP én gang. Returnerer bare kilde-ID-en som er begrenset til eieren, og metadata uten hemmeligheter.",
-    registeredFontSearch: "Søker etter installerte familier, opptil 50 per side. Uten query viser collection=registered ID-er for fontIds i denne tilkoblingen. fontId gir detaljer. Variable skrifter krever LuaLaTeX. Fargeskrifter støttes ikke. Resultater merket med not_checked er ikke bekreftet. check viser skriftavhengigheter i report.",
+    renderOutputs: "outputs er en valgfri liste, som standard [\"pdf\"]. pdf er obligatorisk og svg er valgfritt. Ingen duplikater.",
+    registeredFontSearch: "Søker etter installerte familier, opptil 50 per side. Uten query viser collection=registered ID-er for fontIds i denne tilkoblingen. fontId gir detaljer. Variable skrifter krever LuaLaTeX. Fargeskrifter støttes ikke. Resultater merket med not_checked er ikke bekreftet. check viser skriftavhengigheter i report. check.diagnosis gir råd om TeX.",
     fontSelection: "Regular og Bold kan ha egne filer. Fil- og stilnavn må være unike. Vekt, helning eller bredde må variere. En variabel skrift må være alene i familien.",
     createOneRenderJobFromAn:
       "Oppretter én gjengivelsesjobb fra en eksisterende eierbegrenset kilde og en eksplisitt relativ TeX-startfil. Standard er main.tex. PDF kan lastes ned, men ikke publiseres eksternt.",
@@ -1965,7 +1981,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Gengivelsesjob: {value1}, Revision: {value2}",
     packageALocalProjectDirectoryOr:
       "Pakker en lokal projektmappe eller uploader en eksisterende ZIP én gang. Returnerer kun kilde-id’et med adgang begrænset til ejeren og ikke-hemmelige metadata.",
-    registeredFontSearch: "Søger i installerede familier, højst 50 pr. side. Uden query viser collection=registered id’er til fontIds på denne forbindelse. fontId giver detaljer. Variable skrifttyper kræver LuaLaTeX. Farveskrifttyper understøttes ikke. Resultater mærket not_checked er ikke bekræftet. check viser skrifttypeafhængigheder i report.",
+    renderOutputs: "outputs er en valgfri liste, som standard [\"pdf\"]. pdf er påkrævet og svg er valgfrit. Ingen dubletter.",
+    registeredFontSearch: "Søger i installerede familier, højst 50 pr. side. Uden query viser collection=registered id’er til fontIds på denne forbindelse. fontId giver detaljer. Variable skrifttyper kræver LuaLaTeX. Farveskrifttyper understøttes ikke. Resultater mærket not_checked er ikke bekræftet. check viser skrifttypeafhængigheder i report. check.diagnosis giver råd om TeX.",
     fontSelection: "Regular og Bold kan have egne filer. Fil- og typografinavne skal være unikke. Vægt, hældning eller bredde skal variere. En variabel skrifttype skal være alene i familien.",
     createOneRenderJobFromAn:
       "Opretter ét gengivelsesjob fra en eksisterende kilde begrænset til ejeren samt en udtrykkelig relativ sti til TeX-startfilen. Standard er main.tex. PDF kan hentes, men ikke udgives eksternt.",
@@ -2084,7 +2101,8 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Renderöintityö: {value1}, Versio: {value2}",
     packageALocalProjectDirectoryOr:
       "Pakkaa paikallisen projektihakemiston tai lähettää olemassa olevan ZIP-arkiston kerran. Palauttaa vain omistajalle rajatun lähdetunnisteen ja metatiedot, jotka eivät sisällä salaisuuksia.",
-    registeredFontSearch: "Hakee asennettuja fonttiperheitä, enintään 50 sivulla. Ilman query-kenttää collection=registered listaa yhteyden tunnukset fontIds-kenttään. fontId antaa tiedot. Muuttuvat fontit vaativat LuaLaTeXin. Värifontteja ei tueta. Merkintä not_checked tarkoittaa, ettei tulosta ole tarkistettu. check palauttaa fonttiriippuvuudet report-kentässä.",
+    renderOutputs: "outputs on valinnainen lista, oletus [\"pdf\"]. pdf on pakollinen ja svg valinnainen. Ei toistoja.",
+    registeredFontSearch: "Hakee asennettuja fonttiperheitä, enintään 50 sivulla. Ilman query-kenttää collection=registered listaa yhteyden tunnukset fontIds-kenttään. fontId antaa tiedot. Muuttuvat fontit vaativat LuaLaTeXin. Värifontteja ei tueta. Merkintä not_checked tarkoittaa, ettei tulosta ole tarkistettu. check palauttaa fonttiriippuvuudet report-kentässä. check.diagnosis antaa TeX-ohjeita.",
     fontSelection: "Regular ja Bold voivat olla eri tiedostoissa. Tiedosto- ja tyylinimien on oltava yksilöllisiä. Vahvuuden, kaltevuuden tai leveyden on erottava. Muuttuvan fontin on oltava perheensä ainoa.",
     createOneRenderJobFromAn:
       "Luo yhden renderöintityön nykyisestä omistajalle rajatusta lähteestä sekä nimenomaisesti annetusta suhteellisesta TeX-aloitustiedostosta. Oletus on main.tex. PDF:n voi ladata, mutta ei julkaista muilla sivustoilla.",

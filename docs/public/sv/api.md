@@ -4,10 +4,10 @@ category: API
 title: Publikt API
 description: Skicka ett ZIP-arkiv via HTTP, kontrollera konverteringen och hämta PDF-filen.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "c01397cae536"
-translatedFrom: "29265f569c35"
+revision: "db82e566d003"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Arbetsgång {#利用の流れ}
@@ -35,6 +35,7 @@ Skicka alla åtkomstuppgifter i HTTP-huvudet `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Läsa det delade utkastets metadata och filer.
   - `render:draft:write` — Öppna, redigera och spara delade utkast.
   - `render:pdf:inspect` — Begära och läsa PDF-kontroller för jobb som ägs av nyckeln.
+  - `render:fonts:prepare` — Local MCP får bara hämta och registrera nyckelägarens privata teckensnitt. Utan detta val visas inte verktyget i listan. Även `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write` krävs. Befintliga nycklar får inte behörigheten vid nyckelbyte, uppdatering eller återanslutning. [Ändrade behörigheter sedan v1.12.2 Stable](/sv/docs/updates/#permission-changes)
 - **Kortlivade token (`uploadTicket` och `jobTicket`).** För att ladda upp ZIP, kontrollera status, avbryta, hämta filer eller ta bort ett jobb. För att avbryta eller ta bort med en förnyad biljett behöver nyckeln även `render:create`.
 
 Välj uttryckligen behörigheterna för att läsa eller ändra dokumentets tillstånd och för att rensa versioner när nyckeln utfärdas.
@@ -89,6 +90,7 @@ Resultat med `not_checked` har inte verifierats. Paketsökningen kan även hitta
 | `GET` | `/api/v1/environment/packages/search` | Sök efter paketnamn |
 | `GET` | `/api/v1/fonts` | Lista teckensnitt (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Kontrollera nödvändiga teckensnitt (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Importera teckensnittspaket (Endast administratörer, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Exportera teckensnittspaket (Endast administratörer, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Kontrollera teckensnittslagring (Endast administratörer, `render:fonts:share` + `render:fonts:write`) |
@@ -281,7 +283,7 @@ För webb och CLI, se [Hämta PDF, PNG och SVG](/sv/docs/outputs/).
 
 > [!DETAILS] Koordinater och schema för svg/manifest.json (schemaVersion 2)
 >
-> SVG-filer sparas som `svg/objects/math-NNNNNN.svg` eller `tikz-NNNNNN.svg` med `Content-Type: image/svg+xml` och `Content-Disposition: attachment`. Fel antal objekt eller aktivt innehåll (externa referenser, skript eller händelseattribut) gör att hela jobbet misslyckas. `svg/manifest.json` anger kopplingarna. Nya resultat använder alltid `schemaVersion: 2` och version `1` kan fortfarande läsas.
+> SVG-filer sparas som `svg/objects/math-NNNNNN.svg` eller `tikz-NNNNNN.svg` med `Content-Type: image/svg+xml` och `Content-Disposition: attachment`. Fel antal objekt eller aktivt innehåll (externa referenser, skript eller händelseattribut) gör att hela jobbet misslyckas. `svg/manifest.json` anger kopplingarna. Nya resultat använder alltid `schemaVersion: 2` och version `1` kan fortfarande läsas. Om inget extraheras är `objects` en tom array.
 >
 > - **Koordinater (`coordinateSystem`).** `id` och `page` börjar på 1. Enheten är PDF-punkter (1/72 tum). Origo är övre vänstra hörnet, med x åt höger och y nedåt.
 > - **Känd position (`placementStatus: "known"`)**
@@ -505,7 +507,7 @@ Uppladdade teckensnitt är privata. Endast administratörer kan dela sina egna. 
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Skicka en TTF/OTF/TTC-fil på högst 32 MiB till `POST /api/v1/fonts` som `application/octet-stream`. Gränsen för `licenseText` är 64 KiB.
+Skicka en TTF-, OTF-, TTC- eller OTC-fil på högst 32 MiB till `POST /api/v1/fonts` som `application/octet-stream`. Gränsen för `licenseText` är 64 KiB. Servern registrerar det ursprungliga `.otc`-namnet och sparar filen som `.ttc`. En namnkonflikt stoppar hela importen. För alla format jämförs de sparade filnamnen utan att skilja på stora och små bokstäver.
 
 Använd ett filnamn i ASCII på högst 128 byte inklusive filändelsen.
 Skicka en JSON-rad i UTF-8, LF och teckensnittets byte. Ange den totala storleken i Content-Length.
@@ -522,6 +524,8 @@ Regular och Bold i samma familj kan ha separata filer. Använd unika filnamn och
 
 Kontrollera teckensnitt genom att skicka `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` eller `{"projectId":"project_…","revisionId":"revision_…"}` till `POST /api/v1/fonts/check`. Svaret innehåller `items`, `candidates`, `unavailable`, `truncated`.
 
+Lägg till `"diagnosis":{"characters":"A字"}` för att få lokal diagnostik i `diagnosis.items` i samma ordning. Textprovet får innehålla högst 32 UTF-16-kodenheter. `not_checked` betyder att uppgiften är obekräftad. Inga teckensnitt hämtas eller väljs.
+
 Skicka `GET /api/v1/job-tickets/{jobId}/diagnostics` med `Prefer: diagnostics-fonts` för att få `diagnostics.missingFonts`.
 
 Administratörer kan skicka `{"fontIds":["font_…"]}` till `/fonts/export` och skicka den mottagna `application/octet-stream`-filen till `/fonts/import` (≤ 16 teckensnitt, 32 MiB). Rensa utgångna uppladdningar genom att skicka `{}` till `/fonts/diagnose` och använda returnerat `plan` i `{"repair":"…"}`.
@@ -531,3 +535,5 @@ När du sparar kontrolleras också att ärvda teckensnitt fungerar med den valda
 Kontrollera att licensen tillåter serveranvändning, inbäddning och delning. Ladda upp en fil i taget utan arkiv.
 
 Använd LuaLaTeX för variabla teckensnitt. Färgteckensnitt stöds inte. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+I `faces[]` är `version` versionen från filen eller en tom sträng om versionen är okänd. `licenseName` och `licenseText` visas bara när de går att läsa. Du kan registrera ett teckensnitt även om `fsType` inte är noll. Om inbäddning nekas vid konverteringen kan diagnostiken visa `font-embedding-restricted`.

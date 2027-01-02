@@ -90,6 +90,18 @@ describe("Localized error and recovery states", () => {
           page,
           "#password-login button[type=submit]",
         );
+        expect(
+          await page.locator(".top .menu > summary").evaluate((trigger) => {
+            const brand = document.querySelector(".top .brand");
+            if (!brand) throw new Error("Missing server name");
+            const box = trigger.getBoundingClientRect();
+            return (
+              brand.getBoundingClientRect().right <= box.left &&
+              box.right <= innerWidth &&
+              trigger.scrollWidth <= trigger.clientWidth
+            );
+          }),
+        ).toBe(true);
 
         await page.setViewportSize({ width: 375, height: 800 });
         await page.goto(fixture.origin + fixture.editorPath);
@@ -160,6 +172,7 @@ describe.skipIf(browserSettings().engine !== "chromium")(
         await page.goto(setup.bootstrapUrl);
         const setupMessages = setupTexts(locale) as {
           applyUnconfirmed: string;
+          recoveryLog: string;
           auditWriteFailed: string;
           recoveredAndVerified: string;
           recoverInterruptedSetup: string;
@@ -178,6 +191,9 @@ describe.skipIf(browserSettings().engine !== "chromium")(
         expect(await page.locator("#recover").textContent()).toBe(
           setupMessages.recoverInterruptedSetup,
         );
+        expect(
+          await page.locator("#recover + #recovery-log > p").innerText(),
+        ).toBe(setupMessages.recoveryLog);
         await assertFitsAt200Percent(page, "#recover");
         await page.locator("#recover").click();
         await page.locator("#confirm").click();
@@ -185,6 +201,7 @@ describe.skipIf(browserSettings().engine !== "chromium")(
           .poll(() => status.textContent())
           .toBe(setupMessages.recoveredAndVerified);
         expect(await warning.innerText()).toBe(setupMessages.auditWriteFailed);
+        expect(await page.locator("#recovery-log").textContent()).toBe("");
         expect(recovered).toBe(true);
         expect(webErrors).toEqual([]);
       } finally {

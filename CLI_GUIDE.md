@@ -8,7 +8,7 @@ Install from `https://latex-render.n624.jp/downloads/` and configure the canonic
 LATEX_RENDER_BASE_URL=https://latex-render.n624.jp
 ```
 
-Run `n624-latex` or `latex-render menu` in a terminal to choose a document. For scripts, use subcommands. The example reads the key from a private shell variable.
+Run `n624-latex` or `latex-render menu` in a terminal to choose a document. At `[y/N]`, only lowercase `y` confirms the action. For scripts, use subcommands. The example reads the key from a private shell variable.
 
 ```bash
 printf '%s' "$render_key" | n624-latex auth login --api-key-stdin
@@ -80,6 +80,8 @@ For owner commands that create, verify, and manage backup retention, see the
 
 Use `n624-latex admin audit list --format text --outcome failed` for failed operations, including rejected requests and timeouts. The terminal menu offers the same list. Other filters are `succeeded`, `in_progress` and `no_result`. Cancellations appear in the unfiltered list. JSON retains each event, its original `action` and `result`, and adds `outcome`. Use `--action render.completed` or `--result timeout` to search stored values.
 
+Add `--action backup.create_requested` to find failed backup requests. For an owner key with both `admin:audit:read` and `admin:system:read`, text output shows “The data grew during the backup” when the server confirms that reason.
+
 ## Server settings CLI
 
 On a managed Linux server, use the privileged `n624-latex server config`
@@ -100,7 +102,76 @@ Apply repeats the same settings and private inputs. See
 for the JSON and exit-code contract, input types, private channels, Ingress,
 initial installation and the separate `server auth prepare-owner` operation.
 
+Run `sudo n624-latex server auth oidc status` to check secret retention.
+Use [interactive confirmation or discard](docs/server-settings-wizard.md#local-oidc-confirmation-and-discard)
+on the installed server. If a secret leaks, revoke it at the provider immediately
+and discard the retained copy locally.
+
+Use `sudo n624-latex server auth return` on a private, unrecorded root
+terminal to review the previous policy (`POLICY`) or confirmed previous OIDC
+secret (`RETAINED`). Follow the [return runbook](docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+to check edge logging and verify the public origin before pairing.
+Owner selection and approval are interactive in both output formats.
+
 With the default format, the JSON result has `format` and `ok`. Failures include a stable
 `error.code`. Exit classes are success (0), invalid input or approval (2),
 authentication or permission (3), operation failure (4), and recovery
 required (5).
+
+## Check your font updates
+
+Run `n624-latex admin system font-updates --format text` with
+`admin:system:read` to review your last ten targets, their saved settings,
+account storage and up to ten operations each. Use `--json` for scripts.
+Text marks each shortened list separately. The JSON fields `sources`,
+`effective` and the optional `retirement.collection` have fixed compatibility
+values. A value of `disabled` for collection tells you nothing about current
+retirement activity. [Retirement](docs/font-fetch.md#retirement-and-rollback) requires at least
+30 days without references. The server checks that the backup creator
+has finished reading fonts and has created, inspected and published the
+archive. The same archive must pass verification in the current generation.
+An ongoing or failed upload does not block retirement. Upload failures still
+trigger notifications.
+When recorded, `lastDeferral.reason` and `lastDeferral.checkedAt` describe
+a past check in UTC. A null `lastDeferral` or omitted `retirement` gives
+no evidence of deferral or safety. Current backup activity is unknown.
+Text output explains when a change in storage location interrupted an update.
+In JSON, look for `cancellationReason` set to `storage_changed` on a failed
+operation with `failure` set to `cancelled`. Older entries may omit the reason.
+For a removed version, text explains why you cannot roll back. JSON keeps
+`status` as `succeeded` and `role` as `retained` and adds `retired: true`.
+Older servers omit the flag. Its absence gives no guarantee of availability.
+External downloads default to off. You can still add local files. Check
+**Administration → Fonts** for the current download policy and automatic
+update status. The CLI changes preferences for existing targets only. It cannot select a download source. Fonts owned by regular users are excluded from weekly updates. Saving preferences starts no work. For [weekly updates](docs/font-fetch.md#update-authorization),
+an administrator allows downloads from the source and the owner enables the
+target and weekly normal updates. Automatic safety checks still apply.
+Pinned versions and restore pauses stay in place. See
+[font update status](ADMIN_GUIDE.md#font-update-status).
+
+To save preferences with `admin:system:write`, replace the ID and revision
+with values from the same target and give a reason for the audit log.
+
+```sh
+n624-latex admin system set-font-updates 1 --expected-revision 0 --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
+
+This enables the target and weekly normal updates and turns security updates off. Only normal updates can run on the weekly schedule.
+All three preferences start off. Read again after saving or if the
+result is uncertain. A repeated revision is rejected.
+
+## Fontsource after restore
+
+If `n624-latex admin system status` shows `fontsourcePaused: true`, run
+`n624-latex admin system preview-fontsource` with an administrator key
+scoped for `admin:system:write`. Review the result before confirming.
+Records created after backup may be missing. For a versioned file with
+no surviving record, the next download that passes inspection counts as
+the first. All surviving hashes remain binding.
+
+Only after a successful check, use the same key and replace `TOKEN` with
+the returned `previewToken` in
+`n624-latex admin system confirm-fontsource --preview-token TOKEN --yes`.
+Confirm once in either [System](ADMIN_GUIDE.md#fontsource-after-restore) or
+the CLI. For an uncertain result check status first. A stale preview needs
+a new check. No mismatch can be waived. This does not enable downloads.

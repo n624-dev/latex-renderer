@@ -1,4 +1,18 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { validPasswordPepper } from "../../packages/auth/src/password-kdf.mjs";
+import {
+  importServerSetupDeploymentReview,
+  parseEnvironmentFile,
+  productionAuthenticationPlan,
+} from "../../packages/server-setup-core/src/index.mjs";
+import {
+  installationJournal,
+  installationStore,
+  oidcSecretSlot,
+} from "./server-install-files.mjs";
+import { readSecureIngressFile } from "./server-ingress.mjs";
+import { ownerPasswordPepperPath } from "./server-setup-provision-owner.mjs";
 import {
   chmod,
   chown,
@@ -74,7 +88,6 @@ const pending = [
   "/opt/latex-renderer/updater/host-policy-bootstrap.json",
   "/opt/latex-renderer/updater/host-policy-pending.json",
   "/opt/latex-renderer/updater/host-policy-installer.json",
-  join(config, "installation-transaction/journal.json"),
   join(config, "authentication-transaction/journal.json"),
 ];
 
@@ -233,7 +246,16 @@ async function prepare(database, storage) {
   );
 }
 
+export async function requireRestoreJournalsIdle() {
+  try {
+    await installationJournal.checkSetupJournals();
+  } catch {
+    requireRestore(false, "RESTORE_BUSY");
+  }
+}
+
 export async function requireUpdateIdle() {
+  await requireRestoreJournalsIdle();
   for (const path of pending)
     requireRestore(!(await optional(path)), "RESTORE_BUSY");
   const updater = "/opt/latex-renderer/updater/state.json";
@@ -245,6 +267,60 @@ export async function requireUpdateIdle() {
     );
 }
 
+// Both installed units set explicit files. EnvironmentFile takes precedence,
+// so never certify a different file or fall back to a credential directory.
+export async function restoreAuthentication(contents, readCredential) {
+  const plan = productionAuthenticationPlan(parseEnvironmentFile(contents));
+  const { authentication } = importServerSetupDeploymentReview(contents);
+  const digest = createHash("sha256").update(JSON.stringify(authentication));
+  const credential = async (key, path) => {
+    const override = contents
+      .split("\n")
+      .find((line) => line.startsWith(key + "="));
+    requireRestore(override === undefined || override === key + "=" + path);
+    const bytes = await readCredential(path);
+    requireRestore(
+      Buffer.isBuffer(bytes) && bytes.length >= 16 && bytes.length <= 16 * 1024,
+    );
+    return bytes;
+  };
+  if (plan.passwordEnabled) {
+    const pepper = await credential(
+      "AUTH_PASSWORD_PEPPER_FILE",
+      ownerPasswordPepperPath,
+    );
+    requireRestore(validPasswordPepper(pepper));
+    digest.update(JSON.stringify(["password", pepper.length])).update(pepper);
+  }
+  if (plan.oidcEnabled) {
+    const bytes = await credential(
+      "OIDC_CLIENT_SECRET_FILE",
+      oidcSecretSlot(join(config, "renderer.env")).path,
+    );
+    const secret = bytes.toString("utf8").trim();
+    requireRestore(secret.length >= 16 && secret.length <= 4096);
+    digest.update(JSON.stringify(["oidc", secret]));
+  }
+  return { plan, binding: digest.digest("hex") };
+}
+
+async function readAuthentication() {
+  const { gid } = applicationDatabaseIdentity();
+  requireRestore(Number.isSafeInteger(gid) && gid > 0);
+  const store = installationStore(gid);
+  const contents = await store.read(store.slot("environment"));
+  requireRestore(contents);
+  return restoreAuthentication(contents, async (path) => {
+    await store.parents(path);
+    return readSecureIngressFile(path, {
+      uid: 0,
+      gid,
+      mode: 0o440,
+      maximumBytes: 16 * 1024,
+    });
+  });
+}
+
 export function restoreHost() {
   requireRestore(process.geteuid?.() === 0 && process.platform === "linux");
   const control = restoreServices();
@@ -253,8 +329,10 @@ export function restoreHost() {
     state,
     data,
     identity,
+    readAuthentication,
     prepare,
     lock: () => acquireInheritedMutationLock({ restore: true }),
+    checkJournals: requireRestoreJournalsIdle,
     async preflight() {
       requireRestore(
         (await realpath("/opt/latex-renderer/current")) === release,

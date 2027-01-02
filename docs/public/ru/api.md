@@ -4,10 +4,10 @@ category: API
 title: Публичный API
 description: Отправьте ZIP по HTTP, проверьте состояние преобразования и скачайте PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "863da35b38a2"
-translatedFrom: "29265f569c35"
+revision: "5819066f700a"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Порядок работы {#利用の流れ}
@@ -35,6 +35,7 @@ translatedFrom: "29265f569c35"
   - `render:draft:read` — чтение метаданных и файлов общего черновика.
   - `render:draft:write` — открытие, изменение и сохранение общих черновиков.
   - `render:pdf:inspect` — запрос и чтение результатов инспекции PDF для заданий этого ключа.
+  - `render:fonts:prepare` — Local MCP сможет получать и регистрировать только личные шрифты владельца ключа. Без этого разрешения инструмент не появится в списке. Также нужны `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. При замене ключа, обновлении или повторном подключении разрешение к существующим ключам не добавляется. [Изменения прав с версии v1.12.2 Stable](/ru/docs/updates/#permission-changes)
 - **Краткоживущие токены (`uploadTicket` и `jobTicket`).** Используются для загрузки ZIP, проверки состояния, отмены, скачивания файлов и удаления задания. Для отмены или удаления по обновлённому билету ключу также нужно право `render:create`.
 
 Права на чтение или изменение состояния документа и на очистку версий выберите явно при выпуске ключа.
@@ -89,6 +90,7 @@ translatedFrom: "29265f569c35"
 | `GET` | `/api/v1/environment/packages/search` | Найти названия пакетов |
 | `GET` | `/api/v1/fonts` | Список шрифтов (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Проверить необходимые шрифты (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Импортировать пакет шрифтов (Только для администраторов, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Экспортировать пакет шрифтов (Только для администраторов, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Проверить хранилище шрифтов (Только для администраторов, `render:fonts:share` + `render:fonts:write`) |
@@ -281,7 +283,7 @@ Idempotency-Key: <16–200 characters>
 
 > [!DETAILS] Координаты и схема svg/manifest.json (schemaVersion 2)
 >
-> SVG сохраняются как `svg/objects/math-NNNNNN.svg` или `tikz-NNNNNN.svg` с `Content-Type: image/svg+xml` и `Content-Disposition: attachment`. При несовпадении числа объектов или наличии активного содержимого (внешних ссылок, скриптов, атрибутов событий) всё задание завершается ошибкой. `svg/manifest.json` описывает соответствия. Новые результаты всегда используют `schemaVersion: 2`, чтение версии `1` сохраняется.
+> SVG сохраняются как `svg/objects/math-NNNNNN.svg` или `tikz-NNNNNN.svg` с `Content-Type: image/svg+xml` и `Content-Disposition: attachment`. При несовпадении числа объектов или наличии активного содержимого (внешних ссылок, скриптов, атрибутов событий) всё задание завершается ошибкой. `svg/manifest.json` описывает соответствия. Новые результаты всегда используют `schemaVersion: 2`, чтение версии `1` сохраняется. Если ничего не извлечено, `objects` содержит пустой массив.
 >
 > - **Координаты (`coordinateSystem`).** `id` и `page` отсчитываются от 1. Единица — пункт PDF (1/72 дюйма), начало координат в левом верхнем углу, x растёт вправо, y — вниз.
 > - **Позиция известна (`placementStatus: "known"`)**
@@ -505,7 +507,7 @@ HTTP API возвращают этот заголовок и при успехе
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Отправьте файл TTF/OTF/TTC размером до 32 MiB в запросе `POST /api/v1/fonts` с типом `application/octet-stream`. Ограничение для `licenseText` составляет 64 KiB.
+Отправьте файл TTF, OTF, TTC или OTC размером до 32 MiB в запросе `POST /api/v1/fonts` с типом `application/octet-stream`. Ограничение для `licenseText` составляет 64 KiB. Сервер записывает исходное имя `.otc` и сохраняет файл как `.ttc`. При совпадении имён весь импорт отменяется. Для всех форматов имена сохранённых файлов сравниваются без учёта регистра.
 
 Имя файла в ASCII может занимать до 128 байт вместе с расширением.
 Отправьте строку JSON в UTF-8, LF и байты шрифта. В Content-Length укажите общий размер в байтах.
@@ -522,6 +524,8 @@ HTTP API возвращают этот заголовок и при успехе
 
 Для проверки шрифтов отправьте `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` или `{"projectId":"project_…","revisionId":"revision_…"}` в запросе `POST /api/v1/fonts/check`. Ответ содержит `items`, `candidates`, `unavailable`, `truncated`.
 
+Добавьте `"diagnosis":{"characters":"A字"}`, чтобы получить результаты локальной диагностики в `diagnosis.items` в том же порядке. Образец может содержать до 32 кодовых единиц UTF-16. `not_checked` означает, что проверка не выполнена. Шрифты не загружаются и не выбираются.
+
 Добавьте заголовок `Prefer: diagnostics-fonts` к запросу `GET /api/v1/job-tickets/{jobId}/diagnostics`, чтобы получить `diagnostics.missingFonts`.
 
 Администраторы могут отправить `{"fontIds":["font_…"]}` на `/fonts/export` и передать полученный файл `application/octet-stream` на `/fonts/import` (≤ 16 шрифтов, 32 MiB). Для очистки просроченных загрузок отправьте `{}` на `/fonts/diagnose` и используйте полученный `plan` в `{"repair":"…"}`.
@@ -531,3 +535,5 @@ HTTP API возвращают этот заголовок и при успехе
 Проверьте, разрешает ли лицензия использование на сервере, встраивание и общий доступ. Загружайте файлы по одному без архива.
 
 Для вариативных шрифтов используйте LuaLaTeX. Цветные шрифты не поддерживаются. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+В `faces[]` поле `version` содержит версию из файла или пустую строку, если версия неизвестна. `licenseName` и `licenseText` возвращаются только при успешном чтении. Шрифт можно зарегистрировать и при ненулевом `fsType`. Если при конвертации встраивание запрещено, в диагностике может появиться `font-embedding-restricted`.

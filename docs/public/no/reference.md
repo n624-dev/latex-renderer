@@ -4,10 +4,10 @@ category: Drift og utvikling
 title: Referanse for drift og utvikling
 description: Lagring og gjenoppretting av klientutdata, MCP-autentisering og migrering av eldre installasjoner.
 navOrder: 90
-updated: "2026-12-27"
+updated: "2026-12-30"
 since: "v1.0.0"
-revision: "7de92e49c9ac"
-translatedFrom: "f43191573d43"
+revision: "8ec6882dc26b"
+translatedFrom: "568277fbfeac"
 ---
 
 ## Lagre og gjenopprett resultater {#成果物の保存-復旧の仕様}
@@ -228,6 +228,8 @@ Redigeringsverktøyet støtter engelsk, japansk, forenklet kinesisk, koreansk, s
 ## Revisjonslogg {#監査ログ}
 
 Administrasjonen viser aktør, mål og resultat per handling. Detaljene viser begge tidspunktene. Manglende resultat betyr ikke feil.
+
+Som eier kan du filtrere revisjonsloggen etter mislykkede sikkerhetskopieringer. Hvis serveren har bekreftet at datamengden økte under sikkerhetskopieringen, vises årsaken ved siden av resultatet.
 
 `GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
 

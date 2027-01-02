@@ -4,11 +4,24 @@ category: Egen server
 title: Opdater serveren, eller gå tilbage til en tidligere version
 description: Installér en stabil version, kontroller resultatet, og vælg en gendannelsesmetode ved fejl.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "3f978b8a2543"
-translatedFrom: "62db26115570"
+revision: "aedde92c744f"
+translatedFrom: "e1c0e639383b"
 ---
+
+## Ændrede tilladelser siden v1.12.2 Stable {#permission-changes}
+
+Opdateringer, genoprettelse af forbindelsen og nøgleskift giver ingen nye rettigheder til eksisterende forbindelser, API-nøgler eller tidligere `mcp`-godkendelser.
+
+Du kan kun tilføje skrifttyper til eget brug. Download kræver administratorens tilladelse og dit aktive valg. Begge tilladelser er som standard slået fra.
+
+- For Remote MCP og offentlig MCP skal du oprette forbindelse igen, markere **Tillad hentning og registrering af personlige skrifttyper** (`mcp:fonts:prepare`) på Renderers samtykkeside, godkende og opdatere værktøjslisten.
+- Ny gengivelsesnøgle til Local MCP — **Find og tilføj mine skrifttyper** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
+
+Administratorer kan se tidspunktet for næste automatiske sikkerhedskopiering. Ældre indstillinger kan skjule det.
+
+[Indstillinger og krav til skrifttyper](/da/docs/server-setup/#font-status)
 
 ## Før opdatering {#更新する前に}
 
@@ -18,7 +31,8 @@ translatedFrom: "62db26115570"
 | TeX Live-version eller sprog | **Administration → TeX-miljø**. Se [Skift TeX-miljø](/da/docs/self-hosting/#tex環境の初期設定). |
 | Lokal APT-pakke `n624-latex` | [Opdater APT-pakken](/da/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/da/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[Opdater fra v1.6.9 eller tidligere](/da/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [Opret og verificer en krypteret sikkerhedskopi](/da/docs/backups/#手動で作成する).
 2. Vælg et tidspunkt med få aktive konverteringsjob.
 3. Lad vedligeholdelsestilstanden stå på `normal`. Opdateringsværktøjet stopper og starter de nødvendige tjenester og udfører en testkonvertering.
@@ -45,7 +59,12 @@ Siden viser **Mislykket trin** eller **Senest bekræftede trin**, årsagen, den 
 
 - Viser den gamle side `Release vX has no latex-renderer-server-X.tar.gz asset`, kræves en forhåndskontrol. Har du forsøgt at anvende versionen, skal du først sikre dig, at søgningen efter opdateringer lykkes.
 - `Update preflight paused.` Hvis kontrollen stopper, skal du afslutte igangværende arbejde eller den krævede gendannelse og gentage kontrollen. Reparer eller geninstaller det angivne værktøj fra en pålidelig pakke, og prøv igen.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- Hvis skiftet af opdateringsprogram blev afbrudt, skal du køre denne gendannelseskommando, før du prøver igen.
+
+  ```sh
+  sudo /usr/bin/n624-latex server updater-bootstrap recover
+  ```
+
 - **`UPDATE_MAINTENANCE_ACTIVE`.** Kontroller, om der udføres vedligeholdelse, og skift tilbage til tilstanden `normal`, før du starter opdateringen.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** Følg [Kontroller gendannelsespunktet efter en fejl](/da/docs/backups/#更新失敗後の復旧点を確認する).
 
@@ -54,12 +73,14 @@ Siden viser **Mislykket trin** eller **Senest bekræftede trin**, årsagen, den 
 1. Log ind som ejer, og åbn **Administration → Softwareopdateringer** (`/admin/updates/`).
 2. Vælg **Søg efter opdateringer**. Kontrol søger kun efter en nyere version. Opdatering af listen kan starte en automatisk opdatering.
 3. Vælg den foreslåede version, eller angiv og tjek en bestemt version med **Angiv version**. Tjek versionen, angiv en grund og vælg **Hent, bekræft og opdater**.
-4. Følg trinnene og den forløbne tid, indtil status er **Fuldført**. Handlings-id’et står ved den forløbne tid.
+4. Følg trinnene og den forløbne tid, indtil status er **Fuldført**.
    - Hvis applikationen allerede er ajour, men opdateringsværktøjet mangler at blive opdateret, skal du se resultatet af samme handling og oplysningerne om opdateringsværktøjet.
    - Handlingen fortsætter, selvom du lukker browseren. Vises `502` under en genstart, så vent, til grænsefladen opretter forbindelse igen. Indtil forbindelsen er genoprettet, viser siden den senest bekræftede status.
    - Hvis opdateringsværktøjet, der udfører handlingen, endnu ikke registrerer trin, vises kun status og log. Opdateringer og tilbagerulninger af TeX-miljøet i administrationen viser forløbet på samme måde.
    - Hvis svaret gik tabt, kan en anden ejer eller den automatiske opdatering have startet den viste handling. Kontrollér den aktuelle version og loggen, før du prøver igen.
 5. Log ind i en anden browser eller et privat vindue. Konvertér et repræsentativt dokument, test PDF-download, og kontroller applikationens og opdateringsværktøjets version.
+
+Hvis **Node.js, Corepack** viser, at de tidligere versioner blev gendannet, skal du se serverlogfilerne for de viste tjenester omkring det angivne tidspunkt. Tjek den aktuelle kandidats kompatibilitet separat.
 
 Kør `n624-latex admin update status --json` for i `toolchain.node` at se den Node.js-version, som den kørende Updater bruger, og de understøttede hovedversioner. `toolchain.corepack` viser den installerede Corepack-version eller `null`, hvis den ikke kan bestemmes.
 
@@ -80,6 +101,28 @@ I opdateringspolitikken kan du vælge kontrol med meddelelse (standard) eller au
 - Kun stabile versioner installeres automatisk.
 - Når en automatisk opdatering starter, venter dens systemd-tjeneste, til opdateringen er færdig. Den melder succes, når både applikationen og Updater er skiftet, og en fejl, hvis opdateringen stopper eller mislykkes.
 - For at prøve en udgivelseskandidat i et særskilt testmiljø skal du angive det offentliggjorte tag på formen `vX.Y.Z-rc.N`.
+
+## Indstillinger og krav til skrifttyper {#font-updates}
+
+Vælg kilder, og se delte skrifttyper og resultatet af den seneste opdatering i [Administration](/admin/fonts/). Se dit lagerforbrug under [Skrifttyper](/app/fonts/).
+
+Ugentlige opdateringer gælder kun skrifttyper, der tilhører administratorer og serverejere. En administrator tillader download fra kilden. Ejeren aktiverer målet og normale ugentlige opdateringer. Sikkerheden kontrolleres automatisk. Fastlåste versioner og pauser efter gendannelse bevares.
+
+En ældre version må først fjernes efter 30 dage i træk uden henvisninger, når serveren også har bekræftet, at en sikkerhedskopi af den aktuelle installation er oprettet og verificeret.
+
+Fjernelse venter ikke på, at overførslen afsluttes. Du får stadig besked, hvis overførslen mislykkes.
+
+Se dine opdateringsmål og historikken (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+Aktivér kun ugentlige opdateringer. Udskift ID, revision og årsag. Ingen opdatering starter, når du gemmer (`admin:system:write`).
+
+```sh
+n624-latex admin system set-font-updates '<id>' --expected-revision '<revision>' --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## Gå tilbage til forrige version {#前の版へ戻す}
 

@@ -5,6 +5,7 @@ import type {
   ExistingActivation,
   AuthenticationChangeStore,
   AuthenticationJournal,
+  DiscardJournal,
 } from "./authentication-change.mjs";
 export function existingSettingsActivation(
   units: readonly string[],
@@ -18,10 +19,11 @@ export function createAuthenticationChangeHost(setupOperation?: boolean): {
   gid: number;
 };
 export function authenticationFailureDiagnostic(phase: unknown): string;
-export function authenticationChangeStatus(): Promise<Pick<
-  AuthenticationJournal,
-  "format" | "phase"
-> | null>;
+export function authenticationChangeStatus(): Promise<
+  | Pick<AuthenticationJournal, "format" | "phase">
+  | Pick<DiscardJournal, "format" | "phase">
+  | null
+>;
 export function requireServerSetupRecoveryOrdering(
   before: unknown,
   apiRequires: unknown,

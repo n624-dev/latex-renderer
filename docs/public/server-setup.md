@@ -4,9 +4,9 @@ category: セルフホスト
 title: サーバー設定ウィザード
 description: 準備済みサーバーで端末またはブラウザーから認証、HTTPS、実行制限を設定します。
 navOrder: 64
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "2d7dc3f7b833"
+revision: "7d08ec0dafc0"
 ---
 
 ## どの手順を使うか
@@ -49,6 +49,18 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 監査ログに記録できなかったという警告が出たら、操作の結果を確認してください。記録に失敗しても、適用済みの変更は取り消されません。
 
+既存の Standalone サーバーでは、ブラウザーの設定一覧か端末のメニューで **セットアップ管理の HTTPS 設定を更新する** を開きます。専用の Nginx 設定の管理元を確認できれば、自動更新を無効にしたり再び有効にしたりできます。管理記録のない旧設定は、完全一致を確認できた場合だけ管理者が一度承認します。独自に管理している場合は承認しないでください。今後の更新方針だけを保存します。稼働中の Nginx 設定は変わりません。
+
+[Admin Web](/admin/system/) — **HTTPS 設定の管理**
+
+`n624-latex admin system status --json` は HTTPS の管理状態を表示します。更新ヘルパーが最新の状態を確認できない場合は `unavailable` です。`managed` でも自動更新できるとは限りません。独自のプロキシは引き続き運用者が管理してください。
+
+- サーバーで方針を確認 — `sudo n624-latex server config ingress-policy status --format text`
+- セットアップ中断後の確認 — `sudo n624-latex server config status`
+- セットアップの復旧が必要な場合のみ — `sudo n624-latex server config recover`
+
+再読み込みが未完了の場合や競合がある場合は、記録を削除せず、作業を止めてサーバーで確認してください。
+
 ## 中断した変更を確認する
 
 - 適用開始後にブラウザー等の接続が切れた場合は、まず同じ操作の結果を確認してください。
@@ -65,6 +77,10 @@ sudo /usr/bin/n624-latex server setup --cui
 
 初回は前提条件と空き容量が表示されます。構築後のエージェント登録はスキップできます。構築済みのサーバーでは準備状態や更新後の復旧状態を確認し、エージェント管理や障害時のローカル管理を選べます。`APPLY` の入力前に対象を確認してください。外部キーの一括失効は変換用キーも対象です。TeXの操作理由と結果は `n624-latex admin` の `tex` → `history` で確認できます。
 
+端末では `config apply`、HTTPS リレーの切り替え、チケット鍵の交換と削除で `--approval` を省き、内容を確認して `y` で適用できます。`restore apply` ではバックアップ名を正確に入力します。
+
+復元が中断したら、一覧が開かなくても復元メニューで `RECOVER` を選び、`RECOVER` と入力して確認します。
+
 ### 端末での非対話設定 {#non-interactive-server-settings}
 
 初回の独自 HTTPS、Cloudflare、既存の認証切替、公開設定、Runtime 制限、アイドル設定は非対話コマンドでも設定できます。スキーマを確認し、プレビューの差分と影響を確認してから、その承認 ID を `approval` に設定して同じ変更を適用します。
@@ -79,9 +95,19 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 
 既定は JSON です。表で読むには `--format text` を付けます。終了コードは成功 0、入力、承認の不備 2、認証、権限の不足 3、操作失敗 4、復旧が必要 5 です。中断したら `server config status` で確認し、必要に応じて `server config recover` を使います。認証を切り替える前に `server auth prepare-owner` で移行先の認証方法を既存 Owner に準備します。秘密情報は標準入力か権限を制限したファイルで渡します。 [初回設定、秘密情報の渡し方、JSON 仕様](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
-### 稼働中のキュー上限を変更する
+### 端末でのログイン設定の復旧 {#interactive-auth-recovery}
 
-管理CLIの `system config` で、各設定の実効値、設定元、ホスト既定値、単位、設定可能範囲を確認できます。例えば、待機中や実行中など、未完了ジョブの全体上限を50件に変更するには次を実行します。
+`server auth oidc status` で OIDC の状態を確認します。端末で `server auth oidc confirm --owner-id ID` を実行し、所有者が新たにログインした後に承認します。`server auth oidc discard` は以前のシークレットのローカルコピーを削除します。 漏えいしたシークレットは直ちにプロバイダーで失効させ、ローカルに保管したコピーを削除してください。
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+root 専用の非公開の端末を使い、端末の記録を止めてください。OIDC では事前にエッジでの本文、クエリ、ヘッダー、応答の記録も止めてください。 以前のログイン設定に戻すには `POLICY`、確認済みの以前の OIDC シークレットに戻すには `RETAINED` を入力します。入力は表示されません。承認前は `Ctrl+C` で中止できます。
+
+**OIDC**  プライベートウィンドウで信頼できる公開サイトの `/login/recovery/` を開きます。HTTPS のホストとポートを照合してから使い捨てコードを入力し、ログイン前にプロバイダーのアドレスを確認してください。
+
+### 稼働中の受付待ちの上限を変更する {#稼働中のキュー上限を変更する}
+
+管理CLIの `system config` で、各設定の実効値、設定元、ホスト既定値、単位、設定可能範囲を確認できます。「受付待ちの上限」には、待機中や実行中など、すべての未完了ジョブを数えます。50件に変更するには次を実行します。
 
 ```sh
 n624-latex admin system config
@@ -94,7 +120,7 @@ n624-latex admin system config set max_queue_length 50 --reason "Queue capacity 
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-[設定](/admin/settings/) → **最大キュー長** → **編集**。上書きを解除するときは「ホスト既定値に戻す」を選び、理由を入力して確定します。上書きと解除には管理APIの書き込み権限が必要です。上限が現在より高くなる操作にはOwner権限が必要です。
+[設定](/admin/settings/) → **受付待ちの上限** → **編集**。上書きを解除するときは「ホスト既定値に戻す」を選び、理由を入力して確定します。上書きと解除には管理APIの書き込み権限が必要です。上限が現在より高くなる操作にはOwner権限が必要です。
 
 管理画面の「ユーザー」で対象者の「使用量と上限」を開くと、保存容量と未完了ジョブ数の使用量、上限、設定元を確認できます。引き上げには解除で上がる場合も含めて所有者権限が必要です。引き下げてもデータは削除されず、受付済みのジョブは続行します。自分の上限は保存容量の画面と `n624-latex projects storage <project-id>` で確認できます。
 
@@ -176,6 +202,8 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 - **変更するデータ** — 変換結果 (`outputs`) / 入力ファイル (`sources`)
 - **適用範囲** — 1人の利用者 (`--user <user-id>`) / 全員
 
+管理画面では名前で検索し、対象の利用者を選びます。
+
 管理画面で「変更せず次のページへ」を選ぶと、今のページは変更されません。適用すると、このページの対象件数分だけ期限が短くなります。内容が変わった場合は「最新の内容を確認」で同じページを見直し、改めて確定してください。
 
 ```sh
@@ -202,7 +230,9 @@ n624-latex server config preview --set operator.allowProjectArtifactPinning=allo
 
 API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
-[管理画面の設定](/admin/settings/)で現在の設定を確認し、変更の影響をプレビューできます。CLI では `n624-latex admin system config preview <key> [value]` を使用します。単発の成果物、Project の成果物、単発 Source の保持期間を個別に設定でき、新規ジョブに受付時の値が記録されます。下書きプレビューにも受付時の保持設定が記録されます。新たに受け付けるジョブに適用されます。保持設定が記録されていない古い項目は、ホストの既定値に従って整理されます。[レンダリングの保持とダウンロード中の保護](/docs/api/#render-retention)を参照してください。
+[管理画面の設定](/admin/settings/)で、プロジェクトの変換結果、プロジェクトなしの変換結果と入力ファイルの保持期間をそれぞれ設定できます。時間単位の保持期間には、14日なら336と入力します。「変更内容を確認」で現在の値と変更後の値を比べてから保存します。CLI では `n624-latex admin system config preview <key> [value]` を使います。
+
+変換と下書きプレビューには、受け付けた時点の設定が記録されます。設定が記録されていない古いデータの整理には、サーバーの既定値を使います。[レンダリングの保持とダウンロード中の保護](/docs/api/#render-retention)を参照してください。
 
 ### 旧版、手動配置の場合
 
@@ -241,9 +271,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 復旧待ち：`sudo n624-latex server config recover`
 
+## フォントの設定と実行条件 {#font-status}
+
+導入済みのサーバーで端末のメニューから「フォントの設定と実行条件」を選ぶと、確認方法が表示されます。
+
+**管理者としてログイン → [フォント](/admin/fonts/) → 外部からの取得**
+
+外部からの取得は初期設定ではオフです。配布元は Google Fonts だけが選択されています。オフのままでも、利用者は自分のフォントを、管理者は共有フォントを手元のファイルから追加できます。
+
+「取得を許可」を選び、使う配布元を指定します。必要に応じて「一般の利用者にも許可」を選び、保存します。
+
+ブラウザーでFontsourceを使えるのは管理者だけです。MCPでは取得を許可された一般利用者も、検索時にFontsourceを指定して使えます。復元後は検証が済むまでどちらも使えません。
+
+[自分の更新対象と履歴を確認します](/docs/updates/#font-updates)
+
 ## 通知の送信 {#notification-delivery}
 
 既定では送信しません。導入後にサーバー所有者が Web または端末で送信先ごとに種類を選び、保存してテストします。HTTPS と32文字以上の HMAC 鍵、または SMTP を設定します。SMTP は接続時から TLS を使う方式（通常465番）か、STARTTLS で暗号化する方式（通常587番）を選びます。
+
+フォントの通知は種類ごとに選べます。個人用フォント名、ファイル名、文書名、プロジェクト名は送りません。
 
 種類を選びます。宛先欄をすべて空にすると現在の宛先を維持します。変更または無効化すると送信待ちを削除します。宛先を変えない場合は、選択を外した種類の送信待ちだけを削除します。
 
@@ -254,6 +300,22 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 確認中にその送信方法の宛先や通知の種類が変わると、保存、停止、テストは中止されます。「通知の送信」を開き直し、最新の設定を確認してください。
 
 発生と解決を送信します。失敗時は最大5回まで試行します。所有者は送信待ち件数と失敗を確認し、設定を直してテストしてください。
+
+**Webhook (JSON)**
+
+| 項目 | 内容 |
+| --- | --- |
+| `id` | イベントID |
+| `kind` | 通知の種類 |
+| `state` | 状態 |
+| `severity` | 重要度 |
+| `time` | イベント日時 |
+| `text` | 通知文 |
+| `link` | 通知画面へのリンク |
+| `backupFailure` | [失敗理由（任意）](/docs/backups/)。例：`data_growth`（実行中にデータが増えた） |
+| `nextBackupAt` | 次回の自動バックアップ日時（UTC、任意） |
+
+最後の2項目は `backup_failed` の `opened` のときだけ送ることがあります。
 
 ```sh
 sudo n624-latex server notifications status

@@ -26,7 +26,10 @@ it.each([320, 390, 768, 821, 960, 1100, 1200])(
     });
     try {
       await page.route("https://renderer.invalid/**", (route) => {
-        const path = new URL(route.request().url()).pathname;
+        const path = new URL(route.request().url()).pathname.replace(
+          /\/assets\/[a-f0-9]{24}\//,
+          "/assets/",
+        );
         const resource =
           path === "/assets/site.js"
             ? { contentType: "text/javascript", body: readBrowserAsset("site") }
@@ -96,7 +99,10 @@ it("opens relocated technical details for an existing heading fragment", async (
   });
   try {
     await page.route("https://renderer.invalid/**", (route) => {
-      const path = new URL(route.request().url()).pathname;
+      const path = new URL(route.request().url()).pathname.replace(
+        /\/assets\/[a-f0-9]{24}\//,
+        "/assets/",
+      );
       return route.fulfill(
         path === "/assets/site.js"
           ? { contentType: "text/javascript", body: readBrowserAsset("site") }
@@ -125,7 +131,7 @@ it("opens relocated technical details for an existing heading fragment", async (
   }
 });
 
-it("keeps dense API examples usable and searchable on a small screen", async () => {
+it("keeps API examples searchable and update commands readable and copyable", async () => {
   if (!browser) throw new Error("Browser not started");
   const page = await newTestPage(browser, {
     viewport: { width: 320, height: 700 },
@@ -143,7 +149,10 @@ it("keeps dense API examples usable and searchable on a small screen", async () 
       });
     });
     await page.route("https://renderer.invalid/**", (route) => {
-      const path = new URL(route.request().url()).pathname;
+      const path = new URL(route.request().url()).pathname.replace(
+        /\/assets\/[a-f0-9]{24}\//,
+        "/assets/",
+      );
       if (path === "/assets/site.js")
         return route.fulfill({
           contentType: "text/javascript",
@@ -158,7 +167,9 @@ it("keeps dense API examples usable and searchable on a small screen", async () 
         });
       return route.fulfill({
         contentType: "text/html",
-        body: renderPublicDoc("api"),
+        body: path.endsWith("/docs/updates/")
+          ? renderPublicDoc("updates", path.startsWith("/en/") ? "en" : "ja")
+          : renderPublicDoc("api"),
       });
     });
 
@@ -227,6 +238,35 @@ it("keeps dense API examples usable and searchable on a small screen", async () 
       .fill("CLI インストール");
     const firstResult = page.locator("#docs-search-results a").first();
     expect(await firstResult.getAttribute("href")).toBe("/docs/client/");
+    for (const prefix of ["", "/en"]) {
+      await page.goto("https://renderer.invalid" + prefix + "/docs/updates/");
+      const block = page
+        .locator(".code-block")
+        .filter({ hasText: "set-font-updates" });
+      const pre = block.locator("pre");
+      await block.locator(".code-copy").click();
+      await page.waitForFunction(() =>
+        document.body.dataset.copiedExample?.includes("--reason Review --yes"),
+      );
+      expect(
+        await page.evaluate(() => document.body.dataset.copiedExample),
+      ).toBe(await pre.locator("code").textContent());
+      expect((await pre.locator("code").textContent())?.trim()).toBe(
+        "n624-latex admin system set-font-updates '<id>' --expected-revision '<revision>' --enabled on --normal-updates on --security-updates off --reason Review --yes",
+      );
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 700 });
+        expect(
+          await pre.evaluate((el) => {
+            return (
+              el.tabIndex === 0 &&
+              el.scrollWidth <= el.clientWidth + 1 &&
+              document.documentElement.scrollWidth <= innerWidth
+            );
+          }),
+        ).toBe(true);
+      }
+    }
   } finally {
     await page.close();
   }
@@ -275,7 +315,10 @@ it("searches after a pause and announces only the result count", async () => {
       };
     });
     await page.route("https://renderer.invalid/**", async (route) => {
-      const path = new URL(route.request().url()).pathname;
+      const path = new URL(route.request().url()).pathname.replace(
+        /\/assets\/[a-f0-9]{24}\//,
+        "/assets/",
+      );
       if (path === "/assets/site.js")
         return route.fulfill({
           contentType: "text/javascript",
@@ -285,7 +328,10 @@ it("searches after a pause and announces only the result count", async () => {
         return route.fulfill({ contentType: "text/css", body: styles });
       if (path === "/en/assets/docs-search.json") {
         await indexReady;
-        return route.fulfill({ json: index });
+        return route.fulfill({
+          json: index,
+          headers: { "Cache-Control": "no-store" },
+        });
       }
       return route.fulfill({
         contentType: "text/html",
@@ -323,6 +369,12 @@ it("searches after a pause and announces only the result count", async () => {
       .poll(() => links.allTextContents())
       .toEqual(["Beta — About Beta"]);
     expect(await status.textContent()).toBe("Pages shown: 1");
+
+    expect(
+      await page.evaluate(() =>
+        sessionStorage.getItem("latex-renderer.docs-index"),
+      ),
+    ).toBeNull();
 
     // Engines differ in the events sent by fill. Each search event should
     // normalize its query once, without revisiting any article.

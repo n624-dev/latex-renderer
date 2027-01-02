@@ -17,7 +17,10 @@ export class ServerInstallStore implements InstallationStore {
     uid?: number,
   );
   parents(path: string, allowMissing?: boolean): Promise<void | false>;
+  privateRoot(): Promise<void>;
+  journalSlot(): InstallationSlot;
   sync(path: string): Promise<void>;
+  removeTemporary(slot: InstallationSlot): Promise<string>;
   slot(name: string): InstallationSlot;
   read(
     slot: InstallationSlot,
@@ -27,10 +30,20 @@ export class ServerInstallStore implements InstallationStore {
     slot: InstallationSlot,
     contents: string | null,
     beforeRename?: () => void | Promise<void>,
+    beforeUnlink?: () => void | Promise<void>,
+    options?: { exclusive?: boolean },
   ): Promise<void>;
-  journal(): Promise<InstallationJournal | null>;
-  saveJournal(value: InstallationJournal): Promise<void>;
-  clear(): Promise<void>;
+  checkSetupJournals(options?: { allowSetup?: boolean }): Promise<boolean>;
+  pendingTransaction(): Promise<"none" | "setup-pending" | "reload-pending">;
+  journal(options?: {
+    forSetup?: boolean;
+  }): Promise<InstallationJournal | null>;
+  saveJournal(
+    value: InstallationJournal,
+    beforeRename?: () => void | Promise<void>,
+    atRename?: () => void,
+  ): Promise<void>;
+  clear(beforeUnlink?: () => void | Promise<void>): Promise<void>;
   snapshot(
     candidate: ServerSetupReview,
     options?: { allowMissingParents?: boolean },
@@ -39,6 +52,7 @@ export class ServerInstallStore implements InstallationStore {
   replace(
     entries: InstallationFiles,
     beforeRename?: (name: string) => void | Promise<void>,
+    beforeUnlink?: (name: string) => void | Promise<void>,
   ): Promise<void>;
   assertCompatible(journal: InstallationJournal): Promise<void>;
 }

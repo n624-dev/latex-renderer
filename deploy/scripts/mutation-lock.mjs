@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from "node:child_process";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, realpath } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, realpath, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 export const HOST_MUTATION_DIRECTORY = "/run/latex-renderer-mutation";
@@ -15,6 +15,32 @@ const READY = "latex-renderer-mutation-lock-ready\n";
 
 export function sameInode(first, second) {
   return first.dev === second.dev && first.ino === second.ino;
+}
+
+// fdinfo reports locks on the open description, including those acquired by a
+// short-lived flock subprocess and inherited by the deployment driver.
+export async function readMutationIdentity(pid, fd) {
+  const prefix = `/proc/${pid}`;
+  const info = await stat(`${prefix}/fd/${fd}`, metadata);
+  if (!info.isFile()) return null;
+  const descriptor = await readFile(`${prefix}/fdinfo/${fd}`, "utf8");
+  const holdsLock = descriptor.split("\n").some((line) => {
+    const lock =
+      /^lock:\s+\d+: FLOCK\s+ADVISORY\s+WRITE\s+-?\d+\s+([\da-f]+):([\da-f]+):(\d+)\s+0\s+EOF$/i.exec(
+        line,
+      );
+    const major =
+      ((info.dev >> 8n) & 0xfffn) | ((info.dev >> 32n) & 0xfffff000n);
+    const minor = (info.dev & 0xffn) | ((info.dev >> 12n) & 0xffffff00n);
+    return (
+      lock &&
+      BigInt(`0x${lock[1]}`) === major &&
+      BigInt(`0x${lock[2]}`) === minor &&
+      BigInt(lock[3]) === info.ino
+    );
+  });
+  const current = await stat(`${prefix}/fd/${fd}`, metadata);
+  return holdsLock && sameInode(current, info) ? current : null;
 }
 
 export async function checkRuntimeParent(directory, rootUid) {

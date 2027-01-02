@@ -4,10 +4,10 @@ category: Web and CLI
 title: Get PDF, PNG, and SVG output
 description: Save a PDF, download page images, and export or retry SVGs of equations and TikZ diagrams.
 navOrder: 55
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.5.0"
-revision: "10f42b0b4b9a"
-translatedFrom: "5274f6fc75d9"
+revision: "39ff96070609"
+translatedFrom: "f1ff3601a6e2"
 ---
 
 ## Open and save a PDF {#pdf-を開く-保存する}
@@ -50,7 +50,7 @@ The default limits are 1,200 DPI, 8,192 px per side and 16 million pixels per im
 
 ## Save equations and TikZ diagrams as SVGs {#数式と-tikz-を-svg-で保存する}
 
-You can extract outermost math expressions and top-level TikZ diagrams as individual vector images (SVGs).
+You can extract outermost math expressions and top-level TikZ diagrams as individual vector images (SVGs). If there are no formulas or diagrams to extract, conversion succeeds and the SVG output contains only `manifest.json`.
 
 - **Web app.** Open **Destination and output options**, select **Also export math and TikZ as SVG**, and convert the document. Download the files from **SVG artifacts** on the results page.
 - **CLI.** Add `--svg` when converting. Each SVG is saved in `.render/svg/objects/`. The manifest at `.render/svg/manifest.json` maps the images to line numbers in the original `.tex` file and coordinates in the PDF.

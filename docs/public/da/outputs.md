@@ -4,10 +4,10 @@ category: Web og CLI
 title: Hent PDF, PNG og SVG
 description: Gem PDF-filen, hent sidebilleder, og eksportér formler og TikZ-figurer til SVG eller gentag udtrækket.
 navOrder: 55
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.5.0"
-revision: "a7d3e799ffd1"
-translatedFrom: "5274f6fc75d9"
+revision: "83b2f82b94c0"
+translatedFrom: "f1ff3601a6e2"
 ---
 
 ## Åbn og gem en PDF {#pdf-を開く-保存する}
@@ -50,7 +50,7 @@ Standardgrænserne er 1.200 DPI, 8.192 px pr. side og 16 millioner pixel pr. bil
 
 ## Gem formler og TikZ som SVG {#数式と-tikz-を-svg-で保存する}
 
-Du kan udtrække de yderste matematiske udtryk og TikZ-figurer på øverste niveau som selvstændige vektorbilleder.
+Du kan udtrække de yderste matematiske udtryk og TikZ-figurer på øverste niveau som selvstændige vektorbilleder. Hvis der ikke er formler eller diagrammer at udtrække, lykkes konverteringen, og SVG-outputtet indeholder kun `manifest.json`.
 
 - **Webapp.** Åbn **Destination og outputindstillinger** før konvertering, og vælg **Eksportér også formler og TikZ som SVG**. Hent SVG-filerne fra resultatsiden, når udtrækket er færdigt.
 - **CLI.** Konvertér med `--svg`. SVG-filerne gemmes i `.render/svg/objects/`. De tilhørende linjer i den oprindelige `.tex`-fil og koordinaterne i PDF-filen findes i `.render/svg/manifest.json`.

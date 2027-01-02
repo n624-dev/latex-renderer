@@ -6,7 +6,11 @@ import type {
 } from "./host-resources.mjs";
 
 export type ScheduledWork =
-  "backup" | "tex_update" | "image_cleanup" | "cleanup_follow_up";
+  | "backup"
+  | "backup_verification"
+  | "tex_update"
+  | "image_cleanup"
+  | "cleanup_follow_up";
 export type WorkWaitReason = ResourceWaitReason | "management_work_active";
 export const scheduledWork: Readonly<
   Record<
@@ -16,6 +20,8 @@ export const scheduledWork: Readonly<
 >;
 export const backupCoordinationDirectory: string;
 export const imageManagerStateDirectory: string;
+export function cleanupIsRunning(): boolean;
+export function verificationIsRunning(): boolean;
 export const backupTimerStamp: string;
 export function backupRecords(directory?: string): string;
 export function cleanupRecords(directory?: string): string;
@@ -40,6 +46,9 @@ export interface ProcessIdentity {
   start: string | undefined;
 }
 export interface WorkRecord extends Partial<StartCheckResult> {
+  archiveReady?: ReturnType<
+    typeof import("./backup-run-lock.mjs").backupCompletion
+  >;
   state: "waiting" | "running" | "finished";
   since?: string;
   until?: string;
@@ -64,9 +73,15 @@ export function decideStart(
 ): { outcome: "ready" | "limit" | "wait"; since: string; until: string };
 export function waitForStart(options: {
   work: ScheduledWork;
-  check: (work: ScheduledWork) => Pick<StartCheckResult, "reasons">;
+  check: (
+    work: ScheduledWork,
+  ) =>
+    | Pick<StartCheckResult, "reasons">
+    | Promise<Pick<StartCheckResult, "reasons">>;
   /** Records the wait. Work starts at once if this returns false. */
-  onWait: (result: Pick<StartCheckResult, "reasons">) => boolean;
+  onWait: (
+    result: Pick<StartCheckResult, "reasons">,
+  ) => boolean | Promise<boolean>;
   requested?: AbortSignal;
   pollMs?: number;
   now?: () => number;
@@ -77,7 +92,30 @@ export function waitForStart(options: {
 }>;
 export function readWorkRecords(
   path: string,
-): Partial<Record<ScheduledWork, WorkRecord>>;
+  expectedUid?: number,
+): Partial<Record<ScheduledWork, WorkRecord>> & { backupFailure?: unknown };
+export interface BackupFailure {
+  invocationId: string;
+  reason:
+    | "insufficient_space"
+    | "data_growth"
+    | "timeout"
+    | "mismatch"
+    | "key"
+    | "conflict"
+    | "other";
+}
+export function saveWorkRecord(
+  path: string,
+  work: "backupFailure",
+  record: BackupFailure | null,
+): boolean;
+export function saveWorkRecord(
+  path: string,
+  work: "backup",
+  record: WorkRecord,
+  backupFailure: BackupFailure | null | undefined,
+): boolean;
 export function saveWorkRecord(
   path: string,
   work: ScheduledWork,
@@ -103,7 +141,7 @@ export function imageOperationIsRunning(
 ): boolean;
 
 export interface WaitingWork {
-  work: ScheduledWork;
+  work: Exclude<ScheduledWork, "backup_verification">;
   since: string;
   until: string;
   checkedAt: string;

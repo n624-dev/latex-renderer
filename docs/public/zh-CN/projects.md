@@ -4,10 +4,10 @@ category: 项目
 title: 准备 TeX 文件和 ZIP 压缩包
 description: 了解可上传的文件和大小限制，并为各引擎设置模板和参考文献。
 navOrder: 50
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "956a22119339"
-translatedFrom: "b0625e2488c0"
+revision: "1587359fd745"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## 项目目录结构 {#構成}
@@ -62,6 +62,8 @@ pLaTeX 和 upLaTeX 需要日文集合。`fontspec` 可用于 LuaLaTeX 和 XeLaTe
 参考文献的处理方式由文档决定。传统方式使用 `\bibliographystyle{plain}`（日文示例使用 `jplain`）和 `\bibliography{references}`。使用 Biber 时，请在导言区加入 `\usepackage[backend=biber]{biblatex}` 和 `\addbibresource{references.bib}`，并在正文中加入 `\printbibliography`。两种方式都需要 `\cite{sample}` 以及包含相应条目的 `.bib` 文件。表中的组合是渲染器镜像 CI 用来检查引用和参考文献是否正确解析的代表性示例。
 
 ## 已保存的项目和修订版 {#保存projectと改訂}
+
+再次转换前，请在修订版菜单中查看固定字体的文件名和版本。在转换历史或字体检查中展开附加字体。如果可以查看同一条注册记录，还会显示字体系列和样式。无法确认的版本不会用当前版本替代。
 
 在 Web 应用（`/app/`）中转换的文档会保存到项目中。
 

@@ -4,10 +4,10 @@ category: AI och MCP
 title: AI-anslutningar (Egen server)
 description: Anslut ChatGPT eller Claude till din egen Renderer och hantera åtkomsten.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "41c5187ee427"
-translatedFrom: "8ed97135de9f"
+revision: "f25ff17d4c29"
+translatedFrom: "5e0ebbb6d12c"
 ---
 
 Använd den här guiden för att ansluta till din egen server via den offentliga gatewayen. [AI-anslutningar (Den här webbplatsen)](/sv/docs/mcp/)
@@ -53,7 +53,7 @@ Se till att du kan nå Renderer, till exempel via LAN eller VPN.
 
 1. För en privat server måste administratören registrera och starta en agent som ansluter till gatewayen. Välj **Hämta en anslutningskod**.
 2. Logga in i Renderer och öppna **AI-anslutningar** i kontomenyn. Om alternativet saknas lägger du till `/oauth/relay` i slutet av serveradressen och öppnar den. Ange de åtta siffrorna under **Anslutningskod** och välj **Fortsätt**. Som standard har du fem minuter på dig att godkänna åtkomsten från det att du öppnar sidan för samtycke. Därefter upphör koden att gälla.
-3. Kontrollera app och behörigheter. Välj **Tillåt åtkomst** och sedan **Kontrollera godkännandet** i den ursprungliga webbläsaren.
+3. Kontrollera app och behörigheter. Välj **Tillåt anslutning** och sedan **Kontrollera godkännandet** i den ursprungliga webbläsaren.
 
 ### Behörigheter {#権限}
 
@@ -63,6 +63,7 @@ Standardvalen är `mcp:read` och `mcp:render`.
 - **Skapa, redigera och konvertera dokument** (`mcp:render`) — Appen kan också lägga till och ta bort filer i dokumentet.
 - **Tillåt att appen stoppar konverteringar** (`mcp:cancel`) — Appen kan stoppa både köade och pågående konverteringar.
 - **Tillåt radering av projekt och konverteringsresultat** (`mcp:delete`) — Appen kan även radera revisioner, ändra hur länge resultaten sparas och välja slutversion.
+- **Tillåt hämtning och registrering av personliga typsnitt** (`mcp:fonts:prepare`) — Appen kan söka efter typsnitt på Google Fonts och andra webbplatser och lägga till dem för eget bruk. Om du inte markerar rutan visas inte de tillhörande verktygen i listan. Av som standard. [Ändrade behörigheter sedan v1.12.2 Stable](/sv/docs/updates/#permission-changes)
 
 I Renderer väljer du separat om appen får avbryta jobb eller ta bort sparade projekt och resultat. Båda valen är avstängda från början. För att ta bort krävs läs- eller renderingsbehörighet som du kan ge samtidigt. Anslut igen för att lägga till behörigheter. Bara tillåtna verktyg visas. Uppdatera listan i appen om den är inaktuell.
 
@@ -70,7 +71,7 @@ Med äldre Renderer via HTTPS visas en omarkerad ruta för avbrytning på gatewa
 
 Om du uppmanas att välja en behörighet går du tillbaka och väljer en. När du ansluter med kod via en äldre agent visar Renderer en omarkerad ruta för att avbryta jobb bara om appen begär det. Du kan inte tillåta radering på det här sättet.
 
-Kontrollera **Server**, **Konto** och **Behörigheter** på gatewayen. Välj **Bekräfta anslutningen**.
+Kontrollera **Server**, **Konto** och **Behörigheter** på gatewayen. Om adressen eller kontonamnet saknas kan du öppna posten för att kontrollera dess id. Välj **Tillåt anslutning** om allt stämmer.
 
 **Första meddelandet för att kontrollera anslutningen**
 
@@ -106,6 +107,7 @@ Gatewayen sparar anslutningsuppgifter, konto-ID, visningsnamn om Renderer anger 
 
 ## Felsökning {#接続できないとき}
 
+- Om två likadana bekräftelsesidor öppnas samtidigt efter inloggning via HTTPS behöver du bara bekräfta anslutningen på den ena.
 - **Anslutningen till Renderer kunde inte verifieras** — Kontrollera den publika HTTPS-adressen, Renderer-versionen och reläinställningarna och försök igen.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Be administratören uppdatera agenten och Renderer.
 - `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — Importen är avstängd. Be administratören aktivera den. [Bilagor i ChatGPT](/sv/docs/self-hosting/#chatgpt-attachments)

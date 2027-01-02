@@ -4,10 +4,10 @@ category: Webapp
 title: Konvertér dokumenter i browseren
 description: Opret en PDF fra en TeX-fil eller et ZIP-arkiv, og se resultater fra tidligere konverteringer.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "be7e111d85de"
-translatedFrom: "c5350b2aeec2"
+revision: "345248106344"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Opret en PDF i browseren {#ブラウザでpdfへ変換}
@@ -28,9 +28,27 @@ Vælg en mappe eller ZIP, og tryk på **Upload uden konvertering** for at gemme 
 
 Job med ukendt status tæller med i grænsen på tre. Hvis dokumenter venter, skal du vælge **Send igen**, når forbindelsen er tilbage. Browseren genoptager kontrollen af accepterede job.
 
-Vil du bruge en anden motor end LuaLaTeX, skal du vælge den under **Destination og outputindstillinger → Motor**. I [renderingsmiljøet](/app/environment/) kan du se de tilgængelige motorer, og om PDF, SVG og SVG-placering er verificeret. pLaTeX og upLaTeX kræver den japanske sprogsamling på serveren.
+Når du konverterer flere dokumenter hver for sig på mobilen, skal du åbne **Flere handlinger** i rækken med den mislykkede konvertering og vælge **Vælg rettede filer**.
 
-**[Ekstra skrifttyper](/app/fonts/)** — Angiv version, licensnavn og hele licensteksten ved upload. Vælg skrifttyper under konvertering eller når du gemmer en version i editoren. Kun administratorer kan dele dem. Kræver LuaLaTeX eller XeLaTeX. Variable skrifttyper kræver LuaLaTeX. Højst 16 filer og 64 MiB i alt. Gem versionen for at bruge skrifttyperne i næste forhåndsvisning. Eksisterende job beholder versionen. Deaktivering blokerer nye konverteringer. Versioner i brug af job eller versioner kan ikke slettes.
+Vil du bruge en anden motor end LuaLaTeX, skal du vælge den under **Destination og outputindstillinger → Motor**. I [renderingsmiljøet](/app/environment/) kan du se de tilgængelige motorer, og om PDF og SVG er verificeret. pLaTeX og upLaTeX kræver den japanske sprogsamling på serveren.
+
+**Tjek skrifttyper** Åbn den uploadede kilde eller menuen for en gemt version. Kontrollen bruger den valgte motor og de valgte skrifttyper. Ingen skrifttyper hentes eller erstattes. Gem ændringerne som en ny version. **Eksempeltekst (valgfri)** Brug højst 32 tegn. Nogle tegn, f.eks. emoji, tæller som to. Registrering alene bekræfter ikke indlæsning, tegnformning eller indlejring i PDF-filen. Kontrollér loggen og PDF-filen.
+
+**[Skrifttyper](/app/fonts/)** Se dit lagerforbrug. Vælg et navn for at se varianter, tilføjelsesdato og licens. Tjek begrænsningerne for indlejring af hver variant før deling.
+
+Under [administration af skrifttyper](/admin/fonts/) kan du åbne en række med automatiske opdateringer for at se historikken for en delt skrifttype, du har tilføjet. Dine øvrige opdateringer vises under listen. Skrifttyper, som almindelige brugere ejer, opdateres ikke ugentligt.
+
+**Hvis sletningen blev udsat** Serveren beholdt den gamle version og tjekker igen, om det er sikkert at slette den, før den prøver igen.
+
+Vælg en tilladt kilde. Søg efter navn i Google Fonts og Fontsource. Vælg et delsæt i Fontsource. Den nyeste version i WOFF2 bruges. Indtast `owner/repository` i GitHub Releases, og vælg en fil. Den nyeste stabile version er valgt på forhånd. Filupload kræver en særskilt tilladelse.
+
+Alle stilarter og tilknyttede familier tilføjes samlet. Vælg skrifttyper under konvertering eller når du gemmer en version i editoren. Kræver LuaLaTeX eller XeLaTeX. Variable skrifttyper kræver LuaLaTeX. Vælg op til 16 grupper. Alle varianter må tilsammen fylde højst 64 filer og 64 MiB. Gem versionen for at bruge skrifttyperne i næste forhåndsvisning. Eksisterende job beholder versionen. Deaktivering blokerer nye konverteringer. Versioner i brug af job eller versioner kan ikke slettes. Når du sletter et projekt, forhindrer dets versioner ikke længere sletning af skrifttypen.
+
+Kontrollér filnavne og versioner for fastlåste skrifttyper i resultatet eller historikmenuen, før du konverterer igen. Den oprindelige PDF-fil ændres ikke. Aktuelle versioner erstatter ikke versioner, der ikke kan bekræftes. Konverteringsdetaljerne viser også skrifttypefamilie og stil, hvis oplysningerne er tilgængelige. Se produktionsdetaljerne for skrifttyperne i PDF-filen.
+
+Uploadede skrifttyper er private. Kun administratorer kan dele deres egne. Andre kan læse originalen via TeX. Del kun, hvis videredistribution er tilladt.
+
+Kontrollér vilkårene for hver fil før deling. Et vist forbud blokerer ikke handlingen. Administratoren skal afgøre, om deling er tilladt.
 
 ## Rediger et dokument i browseren {#ブラウザーで文書を編集する}
 
@@ -57,6 +75,8 @@ Først oprettes kun en PNG-forhåndsvisning af den første side. Øvrige sider o
 
 ## Åbn tidligere dokumenter og resultater {#以前の文書や結果を開く}
 
+Tider vises i browserens tidszone. Hvis tidsforskellen ændres, kan du sammenligne ① eller ② ved klokkeslættet med værdierne under overskriften.
+
 - **[Historik](/app/history/)** viser status og resultatfiler. Du kan vende tilbage til samme resultatside efter at have lukket browseren.
 - **[Projekter](/app/projects/)** viser gemte dokumenter og versioner. For at konvertere tidligere input åbner du versionen og klikker på **Konverter igen**.
 - Åbn [Lagerplads](/app/storage/) i kontomenuen. De største resultater vises først. Du kan også vise de nyeste eller ældste først, når du vælger, hvad du vil slette. Gem først input uden projekt.
@@ -68,7 +88,7 @@ Historikken opdateres automatisk. PDF, forhåndsvisning og log kan udløbe hver 
 
 Skriftnavne, integrering og delmængder i PDF-filen sammenlignes adskilt fra de registrerede versioner, der er låst for hvert job. Der startes ingen ny kontrol. Manglende eller ufuldstændige oplysninger springes over.
 
-Ejeren kan se årsag og udløb i konverteringen og projektet. Kontrollér i forhåndsvisningen, hvor mange resultater der straks udløber, før du gemmer ændringen.
+Ejeren kan se årsag og udløb i konverteringen og projektet. Vælg **Gennemgå ændringer**, før du gemmer. Sammenlign nuværende og nyt udløb for det berørte resultat. Hvis resultater udløber straks, vises antallet.
 
 Åbn projektet for nye konverteringer eller oplysningerne om et enkelt ubeskyttet resultat. Angiv et helt tal inden for grænsen i **Opbevaringstid (timer)**, eller vælg **Arv opbevaringstid**. Resultatet arver projektets opbevaringstid. På lagersiden kan du ikke slette endelige versioner eller resultater, der gemmes særskilt.
 

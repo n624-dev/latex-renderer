@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 서버 설정 마법사
 description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS 및 실행 제한을 설정합니다.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "1fcb026aa24e"
-translatedFrom: "2d7dc3f7b833"
+revision: "c8867b262d40"
+translatedFrom: "7d08ec0dafc0"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -50,6 +50,18 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 감사 로그를 기록하지 못했다는 경고가 표시되면 작업 결과를 확인하세요. 기록에 실패해도 이미 적용된 변경 사항은 취소되지 않습니다.
 
+기존 독립 실행형 서버의 브라우저 개요나 터미널 메뉴에서 **설치 마법사가 관리하는 HTTPS 설정 업데이트** 항목을 엽니다. 관리 주체가 확인된 전용 Nginx 설정은 업데이트를 끄거나 다시 켤 수 있습니다. 관리 기록이 없는 이전 파일은 정확히 일치해야 하며 관리자가 한 번 확인해야 합니다. 직접 관리하는 파일은 승인하지 마세요. 향후 업데이트 정책만 저장합니다. 실행 중인 Nginx 설정은 그대로 유지됩니다.
+
+[Admin Web](/admin/system/) — **HTTPS 설정 관리**
+
+`n624-latex admin system status --json` 명령은 HTTPS 관리 상태를 표시합니다. 업데이트 도우미가 현재 상태를 확인할 수 없으면 `unavailable`이 표시됩니다. `managed` 상태만으로는 자동 업데이트 가능 여부를 알 수 없습니다. 직접 운영하는 프록시는 계속 별도로 관리하세요.
+
+- 서버에서 정책 확인 — `sudo n624-latex server config ingress-policy status --format text`
+- 설정 중단 후 확인 — `sudo n624-latex server config status`
+- 설정 복구가 필요한 경우에만 실행 — `sudo n624-latex server config recover`
+
+다시 불러오기가 끝나지 않았거나 기록이 충돌하면 작업을 멈추고 서버에서 검토할 수 있도록 기록을 보존하세요.
+
 ## 중단된 변경 확인 {#中断した変更を確認する}
 
 - 적용 시작 후 브라우저 등의 연결이 끊기면 먼저 같은 작업의 결과를 확인합니다.
@@ -66,6 +78,10 @@ sudo /usr/bin/n624-latex server setup --cui
 
 첫 설정 시 필수 조건과 여유 공간을 표시합니다. 에이전트를 등록하거나 건너뛸 수 있습니다. 설치된 서버에서는 준비 상태와 업데이트 후 복구 상태를 확인하고 에이전트를 관리하거나 로컬 복구를 선택하세요. `APPLY` 입력 전에 대상을 확인하세요. 모든 외부 키를 폐기하면 렌더링 키도 비활성화됩니다. `n624-latex admin`에서 `tex` → `history`를 선택해 사유와 결과를 확인하세요.
 
+터미널에서 `config apply`, HTTPS 릴레이 전환, 티켓 키 교체 및 제거 시 `--approval`을 생략할 수 있습니다. 내용을 확인하고 `y`를 입력하면 적용됩니다. `restore apply`에는 백업 이름을 정확히 입력하세요.
+
+복원이 중단되면 목록을 불러올 수 없어도 복원 메뉴에서 `RECOVER`를 선택하고 `RECOVER`를 입력해 확인하세요.
+
 ### 비대화형 설정 {#non-interactive-server-settings}
 
 이 명령으로 초기 사용자 지정 HTTPS 또는 Cloudflare를 설정하고 인증, 공개 범위, 실행 한도와 유휴 정책을 변경할 수 있습니다. 스키마를 확인한 뒤 미리보기에서 변경 사항과 영향을 검토하세요. 반환된 ID를 `approval`에 저장하고 같은 변경을 적용합니다.
@@ -79,6 +95,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 기본 출력은 JSON입니다. 표로 보려면 `--format text`를 사용하세요. 종료 코드는 성공 0, 잘못된 입력 또는 승인 2, 인증 또는 권한 문제 3, 작업 실패 4, 복구 필요 5입니다. 중단된 경우 `server config status`를 확인하고 필요하면 `server config recover`를 실행하세요. 인증 방식을 바꾸기 전에 `server auth prepare-owner`로 소유자를 준비합니다. 비밀 값은 표준 입력 또는 비공개 파일로 전달하세요. [초기 설치, 비공개 입력 및 JSON 명세](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### 터미널에서 로그인 설정 복구 {#interactive-auth-recovery}
+
+`server auth oidc status` 로 OIDC 상태를 확인하세요. 터미널에서 `server auth oidc confirm --owner-id ID` 을 실행하고 소유자가 새로 로그인한 후 승인하세요. `server auth oidc discard` 는 이전 보안 비밀의 로컬 복사본을 삭제합니다. 보안 비밀이 유출되면 즉시 공급자에서 폐기하고 로컬에 보관된 복사본을 삭제하세요.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+기록되지 않는 비공개 root 터미널을 사용하세요. OIDC를 사용하기 전에 에지에서 본문, 쿼리, 헤더, 응답 기록을 끄세요. 이전 로그인 정책으로 돌아가려면 `POLICY`, 확인된 이전 OIDC 보안 비밀로 돌아가려면 `RETAINED`를 입력하세요. 입력은 표시되지 않습니다. 승인 전에는 `Ctrl+C`로 취소할 수 있습니다.
+
+**OIDC**  비공개 창에서 신뢰할 수 있는 공개 사이트의 `/login/recovery/` 를 여세요. HTTPS 호스트와 포트를 확인한 후 일회용 코드를 입력하세요. 로그인 전에 공급자 주소를 확인하세요.
 
 ### 실행 중인 서버의 대기열 상한 변경 {#稼働中のキュー上限を変更する}
 
@@ -95,7 +121,7 @@ n624-latex admin system config set max_queue_length 50 --reason "Queue capacity 
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-[설정](/admin/settings/) → **최대 대기열 길이** → **편집**. 변경을 해제하려면 **호스트 기본값으로 되돌리기**을 선택하고 이유를 입력한 뒤 확인하세요. 값을 설정하거나 해제하려면 Admin API 쓰기 권한이 필요합니다. 상한은 소유자만 높일 수 있습니다.
+[설정](/admin/settings/) → **대기 작업 상한** → **편집**. 변경을 해제하려면 **호스트 기본값으로 되돌리기**을 선택하고 이유를 입력한 뒤 확인하세요. 값을 설정하거나 해제하려면 Admin API 쓰기 권한이 필요합니다. 상한은 소유자만 높일 수 있습니다.
 
 관리 화면의 사용자 메뉴에서 **사용량 및 한도**를 열면 저장 공간과 미완료 작업의 사용량, 한도, 설정 출처를 확인할 수 있습니다. 초기화로 한도가 높아지는 경우를 포함해 소유자만 한도를 높일 수 있습니다. 한도를 낮춰도 파일과 접수된 작업은 유지됩니다. 사용자는 저장 공간 화면이나 `n624-latex projects storage <project-id>`에서 한도를 확인할 수 있습니다.
 
@@ -177,6 +203,8 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 - **변경할 데이터** — 변환 결과 (`outputs`) / 입력 파일 (`sources`)
 - **적용 범위** — 사용자 한 명 (`--user <user-id>`) / 모든 사용자
 
+관리 화면에서 이름으로 검색하여 사용자를 선택합니다.
+
 관리 화면에서 페이지를 건너뛰면 해당 페이지는 변경되지 않습니다. 적용하면 이 페이지에 표시된 변경 건수만큼만 기한이 단축됩니다. 데이터가 바뀌면 같은 페이지를 다시 검토하고 새 계획을 확인하세요.
 
 ```sh
@@ -204,6 +232,8 @@ n624-latex server config preview --set operator.allowProjectArtifactPinning=allo
 API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 [관리자 화면의 설정](/admin/settings/)에서 현재 설정과 변경 영향을 확인하거나 `n624-latex admin system config preview <key> [value]`를 사용합니다. 일회성 결과물, 프로젝트 결과물, 일회성 소스의 보관 기간을 각각 설정할 수 있습니다. 새 작업은 접수 시 설정값을 기록합니다. 초안 미리보기도 접수 시 보관 설정을 기록합니다. 새로 접수된 작업에 적용됩니다. 보관 값이 기록되지 않은 이전 항목을 정리할 때는 호스트의 기본값을 사용합니다. [결과 보관 기한과 전송 중 보호](/ko/docs/api/#render-retention)를 참조하세요.
+
+보관 기간이 시간 단위이면 14일은 336으로 입력하세요. 저장하기 전에 **변경 내용 확인**을 선택하세요.
 
 ### 이전 버전과 수동 배포 {#旧版-手動配置の場合}
 
@@ -242,9 +272,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 복구 대기 중 — `sudo n624-latex server config recover`
 
+## 글꼴 설정과 실행 조건 {#font-status}
+
+이미 설치한 서버에서는 터미널 메뉴의 **글꼴 설정과 실행 조건** 항목에서 확인 방법을 안내합니다.
+
+**관리자로 로그인 → [글꼴](/admin/fonts/) → 외부 글꼴 다운로드**
+
+기존 서버에서도 외부 다운로드와 일반 사용자 접근은 기본적으로 꺼져 있습니다. 처음에는 Google Fonts만 선택됩니다. 저장해도 다운로드나 자동 업데이트가 시작되지 않습니다. 다운로드가 꺼져 있어도 파일을 추가할 수 있습니다.
+
+다운로드할 출처를 선택하고 다운로드를 허용한 뒤 저장하세요. 일반 사용자에게는 별도로 허용하세요.
+
+브라우저에서는 관리자만 Fontsource를 사용할 수 있습니다. MCP에서는 다운로드가 허용된 일반 사용자도 검색할 때 Fontsource를 선택할 수 있습니다. 복원 후에는 확인이 끝날 때까지 두 경로 모두 중지됩니다.
+
+[내 업데이트 대상과 기록을 확인합니다](/ko/docs/updates/#font-updates)
+
 ## 알림 전송 {#notification-delivery}
 
 기본적으로 전송하지 않습니다. 설치 후 서버 소유자가 브라우저나 터미널에서 대상별 이벤트를 선택하고 저장한 다음 테스트를 보낼 수 있습니다. HTTPS와 32자 이상의 HMAC 키 또는 SMTP를 사용하세요. SMTP는 연결 시부터 TLS를 사용하거나(보통 포트 465) STARTTLS를 사용합니다(보통 포트 587).
+
+글꼴 이벤트를 각각 선택하세요. 개인 글꼴, 파일, 문서, 프로젝트 이름은 전송하지 않습니다.
 
 이벤트를 선택하세요. 전송 대상 입력란을 모두 비워 두면 기존 대상을 유지합니다. 변경하거나 끄면 대기 중인 메시지를 삭제합니다. 대상을 유지하면 선택을 해제한 이벤트의 대기 메시지만 삭제합니다.
 
@@ -255,6 +301,22 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 검토 중에 이 채널의 저장된 대상이나 선택한 이벤트가 바뀌면 저장, 비활성화 또는 테스트가 취소됩니다. 알림 전송 설정을 다시 열어 현재 설정을 확인하세요.
 
 문제가 발생하거나 해결될 때 전송하며 최대 5회 시도합니다. 소유자는 실패와 대기 건수를 확인하고 설정을 수정한 뒤 테스트를 보낼 수 있습니다.
+
+**Webhook (JSON)**
+
+| 필드 | 의미 |
+| --- | --- |
+| `id` | 이벤트 ID |
+| `kind` | 알림 유형 |
+| `state` | 상태 |
+| `severity` | 심각도 |
+| `time` | 이벤트 시각 |
+| `text` | 메시지 |
+| `link` | 알림 링크 |
+| `backupFailure` | [실패 사유(선택)](/ko/docs/backups/). 예 — `data_growth` (백업 중에 데이터가 늘어났습니다) |
+| `nextBackupAt` | 다음 자동 백업 시각(UTC, 선택) |
+
+마지막 두 필드는 `backup_failed` 이벤트가 `opened` 상태인 경우에만 포함될 수 있습니다.
 
 ```sh
 sudo n624-latex server notifications status

@@ -4,10 +4,10 @@ category: AI 和 MCP
 title: AI 连接（本站）
 description: 通过 OAuth 连接 Remote MCP，或通过 Local MCP 直接处理本地文件。
 navOrder: 45
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "26b205bf434c"
-translatedFrom: "604efe4c6957"
+revision: "35d3fec1fba2"
+translatedFrom: "62b7e0f30181"
 ---
 
 如果你使用本站账号，请按以下步骤连接。 [AI 连接（自己的服务器）](/zh-CN/docs/ai-connections/)
@@ -33,6 +33,7 @@ translatedFrom: "604efe4c6957"
 - **创建、编辑和转换文档** (`mcp:render`) — 还可以在文档中添加和删除文件。
 - **允许停止转换** (`mcp:cancel`) — 应用可以停止排队中或正在进行的转换。
 - **允许删除项目和转换结果** (`mcp:delete`) — 还可以删除修订版、更改结果的保存期限和指定最终版本。
+- **允许获取和注册个人字体** (`mcp:fonts:prepare`) — 可以从 Google Fonts 等来源查找字体并添加供自己使用。不勾选此项，相关工具就不会出现在列表中。默认不勾选。
 
 在 Renderer 中，可分别允许取消任务和删除已保存的项目及结果。两项默认均关闭。删除需要读取或渲染权限，可同时授予。要添加权限，请重新连接。列表只显示可用工具。如果应用显示旧列表，请刷新。如果提示选择权限，请返回上一页选择。
 
@@ -156,6 +157,7 @@ translatedFrom: "604efe4c6957"
 > - **用户标识和权限范围。** `get_profile` 仅返回已认证用户的固定、不透明 ID，刷新令牌或重新连接均不会改变该 ID。响应不含邮箱或显示名称。每个工具都会在工具列表中声明 OAuth 权限范围，并在调用时检查。
 > - **已保存的项目和版本。** 对反复使用的文档，可用 `create_project` 建立项目，用 `attach_project_revision` 将就绪的输入保存为固定版本。使用 `update_project_file` 或 `delete_project_file` 编辑时，系统同时注册新输入和新版本，旧版本不变。调用 `render_project_revision` 编译后，作业会关联到版本历史。与 Web、CLI 和公开 API 共享同一用户的项目，也支持临时输入和作业。删除前需取得用户明确指示。
 > - **提前发布 PDF 与重试 SVG。** PDF 完成后即可下载。`stages.pdf` 和 `stages.svg` 返回各阶段状态，作业状态表示总体结果。若仅 SVG 提取失败，可用 `retry_svg_render` 在保留已定稿的 PDF、作业 ID 和输入的情况下重试。重发同一请求使用相同的 `idempotencyKey`，另一次尝试则使用新键。含首次在内最多 8 次，不延长 PDF 保留期。旧版作业缺少独立重试检查点，应使用 `retry_render`。调用 `get_render_diagnostics` 时将 `stage` 设为 `pdf` 或 `svg` 可查看各阶段日志，默认优先显示 SVG 错误。
+> - **`create_render`** `inlineSource` 接受简短的 LaTeX。输入也可以是自己的 `sourceId` 或仅限所有者的 `sourceRef`。不能传入本地文件系统路径。`inlineSource` 接受最多 65,536 字节的 UTF-8 TeX。更大或多文件输入需要 `create_source` 或分块上传。 `outputs` 是可选数组，默认为 `["pdf"]`。`pdf` 必填，`svg` 可选，不能重复。
 > - 对于 `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft`，在 24 小时内使用相同输入和 `idempotencyKey` 重发可取回原结果。此后到第七天返回 `IDEMPOTENCY_EXPIRED`。新操作请用新键。只要源文件仍可用，`retry_render` 就能重试已过期的任务。遇到 `STORAGE_PRESSURE`（`503`）请释放空间。
 > - **预览与资源读取。** 起初仅生成第 1 页，通过 `get_render_preview` 或预览资源指定其他页面可按需生成。准备期间请重新请求同一作业的同一页。旧版已生成全部预览的作业仍可使用。`previewPages` 和 PDF 的 `pageCount` 表示总页数，输出列表只返回已生成文件的实际大小和 SHA-256。支持资源读取的客户端可获取完整 PDF、日志和 SVG。参见 [MCP 结果与资源](/zh-CN/docs/reference/#mcpの結果とresource)。
 > - **标准流程和环境查询。** 无需打开网页即可依次执行 `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` 或 `get_render_preview` → 修改输入版本 → `retry_render` 或重新渲染 → 读取资源。网页结果链接供人工查看。可用的引擎和输出格式可通过 `get_renderer_capabilities` 查看。默认引擎为 `lualatex`。查询宏包和字体时每次最多返回 50 条，只有还有后续结果时才返回游标。
@@ -184,6 +186,8 @@ translatedFrom: "604efe4c6957"
 | [AI 连接](/zh-CN/docs/ai-connections/) | 逐个连接授权 | 创建、渲染和下载 |
 
 检查工具列表和 `get_renderer_capabilities`。在本地，任何有效渲染密钥都可查看工具可用性和替代方案。没有报告时无法确认支持情况。查看环境和 ZIP 限制需要 `render:create`。各操作所需权限见下表。
+
+`render:fonts:prepare`：Local MCP 仅获取并注册密钥所有者的个人字体。不勾选时，工具不会出现在列表中。该工具还需要 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`。轮换密钥、更新或重新连接不会为现有密钥添加此权限。 [自 v1.12.2 Stable 以来的权限变更](/zh-CN/docs/updates/#permission-changes)
 
 ## 直接处理本地文件 {#ローカルファイルを直接扱う}
 
@@ -278,6 +282,14 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 
 ## 附加字体 {#追加フォント}
 
+**`prepare_personal_fonts`** — `search` 按字体名称或 GitHub 所有者/仓库搜索。`select` 按从 0 开始的序号及 Fontsource 的 `subset` 检查。`confirm` 用最新的 `reference` 和 `digest` 私人注册，`result` 返回转换用的 `fontIds`。
+
+Remote MCP 和公共 MCP — `mcp:read` + `mcp:render` + `mcp:fonts:prepare`
+
+下载需要管理员允许并由本人明确勾选。只能为自己添加个人字体。连接后无需在其他页面再次批准。
+
+Google Fonts、GitHub Releases、Fontsource — [字体设置和运行条件](/zh-CN/docs/server-setup/#font-status)
+
 在 Local MCP 的 `operationAvailability` 中，`search_fonts` 表示运行环境搜索，`search_fonts.registered` 表示已注册字体列表和详情，`search_fonts.check` 表示依赖检查。三种操作都调用 `search_fonts`。
 
 使用 collection=registered 并省略 query 可列出用于 fontIds 的 ID。 `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). 通过公共网关时，请在 `fontIds` 中使用同一连接返回的引用。
@@ -293,6 +305,8 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 - Local / Remote：`attach_project_revision`, `save_project_draft`
 
 要检查字体，请使用 `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` 或 `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` 调用 `search_fonts`，然后查看 `report`。
+
+在 `check` 中加入 `"diagnosis":{"characters":"A字"}`，即可在 `report.diagnosis.items` 中按原顺序查看诊断结果。示例文本可省略，最多 32 个 UTF-16 代码单元。看到 `tex_environment` 时请检查 TeX 环境。此操作不会下载或选择字体。`check_fonts` 仅检查已安装的字体名称。
 
 - Local MCP (`render:fonts:read` + `render:project:read`)
 - Remote MCP (`mcp:read`)

@@ -652,7 +652,11 @@ export function mountAuthoringRoutes(
         jobId: c.req.param("jobId"),
       },
     );
-    return c.json(tickets.retry(identity, jobId, idempotencyKey));
+    const result = tickets.retry(identity, jobId, idempotencyKey);
+    return c.json({
+      ...result,
+      ...tickets.fontReceipt(identity, result.job.id, c.req.header("Prefer")),
+    });
   });
   router.get(`${jobRoute}/diagnostics`, async (c) => {
     const identity = renderKey(c, scopes.get_render_diagnostics);

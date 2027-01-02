@@ -307,9 +307,10 @@ async function commandPipe(first, second, maximum) {
 }
 
 export class RecoveryStore {
-  constructor(root, policy = recoveryPolicy()) {
+  constructor(root, policy = recoveryPolicy(), beforeCollection) {
     this.root = resolve(root);
     this.policy = recoveryPolicy(policy);
+    this.beforeCollection = beforeCollection;
   }
   async initialize() {
     await mkdir(this.root, { recursive: true, mode: 0o700 });
@@ -411,7 +412,7 @@ export class RecoveryStore {
       (a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id),
     );
   }
-  async remove(path) {
+  async remove(path, beforeRemoval = this.beforeCollection) {
     const relative = path.slice(this.root.length + 1);
     if (
       !path.startsWith(`${this.root}/`) ||
@@ -423,6 +424,7 @@ export class RecoveryStore {
     // Called only with IDs validated by points()/collect(), after inspection of
     // the complete tree. Never follow a link or bind mount during removal.
     await tree(path, this.policy.maxEntries * 4, true);
+    await beforeRemoval?.();
     await rm(path, { recursive: true });
     await this.sync();
   }
@@ -431,6 +433,7 @@ export class RecoveryStore {
     const source = join(this.root, "points", id);
     await tree(source, this.policy.maxEntries, true);
     const target = join(this.root, "trash", id);
+    await this.beforeCollection?.();
     await rename(source, target);
     for (const name of ["points", "trash"]) {
       const directory = await open(join(this.root, name), "r");
@@ -450,6 +453,7 @@ export class RecoveryStore {
     now = Date.now(),
     additionalBytes = 0,
   } = {}) {
+    await this.beforeCollection?.();
     await this.initialize();
     // Renamed points are no longer selectable. An interrupted recursive delete
     // can be resumed without treating its partial metadata as a completed point.
@@ -462,6 +466,7 @@ export class RecoveryStore {
         const path = join(this.root, name);
         if (!(await lstat(path)).isFile())
           throw new Error("Unsafe recovery temporary state");
+        await this.beforeCollection?.();
         await rm(path);
       }
     }
@@ -686,7 +691,8 @@ export class RecoveryStore {
       }
       return summary;
     } finally {
-      await this.remove(work);
+      // Always clean up this invocation's own plaintext scratch directory.
+      await this.remove(work, null);
     }
   }
 }

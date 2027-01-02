@@ -1,4 +1,5 @@
 {
+  "Missing permissions ({missing}). Ask an administrator to issue a new render API key with {required} and configure Local MCP to use it.": "Faltan permisos ({missing}). Pide al administrador una nueva clave de API de renderizado con {required} y configúrala en Local MCP.",
   "Accepted fields": "Campos admitidos",
   "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.": "Para buscar proyectos, omite project y sources. Compara displayName y pasa nextCursor como cursor para continuar. project solo filtra fuentes con sources=true.",
   "Chunk does not match the accepted Source data or offset": "Los datos o el desplazamiento del bloque no coinciden con la fuente recibida",
@@ -398,11 +399,19 @@
   "a string matching the pattern in tools/list": "una cadena que siga el patrón de tools/list",
   "the format shown in tools/list": "el formato indicado en tools/list",
   "Use letters, digits, spaces and . _ + - without a leading or trailing space": "Use letras, dígitos, espacios y los signos . _ + - sin espacios al principio ni al final.",
+  "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:": "No se encontró la carpeta permitida. Cree la carpeta o conecte su unidad e inténtelo de nuevo. Carpeta:",
   "The operation failed.": "La operación falló.",
   "Check the status before retrying.": "Compruebe el estado antes de reintentar.",
   "If acceptance is uncertain, repeat the same request with the same key within 24 hours.": "Si no sabe si se aceptó, repita la misma solicitud con la misma clave en un plazo de 24 horas.",
   "The client did not cancel this job.": "El cliente no canceló esta tarea.",
   "This resource is invalid or unavailable.": "El recurso no es válido o no está disponible.",
   "Use the protected download link.": "Use el enlace de descarga protegido.",
-  "The files changed or expired. Request a new link with {tool}.": "Los archivos cambiaron o caducaron. Solicite otro enlace con {tool}."
+  "The files changed or expired. Request a new link with {tool}.": "Los archivos cambiaron o caducaron. Solicite otro enlace con {tool}.",
+  "Cannot reach the font provider. Try again later.": "No se puede conectar con el proveedor. Vuelve a intentarlo más tarde.",
+  "Font downloads are busy. Try again later.": "Hay muchas solicitudes. Inténtalo más tarde.",
+  "Font not found. Choose another font.": "No se encontró la fuente. Elige otra.",
+  "The font download is too large.": "La descarga es demasiado grande. Elige una fuente más pequeña.",
+  "The font failed safety checks.": "La fuente no pasó el control de seguridad. Elige otra.",
+  "Font downloads are not allowed.": "Esta cuenta no permite descargar fuentes.",
+  "Two files have the same name. Choose files with different names.": "Dos archivos tienen el mismo nombre. Elige archivos con nombres distintos."
 }

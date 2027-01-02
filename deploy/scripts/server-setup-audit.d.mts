@@ -22,6 +22,12 @@ export function setupChangeAudit(
   change: SetupAuditChange,
   error?: unknown,
 ): SetupAuditEntry;
+export function ingressPolicyAudit(
+  action: "adopt" | "disable" | "enable",
+  before: string,
+  after: string,
+  result: SetupAuditEntry["result"],
+): SetupAuditEntry;
 export function setupRecoveryAudit(
   scope: string,
   committed: boolean,

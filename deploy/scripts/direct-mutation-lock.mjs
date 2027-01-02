@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { spawn } from "node:child_process";
 import { constants as osConstants } from "node:os";
 import { isMainModule } from "./is-main-module.mjs";
+import { assertInstallationSettled } from "./release-retention.mjs";
 import {
   openLegacyLock,
   readDirectMutationLayout,
@@ -29,6 +30,7 @@ export async function acquireDirectMutationLocks({
 } = {}) {
   let primary;
   let legacy;
+  const host = directory === HOST_MUTATION_DIRECTORY;
   try {
     const { compat, protectedLock, legacyOnly } =
       await readDirectMutationLayout(directory, socketDirectory, rootUid);
@@ -37,12 +39,22 @@ export async function acquireDirectMutationLocks({
         await openLegacyLock(socketDirectory, compat, rootUid),
       );
 
+    // Only an absent or incompletely provisioned lock needs work before
+    // acquisition. Never refresh a live lock's ACL ahead of admission.
+    const provision =
+      !legacyOnly &&
+      (!protectedLock ||
+        (protectedLock.mode & 0o7777n) === 0o600n ||
+        ((await lstat(directory, { bigint: true })).mode & 0o7777n) === 0o700n);
     if (legacyOnly) {
       // Policy installation adopts this inode after the build succeeds.
       primary = legacy;
       legacy = undefined;
     } else {
-      await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
+      if (provision) {
+        if (host) await assertInstallationSettled();
+        await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
+      }
       const handle = await openHostMutationLockForPath(directory, rootUid);
       const info = await handle.stat({ bigint: true }).catch(async (error) => {
         await handle.close();
@@ -58,6 +70,15 @@ export async function acquireDirectMutationLocks({
         primary = legacy;
         legacy = undefined;
       } else primary = await acquireMutationLockOnHandle(handle);
+    }
+    if (host) {
+      await assertInstallationSettled(undefined, {
+        primaryFd: primary.fd,
+        legacyFd: legacy?.fd,
+      });
+    }
+    if (!legacyOnly && !provision) {
+      await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
     }
     if (compat && (legacyOnly || legacy)) {
       const parent = await open(
@@ -114,9 +135,7 @@ export async function acquireDirectMutationLocks({
         await Promise.all([primary.release(), legacy?.release()]);
       },
     };
-    return directory === HOST_MUTATION_DIRECTORY
-      ? guardHostMutation(locks)
-      : locks;
+    return host ? guardHostMutation(locks) : locks;
   } catch (error) {
     await Promise.all([primary?.release(), legacy?.release()]);
     throw error;

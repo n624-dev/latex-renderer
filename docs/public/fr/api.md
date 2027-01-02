@@ -4,10 +4,10 @@ category: API
 title: API publique
 description: Envoyez un ZIP par HTTP, suivez l’état de la conversion et téléchargez le PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "4f8506829449"
-translatedFrom: "29265f569c35"
+revision: "3390e13994a4"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Déroulement d’une conversion {#利用の流れ}
@@ -35,6 +35,7 @@ Transmettez tous les identifiants dans l’en-tête HTTP `Authorization: Bearer 
   - `render:draft:read` — Lire les métadonnées et les fichiers du brouillon partagé.
   - `render:draft:write` — Ouvrir, modifier et enregistrer des brouillons partagés.
   - `render:pdf:inspect` — Demander et lire les inspections de PDF des tâches appartenant à cette clé.
+  - `render:fonts:prepare` — Local MCP pourra récupérer et enregistrer uniquement les polices privées du titulaire de la clé. Si la case reste décochée, l’outil sera masqué dans la liste. L’outil exige aussi `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotation, les mises à jour et la reconnexion ne l’ajoutent pas aux clés existantes. [Changements d’autorisations depuis v1.12.2 Stable](/fr/docs/updates/#permission-changes)
 - **Jetons de courte durée (`uploadTicket` et `jobTicket`).** Servent à envoyer le ZIP, à consulter l’état, à annuler, à télécharger les fichiers ou à supprimer une tâche. Pour annuler ou supprimer une tâche avec un jeton renouvelé, la clé doit aussi avoir `render:create`.
 
 Sélectionnez explicitement, lors de l’émission de la clé, les autorisations de lecture ou de modification de l’état du document et de nettoyage des révisions.
@@ -89,6 +90,7 @@ Les résultats marqués `not_checked` ne sont pas vérifiés. La recherche d’e
 | `GET` | `/api/v1/environment/packages/search` | Rechercher des noms de paquets |
 | `GET` | `/api/v1/fonts` | Lister les polices (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Vérifier les polices requises (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Importer un lot de polices (Administrateurs uniquement, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Exporter un lot de polices (Administrateurs uniquement, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Vérifier le stockage des polices (Administrateurs uniquement, `render:fonts:share` + `render:fonts:write`) |
@@ -281,7 +283,7 @@ Pour le web et la CLI, consultez [Obtenir les PDF, PNG et SVG](/fr/docs/outputs/
 
 > [!DETAILS] Coordonnées et schéma de svg/manifest.json (schemaVersion 2)
 >
-> Les SVG sont enregistrés comme `svg/objects/math-NNNNNN.svg` ou `tikz-NNNNNN.svg` avec `Content-Type: image/svg+xml` et `Content-Disposition: attachment`. Si le nombre d’objets ne correspond pas ou si du contenu actif est détecté (références externes, scripts ou attributs d’événements), la tâche entière échoue. `svg/manifest.json` associe les objets aux positions. Les nouvelles sorties utilisent toujours `schemaVersion: 2` et la lecture de la version `1` reste compatible.
+> Les SVG sont enregistrés comme `svg/objects/math-NNNNNN.svg` ou `tikz-NNNNNN.svg` avec `Content-Type: image/svg+xml` et `Content-Disposition: attachment`. Si le nombre d’objets ne correspond pas ou si du contenu actif est détecté (références externes, scripts ou attributs d’événements), la tâche entière échoue. `svg/manifest.json` associe les objets aux positions. Les nouvelles sorties utilisent toujours `schemaVersion: 2` et la lecture de la version `1` reste compatible. Si rien n’est extrait, `objects` est un tableau vide.
 >
 > - **Coordonnées (`coordinateSystem`).** `id` et `page` commencent à 1. L’unité est le point PDF (1/72 de pouce), avec l’origine dans le coin supérieur gauche, x vers la droite et y vers le bas.
 > - **Position connue (`placementStatus: "known"`)**
@@ -505,7 +507,7 @@ Les polices envoyées sont privées. Seuls les administrateurs peuvent partager 
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Envoyez un fichier TTF/OTF/TTC de 32 MiB maximum à `POST /api/v1/fonts` au format `application/octet-stream`. La limite pour `licenseText` est de 64 KiB.
+Envoyez un fichier TTF, OTF, TTC ou OTC de 32 MiB maximum à `POST /api/v1/fonts` au format `application/octet-stream`. La limite pour `licenseText` est de 64 KiB. Le serveur conserve le nom d’origine `.otc` et enregistre le fichier sous le nom `.ttc`. Un conflit de noms interrompt toute l’importation. Pour tous les formats, le serveur compare les noms de fichiers enregistrés sans distinguer les majuscules des minuscules.
 
 Utilisez un nom de fichier ASCII de 128 octets maximum, extension comprise.
 Envoyez une ligne JSON en UTF-8, LF et les octets de la police. Indiquez la taille totale dans Content-Length.
@@ -522,6 +524,8 @@ Une famille peut avoir des fichiers Regular et Bold séparés. Utilisez des noms
 
 Pour vérifier les polices, envoyez `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` ou `{"projectId":"project_…","revisionId":"revision_…"}` à `POST /api/v1/fonts/check`. La réponse contient `items`, `candidates`, `unavailable`, `truncated`.
 
+Ajoutez `"diagnosis":{"characters":"A字"}` pour obtenir le diagnostic local dans `diagnosis.items` dans le même ordre. L’échantillon accepte jusqu’à 32 unités de code UTF-16. `not_checked` signifie que la vérification reste à faire. Aucune police n’est téléchargée ni sélectionnée.
+
 Ajoutez `Prefer: diagnostics-fonts` à `GET /api/v1/job-tickets/{jobId}/diagnostics` pour obtenir `diagnostics.missingFonts`.
 
 Les administrateurs peuvent envoyer `{"fontIds":["font_…"]}` à `/fonts/export` puis transmettre le fichier `application/octet-stream` reçu à `/fonts/import` (≤ 16 polices, 32 MiB). Pour supprimer les envois expirés, envoyez `{}` à `/fonts/diagnose` et utilisez le `plan` reçu dans `{"repair":"…"}`.
@@ -531,3 +535,5 @@ L’enregistrement vérifie aussi la compatibilité des polices héritées avec 
 Vérifiez que la licence autorise l’utilisation sur le serveur, l’incorporation et le partage. Envoyez un fichier à la fois, sans archive.
 
 Utilisez LuaLaTeX pour les polices variables. Les polices couleur ne sont pas prises en charge. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+Dans `faces[]`, `version` indique la version du fichier ou une chaîne vide si elle est inconnue. `licenseName` et `licenseText` ne figurent dans la réponse que si ces données sont lisibles. Vous pouvez enregistrer une police même si `fsType` est différent de zéro. Si l’incorporation est refusée lors de la conversion, le diagnostic peut indiquer `font-embedding-restricted`.

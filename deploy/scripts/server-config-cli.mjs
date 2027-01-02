@@ -1,3 +1,4 @@
+import { reviewTerminal, reviewContent } from "./terminal-approval.mjs";
 import { retentionCode } from "../../packages/server-setup-core/src/retention-options.mjs";
 import { setupEnvironmentInventory } from "./server-settings-inventory.mjs";
 import { freshImageUpdatePolicy } from "./image-update-policy.mjs";
@@ -5,8 +6,11 @@ import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
+import { createInterface } from "node:readline/promises";
+import { Writable } from "node:stream";
 import { parseArgs, TextDecoder } from "node:util";
 import { setTimeout, clearTimeout } from "node:timers";
+import { formatTerminal } from "../../packages/server-setup-core/src/terminal-messages.mjs";
 import {
   initialServerSetupDefaults,
   lanHttpsInterfaceChoices,
@@ -26,7 +30,12 @@ import {
   setupExternalSteps,
   setupReviewWarnings,
 } from "./setup-resource-review.mjs";
-import { serverConfigHelp, serverConfigText } from "./server-config-help.mjs";
+import {
+  returnError,
+  serverConfigHelp,
+  serverConfigText,
+  serverLanguage,
+} from "./server-config-help.mjs";
 import {
   rendererOutputModeHelp,
   rendererOutputRuntimeState,
@@ -45,6 +54,14 @@ function outputStatus(api, runtime) {
 }
 
 const errorClasses = {
+  HOSTNAME_METHODS_UNPROVEN: [3, serverLanguage().t.hostnameUnproven],
+  RETURN_TERMINAL_REQUIRED: [2, returnError("RETURN_TERMINAL_REQUIRED")],
+  RETURN_CANCELLED: [2, returnError("RETURN_CANCELLED")],
+  OIDC_TERMINAL_REQUIRED: [
+    2,
+    "Use an interactive terminal. To inspect the status, run server auth oidc status.",
+  ],
+  OIDC_CANCELLED: [2, "Cancelled or timed out. No approval was applied."],
   INVALID_INPUT: [
     2,
     "Check the command, setting types and applicable scope with server config schema.",
@@ -129,6 +146,7 @@ const commands = [
   "apply",
   "status",
   "recover",
+  "ingress-policy",
   "backup-retention",
 ];
 const retentionFlags = {
@@ -142,8 +160,13 @@ const usage = [
   "server config get NAME [--scope initial|existing|ingress]",
   "server config preview|apply [--scope initial|existing|ingress] --set NAME=VALUE [--set ...] [--reset NAME] [--file PATCH.json] [--approval ID] [--reason TEXT]",
   "server config status|recover",
+  "server config ingress-policy status",
+  "server config ingress-policy preview adopt|disable|enable",
+  "server config ingress-policy apply adopt|disable|enable --approval ID",
   "server config backup-retention [--create | --max-age-days DAYS --max-generations COUNT --max-total-bytes BYTES [--confirm PREVIEW_TOKEN]]",
   "server auth prepare-owner --owner-id ID --method password|oidc|cloudflare-access [--set NAME=VALUE] [--approval ID]",
+  "server auth oidc status | confirm --owner-id ID | discard",
+  "server auth return",
   "server config|auth COMMAND --help",
   "server config|auth COMMAND ... --format json|text",
 ];
@@ -188,19 +211,41 @@ function helpRequest(args) {
   if (
     rest.length === 3 &&
     flag === "--help" &&
-    (group === "auth" ? name === "prepare-owner" : commands.includes(name))
+    (group === "auth"
+      ? ["prepare-owner", "oidc", "return"].includes(name)
+      : commands.includes(name))
   )
     return { action: "help", name: `server ${group} ${name}` };
 }
 
 export function parseServerConfigArgs(args) {
+  return parseCommand(args, false);
+}
+
+function parseCommand(args, allowReview) {
   const owner = args[0] === "auth";
   const action = args[1];
+  const oidc = owner && action === "oidc";
+  const returning = owner && action === "return";
+  const policy = action === "ingress-policy";
+  if (
+    (policy || oidc || returning) &&
+    ((policy && args[0] !== "config") ||
+      args.includes("--") ||
+      args.filter((arg) => arg === "--format" || arg.startsWith("--format="))
+        .length > 1)
+  )
+    fail("INVALID_INPUT");
+  if (args[0] === "config" && action === "hostname") {
+    if (args.length !== 3 || !["change", "return", "recover"].includes(args[2]))
+      fail("INVALID_INPUT");
+    return { action, operation: args[2] };
+  }
   const help = helpRequest(args);
   if (help) return help;
   if (
     !(owner
-      ? action === "prepare-owner"
+      ? action === "prepare-owner" || oidc || returning
       : args[0] === "config" && commands.includes(action))
   )
     fail("INVALID_INPUT");
@@ -224,7 +269,9 @@ export function parseServerConfigArgs(args) {
           ),
         }
       : {}),
-    ...(action === "apply" || owner ? { approval: string } : {}),
+    ...(action === "apply" || action === "prepare-owner" || policy
+      ? { approval: string }
+      : {}),
     ...(action === "apply" ? { reason: string } : {}),
     ...(action === "backup-retention"
       ? {
@@ -235,14 +282,16 @@ export function parseServerConfigArgs(args) {
           ),
         }
       : {}),
-    ...(owner
-      ? {
-          "owner-id": string,
-          method: string,
-          "secret-only": boolean,
-          "owner-login": string,
-        }
-      : {}),
+    ...(oidc
+      ? { "owner-id": string }
+      : action === "prepare-owner"
+        ? {
+            "owner-id": string,
+            method: string,
+            "secret-only": boolean,
+            "owner-login": string,
+          }
+        : {}),
     ...(change && !owner
       ? {
           "release-candidate": string,
@@ -259,7 +308,7 @@ export function parseServerConfigArgs(args) {
       args: args.slice(2),
       options,
       tokens: true,
-      allowPositionals: action === "get",
+      allowPositionals: action === "get" || policy || oidc,
     });
   } catch {
     fail("INVALID_INPUT");
@@ -275,7 +324,12 @@ export function parseServerConfigArgs(args) {
     (values.format !== undefined && !formats.includes(values.format)) ||
     (values.scope &&
       !["initial", "existing", "ingress"].includes(values.scope)) ||
-    (action === "apply" && !values.approval) ||
+    (action === "apply" &&
+      !values.approval &&
+      (!allowReview ||
+        values.approval !== undefined ||
+        values.format === "json" ||
+        values["secrets-stdin"])) ||
     (values.approval && !approvals.test(values.approval)) ||
     (values["secrets-file"] && values["secrets-stdin"]) ||
     ((values["secrets-file"] || values["secrets-stdin"]) &&
@@ -289,6 +343,33 @@ export function parseServerConfigArgs(args) {
       /\p{Cc}/u.test(values.reason))
   )
     fail("INVALID_INPUT", "Use a --reason of 1 to 500 characters on one line.");
+  if (oidc) {
+    const [operation] = positionals;
+    const id = values["owner-id"];
+    if (
+      positionals.length !== 1 ||
+      (operation === "confirm"
+        ? !/^user_[a-f0-9]{32}$/.test(id ?? "")
+        : !["status", "discard"].includes(operation) || id !== undefined)
+    )
+      fail("INVALID_INPUT");
+    return { action, operation, values };
+  }
+  if (policy) {
+    const [operation, transition] = positionals;
+    if (
+      operation === "status"
+        ? positionals.length !== 1 || values.approval !== undefined
+        : !["preview", "apply"].includes(operation) ||
+          positionals.length !== 2 ||
+          !["adopt", "disable", "enable"].includes(transition) ||
+          (operation === "apply"
+            ? !approvals.test(values.approval ?? "")
+            : values.approval !== undefined)
+    )
+      fail("INVALID_INPUT");
+    return { action, values, operation, transition };
+  }
   return { action, values, name: positionals[0] };
 }
 
@@ -654,7 +735,164 @@ export async function applyPreparedInitial(
   };
 }
 
-async function execute(parsed, context, input, phase) {
+function checkedSince(value) {
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) ||
+    !Number.isFinite(Date.parse(value)) ||
+    new Date(value).toISOString() !== value
+  )
+    fail("OPERATION_FAILED");
+  return value;
+}
+
+function requireAuthenticationHost(state) {
+  if (!state?.release || !state.configured || !state.hasDb)
+    fail("INVALID_INPUT");
+  if (state.installationPending || state.preparation) fail("RECOVERY_REQUIRED");
+}
+
+async function authenticationReturnCommand(context, input, terminal) {
+  if (!input?.isTTY || input.isRaw || !terminal?.isTTY)
+    fail("RETURN_TERMINAL_REQUIRED");
+  let state;
+  try {
+    state = await context.state();
+  } catch {
+    fail("OPERATION_FAILED");
+  }
+  requireAuthenticationHost(state);
+  let applied;
+  try {
+    const { t, setup } = serverLanguage();
+    const modes = {
+      password: setup.password,
+      native: setup.passwordAndOidc,
+      oidc: "OIDC",
+      "cloudflare-access": "Cloudflare Access",
+    };
+    applied = await context.authenticationReturn(state.release, {
+      choice: (policy, retained) =>
+        [
+          t.returnSafety,
+          formatTerminal(t.returnChoice, { policy, retained }),
+        ].join(" "),
+      owner: () => t.returnOwner,
+      pairing: () => t.returnPairing,
+      approve: (kind, mode, word) =>
+        formatTerminal(t.returnApprove, {
+          choice: kind === "policy" ? "POLICY" : "RETAINED",
+          mode: modes[mode],
+          word,
+        }),
+    });
+  } catch {
+    // Never classify a loader, terminal or backend exception by its contents.
+    fail("OPERATION_FAILED");
+  }
+  if (applied === false) fail("RETURN_CANCELLED");
+  if (applied !== true) fail("OPERATION_FAILED");
+  return { status: "returned" };
+}
+
+async function oidcCommand({ operation, values }, api, input, terminal) {
+  if (operation === "status") {
+    const { currentConfirmed, present, since } =
+      await api.setupOidcRetentionStatus();
+    if (
+      typeof currentConfirmed !== "boolean" ||
+      typeof present !== "boolean" ||
+      (!present && since !== null)
+    )
+      fail("OPERATION_FAILED");
+    return {
+      currentConfirmed,
+      present,
+      since: present ? checkedSince(since) : null,
+    };
+  }
+  if (!input?.isTTY || !terminal?.isTTY) fail("OIDC_TERMINAL_REQUIRED");
+  const { t } = serverLanguage();
+  const controller = new globalThis.AbortController();
+  const cancel = () => controller.abort();
+  let reader, timer;
+  const escape = (_text, key) => {
+    if (key.name === "escape") cancel();
+  };
+  async function ask(message, answer) {
+    if (!reader) {
+      // Never echo a misplaced credential or retain it in terminal history.
+      const muted = new Writable({
+        write(_chunk, _encoding, done) {
+          done();
+        },
+      });
+      reader = createInterface({
+        input,
+        output: muted,
+        terminal: true,
+        historySize: 0,
+      });
+      input.prependListener("keypress", escape);
+      input.prependListener("end", cancel);
+      reader.on("SIGINT", cancel);
+      reader.on("close", cancel);
+      timer = setTimeout(cancel, 5 * 60_000);
+    }
+    const prompt = answer
+      ? message + "\n" + formatTerminal(t.confirmSetup, { word: answer })
+      : message;
+    try {
+      controller.signal.throwIfAborted();
+      if (reader.line) fail("OIDC_CANCELLED");
+      terminal.write(prompt + "\n");
+      const line = await reader.question("", { signal: controller.signal });
+      controller.signal.throwIfAborted();
+      if (line === answer) return;
+    } catch {
+      // EOF, interruption and timeout never grant consent.
+    }
+    fail("OIDC_CANCELLED");
+  }
+  try {
+    if (operation === "confirm") {
+      const owner = values["owner-id"];
+      const confirmed = await api.confirmSetupOidcGeneration(owner, {
+        waitForSignIn: () => ask(formatTerminal(t.oidcSignIn, { owner }), ""),
+        async approve(review) {
+          await ask(t.oidcApprove, "CONFIRM");
+          return review;
+        },
+      });
+      if (confirmed === false) fail("OIDC_CANCELLED");
+      if (confirmed !== true) fail("OPERATION_FAILED");
+      return { status: "confirmed" };
+    }
+    const status = await api.reviewSetupOidcDiscard(async (since) => {
+      await ask(
+        [
+          formatTerminal(t.oidcRetained, { since: checkedSince(since) }),
+          t.oidcLeak,
+          t.oidcDiscard,
+        ].join("\n"),
+        "DISCARD",
+      );
+      return true;
+    });
+    if (status === "cancelled") fail("OIDC_CANCELLED");
+    if (!["unchanged", "discarded"].includes(status)) fail("OPERATION_FAILED");
+    return { status };
+  } finally {
+    // The backend deadline can win while readline is awaiting an answer.
+    clearTimeout(timer);
+    cancel();
+    input.off("keypress", escape);
+    input.off("end", cancel);
+    reader?.close();
+  }
+}
+
+async function execute(parsed, context, { input, terminal }, phase) {
   const { action, values = {}, name } = parsed;
   if (action === "help")
     return {
@@ -679,7 +917,92 @@ async function execute(parsed, context, input, phase) {
       ],
     };
   phase.value = "host";
+  if (action === "hostname") {
+    if (!input?.isTTY || input.isRaw || !terminal?.isTTY)
+      fail("RETURN_TERMINAL_REQUIRED");
+    let dispatched = false;
+    try {
+      const state = await context.state();
+      const recovering = parsed.operation === "recover";
+      if (
+        !state.release ||
+        !state.configured ||
+        !state.hasDb ||
+        state.preparation ||
+        state.installationPending !== recovering
+      )
+        fail("OPERATION_FAILED");
+      dispatched = true;
+      const result = await context.hostname(state.release, parsed.operation);
+      const expected = recovering
+        ? ["restored", "completed"]
+        : [parsed.operation === "change" ? "changed" : "returned"];
+      if (!expected.includes(result?.status)) fail("OPERATION_FAILED");
+      return {
+        status: result.status,
+        ...(result.audit === "failed" ? { audit: "failed" } : {}),
+      };
+    } catch (error) {
+      if (dispatched) {
+        let pending;
+        try {
+          pending = (await context.state()).installationPending;
+        } catch {
+          fail("RECOVERY_REQUIRED");
+        }
+        if (pending !== false) fail("RECOVERY_REQUIRED");
+        if (
+          parsed.operation !== "recover" &&
+          error?.code === "HOSTNAME_METHODS_UNPROVEN"
+        )
+          fail("HOSTNAME_METHODS_UNPROVEN");
+      }
+      fail("OPERATION_FAILED");
+    }
+  }
+  if (action === "return")
+    return authenticationReturnCommand(context, input, terminal);
   const state = await context.state();
+  if (action === "oidc") {
+    requireAuthenticationHost(state);
+    return oidcCommand(
+      parsed,
+      await context.installed(state.release),
+      input,
+      terminal,
+    );
+  }
+  if (action === "ingress-policy") {
+    if (!state.release || !state.configured || !state.hasDb)
+      fail("INVALID_INPUT", "Complete initial server setup first.");
+    if (state.installationPending || state.preparation)
+      fail("RECOVERY_REQUIRED");
+    const policy = await context.ingress(state.release);
+    const { operation, transition } = parsed;
+    const result = await policy[operation](transition, values.approval);
+    const { status, templateVersion, approval, audit } = result;
+    if (
+      !["managed", "disabled", "unmanaged", "confirmation-required"].includes(
+        status,
+      ) ||
+      (templateVersion !== undefined &&
+        (typeof templateVersion !== "string" ||
+          !/^\d+\.\d+\.\d+(?:-rc\.\d+)?$/.test(templateVersion))) ||
+      (operation === "preview" &&
+        (typeof approval !== "string" || !approvals.test(approval)))
+    )
+      fail("OPERATION_FAILED");
+    return {
+      ingressPolicy: status,
+      operation,
+      ...(transition ? { action: transition } : {}),
+      ...(templateVersion ? { templateVersion } : {}),
+      ...(operation === "preview" ? { approval } : {}),
+      ...(operation === "apply"
+        ? { audit: audit === "recorded" ? audit : "failed" }
+        : {}),
+    };
+  }
   let api = state.release ? await context.installed(state.release) : null;
   phase.api = api;
   if (action === "backup-retention") {
@@ -1136,30 +1459,143 @@ export function publishedInitialResult(result) {
   );
 }
 
-export async function runServerConfigCommand(args, context, { input, output }) {
+function hostnameError(code) {
+  const { t } = serverLanguage();
+  if (code === "HOSTNAME_METHODS_UNPROVEN") return t.hostnameUnproven;
+  const status = "server config status";
+  if (code === "RETURN_TERMINAL_REQUIRED")
+    return formatTerminal(t.terminal, { option: status });
+  if (code === "RECOVERY_REQUIRED")
+    return formatTerminal(t.recovery, {
+      status,
+      recover: "server config hostname recover",
+    });
+  return formatTerminal(t.operationFailed, { command: status });
+}
+
+export async function runServerConfigCommand(
+  args,
+  context,
+  { input, terminal, output, stdout = process.stdout },
+) {
   const phase = { value: "input" };
+  const oidc = args[0] === "auth" && args[1] === "oidc";
+  const returning = args[0] === "auth" && args[1] === "return";
   const text = requestedText(args);
   const write = (result) =>
-    text ? output(result, serverConfigText(result)) : output(result);
+    text
+      ? output(
+          result,
+          serverConfigText(
+            result,
+            args[1] === "ingress-policy",
+            oidc,
+            returning,
+          ),
+        )
+      : output(result);
   try {
     if (!context.authorized) fail("PERMISSION_DENIED");
-    const result = await execute(
-      parseServerConfigArgs(args),
-      context,
-      input,
-      phase,
-    );
+    const review =
+      args[0] === "config" &&
+      ["apply", "backup-retention"].includes(args[1]) &&
+      input &&
+      reviewTerminal(input, stdout);
+    let parsed = parseCommand(args, Boolean(review));
+    if (parsed.action === "apply" && parsed.values.approval === undefined) {
+      const preview = await execute(
+        { ...parsed, action: "preview" },
+        context,
+        { input, terminal },
+        phase,
+      );
+      if (!review || !approvals.test(preview.approval)) fail("INVALID_INPUT");
+      const plan = { format: 1, ok: true, ...preview };
+      delete plan.approval;
+      delete plan.previewToken;
+      output(
+        plan,
+        reviewContent(
+          serverLanguage().setup.reviewMenu,
+          serverConfigText(plan),
+          stdout.columns,
+        ) + "\n",
+      );
+      if ((await review()) !== "y") return 2;
+      // Reopen the patch and private files. The ordinary apply path checks
+      // the resulting binding again under the host mutation lock.
+      parsed = parseServerConfigArgs([
+        ...args.slice(0, 2),
+        "--approval",
+        preview.approval,
+        ...args.slice(2),
+      ]);
+    }
+    let result = await execute(parsed, context, { input, terminal }, phase);
+    if (
+      review &&
+      parsed.action === "backup-retention" &&
+      !parsed.values.confirm &&
+      parsed.values["max-age-days"] !== undefined &&
+      parsed.values.format !== "json" &&
+      result.status === "review" &&
+      Array.isArray(result.proposedPlan?.delete) &&
+      /^[a-f0-9]{64}$/.test(result.previewToken)
+    ) {
+      const plan = { format: 1, ok: true, ...result, limits: parsed.values };
+      delete plan.approval;
+      delete plan.previewToken;
+      output(
+        plan,
+        reviewContent(
+          serverLanguage().setup.reviewMenu,
+          serverConfigText(plan),
+          stdout.columns,
+        ) + "\n",
+      );
+      if ((await review()) !== "y") return 2;
+      parsed = parseServerConfigArgs([
+        ...args,
+        "--confirm",
+        result.previewToken,
+      ]);
+      result = await execute(parsed, context, { input, terminal }, phase);
+    }
     write({ format: 1, ok: true, ...result });
     return 0;
   } catch (error) {
-    let code = await classifyFailure(error, phase);
+    let code = await classifyFailure(error ?? {}, phase);
     code ??= phase.value === "input" ? "INVALID_INPUT" : "OPERATION_FAILED";
-    const [exit, message] = errorClasses[code];
+    const policy = args[1] === "ingress-policy";
+    if (
+      (policy || oidc || returning) &&
+      (typeof code !== "string" || !Object.hasOwn(errorClasses, code))
+    )
+      code = "OPERATION_FAILED";
+    const [exit, fallback] = errorClasses[code];
+    const message =
+      args[0] === "config" && args[1] === "hostname"
+        ? hostnameError(code)
+        : returning
+          ? returnError(code)
+          : oidc
+            ? ({
+                INVALID_INPUT:
+                  "Check the installed server and run server auth oidc --help.",
+                STALE_APPROVAL:
+                  "The retained copy changed. Check server auth oidc status before retrying.",
+                OPERATION_FAILED:
+                  "The operation failed. Check server auth oidc status before retrying.",
+              }[code] ?? fallback)
+            : policy
+              ? fallback
+              : (error.publicMessage ?? fallback);
     write({
       format: 1,
       ok: false,
-      error: { code, message: error.publicMessage ?? message },
+      error: { code, message },
+      ...(policy && error.audit === "failed" ? { audit: "failed" } : {}),
     });
-    return error.status === 75 ? 75 : exit;
+    return error?.status === 75 ? 75 : exit;
   }
 }

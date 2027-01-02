@@ -4,10 +4,10 @@ category: KI og MCP
 title: KI-tilkoblinger (Egen server)
 description: Koble ChatGPT eller Claude til din egen Renderer og administrer tilgang.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "25800481b803"
-translatedFrom: "8ed97135de9f"
+revision: "c5d121741b97"
+translatedFrom: "5e0ebbb6d12c"
 ---
 
 Bruk denne veiledningen for å koble til din egen server via den offentlige gatewayen. [KI-tilkoblinger (Dette nettstedet)](/no/docs/mcp/)
@@ -53,7 +53,7 @@ Sjekk at du kan åpne Renderer, for eksempel via lokalnettet eller VPN.
 
 1. For en privat server må administratoren registrere og starte en agent som kobler seg til gatewayen. Velg **Hent en tilkoblingskode**.
 2. Logg inn på Renderer og åpne **KI-tilkoblinger** i kontomenyen. Hvis valget mangler, legger du til `/oauth/relay` på slutten av serveradressen og åpner den. Oppgi de åtte sifrene under **Tilkoblingskode** og velg **Fortsett**. Som standard har du fem minutter på å godkjenne fra du åpner godkjenningssiden. Deretter utløper koden.
-3. Sjekk appen og tillatelsene. Velg **Tillat tilgang** og deretter **Sjekk godkjenningen** i den opprinnelige nettleseren.
+3. Sjekk appen og tillatelsene. Velg **Tillat tilkobling** og deretter **Sjekk godkjenningen** i den opprinnelige nettleseren.
 
 ### Tillatelser {#権限}
 
@@ -63,6 +63,7 @@ Standardvalgene er `mcp:read` og `mcp:render`.
 - **Opprette, redigere og konvertere dokumenter** (`mcp:render`) — Appen kan også legge til og fjerne filer i dokumentet.
 - **Tillat å stoppe konverteringer** (`mcp:cancel`) — Appen kan stoppe konverteringer i kø og under behandling.
 - **Tillat sletting av prosjekter og konverteringsresultater** (`mcp:delete`) — Appen kan også slette revisjoner, endre hvor lenge resultatene lagres og velge endelig versjon.
+- **Tillat nedlasting og registrering av personlige skrifttyper** (`mcp:fonts:prepare`) — Appen kan finne skrifttyper på Google Fonts og andre nettsteder og legge dem til for personlig bruk. Hvis du ikke merker av, vises ikke de aktuelle verktøyene i listen. Av som standard. [Endrede tillatelser siden v1.12.2 Stable](/no/docs/updates/#permission-changes)
 
 I Renderer velger du separat om appen kan avbryte jobber eller slette lagrede prosjekter og resultater. Begge valgene er av som standard. Sletting krever lese- eller renderingstilgang som du kan gi samtidig. Koble til på nytt for å legge til tillatelser. Bare tillatte verktøy vises. Oppdater listen i appen hvis den er utdatert.
 
@@ -70,7 +71,7 @@ Med eldre Renderer over HTTPS viser gatewayen en tom avkrysningsboks for avbryti
 
 Hvis du blir bedt om å velge en tillatelse, går du tilbake og velger en. Når du kobler til med kode via en eldre agent, viser Renderer en tom avkrysningsboks for avbryting bare hvis appen ber om det. Du kan ikke tillate sletting på denne måten.
 
-Sjekk **Server**, **Konto** og **Tillatelser** på gatewayen. Velg **Bekreft tilkoblingen**.
+Sjekk **Server**, **Konto** og **Tillatelser** på gatewayen. Hvis adressen eller kontonavnet mangler, utvider du oppføringen for å se ID-en. Velg **Tillat tilkobling** hvis alt stemmer.
 
 **Første melding for å sjekke tilkoblingen**
 
@@ -106,6 +107,7 @@ Gatewayen lagrer tilkoblingsdata, konto-ID-er, visningsnavn hvis Renderer oppgir
 
 ## Feilsøking {#接続できないとき}
 
+- Hvis to like bekreftelsessider åpnes samtidig etter innlogging via HTTPS, bekrefter du tilkoblingen på bare én av dem.
 - **Kunne ikke bekrefte tilkoblingen til Renderer** — Kontroller den offentlige HTTPS-adressen, Renderer-versjonen og innstillingene for videresending, og prøv igjen.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Be administratoren oppdatere agenten og Renderer.
 - `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — Import er slått av. Be administratoren slå den på. [Vedlegg i ChatGPT](/no/docs/self-hosting/#chatgpt-attachments)

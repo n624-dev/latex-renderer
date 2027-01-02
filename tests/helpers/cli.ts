@@ -38,7 +38,7 @@ export function cli(
               reply:
                 mode === "json"
                   ? (JSON.parse(stdout) as Record<string, unknown>)
-                  : { text: stdout },
+                  : { text: stdout, stderr },
             });
           } catch {
             reject(new Error(`CLI did not print JSON: ${stdout}${stderr}`));

@@ -69,6 +69,7 @@ import {
 } from "@latex-renderer/shared";
 import { aiMessages } from "@latex-renderer/shared/ai-messages";
 import { displayLocales } from "@latex-renderer/shared/locale";
+import { fontStylesheet } from "@latex-renderer/shared/web-fonts";
 import { RendererDrafts } from "../packages/renderer-core/src/drafts.js";
 import { RendererSourceStore } from "../packages/renderer-core/src/source-store.js";
 import {
@@ -82,6 +83,7 @@ import {
 import {
   RemoteOAuthService,
   RemoteRenderService,
+  requirePersonalFontPreparation,
 } from "../packages/remote-mcp-core/src/index.js";
 import * as attachmentDownload from "../packages/remote-mcp-core/src/attachment-download.js";
 import * as durableStorage from "../deploy/scripts/durable-storage.mjs";
@@ -90,7 +92,11 @@ import {
   createRemoteMcpApp,
   AnonymousRegistrationLimiter,
 } from "../apps/remote-mcp/src/app.js";
+import { mcpText } from "../apps/remote-mcp/src/mcp-messages.js";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
+import { createRemotePersonalFonts } from "../apps/remote-mcp/src/personal-fonts.js";
+import { fontToolName } from "../packages/contracts/src/personal-font-tool.js";
+import { execute } from "../apps/remote-mcp/src/mcp-tool-execution.js";
 import { dispatchRelayOperation } from "../apps/remote-mcp/src/relay-operations.js";
 import { protectBackupSources } from "../deploy/scripts/backup-source-protection.mjs";
 import { acquireInheritedMutationLockForPath } from "../deploy/scripts/inherited-mutation-lock.mjs";
@@ -168,7 +174,12 @@ describe("Remote MCP HTTP server", () => {
     }
   });
 
-  it.each([undefined, "mcp:read mcp:render mcp:cancel mcp:delete", "mcp"])(
+  it.each([
+    undefined,
+    "mcp:read mcp:render mcp:cancel mcp:delete",
+    "mcp",
+    "mcp:read mcp:render mcp:fonts:prepare",
+  ])(
     "grants only choices made on the signed-in consent page for request %s",
     async (requested) => {
       vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
@@ -193,9 +204,17 @@ describe("Remote MCP HTTP server", () => {
         state: "original",
         ...(requested && { scope: requested }),
       });
-      for (const extra of [[], ["cancel"], ["delete"], ["cancel", "delete"]]) {
+      // Approving once must not preselect this choice on the next connection.
+      for (const extra of [
+        [],
+        ["fonts_prepare"],
+        ["cancel"],
+        ["delete"],
+        ["cancel", "delete"],
+        ["cancel", "delete", "fonts_prepare"],
+      ]) {
         const page = await app.request(
-          `/oauth/authorize?${query}&allow_delete=1&allow_cancel=1`,
+          `/oauth/authorize?${query}&allow_delete=1&allow_cancel=1&allow_fonts_prepare=1`,
           {
             headers: {
               Host: "latex.example.com",
@@ -204,7 +223,7 @@ describe("Remote MCP HTTP server", () => {
           },
         );
         const html = await page.text();
-        for (const key of ["cancel", "delete"]) {
+        for (const key of ["cancel", "delete", "fonts_prepare"]) {
           expect(html).toContain(`name="allow_${key}" type="checkbox"`);
           expect(html).toContain(`aria-labelledby="allow_${key}-label"`);
           expect(html).toContain(`aria-describedby="allow_${key}-hint"`);
@@ -235,6 +254,14 @@ describe("Remote MCP HTTP server", () => {
           forged.set("allow_delete", "1");
           expect((await post(forged)).status).toBe(403);
         }
+        if (!extra.length) {
+          for (const values of [["true"], ["1", "1"]]) {
+            const invalid = new URLSearchParams(form);
+            for (const value of values)
+              invalid.append("allow_fonts_prepare", value);
+            expect((await post(invalid)).status).toBe(400);
+          }
+        }
         for (const key of extra) form.set("allow_" + key, "1");
         const approved = await post(form);
         expect(approved.status).toBe(303);
@@ -253,22 +280,53 @@ describe("Remote MCP HTTP server", () => {
         const scopes = [
           "mcp:read",
           "mcp:render",
-          ...extra.map((key) => "mcp:" + key),
+          ...extra.map((key) =>
+            key === "fonts_prepare" ? "mcp:fonts:prepare" : "mcp:" + key,
+          ),
         ];
         expect(tokens.scope).toBe(scopes.join(" "));
+        const refreshed = oauth.refresh({
+          clientId,
+          resource: RESOURCE,
+          refreshToken: tokens.refresh_token,
+        });
+        expect(refreshed.scope).toBe(tokens.scope);
+        expect(oauth.verifyAccessToken(refreshed.access_token).scopes).toEqual(
+          scopes,
+        );
         const listing = await mcpRequest(app, tokens.access_token, {
           jsonrpc: "2.0",
           id: 1,
           method: "tools/list",
         });
+        assertCatalogHeadroom(listing);
+        assertToolListingMetadata(listing.result);
+        assertFactualDescriptions(listing.result);
         expect(listing.result.tools?.map((tool) => tool.name).sort()).toEqual(
           Object.entries(rendererMcpToolPolicies)
             .filter(
               ([, policy]) => !policy.scope || scopes.includes(policy.scope),
             )
             .map(([name]) => name)
+            .concat(extra.includes("fonts_prepare") ? [fontToolName] : [])
             .sort(),
         );
+        if (!extra.includes("fonts_prepare")) {
+          const denied = await callTool(
+            app,
+            refreshed.access_token,
+            4,
+            fontToolName,
+            {
+              action: "search",
+              source: "google-fonts",
+              query: "Test",
+            },
+          );
+          expect(denied.result.structuredContent).toMatchObject({
+            error: { code: "INSUFFICIENT_SCOPE" },
+          });
+        }
         if (!extra.includes("delete")) {
           const denied = await callTool(
             app,
@@ -396,6 +454,55 @@ describe("Remote MCP HTTP server", () => {
     expect(await view()).toContain("allow_delete");
   });
 
+  it.each([false, true])(
+    "limits gateway font choices to the downstream offer (%s)",
+    async (offered) => {
+      const { app, oauth } = await createFixture();
+      const redirectUri = "https://gateway.example/oauth/renderer/callback";
+      const { clientId } = oauth.registerClient({
+        clientName: "Gateway",
+        redirectUris: [redirectUri],
+      });
+      const query = new URLSearchParams({
+        response_type: "code",
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        resource: RESOURCE,
+        code_challenge_method: "S256",
+        code_challenge: "a".repeat(43),
+        scope: offered
+          ? "mcp:read mcp:cancel mcp:fonts:prepare"
+          : "mcp:read mcp:cancel",
+      });
+      const page = await app.request("/oauth/authorize?" + query.toString(), {
+        headers: {
+          Host: "latex.example.com",
+          "Cf-Access-Jwt-Assertion": "access-jwt",
+        },
+      });
+      const html = await page.text();
+      expect(html).toContain("allow_cancel");
+      expect(html).not.toContain("allow_delete");
+      expect(html.includes("allow_fonts_prepare")).toBe(offered);
+      expect(html.includes(aiMessages.en.prepareFontsHint)).toBe(offered);
+      const csrf = /name="csrf" value="([^"]+)"/.exec(html)?.[1] ?? "";
+      query.set("csrf", csrf);
+      query.set("decision", "approve");
+      query.set("allow_fonts_prepare", "1");
+      const response = await app.request("/oauth/authorize", {
+        method: "POST",
+        headers: {
+          Host: "latex.example.com",
+          Origin: ORIGIN,
+          Cookie: `test_browser_session=1; oauth_csrf_${csrf}=${csrf}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: query.toString(),
+      });
+      expect(response.status).toBe(offered ? 303 : 400);
+    },
+  );
+
   it("limits an older gateway to its request and rejects approval by a disabled account", async () => {
     const { app, oauth, database } = await createFixture();
     const redirectUri = "https://gateway.example/oauth/renderer/callback";
@@ -422,6 +529,7 @@ describe("Remote MCP HTTP server", () => {
       });
       const html = await page.text();
       expect(html.includes("allow_delete")).toBe(disabled);
+      expect(html).not.toContain("allow_fonts_prepare");
       const csrf = /name="csrf" value="([^"]+)"/.exec(html)?.[1] ?? "";
       const form = new URLSearchParams(query);
       form.set("csrf", csrf);
@@ -443,6 +551,78 @@ describe("Remote MCP HTTP server", () => {
       });
       expect(response.status).toBe(disabled ? 403 : 400);
     }
+  });
+
+  it("names the missing font scope in the localized reply and OAuth challenge", async () => {
+    const { renders } = await createFixture();
+    const identity = {
+      userId: "user_test",
+      scopes: ["mcp"],
+      locale: "ja",
+      resource: RESOURCE,
+    } as const;
+    // Exercise only the failure formatter. No font tool is registered.
+    const reply = await execute("search_fonts", identity, renders, 30, () => {
+      requirePersonalFontPreparation(identity, {
+        ownerUserId: identity.userId,
+        scope: "private",
+        thirdParty: false,
+      });
+      return Promise.resolve({});
+    });
+    expect(reply.isError).toBe(true);
+    expect(reply._meta?.["mcp/www_authenticate"]).toEqual([
+      expect.stringContaining('scope="mcp:fonts:prepare"'),
+    ]);
+    for (const part of [
+      "mcp:fonts:prepare",
+      aiMessages.ja.prepareFontsScope,
+      aiMessages.ja.missingPermission,
+    ])
+      expect(reply.structuredContent).toMatchObject({
+        error: {
+          code: "INSUFFICIENT_SCOPE",
+          message: expect.stringContaining(part) as unknown,
+        },
+      });
+  });
+
+  it("advertises personal font consent without including it in legacy access", async () => {
+    const { app, oauth } = await createFixture();
+    for (const path of [
+      "/.well-known/oauth-authorization-server",
+      "/.well-known/oauth-protected-resource/mcp",
+    ]) {
+      const metadata = await app.request(path, {
+        headers: { Host: "latex.example.com" },
+      });
+      expect(await metadata.json()).toMatchObject({
+        scopes_supported: expect.arrayContaining([
+          "mcp",
+          "mcp:fonts:prepare",
+        ]) as unknown,
+      });
+    }
+    const legacy = issueAccessToken(oauth);
+    expect(oauth.verifyAccessToken(legacy).scopes).toEqual(["mcp"]);
+    const token = issueAccessToken(oauth, "user_test", "mcp:fonts:prepare");
+    const listing = await mcpRequest(app, token, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/list",
+    });
+    assertCatalogHeadroom(listing);
+    assertToolListingMetadata(listing.result);
+    assertFactualDescriptions(listing.result);
+    expect(listing.result.tools?.map((tool) => tool.name)).toEqual([
+      "get_profile",
+    ]);
+    const denied = await callTool(app, token, 2, "get_authoring_guide", {
+      topic: "remote",
+    });
+    expect(denied.result.structuredContent).toMatchObject({
+      error: { code: "INSUFFICIENT_SCOPE" },
+    });
   });
 
   it("uses the shared operation scopes for the complete wire catalogue", async () => {
@@ -534,8 +714,34 @@ describe("Remote MCP HTTP server", () => {
       const reply = parseJsonRpcResponse(wire);
       assertCatalogHeadroom(reply, wire);
       assertToolListingMetadata(reply.result);
-      if (locale === "en") assertFactualDescriptions(reply.result);
+      assertFactualDescriptions(reply.result);
       const { result } = reply;
+      const render = result.tools?.find(({ name }) => name === "create_render");
+      expect(render?.description).toMatch(
+        /^.{0,24}inlineSource.{0,50}outputs.*PDF.*sourceId.*sourceRef/,
+      );
+      expect(render).toMatchObject({
+        description: mcpText(locale, "createOneRenderFromSmallInline"),
+        inputSchema: {
+          additionalProperties: false,
+          properties: {
+            inlineSource: {
+              description: mcpText(locale, "renderInlineSource"),
+            },
+            outputs: { description: mcpText(locale, "renderOutputs") },
+          },
+        },
+      });
+      expect(mcpText(locale, "renderInlineSource")).toMatch(
+        /^inlineSource(?=.*65[,. ]536).*UTF-8.*create_source/,
+      );
+      expect(mcpText(locale, "renderOutputs")).toMatch(
+        /^outputs.*\["pdf"\].*pdf.*svg/,
+      );
+      const fonts = result.tools?.find(({ name }) => name === "search_fonts");
+      expect(fonts?.description).toContain("check.diagnosis");
+      expect(fonts).toHaveProperty("inputSchema.properties.check");
+      expect(JSON.stringify(fonts)).toContain("missingCodePoints");
       expect(result.tools?.map(({ name }) => name).sort()).toEqual(
         Object.keys(rendererMcpToolPolicies).sort(),
       );
@@ -1380,15 +1586,27 @@ describe("Remote MCP HTTP server", () => {
     });
   });
 
-  it.each(["Source", "PDF"])(
-    "applies the 30-second download deadline to a hosted %s attachment",
-    async (kind) => {
+  it.each([
+    { kind: "Source", setting: "30000", expected: 30000 },
+    { kind: "PDF", setting: "30000", expected: 30000 },
+    { kind: "Source", setting: undefined, expected: 45000 },
+    { kind: "PDF", setting: undefined, expected: 45000 },
+    { kind: "ZIP", setting: "1234", expected: 1234 },
+  ])(
+    "applies the hosted $kind deadline with setting $setting",
+    async ({ kind, setting, expected }) => {
+      vi.stubEnv("REMOTE_MCP_ATTACHMENT_TIMEOUT_MS", setting);
       vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "https://files.example.test");
       const { renders } = await createFixture();
       const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
       const file = {
         file_id: "file-test",
-        file_name: kind === "PDF" ? "test.pdf" : "main.tex",
+        file_name:
+          kind === "PDF"
+            ? "test.pdf"
+            : kind === "ZIP"
+              ? "test.zip"
+              : "main.tex",
         download_url: "https://files.example.test/file",
       };
       const deadline = new AbortController();
@@ -1406,12 +1624,16 @@ describe("Remote MCP HTTP server", () => {
       const result =
         kind === "PDF"
           ? renders.requestAttachedPdfInspection(identity, file, key)
-          : renders.importSourceAttachment(identity, { files: [file] }, key);
+          : renders.importSourceAttachment(
+              identity,
+              kind === "ZIP" ? { file } : { files: [file] },
+              key,
+            );
       await expect(result).rejects.toMatchObject({
         code: "ATTACHMENT_UNAVAILABLE",
         status: 409,
       });
-      expect(timer).toHaveBeenCalledWith(30_000);
+      expect(timer).toHaveBeenCalledWith(expected);
       expect(download.mock.calls[0]?.[5]?.reason).toBe(error);
     },
   );
@@ -1419,6 +1641,9 @@ describe("Remote MCP HTTP server", () => {
   it.each(["Source", "PDF"])(
     "stops staged %s reads and publication, then retries the same chunks and key",
     async (kind) => {
+      vi.stubEnv("REMOTE_MCP_MAX_ATTACHMENT_IMPORTS", "2");
+      vi.stubEnv("REMOTE_MCP_ATTACHMENT_TIMEOUT_MS", "30000");
+      vi.stubEnv("PDF_MAX_UPLOADS_PER_USER", "1");
       const { database, storage, renders } = await createFixture();
       const identity = { userId: "user_test", scopes: ["mcp:render"] as const };
       const idempotencyKey = "cancel-staged-attachment";
@@ -2633,12 +2858,12 @@ describe("Remote MCP HTTP server", () => {
       expect(consent.status).toBe(200);
       expect(consent.headers.get("Cache-Control")).toContain("no-transform");
       expect(consent.headers.get("Content-Security-Policy")).toBe(
-        `default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self' https:${loopbackSource}; frame-ancestors 'none'`,
+        `default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self' https:${loopbackSource}; frame-ancestors 'none'`,
       );
-      // Only the shared local brand icon and stylesheet may load on this form.
+      // Only the shared local brand icon, fonts and stylesheets may load on this form.
       const html = await consent.text();
       expect(html).toContain(
-        '<header class="top full"><a class="brand" href="/"><img src="/favicon.svg" width="22" height="22" alt="" referrerpolicy="no-referrer">LaTeX Renderer</a>',
+        '<header class="top full"><a class="brand" href="/"><img src="/favicon.svg" width="22" height="22" alt="" referrerpolicy="no-referrer"><bdi>LaTeX Renderer</bdi></a>',
       );
       expect(html).toContain('method="post" action="/oauth/authorize"');
       expect(html.match(/<img\b[^>]*>/gi)).toEqual([
@@ -2651,7 +2876,11 @@ describe("Remote MCP HTTP server", () => {
         `<div class="top-end consent-account">${icon("account")}<bdi>Remote User</bdi></div></header>`,
       );
       expect(html).not.toMatch(/access-jwt|access-subject|user@example.test/);
+      expect(html).toContain('<bdi dir="ltr">latex.example.com</bdi>');
       expect(html.match(/<link\b[^>]*>/gi)).toEqual([
+        '<link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg">',
+        '<link rel="apple-touch-icon" href="/favicon.svg">',
+        `<link rel="stylesheet" href="${fontStylesheet}">`,
         '<link rel="stylesheet" href="/assets/styles.css">',
       ]);
       expect(html).not.toMatch(/<script|<style|<base|style="/);
@@ -6347,7 +6576,11 @@ describe("Remote MCP HTTP server", () => {
                 id: "claim",
                 nonce: "nonce",
                 expiresAt: Date.now() + 60_000,
-                scopes: ["mcp:read", "mcp:cancel"],
+                scopes: [
+                  "mcp:read",
+                  "mcp:cancel",
+                  ...(fields.code === "55555555" ? ["mcp:fonts:prepare"] : []),
+                ],
                 ...(fields.code === "33333333"
                   ? {
                       clientId: "opaque-client",
@@ -6401,6 +6634,18 @@ describe("Remote MCP HTTP server", () => {
       expect(await post({ code: "22222222" })).toContain(
         messages.connectionUnavailable,
       );
+      const withFonts = await post({ code: "55555555" });
+      expect(withFonts).toContain(messages.cancelScope);
+      expect(withFonts).toContain("allow_fonts_prepare");
+      expect(withFonts).toContain(messages.prepareFontsScope);
+      expect(withFonts).toContain(messages.prepareFontsHint);
+      expect(
+        await post({
+          action: "approve",
+          claim: "claim",
+          allow_fonts_prepare: "true",
+        }),
+      ).toContain(messages.invalidRequest);
       const review = await post({ code: "12345678" });
       expect(review).toContain(
         `${messages.requestedBy}</dt><dd><strong>client.example.org</strong>`,
@@ -6412,6 +6657,20 @@ describe("Remote MCP HTTP server", () => {
       expect(review).toContain(messages.cancelHint);
       expect(review).not.toContain(messages.deleteHint);
       expect(review).not.toContain("allow_delete");
+      expect(review).not.toContain("allow_fonts_prepare");
+      expect(review).not.toContain(messages.prepareFontsScope);
+      expect(review).not.toContain(messages.prepareFontsHint);
+      expect(review).toContain(`<dt>${messages.connectionServer}</dt>`);
+      expect(review).toContain(
+        `value="approve">${messages.approve}</button><a class="btn" href="/oauth/relay">${messages.denyConnection}</a>`,
+      );
+      expect(
+        await post({
+          action: "approve",
+          claim: "claim",
+          allow_fonts_prepare: "1",
+        }),
+      ).toContain(messages.invalidRequest);
       expect(
         await post({ action: "approve", claim: "claim", allow_delete: "1" }),
       ).toContain(messages.invalidRequest);
@@ -6705,6 +6964,19 @@ describe("Remote MCP HTTP server", () => {
       "test",
       new Date().toISOString(),
     );
+    const probeScopes = {
+      scopes: [...scopes, "mcp:cancel", "mcp:delete", "mcp:fonts:prepare"],
+      operation: {
+        method: "tools/call",
+        name: "check_renderer_availability",
+        arguments: {},
+      },
+    };
+    const httpsProbe = await post(rendererRelayOperationPath, {
+      ...binding,
+      ...probeScopes,
+    });
+    expect(await httpsProbe.json()).toMatchObject({ available: true, scopes });
     expect((await post(rendererRelayRevokePath, {})).status).toBe(200);
     expect(
       (
@@ -6788,6 +7060,31 @@ describe("Remote MCP HTTP server", () => {
         body: JSON.stringify(input),
       });
     const agent = { ...binding, grant };
+    const agentProbe = await postLocal(rendererRelayAgentOperationPath, {
+      ...agent,
+      ...probeScopes,
+    });
+    expect(await agentProbe.json()).toMatchObject({ available: true, scopes });
+    const personal = grants.create(
+      user.id,
+      user.security_version,
+      ["mcp:fonts:prepare"],
+      Date.now(),
+    );
+    for (const profile of [user.id, "other"]) {
+      const verified = await postLocal(rendererRelayAgentOperationPath, {
+        ...binding,
+        grant: personal,
+        scopes: ["mcp:fonts:prepare"],
+        operation: {
+          method: "tools/call",
+          name: "verify_relay_grant",
+          arguments: { profile },
+        },
+      });
+      expect(await verified.json()).toBe(profile === user.id);
+    }
+    grants.revoke(personal, user.id);
     expect(
       (
         await postLocal(
@@ -7024,6 +7321,28 @@ describe("Remote MCP HTTP server", () => {
       },
     });
     expect(resource).not.toMatch(/privateMeasurement|123456/);
+  });
+
+  it("rejects latex and output as create_render arguments", async () => {
+    const { app, oauth } = await createFixture();
+    const token = issueAccessToken(oauth);
+    const inputs = [
+      { latex: "test" },
+      { inlineSource: "test", output: ["pdf"] },
+    ];
+    for (const [index, input] of inputs.entries()) {
+      const reply = await callTool(
+        app,
+        token,
+        index + 1,
+        "create_render",
+        input,
+      );
+      expect(reply.result).toMatchObject({
+        isError: true,
+        structuredContent: { error: { code: "INVALID_REQUEST" } },
+      });
+    }
   });
 
   it("uses safe field guidance in Remote MCP and defaults only the document check engine", async () => {
@@ -12645,6 +12964,14 @@ function remoteFixtureServices(
         renders,
         "0.2.0",
         (userId) => database.users.displayLocale(userId) ?? "en",
+        createRemotePersonalFonts(
+          {
+            database,
+            storageRoot: storage,
+            maxUserStorageBytes: 1024 * 1024 * 1024,
+          },
+          publicOrigin,
+        ),
       ),
       publicOrigin,
     });

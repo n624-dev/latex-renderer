@@ -8,6 +8,75 @@ stdout are terminals. With redirected streams, specify a subcommand.
 
 `users get <id>` includes the effective storage and active Job limits, their sources and usage. The terminal menu shows a table. For `max_user_active_jobs` and `max_user_storage_bytes`, select `system config set` or `reset` and specify `--user <id>`. Leaving that field empty changes the whole server. See [account limits](../ADMIN_GUIDE.md#set-limits-for-one-user).
 
+## Terminal selection and server approval
+
+The document CLI and the server launcher have separate prompts. Neither changes Admin API permissions.
+With both input and output on a terminal, omit the ID in `n624-latex jobs download`, `get`, `cancel`, `delete`, `retry`, `retry-svg` or `manifest`. Move `>` with the up and down arrows and press Enter, or type a menu number. Long lists scroll. Names, local dates and translated statuses line up in columns. A short ID distinguishes matching names and dates on the same page. Choose More to load the next page. Esc or Ctrl+C cancels the current selection. In the menu, Jobs then Download opens recent jobs directly.
+
+The same controls select a project before its saved revision, or a source for `source get` and `source download`. If a key cannot list targets, enter a known ID. The service still checks access and availability. Check the name and date before confirming permanent deletion. For a supplied ID, deletion still requires `--yes`. Keep any required plan hash and version arguments.
+
+On the server, omit `--approval` in a terminal to review the plan for `ai https enable`, `ai https disable`, `config apply`, `ticket-keys rotate` or `ticket-keys remove`. Supply the same change options, including the required key change reason. Only a line containing exactly `y` approves. For `restore apply ARCHIVE`, type the exact archive name instead. The interactive review hides the approval value. Each operation rechecks it against the reviewed content before making changes. If the plan changes, review it again. OIDC, hostname changes and returns, and ingress policy retain their own confirmation steps.
+
+Scripts should supply IDs and approvals explicitly. Redirecting either stream or requesting JSON with `--json` or `--format json` disables these prompts. Without an approval, HTTPS and ticket key operations then return their preview, while configuration and restore apply reject the request. Piped secrets still require a separate preview and approval.
+
+## Select an admin target
+
+With both streams on a terminal, omit the ID for users, sign-in requests, external identities, service accounts, API keys, jobs, sources, ticket key revocation, font update preferences, notifications and TeX operations. The numbered admin menu uses the same selector. Keep required options such as `--reason` and `--output`. For `update operation`, supply the ID from the update request. The update service has no history endpoint.
+
+For `api-keys create`, choose an active service account and enter a name. The rendering preset grants `render:create` and `render:read:own`. Use advanced selection for individual render or admin scopes. Review the account, name and scopes before confirming. The picker shows the key state and uses the service account ID if its name is unavailable. `api-keys get` includes expired and revoked keys. `api-keys revoke` includes expired keys until revoked. Only active keys are offered for rotation. `api-keys rotate` immediately invalidates the old value. Use a private terminal and save the new value when it appears. It is shown only once.
+
+When selecting a target, check its name and details before typing lowercase `y`. Supplying `--yes` before selecting a target does not confirm that selection. With explicit IDs, continue using the documented flags. If listing returns HTTP 403, enter a known ID. If the target lookup also returns 403, check the displayed ID before confirming. Other lookup errors, mismatched IDs and ineligible targets stop the operation. The server still checks write permission and target state.
+
+For `system apply-retention`, omit `--plan-hash` to review the same kind, account and cursor. For `backup retention set`, specify all three limits before `set` and omit `--preview-token`. Review the limits and permanent deletions. Only `y` submits the internal plan hash or preview token for the displayed plan. A stale plan requires a new review. The first server policy also supports review by omitting `--confirm` from `server config backup-retention`.
+
+To obtain an approval for a script, specify the archive in `server restore preview ARCHIVE`. Omit the archive in `server restore preview` or `server restore apply` to select by time, byte size and filename. Apply still requires the exact filename. After an interruption, select `RECOVER` in the setup restore menu and type `RECOVER` to confirm. Recovery is available even when the archive list cannot load. Omit the key ID in `server ticket-keys remove --reason TEXT` to select a removable key. Active and waiting keys are shown separately.
+
+## Review font updates
+
+`system font-updates --json` makes one `GET /system/font-updates` with
+`admin:system:read`. There is no account selector. The result is the
+[Admin snapshot](font-supply-contract.md#b22-administration-snapshot).
+Provider IDs identify existing targets, including unavailable sources. The CLI cannot select a download source. Fonts owned by regular users are excluded from weekly updates.
+`truncated` and each `historyTruncated` flag mean older entries were omitted.
+Text shows the ten-target limit once if needed and the ten-operation limit
+only on each shortened history.
+JSON preserves `failure` and the optional `cancellationReason`. Text output
+explains a storage change only when the reason is `storage_changed`.
+JSON keeps `retired: true` only when present. Text keeps the success status
+and explains why you cannot roll back to the removed version.
+Each target may include `retirement`. Text labels the fixed collection value once
+per reporting target. It cannot establish current retirement activity.
+When `lastDeferral` is present and non-null, text also shows
+the past reason and UTC time. JSON preserves the fixed reason code and
+millisecond timestamp. For `upload_protection_unknown`, text explains that
+the server could not confirm the backup had finished reading fonts.
+An upload in progress or a failed upload does not block retirement.
+Missing data makes no safety claim.
+Use `--format text` for a localized summary. Check `notifications list`
+separately for visible notices. No notice is marked seen by this command.
+
+`system set-font-updates 1 --expected-revision 0 --enabled on --normal-updates on --security-updates off --reason Review --yes`
+makes one `PATCH /system/font-updates` with `admin:system:write`. Replace
+the ID, revision and audit reason. All options are required. Use decimal
+integers and `on` or `off`. The CLI checks the returned ID, next revision,
+saved choices and fixed compatibility fields before printing. Saving starts
+no update. [Weekly checks](font-fetch.md#update-authorization) require permission to
+download from the source and both the target and normal updates enabled by
+its owner. Security updates alone do not qualify.
+After a conflict or uncertain response, read again. See [target preferences](font-supply-contract.md#b15b22-target-preferences).
+
+## Review a Fontsource pause after restore
+
+`system status` includes `fontsourcePaused: true` only during the pause.
+`system preview-fontsource` posts an empty object to `/system/fontsource/preview`.
+Read the localized `message` and keep the returned `previewToken` for this
+review. [Confirm once](../CLI_GUIDE.md#fontsource-after-restore) with
+`system confirm-fontsource --preview-token TOKEN --yes`. This sends only
+`previewToken` to `POST /system/fontsource/confirm` with the same key.
+Both steps require `admin:system:write`. Success returns
+`{"fontsourcePaused":false}`. After an interrupted request, read status.
+Never replay an approval automatically.
+
 ## Apply shorter retention periods to existing data
 
 Both commands use `POST /system/retention`. Set the shell variable `USER_ID` to
@@ -177,6 +246,14 @@ if pruning failed. Always check the exit code before using stdout.
   received, check `tex status` or `update status` before another submission.
 - `backup create/verify` returns the current controller status. Check
   `backup status` for completion, including after a lost response.
+  Text output shows a pending check when the key returns. In JSON,
+  `verification` describes the systemd unit and can reflect an older run.
+  Use `verificationOutcome` for the newest completed archive. An omitted
+  outcome gives no evidence of success or failure. In
+  `automaticVerification`, `disabled` means the automatic trigger is off.
+  With `unknown`, check the installed Updater before relying on automatic
+  checks. Manual verification remains available if the unit is loaded and
+  the key is present.
   `worker drain` is tracked with `worker status`. For queued render, retry,
   and cancellation work, use `jobs get <id>` with the returned or affected
   Job ID. `update refresh` can start an automatic update. If its result includes

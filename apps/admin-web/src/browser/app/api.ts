@@ -1,5 +1,6 @@
 import { requestError } from "../request-error.js";
 import { loginLink, recordSignIn } from "../login-link.js";
+import { redirectSessionError } from "../session-gate.js";
 import {
   sessionRecovery,
   sessionMatches,
@@ -21,6 +22,10 @@ export type Fetcher = (
 // Importers read the current token. Only this module changes it.
 export let csrfToken = "";
 export let recoverSession: SessionRecovery;
+
+export function renewCsrfToken(token: string): void {
+  csrfToken = token;
+}
 
 export function clearCsrfToken(): void {
   csrfToken = "";
@@ -114,7 +119,16 @@ export async function establishSession(fetcher: Fetcher) {
     !session.csrfToken
   )
     throw new Error(session.error?.message ?? appMessage("couldNotSignIn"));
-  const me = (await json(fetcher, "/app/api/v1/me")) as {
+  let profile: unknown;
+  try {
+    profile = await json(fetcher, "/app/api/v1/me");
+  } catch (error) {
+    if (redirectSessionError(error)) return false;
+    throw error;
+  }
+  if (!profile || typeof profile !== "object" || Array.isArray(profile))
+    throw new Error(appMessage("couldNotSignIn"));
+  const me = profile as {
     isAdmin: boolean;
     displayName?: string;
     role?: string;
@@ -241,7 +255,7 @@ export function parseRender(value: unknown) {
   };
 }
 
-export async function retryWholeJob(fetcher: Fetcher, id: string, key: string) {
+export async function retryTicket(fetcher: Fetcher, id: string, key: string) {
   const value = await json(
     fetcher,
     `/app/api/v1/jobs/${encodeURIComponent(id)}/retry`,
@@ -257,6 +271,10 @@ export async function retryWholeJob(fetcher: Fetcher, id: string, key: string) {
     retry.jobId === id
   )
     throw new Error(appMessage("invalidResponseWhenStartingConversion"));
+  return retry;
+}
+export async function retryWholeJob(fetcher: Fetcher, id: string, key: string) {
+  const retry = await retryTicket(fetcher, id, key);
   location.assign(`/app/jobs/${encodeURIComponent(retry.jobId)}/`);
 }
 

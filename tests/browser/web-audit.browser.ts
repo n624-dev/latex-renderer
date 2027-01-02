@@ -1,4 +1,7 @@
-import { checkScreenSpacing } from "../helpers/browser-layout.js";
+import {
+  checkScreenSpacing,
+  checkTextReflow,
+} from "../helpers/browser-layout.js";
 import { expect, it } from "vitest";
 import {
   openScreen,
@@ -11,6 +14,47 @@ import { jobId } from "../fixtures/accessibility-answers.js";
 
 const open = useScreenFixture();
 const t = adminCatalog("en");
+it.each([
+  "login",
+  "recovery",
+  "expired login",
+  "login: request",
+  "login: waiting",
+  "login: declined",
+  "login: full",
+])("keeps all four English links in complete rows on %s", async (name) => {
+  const { page, origin } =
+    name === "recovery" ? await open() : await openScreen(open, name, "en-US");
+  try {
+    if (name === "recovery")
+      await page.goto(origin + "/login/recovery/?locale=en");
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 850 });
+      const links = await page.locator(".auth .links a").evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { top, left, right, width, height } =
+            node.getBoundingClientRect();
+          return { top, left, right, width, height };
+        }),
+      );
+      expect(links).toHaveLength(4);
+      for (const link of links) {
+        expect(link.left).toBeGreaterThanOrEqual(0);
+        expect(link.right).toBeLessThanOrEqual(width);
+        expect(links.filter((other) => other.top === link.top)).toHaveLength(
+          width === 320 ? 2 : 4,
+        );
+        if (width <= 390) {
+          expect(link.width).toBeGreaterThanOrEqual(44);
+          expect(link.height).toBeGreaterThanOrEqual(44);
+        }
+      }
+    }
+  } finally {
+    await page.close();
+  }
+});
+
 it.each(["/app/", "/admin/"])(
   "only links to an available code entry page on %s",
   async (path) => {
@@ -103,6 +147,95 @@ it.each(["admin: rotate API key", "admin: revoke API key"])(
   },
 );
 
+it.each([
+  ["ja-JP", "Etc/GMT-9", "日時はGMT+9", "2026/12/26 21:00", "2027/01/02 18:00"],
+  [
+    "en-US",
+    "UTC",
+    "Times in UTC",
+    "12/26/2026, 12:00 PM",
+    "01/02/2027, 09:00 AM",
+  ],
+] as const)(
+  "shows one time zone per page and approval dialog in %s",
+  async (locale, zone, label, requested, retry) => {
+    const { page, origin } = await open(
+      screens["admin: approve"]?.answers,
+      locale,
+      zone,
+    );
+    try {
+      const lang = new Intl.Locale(locale).language;
+      await page.goto(origin + "/admin/users/?locale=" + lang);
+      await page.locator("[data-review]").click();
+      const dialog = page.locator("dialog[open]");
+      await dialog.locator("time").waitFor();
+      expect(await page.locator("#admin-title + .tz").allInnerTexts()).toEqual([
+        label,
+      ]);
+      expect(await dialog.locator(".tz").allInnerTexts()).toEqual([label]);
+      expect(
+        (await dialog.locator("time").innerText()).replace(/\s/g, " "),
+      ).toBe(requested);
+      expect(
+        (await page.locator(".pending-requests").innerText()).replace(
+          /\s/g,
+          " ",
+        ),
+      ).toContain(requested);
+      await page.route("**/auth/request", (route) =>
+        route.fulfill({
+          json: { state: "cooldown", retryAt: "2027-01-02T09:00:59Z" },
+        }),
+      );
+      await page.goto(origin + "/login/?request=1&locale=" + lang);
+      await page.locator('[data-request-state="cooldown"]').waitFor();
+      expect(await page.locator(".login-panel .tz").allInnerTexts()).toEqual([
+        label,
+      ]);
+      expect(
+        (await page.locator("#login-message").innerText()).replace(/\s/g, " "),
+      ).toContain(retry);
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+it("shows which offset a local expiry uses when the clock repeats", async () => {
+  const screen = screens["admin: issue API key"];
+  if (!screen) throw new Error("Missing issue screen");
+  const { page, origin } = await open(
+    screen.answers,
+    "en-US",
+    "America/New_York",
+  );
+  try {
+    await page.setViewportSize({ width: 320, height: 850 });
+    await page.goto(origin + screen.path);
+    await page.locator(screen.ready).first().waitFor();
+    await screen.prepare?.(page);
+    const dialog = page.locator("dialog[open]");
+    const field = dialog.locator('input[name="expiresAt"]');
+    const zone = dialog.locator(".tz");
+    expect(await zone.innerText()).toBe(
+      "Times in ① EST (GMT-5), ② EDT (GMT-4)",
+    );
+    expect(await field.getAttribute("aria-describedby")).toBe(
+      await zone.getAttribute("id"),
+    );
+    for (const [value, mark] of [
+      ["2026-11-01T01:30", "②"],
+      ["2026-11-01T02:30", "①"],
+    ] as const) {
+      await field.fill(value);
+      expect(await dialog.locator("[data-zone-mark]").innerText()).toBe(mark);
+      await checkTextReflow(dialog);
+    }
+  } finally {
+    await page.close();
+  }
+});
 it("names the account search and expiry time zone when issuing a key", async () => {
   const { page } = await openScreen(open, "admin: issue API key");
   try {
@@ -119,7 +252,8 @@ it("names the account search and expiry time zone when issuing a key", async () 
       .locator('label:has([name="expiresAt"])')
       .innerText();
     expect(expiry).toContain(t.expires);
-    expect(expiry).toMatch(/\(.+\)/);
+    expect(expiry).not.toMatch(/\(.+\)/);
+    expect(await dialog.locator(".tz").innerText()).toMatch(/^Times in .+/);
   } finally {
     await page.close();
   }
@@ -167,11 +301,13 @@ it("names failing services and keeps the dashboard action under its text", async
     ).toBe("2");
     await page.goto(origin + "/admin/system/");
     expect(await page.locator(".lead-state").first().innerText()).toContain(
-      t.aiIntegrations + " " + t.unavailable,
+      t.systemIssueState
+        .replace("{name}", t.aiIntegrations)
+        .replace("{state}", t.unavailable),
     );
-    const services = page
-      .locator("details[data-service-list]")
-      .filter({ hasText: t.httpServices });
+    const services = page.locator("details[data-service-list]");
+    expect(await services.count()).toBe(1);
+    expect(await services.locator("summary").innerText()).toContain(t.service);
     expect(await services.locator("h2").count()).toBe(0);
     expect(await services.locator("[data-icon=warning]").innerText()).toBe(
       t.unavailable,
@@ -301,16 +437,43 @@ it.each([
       },
     });
     try {
-      await page.goto(origin + "/admin/audit-logs/");
-      const row = page.locator("#audit-table tbody tr");
+      const row = page.locator("#audit-table tbody tr:not(.audit-changes)");
+      for (const locale of ["ja", "en"] as const) {
+        const labels = adminCatalog(locale);
+        await page.goto(origin + "/admin/audit-logs/?locale=" + locale);
+        const changes = page.locator("#audit-table tr + .audit-changes");
+        await changes.waitFor();
+        expect(await page.locator("#audit-table th").allTextContents()).toEqual(
+          [
+            labels.auditEvent,
+            labels.result,
+            labels.actor,
+            labels.target,
+            labels.date,
+            labels.actions,
+          ],
+        );
+        expect(await row.locator("td.main").textContent()).not.toContain("→");
+        expect(await changes.locator("strong").innerText()).toBe(
+          labels.auditChanges,
+        );
+        expect(await changes.locator("dt").allTextContents()).toEqual([
+          labels.projectOutputMode,
+          labels.pinningSetting,
+        ]);
+        expect(await changes.locator("dd").allTextContents()).toEqual([
+          `${labels.finalOnly} → ${labels.latestSuccess}`,
+          `${labels.storageYes} → ${labels.storageNo}`,
+        ]);
+        for (const width of [1280, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          expect(
+            await changes.evaluate((el) => el.scrollWidth <= el.clientWidth),
+          ).toBe(true);
+          expect(await row.locator("summary").isVisible()).toBe(true);
+        }
+      }
       await row.locator("summary").click();
-      const action = await row.locator("td.main").textContent();
-      expect(action).toContain(
-        `${t.projectOutputMode}: ${t.finalOnly} → ${t.latestSuccess}`,
-      );
-      expect(action).toContain(
-        `${t.pinningSetting}: ${t.storageYes} → ${t.storageNo}`,
-      );
       await row.locator("[data-log]").click();
       const dialog = page.locator("dialog[open]");
       await dialog.locator("dl").waitFor();
@@ -389,7 +552,7 @@ it("shows the setting change and reason with the original record still available
 });
 
 it.each([
-  "admin: render",
+  "app: render options",
   "editor: conflict",
   "editor: search",
   "app: source",
@@ -425,14 +588,48 @@ it.each([
       ]);
     }
     await screen.prepare?.(page);
-    if (name === "admin: render") {
-      await page.locator("#render-start-hint").waitFor();
-      expect(await page.locator("#render-start-hint").innerText()).toBe(
-        t.chooseRenderKey,
+    if (name === "app: render options") {
+      expect(await page.locator("#render-target").inputValue()).toBe("");
+      expect(
+        await page
+          .locator('#render-target option[value="key-active"]')
+          .getAttribute("aria-label"),
+      ).toBe("Name: Active — Owner: Owner — Service account: Integration");
+      expect(await page.locator("#render-now,#batch-limits").count()).toBe(0);
+      await page.locator("#render-target").selectOption("key-active");
+      expect(await page.locator("#result-owner").innerText()).toContain(
+        "Owner",
+      );
+      expect(
+        await page.locator("#render-target option:checked").textContent(),
+      ).toBe("Active (Owner, Integration)");
+      expect(await page.locator("#app-output-summary dd").innerText()).toBe(
+        "Owner",
+      );
+      const form = page.locator("#app-render-form");
+      const options = page.locator("#app-render-options > summary");
+      const attribution = "Result owner";
+      expect(await form.innerText()).not.toContain("Results belong to");
+      expect((await form.innerText()).split(attribution)).toHaveLength(2);
+      await options.click();
+      expect(await page.locator("#render-target").isHidden()).toBe(true);
+      expect(await page.locator("#app-output-summary").innerText()).toContain(
+        attribution,
+      );
+      expect(await page.locator("#result-owner").innerText()).toBe("Owner");
+      await options.click();
+      await page.locator("#render-target").selectOption("");
+      expect(await page.locator("#result-owner").textContent()).toBe("");
+      expect(await form.innerText()).not.toContain(attribution);
+      expect(await page.locator("#app-output-summary dt").count()).toBe(3);
+      await page.locator("#render-target").selectOption("key-active");
+      expect((await form.innerText()).split(attribution)).toHaveLength(2);
+      expect(await page.locator("#app-upload-source").innerText()).toBe(
+        t.registerInputFiles,
       );
       expect(
         await page
-          .locator(".render-selection-row")
+          .locator("#app-entrypoints .check")
           .first()
           .evaluate((el) => {
             const box = el.querySelector("input"),
@@ -502,6 +699,11 @@ it.each([
         t.stableChannel,
       );
     } else {
+      const labels = page
+        .locator(".engine-table tbody tr")
+        .first()
+        .locator('td .phone-only[aria-hidden="true"]:visible');
+      expect(await labels.allTextContents()).toEqual(["PDF", "SVG"]);
       expect(
         await page
           .locator(".engine-table .st")
@@ -509,6 +711,7 @@ it.each([
           .evaluate((el) => getComputedStyle(el).columnGap),
       ).toBe("6px");
       await page.setViewportSize({ width: 1440, height: 850 });
+      expect(await labels.count()).toBe(0);
       const lines = await page
         .locator(".engine-table tbody tr")
         .first()
@@ -516,6 +719,7 @@ it.each([
         .evaluateAll((cells) =>
           cells.map((el) => getComputedStyle(el).borderTopColor),
         );
+      expect(lines).toHaveLength(3);
       expect(new Set(lines).size).toBe(1);
     }
   } finally {
@@ -600,3 +804,74 @@ it("keeps each permission value below its name on phones", async () => {
     await page.close();
   }
 });
+
+for (const role of ["owner", "admin"])
+  it(
+    "limits backup growth in audit results for " + role,
+    async ({ annotate }) => {
+      const event = {
+        id: "end",
+        created_at: "2026-12-30T10:00:00Z",
+        actor_type: "system",
+        target_type: "system",
+        target_id: "backup_create_" + "a".repeat(32),
+        action: "backup.create_requested",
+        result: "failed",
+        outcome: "failed",
+        backupFailure: "data_growth",
+        metadata_json: '{"error":"/private/path"}',
+      };
+      const { page, origin } = await open(
+        {
+          "/admin/api/v1/me": {
+            userId: "user",
+            displayName: "Pat",
+            role,
+            requestCount: 0,
+          },
+          "/admin/api/v1/audit-logs": {
+            items: [
+              {
+                id: "start",
+                created_at: "2026-12-30T09:55:00Z",
+                actor_type: event.actor_type,
+                action: event.action,
+                target_type: event.target_type,
+                target_id: event.target_id,
+                result: "requested",
+                outcome: "failed",
+                completion: event,
+              },
+            ],
+            total: 1,
+            page: 1,
+            pageSize: 50,
+            totalPages: 1,
+          },
+        },
+        "ja-JP",
+      );
+      try {
+        await page.goto(origin + "/admin/audit-logs/?locale=ja");
+        const result = page.locator("#audit-table tbody .state");
+        expect(await result.innerText()).toBe(
+          role === "owner" ? "失敗 (実行中にデータが増えた)" : "失敗",
+        );
+        expect(
+          await page
+            .locator('#audit-filter [name="outcome"] [value="failed"]')
+            .innerText(),
+        ).toBe("失敗");
+        expect(await page.locator("#audit-table").innerText()).not.toMatch(
+          /data_growth|private|backup_create_/,
+        );
+        if (process.env.CI && role === "owner")
+          await annotate("Backup failure in audit history", {
+            body: await page.screenshot({ fullPage: true }),
+            contentType: "image/png",
+          });
+      } finally {
+        await page.close();
+      }
+    },
+  );

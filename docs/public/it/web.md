@@ -4,10 +4,10 @@ category: Applicazione web
 title: Convertire documenti nel browser
 description: Crea un PDF da un file TeX o ZIP e consulta i risultati delle conversioni precedenti.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "813a6cf45bcc"
-translatedFrom: "c5350b2aeec2"
+revision: "b8ec9b7d924e"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Creare un PDF nel browser {#ブラウザでpdfへ変換}
@@ -28,9 +28,27 @@ Scegli una cartella o uno ZIP e premi **Carica senza convertire** per salvare un
 
 Il limite di tre processi include quelli con stato sconosciuto. Se ci sono documenti in attesa, scegli **Invia di nuovo** al ripristino della connessione. Il browser riprende a controllare i processi accettati.
 
-Per usare un motore diverso da LuaLaTeX, selezionalo in **Destinazione e opzioni di output → Motore**. L’[ambiente di rendering](/app/environment/) mostra i motori disponibili e le verifiche di PDF, SVG e posizioni degli SVG. pLaTeX e upLaTeX richiedono la collezione giapponese sul server.
+Se converti più documenti separatamente sul telefono, apri **Altre azioni** nella riga della conversione non riuscita e seleziona **Scegli file corretti**.
 
-**[Font aggiuntivi](/app/fonts/)** — Indica versione, nome e testo completo della licenza al caricamento. Scegli i font nelle opzioni di conversione o al salvataggio di una revisione nell’editor. Solo gli amministratori possono condividerli. Serve LuaLaTeX o XeLaTeX. I font variabili richiedono LuaLaTeX. Fino a 16 file e 64 MiB in totale. Salva la revisione per usare i font nella prossima anteprima. I lavori esistenti mantengono questa versione. Disattivarla blocca le nuove conversioni. Non si può eliminare se un lavoro o una revisione la usa.
+Per usare un motore diverso da LuaLaTeX, selezionalo in **Destinazione e opzioni di output → Motore**. L’[ambiente di rendering](/app/environment/) mostra i motori disponibili e le verifiche di PDF e SVG. pLaTeX e upLaTeX richiedono la collezione giapponese sul server.
+
+**Verifica font** Apri il sorgente caricato o il menu di una revisione salvata. La verifica usa il motore e i font selezionati. Non scarica né sostituisce font. Salva le modifiche in una nuova revisione. **Testo di esempio (facoltativo)** Usa al massimo 32 caratteri. Alcuni, come le emoji, contano doppio. La sola registrazione non conferma il caricamento, la composizione dei glifi o l’incorporamento nel PDF. Controlla il log e il PDF.
+
+**[Caratteri](/app/fonts/)** Controlla lo spazio usato. Seleziona un nome per vedere gli stili, la data di aggiunta e la licenza. Prima di condividere, verifica le restrizioni di incorporamento di ogni stile.
+
+Nella [gestione dei caratteri](/admin/fonts/), espandi una riga degli aggiornamenti automatici per vedere la cronologia di un carattere condiviso che hai aggiunto. Le altre cronologie sono sotto l’elenco. I caratteri degli utenti ordinari sono esclusi dagli aggiornamenti settimanali.
+
+**Se l’eliminazione è stata rinviata** Il server ha conservato la vecchia versione. Prima di riprovare, controllerà se è sicuro eliminarla.
+
+Scegli un’origine consentita. Cerca per nome in Google Fonts e Fontsource. Per Fontsource scegli un sottoinsieme. Si usa la versione più recente in WOFF2. Per GitHub Releases inserisci `owner/repository` e scegli un file. È preselezionata la versione stabile più recente. Il caricamento di file ha un’autorizzazione separata.
+
+Tutti gli stili e le famiglie collegate vengono aggiunti insieme. Scegli i font nelle opzioni di conversione o al salvataggio di una revisione nell’editor. Serve LuaLaTeX o XeLaTeX. I font variabili richiedono LuaLaTeX. Scegli fino a 16 gruppi. Il limite complessivo per tutti gli stili è di 64 file e 64 MiB. Salva la revisione per usare i font nella prossima anteprima. I lavori esistenti mantengono questa versione. Disattivarla blocca le nuove conversioni. Non si può eliminare se un lavoro o una revisione la usa. Dopo aver eliminato un progetto, le sue revisioni non impediscono più di eliminare il font.
+
+Prima di ripetere la conversione, controlla i nomi dei file e le versioni dei caratteri fissati nel risultato o nel menu della cronologia. Il PDF originale resta invariato. Le versioni correnti non sostituiscono quelle non verificabili. I dettagli della conversione mostrano anche la famiglia e lo stile del carattere, se disponibili. Per i caratteri usati nel PDF, consulta i dettagli di produzione.
+
+I font caricati sono privati. Solo gli amministratori possono condividere i propri font. Gli altri utenti possono leggere l’originale tramite TeX. Condividi solo se la ridistribuzione è consentita.
+
+Controlla le condizioni di ogni file prima di condividerlo. Un divieto visualizzato non blocca l’azione. Spetta all’amministratore stabilire se la condivisione è consentita.
 
 ## Modificare un documento nel browser {#ブラウザーで文書を編集する}
 
@@ -57,6 +75,8 @@ All’inizio viene generata solo l’anteprima PNG della prima pagina. Le altre 
 
 ## Aprire documenti e risultati precedenti {#以前の文書や結果を開く}
 
+Gli orari seguono il fuso orario del browser. Se cambia l’ora, confronta il simbolo ① o ② accanto all’orario con i valori sotto il titolo.
+
 - La **[Cronologia](/app/history/)** mostra l’avanzamento e i file prodotti. Puoi riaprire la stessa pagina dei risultati dopo aver chiuso il browser.
 - In **[Progetti](/app/projects/)** trovi documenti e revisioni salvati. Per convertire sorgenti precedenti, apri la revisione e fai clic su **Converti di nuovo**.
 - Apri [Spazio](/app/storage/) nel menu dell’account. I risultati più grandi appaiono per primi. Puoi anche mostrare prima i più recenti o i più vecchi e poi scegliere quali eliminare. Salva prima gli input senza progetto.
@@ -68,7 +88,7 @@ Apri una conversione nella cronologia. I dettagli indicano i tempi delle fasi e 
 
 I nomi, l’incorporamento e i sottoinsiemi dei font del PDF vengono confrontati separatamente dalle versioni registrate fissate per ogni processo. Non si avvia una nuova verifica. I dati mancanti o parziali vengono ignorati.
 
-Il proprietario può vedere motivo e scadenza della conservazione nella conversione e nel progetto. Prima di salvare una modifica, verifica nell’anteprima quanti risultati scadranno subito.
+Il proprietario può vedere motivo e scadenza della conservazione nella conversione e nel progetto. Prima di salvare scegli **Verifica modifiche**. Confronta la scadenza attuale e quella nuova del risultato interessato. Se alcuni risultati scadono subito, ne viene indicato il numero.
 
 Apri il progetto per le nuove conversioni o i dettagli di un singolo risultato non protetto. In **Conservazione (ore)** inserisci un numero intero entro il limite oppure scegli **Eredita durata**. Il risultato eredita la durata del progetto. La pagina di archiviazione impedisce di eliminare versioni finali e risultati conservati separatamente.
 

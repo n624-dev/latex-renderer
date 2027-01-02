@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: LaTeX Renderer’ı kendi sunucunuzda işletme
 description: Desteklenen bir yapılandırma seçin, ana makineyi hazırlayın ve hizmeti güncelleme ve yedeklemeleriyle birlikte kurun.
 navOrder: 63
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "d4d2e3ab9877"
-translatedFrom: "d4e91e101993"
+revision: "1ab4a97744c7"
+translatedFrom: "c6bf33bd1db8"
 ---
 
 ## Kurulum seçenekleri {#現在の提供状況}
@@ -77,12 +77,12 @@ Updater için 4 GiB boş alan ayırın. Yedekleri yüklüyorsanız `BACKUP_UPLOA
 
 ### Kullanıcı kaydetme ve anahtar verme {#利用者と-api-キーの発行}
 
-`/admin/` üzerinde sahip olarak giriş yapabildiğinizde kullanıcıları kaydedin.
+`/admin/` üzerinde sahip olarak giriş yapabildiğinizde kullanıcıları kaydedin. Birden fazla giriş yöntemi varsa önce birini seçin.
 
 - Parolayla giriş için en az 12 karakter girin veya **Parola oluştur** seçeneğini kullanın. Kullanıcıyı oluşturmadan önce **Kopyala** düğmesiyle parolayı kopyalayıp güvenli bir yerde saklayın. Daha sonra parolayı göremezsiniz.
 - **Cloudflare Access / OIDC** — Önce uygulama adresini gönderin. Oturum açınca **Erişim iste** seçeneğini kullanın. **Yönetim → Kullanıcılar** bölümünde kimliği doğrulayın, rolü seçip onaylayın veya reddedin. Mevcut bir kullanıcıyı yalnızca sahip ad veya e-posta ile seçebilir. Bağlantı, hesabın tüm yetkilerini verir. Onaydan sonra tekrar oturum açın. İstek 14 gün geçerlidir. Ret sonrası 7 gün bekleyin. İstekler kapalıysa kullanıcı oluştururken **Tanımlayıcıyla ekle** seçeneğini kullanın.
 - **Web ve Remote MCP.** **Kullanıcılar** bölümünde kullanıcıyı oluşturun, seçilen giriş yöntemi için kimliğini kaydedin ve web uygulamasının URL’sini iletin.
-- **CLI, Local MCP ve HTTP API.** Kullanıcıyla ilişkili bir hizmet hesabı oluşturun. **API anahtarları → API anahtarı ver** bölümünde `render:create` ve `render:read:own` kapsamlarıyla bir işleme anahtarı (`lrk_...` önekiyle) verip güvenli bir kanaldan iletin.
+- **CLI, Local MCP ve HTTP API.** Kullanıcıyla ilişkili bir hizmet hesabı oluşturun. **API anahtarları → API anahtarı ver** bölümünde `render:create` ve `render:read:own` kapsamlarıyla bir işleme anahtarı (`lrk_...` önekiyle) verip güvenli bir kanaldan iletin. Hesap devre dışıyken API anahtarları çalışmaz. Hesap yeniden etkinleştirildiğinde, sahibi etkinse süresi dolmamış ve iptal edilmemiş anahtarlar tekrar çalışır.
 
 ### Gizli değeri alınamayan bir API anahtarını yenileme {#発行済み-api-キーのシークレットを受け取れなかった場合}
 
@@ -141,8 +141,9 @@ Doğrulanmış HTTPS kaynaklarını (DNS adları, bağlantı noktası 443) `REMO
 
 Dışarıya bağlanan aracıda dosyaları ağ geçidi alır. `GATEWAY_FILE_ORIGINS` tanımsızsa yalnızca `https://files.oaiusercontent.com` kabul edilir. Boş değer içe aktarmayı kapatır. Doğrulanmış kaynakları virgülle ayırın veya ChatGPT için `GATEWAY_FILE_ORIGINS=*` kullanın. Aynı [erişim kuralları ve istisnalar](#chatgpt-attachments) geçerlidir. Yeniden başlattıktan sonra araçları yenileyip ZIP ve PDF’yi deneyin.
 
+- [Ek sınırları](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Aracı üzerinden aktarım (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - Çağrılar `GATEWAY_MAX_OPERATIONS` (süreç başına 256) ve `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (genellikle profil başına 32) sınırlarını paylaşır. `0` ilgili sınırı kaldırır. İki çağrıyı aşmak için eski `GATEWAY_MAX_OPERATIONS=2` ayarını artırın veya kaldırın.
-- `GATEWAY_QUEUE_WAIT_MS` genellikle 10000 ms beklemeye izin verir. `0` hemen reddeder. `GATEWAY_MAX_QUEUED` (toplam 16) ve `GATEWAY_MAX_QUEUED_PER_PROFILE` (genellikle profil başına 4) kuyruğu sınırlar. Kuyruk dolduğunda veya bekleme süresi sona erdiğinde ağ geçidi `gateway_busy` döndürür.
+- `GATEWAY_QUEUE_WAIT_MS` genellikle 10000 ms beklemeye izin verir. `0` hemen reddeder. `GATEWAY_MAX_QUEUED` (toplam 16) ve `GATEWAY_MAX_QUEUED_PER_PROFILE` (genellikle profil başına 4) kuyruğu sınırlar. Kuyruk dolduğunda veya bekleme süresi sona erdiğinde ağ geçidi `gateway_busy` döndürür. Bu sınır, indirme başlamadan önceki bekleme süresi için de geçerlidir.
 - `GATEWAY_ORDINARY_RESPONSE_BYTES` (varsayılan 160 KiB) üzerindeki yanıtların tamamı `GATEWAY_LARGE_BUDGET_BYTES` (varsayılan 48 MiB) sınırına sayılır. `GATEWAY_MAX_RESPONSE_BYTES` her yanıtı sınırlar (örnekte 24 MiB). Genel sınıra veya profil sınırına (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) ulaşıldığında yeni çağrılar ve HTTPS ile aracı dosya kanalı üzerinden yapılan okumalar bekler. İptal işlemleri devam eder. Yer veya bellek ayıran yanıtlar için boyuttan bağımsız olarak varsayılan teslim süresi, yanıt hazır olduğunda başlayan 60 saniyedir (`GATEWAY_REPLY_DELIVERY_MS`). [Hizmetlerin bellek sınırlarını](#service-memory-limits) ve [tüm ayarları](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md) inceleyin.
 
 `GATEWAY_NATIVE_UPLOADS=off` doğrudan yüklemeyi varsayılan olarak gizler. `test` listedeki profillere, `on` tüm profillere yükleme sunar. İkisi de `mcp:render` gerektirir. Tam yetkiyle varsayılan olarak 74, yükleme açıkken 77 araç sunulur. İndirmeler ve URL’den içe aktarma bağımsızdır.

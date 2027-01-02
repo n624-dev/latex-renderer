@@ -4,19 +4,21 @@ category: Felsökning och säkerhet
 title: Felsökning
 description: Hitta orsaken till problem med inloggning, installation, konvertering och nedladdning.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "f126c0c507ed"
-translatedFrom: "2692697dfa8b"
+revision: "1d58dd3f904f"
+translatedFrom: "ff0af188ed88"
 ---
 
 ## Börja här {#確認する順序}
 
 1. **Kontrollera [tjänstens status](/status/)** för att se om ett allmänt avbrott eller underhåll pågår.
 2. **Kontrollera det befintliga jobbet.** Om konverteringen redan har startat, öppna samma jobb under **Historik** eller kör `n624-latex jobs get <jobId>` i CLI.
-3. **Läs diagnostik och logg.** På webben öppnar du diagnostiken på resultatsidan. I CLI, kontrollera `.render/errors.json` och den detaljerade loggen `.render/compile.log`.
+3. **Läs diagnostik och logg.** På webben öppnar du diagnostiken på resultatsidan. I CLI, kontrollera `.render/errors.json` och den detaljerade loggen `.render/compile.log`. Vid fel i en genererad fil korrigerar du källfilen som anges i diagnostiken.
 
 Öppna [Aviseringar](/admin/notifications/) i administrationsmenyn för att se öppna problem och historik. Siffran visar antalet olästa öppna aviseringar. Följ länken i aviseringen för att undersöka problemet. Att markera den som läst för alla stänger inte problemet.
+
+Endast ägare ser meddelanden om teckensnitt. Tillfälliga fel under de senaste 24 timmarna visas separat från bekräftade skador. Licens och säkerhet kräver granskning. Skador och kompatibilitetsändringar kräver godkänd omkontroll. Automatiska fel kräver ett lyckat nytt försök eller en uttrycklig åtgärd.
 
 Administratörer kan köra `n624-latex admin notifications list` eller välja `notifications` i menyn `n624-latex admin`. Lägg till `--all` för historik. `n624-latex admin notifications get ID` visar detaljer. `n624-latex admin notifications seen ID --yes` markerar aviseringen som läst för alla. Den stängs när problemet är löst. Bara ägare ser aviseringar om säkerhetskopior.
 
@@ -93,6 +95,8 @@ För den publika MCP-gatewayen och agenten kontrollerar du även om `GATEWAY_MAX
 
 Ett jobb som väntar på serverresurser ligger kvar i kön och startar automatiskt när villkoren är uppfyllda. Enbart väntan gör inte att det misslyckas. Du kan avbryta det om du inte längre behöver det.
 
+När Worker är i viloläge och inga jobb väntar är det normalt att den senaste mätningen är gammal. Resurserna mäts igen före nästa konvertering.
+
 Administratörer kan se ouppfyllda villkor, uppmätta och nödvändiga värden samt tidpunkten för mätningen under **Startvillkor** på [sidan System](/admin/system/) eller i `rendering.admission` från `n624-latex admin system status --json`. Undersök värden med dessa kommandon.
 
 ```sh
@@ -104,7 +108,7 @@ df -i
 
 - **Det finns lite ledigt RAM.** Stoppa tjänster som inte behövs eller lägg till RAM. Om det nödvändiga lediga RAM-minnet är större än värdens RAM kan inget jobb starta. Då visas en varning och inställningen bör ses över.
 - **Trycket är högt.** Leta efter säkerhetskopiering, stora kopieringar och användning av swap med `vmstat 5`. Ta reda på orsaken innan du höjer en gräns.
-- **En mätning misslyckas.** Om PSI inte kan läsas väntar jobben i upp till 30 sekunder och startar sedan utan den kontrollen. Sidan visar **inte kontrollerat**.
+- **En mätning misslyckas.** Om PSI inte kan läsas väntar jobben i upp till 30 sekunder och startar sedan utan den kontrollen. Sidan visar **Inget mätvärde**.
 
 ## Be om hjälp {#問い合わせ}
 

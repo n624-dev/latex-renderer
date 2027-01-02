@@ -13,6 +13,7 @@ import {
   finishIdleActivation,
 } from "./http-services.mjs";
 import { prepareBackupSchedule } from "./backup-schedule.mjs";
+import { authenticationOwnerReadiness } from "./authentication-owner-readiness.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { prepareRendererOutputIfChanged } from "./prepare-renderer-output.mjs";
 import { execFileSync } from "node:child_process";
@@ -36,6 +37,7 @@ import {
   verifyIngressInterface,
 } from "./server-ingress.mjs";
 import { runtimeEnvironment } from "./runtime-mode.mjs";
+import { installationJournal } from "./server-install-files.mjs";
 import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
 import { acquireMutationLock } from "./mutation-lock.mjs";
 import {
@@ -75,8 +77,6 @@ const diagnosticPhases = Object.freeze([
   "owner-readiness",
   "oidc-discovery",
 ]);
-const installationJournal =
-  "/etc/latex-renderer/installation-transaction/journal.json";
 // TimeoutStartSec for the Admin API and Remote MCP notify services.
 const ownerStartupBudgetMs = 30_000;
 let failurePhase = "arguments";
@@ -111,24 +111,8 @@ export function requireServerSetupRecoveryOrdering(
     );
 }
 
-// Read-only check: no owner creation/reset, credential repair or email linking.
 export function requireAuthenticationOwner(database, plan) {
-  const row = database
-    .prepare(
-      `SELECT count(*) AS count FROM users u
-    WHERE u.role='owner' AND u.status='active' AND (
-      (? = 1 AND EXISTS(SELECT 1 FROM local_credentials c WHERE c.user_id=u.id)) OR
-      (? <> '' AND EXISTS(SELECT 1 FROM user_identities i
-        WHERE i.user_id=u.id AND i.provider=? AND i.issuer=?))
-    )`,
-    )
-    .get(
-      Number(plan.passwordEnabled),
-      plan.externalIssuer,
-      plan.authMode === "cloudflare-access" ? "cloudflare-access" : "oidc",
-      plan.externalIssuer,
-    );
-  if (row.count < 1)
+  if (!authenticationOwnerReadiness(database, plan).ready)
     throw Object.assign(
       new Error(
         "An active owner must have an explicitly provisioned enabled login method before cutover",
@@ -446,6 +430,24 @@ export function createAuthenticationChangeHost(setupOperation = true) {
         requireAuthenticationOwner(database, plan),
       );
     },
+    requireRecoveryOrdering(units) {
+      failurePhase = "recovery-order";
+      requireServerSetupRecoveryOrdering(
+        systemctl(
+          "show",
+          "--property=Before",
+          "--value",
+          "latex-renderer-authentication-recovery.service",
+        ),
+        systemctl(
+          "show",
+          "--property=Requires",
+          "--value",
+          "latex-renderer-api.service",
+        ),
+        units,
+      );
+    },
     preflight: async (contents, units, { relayOnly = false } = {}) => {
       if (
         setupOperation &&
@@ -454,21 +456,8 @@ export function createAuthenticationChangeHost(setupOperation = true) {
         throw new Error(
           "Install and start the compatible recovery unit before server setup cutover",
         );
-      failurePhase = "recovery-order";
       if (setupOperation)
-        requireServerSetupRecoveryOrdering(
-          systemctl(
-            "show",
-            "--property=Before",
-            "--value",
-            "latex-renderer-authentication-recovery.service",
-          ),
-          systemctl(
-            "show",
-            "--property=Requires",
-            "--value",
-            "latex-renderer-api.service",
-          ),
+        host.requireRecoveryOrdering(
           units ?? serverSetupConsumerUnits(contents),
         );
       failurePhase = "deployment-profile";
@@ -565,6 +554,7 @@ async function main() {
     }
     if (action.startsWith("--recover")) {
       failurePhase = "recovery";
+      await installationJournal.checkSetupJournals();
       await recoverAuthenticationChange(
         store,
         host,
@@ -610,12 +600,7 @@ async function main() {
       // Only non-secret profile metadata and hashes; never the complete env.
       process.stdout.write(`${JSON.stringify(review.envelope, null, 2)}\n`);
     } else {
-      const pending = await lstat(installationJournal).catch((error) => {
-        if (error.code === "ENOENT") return null;
-        throw error;
-      });
-      if (pending)
-        throw new Error("Recover the installation transaction first");
+      await installationJournal.checkSetupJournals();
       failurePhase = "apply";
       await (
         setupOperation ? applyServerSetupChange : applyAuthenticationChange

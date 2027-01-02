@@ -54,6 +54,7 @@ export async function sourcePipelineFixture(
     renderScopes?: readonly RenderApiScope[];
     authoringScopes?: readonly RenderApiScope[];
     maxUserStorageBytes?: number;
+    maxOutputBytes?: number;
     inProcess?: boolean;
     authoringRuntime?: string;
     listenForHttp?: boolean;
@@ -67,6 +68,7 @@ export async function sourcePipelineFixture(
   // All consumers must see the same instance limits, not only the MCP producer.
   const limits = { ...DEFAULT_RESOURCE_LIMITS, ...overrides };
   const maxUserStorageBytes = options.maxUserStorageBytes ?? 20 * 1024 * 1024;
+  const maxOutputBytes = options.maxOutputBytes ?? 1024 * 1024;
   const root = await mkdtemp(join(tmpdir(), "source-pipeline-"));
   const gatePath = join(root, "renderer-gate");
   const database = await createFixtureDatabase(root);
@@ -340,7 +342,7 @@ export async function sourcePipelineFixture(
         storageRoot: storage,
         environmentRoot: join(root, "environment"),
       }),
-      maxOutputBytes: 1024 * 1024,
+      maxOutputBytes,
       maxQueueLength: 20,
       maxUserStorageBytes,
     });
@@ -361,7 +363,7 @@ export async function sourcePipelineFixture(
       workerId: "pipeline_worker",
       seccompProfile: resolve("deploy/security/seccomp.json"),
       apparmorProfile: undefined,
-      maxOutputBytes: 1024 * 1024,
+      maxOutputBytes,
       maxOutputFileCount: 100,
       maxOutputDirectoryCount: 20,
       maxLogBytes: 256 * 1024,
@@ -513,7 +515,7 @@ export async function sourcePipelineFixture(
       maxUserStorageBytes,
       join(root, "environment"),
       limits,
-      1024 * 1024,
+      maxOutputBytes,
     );
     return {
       root,

@@ -127,28 +127,59 @@ describe("ChatGPT ZIP attachment replay", () => {
     await expect(zipIntakeWorkspaces(storage)).resolves.toEqual([]);
   });
 
-  it("keeps the import place of a timed-out host lookup until it ends", async () => {
-    const endLookup: (() => void)[] = [];
-    const fetch = download(await archive("first"));
-    for (let attempt = 0; attempt < 2; attempt++) {
-      fetch.mockImplementationOnce((...args) => {
-        args[6]?.(new Promise<void>((resolve) => endLookup.push(resolve)));
-        return Promise.reject(
-          new AppError("ATTACHMENT_UNAVAILABLE", "Timed out", 504),
-        );
-      });
+  it.each([
+    { setting: "2", count: 2 },
+    { setting: undefined, count: 8 },
+    { setting: "1", count: 1 },
+  ])(
+    "shares $count import slots with PDFs until timed-out DNS work ends",
+    async ({ setting, count }) => {
+      vi.stubEnv("REMOTE_MCP_MAX_ATTACHMENT_IMPORTS", setting);
+      attachments = new RemoteAttachments(
+        database,
+        storage,
+        sources,
+        DEFAULT_RESOURCE_LIMITS,
+      );
+      const endLookup: (() => void)[] = [];
+      const fetch = download(await archive("first"));
+      for (let attempt = 0; attempt < count; attempt++) {
+        fetch.mockImplementationOnce((...args) => {
+          args[6]?.(new Promise<void>((resolve) => endLookup.push(resolve)));
+          return Promise.reject(
+            new AppError("ATTACHMENT_UNAVAILABLE", "Timed out", 504),
+          );
+        });
+        await expect(importZip(firstFile)).rejects.toMatchObject({
+          code: "ATTACHMENT_UNAVAILABLE",
+        });
+      }
       await expect(importZip(firstFile)).rejects.toMatchObject({
-        code: "ATTACHMENT_UNAVAILABLE",
+        code: "ATTACHMENT_IMPORT_BUSY",
       });
-    }
-    await expect(importZip(firstFile)).rejects.toMatchObject({
-      code: "ATTACHMENT_IMPORT_BUSY",
-    });
-    endLookup[0]?.();
-    await Promise.resolve();
-    await expect(importZip(firstFile)).resolves.toMatchObject({
-      status: "ready",
-    });
+      await expect(
+        attachments.requestAttachedPdfInspection(identity, firstFile, key),
+      ).rejects.toMatchObject({ code: "ATTACHMENT_IMPORT_BUSY" });
+      endLookup.shift()?.();
+      await Promise.resolve();
+      await expect(importZip(firstFile)).resolves.toMatchObject({
+        status: "ready",
+      });
+    },
+  );
+
+  it("uses the configured deadline for standalone downloads", async () => {
+    vi.stubEnv("REMOTE_MCP_ATTACHMENT_TIMEOUT_MS", "9876");
+    using timer = vi.spyOn(AbortSignal, "timeout");
+    await expect(
+      attachmentDownload.downloadAttachment(
+        firstFile.download_url,
+        new Set(),
+        join(storage, "blocked"),
+        128,
+      ),
+    ).rejects.toMatchObject({ code: "ATTACHMENT_ORIGIN_INVALID" });
+    expect(timer).toHaveBeenCalledWith(9876);
   });
 
   it("verifies reissued bytes against the Source for an existing URL-bound record", async () => {

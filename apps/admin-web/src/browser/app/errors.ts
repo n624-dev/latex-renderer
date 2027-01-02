@@ -1,5 +1,6 @@
+import { fontTransferMessages } from "../../font-transfer-messages.js";
 import { connectionMessage } from "../request-error.js";
-import { displayError } from "../errors.js";
+import { displayError, technicalDetails } from "../errors.js";
 import { matchDisplayLocale } from "@latex-renderer/shared/locale";
 import type { AppMessage } from "../../app-messages.js";
 import { appLanguage, appMessage } from "./messages.js";
@@ -11,6 +12,7 @@ export function friendly(error: unknown): { message: string; detail: string } {
       ENVIRONMENT_INVENTORY_UNAVAILABLE: appMessage("inventoryUnavailable"),
       FONT_ENGINE: appMessage("fontRequirement"),
       FONT_LIMIT: appMessage("fontLimit"),
+      ...fontTransferMessages(appMessage),
       FONT_CONFLICT: appMessage("fontConflict"),
       FONT_NOT_FOUND: appMessage("fontUnavailable"),
       FONT_DISABLED: appMessage("fontUnavailable"),
@@ -41,6 +43,16 @@ export function friendly(error: unknown): { message: string; detail: string } {
       UNEXPECTED_ENDPOINT: "unexpectedServerEndpoint",
       ARTIFACT_MISMATCH: "downloadedFileDoesNotMatch",
       SESSION_UNCONFIRMED: "sessionNotConfirmedAfterSignIn",
+    };
+  if (
+    typeof value.code === "string" &&
+    (value.code.startsWith("FONT_FETCH_") ||
+      value.code === "FONT_FILENAME_CONFLICT" ||
+      value.code === "INVALID_FONT")
+  )
+    return {
+      message: messages[value.code] ?? appMessage("fontFetchUnsafe"),
+      detail: "",
     };
   if (error instanceof TypeError)
     return {
@@ -93,13 +105,9 @@ export function errorNodes(error: unknown): ChildNode[] {
   const shown = friendly(error);
   const nodes: ChildNode[] = [document.createTextNode(shown.message)];
   if (shown.detail) {
-    const details = document.createElement("details"),
-      summary = document.createElement("summary"),
-      code = document.createElement("code");
-    summary.textContent = appMessage("showTechnicalDetails");
-    code.textContent = shown.detail;
-    details.append(summary, code);
-    nodes.push(details);
+    nodes.push(
+      technicalDetails(appMessage("showTechnicalDetails"), shown.detail),
+    );
   }
   return nodes;
 }

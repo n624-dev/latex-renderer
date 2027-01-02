@@ -7,6 +7,14 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 77
 fi
 driver_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
+# runLogged passes the helper's open description on 3. The guarded shell
+# uses 3 for Node and only preserves 8/9 on the locked driver entry.
+if [ "$#" -eq 1 ] && { [ "${LATEX_RENDERER_PARENT_MUTATION_LOCK:-}" = application-update ] ||
+  { [ "${UPDATE_MANAGER_STATE_ROOT:-}" = /var/lib/latex-renderer/update-manager ] &&
+    [ "${UPDATE_MANAGER_SOCKET:-}" = /run/latex-renderer/update-manager.sock ]; }; }; then
+  exec 9<&3 8<&-
+  set -- "$1" --direct-mutation-lock-held
+fi
 # shellcheck disable=SC2093 # The runtime executes the guarded body below.
 exec /usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py \
   deployment-driver deploy-production-release "$driver_root" "$@"
@@ -34,12 +42,6 @@ case "$parent_mutation_lock" in
   ''|application-update) ;;
   *) echo "LATEX_RENDERER_PARENT_MUTATION_LOCK is invalid" >&2; exit 64 ;;
 esac
-source_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
-tools_root=${LATEX_RENDERER_DEPLOY_TOOLS_ROOT:-$source_root}
-if [ "$tools_root" != "$source_root" ]; then
-  [ "$parent_mutation_lock" = application-update ] || { echo "Separate deployment tools require a locked root helper" >&2; exit 78; }
-  "$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/release-assembly.mjs" --assert-sealed-control-tree "$tools_root"
-fi
 if ! command -v setfacl >/dev/null 2>&1; then
   echo "setfacl is required; install the acl package before starting deployment" >&2
   exit 69
@@ -47,6 +49,24 @@ fi
 if ! command -v unzip >/dev/null 2>&1; then
   echo "unzip is required; install the unzip package before starting deployment" >&2
   exit 69
+fi
+source_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
+tools_root=${LATEX_RENDERER_DEPLOY_TOOLS_ROOT:-$source_root}
+if [ "$tools_root" != "$source_root" ]; then
+  [ "$parent_mutation_lock" = application-update ] || { echo "Separate deployment tools require a locked root helper" >&2; exit 78; }
+  "$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/release-assembly.mjs" --assert-sealed-control-tree "$tools_root"
+fi
+# A forward deployment can still be running the preceding Updater slot.
+# Rollback uses this driver's copy from the active slot with older source.
+retention="$source_root/deploy/scripts/release-retention.mjs"
+if [ "${LATEX_RENDERER_APPLICATION_ROLLBACK:-}" = 1 ]; then
+  retention="$tools_root/deploy/scripts/release-retention.mjs"
+fi
+if [ "${2:-}" = --direct-mutation-lock-held ]; then
+  selection_lock=$("$LATEX_RENDERER_DEPLOY_NODE" "$retention" admit)
+else
+  [ -z "$parent_mutation_lock" ] || exit 78
+  "$LATEX_RENDERER_DEPLOY_NODE" "$retention" check-journal
 fi
 web_service=latex-renderer-admin-web.service
 ingress_was_active=false
@@ -275,15 +295,9 @@ cleanup() {
     fi
   fi
   if [ "$direct_mutation_lock" = true ]; then
-    if [ -e /proc/self/fd/8 ]; then
-      /usr/bin/flock --unlock 8 || status=1
-    fi
-    # Publish while still holding the primary lock.
+    # Close only our copies. An interrupted child can still be selecting
+    # current on the same open descriptions.
     record_phase finished "$status"
-    if ! /usr/bin/flock --unlock 9; then
-      status=1
-      record_phase finished "$status"
-    fi
     exec 8<&- 9<&-
   fi
   exit "$status"
@@ -298,8 +312,7 @@ if [ ! -f "$environment_file" ]; then
   echo "renderer environment file not found: $environment_file" >&2
   exit 66
 fi
-if [ "${2:-}" = --direct-mutation-lock-held ]; then
-  [ -z "$parent_mutation_lock" ] || exit 64
+if [ "${2:-}" = --direct-mutation-lock-held ] && [ -z "$parent_mutation_lock" ]; then
   "$LATEX_RENDERER_DEPLOY_NODE" "$source_root/deploy/scripts/direct-mutation-lock.mjs" --verify
   driver_ticks=$(awk '{print $22}' "/proc/$$/stat")
   driver_started=$(date -u +%FT%TZ)
@@ -503,9 +516,15 @@ else
     --configure-runtime-restore "$source_root"
 fi
 record_phase switching
-LATEX_RENDERER_DIRECT_MUTATION_LOCK="$direct_mutation_lock" \
+# Match the reader used for admission. The previous slot's preparation
+# script may switch current without verifying the locks or journals.
+if [ "${LATEX_RENDERER_APPLICATION_ROLLBACK:-}" != 1 ]; then
+  tools_root=$source_root
+fi
+LATEX_RENDERER_DIRECT_MUTATION_LOCK=true \
 LATEX_RENDERER_PREPARE_SOURCE="$source_root" \
   sh "$tools_root/deploy/scripts/prepare-host.sh" "$release_id"
+tools_root=${LATEX_RENDERER_DEPLOY_TOOLS_ROOT:-$source_root}
 # Keep the guard through a failed forward deployment that still points to
 # the legacy application. Host preparation switches current before returning.
 if [ "$runtime_restore" = gated ]; then
@@ -514,11 +533,11 @@ if [ "$runtime_restore" = gated ]; then
 fi
 prepare_output_for_release "$source_root" --install-tools
 if [ -f "$source_root/deploy/systemd/latex-renderer-backup-control.socket" ]; then
-  install -o root -g root -m 0644 \
-    "$source_root/deploy/systemd/latex-renderer-backup.service" \
-    "$source_root/deploy/systemd/latex-renderer-backup-control.socket" \
-    "$source_root/deploy/systemd/latex-renderer-backup-control@.service" \
-    "$source_root/deploy/systemd/latex-renderer-backup-verify.service" /etc/systemd/system/
+  for unit in latex-renderer-backup.service latex-renderer-backup-control.socket \
+    latex-renderer-backup-control@.service latex-renderer-backup-verify.service; do
+    if [ -L "/etc/systemd/system/$unit" ]; then continue; fi
+    install -o root -g root -m 0644 "$source_root/deploy/systemd/$unit" /etc/systemd/system/
+  done
   systemctl daemon-reload
 fi
 if [ -f "$source_root/deploy/systemd/latex-renderer-host-runtime-refresh.path" ]; then
@@ -859,7 +878,14 @@ fi
 
 progress_step finalize
 deployment_checkpoint artifact-pruning
-sh "$tools_root/deploy/scripts/prune-production-artifacts.sh" "$release_id" 8<&- 9<&-
+(
+  # As at preparation, use the forward release or the active rollback tools.
+  if [ "${LATEX_RENDERER_APPLICATION_ROLLBACK:-}" != 1 ]; then
+    tools_root=$source_root
+  fi
+  "$LATEX_RENDERER_DEPLOY_NODE" "$retention" verify-selection "$selection_lock"
+  sh "$tools_root/deploy/scripts/prune-production-artifacts.sh" "$release_id"
+)
 
 if [ -f "$source_root/deploy/scripts/install-n624-latex.sh" ]; then
   deployment_checkpoint client-launcher

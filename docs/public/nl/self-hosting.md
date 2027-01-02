@@ -4,10 +4,10 @@ category: Eigen server
 title: LaTeX Renderer op een eigen server beheren
 description: Kies een ondersteunde configuratie, bereid de host voor en installeer de dienst met updates en back-ups.
 navOrder: 63
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "015ca35024ef"
-translatedFrom: "d4e91e101993"
+revision: "54bbe83f5638"
+translatedFrom: "c6bf33bd1db8"
 ---
 
 ## Installatiemethoden {#現在の提供状況}
@@ -77,12 +77,12 @@ Houd 4 GiB vrij voor de Updater. Upload je back-ups, laat `BACKUP_UPLOAD_EXECUTA
 
 ### Gebruikers registreren en sleutels uitgeven {#利用者と-api-キーの発行}
 
-Registreer de gebruikers zodra je als eigenaar kunt inloggen bij `/admin/`.
+Registreer de gebruikers zodra je als eigenaar kunt inloggen bij `/admin/`. Kies eerst een aanmeldmethode als er meerdere zijn.
 
 - Voer voor aanmelding met een wachtwoord minstens 12 tekens in of kies **Wachtwoord genereren**. Kies **Kopiëren** en bewaar het wachtwoord op een veilige plek voordat je het account aanmaakt. Daarna kun je het niet meer bekijken.
 - **Cloudflare Access / OIDC** — Stuur eerst de app-URL. Kies na aanmelding **Toegang aanvragen**. Controleer onder **Beheer → Gebruikers** de identiteit, kies een rol en keur het verzoek goed of wijs het af. Alleen eigenaren kunnen een bestaand account op naam of e-mail kiezen. De koppeling geeft alle rechten van dat account. Meld u na goedkeuring opnieuw aan. Verzoeken verlopen na 14 dagen. Wacht na afwijzing 7 dagen. Zijn aanvragen uitgeschakeld, kies dan bij het aanmaken van de gebruiker **Toevoegen met een identificatiecode**.
 - **Web en Remote MCP.** Maak een gebruiker aan onder **Gebruikers**, registreer de identiteit voor de gekozen aanmeldmethode en geef de gebruiker de URL van de webapp.
-- **CLI, Local MCP en HTTP-API.** Maak een serviceaccount dat aan de gebruiker is gekoppeld. Geef onder **API-sleutels → API-sleutel uitgeven** een rendersleutel uit met `render:create` en `render:read:own` (voorvoegsel `lrk_...`) en lever deze via een veilig kanaal.
+- **CLI, Local MCP en HTTP-API.** Maak een serviceaccount dat aan de gebruiker is gekoppeld. Geef onder **API-sleutels → API-sleutel uitgeven** een rendersleutel uit met `render:create` en `render:read:own` (voorvoegsel `lrk_...`) en lever deze via een veilig kanaal. API-sleutels werken niet zolang het account is uitgeschakeld. Na inschakeling werken niet-verlopen en niet-ingetrokken sleutels weer als de eigenaar actief is.
 
 ### Een API-sleutel vervangen waarvan het geheim nooit is ontvangen {#発行済み-api-キーのシークレットを受け取れなかった場合}
 
@@ -141,8 +141,9 @@ Bewerk `/etc/latex-renderer-mcp-gateway/gateway.env`. Pauzeer nieuwe uploads en 
 
 Bij een uitgaande agent haalt de gateway de bestanden op. Zonder `GATEWAY_FILE_ORIGINS` is alleen `https://files.oaiusercontent.com` toegestaan. Een lege waarde zet import uit. Gebruik gecontroleerde oorsprongen met komma’s ertussen of `GATEWAY_FILE_ORIGINS=*` voor ChatGPT. Dezelfde [toegangsregels en uitsluitingen](#chatgpt-attachments) gelden. Vernieuw na de herstart de tools en test ZIP en PDF.
 
+- [Limieten voor bijlagen](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Doorgifte via agent (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - Aanroepen delen `GATEWAY_MAX_OPERATIONS` (256 per proces) en `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (doorgaans 32 per profiel). `0` schakelt de bijbehorende limiet uit. Verhoog of verwijder de oude instelling `GATEWAY_MAX_OPERATIONS=2` om meer dan twee aanroepen toe te staan.
-- `GATEWAY_QUEUE_WAIT_MS` geeft doorgaans 10000 ms wachttijd. `0` weigert meteen. `GATEWAY_MAX_QUEUED` (16 in totaal) en `GATEWAY_MAX_QUEUED_PER_PROFILE` (doorgaans 4 per profiel) begrenzen de wachtrij. Als de wachtrij vol is of de wachttijd verstrijkt, meldt de gateway `gateway_busy`.
+- `GATEWAY_QUEUE_WAIT_MS` geeft doorgaans 10000 ms wachttijd. `0` weigert meteen. `GATEWAY_MAX_QUEUED` (16 in totaal) en `GATEWAY_MAX_QUEUED_PER_PROFILE` (doorgaans 4 per profiel) begrenzen de wachtrij. Als de wachtrij vol is of de wachttijd verstrijkt, meldt de gateway `gateway_busy`. Deze limiet geldt ook voor de wachttijd voordat een download begint.
 - Antwoorden boven `GATEWAY_ORDINARY_RESPONSE_BYTES` (standaard 160 KiB) tellen volledig mee voor `GATEWAY_LARGE_BUDGET_BYTES` (standaard 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` begrenst elk antwoord (24 MiB in het voorbeeld). Bij de algemene limiet of de profiellimiet (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) wachten nieuwe aanroepen en leesacties via HTTPS en het bestandskanaal van de agent. Annuleren blijft mogelijk. Voor antwoorden die een plek of geheugen bezet houden, geldt ongeacht de grootte standaard een leveringstermijn van 60 seconden vanaf het moment dat ze klaar zijn (`GATEWAY_REPLY_DELIVERY_MS`). Bekijk de [geheugenlimieten van de diensten](#service-memory-limits) en de [volledige instellingentabel](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` verbergt rechtstreekse uploads standaard. `test` biedt ze aan de vermelde profielen aan en `on` aan alle profielen. Beide vereisen `mcp:render`. Met alle rechten krijg je standaard 74 tools en met uploads 77. Downloads en URL-import staan hier los van.

@@ -122,7 +122,9 @@ export const rendererMcpEnglishMessages = {
   createAnOwnerScoped15Minute:
     "Create an owner-scoped 15-minute handoff reference for an owned ready Source.",
   createOneRenderFromSmallInline:
-    "Creates a render from inline LaTeX, an owned sourceId or an owner-scoped sourceRef. Local paths are unsupported. PDFs are downloadable. External publishing is unavailable.",
+    "Creates a render from inlineSource (short LaTeX) with optional outputs (default PDF only). It also accepts an owned sourceId or an owner-scoped sourceRef instead of inlineSource. Local paths are unsupported. PDFs are downloadable. External publishing is unavailable.",
+  renderInlineSource: "inlineSource accepts up to 65,536 bytes of UTF-8 TeX. Larger or multi-file inputs require create_source or chunked upload.",
+  renderOutputs: "outputs is an optional array, default [\"pdf\"]. pdf is required, svg is optional. No duplicates.",
   createRemoteLatexRender: "Create remote LaTeX render",
   createSavedProject: "Create saved Project",
   deleteRemoteRender: "Delete remote render",
@@ -153,7 +155,7 @@ export const rendererMcpEnglishMessages = {
     "Imports a ZIP via file or loose files via files. The paths array overrides filenames in order. Multiple .tex files require entrypoint. The Source ID and entrypoint identify the render input. Where supported, get_source_attachment_status recovers lost replies by original idempotencyKey even after URL expiry.",
   getSourceAttachmentStatus: "Get attachment import status",
   getSourceAttachmentStatusDescription:
-    "Recover a host-URL import_source_attachment result for 24 hours using its original idempotencyKey, even after the URL expires.",
+    "Recovers a host-URL import_source_attachment result for 24 hours using its original idempotencyKey, even after the URL expires.",
   sourceAttachmentExpired:
     "The host attachment URL has expired or is no longer authorized. Call get_source_attachment_status with the original idempotencyKey. If the status is unknown for a recent request, attach the same files again and retry with the same key, paths, and entrypoint.",
   sourceAttachmentStatusUnknown:
@@ -254,7 +256,7 @@ export const rendererMcpEnglishMessages = {
   searchAvailableLatexPackages: "Search packages and classes",
   fontSelection: "Regular and Bold can have separate files. File and style names must be unique. Weight, slant or width must differ. A variable font must be alone in its family.",
   searchInstalledFontFamilyNamesIn:
-    "Searches installed families in pages of up to 50. collection=registered without query lists IDs for fontIds on this connection. fontId returns details. Variable fonts require LuaLaTeX. Colour fonts are unsupported. not_checked means unverified. check lists font dependencies in report.",
+    "check.diagnosis provides optional TeX guidance. Searches installed families in pages of up to 50. collection=registered without query lists IDs for fontIds on this connection. fontId returns details. Variable fonts require LuaLaTeX. Colour fonts are unsupported. not_checked means unverified. check lists font dependencies in report.",
   searchInstalledFonts: "Search installed fonts",
   searchPackageAndImportNamesIn:
     "Search installed packages and classes without regard to case, 50 per page. Results marked not_checked are unverified. Package searches may also match distribution names and helper files.",
@@ -314,3 +316,45 @@ export function interpolateRendererMcpText(
       Object.hasOwn(values, name) ? String(values[name]) : match,
   );
 }
+
+export const personalFontToolText = {
+  en: ["Personal fonts", "Previews private registration, runs it once with separate approval, cancels it or checks the result.", "Registration unknown.", "Registered.", "Cancellation requested.", "Preparation stopped."],
+  ja: ["個人用フォント", "個人用登録の事前表示、別途承認した登録の単回実行、取消、結果照会ができます。", "登録を確認できません。", "登録済みです。", "取消を依頼しました。", "準備を停止しました。"],
+  "zh-CN": ["个人字体", "预览私有注册，单独批准后执行一次，取消或查询结果。", "无法确认注册。", "已注册。", "已请求取消。", "准备已停止。"],
+  ko: ["개인 글꼴", "비공개 등록을 미리 보고 별도 승인으로 한 번 실행하거나 취소하고 결과를 확인합니다.", "등록 여부를 알 수 없습니다.", "등록되었습니다.", "취소를 요청했습니다.", "준비가 중단되었습니다."],
+  es: ["Fuentes personales", "Permite revisar el registro privado, ejecutarlo una vez con aprobación independiente, cancelarlo o consultar el resultado.", "Registro sin confirmar.", "Registro completado.", "Cancelación solicitada.", "Preparación detenida."],
+  pt: ["Fontes pessoais", "Permite rever o registo privado, executá-lo uma vez com aprovação separada, cancelar ou consultar o resultado.", "Registo por confirmar.", "Registo concluído.", "Cancelamento pedido.", "Preparação interrompida."],
+  fr: ["Polices personnelles", "Permet de vérifier l’enregistrement privé, de le lancer une fois sur accord distinct, de l’annuler ou de consulter le résultat.", "Enregistrement incertain.", "Enregistrement terminé.", "Annulation demandée.", "Préparation arrêtée."],
+  de: ["Persönliche Schriften", "Zeigt die private Registrierung an, führt sie mit gesonderter Zustimmung einmal aus, bricht sie ab oder prüft das Ergebnis.", "Registrierung unklar.", "Registriert.", "Abbruch angefordert.", "Vorbereitung gestoppt."],
+  it: ["Font personali", "Mostra la registrazione privata, la esegue una volta con approvazione separata, la annulla o ne verifica l’esito.", "Registrazione incerta.", "Registrazione completata.", "Annullamento richiesto.", "Preparazione interrotta."],
+  ru: ["Личные шрифты", "Показывает условия личной регистрации, выполняет её один раз с отдельного согласия, отменяет или проверяет результат.", "Регистрация не подтверждена.", "Зарегистрировано.", "Запрошена отмена.", "Подготовка остановлена."],
+  tr: ["Kişisel yazı tipleri", "Özel kaydı gösterir, ayrı onayla bir kez çalıştırır, iptal eder veya sonucu denetler.", "Kayıt doğrulanamadı.", "Kaydedildi.", "İptal istendi.", "Hazırlık durduruldu."],
+  pl: ["Czcionki osobiste", "Pokazuje prywatną rejestrację, wykonuje ją raz po osobnej zgodzie, anuluje lub sprawdza wynik.", "Nie można potwierdzić rejestracji.", "Zarejestrowano.", "Poproszono o anulowanie.", "Przygotowanie zatrzymane."],
+  cs: ["Osobní písma", "Zobrazí soukromou registraci, provede ji jednou se zvláštním souhlasem, zruší ji nebo ověří výsledek.", "Registraci nelze potvrdit.", "Registrováno.", "Požadováno zrušení.", "Příprava zastavena."],
+  nl: ["Persoonlijke lettertypen", "Toont de privéregistratie, voert die één keer uit met aparte toestemming, annuleert die of controleert het resultaat.", "Registratie onzeker.", "Geregistreerd.", "Annulering aangevraagd.", "Voorbereiding gestopt."],
+  sv: ["Personliga teckensnitt", "Visar privat registrering, utför den en gång med separat godkännande, avbryter eller kontrollerar resultatet.", "Registreringen är oklar.", "Registrerat.", "Avbrott begärt.", "Förberedelsen stoppad."],
+  no: ["Personlige skrifter", "Viser privat registrering, utfører den én gang med egen godkjenning, avbryter eller sjekker resultatet.", "Registrering ukjent.", "Registrert.", "Avbrudd forespurt.", "Forberedelsen stoppet."],
+  da: ["Personlige skrifttyper", "Viser privat registrering, udfører den én gang med særskilt godkendelse, annullerer eller tjekker resultatet.", "Registrering ukendt.", "Registreret.", "Annullering anmodet.", "Forberedelsen stoppet."],
+  fi: ["Omat fontit", "Näyttää yksityisen rekisteröinnin, suorittaa sen kerran erillisellä luvalla, peruu sen tai tarkistaa tuloksen.", "Rekisteröintiä ei voi vahvistaa.", "Rekisteröity.", "Peruutusta pyydetty.", "Valmistelu pysäytetty."],
+} as const;
+
+export const personalFontToolDescriptions = {
+  en: "search finds fonts by name or GitHub owner/repo. select checks a zero-based index and Fontsource subset. confirm registers privately with the latest reference and digest. result returns fontIds for rendering.",
+  ja: "search で書体名か GitHub の所有者/リポジトリを検索。select で 0 から始まる番号と Fontsource の subset を指定して検査します。最新の reference と digest で confirm を実行すると自分用に登録し、result で変換用の fontIds を確認できます。",
+  "zh-CN": "search 按字体名称或 GitHub 所有者/仓库搜索。select 按从 0 开始的序号及 Fontsource 的 subset 检查。confirm 用最新的 reference 和 digest 私人注册，result 返回转换用的 fontIds。",
+  ko: "search로 글꼴 이름이나 GitHub 소유자/저장소를 검색합니다. select는 0부터 시작하는 번호와 Fontsource의 subset으로 검사합니다. confirm은 최신 reference와 digest로 개인용으로 등록하고 result는 변환용 fontIds를 반환합니다.",
+  es: "search busca por nombre o propietario/repositorio de GitHub. select comprueba el índice desde 0 y el subset de Fontsource. confirm registra para uso personal con los últimos reference y digest. result devuelve fontIds para convertir.",
+  pt: "search pesquisa por nome ou proprietário/repositório do GitHub. select verifica o índice a partir de 0 e o subset do Fontsource. confirm regista para uso pessoal com os últimos reference e digest. result devolve fontIds para a conversão.",
+  fr: "search cherche par nom ou propriétaire/dépôt GitHub. select vérifie l’indice à partir de 0 et le subset de Fontsource. confirm enregistre pour un usage privé avec les derniers reference et digest. result renvoie les fontIds pour la conversion.",
+  de: "search sucht nach Namen oder GitHub-Inhaber/Repository. select prüft den Index ab 0 und bei Fontsource das subset. confirm registriert mit den neuesten Werten für reference und digest zum privaten Gebrauch. result liefert fontIds für die Konvertierung.",
+  it: "search cerca per nome o proprietario/repository GitHub. select verifica l’indice da 0 e il subset di Fontsource. confirm registra per uso personale con gli ultimi reference e digest. result restituisce fontIds per la conversione.",
+  ru: "search ищет по имени или паре владелец/репозиторий GitHub. select проверяет шрифт по индексу от 0 и subset для Fontsource. confirm регистрирует для личного пользования по последним reference и digest. result возвращает fontIds для преобразования.",
+  tr: "search ada veya GitHub sahibi/deposuna göre arar. select 0’dan başlayan dizin ve Fontsource için subset ile yazı tipini denetler. confirm son reference ve digest ile kişisel kullanım için kaydeder. result dönüştürme için fontIds döndürür.",
+  pl: "search wyszukuje po nazwie lub parze właściciel/repozytorium GitHub. select sprawdza indeks od 0 i subset dla Fontsource. confirm rejestruje do użytku prywatnego z ostatnimi reference i digest. result zwraca fontIds do konwersji.",
+  cs: "search hledá podle názvu nebo dvojice vlastník/repozitář GitHubu. select ověří písmo podle indexu od 0 a subset pro Fontsource. confirm registruje pro osobní použití s posledními reference a digest. result vrátí fontIds pro převod.",
+  nl: "search zoekt op naam of GitHub-eigenaar/repository. select controleert de index vanaf 0 en de subset voor Fontsource. confirm registreert voor privégebruik met de laatste reference en digest. result geeft fontIds voor de conversie.",
+  sv: "search söker efter namn eller ägare/arkiv på GitHub. select kontrollerar index från 0 och subset för Fontsource. confirm registrerar för eget bruk med senaste reference och digest. result ger fontIds för konvertering.",
+  no: "search søker etter navn eller eier/kodelager på GitHub. select sjekker indeks fra 0 og subset for Fontsource. confirm registrerer for privat bruk med siste reference og digest. result gir fontIds for konvertering.",
+  da: "search søger efter navn eller ejer/lager på GitHub. select kontrollerer indeks fra 0 og subset for Fontsource. confirm registrerer til eget brug med seneste reference og digest. result giver fontIds til konvertering.",
+  fi: "search hakee nimellä tai GitHubin omistaja/tietovarasto-parilla. select tarkistaa fontin indeksin (alkaen 0) ja Fontsource-palvelun subset-arvon mukaan. confirm rekisteröi omaan käyttöön uusimmilla reference- ja digest-arvoilla. result palauttaa fontIds-tunnisteet muunnosta varten.",
+} as const satisfies Record<keyof typeof personalFontToolText, string>;

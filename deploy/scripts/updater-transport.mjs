@@ -56,9 +56,14 @@ export async function prepareUpdaterTransport({
       // ExecStopPost also runs when activation fails BEFORE stopping anything.
       // Preserve a busy/unknown controller; hold the shared lock from this check
       // through transport restoration so a new mutation cannot race the stop.
-      if ((await isControllerActive()) && !(await canStopController()))
+      const preserve =
+        process.env.LATEX_RENDERER_UPDATER_PRESERVE_RUNNING === "1";
+      if (
+        (await isControllerActive()) &&
+        (preserve || !(await canStopController()))
+      )
         return { activated: capable, deferred: true };
-      run("stop", "latex-renderer-update-manager.service");
+      if (!preserve) run("stop", "latex-renderer-update-manager.service");
       if (capable && compact) {
         run("disable", "latex-renderer-update-manager.service");
         run("enable", "latex-renderer-update-manager.socket");

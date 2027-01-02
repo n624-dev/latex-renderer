@@ -4,10 +4,10 @@ category: API
 title: 公开 API
 description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "b4b8b6dabc75"
-translatedFrom: "29265f569c35"
+revision: "d335361c839a"
+translatedFrom: "ce91cc588729"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -35,6 +35,7 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
   - `render:draft:read`：读取共享草稿的元数据和文件。
   - `render:draft:write`：打开、编辑和保存共享草稿。
   - `render:pdf:inspect`：为该密钥拥有的作业请求并读取 PDF 检查结果。
+  - `render:fonts:prepare`：Local MCP 仅获取并注册密钥所有者的个人字体。不勾选时，工具不会出现在列表中。该工具还需要 `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`。轮换密钥、更新或重新连接不会为现有密钥添加此权限。 [自 v1.12.2 Stable 以来的权限变更](/zh-CN/docs/updates/#permission-changes)
 - **使用短期令牌（`uploadTicket` 和 `jobTicket`）的操作**包括上传 ZIP、查询作业状态、取消作业、获取输出和删除作业。使用续期票据取消或删除任务时，密钥还需要 `render:create` 权限。
 
 读取或更改文档状态以及执行修订版清理的权限，需要在签发密钥时明确选择。
@@ -89,6 +90,7 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 | `GET` | `/api/v1/environment/packages/search` | 搜索宏包名称 |
 | `GET` | `/api/v1/fonts` | 列出字体 (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | 检查字体依赖 (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | 导入字体包 (仅限管理员、`render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | 导出字体包 (仅限管理员、`render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | 检查字体存储 (仅限管理员、`render:fonts:share` + `render:fonts:write`) |
@@ -281,7 +283,7 @@ Web 和 CLI 的具体步骤参见[获取 PDF、PNG 和 SVG](/zh-CN/docs/outputs/
 
 > [!DETAILS] svg/manifest.json 的坐标与结构（schemaVersion 2）
 >
-> SVG 保存为 `svg/objects/math-NNNNNN.svg` 或 `tikz-NNNNNN.svg`，带有 `Content-Type: image/svg+xml` 和 `Content-Disposition: attachment`。若对象数量不符，或含外部引用、脚本、事件属性等主动内容，整个作业将失败。`svg/manifest.json` 记录对应关系。新输出始终使用 `schemaVersion: 2`，同时保留对旧版本 `1` 的读取兼容。
+> SVG 保存为 `svg/objects/math-NNNNNN.svg` 或 `tikz-NNNNNN.svg`，带有 `Content-Type: image/svg+xml` 和 `Content-Disposition: attachment`。若对象数量不符，或含外部引用、脚本、事件属性等主动内容，整个作业将失败。`svg/manifest.json` 记录对应关系。新输出始终使用 `schemaVersion: 2`，同时保留对旧版本 `1` 的读取兼容。没有可提取的内容时，`objects` 为空数组。
 >
 > - **坐标系（`coordinateSystem`）。** `id` 和 `page` 从 1 开始。单位是 PDF 点（1/72 英寸），原点在页面左上角，x 向右、y 向下。
 > - **位置已确定（`placementStatus: "known"`）**
@@ -505,7 +507,7 @@ Content-Length: <ZIP size in bytes>
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-使用 `POST /api/v1/fonts` 以 `application/octet-stream` 格式发送不超过 32 MiB 的 TTF/OTF/TTC 文件。`licenseText` 的上限为 64 KiB。
+使用 `POST /api/v1/fonts` 以 `application/octet-stream` 格式发送不超过 32 MiB 的 TTF、OTF、TTC 或 OTC 文件。`licenseText` 的上限为 64 KiB。服务器会记录原始的 `.otc` 文件名，并以 `.ttc` 为扩展名保存文件。若文件重名，整个导入操作都会停止。所有格式均按保存后的文件名比较，不区分大小写。
 
 文件名使用 ASCII，含扩展名在内最多 128 字节。
 依次发送一行 UTF-8 JSON、LF 和字体原始字节。将总字节数填入 Content-Length。
@@ -522,6 +524,8 @@ Content-Length: <ZIP size in bytes>
 
 要检查字体，请向 `POST /api/v1/fonts/check` 发送 `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` 或 `{"projectId":"project_…","revisionId":"revision_…"}`。响应包含 `items`、`candidates`、`unavailable`、`truncated`。
 
+添加 `"diagnosis":{"characters":"A字"}` 后，`diagnosis.items` 将按原顺序返回本地诊断结果。示例文本最多可含 32 个 UTF-16 代码单元。`not_checked` 表示未确认。此操作不会下载或选择字体。
+
 在 `GET /api/v1/job-tickets/{jobId}/diagnostics` 中加入 `Prefer: diagnostics-fonts` 即可获取 `diagnostics.missingFonts`。
 
 管理员可以向 `/fonts/export` 发送 `{"fontIds":["font_…"]}`，再将收到的 `application/octet-stream` 文件发送到 `/fonts/import` (≤ 16 种字体, 32 MiB)。 要清理已过期的上传，请向 `/fonts/diagnose` 发送 `{}`，并在 `{"repair":"…"}` 中使用返回的 `plan`。
@@ -531,3 +535,5 @@ Content-Length: <ZIP size in bytes>
 请确认许可允许在服务器上使用、嵌入和共享。每次上传一个文件，不要打包。
 
 可变字体请用 LuaLaTeX。不支持彩色字体。 `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+`faces[]` 中的 `version` 是文件内的版本，未知时为空字符串。仅在可读取时返回 `licenseName` 和 `licenseText`。`fsType` 非零也可注册。如果转换时禁止嵌入字体，诊断中可能出现 `font-embedding-restricted`。

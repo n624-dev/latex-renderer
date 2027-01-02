@@ -4,10 +4,10 @@ category: Verkkosovellus
 title: Asiakirjan muuntaminen selaimessa
 description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele aiempien muunnosten tuloksia.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "1d7d7f4489be"
-translatedFrom: "c5350b2aeec2"
+revision: "1e67bf1ed060"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}
@@ -28,9 +28,27 @@ Valitse kansio tai ZIP ja paina **Lähetä muuntamatta**. Tilapäinen Source tal
 
 Kolmen työn rajaan lasketaan myös työt, joiden tilaa ei tiedetä. Jos asiakirjoja on odottamassa, valitse yhteyden palattua **Lähetä uudelleen**. Selain jatkaa hyväksyttyjen töiden tilan tarkistamista.
 
-Jos haluat käyttää muuta käännösmoottoria kuin LuaLaTeXia, valitse se kohdasta **Kohde ja tulostusasetukset → Ladontamoottori**. [Renderöintiympäristöstä](/app/environment/) näet käytettävissä olevat moottorit ja sen, onko PDF, SVG ja SVG-kuvien sijainti tarkistettu. pLaTeX ja upLaTeX tarvitsevat palvelimelle japanin kielikokoelman.
+Kun muunnat puhelimella useita asiakirjoja erikseen, avaa epäonnistuneen muunnoksen riviltä **Lisää toimia** ja valitse **Valitse korjatut tiedostot**.
 
-**[Lisäfontit](/app/fonts/)** — Anna lähetyksen yhteydessä versio, lisenssin nimi ja koko lisenssiteksti. Valitse fontit muunnosasetuksissa tai tallentaessasi versiota editorissa. Vain ylläpitäjät voivat jakaa fontteja. Vaatii LuaLaTeXin tai XeLaTeXin. Muuttuvat fontit vaativat LuaLaTeXin. Enintään 16 tiedostoa, yhteensä 64 MiB. Tallenna versio, niin fontit näkyvät seuraavassa esikatselussa. Nykyiset työt säilyttävät version. Käytöstä poisto estää uudet muunnokset. Työn tai tallennetun version käyttämää fonttia ei voi poistaa.
+Jos haluat käyttää muuta käännösmoottoria kuin LuaLaTeXia, valitse se kohdasta **Kohde ja tulostusasetukset → Ladontamoottori**. [Renderöintiympäristöstä](/app/environment/) näet käytettävissä olevat moottorit ja sen, onko PDF ja SVG tarkistettu. pLaTeX ja upLaTeX tarvitsevat palvelimelle japanin kielikokoelman.
+
+**Tarkista fontit** Avaa ladattu lähde tai tallennetun version valikko. Tarkistus käyttää valittua moottoria ja fontteja. Se ei lataa eikä korvaa fontteja. Tallenna muutokset uutena versiona. **Näyteteksti (valinnainen)** Käytä enintään 32 merkkiä. Jotkin merkit, kuten emojit, lasketaan kahdeksi. Pelkkä rekisteröinti ei vahvista latausta, merkkien muotoilua tai upotusta PDF-tiedostoon. Tarkista loki ja PDF.
+
+**[Fontit](/app/fonts/)** Tarkista tallennustilan käyttö. Näet leikkaukset, lisäyspäivän ja lisenssin valitsemalla nimen. Tarkista kunkin leikkauksen upotusrajoitukset ennen jakamista.
+
+Avaa [fonttien hallinnassa](/admin/fonts/) automaattisten päivitysten rivi, niin näet lisäämäsi jaetun fontin historian. Muut päivityshistoriasi näkyvät luettelon alla. Tavallisten käyttäjien omistamia fontteja ei päivitetä viikoittain.
+
+**Jos poistamista lykättiin** Palvelin säilytti vanhan version ja tarkistaa ennen seuraavaa poistoyritystä, onko poistaminen turvallista.
+
+Valitse sallittu lähde. Hae nimellä Google Fontsista ja Fontsourcesta. Valitse Fontsourcessa osajoukko. Käytössä on uusin versio WOFF2-muodossa. Kirjoita GitHub Releases -hakuun `owner/repository` ja valitse tiedosto. Uusin vakaa julkaisu on valittu oletuksena. Tiedostojen lähettämiseen on erillinen lupa.
+
+Kaikki tyylit ja toisiinsa liittyvät perheet lisätään yhdessä. Valitse fontit muunnosasetuksissa tai tallentaessasi versiota editorissa. Vaatii LuaLaTeXin tai XeLaTeXin. Muuttuvat fontit vaativat LuaLaTeXin. Valitse enintään 16 ryhmää. Kaikki tyylit yhteensä saavat sisältää enintään 64 tiedostoa ja viedä 64 MiB. Tallenna versio, niin fontit näkyvät seuraavassa esikatselussa. Nykyiset työt säilyttävät version. Käytöstä poisto estää uudet muunnokset. Työn tai tallennetun version käyttämää fonttia ei voi poistaa. Kun poistat projektin, sen versiot eivät enää estä fontin poistamista.
+
+Tarkista kiinnitettyjen fonttien tiedostonimet ja versiot tuloksesta tai historiavalikosta ennen uutta muunnosta. Alkuperäinen PDF säilyy ennallaan. Vahvistamattomia versioita ei korvata nykyisillä versioilla. Muunnoksen tiedoissa näkyvät myös fonttiperhe ja tyyli, jos ne ovat saatavilla. PDF-tiedostossa käytetyt fontit näkyvät tuotantotiedoissa.
+
+Ladatut fontit ovat yksityisiä. Vain ylläpitäjät voivat jakaa omia fonttejaan. Muut voivat lukea alkuperäisen tiedoston TeXillä. Jaa vain, jos edelleenjakelu on sallittu.
+
+Tarkista kunkin tiedoston ehdot ennen jakamista. Näytetty kielto ei estä toimintoa. Ylläpitäjän on ratkaistava, onko jakaminen sallittu.
 
 ## Asiakirjan muokkaaminen selaimessa {#ブラウザーで文書を編集する}
 
@@ -57,6 +75,8 @@ Aluksi vain ensimmäisestä sivusta luodaan PNG-esikatselu. Muiden sivujen kuvat
 
 ## Aiempien asiakirjojen ja tulosten avaaminen {#以前の文書や結果を開く}
 
+Ajat näkyvät selaimen aikavyöhykkeellä. Jos aikaero muuttuu, vertaa ajan vieressä olevaa merkkiä ① tai ② otsikon alla oleviin tietoihin.
+
 - **[Historia](/app/history/)** näyttää muunnosten etenemisen ja tulostiedostot. Voit palata samalle tulossivulle selaimen sulkemisen jälkeen.
 - **[Projektit](/app/projects/)** näyttää tallennetut asiakirjat ja versiot. Kun haluat muuntaa aiemman lähdeaineiston uudelleen, avaa versio ja valitse **Muunna uudelleen**.
 - Avaa tilivalikosta [Tallennustila](/app/storage/). Suurimmat tulokset näkyvät ensin. Voit myös näyttää uusimmat tai vanhimmat ensin ja valita sitten poistettavat tulokset. Tallenna ensin syötteet, joilla ei ole projektia.
@@ -68,7 +88,7 @@ Avaa muunnos historiasta. Tuotantotiedot näyttävät vaiheiden kestot ja merkit
 
 PDF:n fonttien nimiä, upotusta ja osajoukkoja verrataan erillään kuhunkin työhön kiinnitetyistä rekisteröidyistä versioista. Uutta tarkistusta ei aloiteta. Puuttuvat tai vajaat tiedot ohitetaan.
 
-Omistaja näkee säilytyksen syyn ja määräajan muunnoksen ja projektin tiedoissa. Tarkista esikatselusta ennen tallennusta, kuinka moni tulos vanhenee heti.
+Omistaja näkee säilytyksen syyn ja määräajan muunnoksen ja projektin tiedoissa. Valitse **Tarkista muutokset** ennen tallennusta. Vertaa tuloksen nykyistä ja uutta määräaikaa. Jos tuloksia vanhenee heti, niiden määrä näytetään.
 
 Avaa projekti uusia muunnoksia varten tai yksittäisen suojaamattoman tuloksen tiedot. Kirjoita kenttään **Säilytysaika (tuntia)** sallittu kokonaisluku tai valitse **Peri säilytysaika**. Tulos perii projektin säilytysajan. Tallennustilasivulla ei voi poistaa lopullisia versioita eikä erikseen säilytettyjä tuloksia.
 

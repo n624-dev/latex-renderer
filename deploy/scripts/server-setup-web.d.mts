@@ -1,15 +1,35 @@
 import type { ServerSetupSessionHost } from "../../packages/server-setup-core/src/index.mjs";
 import type { SetupBackupRetention } from "./server-setup-backup.mjs";
+export type IngressPolicyAction = "adopt" | "disable" | "enable";
+export type IngressPolicyView = {
+  status: "managed" | "disabled" | "confirmation-required" | "unmanaged";
+  templateVersion?: string;
+  actions: IngressPolicyAction[];
+};
+export type SetupIngressPolicy = (
+  operation: "status" | "preview" | "apply",
+  action?: IngressPolicyAction,
+  approval?: string,
+) => Promise<{
+  ingressPolicy: IngressPolicyView["status"];
+  templateVersion?: string;
+  action?: IngressPolicyAction;
+  approval?: string;
+  audit?: "recorded" | "failed";
+}>;
 export function startServerSetupWeb(
   host: ServerSetupSessionHost,
   options?: {
     lifetimeMs?: number;
+    ingressPolicy?: SetupIngressPolicy;
     terms?: (provider: unknown, issuerId: string) => Promise<string>;
     prerequisites?: Record<string, number | string | boolean>;
     openHost?: (
       section: string,
     ) => ServerSetupSessionHost | Promise<ServerSetupSessionHost>;
     dashboard?: {
+      setupHostname?: typeof import("./server-setup-hostname.mjs").setupHostname;
+      requireWebRecovery?: () => Promise<void>;
       setupOverview(review: unknown): Promise<Record<string, unknown>>;
       setupOwners(): unknown[] | Promise<unknown[]>;
       setupPoints(): Promise<unknown>;

@@ -7,6 +7,7 @@ export {
 } from "@modelcontextprotocol/server";
 
 const behaviourOrders = [
+  /(?:^|[.!?]\s+)(?:render with inlineSource|use check\.diagnosis|import one attached|recover a host-URL)\b/i,
   /\bask (?:first|again|the user)\b/i,
   /\b(?:tell the user|the (?:user|owner) confirms|before you|you must)\b/i,
   /\b(?:after (?:explicit )?(?:user )?(?:approval|confirmation)|after the user makes)\b/i,
@@ -164,6 +165,23 @@ export function assertCompleteWireCatalog(result: unknown): {
   const validator = new Ajv2020({ strictSchema: true, strictTypes: false }),
     names = new Set<string>();
   addFormats.default(validator);
+  // Native uploads attach file metadata to both properties and array items.
+  validator.addKeyword({
+    keyword: "x-mcp-file",
+    metaSchema: {
+      type: "object",
+      required: ["accept", "maxSize"],
+      additionalProperties: false,
+      properties: {
+        accept: {
+          type: "array",
+          minItems: 1,
+          items: { type: "string", pattern: "^[^\\s/]+/[^\\s/]+$" },
+        },
+        maxSize: { type: "integer", minimum: 1 },
+      },
+    },
+  });
   let schemaCount = 0;
   for (const value of result.tools) {
     if (

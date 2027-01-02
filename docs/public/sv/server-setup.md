@@ -4,10 +4,10 @@ category: Egen server
 title: Guiden för serverkonfiguration
 description: Ställ in autentisering, HTTPS och körningsgränser på en förberedd server via webbläsaren eller terminalen.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "be12cc4ca939"
-translatedFrom: "2d7dc3f7b833"
+revision: "70e31c599414"
+translatedFrom: "7d08ec0dafc0"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -50,6 +50,18 @@ På som standard för Access och av för OIDC. `authentication.accessRequestsEna
 
 Kontrollera resultatet av åtgärden om guiden varnar för att det inte gick att skriva till granskningsloggen. Skrivfelet återställer inte ändringar som redan har genomförts.
 
+På en befintlig fristående server öppnar du **Uppdatera HTTPS-konfigurationen som guiden hanterar** i webbläsarens översikt eller terminalmenyn. När hanteringen av den separata Nginx-konfigurationen har verifierats kan du stänga av och återaktivera uppdateringar. En äldre fil utan hanteringspost kräver en exakt matchning och en engångsbekräftelse av administratören. Bekräfta inte om du hanterar filen själv. Valet gäller framtida uppdateringar. Den aktiva Nginx-konfigurationen ändras inte.
+
+[Admin Web](/admin/system/) — **Hantering av HTTPS-inställningar**
+
+`n624-latex admin system status --json` visar status för HTTPS-hanteringen. Om uppdateringstjänsten inte kan verifiera aktuell status visas `unavailable`. Enbart `managed` tillåter inte automatiska uppdateringar. Fortsätt att hantera din egen proxy separat.
+
+- Kontrollera policyn på servern — `sudo n624-latex server config ingress-policy status --format text`
+- Kontrollera efter avbruten konfiguration — `sudo n624-latex server config status`
+- Endast om konfigurationen kräver återställning — `sudo n624-latex server config recover`
+
+Om en omladdning väntar eller uppgifterna inte stämmer överens ska du avbryta och spara dem för lokal granskning.
+
 ## Granska en avbruten ändring {#中断した変更を確認する}
 
 - Om anslutningen bryts när inställningar redan börjat tillämpas, kontrollera först resultatet för samma åtgärd.
@@ -66,6 +78,10 @@ sudo /usr/bin/n624-latex server setup --cui
 
 Första installationen visar krav och ledigt utrymme. Du kan registrera agenten eller hoppa över steget. Kontrollera status och återställning efter uppdateringar på en installerad server, hantera agenten eller välj lokal återställning. Kontrollera målet innan du skriver `APPLY`. Om alla externa nycklar återkallas slutar även renderingsnycklarna fungera. Välj `tex` → `history` i `n624-latex admin` för orsaker och resultat.
 
+I terminalen kan du utelämna `--approval` för `config apply`, ändringar av HTTPS-reläet och byte eller borttagning av biljettnycklar. Granska planen och skriv `y` för att tillämpa den. Ange säkerhetskopians exakta namn för `restore apply`.
+
+Om återställningen avbryts väljer du `RECOVER` i återställningsmenyn och skriver `RECOVER` för att bekräfta, även om listan inte kan läsas in.
+
 ### Icke-interaktiv konfiguration {#non-interactive-server-settings}
 
 Använd kommandona vid första installationen med egen HTTPS eller Cloudflare och för att ändra autentisering, publicering, gränser och inaktivitet. Kontrollera schemat och granska ändringar och konsekvenser. Spara det återgivna ID:t i `approval` och upprepa samma ändring.
@@ -79,6 +95,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 Standardformatet är JSON. Använd `--format text` för tabeller. Returkoderna är 0 för framgång, 2 för ogiltiga indata eller godkännande, 3 för autentisering eller behörighet, 4 vid fel och 5 när återställning krävs. Efter ett avbrott, kontrollera `server config status` och använd vid behov `server config recover`. Förbered ägaren med `server auth prepare-owner` före metodbytet. Ange hemligheter via standardindata eller privata filer. [Första installationen, privata indata och JSON-format](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Interaktiv återställning av inloggning {#interactive-auth-recovery}
+
+Kontrollera OIDC med `server auth oidc status`. Använd `server auth oidc confirm --owner-id ID` i terminalen för att bekräfta en ny inloggning av ägaren eller `server auth oidc discard` för att ta bort den tidigare lokala kopian. Spärra en läckt hemlighet omedelbart hos leverantören. Ta bort den sparade lokala kopian.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Använd en privat rootterminal utan inspelning. För OIDC ska du först stänga av loggning av innehåll, frågeparametrar, rubriker och svar på kantservrarna. Skriv `POLICY` för den tidigare inloggningspolicyn eller `RETAINED` för den bekräftade tidigare OIDC-hemligheten. Inmatningen döljs. `Ctrl+C` avbryter före godkännandet.
+
+**OIDC**  Öppna `/login/recovery/` på den betrodda offentliga webbplatsen i ett privat fönster. Kontrollera HTTPS-värd och port innan du anger engångskoden. Kontrollera leverantörens adress innan du loggar in.
 
 ### Ändra kögränsen på en server i drift {#稼働中のキュー上限を変更する}
 
@@ -95,7 +121,7 @@ Det här kommandot tar bort åsidosättningen och återställer värdens standar
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-[Inställningar](/admin/settings/) → **Maximal kölängd** → **Redigera**. Ta bort åsidosättningen genom att välja **Återställ värdens standardvärde**, ange en orsak och bekräfta. Att ange eller ta bort en åsidosättning kräver skrivåtkomst till Admin API. Endast en ägare kan höja en gräns.
+[Inställningar](/admin/settings/) → **Gräns för väntande jobb** → **Redigera**. Ta bort åsidosättningen genom att välja **Återställ värdens standardvärde**, ange en orsak och bekräfta. Att ange eller ta bort en åsidosättning kräver skrivåtkomst till Admin API. Endast en ägare kan höja en gräns.
 
 Öppna **Användning och gränser** under Administration → Användare. Där visas använt lagringsutrymme, oavslutade jobb, gränser och var de anges. Endast ägare får höja gränser, även vid återställning. Filer och mottagna jobb finns kvar när gränsen sänks. Användare ser sina gränser under Lagring eller med `n624-latex projects storage <project-id>`.
 
@@ -177,6 +203,8 @@ Medan begränsningen är aktiv returnerar nya jobb, nya förhandsvisningar av ut
 - **Data att ändra** — Resultat (`outputs`) / Indatafiler (`sources`)
 - **Gäller för** — En användare (`--user <user-id>`) / Alla användare
 
+Sök efter namn i administrationen och välj användaren.
+
 I administrationen kan du hoppa över en sida utan att ändra den. Bara de tidsfrister som räknats med på den här sidan förkortas. Om uppgifterna ändras ska du granska samma sida igen och bekräfta den nya planen.
 
 ```sh
@@ -204,6 +232,8 @@ n624-latex server config preview --set operator.allowProjectArtifactPinning=allo
 API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Öppna [Inställningar i administrationen](/admin/settings/) för att se gällande inställningar och förhandsgranska ändringar. Det går också att använda `n624-latex admin system config preview <key> [value]`. Ställ in lagring separat för fristående resultat, projektresultat och fristående underlag. Nya jobb sparar värdena när de tas emot. Lagringsinställningarna sparas också när en begäran om förhandsvisning av ett utkast tas emot. Gäller nya godkända jobb. Vid rensning av äldre poster utan sparade värden används värdens standardvärden. Se [lagring och skydd av pågående hämtningar](/sv/docs/api/#render-retention).
+
+Ange 336 för 14 dagar när lagringstiden anges i timmar. Välj **Granska ändringar** innan du sparar.
 
 ### Tidigare versioner och manuella installationer {#旧版-手動配置の場合}
 
@@ -242,9 +272,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Återställning väntar — `sudo n624-latex server config recover`
 
+## Inställningar och krav för typsnitt {#font-status}
+
+På en installerad server visar **Inställningar och krav för typsnitt** i terminalmenyn hur du kontrollerar uppdateringar.
+
+**Logga in som administratör → [Typsnitt](/admin/fonts/) → Hämta externa teckensnitt**
+
+Hämtning och åtkomst för vanliga användare är avstängda som standard även på befintliga servrar. Endast Google Fonts är förvalt. Inga hämtningar eller automatiska uppdateringar startar när du sparar. Du kan lägga till filer även när hämtning är avstängd.
+
+Välj källor, tillåt hämtning och spara. Ge vanliga användare åtkomst separat.
+
+Bara administratörer kan använda Fontsource i webbläsaren. I MCP kan även vanliga användare med hämtningstillstånd välja Fontsource vid sökning. Efter återställning pausas båda alternativen tills kontrollen är klar.
+
+[Kontrollera dina uppdateringsmål och historiken](/sv/docs/updates/#font-updates)
+
 ## Skicka aviseringar {#notification-delivery}
 
 Utskick är avstängda som standard. Efter installationen kan serverägaren välja händelser per mål i webbläsaren eller terminalen, spara och skicka ett test. Använd HTTPS med en HMAC-nyckel på minst 32 tecken eller SMTP. För SMTP väljer du TLS från start (oftast port 465) eller STARTTLS (oftast port 587).
+
+Välj varje teckensnittshändelse separat. Namn på personliga teckensnitt, filer, dokument och projekt skickas inte.
 
 Välj händelser. Lämna alla målfält tomma för att behålla målet. Om du ändrar eller stänger av målet raderas väntande meddelanden. Om du behåller målet tas bara väntande meddelanden för bortvalda händelser bort.
 
@@ -255,6 +301,22 @@ När testet ligger i kö har servern accepterat det. Kontrollera att det har kom
 Om det sparade målet eller de valda händelserna för kanalen ändras under granskningen avbryts sparandet, inaktiveringen eller testet. Öppna inställningarna för att skicka aviseringar igen och kontrollera de aktuella värdena.
 
 Servern meddelar när ett problem uppstår och löses och gör upp till fem försök. Ägare kan kontrollera fel och kölängd, korrigera inställningarna och skicka ett test.
+
+**Webhook (JSON)**
+
+| Fält | Betydelse |
+| --- | --- |
+| `id` | Händelse-ID |
+| `kind` | Aviseringstyp |
+| `state` | Status |
+| `severity` | Allvarlighetsgrad |
+| `time` | Tidpunkt |
+| `text` | Meddelande |
+| `link` | Länk till aviseringar |
+| `backupFailure` | [Felorsak (valfri)](/sv/docs/backups/). Exempel — `data_growth` (Datamängden ökade under säkerhetskopieringen) |
+| `nextBackupAt` | Nästa automatiska säkerhetskopiering (UTC, valfri) |
+
+Bara `backup_failed` med status `opened` kan innehålla de två sista fälten.
 
 ```sh
 sudo n624-latex server notifications status

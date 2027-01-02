@@ -152,7 +152,7 @@ export function createNativeUploads(options: {
   const definitions = {
     import_attached_tex_zip: {
       title: "Import an attached TeX ZIP",
-      description: `Import one attached TeX ZIP (up to ${options.maxBytes} bytes) as a Source.`,
+      description: `Imports one attached TeX ZIP (up to ${options.maxBytes} bytes) as a Source.`,
       schema: z.strictObject({ file: file(options.maxBytes, zipTypes) }),
       operation: "finalize_source_upload",
     },
@@ -279,7 +279,7 @@ export function createNativeUploads(options: {
     state: string | undefined,
     envelope: Record<string, unknown> | undefined,
     signal: AbortSignal,
-    formatReply: (reply: unknown) => CallToolResult,
+    formatReply: (reply: unknown) => CallToolResult | Promise<CallToolResult>,
     locale: DisplayLocale = "en",
   ): Promise<CallToolResult> {
     const messages = browserMessages[locale];
@@ -394,7 +394,7 @@ export function createNativeUploads(options: {
         );
         const body = structuredReply(reply);
         const status = isRecord(body?.error) ? body.error.status : undefined;
-        const result = formatReply(reply);
+        const result = await formatReply(reply);
         if (body?.success === true && result.isError !== true) {
           const wire = Buffer.from(JSON.stringify(result));
           if (
@@ -590,28 +590,34 @@ export function createNativeUploads(options: {
     let used = 0;
 
     async function append() {
-      // A poll must not take the last dispatch slot from its own chunk.
-      if (watch.pending) await watch.pending;
-      signal.throwIfAborted();
-      if (!currentAuthorization(authorization))
-        throw new DispatchFailure("connection_revoked");
       // Dispatch resolves the current route and intersects its scopes with the original token.
       const base64 = chunk.subarray(0, used).toString("base64");
       buffers.resize(chunk.length + inputBytes + base64.length);
       const progress = uploadProgress(
-        await options.dispatch.call(
-          authorization,
-          {
-            method: "tools/call",
-            name: "upload_source_chunk",
-            arguments: {
-              uploadId,
-              offset,
-              base64,
-            },
-          },
+        await options.dispatch.whenAvailable(
           signal,
-          buffers,
+          async () => {
+            // A poll must not take the last dispatch slot from its own chunk.
+            if (watch.pending) await watch.pending;
+            signal.throwIfAborted();
+            if (!currentAuthorization(authorization))
+              throw new DispatchFailure("connection_revoked");
+            return options.dispatch.call(
+              authorization,
+              {
+                method: "tools/call",
+                name: "upload_source_chunk",
+                arguments: {
+                  uploadId,
+                  offset,
+                  base64,
+                },
+              },
+              signal,
+              buffers,
+            );
+          },
+          Infinity,
         ),
       );
       buffers.resize(chunk.length + inputBytes);

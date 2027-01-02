@@ -4,10 +4,10 @@ category: Asennus
 title: Komentorivityökalun asentaminen
 description: Asenna komentorivityökalu Windowsiin, macOS:ään tai Linuxiin ja luo ensimmäinen PDF päätteessä.
 navOrder: 15
-updated: "2026-12-25"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "94c7448a5f86"
-translatedFrom: "9936c39fd7c9"
+revision: "e47fc3acf6b2"
+translatedFrom: "40e5ed11e42d"
 ---
 
 ## Tuetut alustat {#対応環境}
@@ -136,6 +136,8 @@ brew upgrade n624-dev/tap/n624-latex
 4. Poista Homebrew-paketti komennolla `brew uninstall n624-dev/tap/n624-latex`. Tallennettu API-avain säilyy.
 
 ### Ladattavalla asennusohjelmalla asennetun asiakkaan päivittäminen {#配布インストーラー版の更新}
+
+Päivitys säilyttää Skill- ja MCP-valinnat. Voit muuttaa niitä valitsimilla `--skill-target` ja `--mcp-target`.
 
 Aja seuraava komento tai toista alkuperäinen asennuskomento.
 

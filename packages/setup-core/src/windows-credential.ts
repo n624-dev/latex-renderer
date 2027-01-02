@@ -1,8 +1,15 @@
 import { spawnSync } from "node:child_process";
+import { win32 } from "node:path";
 import { AppError } from "@latex-renderer/shared";
 
 type Operation =
-  "checkOwner" | "save" | "load" | "probe" | "protect" | "unprotect";
+  | "checkOwner"
+  | "save"
+  | "load"
+  | "loadAdmin"
+  | "probe"
+  | "protect"
+  | "unprotect";
 
 // Resolve only modules belonging to the Windows PowerShell process itself.
 // A PowerShell 7 -> Node -> powershell.exe chain otherwise inherits PS7 modules.
@@ -39,18 +46,32 @@ function script(operation: Operation): string {
       "$e=Microsoft.PowerShell.Security\\ConvertFrom-SecureString -SecureString $v;" +
       "[IO.File]::WriteAllText($p,$e,[Text.Encoding]::ASCII);exit 0}catch{exit 24}"
     );
+  const admin = operation === "loadAdmin";
+  const validate = `if($s -notmatch '^${admin ? "lra" : "lrk"}_[a-f0-9]{32}_[A-Za-z0-9_-]{43}$'){exit 23};`;
+  // Earlier Admin CLI versions stored the raw DPAPI bytes, which start with
+  // version 1, instead of the hexadecimal text used now.
+  const read = admin
+    ? "$r=[IO.File]::ReadAllBytes($env:LR_CREDENTIAL_PATH);$e=[Text.Encoding]::ASCII.GetString($r).Trim()"
+    : "$e=[IO.File]::ReadAllText($env:LR_CREDENTIAL_PATH).Trim()";
+  const earlierFormat = admin
+    ? "if($r.Length -gt 0 -and $r[0] -eq 1){try{Add-Type -AssemblyName System.Security;" +
+      "$s=[Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect($r,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser));" +
+      validate +
+      "[Console]::Out.Write($s);exit 0}catch{exit 23}};"
+    : "";
   const input =
     operation === "unprotect"
       ? "try{$e=[Console]::In.ReadToEnd().Trim()}catch{exit 22};"
-      : "try{$e=[IO.File]::ReadAllText($env:LR_CREDENTIAL_PATH).Trim()}" +
-        "catch [IO.FileNotFoundException]{exit 20}catch [IO.DirectoryNotFoundException]{exit 20}catch{exit 22};";
+      : `try{${read}}` +
+        "catch [IO.FileNotFoundException]{exit 20}catch [IO.DirectoryNotFoundException]{exit 20}catch{exit 22};" +
+        earlierFormat;
   return (
     bootstrap +
     input +
     "try{$v=Microsoft.PowerShell.Security\\ConvertTo-SecureString -String $e;" +
     "$b=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($v);" +
     "try{$s=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($b);" +
-    "if($s -notmatch '^lrk_[a-f0-9]{32}_[A-Za-z0-9_-]{43}$'){exit 23};" +
+    validate +
     (operation === "probe" ? "$null=$s" : "[Console]::Out.Write($s)") +
     "}finally{if($b -ne [IntPtr]::Zero){[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b)}};exit 0}catch{exit 23}"
   );
@@ -67,7 +88,14 @@ export function runWindowsCredential(
     if (key.toLowerCase() !== "psmodulepath") childEnv[key] = value;
   childEnv.LR_CREDENTIAL_PATH = path;
   const result = spawnSync(
-    "powershell.exe",
+    // A bare name would first match a file in the current directory.
+    win32.join(
+      process.env.SystemRoot || "C:\\Windows",
+      "System32",
+      "WindowsPowerShell",
+      "v1.0",
+      "powershell.exe",
+    ),
     ["-NoProfile", "-NonInteractive", "-Command", script(operation)],
     {
       ...(input === undefined ? {} : { input }),
@@ -79,7 +107,7 @@ export function runWindowsCredential(
     },
   );
   if (result.status === 0 && !result.error)
-    return ["load", "protect", "unprotect"].includes(operation)
+    return ["load", "loadAdmin", "protect", "unprotect"].includes(operation)
       ? result.stdout
       : "";
   // PowerShell errors can include command text, file contents, or decrypted

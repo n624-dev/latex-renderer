@@ -4,11 +4,24 @@ category: Auto-hébergement
 title: Mettre à jour le serveur ou revenir à la version précédente
 description: Appliquez une version stable, vérifiez le résultat et choisissez une procédure de récupération en cas d’échec.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "386e879d0d31"
-translatedFrom: "62db26115570"
+revision: "930ff6bf6394"
+translatedFrom: "e1c0e639383b"
 ---
+
+## Changements d’autorisations depuis v1.12.2 Stable {#permission-changes}
+
+Les mises à jour, la reconnexion et la rotation des clés n’ajoutent aucun droit aux connexions existantes, aux clés API ni aux anciennes autorisations `mcp`.
+
+Vous pouvez ajouter des polices uniquement pour vous. Les téléchargements exigent l’accord de l’administrateur et votre choix explicite. Les deux autorisations sont désactivées par défaut.
+
+- Pour Remote MCP et le MCP public, reconnectez-vous, cochez **Autoriser le téléchargement et l’enregistrement de polices personnelles** (`mcp:fonts:prepare`) sur la page de consentement de Renderer, confirmez et actualisez la liste des outils.
+- Nouvelle clé de rendu pour Local MCP — **Rechercher et ajouter mes polices** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
+
+Les administrateurs peuvent consulter la date de la prochaine sauvegarde automatique. Les anciens réglages peuvent la masquer.
+
+[Polices et conditions requises](/fr/docs/server-setup/#font-status)
 
 ## Avant la mise à jour {#更新する前に}
 
@@ -18,7 +31,8 @@ translatedFrom: "62db26115570"
 | Version ou langues de TeX Live | **Administration → Environnement TeX**. Consultez [Modifier l’environnement TeX](/fr/docs/self-hosting/#tex環境の初期設定). |
 | Paquet APT local `n624-latex` | [Mettre à jour le paquet APT](/fr/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/fr/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[Mise à jour depuis la version v1.6.9 ou une version antérieure](/fr/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [Créez et vérifiez une sauvegarde chiffrée](/fr/docs/backups/#手動で作成する).
 2. Choisissez un moment où peu de conversions sont en cours.
 3. Laissez le mode de maintenance sur `normal`. Le programme de mise à jour arrête et démarre les services nécessaires et effectue une conversion de test.
@@ -45,7 +59,12 @@ La page affiche **Étape en échec** ou **Dernière étape confirmée**, la caus
 
 - Sur l’ancienne page, `Release vX has no latex-renderer-server-X.tar.gz asset` indique qu’un contrôle préalable est nécessaire. Après une tentative d’installation, vérifiez que la recherche de mises à jour aboutit.
 - `Update preflight paused.` Si le contrôle s’interrompt, terminez les opérations ou la restauration demandée et relancez-le. Si un outil est signalé, réparez-le ou réinstallez-le depuis un paquet de confiance avant de réessayer.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- Si le changement de programme de mise à jour a été interrompu, exécutez cette commande de récupération avant de réessayer.
+
+  ```sh
+  sudo /usr/bin/n624-latex server updater-bootstrap recover
+  ```
+
 - **`UPDATE_MAINTENANCE_ACTIVE`.** Vérifiez si une maintenance est en cours et repassez au mode `normal` avant de lancer la mise à jour.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** Suivez la procédure pour [examiner le point de récupération après un échec](/fr/docs/backups/#更新失敗後の復旧点を確認する).
 
@@ -54,12 +73,14 @@ La page affiche **Étape en échec** ou **Dernière étape confirmée**, la caus
 1. Connectez-vous en tant que propriétaire et ouvrez **Administration → Mises à jour logicielles** (`/admin/updates/`).
 2. Sélectionnez **Rechercher des mises à jour**. La vérification cherche seulement une version plus récente. Actualiser la liste peut lancer une mise à jour automatique.
 3. Choisissez la version proposée ou utilisez **Indiquer une version** pour saisir et vérifier la version exacte. Vérifiez la cible, indiquez le motif et choisissez **Télécharger, vérifier et mettre à jour**.
-4. Suivez les étapes et le temps écoulé jusqu’à ce que l’état soit **Terminé avec succès**. L’identifiant de l’opération figure à côté du temps écoulé.
+4. Suivez les étapes et le temps écoulé jusqu’à ce que l’état soit **Terminé avec succès**.
    - Si l’application est à jour mais que le programme de mise à jour doit changer, consultez le résultat de la même opération et les détails du programme.
    - L’opération continue même si vous fermez le navigateur. Si une erreur `502` apparaît lors d’un redémarrage, attendez la reconnexion de l’interface. D’ici là, la page conserve la dernière progression confirmée.
    - Si le programme de mise à jour qui exécute l’opération n’enregistre pas encore les étapes, seuls l’état et le journal apparaissent. Les mises à jour et retours en arrière de l’environnement TeX dans l’administration affichent leur progression de la même façon.
    - Si la réponse s’est perdue, un autre propriétaire ou le service de mise à jour automatique a pu lancer l’opération affichée. Vérifiez la version actuelle et le journal avant de réessayer.
 5. Connectez-vous dans un autre navigateur ou une fenêtre privée. Convertissez un document représentatif, vérifiez le téléchargement du PDF et les versions de l’application et du programme de mise à jour.
+
+Si **Node.js, Corepack** indique que les versions précédentes ont été restaurées, consultez les journaux des services indiqués sur le serveur autour de l’heure affichée. Vérifiez séparément la compatibilité de la mise à jour proposée.
 
 Exécutez `n624-latex admin update status --json` pour consulter dans `toolchain.node` la version de Node.js utilisée par l’Updater en cours d’exécution et les versions majeures prises en charge. `toolchain.corepack` indique la version de Corepack installée, ou `null` si elle ne peut pas être déterminée.
 
@@ -80,6 +101,28 @@ La politique de mise à jour permet de choisir entre la vérification avec notif
 - Seules les versions stables sont appliquées automatiquement.
 - Lorsqu’une mise à jour automatique démarre, son service systemd attend qu’elle se termine. Il réussit une fois l’application et l’Updater basculés, et consigne un échec si la mise à jour s’arrête ou échoue.
 - Pour tester une version candidate dans un environnement de test dédié, indiquez son étiquette publiée au format `vX.Y.Z-rc.N`.
+
+## Polices et conditions requises {#font-updates}
+
+Dans [Administration](/admin/fonts/), choisissez les sources et consultez les polices partagées et le résultat de la dernière mise à jour. Consultez votre espace utilisé dans [Polices](/app/fonts/).
+
+Les mises à jour hebdomadaires ne concernent que les polices des administrateurs et des propriétaires du serveur. Un administrateur autorise les téléchargements depuis la source. Le propriétaire active la cible et les mises à jour normales hebdomadaires. Les contrôles de sécurité sont automatiques. Les versions épinglées et les pauses après restauration sont conservées.
+
+Une ancienne version ne peut être supprimée qu’après 30 jours consécutifs sans référence et une fois que le serveur a confirmé la création et la vérification de la sauvegarde de l’installation actuelle.
+
+La suppression n’attend pas la fin du transfert. Les échecs de transfert sont toujours signalés.
+
+Consultez vos cibles de mise à jour et leur historique (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+Activez uniquement les mises à jour hebdomadaires. Remplacez l’identifiant, la révision et le motif. L’enregistrement ne lance aucune mise à jour (`admin:system:write`).
+
+```sh
+n624-latex admin system set-font-updates '<id>' --expected-revision '<revision>' --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## Revenir à la version précédente {#前の版へ戻す}
 

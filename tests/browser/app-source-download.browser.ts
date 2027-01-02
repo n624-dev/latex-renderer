@@ -25,6 +25,7 @@ import {
 } from "@latex-renderer/shared";
 import { TicketService } from "@latex-renderer/ticket";
 import { createAdminApp } from "../../apps/admin-api/src/app.js";
+import { appCatalog } from "../../apps/admin-web/src/app-messages.js";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
 import {
   zipSingleTex,
@@ -38,6 +39,7 @@ import {
   browserSettings,
   launchTestBrowser,
 } from "../helpers/browser-engine.js";
+import { cssPixels } from "../helpers/browser-layout.js";
 import { readFixtureBody } from "../helpers/fixture-http.js";
 
 const web = createWebApp({ archive: new Uint8Array() } as ClientDistribution);
@@ -435,8 +437,28 @@ it("downloads the original ZIP and nested files from a failed one-off result and
   expect(contentDispositions.get(texUrl)).toBe(
     `attachment; filename="main.tex"; filename*=UTF-8''main.tex`,
   );
-  await page.getByRole("link", { name: "Source details" }).click();
+  const previousSize = page.viewportSize();
+  const sourceDetails = page.getByRole("link", { name: "Source details" });
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 850 });
+    const firstText = await sourceDetails.evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return range.getBoundingClientRect().left;
+    });
+    const zipBox = await zip.boundingBox();
+    const detailBox = await sourceDetails.boundingBox();
+    if (!zipBox || !detailBox) throw new Error("Missing source links");
+    expect(Math.abs(firstText - detailBox.x)).toBeLessThanOrEqual(1);
+    if (detailBox.y >= zipBox.y + zipBox.height)
+      expect(Math.abs(firstText - zipBox.x)).toBeLessThanOrEqual(1);
+  }
+  if (previousSize) await page.setViewportSize(previousSize);
+  await sourceDetails.click();
   await page.waitForURL(origin + input.path);
+  expect(
+    await page.locator("#app-source-detail thead th").first().textContent(),
+  ).toBe("Files");
   const head = await page.request.head(
     origin + input.apiPath + "/file?path=" + encodeURIComponent(chapter.path),
   );
@@ -458,6 +480,140 @@ it("downloads the original ZIP and nested files from a failed one-off result and
     database.raw.prepare("SELECT COUNT(*) AS count FROM jobs").get(),
   ).toEqual({ count: 1 });
 });
+
+it.each(["ja", "en"] as const)(
+  "keeps source history readable with short and long document names in %s",
+  async (locale) => {
+    const { database, origin, openPage, source, failedJob, output } =
+      await fixture();
+    const page = await openPage(userId, locale);
+    const history = page.locator("#app-source-jobs");
+    for (const name of ["slides.tex", "Integration".repeat(12) + ".tex"]) {
+      const input = await source([tex, { ...tex, path: name }]);
+      const saved = failedJob(input);
+      database.raw
+        .prepare(
+          "UPDATE jobs SET status='succeeded',engine='lualatex' WHERE id=?",
+        )
+        .run(saved.split("/")[3] ?? "");
+      await output(saved, Buffer.from("%PDF-1.7"), "pdf", "result.pdf");
+      const failed = failedJob(input);
+      database.raw
+        .prepare("UPDATE jobs SET entrypoint=?,engine='xelatex' WHERE id=?")
+        .run(name, failed.split("/")[3] ?? "");
+      await page.goto(origin + input.path);
+      const bundle = history.locator("[data-bundle]");
+      const pdf = history.locator(".outputs a[download]");
+      await bundle.waitFor();
+      expect(
+        await history.locator("td:nth-child(3)").allTextContents(),
+      ).toEqual(expect.arrayContaining(["LuaLaTeX", "XeLaTeX"]));
+      const link = history.locator(`.main a[href="${failed}"]`);
+      expect(await link.textContent()).toBe(name);
+      const labels = appCatalog(locale);
+      expect(
+        await history
+          .locator(`tr:has(a[href="${failed}"]) td`)
+          .nth(4)
+          .innerText(),
+      ).toContain(labels.unavailableDeadline);
+      expect(await history.textContent()).not.toContain(
+        labels.originalDeadline,
+      );
+      for (const width of [1280, 390, 320]) {
+        await page.setViewportSize({ width, height: 800 });
+        const desktop = width === 1280;
+        const layout = await history.evaluate((el, wide) => {
+          const lines = (node: Node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return new Set(
+              Array.from(range.getClientRects(), (rect) =>
+                Math.round(rect.top),
+              ),
+            ).size;
+          };
+          const single = el.querySelectorAll(
+            "td:nth-child(3), time, .state span, .outputs a[download]" +
+              (wide ? ", th" : ""),
+          );
+          return {
+            overflow:
+              document.documentElement.scrollWidth > innerWidth ||
+              Array.from(el.querySelectorAll("td, .main a, .btn")).some(
+                (cell) =>
+                  cell.scrollWidth > cell.clientWidth ||
+                  cell.scrollHeight > cell.clientHeight,
+              ),
+            split: Array.from(single)
+              .filter((cell) => lines(cell) !== 1)
+              .map((cell) => cell.textContent),
+            names: Array.from(el.querySelectorAll(".main a"), (a) => {
+              const text = a.firstChild;
+              const time = a.closest("tr")?.querySelector("time");
+              if (!text || !time)
+                throw new Error("Missing document name or date");
+              return [
+                text.textContent,
+                lines(text) > 1,
+                time.getBoundingClientRect().top >=
+                  a.getBoundingClientRect().bottom,
+              ];
+            }),
+            zipLines: Array.from(el.querySelectorAll("[data-bundle]"), lines),
+          };
+        }, desktop);
+        expect(layout.overflow).toBe(false);
+        expect(layout.split).toEqual([]);
+        expect(layout.names).toEqual(
+          expect.arrayContaining([
+            [tex.path, false, false],
+            [name, name !== "slides.tex", !desktop && name !== "slides.tex"],
+          ]),
+        );
+        const alignment = await history.evaluate((el) => {
+          const link = el.querySelector("[data-bundle]");
+          const pdf = el.querySelector(".outputs a[download]");
+          const heading = el.querySelector("th:last-child");
+          if (!link || !pdf || !heading)
+            throw new Error("Missing result controls");
+          const left = (node: Element) =>
+            node.getBoundingClientRect().left +
+            parseFloat(getComputedStyle(node).paddingLeft);
+          return {
+            pdf: left(pdf),
+            zip: left(link),
+            heading: left(heading),
+            height: link.getBoundingClientRect().height,
+            gap:
+              link.getBoundingClientRect().top -
+              pdf.getBoundingClientRect().bottom,
+          };
+        });
+        expect(alignment.zip).toBeCloseTo(alignment.pdf, 0);
+        if (desktop) expect(alignment.pdf).toBeCloseTo(alignment.heading, 0);
+        else expect(alignment.height).toBeGreaterThanOrEqual(44);
+        expect(cssPixels(Math.abs(alignment.gap))).toBe(0);
+        const spacing = await page
+          .locator("#app-source-detail")
+          .evaluate((node) => {
+            const heading = document.querySelector(".font-check h2");
+            if (!heading) throw new Error("Missing font heading");
+            return (
+              heading.getBoundingClientRect().top -
+              node.getBoundingClientRect().bottom
+            );
+          });
+        expect(spacing).toBeGreaterThanOrEqual(24);
+        expect(layout.zipLines).toHaveLength(1);
+        expect(layout.zipLines[0]).toBeLessThanOrEqual(2);
+        await link.click({ trial: true });
+        await pdf.click({ trial: true });
+        await bundle.click({ trial: true });
+      }
+    }
+  },
+);
 
 it("opens the selected conversion and its current outputs from a phone", async () => {
   const { database, origin, openPage, source, failedJob, output } =
@@ -482,7 +638,15 @@ it("opens the selected conversion and its current outputs from a phone", async (
     .locator("tr")
     .filter({ has: page.locator(`a[href="${path}"]`) });
   await row.getByText("XeLaTeX").waitFor();
-  await row.getByText(/^Available until /).waitFor();
+  await row
+    .locator("td")
+    .nth(4)
+    .filter({ hasText: /^Available until / })
+    .waitFor();
+  expect(await row.locator("td").count()).toBe(6);
+  expect(await row.locator(".outputs").innerText()).not.toContain(
+    "Available until",
+  );
   await page
     .locator("#app-source-detail")
     .getByText(/^Source files available until /)
@@ -971,6 +1135,40 @@ it("hides history ZIPs on a failed history or Source refresh and restores them a
   }
 });
 
+it("shows one connection notice while the input and history reconnect", async () => {
+  const { origin, openPage, source } = await fixture();
+  const page = await openPage(userId);
+  const input = await source([tex]);
+  await page.goto(origin + input.path);
+  await page
+    .locator("#app-source-jobs[data-source-ready]")
+    .getByText(appCatalog("en").noConversionHistory)
+    .waitFor();
+  const urls = ["**/app/api/v1/jobs?*", origin + input.apiPath];
+  const refresh = () =>
+    page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  for (const url of urls)
+    await page.route(url, (route) => route.fulfill({ status: 503, json: {} }));
+  const bars = page.locator("[data-conversion-connection]:visible");
+  await refresh();
+  await page
+    .locator("#app-source-jobs[data-history-stale]:not([data-source-ready])")
+    .waitFor({ state: "attached" });
+  await refresh();
+  await expect
+    .poll(() => page.locator('[data-conversion-connection="offline"]').count())
+    .toBe(2);
+  expect(await bars.count()).toBe(1);
+  for (const url of urls) await page.unroute(url);
+  await refresh();
+  await expect
+    .poll(() =>
+      page.locator('[data-conversion-connection="recovered"]').count(),
+    )
+    .toBe(2);
+  expect(await bars.allInnerTexts()).toEqual([appCatalog("en").backOnline]);
+});
+
 it("shows a single file for a standalone Source and localizes its unavailable reasons", async () => {
   const { database, origin, openPage, source } = await fixture();
   const page = await openPage(userId, "ja");
@@ -1216,28 +1414,28 @@ it.each([
     "2026-12-28",
     "2026-12-27T15:00:00.000Z",
     "2026-12-28T15:00:00.000Z",
-    "JST (UTC+9)",
+    "JST (GMT+9)",
   ],
   [
     "America/Los_Angeles",
     "2026-12-28",
     "2026-12-28T08:00:00.000Z",
     "2026-12-29T08:00:00.000Z",
-    "UTC-8",
+    "GMT-8",
   ],
   [
     "America/New_York",
     "2026-03-08",
     "2026-03-08T05:00:00.000Z",
     "2026-03-09T04:00:00.000Z",
-    "UTC-4",
+    "GMT-4",
   ],
   [
     "America/New_York",
     "2026-11-01",
     "2026-11-01T04:00:00.000Z",
     "2026-11-02T05:00:00.000Z",
-    "UTC-5",
+    "GMT-5",
   ],
 ] as const)(
   "searches one local day in %s on %s",
@@ -1277,11 +1475,18 @@ it.each([
       ),
     ).toEqual([paths[2], paths[1]]);
     const localDay = day.split("-").slice(1).join("/") + "/" + day.slice(0, 4);
-    for (const text of await links.allInnerTexts()) {
+    for (const [index, text] of (await links.allInnerTexts()).entries()) {
       expect(text).toContain(localDay);
-      expect(text.includes("UTC")).toBe(
-        Date.parse(end) - Date.parse(start) !== 24 * 60 * 60 * 1000,
-      );
+      expect(text).not.toMatch(/GMT|UTC/);
+      const expected =
+        zone === "Asia/Tokyo"
+          ? ["", ""]
+          : day === "2026-03-08"
+            ? ["②", "①"]
+            : day === "2026-11-01"
+              ? ["①", "②"]
+              : ["①", "①"];
+      expect(text.match(/[①②]/)?.[0] ?? "").toBe(expected[index]);
     }
     for (const width of [320, 1200]) {
       await page.setViewportSize({ width, height: 800 });
@@ -1306,9 +1511,15 @@ it("distinguishes both local 1:30 times when the clocks go back", async () => {
     await page.goto(origin + "/app/storage/?inputs=true&" + filter);
     const links = page.locator("#inputs a");
     await links.first().waitFor();
-    expect(await links.allInnerTexts()).toEqual([
-      expect.stringMatching(/\b0?1:30\s*AM.*UTC-5/),
-      expect.stringMatching(/\b0?1:30\s*AM.*UTC-4/),
+    const times = filter.startsWith("fileName")
+      ? page.locator("#inputs td:nth-child(2)")
+      : links;
+    expect(await page.locator("main .tz").innerText()).toBe(
+      "Times in ① EST (GMT-5), ② EDT (GMT-4)",
+    );
+    expect(await times.allInnerTexts()).toEqual([
+      expect.stringMatching(/\b0?1:30\s*AM\s*①/),
+      expect.stringMatching(/\b0?1:30\s*AM\s*②/),
     ]);
   }
 });
@@ -1379,6 +1590,59 @@ it("explains missing names alongside matches without saying the page is empty", 
   expect(await page.locator("#no-inputs").isHidden()).toBe(true);
 });
 
+it.each(["ja", "en"] as const)(
+  "keeps the matched path and creation time in separate cells in %s",
+  async (locale) => {
+    const { origin, openPage, source, failedJob, output } = await fixture();
+    const page = await openPage(userId, locale);
+    const labels = appCatalog(locale);
+    const input = await source([tex, { ...tex, path: "chapter/main.tex" }]);
+    const job = failedJob(input);
+    await output(job, Buffer.from("%PDF-1.7"), "pdf", "result.pdf");
+    await page.goto(origin + "/app/storage/?inputs=true&fileName=chapter");
+    const row = page.locator("#inputs tr");
+    await row.waitFor();
+    expect(
+      await page.locator("table:has(#inputs) th").allTextContents(),
+    ).toEqual([
+      locale === "ja" ? "ファイル名" : "File name",
+      labels.createdTime,
+      labels.storageStatus,
+      labels.storageSize,
+    ]);
+    const link = row.locator("td").first().locator("a");
+    expect(await link.getAttribute("href")).toBe(input.path);
+    expect(await row.textContent()).not.toContain(input.id.slice(-8));
+    expect(await row.locator("td").nth(1).textContent()).toBeTruthy();
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await link.innerText()).toContain("chapter/main.tex");
+      expect(await row.locator("td").nth(1).isVisible()).toBe(true);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+    }
+    await link.press("Enter");
+    await page.waitForURL(origin + input.path);
+    const history = page.locator("#app-source-jobs");
+    const saved = history.locator("tbody tr");
+    await saved.locator(".outputs [download]").first().waitFor();
+    expect(await history.locator("th").nth(4).textContent()).toBe(
+      labels.storageStatus,
+    );
+    expect(await saved.locator("td").nth(4).textContent()).toBeTruthy();
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await saved.locator("td").nth(4).isVisible()).toBe(true);
+      expect(
+        await history.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+    }
+  },
+);
+
 it("finds an owned input linked to a project by path, name and UTC day", async () => {
   const { origin, openPage, source, database } = await fixture();
   const page = await openPage(userId);
@@ -1417,8 +1681,13 @@ it("finds an owned input linked to a project by path, name and UTC day", async (
   const headings = await page
     .locator("table:has(#inputs) thead th")
     .allTextContents();
-  expect(headings[0]).toContain("File name or path");
-  expect(headings[0]).toContain("Created");
+  expect(headings[0]).toBe("File name");
+  expect(
+    await page
+      .getByRole("searchbox", { name: "File name or path" })
+      .inputValue(),
+  ).toBe("図+1");
+  expect(headings[1]).toContain("Created");
   expect(headings[2]).toBe("Storage status");
   expect((await page.locator("main").innerText()).match(/UTC/g)).toHaveLength(
     1,

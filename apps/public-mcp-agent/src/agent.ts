@@ -1,3 +1,4 @@
+import { agentFontAvailability } from "@latex-renderer/contracts/font-preparation";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createAdaptorServer } from "@hono/node-server";
 import {
@@ -21,11 +22,14 @@ export function createAgent(
     adminSecret: string;
     localPort: number;
     localFetch?: typeof fetch;
+    /** Test-only simulation of an older Agent. */
+    offlineFonts?: boolean;
   },
 ) {
   const localFetch = options.localFetch ?? fetch;
   const connection = new AgentGatewayConnection({
     ...options,
+    legacyFontRelay: !!options.localFetch && options.offlineFonts === false,
     execute: executeLocally,
   });
 
@@ -33,6 +37,7 @@ export function createAgent(
     method: string,
     payload: unknown,
     signal: AbortSignal,
+    availabilityGeneration?: string,
   ): Promise<unknown> {
     const attachment = method === "renderer.attachment.v1";
     const path =
@@ -76,6 +81,17 @@ export function createAgent(
     const reply: unknown = JSON.parse(
       await readBoundedBody(response, "application/json", options.maximumBytes),
     );
+    if (availabilityGeneration) {
+      const converted = agentFontAvailability(
+        reply,
+        response.headers,
+        availabilityGeneration,
+      );
+      if (converted) return converted;
+      if (reply && typeof reply === "object" && "agentFontRpc" in reply)
+        Reflect.deleteProperty(reply, "agentFontRpc");
+      return reply;
+    }
     if (
       response.headers.get(attachmentRelayHeader) ===
         String(attachmentRelayVersion) &&
@@ -148,6 +164,7 @@ export function createAgent(
           const claim = value as {
             clientLabel?: unknown;
             permissionChoices?: unknown;
+            prepareFonts?: unknown;
           };
           if (
             request.headers.get("Relay-Client-Label") === "1" &&
@@ -161,6 +178,13 @@ export function createAgent(
           )
             claim.permissionChoices = true;
           else delete claim.permissionChoices;
+          if (
+            claim.permissionChoices === true &&
+            request.headers.get("Relay-Fonts-Prepare") === "1" &&
+            connection.supportsPrepareFonts
+          )
+            claim.prepareFonts = true;
+          else delete claim.prepareFonts;
         }
         const result = await connection.call(method, value, request.signal);
         return Response.json(result);

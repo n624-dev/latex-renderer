@@ -1,3 +1,8 @@
+import {
+  fontRelayFields,
+  type FontRoute,
+  type FontRevoke,
+} from "./font-relay-transport.js";
 import { randomBytes } from "node:crypto";
 import type { Server } from "node:http";
 import WebSocket, { WebSocketServer } from "ws";
@@ -7,7 +12,7 @@ import {
   attachmentRelayVersion,
   isAttachmentCall,
   rendererRelayAgentPaths,
-  rendererRelayScopeSchema,
+  rendererRelayScopesSchema,
   rendererRelaySocketMessage,
   rendererRelaySocketProofSchema,
   rendererRelayVersion,
@@ -102,6 +107,7 @@ const pairClaim = z
   .object({
     clientLabel: z.literal(true).optional(),
     permissionChoices: z.literal(true).optional(),
+    prepareFonts: z.literal(true).optional(),
     code: z.string().regex(/^\d{8}$/),
     localProfileId: z.string().max(256).min(1),
   })
@@ -112,7 +118,7 @@ const pairApprove = z
     nonce: z.string().max(128),
     localProfileId: z.string().max(256).min(1),
     localGrantId: z.string().max(256).min(1),
-    scopes: z.array(rendererRelayScopeSchema).min(1).max(4),
+    scopes: rendererRelayScopesSchema,
   })
   .strict();
 
@@ -126,10 +132,12 @@ export function createGatewayAgentSockets(options: {
   fileOrigins?: string | undefined;
   capacity: number;
   attachmentCapacity?: number;
+  attachmentTimeoutMs?: number;
   cancellations?: number;
   maxSockets: number;
   timeoutMs: number;
   heartbeatMs: number;
+  offlineChannels?: ConnectedAgents<Channel, Channel>;
 }) {
   const attachments = new AttachmentRelay(
     options.store,
@@ -137,9 +145,12 @@ export function createGatewayAgentSockets(options: {
     options.maxSourceBytes ?? DEFAULT_RESOURCE_LIMITS.maxUploadBytes,
     options.fileOrigins,
     options.origin,
+    options.attachmentTimeoutMs,
   );
   const fitsAttachment = options.maxFrameBytes >= attachmentFrameBytes;
-  const agents = new ConnectedAgents<Channel, Channel>(options.store);
+  const agents =
+    options.offlineChannels ??
+    new ConnectedAgents<Channel, Channel>(options.store);
   const sockets = new WebSocketServer({
     noServer: true,
     perMessageDeflate: false,
@@ -148,7 +159,10 @@ export function createGatewayAgentSockets(options: {
   const expectedHost = new URL(options.origin).host;
   const delivering = new Set<string>();
 
-  async function deliverRevocations(transportId: string): Promise<void> {
+  async function deliverRevocations(
+    transportId: string,
+    observe?: FontRevoke,
+  ): Promise<void> {
     const channel = agents.control(transportId);
     if (!channel || delivering.has(transportId)) return;
     delivering.add(transportId);
@@ -169,6 +183,17 @@ export function createGatewayAgentSockets(options: {
           result.revoked !== true
         )
           return;
+        if (options.offlineChannels && agents.control(transportId) === channel)
+          observe?.(
+            {
+              kind: "agent",
+              control: channel,
+              generation: channel.generation,
+              transportId,
+              grant,
+            },
+            result,
+          );
         options.store.acknowledgeAgentRevocation(transportId, grant);
       }
     } catch {
@@ -300,13 +325,19 @@ export function createGatewayAgentSockets(options: {
             if (kind !== "control" || agents.control(transport.id) !== channel)
               throw new Error("Agent control is unavailable");
             if (method === "pair.claim") {
-              const { code, localProfileId, clientLabel, permissionChoices } =
-                pairClaim.parse(payload);
+              const {
+                code,
+                localProfileId,
+                clientLabel,
+                permissionChoices,
+                prepareFonts,
+              } = pairClaim.parse(payload);
               const claim = options.pairing.claim(
                 identity,
                 localProfileId,
                 code,
                 permissionChoices,
+                prepareFonts,
               );
               // Older Renderers expect the original strict response shape.
               if (!claim) return Promise.resolve(undefined);
@@ -415,7 +446,11 @@ export function createGatewayAgentSockets(options: {
           JSON.stringify({
             generation: channel.generation,
             ...(kind === "control"
-              ? { clientLabel: true, permissionChoices: true }
+              ? {
+                  clientLabel: true,
+                  permissionChoices: true,
+                  prepareFonts: true,
+                }
               : {}),
             version: rendererRelayVersion,
           }),
@@ -450,6 +485,8 @@ export function createGatewayAgentSockets(options: {
   }
 
   const dispatch: DispatchTransport = async ({
+    fontRelay,
+    remainingMs = options.timeoutMs,
     authorization,
     transport,
     operation,
@@ -480,6 +517,26 @@ export function createGatewayAgentSockets(options: {
           reply,
         )
       : undefined;
+    if (fontRelay) {
+      const control = agents.control(transport.id);
+      if (
+        !control ||
+        control.generation !== channel.generation ||
+        agents.files(transport.id, control.generation) !== channel
+      )
+        throw new DispatchFailure("connection_offline");
+      fontRelay.check(
+        {
+          kind: "agent",
+          control,
+          generation: control.generation,
+          transportId: transport.id,
+          grant: authorization.localGrantId,
+        },
+        authorization.scopes,
+        channel,
+      );
+    }
     const untrack = channel.flow.track(reply, Boolean(transfer));
     const result = await channel.rpc
       .call(
@@ -490,9 +547,13 @@ export function createGatewayAgentSockets(options: {
           grant: authorization.localGrantId,
           scopes: authorization.scopes,
           operation: transfer?.operation ?? operation,
+          ...fontRelayFields(
+            fontRelay,
+            Date.now() + Math.min(remainingMs, options.timeoutMs),
+          ),
         },
         deadline,
-        Boolean(transfer),
+        Boolean(transfer || fontRelay?.fontRpcId),
         reply?.complete,
       )
       .finally(() => {
@@ -549,6 +610,34 @@ export function createGatewayAgentSockets(options: {
 
   return {
     listen,
+    fontRoute(transportId: string, grant: string): FontRoute | undefined {
+      const control = agents.control(transportId);
+      if (!control) return;
+      const generation = control.generation;
+      const files = agents.files(transportId, generation);
+      if (
+        !files ||
+        files.generation !== generation ||
+        control.rpc.closed ||
+        files.rpc.closed
+      )
+        return;
+      return {
+        connectionId: generation,
+        files,
+        source: { kind: "agent", transportId, grant, control, generation },
+        current() {
+          return (
+            !control.rpc.closed &&
+            !files.rpc.closed &&
+            agents.control(transportId) === control &&
+            control.generation === generation &&
+            agents.files(transportId, generation) === files &&
+            files.generation === generation
+          );
+        },
+      };
+    },
     dispatch,
     async verifyGrant(approved: ApprovedPairing, signal: AbortSignal) {
       const channel = fileChannel(approved.transportId);
@@ -620,8 +709,10 @@ export function createGatewayAgentSockets(options: {
         )
         .finally(untrack)
         .catch((error: unknown) => {
-          if (error instanceof RelayRpcError && error.code === "busy")
+          if (error instanceof RelayRpcError && error.code === "busy") {
             recordCapacity({ capacityRefusal: "transport" });
+            throw new DispatchFailure("gateway_busy");
+          }
           throw error;
         });
     },

@@ -316,6 +316,28 @@ restarting management. Busy/failed activation is
 retried at most three times, 30 seconds apart. Application operation success and
 Updater activation success are distinct: inspect both results.
 
+The installed guard checks setup and ingress recovery twice under the
+mutation lock. `updater-activation-step` checks before the socket and
+controller can stop. Exit 76 releases the lock and pins. `updater-activate`
+acquires the lock again and repeats the check before bootstrap can back up
+state or select a slot. Either journal, either `.server-setup-tmp` entry
+or uncertain metadata blocks that attempt before generation pinning.
+The guard leaves the evidence and nomination intact. Resolve the conflict
+locally before retrying. A durable conflict skips the two-hour retry loop.
+
+If evidence appears between the two checks, the parent still runs
+`updater-recover` before starting management. A committed slot needs only
+read-only verification. Pending slot recovery still requires admission
+and pauses on conflicting evidence. Failed recovery prevents restart.
+On interruption, systemd runs recovery and then `updater-resume` in
+`ExecStopPost`. Resume restores transport for the committed slot and
+cannot select a candidate. With conflicting or unreadable evidence it
+leaves a running controller alone, even if idle. It can still restore
+the compact listener or classic service when management is stopped.
+If the parent already restarted the service, socket supervision can wait
+until the next clean activation. These checks grant no ingress actions
+and do not request application rollback.
+
 New controllers expose both outcomes in the management API/UI. New helpers also
 acquire bounded, decrypt-verified full-data recovery points before deployment.
 See [update recovery points](update-recovery.md) for limits, migration and failure
@@ -361,6 +383,13 @@ collection. The command verifies the selected process and
 authenticated controller state. Wait for the ready target slot with no
 pending activation before applying the same application version. Application
 data and migrations are separate from this command.
+
+Upgrade and recovery pause if setup or ingress reload has a journal, an
+unfinished journal write or uncertain file metadata. Keep both transactions,
+the retained recovery directory and the installed tools intact for local
+review. Resolve the conflict on the host before retrying. A package upgrade
+leaves previously retained recovery code in place. See the
+[replacement checks and older package limits](public-address-return.md#independent-updater-replacement).
 
 Before recording a manual cutover, the package checks authenticated readiness
 again after staging. Resolve any outstanding application error first. A failed
@@ -512,6 +541,11 @@ script paths. Bootstrap protocol or Node-major changes require an explicit,
 tested bootstrap/OS migration. Installation accepts exact matches and explicitly supported predecessor
 modules, identified by their content hashes. The normal application update
 installs those migrations before switching the independent controller slot.
+
+The shared lock module now also reads the held descriptor's flock evidence.
+The installer recognizes the exact preceding `mutation-lock.mjs` digest.
+The legacy holder keeps its existing interface. The bootstrap file list
+and the 64-entry envelope are unchanged.
 
 Verify the selected tools before starting the service. Boot and runtime refresh
 require isolated system Python 3.11 or newer and a root-owned Node executable.
@@ -719,6 +753,36 @@ commands accept only the defined host operations and argument lists.
 Nested Node verification uses the checked executable and module snapshot.
 The helper starts isolated builds with the selected runtime and uses
 absolute system commands for service management, files and archives.
+
+In v1.13, only `backup request` can use these additional read-only queries
+for the next automatic backup, the effective success trigger and the last
+verification result. Each requires the exact argument order and property list.
+
+```sh
+/usr/bin/systemctl show --property=LoadState,UnitFileState,ActiveState,NextElapseUSecRealtime latex-renderer-backup.timer
+/usr/bin/systemctl show --property=ActiveState,Result,InvocationID,OnSuccess latex-renderer-backup.service
+/usr/bin/systemctl show --timestamp=us --property=ActiveState,Result,InvocationID,InactiveExitTimestamp,LoadState latex-renderer-backup-verify.service
+```
+
+The request cannot list jobs, query other timers or change timers. Start
+permissions are unchanged. The verification start is the transition out of
+inactive or failed, before credential setup. A finish time alone cannot
+identify the archive if another backup completed during the check.
+
+Each request uses the host entry in
+`/usr/local/libexec/latex-renderer-updater-slot-entry.mjs`. A forward
+deployment runs `install-updater.mjs` from `prepare-host.sh` before switching
+the application. It publishes that entry atomically before nominating the
+new controller. An in-flight request can still use its original snapshot.
+Restarting the controller does not replace a pinned older policy. Application
+rollback can preserve the verified host policy. A matching installation or
+pending Updater activation installs the entry again.
+
+The v1.12.2 policy permits the basic service state and result, optionally
+with the invocation ID. It cannot establish the effective trigger or the
+verification start time. While those reads are denied, status reports
+`unknown`, automatic catch-up is suspended and verification incidents stay
+unchanged. The success trigger and explicit manual starts still work.
 
 The signed APT launcher can provision an empty host with its bundled tools.
 For an installed host it enters the guard for root commands and forwards

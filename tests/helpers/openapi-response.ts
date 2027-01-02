@@ -203,9 +203,24 @@ export async function checkFontResponses(
   await expect(
     conform("GET " + path, await request("GET", path), 200),
   ).resolves.toMatchObject({ items: [{ id, family: "ProofFeatures" }] });
-  await expect(
-    conform("GET " + detail, await request("GET", url), 200),
-  ).resolves.toEqual(uploaded);
+  const inspected = await conform(
+    "GET " + detail,
+    await request("GET", url),
+    200,
+  );
+  if (prefix === "") {
+    const { shareTerms, ...original } = inspected as Record<string, unknown>;
+    expect(original).toEqual(uploaded);
+    expect(shareTerms).toMatchObject([
+      {
+        filename: declaration.filename,
+        licenseName: declaration.licenseName,
+        licenseText: declaration.licenseText,
+        share: "unknown",
+        faces: [{ family: "ProofFeatures", style: "Regular" }],
+      },
+    ]);
+  } else expect(inspected).toEqual(uploaded);
   const post = async (suffix: string, payload: object, status = 200) => {
     const body =
       payload instanceof Blob
@@ -218,12 +233,17 @@ export async function checkFontResponses(
     );
   };
   const fontIds = [id];
-  await post("/check", {
+  const check = {
     sourceId,
     engine: "lualatex",
     entrypoint: "main.tex",
     fontIds,
-  });
+  };
+  expect(await post("/check", check)).not.toHaveProperty("diagnosis");
+  expect(
+    await post("/check", { ...check, diagnosis: { characters: "A字" } }),
+  ).toHaveProperty("diagnosis.items");
+  await post("/check", { ...check, diagnosis: { readiness: [] } }, 400);
   const pack = await post("/export", { fontIds });
   if (!Buffer.isBuffer(pack)) throw new Error("Expected binary pack");
   await post(

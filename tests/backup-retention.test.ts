@@ -708,7 +708,7 @@ describe.skipIf(process.platform === "win32")(
         ]);
       });
 
-      it("applies the live policy and protects the archive named in the receipt", async () => {
+      async function confirmWithVerifiedArchive() {
         confirm([recent.name]);
         await writeFile(
           receiptPath,
@@ -722,7 +722,10 @@ describe.skipIf(process.platform === "win32")(
         vi.mocked(lstat)
           .mockRejectedValueOnce(Object.assign(new Error(), { code: "ENOENT" }))
           .mockResolvedValueOnce(Object.assign(receiptStat, { uid: 0 }));
+      }
 
+      it("applies the live policy and protects the archive named in the receipt", async () => {
+        await confirmWithVerifiedArchive();
         expect(await runRetention()).toEqual({
           event: "backup.retention",
           configured: true,
@@ -734,6 +737,41 @@ describe.skipIf(process.platform === "win32")(
           warnings: ["PROTECTED_OVER_GENERATIONS"],
         });
         expect(await archives()).toEqual([older.name, newest.name]);
+      });
+
+      it("reports ENOSPC saving the run after pruning and preserves the verified generation", async () => {
+        await confirmWithVerifiedArchive();
+        const result = await runPostBackupRetention({
+          databasePath,
+          directory,
+          receiptPath,
+          now,
+          log,
+          writeState: () =>
+            Promise.reject(
+              Object.assign(new Error("No space left"), { code: "ENOSPC" }),
+            ),
+        });
+        const summary = {
+          deleted: [recent.name],
+          warnings: ["PROTECTED_OVER_GENERATIONS", "STATE_WRITE_FAILED"],
+        };
+        expect(result).toMatchObject({ status: "failed", ...summary });
+        expect(log).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(log.mock.calls[0]?.[0] ?? "")).toEqual({
+          event: "backup.retention_failed",
+          message: "No space left",
+          ...summary,
+        });
+        expect(await archives()).toEqual([older.name, newest.name]);
+        await expect(
+          readVerificationReceipt(receiptPath, {
+            expectedUid: process.getuid?.(),
+          }),
+        ).resolves.toEqual({
+          archive: older.name,
+          verifiedAt: now.toISOString(),
+        });
       });
 
       it("prunes normally when the receipt is missing", async () => {

@@ -530,6 +530,39 @@ describe("user Web application API", () => {
       jobId: string;
     };
     expect(duplicate.jobId).not.toBe(original.jobId);
+    const readPage = (cursor = "") =>
+      app.request(
+        `/app/api/v1${revisionPath}/jobs?includeFonts=true&pageSize=1${cursor}`,
+        { headers: assertion("user") },
+      );
+    const firstPage = (await conform(listOperation, await readPage(), 200)) as {
+      nextCursor: string;
+    };
+    expect(firstPage).toMatchObject({
+      items: [{ id: duplicate.jobId }],
+    });
+    expect(typeof firstPage.nextCursor).toBe("string");
+    const pins = vi.spyOn(database.fonts, "recordedRevisionSelection");
+    const more = await conform(
+      listOperation,
+      await readPage("&cursor=" + encodeURIComponent(firstPage.nextCursor)),
+      200,
+    );
+    expect(more).toMatchObject({
+      items: [{ id: original.jobId }],
+      nextCursor: null,
+    });
+    expect(more).not.toHaveProperty("fontEvidence");
+    expect(pins).not.toHaveBeenCalled();
+    pins.mockRestore();
+    database.raw
+      .prepare("UPDATE project_revisions SET created_at=? WHERE id=?")
+      .run("2000-01-01T00:00:00.000Z", revision.id);
+    await expect(
+      conform(listOperation, await readPage(), 200),
+    ).resolves.toMatchObject({
+      fontEvidence: { pinned: { status: "not_recorded", items: [] } },
+    });
   });
 
   it("opens a blank draft, replaces it only at the confirmed version, and keeps previews in the editor", async () => {

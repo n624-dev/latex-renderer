@@ -4,10 +4,10 @@ category: API
 title: Veřejné API
 description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "0850cfdf1037"
-translatedFrom: "29265f569c35"
+revision: "76223d56747d"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -35,6 +35,7 @@ Všechny přihlašovací údaje předávejte v hlavičce HTTP `Authorization: Be
   - `render:draft:read` — čtení metadat a souborů sdíleného konceptu.
   - `render:draft:write` — otevírání, úpravy a ukládání sdílených konceptů.
   - `render:pdf:inspect` — vyžádání a čtení kontrol PDF pro úlohy, které patří danému klíči.
+  - `render:fonts:prepare` — Local MCP bude stahovat a registrovat pouze soukromá písma vlastníka klíče. Bez této volby se nástroj v seznamu nezobrazí. Nástroj vyžaduje také `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. Výměna klíče, aktualizace ani opětovné připojení toto oprávnění ke stávajícím klíčům nepřidá. [Změny oprávnění od v1.12.2 Stable](/cs/docs/updates/#permission-changes)
 - **Krátkodobé tokeny (`uploadTicket` a `jobTicket`).** Slouží k nahrání ZIP, čtení stavu, zrušení, stažení souborů nebo odstranění úlohy. Ke zrušení nebo odstranění úlohy s obnoveným lístkem potřebuje klíč také `render:create`.
 
 Oprávnění ke čtení nebo změně stavu dokumentu a k provedení čištění revizí vyberte při vydání klíče výslovně.
@@ -89,6 +90,7 @@ Výsledky označené jako `not_checked` nejsou ověřené. Při hledání balí�
 | `GET` | `/api/v1/environment/packages/search` | Vyhledávání názvů balíčků |
 | `GET` | `/api/v1/fonts` | Vypsat písma (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Zkontrolovat potřebná písma (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Importovat balíček písem (Pouze správci, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Exportovat balíček písem (Pouze správci, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Zkontrolovat úložiště písem (Pouze správci, `render:fonts:share` + `render:fonts:write`) |
@@ -281,7 +283,7 @@ Postup pro web a CLI popisuje [Získání PDF, PNG a SVG](/cs/docs/outputs/).
 
 > [!DETAILS] Souřadnice a schéma svg/manifest.json (schemaVersion 2)
 >
-> SVG se ukládají jako `svg/objects/math-NNNNNN.svg` nebo `tikz-NNNNNN.svg` spolu s `Content-Type: image/svg+xml` a `Content-Disposition: attachment`. Neshoda počtu objektů nebo aktivní obsah (externí odkazy, skripty či atributy událostí) způsobí selhání celé úlohy. `svg/manifest.json` popisuje přiřazení. Nové výstupy vždy používají `schemaVersion: 2`, ale čtení verze `1` je nadále podporováno.
+> SVG se ukládají jako `svg/objects/math-NNNNNN.svg` nebo `tikz-NNNNNN.svg` spolu s `Content-Type: image/svg+xml` a `Content-Disposition: attachment`. Neshoda počtu objektů nebo aktivní obsah (externí odkazy, skripty či atributy událostí) způsobí selhání celé úlohy. `svg/manifest.json` popisuje přiřazení. Nové výstupy vždy používají `schemaVersion: 2`, ale čtení verze `1` je nadále podporováno. Pokud se nic neextrahuje, `objects` je prázdné pole.
 >
 > - **Souřadnice (`coordinateSystem`).** `id` i `page` začínají na 1. Jednotkou je bod PDF (1/72 palce). Počátek je vlevo nahoře, osa x směřuje doprava a osa y dolů.
 > - **Známá poloha (`placementStatus: "known"`)**
@@ -505,7 +507,7 @@ Nahraná písma jsou soukromá. Jen správci mohou sdílet svá písma. Ostatní
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Na `POST /api/v1/fonts` odešlete soubor TTF/OTF/TTC do 32 MiB jako `application/octet-stream`. Limit pro `licenseText` je 64 KiB.
+Na `POST /api/v1/fonts` odešlete soubor TTF, OTF, TTC nebo OTC do 32 MiB jako `application/octet-stream`. Limit pro `licenseText` je 64 KiB. Server zaznamená původní název `.otc` a uloží soubor jako `.ttc`. Při shodě názvů se celý import zastaví. U všech formátů se uložené názvy porovnávají bez ohledu na velikost písmen.
 
 Název souboru v ASCII může mít nejvýše 128 bajtů včetně přípony.
 Odešlete jeden řádek JSON v UTF-8, LF a bajty písma. Do Content-Length zadejte celkovou velikost.
@@ -522,6 +524,8 @@ V jedné rodině lze použít samostatné soubory Regular a Bold. Názvy soubor�
 
 Pro kontrolu písem odešlete `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` nebo `{"projectId":"project_…","revisionId":"revision_…"}` na `POST /api/v1/fonts/check`. Odpověď obsahuje `items`, `candidates`, `unavailable`, `truncated`.
 
+Přidejte `"diagnosis":{"characters":"A字"}` a získáte výsledky místní diagnostiky v `diagnosis.items` ve stejném pořadí. Vzorek může obsahovat až 32 kódových jednotek UTF-16. `not_checked` znamená neověřeno. Písma se nestahují ani nevybírají.
+
 K požadavku `GET /api/v1/job-tickets/{jobId}/diagnostics` přidejte `Prefer: diagnostics-fonts` a získáte `diagnostics.missingFonts`.
 
 Správci mohou na `/fonts/export` odeslat `{"fontIds":["font_…"]}` a výsledný soubor `application/octet-stream` předat na `/fonts/import` (≤ 16 písem, 32 MiB). Pro odstranění starých nahrávek odešlete `{}` na `/fonts/diagnose` a vrácený `plan` použijte v `{"repair":"…"}`.
@@ -531,3 +535,5 @@ Při uložení se kontroluje i kompatibilita zděděných písem s vybraným eng
 Ověřte, zda licence dovoluje použití na serveru, vložení a sdílení. Nahrávejte soubory jednotlivě bez archivu.
 
 Pro variabilní písma použijte LuaLaTeX. Barevná písma nejsou podporována. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+V `faces[]` je `version` verze ze souboru nebo prázdný řetězec, pokud není známa. `licenseName` a `licenseText` se vracejí jen tehdy, když je lze přečíst. Písmo lze registrovat i s nenulovým `fsType`. Pokud je vložení při převodu zakázáno, diagnostika může uvést `font-embedding-restricted`.

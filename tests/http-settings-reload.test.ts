@@ -1,7 +1,12 @@
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdtempSync,
   mkdirSync,
+  readdirSync,
+  realpathSync,
+  symlinkSync,
   writeFileSync,
   readFileSync,
   rmSync,
@@ -18,8 +23,32 @@ import {
   RESUME_DIAGNOSTIC_BUDGET_MS,
 } from "../deploy/scripts/http-services.mjs";
 
+// Model root ownership and controlled ancestors above the private test tree.
+// Keep the real directory modes, identities, links and missing-entry errors.
+const readTransaction = vi.hoisted(() =>
+  vi.fn<() => never>(() => {
+    throw new Error("Unexpected transaction read");
+  }),
+);
+vi.mock("node:fs/promises", async (load) => {
+  const fs = await load<typeof import("node:fs/promises")>();
+  const base = await fs.realpath((await import("node:os")).tmpdir());
+  return {
+    ...fs,
+    open: readTransaction,
+    readFile: readTransaction,
+    async lstat(path: string) {
+      if (path === base || base.startsWith(path + "/")) return fs.lstat("/");
+      const info = await fs.lstat(path);
+      if (path.startsWith(base + "/http-reload-"))
+        Object.assign(info, { uid: 0, gid: 0 });
+      return info;
+    },
+  };
+});
+
 function fixture(traffic = false) {
-  const root = mkdtempSync(join(tmpdir(), "http-reload-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "http-reload-"));
   const source = join(root, "source"),
     unitRoot = join(root, "units");
   mkdirSync(join(source, "deploy/scripts"), { recursive: true });
@@ -459,9 +488,22 @@ it.skipIf(process.platform === "win32")(
   },
 );
 
-it.each(["installation-transaction", "authentication-transaction"])(
-  "refuses to reconcile while the %s journal is pending under the lock",
-  async (journal) => {
+const setupEntries = [
+  "journal.json",
+  "journal.json.server-setup-tmp",
+  "ingress-reload.json",
+  "ingress-reload.json.server-setup-tmp",
+];
+
+it.each([
+  ...setupEntries.map((name) => ({
+    journal: "installation-transaction",
+    name,
+  })),
+  { journal: "authentication-transaction", name: "journal.json" },
+])(
+  "refuses to reconcile when $journal/$name appears while acquiring the lock",
+  async ({ journal, name }) => {
     const f = fixture();
     try {
       const journalRoot = join(f.settingsRoot, journal);
@@ -471,8 +513,8 @@ it.each(["installation-transaction", "authentication-transaction"])(
           acquire: async () => {
             const lock = await f.acquire();
             // A journal that appears while acquiring the lock must still block.
-            mkdirSync(journalRoot);
-            writeFileSync(join(journalRoot, "journal.json"), "{}");
+            mkdirSync(journalRoot, { mode: 0o700 });
+            writeFileSync(join(journalRoot, name), "pending", { mode: 0o600 });
             return lock;
           },
           values: { HTTP_IDLE_ENABLED: "false" },
@@ -480,9 +522,76 @@ it.each(["installation-transaction", "authentication-transaction"])(
       ).rejects.toMatchObject({ code: "RECOVERY_REQUIRED" });
       expect(f.calls).toEqual([]);
       expect(f.released()).toBe(1);
+      expect(readTransaction).not.toHaveBeenCalled();
+      expect(readFileSync(join(journalRoot, name), "utf8")).toBe("pending");
     } finally {
       rmSync(f.root, { recursive: true, force: true });
     }
+  },
+);
+
+it.skipIf(process.platform !== "linux").each(setupEntries)(
+  "preserves a late %s and leaves timers, services and unit files untouched",
+  async (name) => {
+    const f = refreshFixture();
+    const directory = join(f.root, "installation-transaction");
+    mkdirSync(directory, { mode: 0o700 });
+    const entry = join(directory, name);
+    const states = structuredClone(f.states);
+    const files = () =>
+      readdirSync(f.unitRoot).map((unit) => {
+        const path = join(f.unitRoot, unit);
+        return [unit, lstatSync(path).ino, readFileSync(path, "utf8")];
+      });
+    const before = files();
+    const settings = readdirSync(f.root);
+    let inode: number | undefined;
+    await expect(
+      reconcileHttpServices({
+        ...f,
+        now() {
+          writeFileSync(entry, "private transaction", { mode: 0o600 });
+          inode = lstatSync(entry).ino;
+          return Date.now();
+        },
+      }),
+    ).rejects.toMatchObject({ code: "RECOVERY_REQUIRED" });
+    expect(f.calls.length).toBeGreaterThan(0);
+    expect(f.calls.every(([action]) => action === "show")).toBe(true);
+    expect(f.configureEngine).not.toHaveBeenCalled();
+    expect(readTransaction).not.toHaveBeenCalled();
+    expect(f.states).toEqual(states);
+    expect(files()).toEqual(before);
+    expect(readdirSync(f.root)).toEqual(settings);
+    expect(lstatSync(entry).ino).toBe(inode);
+    expect(readFileSync(entry, "utf8")).toBe("private transaction");
+    expect(f.released()).toBe(1);
+    rmSync(entry);
+    await reconcileHttpServices(f);
+    expect(f.released()).toBe(2);
+  },
+);
+
+it.skipIf(process.platform !== "linux")(
+  "requires a private transaction directory and rejects dangling staging links",
+  async () => {
+    const f = refreshFixture();
+    const directory = join(f.root, "installation-transaction");
+    mkdirSync(directory, { mode: 0o700 });
+    chmodSync(directory, 0o750);
+    const refused = { code: "RECOVERY_REQUIRED" };
+    await expect(reconcileHttpServices(f)).rejects.toMatchObject(refused);
+    expect(lstatSync(directory).mode & 0o777).toBe(0o750);
+    chmodSync(directory, 0o700);
+    const path = join(directory, "ingress-reload.json.server-setup-tmp");
+    symlinkSync("missing", path);
+    await expect(reconcileHttpServices(f)).rejects.toMatchObject(refused);
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(f.calls).toEqual([]);
+    expect(f.released()).toBe(2);
+    rmSync(path);
+    await reconcileHttpServices(f);
+    expect(f.released()).toBe(3);
   },
 );
 

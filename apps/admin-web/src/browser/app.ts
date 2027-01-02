@@ -1,13 +1,14 @@
 import { requestError } from "./request-error.js";
-import { finishSignOut } from "./login-link.js";
+import { installSignOut } from "./sign-out.js";
+import { installSessionGate } from "./session-gate.js";
 import { installDialogTriggers } from "./dialogs.js";
+import { fontCheck } from "./app/font-check.js";
 import { installFonts } from "./app/fonts-page.js";
 import { installStorage } from "./app/storage-page.js";
 import { synchronizeDisplayLocale } from "../browser-locale.js";
 import {
   clearCsrfToken,
   type Fetcher,
-  csrfToken,
   establishSession,
   recoverSession,
   json,
@@ -78,7 +79,12 @@ export function installApp(
       pause();
     return response;
   };
-  const startup = establishSession(fetcher)
+  const gate = installSessionGate("#app-error");
+  const startup = (
+    gate?.ready
+      ? gate.ready.then((ok) => (ok ? establishSession(fetcher) : undefined))
+      : establishSession(fetcher)
+  )
     .then(async (authenticated) => {
       if (!authenticated) return;
       const selected = synchronizeDisplayLocale(
@@ -91,6 +97,25 @@ export function installApp(
         showError,
       );
       if (selected === false) return;
+      if (
+        authenticated.isAdmin &&
+        config.adminIcon &&
+        document.body.dataset.appPage === "render" &&
+        !document.querySelector("#admin-link")
+      ) {
+        const link = document.createElement("a");
+        link.href = "/admin/";
+        link.id = "admin-link";
+        link.className = "btn quiet not-phone";
+        link.textContent = appMessage("administration");
+        document.querySelector(".top .top-end")?.prepend(link);
+        const mobile = link.cloneNode(true) as HTMLAnchorElement;
+        mobile.id = "admin-phone";
+        mobile.className = "item";
+        mobile.insertAdjacentHTML("afterbegin", config.adminIcon);
+        document.querySelector(".top nav.phone")?.after(mobile);
+      }
+      gate?.open(recoverSession);
       const page = document.body.dataset.appPage;
       if (page === "projects" || page === "storage" || page === "fonts") {
         installDialogTriggers();
@@ -101,13 +126,18 @@ export function installApp(
           __APP_BROWSER_PAGE__ === "render") &&
         page === "render"
       ) {
-        if (config.jobDetails === undefined || config.upload === undefined)
+        if (
+          !config.batch ||
+          config.jobDetails === undefined ||
+          config.upload === undefined
+        )
           throw new Error("Missing render messages");
         installRender(
           fetcher,
           readSourceLimits(authenticated.sourceLimits),
           config.jobDetails,
           uploadMessages(config.upload, appLanguage()),
+          { me: authenticated, labels: config.batch },
         );
       }
       if (
@@ -136,8 +166,18 @@ export function installApp(
           )?.[1];
         const history = document.querySelector<HTMLElement>("#app-source-jobs");
         if (panel && id) {
-          loadSourceDownloads(fetcher, panel, id, false, (archive) => {
+          let check: ReturnType<typeof fontCheck> | undefined;
+          let shown: string[] | undefined;
+          loadSourceDownloads(fetcher, panel, id, false, (archive, paths) => {
             history?.toggleAttribute("data-source-ready", !!archive);
+            if (archive && shown === paths) return;
+            check?.dispose();
+            shown = archive ? paths : undefined;
+            const tex = shown?.filter((path) => /\.tex$/i.test(path));
+            if (tex?.length) {
+              check = fontCheck(fetcher, { sourceId: id, paths: tex });
+              panel.after(check.root);
+            }
           });
           if (history) void loadJobs(fetcher, history, 10, id);
         }
@@ -188,6 +228,7 @@ export function installApp(
           selected ?? authenticated.resolvedDisplayLocale,
           authenticated.userId,
           recoverSession,
+          appMessage("couldNotCompleteTheOperationPlease"),
         );
       }
     })
@@ -195,14 +236,14 @@ export function installApp(
       initialized = true;
     })
     .catch((error: unknown) => {
-      if (!notice) showInitialLoadError(document, error);
+      if (!notice) {
+        showInitialLoadError(document, error);
+        gate?.fail();
+      }
     });
-  document.querySelector("#app-logout")?.addEventListener("click", () => {
-    void fetcher("/auth/logout", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "X-CSRF-Token": csrfToken },
-    }).finally(finishSignOut);
-  });
+  installSignOut(
+    document.querySelector<HTMLButtonElement>("#app-logout"),
+    document.querySelector<HTMLElement>("#app-error"),
+  );
   return startup;
 }

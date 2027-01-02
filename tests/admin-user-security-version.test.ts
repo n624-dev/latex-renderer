@@ -68,6 +68,47 @@ describe("user security version and profile edits", () => {
     await expectGrantsValid(f, grants);
   });
 
+  it.each([
+    [
+      "a name change with an unchanged role",
+      { displayName: "Renamed", email: "target@example.test", role: "user" },
+      [["user.updated", { displayName: "Renamed" }]],
+    ],
+    [
+      "a role change with an unchanged profile",
+      { email: "target@example.test", role: "admin" },
+      [["user.role_changed", { role: "admin" }]],
+    ],
+    [
+      "a role change together with a new email",
+      { email: "new@example.test", role: "admin" },
+      [
+        ["user.role_changed", { role: "admin" }],
+        ["user.updated", { email: "new@example.test" }],
+      ],
+    ],
+    ["a save without changes", { role: "user" }, [["user.updated", {}]]],
+  ])("records what changed after %s", async (_name, body, expected) => {
+    const f = fixture();
+    const response = await f.app.request("/admin/api/v1/users/target", {
+      method: "PATCH",
+      headers: mutationHeaders("owner"),
+      body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(200);
+    expect(
+      f.database.raw
+        .prepare(
+          "SELECT action,metadata_json FROM audit_logs WHERE target_type='user' AND target_id='target' ORDER BY action",
+        )
+        .all()
+        .map((row) => [
+          row.action,
+          JSON.parse(String(row.metadata_json)) as unknown,
+        ]),
+    ).toEqual(expected);
+  });
+
   it("keeps sessions and OAuth grants after a display-locale change", async () => {
     const f = fixture();
     const grants = await issueGrants(f);

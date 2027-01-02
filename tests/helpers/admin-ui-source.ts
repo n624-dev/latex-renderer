@@ -17,4 +17,5 @@ export const adminSource = [
   ...features.map((name) => source(name + ".ts")),
   source("system.ts"),
   source("operation-progress.ts"),
+  source("../sign-out.ts"),
 ].join("\n");

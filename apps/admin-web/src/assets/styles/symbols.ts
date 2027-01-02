@@ -4,6 +4,11 @@ import { icon, type IconMeaning } from "../icons.js";
 export function mask(meaning: IconMeaning) {
   return `url("data:image/svg+xml,${encodeURIComponent(icon(meaning))}")`;
 }
+export const chevronBackground = mask("expand").replace(
+  "currentColor",
+  encodeURIComponent("#808080"),
+);
+
 const meanings = [
   "success",
   "failure",

@@ -4,10 +4,10 @@ category: Projektit
 title: TeX- ja ZIP-tiedostojen valmisteleminen
 description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määritä mallipohjat ja lähdeluettelot kullekin moottorille.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "1991bb43f64c"
-translatedFrom: "b0625e2488c0"
+revision: "94d5dfa7a44c"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Projektin rakenne {#構成}
@@ -62,6 +62,8 @@ pLaTeX ja upLaTeX edellyttävät japanin kokoelmaa. `fontspec` toimii LuaLaTeXin
 Lähdeluettelon käsittelytapa määritetään asiakirjassa. Perinteinen lähdeluettelo käyttää komentoja `\bibliographystyle{plain}` (japaninkielisissä esimerkeissä `jplain`) ja `\bibliography{references}`. Jos käytät Biberiä, lisää johdanto-osaan `\usepackage[backend=biber]{biblatex}` ja `\addbibresource{references.bib}` sekä tekstiin `\printbibliography`. Molemmissa tarvitaan `\cite{sample}` ja `.bib`-tiedosto, jossa on vastaava tietue. Taulukon yhdistelmät ovat edustavia esimerkkejä, joista renderöijän levykuvan CI tarkistaa viittausten ja lähdeluettelon ratkeamisen.
 
 ## Tallennetut projektit ja versiot {#保存projectと改訂}
+
+Tarkista tallennetun version valikosta fonttien tiedostonimet ja versiot ennen uutta muunnosta. Avaa lisäfontit muunnoshistoriassa tai fonttien tarkistuksessa. Jos sama rekisteröinti on luettavissa, näet myös fonttiperheen ja tyylin. Vahvistamattomia versioita ei korvata nykyisillä.
 
 Verkkosovelluksessa (`/app/`) muunnetut asiakirjat tallennetaan projekteihin.
 

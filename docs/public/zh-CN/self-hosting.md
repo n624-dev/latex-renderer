@@ -4,10 +4,10 @@ category: 自托管
 title: 在自己的服务器上运行
 description: 了解支持的部署架构，准备服务器，并完成初始设置、更新和备份。
 navOrder: 63
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "9be83c68eb3f"
-translatedFrom: "d4e91e101993"
+revision: "ed4f6212579b"
+translatedFrom: "c6bf33bd1db8"
 ---
 
 ## 安装方式 {#現在の提供状況}
@@ -77,12 +77,12 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 
 ### 注册用户和签发 API 密钥 {#利用者と-api-キーの発行}
 
-成功以所有者身份登录 `/admin/` 后，即可注册用户。
+成功以所有者身份登录 `/admin/` 后，即可注册用户。 如果有多种登录方式，请先选择一种。
 
 - 使用密码登录时，请输入至少 12 个字符，或选择**生成密码**。创建用户前，选择**复制**并妥善保存生成的密码。之后将无法再次查看。
 - **Cloudflare Access / OIDC**：先发送应用网址。登录后选择**申请访问**。在**管理 → 用户**核实身份，选择角色并批准或拒绝。只有所有者可以按姓名或邮箱选择已有用户。关联后将获得该账号的全部权限。批准后重新登录。申请 14 天后过期，拒绝后须等 7 天。如果申请已关闭，创建用户时请选择**通过标识符添加**。
 - **Web 和 Remote MCP 用户。** 在管理界面的**用户**中创建账号，登记对应登录方式的身份信息，并向用户提供 Web 应用 URL。
-- **CLI、Local MCP 和 HTTP API 用户。** 在管理界面创建与用户关联的**服务账号**。在 **API 密钥 → 签发 API 密钥**中，签发具有 `render:create` 和 `render:read:own` 权限的渲染密钥（`lrk_...`），通过安全渠道交给用户。
+- **CLI、Local MCP 和 HTTP API 用户。** 在管理界面创建与用户关联的**服务账号**。在 **API 密钥 → 签发 API 密钥**中，签发具有 `render:create` 和 `render:read:own` 权限的渲染密钥（`lrk_...`），通过安全渠道交给用户。 账号停用期间，API 密钥也无法使用。重新启用后，如果所有者处于启用状态，未过期且未撤销的密钥可再次使用。
 
 ### 更换未收到密钥内容的 API 密钥 {#発行済み-api-キーのシークレットを受け取れなかった場合}
 
@@ -141,8 +141,9 @@ OpenAI 未指定文件分发主机。如果主机发生变化，固定列表可�
 
 代理向外连接时由网关获取文件。未设置 `GATEWAY_FILE_ORIGINS` 时只允许 `https://files.oaiusercontent.com`，留空则关闭导入。可用英文逗号分隔已核实的来源，使用 ChatGPT 时建议设置 `GATEWAY_FILE_ORIGINS=*`。适用相同的[访问规则和排除条件](#chatgpt-attachments)。重启后刷新工具，用 ZIP 和 PDF 验证。
 
+- [附件限制](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), 代理转发 (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - 常规调用共用 `GATEWAY_MAX_OPERATIONS`（每个进程 256 次）和 `GATEWAY_MAX_OPERATIONS_PER_PROFILE`（通常每个配置文件 32 次）的并发上限。各自设为 `0` 即可取消相应限制。旧设置 `GATEWAY_MAX_OPERATIONS=2` 仍会限制为两次，请调高或删除。
-- `GATEWAY_QUEUE_WAIT_MS` 通常允许等待 10000 毫秒，设为 `0` 时立即拒绝。队列上限由 `GATEWAY_MAX_QUEUED`（总计 16 次）和 `GATEWAY_MAX_QUEUED_PER_PROFILE`（通常每个配置文件 4 次）控制。队列已满或等待超时时，网关会返回 `gateway_busy`。
+- `GATEWAY_QUEUE_WAIT_MS` 通常允许等待 10000 毫秒，设为 `0` 时立即拒绝。队列上限由 `GATEWAY_MAX_QUEUED`（总计 16 次）和 `GATEWAY_MAX_QUEUED_PER_PROFILE`（通常每个配置文件 4 次）控制。队列已满或等待超时时，网关会返回 `gateway_busy`。此限制也适用于下载开始前的等待时间。
 - 超过 `GATEWAY_ORDINARY_RESPONSE_BYTES`（默认 160 KiB）的响应会全额计入 `GATEWAY_LARGE_BUDGET_BYTES`（默认 48 MiB）。`GATEWAY_MAX_RESPONSE_BYTES` 限制单个响应的大小（示例为 24 MiB）。达到全局或单个配置文件的上限（`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`）时，新调用、HTTPS 读取和代理文件通道的读取会等待。仍可取消操作。占用名额或内存的响应无论大小，默认都须在就绪后 60 秒内发送完毕（`GATEWAY_REPLY_DELIVERY_MS`）。请查看[服务内存上限](#service-memory-limits)和[完整设置表](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md)。
 
 默认设置 `GATEWAY_NATIVE_UPLOADS=off` 隐藏原生上传。`test` 向列出的配置文件开放，`on` 向所有配置文件开放，两种模式都要求 `mcp:render` 权限。授予全部权限时，默认有 74 个工具，开启上传后有 77 个。下载和网址导入不受影响。

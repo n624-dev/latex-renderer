@@ -54,8 +54,23 @@ export function sessionRecovery(
   const owner = { ...me };
   // A foreground write needs a definite answer from the first check.
   // Normal sign-in watchers can wait for another return to the tab.
-  return (resume: () => void, denied?: () => void, once = false) => {
+  return (
+    resume: () => void,
+    denied?: (error?: unknown) => void,
+    once: boolean | "history" = false,
+  ) => {
     let repair = false;
+    let failure: unknown;
+    async function check(url: string, init: RequestInit) {
+      const response = await read(url, init);
+      if (once === "history" && response.status === 403) {
+        const body = (await response.json().catch(() => null)) as {
+          error?: { code?: string };
+        } | null;
+        failure = { status: 403, code: body?.error?.code };
+      }
+      return response;
+    }
     function wait() {
       let token = "";
       return startRefresh({
@@ -65,13 +80,13 @@ export function sessionRecovery(
           {
             url: "/auth/session",
             read(url, init) {
-              if (!repair) return read(url, init);
-              // Only the first explicit check after a rejected write may
-              // repair cookies. A later focus or visibility read stays idle.
+              if (!repair) return check(url, init);
+              // Only the explicit foreground check may repair cookies.
+              // A later focus or visibility read stays idle.
               repair = false;
               const headers = new Headers(init.headers);
               headers.delete("X-Background-Refresh");
-              return read(url, { ...init, headers });
+              return check(url, { ...init, headers });
             },
             change(value) {
               const session = value as { csrfToken?: unknown } | null;
@@ -90,13 +105,13 @@ export function sessionRecovery(
           },
           {
             url: path,
-            read,
+            read: check,
             change(value) {
               if (!token || !sameIdentity(owner, value)) {
                 retryOnReturn();
                 return;
               }
-              watcher.stop();
+              stop();
               recordSignIn();
               renew(token, value);
               resume();
@@ -109,23 +124,43 @@ export function sessionRecovery(
             (once && state !== "fresh" && state !== "recovered")
           )
             retryOnReturn();
-          else if (state === "forbidden") denied?.();
+          else if (state === "forbidden") {
+            stop();
+            denied?.(failure);
+          }
         },
       });
     }
     function retryOnReturn() {
       watcher.stop();
       if (once) {
-        denied?.();
+        denied?.(failure);
         return;
       }
       watcher = wait();
     }
     let watcher = wait();
+    // An expired tab may already be waiting for reauthentication. Its
+    // original page owner is checked by the gate on a history return.
+    function suspend(event: PageTransitionEvent) {
+      if (!event.persisted) return;
+      watcher.stop();
+      window.addEventListener("renderer:session-restored", resume, {
+        once: true,
+      });
+    }
+    function stop() {
+      watcher.stop();
+      if (!once) {
+        window.removeEventListener("pagehide", suspend);
+        window.removeEventListener("renderer:session-restored", resume);
+      }
+    }
+    if (!once) window.addEventListener("pagehide", suspend, { once: true });
     return {
-      stop: () => watcher.stop(),
+      stop,
       refresh() {
-        repair = once;
+        repair = !!once;
         watcher.refresh();
       },
     };
@@ -142,6 +177,7 @@ export function resumeControls() {
     delete node.dataset.access;
     if (
       node instanceof HTMLButtonElement &&
+      !node.hasAttribute("data-invalid") &&
       !node.closest("[data-blocked],[data-changed]")
     )
       node.disabled = false;

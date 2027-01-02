@@ -1,3 +1,4 @@
+import { prepareFontsScope } from "@latex-renderer/contracts";
 import { isIP } from "node:net";
 import { requestHttpsJson, type HttpsJsonClient } from "./https-json.js";
 
@@ -9,6 +10,7 @@ export interface RendererHttpsConnection {
   registrationEndpoint: string;
   responseIncludesIssuer: boolean;
   permissionChoices?: true;
+  prepareFonts?: true;
 }
 
 export class InvalidRendererAddress extends Error {}
@@ -123,6 +125,9 @@ export async function discoverRendererHttps(
     registrationEndpoint,
     ...(authorizationServer.renderer_permission_choices === true && {
       permissionChoices: true as const,
+      ...(includes(authorizationServer.scopes_supported, prepareFontsScope) && {
+        prepareFonts: true as const,
+      }),
     }),
     responseIncludesIssuer:
       authorizationServer.authorization_response_iss_parameter_supported ===

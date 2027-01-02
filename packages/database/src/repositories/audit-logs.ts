@@ -1,7 +1,9 @@
 import { auditVersionName } from "@latex-renderer/shared/audit";
 import {
+  auditPrunedKey,
   auditResultJoin,
   auditResultPrefix,
+  backupFailurePrefix,
   outcomeSql,
 } from "../audit-outcomes.js";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
@@ -32,12 +34,13 @@ export interface AuditLogQuery {
   from?: string | undefined;
   to?: string | undefined;
 }
+type AuditEntry = AuditLogRow & { backupFailure?: "data_growth" };
 export interface AuditLogPage {
-  items: (AuditLogRow & {
+  items: (AuditEntry & {
     outcome: string;
     actor_name: string | null;
     target_name: string | null;
-    completion?: AuditLogRow;
+    completion?: AuditEntry;
   })[];
   page: number;
   pageSize: number;
@@ -67,6 +70,8 @@ const names = `
  WHEN 'job' THEN coalesce(r.display_name,j.entrypoint)
  WHEN 'render' THEN coalesce(r.display_name,j.entrypoint)
  ELSE p.target_id END AS target_name`;
+
+const prunedBefore = `(SELECT value_json->>'$' FROM system_settings WHERE key='${auditPrunedKey}')`;
 
 export interface AuditOperation {
   id: string;
@@ -115,7 +120,11 @@ export class AuditLogsRepository {
         ORDER BY b.created_at DESC LIMIT 1)))`;
     // Another reader can see an operation before its caller has recorded the
     // request. Manager requests end within 30 seconds, so wait longer than that.
+    // A backup request can be up to 15 minutes older than its run, so cleanup
+    // can have removed it although the run started after the cutoff. The insert
+    // checks this again in case cleanup commits after the first read.
     const missing = `h.started<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-45 seconds')
+      AND h.started>=coalesce(strftime('%Y-%m-%dT%H:%M:%fZ',${prunedBefore},'+15 minutes'),'')
       AND NOT EXISTS(SELECT 1 FROM audit_logs a WHERE ${match})`;
     const pending = `FROM history h CROSS JOIN audit_logs a ON ${match}
         WHERE h.finished IS NOT NULL AND h.outcome IS NOT NULL AND NOT EXISTS(
@@ -145,7 +154,45 @@ export class AuditLogsRepository {
     }
   }
 
-  search(query: AuditLogQuery, liveIds: string[] = []): AuditLogPage {
+  /** False for an entry that exists or that cleanup can have removed. */
+  canReplay(id: string, at: string): boolean {
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 WHERE ?>=coalesce(${prunedBefore},'')
+        AND NOT EXISTS(SELECT 1 FROM audit_logs WHERE id=?)`,
+        )
+        .get(at, id) !== undefined
+    );
+  }
+
+  // Audit rows are immutable and their raw metadata is exported and readable
+  // by all audit readers. Keep the owner-only classification separate. Never
+  // accept the time-based match for a request whose target was just "backup".
+  recordBackupGrowth(id: string, finishedAt: string) {
+    if (!/^backup_create_[a-f0-9]{32}$/.test(id)) return;
+    const request = "audit_manager_" + id;
+    const key = backupFailurePrefix + auditResultPrefix + request;
+    if (this.db.prepare("SELECT 1 FROM system_settings WHERE key=?").get(key))
+      return;
+    this.db
+      .prepare(
+        `INSERT INTO system_settings(key,value_json,updated_by,updated_at)
+       SELECT ?, '"data_growth"', 'system', f.created_at
+       FROM audit_logs a ${auditResultJoin}
+       WHERE a.id=? AND a.action='backup.create_requested' AND a.target_type='system' AND a.target_id=?
+         AND f.action=a.action AND f.target_type=a.target_type AND f.target_id=a.target_id
+         AND f.result='failed' AND f.created_at=? AND f.metadata_json=json_object('requestId',a.id)
+       ON CONFLICT(key) DO NOTHING`,
+      )
+      .run(key, request, id, finishedAt);
+  }
+
+  search(
+    query: AuditLogQuery,
+    liveIds: string[] = [],
+    includeBackupFailure = false,
+  ): AuditLogPage {
     const grouped = query.view === "operations";
     const clauses: string[] = [],
       values: SQLInputValue[] = [];
@@ -210,11 +257,18 @@ export class AuditLogsRepository {
       )?.count,
     );
     const offset = (query.page - 1) * query.pageSize;
+    const growth = includeBackupFailure
+      ? `EXISTS(SELECT 1 FROM system_settings s
+          WHERE s.key='${backupFailurePrefix}'||coalesce(p.completion_id,p.id)
+            AND s.updated_at=coalesce(f.created_at,p.created_at)
+            AND s.value_json='"data_growth"' AND s.updated_by='system')`
+      : "0";
     const rows = this.db
       .prepare(
         `WITH page AS MATERIALIZED
       (SELECT * ${filtered} ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?)
-      SELECT p.*, ${names},f.result AS final_result,f.created_at AS finished_at,f.metadata_json AS final_metadata
+      SELECT p.*, ${names},f.result AS final_result,f.created_at AS finished_at,f.metadata_json AS final_metadata,
+             ${growth} AS data_growth
       FROM page p
       LEFT JOIN users u ON u.id=p.actor_id
       LEFT JOIN remote_mcp_clients c ON c.client_id=p.actor_id
@@ -230,6 +284,7 @@ export class AuditLogsRepository {
         query.pageSize,
         offset,
       ) as unknown as (AuditLogPage["items"][number] & {
+      data_growth: number;
       completion_id: string | null;
       final_result: string;
       finished_at: string;
@@ -237,6 +292,7 @@ export class AuditLogsRepository {
     })[];
     const items = rows.map(
       ({
+        data_growth,
         completion_id,
         final_result,
         finished_at,
@@ -253,7 +309,17 @@ export class AuditLogsRepository {
           });
           if (version) row.target_name = version;
         }
-        if (!completion_id) return row;
+        const detail =
+          data_growth &&
+          row.action === "backup.create_requested" &&
+          row.target_type === "system" &&
+          /^backup_create_[a-f0-9]{32}$/.test(row.target_id) &&
+          (completion_id ?? row.id) ===
+            auditResultPrefix + "audit_manager_" + row.target_id &&
+          (completion_id ? final_result : row.result) === "failed"
+            ? { backupFailure: "data_growth" as const }
+            : {};
+        if (!completion_id) return { ...row, ...detail };
         const { actor_type, actor_id, action, target_type, target_id } = row;
         return {
           ...row,
@@ -265,6 +331,7 @@ export class AuditLogsRepository {
             target_type,
             target_id,
             result: final_result,
+            ...detail,
             created_at: finished_at,
             metadata_json: final_metadata ?? "{}",
             ip_address: null,

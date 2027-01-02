@@ -1,4 +1,5 @@
 {
+  "Missing permissions ({missing}). Ask an administrator to issue a new render API key with {required} and configure Local MCP to use it.": "Er ontbreken rechten ({missing}). Vraag de beheerder om een nieuwe API-sleutel voor rendering met {required} en stel deze in bij Local MCP.",
   "Accepted fields": "Toegestane velden",
   "For projects, omit project and sources. Match displayName and pass nextCursor as cursor for more. project filters Sources only with sources=true.": "Laat project en sources weg voor projecten. Vergelijk displayName en geef nextCursor door als cursor voor de volgende pagina. project filtert bronnen alleen met sources=true.",
   "Chunk does not match the accepted Source data or offset": "De gegevens of de positie van het blok komen niet overeen met de ontvangen bron",
@@ -398,11 +399,19 @@
   "a string matching the pattern in tools/list": "een tekenreeks die voldoet aan het patroon in tools/list",
   "the format shown in tools/list": "de indeling uit tools/list",
   "Use letters, digits, spaces and . _ + - without a leading or trailing space": "Gebruik letters, cijfers, spaties en de tekens . _ + - zonder spaties aan het begin of einde.",
+  "The allowed folder was not found. Create the folder or connect its drive, then try again. Folder:": "De toegestane map is niet gevonden. Maak de map aan of sluit het station aan en probeer het opnieuw. Map:",
   "The operation failed.": "De bewerking is mislukt.",
   "Check the status before retrying.": "Controleer de status voordat u het opnieuw probeert.",
   "If acceptance is uncertain, repeat the same request with the same key within 24 hours.": "Bij twijfel over ontvangst herhaalt u hetzelfde verzoek met dezelfde sleutel binnen 24 uur.",
   "The client did not cancel this job.": "De client heeft deze taak niet geannuleerd.",
   "This resource is invalid or unavailable.": "Deze bron is ongeldig of niet beschikbaar.",
   "Use the protected download link.": "Gebruik de beveiligde downloadlink.",
-  "The files changed or expired. Request a new link with {tool}.": "Bestanden zijn gewijzigd of verlopen. Vraag een nieuwe link aan met {tool}."
+  "The files changed or expired. Request a new link with {tool}.": "Bestanden zijn gewijzigd of verlopen. Vraag een nieuwe link aan met {tool}.",
+  "Cannot reach the font provider. Try again later.": "De aanbieder is niet bereikbaar. Probeer het later opnieuw.",
+  "Font downloads are busy. Try again later.": "Te veel aanvragen. Probeer het later opnieuw.",
+  "Font not found. Choose another font.": "Lettertype niet gevonden. Kies een ander.",
+  "The font download is too large.": "De download is te groot. Kies een kleiner lettertype.",
+  "The font failed safety checks.": "De veiligheidscontrole is mislukt. Kies een ander lettertype.",
+  "Font downloads are not allowed.": "Dit account mag geen lettertypen downloaden.",
+  "Two files have the same name. Choose files with different names.": "Twee bestanden hebben dezelfde naam. Kies bestanden met verschillende namen."
 }

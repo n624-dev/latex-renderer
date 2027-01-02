@@ -42,6 +42,31 @@ describe("public documentation CI validation", () => {
       const page = (slug: string) =>
         docs.find((doc) => doc.slug === slug)?.markdown ?? "";
       const backups = page("backups");
+      for (const category of [
+        "insufficient_space",
+        "timeout",
+        "mismatch",
+        "key",
+        "conflict",
+        "data_growth",
+        "other",
+      ])
+        expect(backups).toContain("| `" + category + "` |");
+      const webhook = page("server-setup").split("**Webhook (JSON)**")[1] ?? "";
+      for (const field of [
+        "id",
+        "kind",
+        "state",
+        "severity",
+        "time",
+        "text",
+        "link",
+        "backupFailure",
+        "nextBackupAt",
+      ])
+        expect(webhook).toContain("| `" + field + "` |");
+      expect(webhook).toContain("`backup_failed`");
+      expect(webhook).toContain("`opened`");
       expect(backups).toMatch(/projectFinalArtifacts.*storagePath/);
       expect(backups).toMatch(
         /\d+\. .*`manifest\.fonts`.*`storagePath`.*`storage\/fonts\/`/,
@@ -62,11 +87,21 @@ describe("public documentation CI validation", () => {
       expect(guided).toContain("`restoreFonts: false`");
       const locale = matchDisplayLocale(root.split("/")[1] ?? "") ?? "ja";
       const admin = adminCatalog(locale);
+      expect(backups).toContain(
+        "| `data_growth` | " + admin.backupFailureDataGrowth + " |",
+      );
+      expect(webhook).toMatch(/\| `backupFailure` \|.*`data_growth`/);
+      if (locale === "ja")
+        expect(admin.backupFailureDataGrowth).toBe("実行中にデータが増えた");
       for (const label of [
+        admin.fontsourceRisk,
         admin.retentionLatestLocalBackup,
         admin.backupLastCheck,
         admin.backupNextCleanup,
-        admin.backupFileName,
+        admin.storedBackups,
+        admin.backupKeepVerified,
+        admin.backupToDelete,
+        admin.backupToKeep,
       ])
         expect(backups).toContain(label);
       const labels = appCatalog(locale);
@@ -75,6 +110,9 @@ describe("public documentation CI validation", () => {
         labels.cleanupReviewRemaining,
       ])
         expect(page("projects")).toContain(`**${label}**`);
+      expect(page("web")).toContain(`**${labels.more}**`);
+      expect(page("web")).toContain(`**${labels.chooseFixed}**`);
+      expect(page("web")).toContain(`**${labels.reviewChanges}**`);
       expect(page("web")).toContain(labels.retentionHours);
       expect(page("web")).toContain(labels.inheritRetention);
       expect(page("self-hosting")).toContain("`operator.managerBuilder=true`");
@@ -120,6 +158,13 @@ describe("public documentation CI validation", () => {
       expect(setup).toMatch(/\(\/admin\/settings\/\).*→.*→/);
       expect(setup).toContain("`--scope initial`");
       expect(setup).toContain("server config preview --scope existing");
+      for (const item of [
+        "sudo n624-latex server auth return",
+        "POLICY",
+        "RETAINED",
+        "/login/recovery/",
+      ])
+        expect(setup).toContain("`" + item + "`");
       const examples = setup.match(/server config apply .*--reason .+/g) ?? [];
       expect(examples.length).toBeGreaterThan(0);
       for (const example of examples)

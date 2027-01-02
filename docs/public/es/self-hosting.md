@@ -4,10 +4,10 @@ category: Alojamiento propio
 title: Administrar LaTeX Renderer en tu servidor
 description: Elige una configuración compatible, prepara el host e instala el servicio con actualizaciones y copias de seguridad.
 navOrder: 63
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "3642247bc828"
-translatedFrom: "d4e91e101993"
+revision: "dc001c017d07"
+translatedFrom: "c6bf33bd1db8"
 ---
 
 ## Opciones de instalación {#現在の提供状況}
@@ -77,12 +77,12 @@ Reserva 4 GiB para el Updater. Si subes copias de seguridad, configura `BACKUP_U
 
 ### Registrar usuarios y emitir claves {#利用者と-api-キーの発行}
 
-Cuando puedas iniciar sesión como propietario en `/admin/`, registra los usuarios.
+Cuando puedas iniciar sesión como propietario en `/admin/`, registra los usuarios. Si hay varios métodos de acceso, elija uno primero.
 
 - Para iniciar sesión con contraseña, escribe al menos 12 caracteres o elige **Generar contraseña**. Usa **Copiar** y guarda la contraseña generada en un lugar seguro antes de crear el usuario. Después no podrás verla.
 - **Cloudflare Access / OIDC** — Envía primero la URL de la aplicación. Tras iniciar sesión, elige **Solicitar acceso**. En **Administración → Usuarios**, verifica la identidad, elige un rol y aprueba o rechaza. Solo el propietario puede elegir un usuario existente por nombre o correo. La vinculación otorga todos los permisos de esa cuenta. Vuelve a iniciar sesión tras la aprobación. La solicitud caduca a los 14 días. Tras un rechazo, espera 7 días. Si las solicitudes están desactivadas, al crear el usuario elige **Añadir con un identificador**.
 - **Web y Remote MCP.** Crea el usuario en **Usuarios**, registra su identidad para el método de acceso elegido y facilítale la URL de la aplicación web.
-- **CLI, Local MCP y API HTTP.** Crea una cuenta de servicio vinculada al usuario. En **Claves de API → Emitir clave de API**, emite una clave de renderizado con `render:create` y `render:read:own` (prefijo `lrk_...`) y entrégala por un canal seguro.
+- **CLI, Local MCP y API HTTP.** Crea una cuenta de servicio vinculada al usuario. En **Claves de API → Emitir clave de API**, emite una clave de renderizado con `render:create` y `render:read:own` (prefijo `lrk_...`) y entrégala por un canal seguro. Las claves API no funcionan mientras la cuenta está desactivada. Al reactivarla, las claves no caducadas ni revocadas funcionan si el propietario está activo.
 
 ### Sustituir una clave de API cuyo secreto no se recibió {#発行済み-api-キーのシークレットを受け取れなかった場合}
 
@@ -141,8 +141,9 @@ Edita `/etc/latex-renderer-mcp-gateway/gateway.env`. Pausa las nuevas subidas y 
 
 Con un agente saliente, la pasarela obtiene los archivos. Si falta `GATEWAY_FILE_ORIGINS`, solo se permite `https://files.oaiusercontent.com`. Un valor vacío desactiva la importación. Usa orígenes verificados separados por comas o `GATEWAY_FILE_ORIGINS=*` para ChatGPT. Se aplican las mismas [reglas de acceso y exclusiones](#chatgpt-attachments). Tras reiniciar, actualiza las herramientas y prueba un ZIP y un PDF.
 
+- [Límites de adjuntos](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Transferencia por agente (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - Las llamadas habituales comparten `GATEWAY_MAX_OPERATIONS` (256 por proceso) y `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (normalmente 32 por perfil). `0` quita el límite correspondiente. Aumenta o elimina el antiguo `GATEWAY_MAX_OPERATIONS=2` para superar las dos llamadas.
-- `GATEWAY_QUEUE_WAIT_MS` suele permitir 10000 ms de espera. `0` rechaza de inmediato. `GATEWAY_MAX_QUEUED` (16 en total) y `GATEWAY_MAX_QUEUED_PER_PROFILE` (normalmente 4 por perfil) limitan la cola. Si la cola está llena o se agota el tiempo de espera, la pasarela devuelve `gateway_busy`.
+- `GATEWAY_QUEUE_WAIT_MS` suele permitir 10000 ms de espera. `0` rechaza de inmediato. `GATEWAY_MAX_QUEUED` (16 en total) y `GATEWAY_MAX_QUEUED_PER_PROFILE` (normalmente 4 por perfil) limitan la cola. Si la cola está llena o se agota el tiempo de espera, la pasarela devuelve `gateway_busy`. Este límite también se aplica a la espera antes de iniciar una descarga.
 - Las respuestas que superan `GATEWAY_ORDINARY_RESPONSE_BYTES` (160 KiB por defecto) cuentan por completo para `GATEWAY_LARGE_BUDGET_BYTES` (48 MiB por defecto). `GATEWAY_MAX_RESPONSE_BYTES` limita cada respuesta (24 MiB en el ejemplo). Al alcanzar el límite global o por perfil (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`), esperan las nuevas llamadas y las lecturas por HTTPS y por el canal de archivos del agente. Se puede seguir cancelando. Si la respuesta ocupa una plaza o memoria, el plazo de entrega predeterminado es de 60 segundos desde que está lista, sin importar su tamaño (`GATEWAY_REPLY_DELIVERY_MS`). Consulta los [límites de memoria de los servicios](#service-memory-limits) y la [tabla completa de ajustes](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` oculta las subidas nativas por defecto. `test` las ofrece a los perfiles indicados y `on` a todos. Ambos requieren `mcp:render`. Con todos los permisos hay 74 herramientas por defecto y 77 con subidas. Las descargas y la importación por URL son independientes.

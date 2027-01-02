@@ -554,7 +554,25 @@ describe("shared format-2 authentication review", () => {
         source,
         { recursive: true },
       );
-      const script = `import {importServerSetupAuthenticationReview,serverSetupInitialOwnerPlan} from ${JSON.stringify(pathToFileURL(join(source, "index.mjs")).href)};const review=importServerSetupAuthenticationReview(process.argv[1]);process.stdout.write(JSON.stringify(serverSetupInitialOwnerPlan(review)));`;
+      const script = `
+        import assert from "node:assert/strict";
+        import {
+          importServerSetupAuthenticationReview,
+          parseEnvironmentFile,
+          serverSetupInitialOwnerPlan,
+          validateProfileValues,
+        } from ${JSON.stringify(pathToFileURL(join(source, "index.mjs")).href)};
+        const input = process.argv[1];
+        const check = (setting) => validateProfileValues(parseEnvironmentFile(input + "\\n" + setting));
+        const profile = check("REMOTE_MCP_FILE_ORIGINS=https://files.example.test");
+        assert.deepEqual(check("REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=2"), profile);
+        assert.deepEqual(check("REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=600000"), profile);
+        assert.throws(() => check("REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=600001"), /REMOTE_MCP_ATTACHMENT_TIMEOUT_MS/);
+        assert.throws(() => check("PDF_MAX_UPLOADS=0"), /PDF_MAX_UPLOADS/);
+        assert.throws(() => check("REMOTE_MCP_FILE_ORIGINS=*,https://files.example.test"), /REMOTE_MCP_FILE_ORIGINS/);
+        const review = importServerSetupAuthenticationReview(input);
+        process.stdout.write(JSON.stringify(serverSetupInitialOwnerPlan(review)));
+      `;
       const result = spawnSync(
         process.execPath,
         ["--input-type=module", "--eval", script, environment()],

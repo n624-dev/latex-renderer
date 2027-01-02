@@ -24,7 +24,7 @@ export function loadSourceDownloads(
   panel: HTMLElement,
   sourceId: string | null,
   resultPage = false,
-  onReady?: (archive: string | null) => void,
+  onReady?: (archive: string | null, paths?: string[]) => void,
   revisionZip?: string,
   projectId?: string | null,
 ) {
@@ -33,8 +33,13 @@ export function loadSourceDownloads(
     panel.appendChild(document.createElement("p"));
   status.setAttribute("role", "status");
   status.className = "small muted";
-  if (resultPage)
-    status.insertAdjacentHTML("beforebegin", `<h2>${m("inputs")}</h2>`);
+  if (resultPage) {
+    panel.classList.add("source-downloads");
+    status.insertAdjacentHTML(
+      "beforebegin",
+      `<h2>${m("inputArchiveFiles")}</h2>`,
+    );
+  }
   const body = panel.appendChild(document.createElement("div")),
     actions = panel.querySelector<HTMLElement>(".head .actions");
   const project = projectId
@@ -61,6 +66,7 @@ export function loadSourceDownloads(
     : "";
   let previous = "";
   let archive: string | null = null;
+  let paths: string[] = [];
   status.textContent = appMessage("loading");
   function apply(raw: unknown) {
     const source = raw as {
@@ -73,10 +79,15 @@ export function loadSourceDownloads(
     const signature = JSON.stringify([availability, source.paths]);
     const ready = availability === "ready";
     const nextArchive = ready ? base + "/archive" : null;
-    if (archive !== nextArchive || !previous) {
+    if (signature !== previous) {
       archive = nextArchive;
-      onReady?.(archive);
+      paths = ready ? source.paths : [];
+      onReady?.(archive, paths);
     }
+    const stamp =
+      ready && source.expiresAt !== null
+        ? formatDate(source.expiresAt, appLanguage())
+        : "";
     const text =
       availability === "not_eligible" && saved
         ? ""
@@ -86,7 +97,7 @@ export function loadSourceDownloads(
               ? ""
               : appMessage("sourceDownloadRetained")
             : appMessage("sourceDownloadExpiresAt", {
-                date: formatDate(source.expiresAt, appLanguage()),
+                date: stamp,
               })
           : appMessage(unavailable[availability]);
     if (
@@ -102,9 +113,11 @@ export function loadSourceDownloads(
       !patchReadout(
         status,
         text && reason ? `${text} (${reason})` : text || reason,
+        stamp,
       )
     )
       return false;
+    status.toggleAttribute("data-dated", ready && !!source.expiresAt);
     if (!resultPage && ready && source.paths.length) {
       const heading = panel.querySelector("h1");
       if (heading)
@@ -144,7 +157,7 @@ export function loadSourceDownloads(
     if (actions) actions.innerHTML = zip;
     body.innerHTML = resultPage
       ? `<ul class="dl">${files}</ul><div class="actions">${zip}${detail}</div>`
-      : `${failure === "failed" ? `<p class="notice" data-icon="failure" role="alert">${m("sourceDownloadUnavailable")}</p>` : ""}<table class="list set" role="table"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">${m("file")}</th><th role="columnheader"><span class="sr">${m("actions")}</span></th></tr></thead><tbody role="rowgroup">${files}</tbody></table>`;
+      : `${failure === "failed" ? `<p class="notice" data-icon="failure" role="alert">${m("sourceDownloadUnavailable")}</p>` : ""}<table class="list set" role="table"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">${m("files")}</th><th role="columnheader"><span class="sr">${m("actions")}</span></th></tr></thead><tbody role="rowgroup">${files}</tbody></table>`;
   }
   if (!resultPage) {
     const from = document.referrer ? new URL(document.referrer) : null;
@@ -163,6 +176,7 @@ export function loadSourceDownloads(
       event(e) {
         onReady?.(
           e.state === "fresh" || e.state === "recovered" ? archive : null,
+          paths,
         );
         if (!e.lastSuccess)
           status.textContent = appMessage("sourceDownloadUnavailable");

@@ -10,6 +10,18 @@ export function withBackupProtection<T>(
   directory: string | undefined,
   use: (ids: ReadonlySet<string> | null) => T,
 ): Promise<T>;
+/** Skips use and returns undefined when the managed scan is unavailable. */
+export function withBackupLeaseState<T>(
+  directory: string | undefined,
+  use: (
+    state: {
+      readonly protectedIds: ReadonlySet<string>;
+      readonly hasActiveLease: boolean;
+    },
+    current: () => boolean,
+  ) => T,
+  guardUnavailable?: () => void,
+): Promise<Awaited<T> | undefined>;
 export function withBackupSourceProtection<T>(
   directory: string | undefined,
   use: (protectedSourceIds: ReadonlySet<string> | null) => T,

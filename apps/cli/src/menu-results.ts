@@ -1,9 +1,17 @@
+import {
+  canSelectJobResult,
+  terminalJobStatuses,
+} from "@latex-renderer/shared";
+import { documentHelp } from "./terminal.js";
 import { retentionLabel } from "@latex-renderer/shared/retention-labels";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
-import type {
-  FontEvidence,
-  FontDiff,
-  RendererClient,
+import {
+  fontEvidenceSchema,
+  manifestPageSchema,
+  type RenderFontReceipt,
+  type FontEvidence,
+  type FontDiff,
+  type RendererClient,
 } from "@latex-renderer/api-client";
 import type {
   getJob,
@@ -17,7 +25,72 @@ type Reply<K extends keyof RendererClient> = Awaited<
 >;
 export type Job = Awaited<ReturnType<typeof getJob>>;
 export type Plan = Awaited<ReturnType<typeof planProjectRevisionCleanup>>;
-export type Entry = { id: string; label: string };
+type Summary = Reply<"listJobs">["items"][number];
+export type Entry = {
+  id: string;
+  label: string;
+  name?: string;
+  when?: string;
+  annotation?: string;
+  details?: string[];
+  job?: Pick<Summary, "status" | "detailAccess"> & {
+    revisionId?: unknown;
+    stages?: unknown;
+  };
+  ready?: boolean;
+  hasRevisions?: boolean;
+};
+
+export function isTerminalStatus(status: string): boolean {
+  return terminalJobStatuses.has(status);
+}
+
+export function selectable(entry: Entry, operation: string) {
+  const job = entry.job;
+  if (operation === "revision") return entry.hasRevisions !== false;
+  if (!job) return operation !== "source download" || entry.ready !== false;
+  if (
+    job.detailAccess === "different_connection" ||
+    ["deleted", "deleting"].includes(job.status)
+  )
+    return false;
+  const retired = job.detailAccess === "expired";
+  const closed = isTerminalStatus(job.status);
+  if (operation === "retry")
+    return closed && (!retired || job.revisionId == null);
+  if (retired) return false;
+  if (operation === "delete") return closed;
+  const stages = job.stages as Partial<NonNullable<Job["stages"]>> | undefined;
+  switch (operation) {
+    case "cancel":
+      return !closed;
+    case "retry-svg": {
+      const failed = ["failed", "timeout", "canceled"];
+      return (
+        canSelectJobResult(job, true) &&
+        failed.includes(job.status) &&
+        stages?.svg !== undefined &&
+        failed.includes(stages.svg.status) &&
+        stages.svg.attempt < 8
+      );
+    }
+    case "download":
+      return canSelectJobResult(job);
+    case "download-pdf":
+    case "compare":
+      return canSelectJobResult(job, true);
+    case "mark-final":
+    case "pin":
+      return closed && canSelectJobResult(job, true);
+    case "hours":
+    case "inherit":
+      return (
+        closed && job.status !== "rejected" && canSelectJobResult(job, true)
+      );
+    default:
+      return true;
+  }
+}
 export type Page = { rows: Entry[]; next: string | null; heading?: string[] };
 
 export function resultLine(label: string, value: string | number) {
@@ -34,7 +107,13 @@ function projectLabel(project: Reply<"listProjects">["items"][number]) {
 
 function sourceLabel(source: Reply<"listSources">["items"][number]) {
   const status = source.availability === "ready" ? "" : " " + t.unavailable;
-  return `${date(source.createdAt)} ${source.size} B${status}`;
+  return [
+    date(source.createdAt),
+    source.matchedPath,
+    String(source.size) + " B" + status,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function jobLabel(job: Pick<Job, "status" | "createdAt">) {
@@ -46,7 +125,13 @@ export function pageOf(command: string, result: unknown): Page {
     case "projects list": {
       const { items, nextCursor } = result as Reply<"listProjects">;
       return {
-        rows: items.map((item) => ({ id: item.id, label: projectLabel(item) })),
+        rows: items.map((item) => ({
+          id: item.id,
+          label: projectLabel(item),
+          name: item.displayName,
+          when: item.updatedAt,
+          hasRevisions: item.revisionCount !== 0,
+        })),
         next: nextCursor,
       };
     }
@@ -60,6 +145,9 @@ export function pageOf(command: string, result: unknown): Page {
         ],
         rows: item.revisions.map((r) => ({
           id: r.id,
+          name: r.displayName,
+          when: r.createdAt,
+          annotation: "#" + String(r.revisionNumber),
           label: `#${r.revisionNumber} ${date(r.createdAt)} ${r.displayName}`,
         })),
         next: item.revisionsNextCursor,
@@ -71,11 +159,23 @@ export function pageOf(command: string, result: unknown): Page {
       return {
         rows: items.map((job) => ({
           id: job.id,
+          job,
+          name: typeof job.documentName === "string" ? job.documentName : "",
+          when: job.createdAt,
+          details: [
+            humanJobStatus(job.status).replace(/^[a-z]/, (s) =>
+              s.toUpperCase(),
+            ),
+          ],
+          annotation:
+            job.detailAccess === "different_connection"
+              ? t.otherConnection
+              : "",
           label:
             jobLabel(job) +
-            (typeof job.documentName === "string"
+            (typeof job.documentName === "string" && job.documentName.trim()
               ? " " + job.documentName
-              : "") +
+              : " " + documentHelp.untitled + " " + job.id) +
             (job.detailAccess === "different_connection"
               ? " " + t.otherConnection
               : ""),
@@ -86,7 +186,15 @@ export function pageOf(command: string, result: unknown): Page {
     case "source list": {
       const { items, nextCursor } = result as Reply<"listSources">;
       return {
-        rows: items.map((item) => ({ id: item.id, label: sourceLabel(item) })),
+        rows: items.map((item) => ({
+          id: item.id,
+          label: sourceLabel(item),
+          name: typeof item.matchedPath === "string" ? item.matchedPath : "",
+          when: item.createdAt,
+          details: [String(item.size) + " B"],
+          annotation: item.availability === "ready" ? "" : t.unavailable,
+          ready: item.availability === "ready",
+        })),
         next: nextCursor,
       };
     }
@@ -214,7 +322,63 @@ export function structureCheckLines(value: unknown) {
   ];
 }
 
-export function manifestLines(value: unknown) {
+export function receiptLines(receipt?: RenderFontReceipt): string[] {
+  if (!receipt || receipt.status === "unavailable")
+    return [resultLine(t.pinnedFonts, t.pinsUnknown)];
+  const { status, items } = receipt;
+  return [
+    t.pinnedFonts,
+    ...(status === "not_recorded"
+      ? [t.notRecorded]
+      : items.length
+        ? items.map(({ id, version }) => version + " " + id)
+        : [t.noExtraFonts]),
+    t.pinNotice,
+  ];
+}
+
+export function pinnedFontLines(value: unknown, jobId: string) {
+  const item = value as {
+    jobId?: unknown;
+    fontEvidence?: unknown;
+    page?: unknown;
+  } | null;
+  const unverified = [t.pinnedFonts, t.pinsUnknown];
+  if (!jobId || item?.jobId !== jobId) return unverified;
+  const evidence = fontEvidenceSchema.shape.pinned.safeParse(
+    (item.fontEvidence as Partial<FontEvidence> | undefined)?.pinned,
+  );
+  if (!evidence.success) return unverified;
+  const { status, items } = evidence.data;
+  // Each manifest list uses the same page window. A later page can be empty
+  // even when the first one contained registrations.
+  if (item.page !== undefined) {
+    const page = manifestPageSchema.safeParse(item.page);
+    if (
+      !page.success ||
+      page.data.offset !== 0 ||
+      items.length > page.data.limit ||
+      (page.data.nextOffset !== null &&
+        items.length === page.data.limit &&
+        items.length < 16)
+    )
+      return unverified;
+  }
+  if (status === "not_recorded" && !items.length)
+    return [t.pinnedFonts, t.notRecorded];
+  if (
+    status !== "recorded" ||
+    items.some(({ id, name }) => !id.trim() || !name.trim()) ||
+    new Set(items.map(({ id }) => id)).size !== items.length
+  )
+    return unverified;
+  return [
+    t.pinnedFonts,
+    ...(items.length ? items.map(fontLine) : [t.noExtraFonts]),
+  ];
+}
+
+export function manifestLines(value: unknown, expectedJobId?: string) {
   const item = value as {
     jobId: string;
     status: Job["status"];
@@ -241,12 +405,10 @@ export function manifestLines(value: unknown) {
     resultLine("PDF SHA-256", item.pdfSha256 ?? t.unavailable),
     ...structureCheckLines(value),
     item.runtimeDigest && resultLine(t.renderer, item.runtimeDigest),
-    ...(item.fontEvidence
-      ? [
-          ...fontLines(t.fonts + " PDF", item.fontEvidence.pdf),
-          ...fontLines(t.pinnedFonts, item.fontEvidence.pinned),
-        ]
+    ...(item.fontEvidence?.pdf
+      ? fontLines(t.fonts + " PDF", item.fontEvidence.pdf)
       : []),
+    ...pinnedFontLines(item, expectedJobId ?? item.jobId),
     item.settingsFingerprint &&
       resultLine(t.settingsFingerprint, item.settingsFingerprint),
   ].filter((line): line is string => !!line);

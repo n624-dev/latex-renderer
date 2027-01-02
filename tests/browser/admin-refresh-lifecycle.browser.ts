@@ -163,7 +163,7 @@ it("settles the original batch poll after restoring the cached document", async 
     batchStatus(route, done ? "succeeded" : "running"),
   );
   const timers = await holdLongTimers(page);
-  await page.locator("#start-render").click();
+  await page.locator("#app-render-start").click();
   await expect
     .poll(async () => (await timers.delays()).at(-1) ?? Infinity)
     .toBeLessThan(2000);
@@ -173,7 +173,7 @@ it("settles the original batch poll after restoring the cached document", async 
     .poll(() => page.locator("#render-status").textContent())
     .toBe(labels.allProcessingFinished);
   expect(batch.created()).toBe(1);
-  expect(await page.locator("#project-files").isEnabled()).toBe(true);
+  expect(await page.locator("#app-files").isEnabled()).toBe(true);
 });
 
 it("skips a resource wait on ordinary batch ticks, including after an unchanged read", async () => {
@@ -199,7 +199,7 @@ it("skips a resource wait on ordinary batch ticks, including after an unchanged 
     ordinary++;
     return batchStatus(route, "running");
   });
-  await page.locator("#start-render").click();
+  await page.locator("#app-render-start").click();
   const ticks = async () =>
     (await timers.delays()).filter((delay) => delay < 2000).length;
   await expect.poll(ticks).toBe(1);

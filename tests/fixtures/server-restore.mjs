@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import {
   existsSync,
   readFileSync,
@@ -6,27 +7,109 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
-import { acquireInheritedMutationLockForPath } from "../../deploy/scripts/inherited-mutation-lock.mjs";
+import {
+  acquireInheritedMutationLockForPath,
+  inheritedMutationStdio,
+} from "../../deploy/scripts/inherited-mutation-lock.mjs";
 import { runRestore } from "../../deploy/scripts/server-restore.mjs";
-import { terminalSetupText } from "../../deploy/scripts/setup-messages.mjs";
+import {
+  terminalSetupText,
+  terminalSetupLocale,
+} from "../../deploy/scripts/setup-messages.mjs";
 import {
   restoreCommand,
   restoreMenu,
 } from "../../deploy/scripts/restore-command.mjs";
 import {
+  requireRestoreJournalsIdle,
+  requireUpdateIdle,
+  restoreAuthentication,
   restoreCondition,
   restoreServices,
 } from "../../deploy/scripts/restore-host.mjs";
 
 const [root, scenario, name, approval, version] = process.argv.slice(2);
+const recovering = scenario === "recover" || scenario.startsWith("recover:");
 const data = join(root, "data");
 const release = JSON.parse(
   readFileSync(join(root, ".latex-renderer-release.json"), "utf8"),
 );
 const marker = join(root, "stopped");
+// Redirect the production admission checks into this child's private tree.
+// Retain real modes, identities, symlinks and the exact failed lstat path.
+const config = "/etc/latex-renderer";
+const transaction = config + "/installation-transaction";
+const local = (path) => join(root, "host", path);
+const { lstat, realpath } = fs;
+const reads = [];
+let uncertain;
+await fs.mkdir(local(config), { recursive: true, mode: 0o700 });
+fs.lstat = async (path, ...args) => {
+  if (
+    typeof path !== "string" ||
+    !(
+      path === "/etc" ||
+      path.startsWith(config) ||
+      path.startsWith("/opt/latex-renderer/updater/") ||
+      path === "/var/lib/latex-renderer-update-recovery/operation.json"
+    )
+  )
+    return lstat(path, ...args);
+  assert.equal(inheritedMutationStdio([]).length, 1);
+  if (uncertain && path === transaction + "/ingress-reload.json")
+    throw Object.assign(new Error("private evidence"), {
+      code: uncertain,
+      syscall: "lstat",
+      path: path + ".other",
+    });
+  try {
+    const info = await lstat(local(path), ...args);
+    return Object.assign(info, { uid: 0, gid: 0 });
+  } catch (error) {
+    error.path = path;
+    throw error;
+  }
+};
+fs.realpath = async (path, ...args) => {
+  if (path === "/etc" || String(path).startsWith(config)) {
+    const resolved = await realpath(local(path));
+    return resolved === local(path) ? path : resolved;
+  }
+  return realpath(path, ...args);
+};
+for (const method of ["open", "readFile"]) {
+  const original = fs[method];
+  fs[method] = async (path, ...args) => {
+    if (String(path).startsWith(transaction + "/")) {
+      reads.push(path);
+      assert.fail("Unexpected transaction read");
+    }
+    return original(path, ...args);
+  };
+}
+syncBuiltinESMExports();
+const settings = [
+  "PUBLIC_ORIGIN=https://renderer.example.test",
+  "RENDERER_PUBLIC_URL=https://renderer.example.test",
+  "DEPLOYMENT_MODE=standalone",
+  "AUTH_BACKEND=native",
+  "AUTH_PASSWORD_ENABLED=true",
+  "AUTH_OIDC_ENABLED=true",
+  "OIDC_ISSUER=https://issuer.example.test",
+  "OIDC_CLIENT_ID=fixture",
+].join("\n");
+const pepperPath = "/etc/latex-renderer/secrets/auth-password-pepper";
+const oidcPath = "/etc/latex-renderer/secrets/oidc-client-secret";
+const credentials = new Map([
+  [pepperPath, Buffer.alloc(32, 0xff)],
+  [oidcPath, Buffer.from("fixture-oidc-secret\n")],
+]);
+let environment = settings;
 const host = {
   data,
   identity: join(root, "identity"),
@@ -36,7 +119,10 @@ const host = {
   release,
   reserve: 0,
   lock: () => acquireInheritedMutationLockForPath(join(root, "lock")),
-  preflight() {},
+  preflight: requireUpdateIdle,
+  checkJournals: requireRestoreJournalsIdle,
+  readAuthentication: () =>
+    restoreAuthentication(environment, (path) => credentials.get(path)),
   units: ["writer"],
   active: () => ["writer"],
   stop() {
@@ -56,6 +142,36 @@ const host = {
     assert.equal(existsSync(join(storage, "fonts")), !!manifest.fonts?.length);
   },
   step(step) {
+    if (recovering) {
+      if (scenario === "recover:" + step) process.kill(process.pid, "SIGKILL");
+      return;
+    }
+    if (scenario === "commitFull" && step === "verified") {
+      // The volume stays full through the attempt to journal the rollback.
+      const open = fs.open;
+      fs.open = async (path, ...args) => {
+        if (path.startsWith(join(host.state, "pending.json.part-")))
+          throw Object.assign(new Error("Journal full"), { code: "ENOSPC" });
+        return open(path, ...args);
+      };
+      syncBuiltinESMExports();
+    }
+    if (scenario === "ownerLost") {
+      assert.notEqual(step, "switching");
+      if (step === "staged") {
+        const db = new DatabaseSync(
+          join(host.state + ".stage", "renderer.sqlite3"),
+        );
+        db.exec("DELETE FROM local_credentials");
+        db.close();
+      }
+    }
+    if (step === "previewed" && scenario === "authBeforeStop")
+      credentials.set(pepperPath, Buffer.alloc(32, 0xfe));
+    if (step === "staged" && scenario === "authAfterStage")
+      credentials.set(oidcPath, Buffer.from("changed-oidc-secret"));
+    if (step === "staged" && scenario === "authMissingAfterStage")
+      credentials.delete(pepperPath);
     if (scenario === step) process.kill(process.pid, "SIGKILL");
     if (step === "install:storage/fonts" && scenario === "corruptFont") {
       const fonts = join(data, "storage/fonts");
@@ -75,7 +191,175 @@ const host = {
 const preview = { action: "preview", name },
   apply = { action: "apply", name, approval };
 const print = (value) => process.stdout.write(JSON.stringify(value));
-switch (scenario) {
+switch (recovering ? "recover" : scenario) {
+  case "admission": {
+    const acquire = host.lock;
+    const directory = local(transaction);
+    await fs.mkdir(directory, { mode: 0o700 });
+    const step = host.step;
+    host.step = () => assert.fail("Created scratch before admission");
+    for (const file of [
+      "journal.json",
+      "journal.json.server-setup-tmp",
+      "ingress-reload.json",
+      "ingress-reload.json.server-setup-tmp",
+    ]) {
+      const path = join(directory, file);
+      let inode;
+      host.lock = async () => {
+        const lock = await acquire();
+        writeFileSync(path, "private transaction", { mode: 0o600 });
+        inode = statSync(path).ino;
+        return lock;
+      };
+      const lines = [];
+      assert.equal(
+        await restoreCommand(
+          ["preview", name],
+          (line) => lines.push(line),
+          host,
+        ),
+        1,
+      );
+      assert.deepEqual(JSON.parse(lines[0]), {
+        code: "RESTORE_BUSY",
+        message: terminalSetupText("restoreBusy"),
+      });
+      assert.equal(statSync(path).ino, inode);
+      assert.equal(readFileSync(path, "utf8"), "private transaction");
+      assert.ok(!existsSync(host.state + ".stage"));
+      await fs.unlink(path);
+    }
+    host.lock = acquire;
+    for (uncertain of ["EACCES", "ENOENT"])
+      await assert.rejects(runRestore(host, preview), {
+        code: "RESTORE_BUSY",
+        message: "RESTORE_BUSY",
+      });
+    uncertain = undefined;
+    await fs.chmod(directory, 0o750);
+    await assert.rejects(runRestore(host, preview), { code: "RESTORE_BUSY" });
+    assert.equal(statSync(directory).mode & 0o777, 0o750);
+    await fs.chmod(directory, 0o700);
+    const link = join(directory, "ingress-reload.json.server-setup-tmp");
+    await fs.symlink("missing", link);
+    await assert.rejects(runRestore(host, preview), { code: "RESTORE_BUSY" });
+    assert.equal(await fs.readlink(link), "missing");
+    await fs.unlink(link);
+    for (const path of [
+      config + "/authentication-transaction/journal.json",
+      "/var/lib/latex-renderer-update-recovery/operation.json",
+      "/opt/latex-renderer/updater/host-policy-pending.json",
+    ]) {
+      await fs.mkdir(join(local(path), ".."), { recursive: true });
+      writeFileSync(local(path), "pending");
+      await assert.rejects(runRestore(host, preview), { code: "RESTORE_BUSY" });
+      assert.equal(readFileSync(local(path), "utf8"), "pending");
+      await fs.unlink(local(path));
+    }
+    // Evidence can change while preflight is checking the archive settings.
+    const staged = join(directory, "journal.json.server-setup-tmp");
+    host.preflight = async () => {
+      await requireUpdateIdle();
+      writeFileSync(staged, "pending", { mode: 0o600 });
+    };
+    await assert.rejects(runRestore(host, preview), { code: "RESTORE_BUSY" });
+    assert.equal(readFileSync(staged, "utf8"), "pending");
+    await fs.unlink(staged);
+    host.preflight = requireUpdateIdle;
+    host.step = step;
+    assert.ok(!existsSync(marker) && !existsSync(host.state));
+    print(await runRestore(host, preview));
+    break;
+  }
+  case "late": {
+    const directory = local(transaction);
+    await fs.mkdir(directory, { mode: 0o700 });
+    const path = join(directory, "ingress-reload.json");
+    const active = host.active;
+    host.active = () => {
+      writeFileSync(path, "private transaction", { mode: 0o600 });
+      return active();
+    };
+    const answers = [name, name];
+    const lines = [];
+    const result = await restoreMenu(
+      {
+        ask: () => answers.shift(),
+        print: (line) => lines.push(line),
+      },
+      host,
+    );
+    assert.equal(result.applied, false);
+    assert.equal(lines.at(-1), terminalSetupText("restoreBusy"));
+    assert.equal(readFileSync(path, "utf8"), "private transaction");
+    assert.ok(!existsSync(marker) && !existsSync(host.state));
+    assert.ok(!existsSync(host.state + ".stage"));
+    await (await host.lock()).release();
+    break;
+  }
+  case "conflict":
+    await assert.rejects(runRestore(host, { action: "recover" }), {
+      code: "RESTORE_BUSY",
+    });
+    await (await host.lock()).release();
+    break;
+  case "ownerDisabledMethod":
+  case "ownerMissing":
+    if (scenario === "ownerDisabledMethod")
+      environment = settings.replace(
+        "PASSWORD_ENABLED=true",
+        "PASSWORD_ENABLED=false",
+      );
+    await assert.rejects(runRestore(host, preview), {
+      code: "OWNER_NOT_READY",
+    });
+    await assert.rejects(
+      runRestore(host, { ...apply, approval: "a".repeat(64) }),
+      { code: "OWNER_NOT_READY" },
+    );
+    break;
+  case "ownerLost":
+    await assert.rejects(runRestore(host, apply), { code: "OWNER_NOT_READY" });
+    assert.equal(readFileSync(marker, "utf8"), "resumed");
+    break;
+  case "authSettings":
+    environment = settings.replace("CLIENT_ID=fixture", "CLIENT_ID=changed");
+    await assert.rejects(runRestore(host, apply), { code: "RESTORE_CHANGED" });
+    break;
+  case "authSecret":
+    credentials.set(oidcPath, Buffer.from("changed-oidc-secret"));
+    await assert.rejects(runRestore(host, apply), { code: "RESTORE_CHANGED" });
+    break;
+  case "authBeforeStop":
+  case "authAfterStage":
+  case "authMissingAfterStage":
+    await assert.rejects(runRestore(host, apply), { code: "RESTORE_CHANGED" });
+    if (scenario !== "authBeforeStop")
+      assert.equal(readFileSync(marker, "utf8"), "resumed");
+    break;
+  case "authMissing":
+    credentials.delete(oidcPath);
+    await assert.rejects(runRestore(host, preview), {
+      code: "RESTORE_INVALID",
+    });
+    break;
+  case "authNoEvidence":
+    host.readAuthentication = () => undefined;
+    await assert.rejects(runRestore(host, preview), {
+      code: "RESTORE_INVALID",
+    });
+    break;
+  case "authOverride":
+    environment += "\nAUTH_PASSWORD_PEPPER_FILE=/other/pepper";
+    await assert.rejects(runRestore(host, preview), {
+      code: "RESTORE_INVALID",
+    });
+    break;
+  case "authUnchanged":
+    credentials.set(oidcPath, Buffer.from(" fixture-oidc-secret "));
+    assert.equal((await runRestore(host, apply)).phase, "committed");
+    break;
   case "bounded": {
     const limits = new DatabaseSync(":memory:");
     limits.exec("PRAGMA hard_heap_limit=16777216");
@@ -86,8 +370,28 @@ switch (scenario) {
   case "preview":
     print(await runRestore(host, preview));
     break;
+  case "recoverNotice":
+    assert.equal(
+      await restoreCommand(
+        ["recover"],
+        (line) => print(JSON.parse(line)),
+        host,
+      ),
+      0,
+    );
+    break;
   case "recover":
+    host.preflight =
+      host.stop =
+      host.prepare =
+        () => assert.fail("Recovery must not restart installation");
+    host.readAuthentication = () =>
+      assert.fail("Recovery must not read authentication");
     print(await runRestore(host, { action: "recover" }));
+    break;
+  case "commitFull":
+    await assert.rejects(runRestore(host, apply), { code: "ENOSPC" });
+    assert.equal(readFileSync(marker, "utf8"), "stopped");
     break;
   case "fontSpace": {
     host.free = () => {
@@ -155,6 +459,43 @@ switch (scenario) {
     await assert.rejects(runRestore(host, apply), { code: "RESTORE_CHANGED" });
     assert.equal(readFileSync(marker, "utf8"), "resumed");
     break;
+  case "menuRecovery": {
+    const resume = host.resume;
+    let attempts = 0;
+    host.resume = () => {
+      attempts++;
+      throw new Error("resume failed");
+    };
+    const answers = [name, "y", "RECOVER"];
+    const lines = [];
+    const io = {
+      recoveringRestore: false,
+      ask(prompt) {
+        if (answers.length < 3)
+          assert.equal(prompt, terminalSetupText("confirmRecovery") + " ");
+        return answers.shift();
+      },
+      print: (line) => lines.push(line),
+      picker: { write: (line) => lines.push(line), ask: async () => "1" },
+    };
+    assert.deepEqual(await restoreMenu(io, host), { applied: false });
+    assert.deepEqual(answers, ["RECOVER"]);
+    assert.equal(attempts, 1);
+    assert.ok(lines.every((line) => !line.includes(approval)));
+    host.resume = resume;
+    assert.ok(lines.includes(terminalSetupText("restoreRequired")));
+    assert.ok(lines.some((line) => line.includes("1. RECOVER")));
+    await assert.rejects(runRestore(host, preview), {
+      code: "RESTORE_RECOVER",
+    });
+    lines.length = 0;
+    assert.deepEqual(await restoreMenu(io, host), { applied: true });
+    assert.ok(lines.some((line) => line.includes("1. RECOVER")));
+    assert.deepEqual(answers, []);
+    assert.equal(readFileSync(marker, "utf8"), "resumed");
+    assert.ok(lines.every((line) => !line.includes(approval)));
+    break;
+  }
   case "resumeFailure":
     host.resume = () => {
       throw new Error("resume failed");
@@ -308,10 +649,84 @@ switch (scenario) {
     break;
   }
   case "cli":
+  case "pick":
+  case "interactive":
   case "menu": {
     const lines = [];
     const write = (line) => lines.push(line);
-    if (scenario === "cli") {
+    if (scenario === "pick") {
+      const screen = [];
+      const io = { write: (line) => screen.push(line), ask: async () => "" };
+      assert.equal(
+        await restoreCommand(
+          ["preview"],
+          write,
+          host,
+          async () => assert.fail(),
+          io,
+        ),
+        0,
+      );
+      assert.ok(lines[0].includes(name));
+      assert.ok(lines.every((line) => !line.includes(approval)));
+      assert.ok(screen.some((line) => line.includes(name)));
+      assert.ok(
+        screen
+          .join(" ")
+          .includes(String(statSync(join(root, "backups", name)).size) + " B"),
+      );
+      const modified = statSync(join(root, "backups", name)).mtime;
+      const locale = terminalSetupLocale();
+      assert.ok(
+        screen.join(" ").includes(
+          modified.toLocaleDateString(locale, {
+            day: "numeric",
+            month: "short",
+          }) +
+            " " +
+            modified.toLocaleTimeString(locale, {
+              hour: "2-digit",
+              minute: "2-digit",
+              hourCycle: "h23",
+            }),
+        ),
+      );
+      for (const answer of ["y", name + " ", undefined, name]) {
+        const result = await restoreCommand(
+          ["apply"],
+          write,
+          host,
+          async (target) => {
+            assert.equal(target, name);
+            assert.ok(lines.at(-1).includes(name));
+            assert.ok(!lines.at(-1).includes(approval));
+            return answer;
+          },
+          io,
+        );
+        assert.equal(result, answer === name ? 0 : 1);
+        if (answer !== name) assert.ok(!existsSync(marker));
+      }
+      assert.ok(lines.every((line) => !line.includes(approval)));
+    } else if (scenario === "interactive") {
+      for (const answer of ["y", name + " ", undefined, name]) {
+        const before = lines.length;
+        const code = await restoreCommand(
+          ["apply", name],
+          write,
+          host,
+          async (target) => {
+            assert.equal(target, name);
+            assert.ok(lines[before].includes(name));
+            assert.ok(!lines[before].includes(approval));
+            return answer;
+          },
+        );
+        assert.equal(code, answer === name ? 0 : 1);
+        if (answer !== name) assert.ok(!existsSync(marker));
+      }
+      assert.ok(lines.every((line) => !line.includes(approval)));
+    } else if (scenario === "cli") {
       assert.equal(await restoreCommand(["preview", name], write, host), 0);
       const plan = JSON.parse(lines[0]);
       assert.equal(plan.approval, approval);
@@ -331,19 +746,21 @@ switch (scenario) {
         0,
       );
     } else {
-      for (const confirm of ["", approval]) {
+      for (const confirm of ["", "y", name + " ", approval, name]) {
         const answers = [name, confirm];
         const result = await restoreMenu(
           { ask: () => answers.shift(), print: write },
           host,
         );
-        assert.equal(result.applied, Boolean(confirm));
-        if (!confirm) assert.ok(!existsSync(marker));
+        assert.equal(result.applied, confirm === name);
+        if (confirm !== name) assert.ok(!existsSync(marker));
       }
-      assert.equal(JSON.parse(lines[0]).approval, approval);
+      assert.ok(lines[0].includes(name));
+      assert.ok(lines.every((line) => !line.includes(approval)));
     }
     break;
   }
   default:
     print(await runRestore(host, apply));
 }
+assert.deepEqual(reads, []);

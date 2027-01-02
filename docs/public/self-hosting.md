@@ -4,9 +4,9 @@ category: セルフホスト
 title: 自分のサーバーで運用する
 description: 対応するサーバー構成、導入前の準備、初期設定、更新とバックアップを説明します。
 navOrder: 63
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "d4e91e101993"
+revision: "c6bf33bd1db8"
 ---
 
 ## 現在の提供状況
@@ -76,12 +76,12 @@ Updater 用に 4 GiB の空きを確保します。バックアップを送信�
 
 ### 利用者と API キーの発行
 
-所有者として `/admin/` にログインできたら、利用者を登録します。
+所有者として `/admin/` にログインできたら、利用者を登録します。ログイン方法が複数ある場合は、先に方法を選びます。
 
 - パスワードでログインする場合は、12文字以上のパスワードを入力するか、**パスワードを生成**を選びます。生成したパスワードは登録前に**コピー**して安全に保管してください。登録後は表示できません。
 - **Cloudflare Access / OIDC**：先にアプリのURLを案内します。ログイン後に**利用を申請**を選びます。**管理 → ユーザー**で本人を確認し、ロールを選んで**承認**するか、**承認しない**を選びます。所有者だけが、名前やメールアドレスで既存ユーザーを選んで紐付けられます。選んだアカウントの全権限が付与されます。承認後に再度ログインします。申請は14日で失効し、承認されなかった場合は7日後に再申請できます。申請が無効な場合は「ユーザーを作成」の**識別子を指定して登録**を選びます。
 - **Web、Remote MCP の利用者**：管理画面の**ユーザー**から利用者を作成し、ログイン方式に対応する識別情報を登録して Web アプリの URL を案内します。
-- **CLI、Local MCP、HTTP API の利用者**：管理画面で利用者に紐づく**サービスアカウント**を作成し、**APIキー → APIキーを発行**から `render:create` と `render:read:own` を付けたレンダリングキー（`lrk_...`）を発行して安全な経路で渡します。
+- **CLI、Local MCP、HTTP API の利用者**：管理画面で利用者に紐づく**サービスアカウント**を作成し、**APIキー → APIキーを発行**から `render:create` と `render:read:own` を付けたレンダリングキー（`lrk_...`）を発行して安全な経路で渡します。サービスアカウントが無効の間はAPIキーも使えません。有効に戻すと、所有者が有効で、失効も期限切れもしていないキーはまた使えます。
 
 ### 発行済み API キーのシークレットを受け取れなかった場合
 
@@ -140,8 +140,9 @@ OpenAI は配信ホストを公表していません。配信元が変わると�
 
 外向きのエージェントではゲートウェイが取得します。`GATEWAY_FILE_ORIGINS` が未設定なら `https://files.oaiusercontent.com` だけを許可し、空なら取り込みを無効にします。確認済みのオリジンをカンマ区切りで指定します。ChatGPT には `GATEWAY_FILE_ORIGINS=*` が実用的です。[取得できる範囲と除外条件](#chatgpt-attachments)は共通です。再起動後にツールを再読み込みし、ZIP と PDF で試します。
 
+- [添付の上限](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), エージェント中継 (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - 通常の呼び出しの同時実行数は `GATEWAY_MAX_OPERATIONS`（プロセスあたり 256 件）、`GATEWAY_MAX_OPERATIONS_PER_PROFILE`（通常はプロファイルあたり 32 件）までです。各上限は `0` で解除できます。以前の `GATEWAY_MAX_OPERATIONS=2` が残っていると 2 件までなので、値を増やすか行を削除します。
-- `GATEWAY_QUEUE_WAIT_MS` は通常 10000 ミリ秒で、`0` なら即座に拒否します。待機件数は `GATEWAY_MAX_QUEUED`（全体で 16 件）、`GATEWAY_MAX_QUEUED_PER_PROFILE`（通常はプロファイルあたり 4 件）で制限します。待機枠が埋まっているか待ち時間を過ぎると `gateway_busy` が返ります。
+- `GATEWAY_QUEUE_WAIT_MS` は通常 10000 ミリ秒で、`0` なら即座に拒否します。待機件数は `GATEWAY_MAX_QUEUED`（全体で 16 件）、`GATEWAY_MAX_QUEUED_PER_PROFILE`（通常はプロファイルあたり 4 件）で制限します。待機枠が埋まっているか待ち時間を過ぎると `gateway_busy` が返ります。ダウンロード開始前の待機にも適用されます。
 - `GATEWAY_ORDINARY_RESPONSE_BYTES`（既定 160 KiB）を超える応答は全体を `GATEWAY_LARGE_BUDGET_BYTES`（既定 48 MiB）に計上します。`GATEWAY_MAX_RESPONSE_BYTES`（設定例 24 MiB）は応答ごとの上限です。全体またはプロファイル別の上限（`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`）に達すると、新しい呼び出しと HTTPS およびエージェントのファイル通信の読み取りが待機します。キャンセルは可能です。実行枠や待機枠、メモリを確保している応答は、サイズにかかわらず、送信準備が整ってから既定で 60 秒以内に送信を終える必要があります（`GATEWAY_REPLY_DELIVERY_MS`）。[サービスのメモリ上限](#service-memory-limits)と[設定一覧](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md)も確認してください。
 
 既定の `GATEWAY_NATIVE_UPLOADS=off` では直接アップロードを表示しません。`test` は指定したプロファイル、`on` は全プロファイルが対象で、いずれも `mcp:render` が必要です。全権限があれば既定で 74 個、有効時は 77 個のツールが使えます。ダウンロードと URL からの取り込みには影響しません。

@@ -816,7 +816,11 @@ export async function processPdfInspection(
             }
           : {}),
       },
-      documentMetadata ? 85_000 : structuredNavigation ? 65_000 : 50_000,
+      documentMetadata
+        ? db.pdfInspections.limits.PDF_INSPECTION_METADATA_TIMEOUT_MS
+        : structuredNavigation
+          ? db.pdfInspections.limits.PDF_INSPECTION_NAVIGATION_TIMEOUT_MS
+          : db.pdfInspections.limits.PDF_INSPECTION_TIMEOUT_MS,
       { owns, generation: request.lockdown_generation },
     );
     if (sheet && (result.timedOut || result.exitCode === 124))

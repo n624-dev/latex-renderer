@@ -82,11 +82,7 @@ describe("Accessibility", () => {
 
   it("covers each administration route", () => {
     const paths = new Set(Object.values(screens).map((screen) => screen.path));
-    for (const route of [
-      ...Object.keys(adminPageRoutes),
-      "/admin/docs/",
-      "/admin/render/",
-    ])
+    for (const route of [...Object.keys(adminPageRoutes), "/admin/docs/"])
       expect(paths.has(route), route).toBe(true);
   });
   it("covers each web app route", () => {

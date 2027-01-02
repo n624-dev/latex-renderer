@@ -81,6 +81,7 @@ if (mode === "svg") {
   console.log("RENDERER_METRIC stage=svg_capture elapsed_seconds=3");
   if (Number(svgExit) !== 0) process.exit(Number(svgExit));
   await mkdir(join(output, "svg/objects"), { recursive: true });
+  const empty = source.includes("% pipeline-svg: none");
   await writeFile(
     join(output, "svg/manifest.json"),
     JSON.stringify({
@@ -91,24 +92,27 @@ if (mode === "svg") {
         xAxis: "right",
         yAxis: "down",
       },
-      objects: [
-        {
-          id: 1,
-          kind: "math",
-          sourceFile: entrypoint,
-          sourceLine: 1,
-          artifact: "svg/objects/math-000001.svg",
-          placementStatus: "unknown",
-          width: 10,
-          height: 10,
-        },
-      ],
+      objects: empty
+        ? []
+        : [
+            {
+              id: 1,
+              kind: "math",
+              sourceFile: entrypoint,
+              sourceLine: 1,
+              artifact: "svg/objects/math-000001.svg",
+              placementStatus: "unknown",
+              width: 10,
+              height: 10,
+            },
+          ],
     }),
   );
-  await writeFile(
-    join(output, "svg/objects/math-000001.svg"),
-    '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path d="M0 0L1 1"/></svg>',
-  );
+  if (!empty)
+    await writeFile(
+      join(output, "svg/objects/math-000001.svg"),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path d="M0 0L1 1"/></svg>',
+    );
   console.log("RENDERER_METRIC stage=svg_export elapsed_seconds=4");
   process.exit(0);
 }

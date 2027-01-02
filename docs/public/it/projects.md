@@ -4,10 +4,10 @@ category: Progetti
 title: Preparare i file TeX e ZIP
 description: Scegli i file da inviare, controlla i limiti e configura modelli e bibliografie per ciascun motore.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "72284423b8c0"
-translatedFrom: "b0625e2488c0"
+revision: "32a959774122"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Struttura del progetto {#構成}
@@ -62,6 +62,8 @@ pLaTeX e upLaTeX richiedono la raccolta giapponese. `fontspec` funziona con LuaL
 È il documento a stabilire come elaborare la bibliografia. Una bibliografia tradizionale usa `\bibliographystyle{plain}` (`jplain` negli esempi giapponesi) e `\bibliography{references}`. Per Biber, inserisci `\usepackage[backend=biber]{biblatex}` e `\addbibresource{references.bib}` nel preambolo e `\printbibliography` nel testo. In entrambi i casi servono `\cite{sample}` e un file `.bib` con la voce corrispondente. Le combinazioni della tabella sono gli esempi rappresentativi per i quali la CI dell’immagine del renderer verifica la risoluzione delle citazioni e della bibliografia.
 
 ## Progetti e revisioni salvati {#保存projectと改訂}
+
+Prima di ripetere la conversione, controlla nel menu della revisione i nomi dei file e le versioni dei font salvati. Espandi i font aggiuntivi nella cronologia delle conversioni o nel controllo dei font. Se la stessa registrazione è accessibile, vedrai anche famiglia e stile. Le versioni non verificate non vengono sostituite con quelle attuali.
 
 I documenti convertiti nell’applicazione web (`/app/`) vengono salvati nei progetti.
 

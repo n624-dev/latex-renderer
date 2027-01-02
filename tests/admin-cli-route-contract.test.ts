@@ -218,6 +218,7 @@ it("offers every input of the Admin API operations that a command uses", () => {
       }),
     );
   const derived = new Set([
+    "GET /jobs includeAvailability", // Set automatically by the result picker.
     "GET /jobs/{id}/artifacts/{path} disposition", // Browser display only.
     "POST /sources/{id}/download sha256", // Browser detail pins displayed metadata.
     "POST /jobs/source-tickets size",
@@ -291,7 +292,41 @@ it("matches the Admin CLI help, operation matrix, and actual HTTP requests in bo
         return;
       }
       let body: object = { id: "key_fixture", apiKey: "fixture-issuance" };
-      if (path.endsWith("/jobs/source-tickets"))
+      if (path.endsWith("/system/font-updates"))
+        body = {
+          sources: "unconfigured",
+          fontsourcePaused: false,
+          effective: {
+            acquisition: "disabled",
+            normalUpdates: "disabled",
+            securityUpdates: "disabled",
+            automaticRepair: "disabled",
+            activation: "disabled",
+          },
+          ...(method === "PATCH"
+            ? {
+                id: 1,
+                revision: 1,
+                configured: {
+                  enabled: true,
+                  normalUpdates: true,
+                  securityUpdates: false,
+                  pinned: false,
+                },
+              }
+            : {
+                readiness: "unknown",
+                updateAvailability: "unknown",
+                capacity: { usedBytes: 7, limitBytes: 10, remainingBytes: 3 },
+                truncated: false,
+                targets: [],
+              }),
+        };
+      else if (path.endsWith("/system/fontsource/preview"))
+        body = { previewToken: "a".repeat(64) };
+      else if (path.endsWith("/system/fontsource/confirm"))
+        body = { fontsourcePaused: false };
+      else if (path.endsWith("/jobs/source-tickets"))
         body = {
           sourceId,
           expiresAt,
@@ -357,14 +392,27 @@ it("matches the Admin CLI help, operation matrix, and actual HTTP requests in bo
       [...examples.keys()].filter((name) => !name.startsWith("auth ")).sort(),
     );
 
+    const workerPaths = new Map(
+      ["pause", "drain", "resume"].map(
+        (action) => ["worker " + action, prefix + "/worker/" + action] as const,
+      ),
+    );
+    for (const command of workerPaths.keys())
+      expect(examples.has(command), command).toBe(true);
     for (const [name, example] of examples) {
       calls.length = 0;
+      if (name === "system set-font-updates")
+        expect(example).toContain(
+          "--enabled on --normal-updates on --security-updates off",
+        );
       const args =
         example
           .split(" < ")[0]
           ?.split(" ")
           .map((arg) => {
             switch (arg) {
+              case "<preview-token>":
+                return "a".repeat(64);
               case "<job-id>":
                 return jobId;
               case "<source-id>":
@@ -388,6 +436,10 @@ it("matches the Admin CLI help, operation matrix, and actual HTTP requests in bo
         env,
         name === "auth login" ? localKey : "fixture-password",
       );
+      // These commands share one OpenAPI path but must send distinct actions.
+      const workerPath = workerPaths.get(name);
+      if (workerPath)
+        expect(calls, name).toEqual([{ method: "POST", path: workerPath }]);
       // Exercise the extra routes selected by transfer or language options.
       if (name === "jobs download") {
         await run(

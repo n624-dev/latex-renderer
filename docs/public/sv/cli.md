@@ -4,17 +4,23 @@ category: CLI
 title: Konvertera dokument och hämta resultat med CLI
 description: Kompilera TeX i terminalen och hämta PDF-filer, loggar och förhandsvisningar.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "b0cd6437e08f"
-translatedFrom: "1200e0c5d49f"
+revision: "43098d7f3ec1"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 I mappen med `main.tex` kör du `n624-latex main.tex` för att spara PDF-filen i samma mapp. Om du är ny användare, [installera CLI](/sv/docs/client/) och ställ in anslutningen.
 
 Kör `n624-latex render --help` eller `n624-latex admin --help` för hjälp på terminalens språk. Använd `sudo n624-latex server config --help --format text` på servern. Serverkonfigurationen ger JSON som standard. Lägg till `--json` för dokument- och administrationskommandon i skript.
 
-Kör `n624-latex` utan argument eller använd `n624-latex menu` (`latex-render menu`) i en terminal. Ange ett nummer. Esc eller Ctrl+C går tillbaka eller avslutar. Anslutningen ändras bara för denna session. Tryck på Enter för att avböja borttagning eller ersättning. Menyn öppnas inte med `--json` eller om indata eller utdata omdirigeras.
+Kör `n624-latex` utan argument eller använd `n624-latex menu` (`latex-render menu`) i en terminal. Ange ett nummer. Esc går tillbaka en meny. Ctrl+C eller slut på indata avslutar menyn. Anslutningen ändras bara för denna session. Tryck på Enter för att avböja borttagning eller ersättning. Menyn öppnas inte med `--json` eller om indata eller utdata omdirigeras.
+
+I terminalen kan du utelämna ID för `n624-latex jobs download` och `n624-latex admin api-keys rotate`. Flytta `>` med piltangenterna och tryck på Enter eller ange ett nummer. Kontrollera namnet före borttagning eller byte.
+
+I administratörens CLI visar `api-keys get` alla nycklar, `revoke` även utgångna nycklar som inte har återkallats och `rotate` bara aktiva nycklar. Om både listan och detaljerna ger 403 ska du kontrollera angivet ID innan du bekräftar ändringen. Kontrollera namn, e-post och leverantör innan du godkänner inloggningen. Om sökanden inte kan identifieras går det inte att godkänna begäran. Kontrollera även namn och e-post för ett befintligt konto som ska länkas.
+
+Före godkännande eller avslag jämför CLI uppgifterna i den valda begäran med listan. Kontrollera inloggningsleverantören och ID:t hos leverantören. Kontrollera om kontot skapas eller länkas och vilken roll det har. Skriv ett litet y för att godkänna.
 
 Välj Project, version, Job eller Source i listan. **Visa fler** öppnar nästa sida. Filtrera kontots jobb efter status, även engångsjobb. Förhandsvisningar av utkast ingår inte. Välj en Source för att se filerna. Det du senast valde eller skapade visas först tills du byter anslutning.
 
@@ -140,7 +146,7 @@ att serverns körmiljö innehåller den japanska språksamlingen.
 | XeLaTeX | Stöder `fontspec`. Kontrollera om dokumentet använder paket som enbart fungerar med LuaTeX. |
 | pLaTeX / upLaTeX | Använd en japansk dokumentklass som passar motorn. För `jsarticle` i upLaTeX, ange klassalternativet `uplatex`. |
 
-Bibliografihanteringen beror på dokumentets paket och inställningar. Ta med `.bib` och egna `.bst`. BibTeX-dokument använder pBibTeX i pLaTeX och upBibTeX i upLaTeX. Se [renderingsmiljön](/app/environment/) för kontroller av PDF, SVG och SVG-positioner.
+Bibliografihanteringen beror på dokumentets paket och inställningar. Ta med `.bib` och egna `.bst`. BibTeX-dokument använder pBibTeX i pLaTeX och upBibTeX i upLaTeX. Se [renderingsmiljön](/app/environment/) för kontroller av PDF och SVG.
 
 ### Konvertera ZIP eller begär flera utdatafiler {#zip-複数の出力を指定する}
 
@@ -163,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Standardsökvägen är aktuell mapp och standardvärdet för `--entrypoint` är `main.tex`. CLI förbereder ett underlag med högst 500 filer och väntar tills jobbet är klart. Startfilen kan anges som relativ sökväg till en `.tex`. Servern kontrollerar att sökvägen är säker och att filen finns.
-- Med `--svg` extraheras även de yttersta matematiska uttrycken och TikZ-bilder på översta nivån som separata SVG-filer.
+- Med `--svg` extraheras även de yttersta matematiska uttrycken och TikZ-bilder på översta nivån som separata SVG-filer. Om det inte finns några formler eller diagram att extrahera lyckas konverteringen och SVG-resultatet innehåller bara `manifest.json`.
 
 ### Återanvänd ett underlag för flera dokument {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -311,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+I terminalen kan du utelämna `--plan-hash` för `cleanup` och `set-retention`. Granska den nya planen och skriv y för att tillämpa den. Ange projektets och alla måls ID med `--plan-hash`. Välj i menyn en rensning som begärts under den här sessionen. Ange annars ursprungligt `planHash`.
+
 - **`storage`** visar storleken på källor, utdata och reservationer, de versioner, utkast och jobb som använder varje källa samt gränsen för ditt konto. Den faktiska diskanvändningen mäts inte.
 - **`plan-cleanup`** kontrollerar bara de valda versionerna och tar inte bort något. En version med tomt `reasons` kan tas bort. `estimatedSourceBytes` är det utrymme som kan frigöras senare. `sharedSourceBytes` finns kvar eftersom andra versioner, utkast eller jobb använder samma källor.
 - **Versioner som behålls.** Den senaste och den antagna versionen, versioner som skyddats med `protect`, versioner med en registrerad PDF-granskning, ett utkasts startversion och versioner som fortfarande hör till jobbhistoriken kan inte tas bort.
@@ -341,7 +349,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Granska indata, villkor och mätvärden per steg. Ange `--limit` och använd `page.nextOffset` som `--offset` för nästa sida. Med `render:pdf:inspect` kan du även läsa sparade meddelanden från qpdf. PDF-filen kan gå att öppna även om strukturkontrollen misslyckas.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Granska indata, villkor och mätvärden per steg. Ange `--limit` och använd `page.nextOffset` som `--offset` för nästa sida. Med `render:pdf:inspect` kan du även läsa sparade meddelanden från qpdf. PDF-filen kan gå att öppna även om strukturkontrollen misslyckas. Efter `projects render` eller `jobs retry` kör du `jobs manifest <jobId>` via samma anslutning med det jobb-ID du fick. `fontEvidence.pinned` visar låsta versioner och ID:n. Om servern skickar uppgifterna när jobbet tas emot visas de automatiskt på stderr i terminalen eller i menyresultatet utan en extra förfrågan. Valet visar inte om teckensnitten används i PDF-filen.
   - **Kontroll av PDF-struktur**
     - `passed` — Godkänd
     - `failed` — Underkänd
@@ -415,6 +423,9 @@ Regular och Bold i samma familj kan ha separata filer. Använd unika filnamn och
 - `render:fonts:share` — Dela med alla (endast administratörer)
 
 - Kontrollera nödvändiga teckensnitt (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Diagnos av källa eller revision utan ändringar — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — Ange ett enda prov på 1–32 UTF-16-kodenheter med `--diagnosis`. Endast fristående tecken kontrolleras om en enda typsnittsvariant kan identifieras i körmiljön. Okontrollerade tecken kan ha stöd.
+  - `tex_environment` — Be administratören kontrollera TeX-paket och språkstöd och försök igen.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Endast administratörer (`render:fonts:write` + `render:fonts:share`)
   - Exportera teckensnittspaket — `fonts export pack.bin <id> [ids...]`
@@ -429,3 +440,5 @@ Använd LuaLaTeX för variabla teckensnitt. Färgteckensnitt stöds inte. `fonts
 ## Granskningslogg {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` visar fel, även avslag och överskridna tidsgränser. JSON behåller varje händelse och lägger till `outcome`.
+
+Med en ägarnyckel som ger läsåtkomst till granskningsloggen och systemstatusen kan textutdata visa att datamängden ökade under en misslyckad säkerhetskopiering.

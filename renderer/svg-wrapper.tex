@@ -6,6 +6,9 @@
 
 \makeatletter
 \newwrite\LR@metadata
+% Empty the completion marker that an earlier pass may have left.
+\immediate\openout\LR@metadata=objects.done
+\immediate\closeout\LR@metadata
 \newcount\LR@object
 \LR@object=0
 \def\LR@kind{}
@@ -58,12 +61,17 @@
   \PreviewEnvironment{pgfpicture}%
   \AddToHook{env/pgfpicture/before}{\LR@remember{tikz}}%
 }
-\AtEndDocument{\immediate\closeout\LR@metadata}
+\AddToHook{enddocument/end}{%
+  \immediate\closeout\LR@metadata
+  \immediate\openout\LR@metadata=objects.done
+  \immediate\write\LR@metadata{done}%
+  \immediate\closeout\LR@metadata
+}
 
-% The renderer writes exactly one validated path in its private work directory.
+% The renderer writes exactly one validated path in its private output directory.
 % Read it without TeX syntax, then use LaTeX's input so currfile sees the path.
 \newread\LR@entry
-\openin\LR@entry=./renderer-entrypoint.path\relax
+\openin\LR@entry=renderer-entrypoint.path\relax
 \ifeof\LR@entry
   \PackageError{latex-renderer}{Missing SVG entrypoint}{}%
 \fi

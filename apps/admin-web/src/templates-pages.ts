@@ -6,9 +6,12 @@ import {
   type ServiceState,
 } from "./status-view.js";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
+import { publicAssetUrl } from "./asset-url.js";
+import { readBrowserAsset } from "./browser-assets.js";
 import { docUrl } from "./markdown-docs.js";
 import { siteText } from "./site-messages.js";
 import { escapeHtml, shell } from "./templates-shared.js";
+import { dateZone } from "@latex-renderer/shared/locale";
 import { formatStatusTime } from "./status-time.js";
 import type { StatusSnapshot } from "./status-probe.js";
 import { policyFooter } from "./policy-pages.js";
@@ -51,12 +54,30 @@ export function loginPage(
     t("signIn"),
     `<section class="login-panel"><h1>${escapeHtml(t("signIn"))}</h1>
     <div id="login-expired" class="notice" data-icon="info" role="status" hidden><div><strong>${escapeHtml(t("expired"))}</strong><br>${escapeHtml(t("afterLogin"))}</div></div>
-    <div id="login-message" role="status">${escapeHtml(t("checkingSignIn"))}</div><div id="login-methods" data-config-error="${escapeHtml(t("configError"))}" data-provider="${escapeHtml(t("identityProvider"))}"></div><noscript>${escapeHtml(t("signInJavascript"))}</noscript></section><script data-cfasync="false" type="module" src="/assets/login.js"></script>`,
+    <div id="login-message" role="status">${escapeHtml(t("checkingSignIn"))}</div><div id="login-methods" data-config-error="${escapeHtml(t("configError"))}" data-provider="${escapeHtml(t("identityProvider"))}"></div><noscript>${escapeHtml(t("signInJavascript"))}</noscript></section><script data-cfasync="false" type="module" src="${publicAssetUrl("/assets/login.js", readBrowserAsset("login"))}"></script>`,
     locale,
     {
       login: true,
       languageUrl: languageUrl ?? ((choice) => `?locale=${choice}`),
     },
+  );
+}
+
+export function recoveryPage(locale: DisplayLocale): string {
+  const label = siteText(locale, escapeHtml);
+  return shell(
+    siteText(locale)("recoveryTitle"),
+    `<section class="login-panel"><h1>${label("recoveryTitle")}</h1>
+    <form method="post" action="/auth/oidc/start" enctype="application/x-www-form-urlencoded" autocomplete="off">
+      <div class="field">
+        <label for="pairing">${label("pairingCode")}</label>
+        <input class="input" id="pairing" name="pairing" type="password" required minlength="43" maxlength="43" pattern="[A-Za-z0-9_\\-]{43}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="pairing-help">
+        <small id="pairing-help">${label("pairingHelp")}</small>
+      </div>
+      <button class="primary" type="submit">${label("pairingSubmit")}</button>
+    </form></section>`,
+    locale,
+    { login: "recovery", languageUrl: (choice) => `?locale=${choice}` },
   );
 }
 
@@ -83,6 +104,7 @@ export function downloadsPage(
       : `<section class="sec" aria-labelledby="extension"><div class="sec-head"><h2 id="extension">${label("desktopExtension")}</h2></div>
     <p class="small">${label("extensionUse")} ${setupGuide}</p>
     <div class="actions"><a class="btn" href="/downloads/mcpb/latest.mcpb" download>${label("getExtension")}</a></div></section>`;
+  const platforms = new Intl.ListFormat(locale, { type: "disjunction" });
   const row = (url: string, os: string, method: string, needs = "") =>
     `<tr role="row"><td role="cell" class="main">${link(url, os)}</td><td role="cell" class="sub">${escapeHtml(method)}</td><td role="cell" class="sub">${escapeHtml(needs)}</td></tr>`;
   const file = (path: string, name: string, note = "") =>
@@ -92,10 +114,10 @@ export function downloadsPage(
     `<div class="head"><div><h1>${label("downloads")}</h1>${versionLabel}</div></div>
     <section aria-labelledby="install"><div class="sec-head"><h2 id="install">${label("installHeading")}</h2></div><p class="small">${label("installIntro")}</p>
     ${tableHead([t("os"), t("method"), t("needs")])}
-    ${row(doc("client") + "#debian-ubuntu-の-apt-パッケージ", "Debian / Ubuntu", "APT", t("bundledNode"))}
+    ${row(doc("client") + "#debian-ubuntu-の-apt-パッケージ", platforms.format(["Debian", "Ubuntu"]), "APT", t("bundledNode"))}
     ${row(doc("windows"), "Windows", t("installer"), t("requiredNode"))}
     ${row(doc("client") + "#homebrew-でインストール", "Mac (Apple Silicon)", "Homebrew", t("automaticNode"))}
-    ${row(doc("client") + "#linux-macos", "Mac (Intel) / " + t("otherLinux"), t("commonInstaller"), t("requiredNode"))}
+    ${row(doc("client") + "#linux-macos", platforms.format(["Mac (Intel)", t("otherLinux")]), t("commonInstaller"), t("requiredNode"))}
     </tbody></table></section>
     ${mcpbSection}
     <div class="sec"><details><summary>${label("directDownloads")}</summary><ul class="direct-files">
@@ -140,6 +162,7 @@ export function statusPage(
   return shell(
     t("status"),
     `<div class="head"><div><h1>${label("status")}</h1></div></div>
+    <p class="tz small muted" data-server-zone>${escapeHtml(dateZone(locale, "UTC"))}</p>
     <div data-rendering-status="${status.rendering ? "online" : "offline"}" data-status-labels="${escapeHtml(JSON.stringify(messages))}">
     <div class="lead-state" data-icon="${serviceIcon(summary)}" role="status"><div><strong>${label(summary)}</strong><p${status.rendering ? " hidden" : ""}>${label("renderStopped")}</p></div></div>
     ${tableHead([t("service"), t("serviceState")], " duo")}

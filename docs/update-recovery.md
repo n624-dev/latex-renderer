@@ -25,6 +25,13 @@ application is supported; the two version cards need not match.
 凍結Bootstrap-v1のファイルは変更しません。移行直前の旧Helperによる処理まで
 遡って新方式で保護できるわけではありません。
 
+直接デプロイ、ホスト準備、更新、自動・手動のロールバックは、共通ロックの取得後と
+`current` の切替直前に `/etc/latex-renderer/installation-transaction/` を確認します。
+`journal.json`、`ingress-reload.json`、それぞれの末尾に `.server-setup-tmp` が付く
+作業ファイルのいずれかが残っている場合や、安全に確認できない場合は停止します。
+ファイルを消さずに現地で確認し、対応する版で復旧を終えてから再試行してください。
+切替直前の停止では、すでに完了した準備作業も確認してください。
+
 root Helperは開いた同一file descriptionをflockし、変更を行う子コマンドと復旧用
 systemctl・暗号化処理へfd 3を引き継ぎます。親のSIGKILLや解放だけでは子の参照は
 解放されません。変更ツールやラッパーにfd 3を閉じる処理を追加しないでください。
@@ -35,6 +42,10 @@ lock解放後、結果を証明できない中断操作は失敗として要確�
 
 `prepare-host` はcurrent切替前にroot専用の
 `/opt/latex-renderer/update-staging/release-retention.json` へ旧正常版を記録します。
+周期GCは共有ロックのために `root:latex-renderer` で動作します。台帳の各書込みでは
+新規の `.next` をファイル記述子経由で `root:root`、`0600` に設定し、公開直前に
+同じファイルと属性を確認します。設定や確認に失敗すると旧台帳を置換せずに停止します。
+既存の台帳の所有者や権限を一括変更する処理はありません。
 検証済みの成功履歴3世代、直前の正常版、全保持中の復旧点・Controllerの前版参照と
 currentを削除から保護します。失敗候補やpackageのmtimeは成功順位に使いません。
 初回移行では既存currentのmetadataを検査して取り込みます。破損状態や外部リンク・
@@ -48,7 +59,7 @@ mountは自動で修復・削除しません。保持したコードがあって
 既存backupやGHCR、TeXミラーsnapshotの保持処理は変更しません。
 
 Helperの非公開build領域には、作成直後に永続化した `.helper-stage-v2` を付けます。
-周期GCはHelper専用lock→共通mutation lockの順で取得してから、停止済みの識別済み領域だけを
+周期GCは共通mutation lock→Helper専用lockの順で取得してから、停止済みの識別済み領域だけを
 回収します。削除途中の専用名も次回に再開します。旧方式の未識別領域は自動削除しません。
 Controller側の期限切れstagingも、共通lockの取得後に周期回収します。
 
@@ -123,6 +134,15 @@ The GC service takes the same mutation lock and defers while an update is active
 Its root-only shim resolves the verified independent Updater slot, not the
 application's `current` link. During migration, an old slot without this feature
 defers GC. No CI or controller credential gains a deletion or restore verb.
+
+Setup and ingress reload recovery can leave a journal between stopped
+recovery and online verification. Either journal, either `.server-setup-tmp`
+entry or uncertain metadata stops collection under the shared lock. This
+includes space reclamation for a new point, postflight pruning and retries
+of interrupted deletions. The helper leaves marked work for a later GC
+when it cannot verify that cleanup is safe. Status and acknowledgement
+remain available. Finish the pending recovery before retrying creation
+or collection. Keep the evidence in place for local review.
 
 An existing controller from before this feature cannot acquire these points
 automatically when updating to the first new release. For that first transition,
@@ -308,17 +328,27 @@ If migration 041 ran, verify it stored that retention value on existing Jobs.
 Confirm the saved image selection, active Runtime, and configured schedule of
 the running `latex-renderer-backup.timer`.
 
-The verifier selects the newest completed backup. Identify the intended archive
-and wait for any current verification to finish. Before the request, save the
-current `latestVerification` from `n624-latex admin backup status`, then record
-the validation host's UTC time with millisecond precision
-(`node -p 'new Date().toISOString()'`) immediately before running
-`n624-latex admin backup verify`. The command queues the service asynchronously.
-Poll `n624-latex admin backup status` until `latestVerification` differs from
-the saved receipt, `latestVerification.archive` names the intended archive, and
-`latestVerification.verifiedAt` is strictly later than the recorded request time.
-If verification fails or never produces a fresh matching receipt, the release
-check fails.
+On a validation host with a local identity, record the current
+`latestVerification` and the UTC time before requesting a new backup.
+Wait for creation to succeed. Poll `n624-latex admin backup status` until
+the receipt changes, names the newest completed archive and shows a
+`verifiedAt` later than the request. Let automatic verification run first.
+The release check fails if the service fails or there is no fresh matching
+receipt. To exercise manual retries separately, run
+`n624-latex admin backup verify` and require another fresh receipt.
+
+The pre-update backup uses the installed service under exclusive host
+admission. The verifier releases work locks between attempts. Recovery
+drains creation, cleanup and audit export and can proceed while verification
+waits. The recovery point still requires its own synchronous check and local
+keys. An ordinary verification failure does not change the update result.
+
+On the first upgrade the previous service may lack the success trigger.
+The Admin API checks for a missed start at startup.
+Check the effective `OnSuccess` and the local timer calendar after deployment.
+Restoring the predecessor restores its service definitions. It needs no new
+timer or request files. Follow the existing rollback policy. The public
+gateway keeps its own backup service and keys.
 
 ## リリースコピーの中断と再試行
 

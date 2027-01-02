@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { createReadStream } from "node:fs";
 import {
   link,
+  lstat,
   mkdir,
   mkdtemp,
   open,
@@ -22,7 +23,10 @@ import {
   backupPreflightFromEnvironment,
   DEFAULT_BACKUP_PREFLIGHT,
 } from "../../packages/server-setup-core/src/backup-preflight.mjs";
-import { withStorageDirectory } from "../../packages/database/src/storage-file.ts";
+import {
+  StorageFileMismatchError,
+  withStorageDirectory,
+} from "../../packages/database/src/storage-file.ts";
 import {
   assertBackupDatabase,
   availableUnbackedArtifactSql,
@@ -39,18 +43,26 @@ import {
   backupRequestPath,
   runPostBackupRetention,
   verificationReceiptPath,
+  withBackupStateLock,
 } from "./backup-retention.mjs";
 import { protectBackupFiles } from "./backup-source-protection.mjs";
+import {
+  acquireBackupRun,
+  backupCompletion,
+  creationReadersExited,
+  saveBackupProgress,
+} from "./backup-run-lock.mjs";
+import { UpdaterSlots } from "./updater-slots.mjs";
 import {
   backupRecords,
   backupTimerTrigger,
   backupWasRequested,
   createStartCheck,
+  verificationIsRunning,
   decideStart,
   imageOperationIsRunning,
   processIdentity,
   readWorkRecords,
-  saveWorkRecord,
   waitForStart,
 } from "./management-work.mjs";
 import {
@@ -60,47 +72,149 @@ import {
   reclaimBackupStaging,
 } from "./backup-staging.mjs";
 
+const invocationId = process.env.INVOCATION_ID;
+// Only the coordinator needs this ID. Do not pass it on to upload commands.
+delete process.env.INVOCATION_ID;
 const databasePath = absolutePath(required("DATABASE_PATH"), "DATABASE_PATH");
 const destination = absolutePath(
   required("BACKUP_DIRECTORY"),
   "BACKUP_DIRECTORY",
 );
 const mode = process.argv[2];
+// One invocation per process. All creation commands inherit this same open
+// description, including the snapshot writer. Upload only reads the archive.
+let backupRun;
 if (mode === "--retention-only") await retainBackups();
 else if (mode === undefined || mode === "--create-only")
-  await coordinateBackup(() => createBackup(mode === "--create-only"));
+  await coordinateBackup();
 else throw new Error("Unknown backup operation");
 
-async function retainBackups(statePath) {
+async function retainBackups(statePath, log) {
   const result = await runPostBackupRetention({
     databasePath,
     directory: destination,
     statePath,
+    log,
   });
   if (result.status === "failed") process.exitCode = 1;
 }
 
+// A failed upload leaves a checked local archive, but fails the service before
+// ExecStartPost. Prune here so that local archives stay within their limits.
+// This account cannot save the run, so only an active policy deletes anything.
+async function retainAfterFailedUpload(createOnly) {
+  const retain = () => retainBackups(null, console.error);
+  try {
+    if (createOnly) await withBackupStateLock(verificationReceiptPath, retain);
+    else await retain();
+  } catch (error) {
+    // Report the upload failure, not a failure to prune after it.
+    console.error(error);
+  }
+}
+
 // Only a start by the timer waits, and it does so before the backup takes any
 // lock. Manual starts and the backup before an update run at once.
-async function coordinateBackup(create) {
+async function coordinateBackup() {
+  const createOnly = mode === "--create-only";
   const directory = process.env.BACKUP_SOURCE_COORDINATION_DIR;
-  if (!directory) return create();
+  if (!directory) return createBackup(createOnly);
   const path = backupRecords(directory);
-  const previous = readWorkRecords(path).backup;
+  const previous = readWorkRecords(path, process.geteuid?.()).backup;
   const scheduled = backupTimerTrigger(previous);
   const record = {
     trigger: scheduled ?? previous?.trigger ?? null,
     process: processIdentity(),
   };
+  const identified = /^[a-f0-9]{32}$/.test(invocationId ?? "");
   if (scheduled !== null) await waitForScheduledBackup(path, record, previous);
-  saveWorkRecord(path, "backup", { ...record, state: "running" });
+  backupRun = await acquireBackupRun(directory);
   try {
-    await create();
+    await runCoordinatedBackup(path, record, identified, createOnly);
+  } finally {
+    await backupRun?.release();
+  }
+}
+
+async function runCoordinatedBackup(path, record, identified, createOnly) {
+  const claimed = await saveBackupProgress(
+    path,
+    { ...record, state: "running" },
+    { claim: true },
+  );
+  let failure = identified ? null : undefined;
+  try {
+    const managed = identified && createOnly;
+    const slot = managed ? await selectedSlot() : null;
+    await createBackup(createOnly, async (output, generation) => {
+      // No creation child or live file read follows this point. Preserve the
+      // usual running/finished and failure reports for the entire service.
+      if (managed && claimed) {
+        record.archiveReady = backupCompletion(
+          backupRun.fd,
+          invocationId,
+          output,
+          generation,
+          await creationReadersExited(),
+          slot && slot === (await selectedSlot()) ? slot : null,
+        );
+        await saveBackupProgress(path, { ...record, state: "running" });
+      }
+      await backupRun.release();
+      backupRun = undefined;
+    });
+  } catch (error) {
+    if (identified) failure = { invocationId, reason: failureReason(error) };
+    throw error;
   } finally {
     // A trigger during this backup joined it and is not a start of its own.
-    const trigger = backupTimerTrigger(record) ?? record.trigger;
-    saveWorkRecord(path, "backup", { ...record, trigger, state: "finished" });
+    if (claimed) {
+      const trigger = backupTimerTrigger(record) ?? record.trigger;
+      await saveBackupProgress(
+        path,
+        { ...record, trigger, state: "finished" },
+        { failure },
+      );
+    }
   }
+}
+
+async function selectedSlot() {
+  try {
+    const state = await new UpdaterSlots(
+      "/opt/latex-renderer/updater",
+      0,
+    ).state();
+    if (!state.pending && !state.candidate) return state.current;
+  } catch {
+    // Startup and legacy backups can predate the installed updater.
+  }
+  return null;
+}
+
+// Never classify by stderr, paths or error messages. Copies and the SQLite
+// snapshot wrap the original exception with context for the local log.
+function failureReason(error) {
+  for (let cause = error; cause; cause = cause.cause) {
+    if (cause instanceof StorageFileMismatchError) return "mismatch";
+    if (cause.code === "BACKUP_DATA_GROWTH") return "data_growth";
+    if (cause.code === "ENOSPC" || cause.code === "EDQUOT")
+      return "insufficient_space";
+    if (cause.code === "ETIMEDOUT") return "timeout";
+    if (cause.code === "BACKUP_RECIPIENT") return "key";
+    if (
+      cause.code === "MUTATION_LOCK_BUSY" ||
+      (cause.code === "EEXIST" && cause.syscall === "link")
+    )
+      return "conflict";
+    if (cause.code === "ERR_SQLITE_ERROR") {
+      // Primary SQLite result codes (also for extended errors).
+      const primary = cause.errcode & 0xff;
+      if (primary === 13) return "insufficient_space"; // SQLITE_FULL
+      if (primary === 5 || primary === 6) return "conflict"; // BUSY or LOCKED
+    }
+  }
+  return "other";
 }
 
 async function waitForScheduledBackup(path, record, previous) {
@@ -122,9 +236,10 @@ async function waitForScheduledBackup(path, record, previous) {
         databasePath,
         previous,
         otherWork: () =>
-          imageOperationIsRunning(environment.IMAGE_MANAGER_STATE_ROOT),
+          imageOperationIsRunning(environment.IMAGE_MANAGER_STATE_ROOT) ||
+          verificationIsRunning(),
       }),
-      onWait(result) {
+      async onWait(result) {
         const { until } = decideStart("backup", result, since);
         if (!waited)
           console.log(
@@ -134,15 +249,19 @@ async function waitForScheduledBackup(path, record, previous) {
               until,
             }),
           );
+        const saved = await saveBackupProgress(
+          path,
+          {
+            ...record,
+            ...result,
+            state: "waiting",
+            since,
+            until,
+            checkedAt: new Date().toISOString(),
+          },
+          { claim: !waited },
+        );
         waited = true;
-        const saved = saveWorkRecord(path, "backup", {
-          ...record,
-          ...result,
-          state: "waiting",
-          since,
-          until,
-          checkedAt: new Date().toISOString(),
-        });
         // A request before this record sent no signal.
         if (
           backupWasRequested(
@@ -164,12 +283,18 @@ async function waitForScheduledBackup(path, record, previous) {
   }
 }
 
-async function createBackup(createOnly) {
+async function createBackup(createOnly, published) {
   const storageRoot = absolutePath(required("STORAGE_ROOT"), "STORAGE_ROOT");
-  const recipientFile = absolutePath(
-    required("BACKUP_AGE_RECIPIENT_FILE"),
-    "BACKUP_AGE_RECIPIENT_FILE",
-  );
+  let recipientFile;
+  try {
+    recipientFile = absolutePath(
+      required("BACKUP_AGE_RECIPIENT_FILE"),
+      "BACKUP_AGE_RECIPIENT_FILE",
+    );
+  } catch (error) {
+    error.code = "BACKUP_RECIPIENT";
+    throw error;
+  }
 
   const temporaryRoot = tmpdir();
   const profile = process.env.BACKUP_PREFLIGHT_PROFILE;
@@ -198,10 +323,7 @@ async function createBackup(createOnly) {
     const protection = await protectBackupFiles(
       process.env.BACKUP_SOURCE_COORDINATION_DIR,
       async () => {
-        // Coordination can wait behind cleanup. Re-read the budget just
-        // before starting the snapshot and enforce it in the writer process.
-        const { temporary } = await readBackupCapacity(temporaryRoot, reserve);
-        await createSnapshot(snapshot, temporary);
+        await createSnapshot(snapshot, temporaryRoot, reserve, estimate);
         const copy = new DatabaseSync(snapshot);
         try {
           const version = copy
@@ -235,12 +357,25 @@ async function createBackup(createOnly) {
       version: schemaVersion,
     } = protection.files;
     let projectBoundary;
+    let generation;
     try {
       // Node 24.15.0 / SQLite 3.51.3 returned "ok" for a CHECK violation on a
       // read-only database in our fixture. Only the private copy is writable.
       const snapshotDatabase = new DatabaseSync(snapshot);
       try {
         assertBackupDatabase(snapshotDatabase);
+        // Use the generation in the actual snapshot. Older databases or
+        // malformed settings cannot supply retirement metadata.
+        try {
+          const row = snapshotDatabase
+            .prepare(
+              "SELECT value_json FROM system_settings WHERE key='lockdown_generation'",
+            )
+            .get();
+          generation = row ? JSON.parse(row.value_json) : "";
+        } catch {
+          generation = undefined;
+        }
         if (schemaVersion >= 43) reconcileSnapshotOutputs(snapshotDatabase);
         const revisions = projectRevisionRows(snapshotDatabase);
         const snapshotBytes = BigInt((await stat(snapshot)).size);
@@ -322,7 +457,7 @@ async function createBackup(createOnly) {
     if (artifacts.length > 0) entries.push("jobs");
     await run("tar", ["-C", work, "-cf", tarPath, ...entries]);
     // Do not publish a backup that the shared restore boundary cannot inspect.
-    await validateBackupArchive(tarPath, manifest);
+    await validateBackupArchive(tarPath, manifest, backupRun?.fd);
     const output = join(destination, `${basename(tarPath)}.age`);
     const pending = await openBackupStaging(destination);
     try {
@@ -332,7 +467,17 @@ async function createBackup(createOnly) {
         "age",
         ["-R", recipientFile, "-o", candidate, tarPath],
         [pending.handle.fd],
-      );
+      ).catch(async (error) => {
+        // age may also fail while reading the archive or writing ciphertext.
+        if (error.code) throw error;
+        const recipient = await stat(recipientFile).catch((cause) => {
+          if (["ENOENT", "EACCES", "ENOTDIR"].includes(cause.code)) return null;
+          return undefined;
+        });
+        if (recipient === null || (recipient?.isFile() && recipient.size === 0))
+          error.code = "BACKUP_RECIPIENT";
+        throw error;
+      });
       const handle = await open(candidate, "r");
       try {
         if ((await handle.stat()).size === 0)
@@ -353,7 +498,13 @@ async function createBackup(createOnly) {
     } finally {
       await closeBackupStaging(pending);
     }
-    await uploadIfConfigured(output);
+    await published?.(output, generation);
+    try {
+      await uploadIfConfigured(output);
+    } catch (error) {
+      await retainAfterFailedUpload(createOnly);
+      throw error;
+    }
     console.log(
       JSON.stringify({
         event: "backup.completed",
@@ -433,7 +584,10 @@ function estimateLiveBackupBytes() {
     const databaseBytes =
       (pageCount - freePages) *
       BigInt(database.prepare("PRAGMA page_size").get().page_size);
-    return estimateArchiveBytes(databaseBytes, files, revisions.length);
+    return {
+      databaseBytes,
+      ...estimateArchiveBytes(databaseBytes, files, revisions.length),
+    };
   } finally {
     database.close();
   }
@@ -528,33 +682,81 @@ function assertBackupSpace(
 ) {
   const requiredBytes = estimatedBytes + reserveBytes;
   if (availableBytes < requiredBytes)
-    throw new Error(
-      `Insufficient space for backup on ${label}: requires at least ${requiredBytes} free bytes, ${availableBytes} available (estimated ${estimatedBytes}, reserve ${reserveBytes})`,
+    throw Object.assign(
+      new Error(
+        `Insufficient space for backup on ${label}: requires at least ${requiredBytes} free bytes, ${availableBytes} available (estimated ${estimatedBytes}, reserve ${reserveBytes})`,
+      ),
+      { code: "ENOSPC" },
     );
 }
 
-async function createSnapshot(snapshot, space) {
+function snapshotLimit(space, databaseBytes) {
   const { availableBytes, reserveBytes, blockSize } = space;
   // The empty SQLite target can also write a rollback journal header.
-  const journalBytes = ((64n * 1024n + blockSize - 1n) / blockSize) * blockSize;
-  assertBackupSpace(space, journalBytes + blockSize);
-  const maximumBytes =
-    ((availableBytes - reserveBytes - journalBytes) / blockSize) * blockSize;
-  try {
-    await run("/usr/bin/prlimit", [
-      `--fsize=${maximumBytes}:${maximumBytes}`,
-      "--core=0",
-      "--",
-      process.execPath,
-      fileURLToPath(new URL("./backup-snapshot.mjs", import.meta.url)),
-      databasePath,
-      snapshot,
-    ]);
-  } catch (error) {
-    throw new Error(
-      `Could not create the SQLite snapshot with a ${maximumBytes}-byte file limit: ${error.message}`,
-      { cause: error },
-    );
+  const allocated = (bytes) =>
+    ((bytes + blockSize - 1n) / blockSize) * blockSize;
+  const journalBytes = allocated(64n * 1024n);
+  // A loss of free space while waiting for the guard must not look like growth.
+  assertBackupSpace(space, journalBytes + allocated(databaseBytes));
+  return (
+    ((availableBytes - reserveBytes - journalBytes) / blockSize) * blockSize
+  );
+}
+
+async function createSnapshot(snapshot, temporaryRoot, reserve, estimate) {
+  // Both attempts run under the same snapshot guard, before lease registration.
+  let space = await readBackupCapacity(temporaryRoot, reserve);
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const maximumBytes = snapshotLimit(space.temporary, estimate.databaseBytes);
+    try {
+      await run("/usr/bin/prlimit", [
+        `--fsize=${maximumBytes}:${maximumBytes}`,
+        "--core=0",
+        "--",
+        process.execPath,
+        fileURLToPath(new URL("./backup-snapshot.mjs", import.meta.url)),
+        databasePath,
+        snapshot,
+      ]);
+      return;
+    } catch (error) {
+      const failure = new Error(
+        `Could not create the SQLite snapshot with a ${maximumBytes}-byte file limit: ${error.message}`,
+        { cause: error },
+      );
+      // Require the writer's actual limit signal, a full target and committed
+      // DB pages crossing this attempt's limit. Never interpret child stderr.
+      // The snapshot child reserves exit 74 for an observed SIGXFSZ with IOERR.
+      if (
+        !(error.signal === "SIGXFSZ" && error.exitCode === null) &&
+        !(error.signal === null && error.exitCode === 74)
+      )
+        throw failure;
+      failure.message += " (SIGXFSZ)";
+      const partial = await lstat(snapshot, { bigint: true });
+      if (
+        !partial.isFile() ||
+        partial.nlink !== 1n ||
+        partial.size !== maximumBytes
+      )
+        throw failure;
+
+      // The writer has closed. Discard only this private target and its
+      // sidecars before measuring free blocks, never credit their nominal size.
+      for (const suffix of ["-journal", "-wal", "-shm", ""])
+        await rm(snapshot + suffix, { force: true });
+      estimate = estimateLiveBackupBytes();
+      if (estimate.databaseBytes <= maximumBytes) throw failure;
+      if (attempt === 2)
+        throw Object.assign(failure, { code: "BACKUP_DATA_GROWTH" });
+
+      space = await readBackupCapacity(temporaryRoot, reserve);
+      try {
+        checkBackupCapacity(space, estimate);
+      } catch (cause) {
+        throw new Error(`${failure.message}\n${cause.message}`, { cause });
+      }
+    }
   }
 }
 
@@ -631,9 +833,13 @@ async function copyVerifiedRegularFile(
     source = await openSource();
     const sourceStat = await source.stat();
     if (!sourceStat.isFile() || sourceStat.nlink !== 1)
-      throw new Error(`${label} must be a single-link regular file`);
+      throw new StorageFileMismatchError(
+        `${label} must be a single-link regular file`,
+      );
     if (sourceStat.size !== expectedSize)
-      throw new Error(`${label} size does not match the database snapshot`);
+      throw new StorageFileMismatchError(
+        `${label} size does not match the database snapshot`,
+      );
     destinationHandle = await open(destinationPath, "wx", 0o600);
     const hash = createHash("sha256");
     const buffer = Buffer.allocUnsafe(Math.min(expectedSize, 1024 * 1024));
@@ -646,7 +852,9 @@ async function copyVerifiedRegularFile(
         readPosition,
       );
       if (bytesRead === 0)
-        throw new Error(`${label} was truncated during backup`);
+        throw new StorageFileMismatchError(
+          `${label} was truncated during backup`,
+        );
       hash.update(buffer.subarray(0, bytesRead));
       let written = 0;
       while (written < bytesRead) {
@@ -672,9 +880,14 @@ async function copyVerifiedRegularFile(
       after.ctimeMs !== sourceStat.ctimeMs ||
       after.nlink !== 1
     )
-      throw new Error(`${label} content does not match the database snapshot`);
+      throw new StorageFileMismatchError(
+        `${label} content does not match the database snapshot`,
+      );
   } catch (error) {
-    throw new Error(`Could not back up ${label} ${storageKey}: ${error}`, {
+    // Only a missing input contradicts the snapshot, not a missing destination.
+    const CopyError =
+      !source && error.code === "ENOENT" ? StorageFileMismatchError : Error;
+    throw new CopyError(`Could not back up ${label} ${storageKey}: ${error}`, {
       cause: error,
     });
   } finally {
@@ -683,7 +896,7 @@ async function copyVerifiedRegularFile(
   }
   const copiedStat = await stat(destinationPath);
   if (copiedStat.size !== expectedSize)
-    throw new Error(
+    throw new StorageFileMismatchError(
       `${label} changed while the backup was being created: ${storageKey}`,
     );
 }
@@ -706,7 +919,13 @@ async function uploadIfConfigured(path) {
 function run(command, args, inherited = []) {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(command, args, {
-      stdio: ["ignore", "ignore", "pipe", ...inherited],
+      stdio: [
+        "ignore",
+        "ignore",
+        "pipe",
+        ...inherited,
+        ...(backupRun ? [backupRun.fd] : []),
+      ],
       shell: false,
     });
     let error = "";
@@ -719,8 +938,11 @@ function run(command, args, inherited = []) {
       code === 0
         ? resolvePromise()
         : reject(
-            new Error(
-              `${command} failed${signal ? ` (${signal})` : ""}: ${error}`,
+            Object.assign(
+              new Error(
+                `${command} failed${signal ? ` (${signal})` : ""}: ${error}`,
+              ),
+              { exitCode: code, signal },
             ),
           ),
     );

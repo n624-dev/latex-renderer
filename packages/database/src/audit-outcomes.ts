@@ -3,6 +3,10 @@ import type { DatabaseSync } from "node:sqlite";
 // A result's primary key is also its idempotency key. Correlation never depends
 // on the latest event for a target (an SVG retry can reuse the same Job).
 export const auditResultPrefix = "audit_end_";
+export const backupFailurePrefix = "audit_backup_failure:";
+// Cleanup saves its cutoff with each prune. Manager journals outlive pruned
+// entries, and a longer retention period must not bring those entries back.
+export const auditPrunedKey = "audit_pruned_before";
 const retries =
   "'render.retried','remote_mcp.render.retried','render.svg.retried'";
 const deletions =
@@ -12,6 +16,14 @@ const deletions =
 // lease recovery and cleanup retries. Existing target and primary indexes
 // cover both lookups. Legacy requests have no tracking marker.
 export function installAuditOutcomes(db: DatabaseSync) {
+  // Cleanup installs these same temporary triggers. Private backup details
+  // expire in the transaction that prunes the corresponding completion.
+  db.exec(`CREATE TEMP TRIGGER IF NOT EXISTS audit_backup_failure_delete
+ AFTER DELETE ON main.audit_logs
+ WHEN OLD.action='backup.create_requested' AND OLD.result='failed'
+ BEGIN
+ DELETE FROM system_settings WHERE key='${backupFailurePrefix}'||OLD.id;
+ END;`);
   for (const type of ["job", "source"] as const) {
     const deleted =
       "NEW.deletion_status IN ('deleted','failed') AND NEW.deletion_status IS NOT OLD.deletion_status";

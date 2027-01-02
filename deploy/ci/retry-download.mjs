@@ -35,6 +35,19 @@ function transient(stderr) {
   for (const [, code] of stderr.matchAll(status))
     if (verify || (code !== "429" && !code.startsWith("5"))) return false;
   if (line.match(status)) return true;
+  const base = process.env.CI_TRANSITION_BASE_DIGEST;
+  // A native Base manifest has already been selected. Retry only a missing
+  // remote layer on that exact pull, never discovery or a different digest.
+  if (
+    pull &&
+    args.length === 2 &&
+    /^sha256:[a-f0-9]{64}$/.test(base ?? "") &&
+    args[1] === "ghcr.io/n624-dev/latex-renderer-texlive@" + base &&
+    /^failed to copy: httpReadSeeker: failed open: could not fetch content descriptor sha256:[a-f0-9]{64} \(application\/vnd\.docker\.image\.rootfs\.diff\.tar\.gzip\) from remote: not found$/.test(
+      line,
+    )
+  )
+    return true;
   // A truncated local bundle can also report EOF. Require a network operation
   // for attestation lookups and never repeat a failed verification.
   if (verify && !/\b(?:Get|Head) "https:\/\/[^"]+": |\bdial tcp /i.test(line))

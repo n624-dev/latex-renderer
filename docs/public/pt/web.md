@@ -4,10 +4,10 @@ category: Aplicativo web
 title: Converter documentos no navegador
 description: Crie um PDF a partir de um arquivo TeX ou ZIP e consulte resultados atuais e anteriores.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "69907aae1d40"
-translatedFrom: "c5350b2aeec2"
+revision: "fa5a7470d981"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}
@@ -28,9 +28,27 @@ Escolha uma pasta ou ZIP e selecione **Enviar sem converter** para salvar um Sou
 
 As tarefas com estado desconhecido contam para o limite de três. Se houver documentos em espera, clique em **Reenviar** quando a ligação for restabelecida. O navegador retoma a verificação das tarefas aceites.
 
-Para usar outro mecanismo além do LuaLaTeX, abra **Destino e opções de saída** e selecione **Motor**. O [ambiente de renderização](/app/environment/) mostra os mecanismos disponíveis e a verificação de PDF, SVG e posicionamento dos SVGs. O pLaTeX e o upLaTeX exigem a coleção de japonês no servidor.
+Se converter vários documentos separadamente no celular, abra **Mais ações** na linha da conversão que falhou e selecione **Escolher arquivos corrigidos**.
 
-**[Fontes adicionais](/app/fonts/)** — Informe a versão, o nome e o texto completo da licença ao enviar. Escolha as fontes nas opções de conversão ou ao salvar uma revisão no editor. Só administradores podem compartilhá-las. Requer LuaLaTeX ou XeLaTeX. Fontes variáveis exigem LuaLaTeX. Até 16 arquivos e 64 MiB no total. Salve a revisão para usar as fontes na próxima prévia. Os trabalhos existentes mantêm esta versão. Desativá-la impede novas conversões. Não é possível excluir se um trabalho ou revisão a utiliza.
+Para usar outro mecanismo além do LuaLaTeX, abra **Destino e opções de saída** e selecione **Motor**. O [ambiente de renderização](/app/environment/) mostra os mecanismos disponíveis e a verificação de PDF e SVG. O pLaTeX e o upLaTeX exigem a coleção de japonês no servidor.
+
+**Verificar fontes** Abra o original enviado ou o menu de uma revisão salva. A verificação usa o mecanismo e as fontes selecionados. Nenhuma fonte é baixada ou substituída. Salve as alterações em uma nova revisão. **Texto de exemplo (opcional)** Use até 32 caracteres. Alguns, como emojis, contam como dois. O cadastro por si só não confirma o carregamento, a composição dos glifos ou a incorporação no PDF. Confira o log e o PDF.
+
+**[Tipos de letra](/app/fonts/)** Veja o espaço usado. Selecione um nome para ver os estilos, a data de adição e a licença. Antes de partilhar, verifique as restrições de incorporação de cada estilo.
+
+Na [gestão de tipos de letra](/admin/fonts/), expanda uma linha das atualizações automáticas para ver o histórico de um tipo de letra partilhado que adicionou. Os restantes históricos aparecem abaixo da lista. As fontes de usuários comuns não recebem atualizações semanais.
+
+**Se a exclusão foi adiada** O servidor manteve a versão antiga. Antes de tentar novamente, verificará se é seguro excluí-la.
+
+Escolha uma origem permitida. Pesquise pelo nome no Google Fonts e no Fontsource. No Fontsource, selecione um subconjunto. Será usada a versão mais recente em WOFF2. No GitHub Releases, digite `owner/repository` e escolha um arquivo. A versão estável mais recente vem selecionada. O envio de arquivos tem permissão separada.
+
+Todos os estilos e famílias vinculadas são adicionados juntos. Escolha as fontes nas opções de conversão ou ao salvar uma revisão no editor. Requer LuaLaTeX ou XeLaTeX. Fontes variáveis exigem LuaLaTeX. Escolha até 16 grupos. O limite total para todos os estilos é de 64 arquivos e 64 MiB. Salve a revisão para usar as fontes na próxima prévia. Os trabalhos existentes mantêm esta versão. Desativá-la impede novas conversões. Não é possível excluir se um trabalho ou revisão a utiliza. Após a exclusão de um projeto, suas revisões não impedem mais a exclusão da fonte.
+
+Antes de converter novamente, confira os nomes dos arquivos e as versões das fontes fixadas no resultado ou no menu do histórico. O PDF original permanece intacto. As versões atuais não substituem as que não podem ser verificadas. Os detalhes da conversão também mostram a família e o estilo da fonte quando disponíveis. Veja as fontes usadas no PDF nos detalhes da produção.
+
+As fontes enviadas são privadas. Só administradores podem compartilhar as próprias fontes. Outros usuários podem ler o original pelo TeX. Compartilhe apenas se a redistribuição for permitida.
+
+Confira os termos de cada arquivo antes de compartilhar. Uma proibição exibida não bloqueia a ação. Cabe ao administrador determinar se o compartilhamento é permitido.
 
 ## Editar no navegador {#ブラウザーで文書を編集する}
 
@@ -57,6 +75,8 @@ Inicialmente só é gerada a prévia PNG da primeira página. As seguintes são 
 
 ## Abrir documentos e resultados anteriores {#以前の文書や結果を開く}
 
+As horas seguem o fuso horário do navegador. Se houver mudança de hora, compare o símbolo ① ou ② junto à hora com os valores abaixo do título.
+
 - **[Histórico](/app/history/)** mostra o andamento e os arquivos gerados. É possível reabrir a mesma página de resultados depois de fechar o navegador.
 - **[Projetos](/app/projects/)** lista documentos e revisões salvos. Para converter com uma entrada anterior, abra a revisão e selecione **Converter novamente**.
 - Abra [Armazenamento](/app/storage/) no menu da conta. Os maiores resultados aparecem primeiro. Você também pode exibir primeiro os mais recentes ou os mais antigos antes de escolher quais excluir. Salve antes as entradas sem projeto.
@@ -68,7 +88,7 @@ Abra uma conversão no histórico. Os detalhes mostram a duração das etapas e 
 
 Os nomes, a incorporação e os subconjuntos das fontes do PDF são comparados separadamente das versões registradas fixadas para cada tarefa. Nenhuma nova inspeção é iniciada. Registros ausentes ou incompletos são ignorados.
 
-O proprietário pode ver o motivo e o prazo de retenção na conversão e no projeto. Antes de salvar uma alteração, confira na prévia quantos resultados expiram imediatamente.
+O proprietário pode ver o motivo e o prazo de retenção na conversão e no projeto. Selecione **Revisar alterações** antes de salvar. Compare o vencimento atual e o novo do resultado afetado. Se algum resultado expirar imediatamente, a quantidade será exibida.
 
 Abra o projeto para novas conversões ou os detalhes de um único resultado sem proteção. Em **Retenção (horas)**, digite um número inteiro dentro do limite ou escolha **Herdar duração**. O resultado herda a duração do projeto. A página de armazenamento impede a exclusão das versões finais e dos resultados mantidos separadamente.
 

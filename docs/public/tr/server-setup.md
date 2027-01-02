@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Sunucu kurulum sihirbazı
 description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalıştırma sınırlarını tarayıcıdan veya terminalden ayarlayın.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "24f269ea6f09"
-translatedFrom: "2d7dc3f7b833"
+revision: "460ae086a235"
+translatedFrom: "7d08ec0dafc0"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -50,6 +50,18 @@ Varsayılan olarak Access için açık, OIDC için kapalıdır. `authentication.
 
 Sihirbaz denetim günlüğüne yazılamadığı uyarısını verirse işlemin sonucunu kontrol edin. Kayıt hatası uygulanmış değişiklikleri geri almaz.
 
+Kurulu bağımsız sunucuda tarayıcının genel bakış sayfasından veya terminal menüsünden **Kurulum sihirbazının yönettiği HTTPS yapılandırmasını güncelle** seçeneğini açın. Özel Nginx yapılandırmasının yönetimi doğrulanırsa güncellemeleri kapatıp yeniden açabilirsiniz. Kaydı olmayan eski dosyalar için tam eşleşme ve bir defalık yönetici onayı gerekir. Dosyayı kendiniz yönetiyorsanız onaylamayın. Seçiminiz gelecek güncellemeler için kaydedilir. Çalışan Nginx yapılandırması değişmez.
+
+[Admin Web](/admin/system/) — **HTTPS yapılandırma yönetimi**
+
+`n624-latex admin system status --json` HTTPS yönetim durumunu gösterir. Güncelleme yardımcısı geçerli durumu doğrulayamazsa `unavailable` görünür. `managed` tek başına otomatik güncellemelere izin vermez. Kendi proxy sunucunuzu ayrı yönetmeye devam edin.
+
+- Sunucuda ilkeyi kontrol edin — `sudo n624-latex server config ingress-policy status --format text`
+- Kurulum kesildiyse kontrol edin — `sudo n624-latex server config status`
+- Yalnızca kurulum kurtarma gerektiriyorsa — `sudo n624-latex server config recover`
+
+Yeniden yükleme bekliyorsa veya kayıtlar çakışıyorsa durun ve kayıtları yerel inceleme için saklayın.
+
 ## Kesilen bir değişikliği inceleme {#中断した変更を確認する}
 
 - Değişiklikler uygulanmaya başladıktan sonra bağlantı kesilirse önce aynı işlemin sonucunu kontrol edin.
@@ -66,6 +78,10 @@ Bir kategori açın ve değiştirmek istediğiniz ayarları seçin. Değeri koru
 
 İlk kurulumda gereksinimler ve boş alan gösterilir. Aracıyı kaydedebilir veya bu adımı atlayabilirsiniz. Kurulu sunucuda durumu ve güncelleme sonrası kurtarmayı kontrol edin, aracıyı yönetin veya yerel kurtarmayı seçin. `APPLY` yazmadan önce hedefi kontrol edin. Tüm harici anahtarları iptal etmek işleme anahtarlarını da devre dışı bırakır. Nedenleri ve sonuçları görmek için `n624-latex admin` içinde `tex` → `history` seçin.
 
+Terminalde `config apply`, HTTPS aktarıcısı değişiklikleri ve bilet anahtarlarını yenileme veya kaldırma için `--approval` seçeneğini atlayabilirsiniz. Planı kontrol edip uygulamak için `y` yazın. `restore apply` için yedeğin tam adını girin.
+
+Geri yükleme kesilirse liste yüklenemese bile geri yükleme menüsünde `RECOVER` seçeneğini seçin ve onaylamak için `RECOVER` yazın.
+
 ### Etkileşimsiz kurulum {#non-interactive-server-settings}
 
 İlk kurulumda özel HTTPS veya Cloudflare seçmek ve kimlik doğrulama, yayın, sınırlar ya da boşta kalma ayarlarını değiştirmek için bu komutları kullanın. Şemayı, değişiklikleri ve etkilerini inceleyin. Dönen kimliği `approval` değişkenine kaydedip aynı değişikliği uygulayın.
@@ -79,6 +95,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 Varsayılan biçim JSON’dur. Tablolar için `--format text` kullanın. Çıkış kodları başarı için 0, hatalı girdi veya onay için 2, kimlik doğrulama veya izin sorunlarında 3, işlem hatasında 4, kurtarma gerektiğinde 5’tir. Kesintiden sonra `server config status` ile kontrol edin ve gerekirse `server config recover` kullanın. Yöntemi değiştirmeden önce sahibi `server auth prepare-owner` ile hazırlayın. Gizli değerleri standart girdi ya da özel dosyalarla aktarın. [İlk kurulum, gizli girdiler ve JSON sözleşmesi](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Etkileşimli oturum açma kurtarma {#interactive-auth-recovery}
+
+OIDC durumunu `server auth oidc status` ile kontrol edin. Terminalde, sahibin yeni oturumunu onaylamak için `server auth oidc confirm --owner-id ID` veya önceki yerel kopyayı silmek için `server auth oidc discard` kullanın. Gizli anahtar sızarsa sağlayıcıda hemen iptal edin. Saklanan yerel kopyayı silin.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Kaydedilmeyen özel bir root terminali kullanın. OIDC için önce uç sunucularda gövde, sorgu, başlık ve yanıt kaydını kapatın. Önceki giriş ilkesi için `POLICY`, onaylanmış önceki OIDC gizli anahtarı için `RETAINED` yazın. Giriş gizlidir. Onaydan önce `Ctrl+C` ile iptal edebilirsiniz.
+
+**OIDC**  Özel pencerede güvenilir genel sitenin `/login/recovery/` yolunu açın. Tek kullanımlık kodu girmeden önce HTTPS ana bilgisayarını ve bağlantı noktasını doğrulayın. Oturum açmadan önce sağlayıcının adresini kontrol edin.
 
 ### Çalışan sunucuda kuyruk sınırını değiştirme {#稼働中のキュー上限を変更する}
 
@@ -95,7 +121,7 @@ Bu komut geçersiz kılmayı kaldırır ve ana makine varsayılanını geri yük
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-[Ayarlar](/admin/settings/) → **En uzun kuyruk** → **Düzenle**. Geçersiz kılmayı kaldırmak için **Sunucu varsayılanına dön** seçeneğini seçin, bir neden girin ve onaylayın. Ayarlamak veya kaldırmak için Admin API yazma erişimi gerekir. Bir sınırı yalnızca sahip artırabilir.
+[Ayarlar](/admin/settings/) → **Bekleyen iş sınırı** → **Düzenle**. Geçersiz kılmayı kaldırmak için **Sunucu varsayılanına dön** seçeneğini seçin, bir neden girin ve onaylayın. Ayarlamak veya kaldırmak için Admin API yazma erişimi gerekir. Bir sınırı yalnızca sahip artırabilir.
 
 Yönetim → Kullanıcılar bölümünde **Kullanım ve sınırlar** seçeneğini açın. Depolama kullanımını, tamamlanmamış işleri, sınırları ve kaynaklarını görebilirsiniz. Sıfırlama yoluyla da olsa sınırları yalnızca sahipler artırabilir. Sınırı düşürmek dosyaları ve kabul edilen işleri korur. Kullanıcılar kendi sınırlarını Depolama bölümünde veya `n624-latex projects storage <project-id>` ile görebilir.
 
@@ -177,6 +203,8 @@ Sınırlama etkinken yeni işler, yeni taslak önizlemeleri ve yeniden denemeler
 - **Değiştirilecek veriler** — Sonuçlar (`outputs`) / Girdi dosyaları (`sources`)
 - **Kapsam** — Bir kullanıcı (`--user <user-id>`) / Tüm kullanıcılar
 
+Yönetim ekranında ada göre arayıp kullanıcıyı seçin.
+
 Yönetim ekranında bir sayfayı değiştirmeden atlayabilirsiniz. Yalnızca bu sayfada sayıma dahil edilen süreler kısaltılır. Veriler değişirse aynı sayfayı yeniden inceleyin ve yeni planı onaylayın.
 
 ```sh
@@ -204,6 +232,8 @@ n624-latex server config preview --set operator.allowProjectArtifactPinning=allo
 API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Geçerli ayarları ve değişikliklerin etkisini [yönetimdeki Ayarlar sayfasında](/admin/settings/) veya `n624-latex admin system config preview <key> [value]` komutuyla inceleyin. Tek seferlik çıktılar, proje çıktıları ve tek seferlik kaynaklar için ayrı saklama süreleri belirleyin. Yeni işler bu değerleri kabul sırasında kaydeder. Taslak önizlemelerinde de saklama ayarları kabul sırasında kaydedilir. Yeni kabul edilen işler için geçerlidir. Saklama değeri kaydedilmemiş eski kayıtlar temizlenirken sunucunun varsayılan değeri kullanılır. [saklama ve devam eden indirmelerin korunması](/tr/docs/api/#render-retention).
+
+Saklama süresi saat cinsindense 14 gün için 336 girin. Kaydetmeden önce **Değişiklikleri incele** seçeneğini seçin.
 
 ### Eski sürümler ve elle kurulum {#旧版-手動配置の場合}
 
@@ -242,9 +272,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Kurtarma bekliyor — `sudo n624-latex server config recover`
 
+## Yazı tipi ayarları ve gereksinimleri {#font-status}
+
+Kurulu bir sunucuda terminal menüsündeki **Yazı tipi ayarları ve gereksinimleri** seçeneği güncellemeleri nasıl kontrol edeceğinizi açıklar.
+
+**Yönetici olarak oturum açın → [Yazı tipleri](/admin/fonts/) → Harici yazı tipi indirme**
+
+Mevcut sunucularda da indirme ve normal kullanıcı erişimi varsayılan olarak kapalıdır. Başlangıçta yalnızca Google Fonts seçilidir. Kaydetmek indirmeleri veya otomatik güncellemeleri başlatmaz. İndirmeler kapalıyken de dosya ekleyebilirsiniz.
+
+Kaynakları seçin, indirmeye izin verin ve kaydedin. Normal kullanıcılara ayrıca izin verin.
+
+Tarayıcıda Fontsource’u yalnızca yöneticiler kullanabilir. MCP’de indirme izni olan normal kullanıcılar da arama sırasında Fontsource’u seçebilir. Geri yüklemeden sonra doğrulama tamamlanana kadar iki yöntem de duraklatılır.
+
+[Güncelleme hedeflerinizi ve geçmişinizi kontrol edin](/tr/docs/updates/#font-updates)
+
 ## Bildirim gönderimi {#notification-delivery}
 
 Gönderim varsayılan olarak kapalıdır. Kurulumdan sonra sunucu sahibi tarayıcıda veya terminalde her hedef için olayları seçip kaydedebilir ve test gönderebilir. En az 32 karakterlik HMAC anahtarıyla HTTPS veya SMTP kullanın. SMTP için başlangıçtan itibaren TLS (genellikle 465 numaralı bağlantı noktası) veya STARTTLS (genellikle 587 numaralı bağlantı noktası) seçin.
+
+Her yazı tipi olayını ayrı seçin. Kişisel yazı tipi, dosya, belge ve proje adları gönderilmez.
 
 Olayları seçin. Hedefi korumak için tüm hedef alanlarını boş bırakın. Hedefi değiştirmek veya kapatmak bekleyen iletileri siler. Hedefi korursanız yalnızca seçimini kaldırdığınız olayların bekleyen iletileri silinir.
 
@@ -255,6 +301,22 @@ Testin sıraya alınması, sunucunun isteği kabul ettiği anlamına gelir. Tesl
 İnceleme sırasında bu kanalın kayıtlı hedefi veya seçili olayları değişirse kaydetme, devre dışı bırakma veya test işlemi iptal edilir. Bildirim gönderme ayarlarını yeniden açıp güncel değerleri kontrol edin.
 
 Sunucu sorun başladığında ve çözüldüğünde bildirim gönderir ve en fazla beş kez dener. Sahipler hataları ve kuyruk sayısını kontrol edip ayarları düzeltebilir ve test gönderebilir.
+
+**Webhook (JSON)**
+
+| Alan | Anlamı |
+| --- | --- |
+| `id` | Olay kimliği |
+| `kind` | Bildirim türü |
+| `state` | Durum |
+| `severity` | Önem derecesi |
+| `time` | Olay zamanı |
+| `text` | İleti |
+| `link` | Bildirim bağlantısı |
+| `backupFailure` | [Hata nedeni (isteğe bağlı)](/tr/docs/backups/). Örnek — `data_growth` (Yedekleme sırasında veri miktarı arttı) |
+| `nextBackupAt` | Sonraki otomatik yedekleme (UTC, isteğe bağlı) |
+
+Son iki alan yalnızca `opened` durumundaki `backup_failed` olaylarında bulunabilir.
 
 ```sh
 sudo n624-latex server notifications status

@@ -185,11 +185,15 @@ describe("public HTTPS relay setup", () => {
     >().toEqualTypeOf<void | Promise<void>>();
 
     type Status = Awaited<ReturnType<typeof authenticationChangeStatus>>;
-    expectTypeOf<Status>().toEqualTypeOf<Pick<
+    expectTypeOf<Exclude<Status, { format: 6 }>>().toEqualTypeOf<Pick<
       AuthenticationJournal,
       "format" | "phase"
     > | null>();
     expectTypeOf<{ format: 5; phase: "pending" }>().toExtend<Status>();
+    expectTypeOf<Extract<Status, { format: 6 }>>().toEqualTypeOf<{
+      format: 6;
+      phase: "committed";
+    }>();
 
     type Menu = Parameters<typeof relayMenu>;
     expectTypeOf<Menu[0]>().toEqualTypeOf<Parameters<typeof choose>[0]>();
@@ -399,13 +403,20 @@ describe("public HTTPS relay setup", () => {
       lines.push(text);
     };
     const approval = String((await f.run({ action: "disable" })).approval);
-    await relayMenu(
-      { print, ask: () => Promise.resolve("") },
-      () => Promise.resolve(0),
-      f.run,
+    const ask = vi.fn(() => Promise.resolve(""));
+    await relayMenu({ print, ask }, () => Promise.resolve(0), f.run);
+    expect(ask.mock.calls).toEqual([["[y/N] "]]);
+    expect(f.host.runOwnerUnit).not.toHaveBeenCalled();
+    const plan = lines.at(-1) ?? "";
+    expect(plan).not.toMatch(/[ \t]+$/m);
+    expect(plan).toContain(terminalSetupText("relayDisable") + "?");
+    // Unwrap only indented continuations. Compare the entire action,
+    // including the retained key and the next start.
+    const terminal = plan.replace(/\n +/g, " ");
+    expect(terminal).toContain(terminalSetupText("relayOffline"));
+    expect(lines.join("\n").replace(/\n +/g, " ")).not.toContain(
+      terminalSetupText("relayKeep"),
     );
-    expect(lines.join(" ")).toContain(terminalSetupText("relayOffline"));
-    expect(lines.join(" ")).not.toContain(terminalSetupText("relayKeep"));
     expect(
       await relayCommand(
         ["disable", "--approval", approval, "--json"],
@@ -777,6 +788,7 @@ describe("public HTTPS relay setup", () => {
         f.run,
       ),
     ).toBe(2);
+    lines.length = 0;
     await relayMenu(
       { print, ask: () => Promise.resolve("wrong") },
       () => Promise.resolve(0),
@@ -784,11 +796,12 @@ describe("public HTTPS relay setup", () => {
     );
     expect(f.host.runOwnerUnit).not.toHaveBeenCalled();
     await relayMenu(
-      { print, ask: () => Promise.resolve(approval) },
+      { print, ask: () => Promise.resolve("y") },
       () => Promise.resolve(0),
       f.run,
     );
     expect(f.host.runOwnerUnit).toHaveBeenCalledOnce();
+    expect(lines.join(" ")).not.toContain(approval);
     expect(lines.join(" ")).not.toMatch(/PRIVATE KEY|private-marker/);
   });
 });

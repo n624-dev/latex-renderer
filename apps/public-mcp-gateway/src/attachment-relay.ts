@@ -42,6 +42,7 @@ export class AttachmentRelay {
     private readonly maxBytes: number,
     origins = defaultAttachmentOrigin,
     private readonly gatewayOrigin?: string,
+    private readonly timeoutMs = attachmentTimeoutMs,
   ) {
     this.#origins = attachmentOrigins(origins, "GATEWAY_FILE_ORIGINS");
   }
@@ -149,7 +150,7 @@ export class AttachmentRelay {
         deadline ??= AbortSignal.any([
           signal,
           stop.signal,
-          AbortSignal.timeout(attachmentTimeoutMs),
+          AbortSignal.timeout(this.timeoutMs),
         ]);
         // Validate and claim the single reader before waiting for output.
         await drain();

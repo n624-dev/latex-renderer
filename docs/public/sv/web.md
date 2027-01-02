@@ -4,10 +4,10 @@ category: Webbapp
 title: Konvertera dokument i webbläsaren
 description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från tidigare konverteringar.
 navOrder: 12
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "512ba1a4a074"
-translatedFrom: "c5350b2aeec2"
+revision: "3640b6267de9"
+translatedFrom: "7088d0fc72bc"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -28,9 +28,27 @@ Välj en mapp eller ZIP och tryck på **Ladda upp utan att konvertera** för att
 
 Jobb med okänd status räknas in i gränsen på tre. Om dokument väntar väljer du **Skicka igen** när anslutningen är tillbaka. Webbläsaren fortsätter att kontrollera de godkända jobben.
 
-Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**. I [renderingsmiljön](/app/environment/) ser du vilka motorer som finns och om PDF, SVG och SVG-positioner har verifierats. pLaTeX och upLaTeX kräver den japanska språksamlingen på servern.
+När du konverterar flera dokument var för sig på mobilen öppnar du **Fler åtgärder** på raden där konverteringen misslyckades och väljer **Välj rättade filer**.
 
-**[Extra teckensnitt](/app/fonts/)** — Ange version, licensnamn och hela licenstexten vid uppladdning. Välj teckensnitt i konverteringsalternativen eller när du sparar en version i redigeraren. Bara administratörer kan dela dem. Kräver LuaLaTeX eller XeLaTeX. Variabla teckensnitt kräver LuaLaTeX. Högst 16 filer, totalt 64 MiB. Spara versionen för att använda teckensnitten i nästa förhandsvisning. Befintliga jobb behåller versionen. Inaktivering blockerar nya konverteringar. Det går inte att ta bort en version som används av jobb eller sparade versioner.
+Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**. I [renderingsmiljön](/app/environment/) ser du vilka motorer som finns och om PDF och SVG har verifierats. pLaTeX och upLaTeX kräver den japanska språksamlingen på servern.
+
+**Kontrollera typsnitt** Öppna den uppladdade källan eller menyn för en sparad version. Kontrollen använder vald motor och valda typsnitt. Inga typsnitt hämtas eller ersätts. Spara ändringarna som en ny version. **Exempeltext (valfritt)** Använd högst 32 tecken. Vissa tecken, som emojier, räknas som två. Registreringen i sig bekräftar inte inläsning, teckenformning eller inbäddning i PDF-filen. Kontrollera loggen och PDF-filen.
+
+**[Typsnitt](/app/fonts/)** Kontrollera lagringsutrymmet. Välj ett namn för att se stilar, tilläggsdatum och licens. Kontrollera begränsningarna för inbäddning av varje stil innan du delar.
+
+Öppna en rad under automatiska uppdateringar i [typsnittshanteringen](/admin/fonts/) för att se historiken för ett delat typsnitt som du har lagt till. Dina övriga uppdateringar visas under listan. Typsnitt som ägs av vanliga användare uppdateras inte varje vecka.
+
+**Om borttagningen sköts upp** Servern behöll den gamla versionen och kontrollerar om den kan tas bort säkert före nästa försök.
+
+Välj en tillåten källa. Sök på namn i Google Fonts och Fontsource. Välj en delmängd i Fontsource. Den senaste versionen i WOFF2 används. Ange `owner/repository` i GitHub Releases och välj en fil. Den senaste stabila versionen är förvald. Filuppladdning kräver separat behörighet.
+
+Alla stilar och länkade familjer läggs till tillsammans. Välj teckensnitt i konverteringsalternativen eller när du sparar en version i redigeraren. Kräver LuaLaTeX eller XeLaTeX. Variabla teckensnitt kräver LuaLaTeX. Välj upp till 16 grupper. Gränsen för alla stilar tillsammans är 64 filer och 64 MiB. Spara versionen för att använda teckensnitten i nästa förhandsvisning. Befintliga jobb behåller versionen. Inaktivering blockerar nya konverteringar. Det går inte att ta bort en version som används av jobb eller sparade versioner. När du tar bort ett projekt hindrar dess versioner inte längre att du tar bort teckensnittet.
+
+Kontrollera filnamn och versioner för låsta teckensnitt i resultatet eller historikmenyn innan du konverterar igen. Den ursprungliga PDF-filen ändras inte. Aktuella versioner ersätter inte versioner som inte kan verifieras. Konverteringsinformationen visar även teckensnittsfamilj och stil när uppgifterna är tillgängliga. Produktionsdetaljerna visar vilka teckensnitt som används i PDF-filen.
+
+Uppladdade teckensnitt är privata. Endast administratörer kan dela sina egna. Andra kan läsa originalet via TeX. Dela bara om vidare spridning är tillåten.
+
+Kontrollera villkoren för varje fil innan du delar den. Ett visat förbud blockerar inte åtgärden. Administratören måste avgöra om delning är tillåten.
 
 ## Redigera ett dokument i webbläsaren {#ブラウザーで文書を編集する}
 
@@ -57,6 +75,8 @@ Till en början skapas bara PNG-förhandsvisningen av första sidan. Övriga sid
 
 ## Öppna tidigare dokument och resultat {#以前の文書や結果を開く}
 
+Tiderna visas i webbläsarens tidszon. Om tidsskillnaden ändras kan du jämföra ① eller ② vid tiden med uppgifterna under rubriken.
+
 - **[Historik](/app/history/)** visar förlopp och resultatfiler. Du kan återvända till samma resultatsida även efter att du stängt webbläsaren.
 - **[Projekt](/app/projects/)** visar sparade dokument och versioner. För att konvertera ett tidigare underlag öppnar du versionen och klickar på **Konvertera igen**.
 - Öppna [Lagring](/app/storage/) i kontomenyn. De största resultaten visas först. Du kan också visa de nyaste eller äldsta först och sedan välja vilka du vill radera. Spara först indata utan projekt.
@@ -68,7 +88,7 @@ Historiken uppdateras automatiskt. PDF, förhandsvisning och logg kan löpa ut s
 
 Teckensnittens namn, inbäddning och delmängder i PDF-filen jämförs separat från de registrerade versioner som låsts för varje jobb. Ingen ny granskning startar. Saknade eller ofullständiga uppgifter hoppas över.
 
-Ägaren ser orsak och tidsgräns i konverteringen och projektet. Kontrollera i förhandsvisningen hur många resultat som upphör direkt innan du sparar ändringen.
+Ägaren ser orsak och tidsgräns i konverteringen och projektet. Välj **Granska ändringar** innan du sparar. Jämför nuvarande och ny tidsgräns för det berörda resultatet. Om resultat upphör direkt visas antalet.
 
 Öppna projektet för nya konverteringar eller detaljerna för ett enskilt oskyddat resultat. Ange ett heltal inom gränsen i **Lagringstid (timmar)** eller välj **Ärv lagringstid**. Resultatet ärver projektets lagringstid. På lagringssidan kan du inte ta bort slutversioner eller resultat som sparats separat.
 

@@ -2,8 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { setupResourceFindings } from "../deploy/scripts/setup-resource-review.mjs";
 import { displayLocales } from "@latex-renderer/shared/locale";
 import { setupTexts } from "../deploy/scripts/setup-messages.mjs";
-import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
-import { resourceStatus } from "../apps/admin-web/src/browser/admin/resource-status.js";
+import {
+  createAdminMessage,
+  adminCatalog,
+} from "../apps/admin-web/src/admin-messages.js";
+import {
+  resourceIssues,
+  resourceStatus,
+} from "../apps/admin-web/src/browser/admin/resource-status.js";
 import type { AdminMessage } from "../apps/admin-web/src/admin-messages.js";
 import {
   admissionStatus,
@@ -121,10 +127,134 @@ describe("administrator diagnostics", () => {
     } as unknown as Parameters<typeof resourceStatus>[0];
   };
 
+  it.each(codes)("checks the summary and resource table for %s", (code) => {
+    const assessment = createResourceMonitor({
+      read: () => hostResources(2 * GIB),
+      limits: () => ({ memory: 10, io: 50 }),
+    }).assess({ memoryBytes: GIB });
+    const admission = admissionStatus({
+      ...assessment,
+      blockedSince: null,
+      findings: [
+        {
+          code,
+          severity:
+            code === "start_memory_exceeds_host" ||
+            code === "free_storage_exceeds_capacity"
+              ? "blocking"
+              : "warning",
+        },
+      ],
+    });
+    if (!admission) throw Error("Expected measurement");
+    const visible = code !== "start_memory_below_render_limit";
+    for (const locale of displayLocales) {
+      const catalog = adminCatalog(locale);
+      const adminMessage = createAdminMessage(catalog);
+      const issues = resourceIssues(adminMessage, {
+        worker: "running",
+        maintenance: "normal",
+        writeEnabled: true,
+        rendering: { admission },
+      });
+      expect(issues).toHaveLength(visible ? 1 : 0);
+      if (code === "memory_psi_relaxed" || code === "io_psi_relaxed")
+        expect(issues[0]).toBe(
+          adminMessage("resourcePressureRisk", {
+            name:
+              code === "memory_psi_relaxed"
+                ? catalog.resourceMemoryPsi
+                : catalog.resourceIoPsi,
+          }),
+        );
+      else if (visible)
+        expect(issues[0]).toBe(resourceFindingText({ code }, adminMessage));
+    }
+    const html = resourceStatus(view("en"), admission);
+    expect(html.includes('class="notice warning"')).toBe(visible);
+    expect(html).not.toContain("PSI");
+  });
+
+  it.each(displayLocales)(
+    "labels past readings and results in %s",
+    (locale) => {
+      vi.stubGlobal("document", { documentElement: { lang: locale } });
+      const messages = adminCatalog(locale);
+      const assessment = createResourceMonitor({
+        read: () => hostResources(0),
+        limits: () => ({ memory: 10, io: 50 }),
+      }).assess({ memoryBytes: GIB });
+      const admission = admissionStatus(
+        { ...assessment, findings: [] },
+        Date.parse(assessment.checkedAt) + 180000,
+      );
+      const html = resourceStatus(
+        { adminMessage: createAdminMessage(messages), esc: String },
+        admission,
+      );
+      expect(html).not.toMatch(/PSI|≥|&lt;/);
+      expect(html).toContain(messages.resourceRemeasure);
+      expect(html).not.toContain(messages.resourceNotCurrent);
+      expect(html).toContain(messages.resourceMemoryPsi);
+      expect(html).toContain(messages.resourceIoPsi);
+      expect(html).toContain(
+        messages.resourceRequired.replace("{value}", "1 GiB"),
+      );
+      expect(html).toContain(messages.resourceBelow.replace("{value}", "10%"));
+      expect(html).toContain(`>${messages.resourceLastReading}</th>`);
+      expect(html).toContain(`data-label="${messages.resourceLastReading}"`);
+      expect(html).toContain(`data-label="${messages.resourceCondition}"`);
+      expect(html).toContain(`>${messages.resourceLastResult}</th>`);
+      expect(html).toContain(`>${messages.resourceWasBlocked}</span>`);
+      expect(html).toContain(`>${messages.resourceWasMet}</span>`);
+      expect(html).not.toContain(`data-label="${messages.currentValue}"`);
+    },
+  );
+
+  it("omits unsupported checks but keeps failures and actual container limits", () => {
+    const assessment = createResourceMonitor({
+      read: () =>
+        hostResources(2 * GIB, { memoryPsi: { status: "unsupported" } }),
+      limits: () => ({ memory: 10, io: 50 }),
+    }).assess({ memoryBytes: GIB });
+    const admission = admissionStatus({
+      ...assessment,
+      blockedSince: null,
+      findings: [],
+    });
+    if (!admission) throw Error("Expected measurement");
+    const render = () => resourceStatus(view("ja"), admission);
+    const normal = render();
+    expect(normal).not.toContain("メモリの混み具合");
+    expect(normal).toContain("ディスクの混み具合");
+    expect(normal).toContain("1 GiB以上");
+    expect(normal).toContain("50%未満");
+    expect(normal).toContain(">0%<");
+    expect(normal).not.toMatch(/未確認|PSI|非対応/);
+    admission.cgroup.status = "unidentified";
+    expect(render()).not.toContain("コンテナのメモリ上限");
+    admission.cgroup.status = "failed";
+    const failed = render();
+    expect(failed).toContain("コンテナのメモリ上限");
+    expect(failed).toContain('colspan="3"');
+    expect(failed).toContain("測定値なし");
+    expect(failed).not.toContain(adminCatalog("ja").resourceReady);
+    Object.assign(admission.cgroup, {
+      status: "ok",
+      result: "blocked",
+      limitBytes: 2 * GIB,
+      availableBytes: 0,
+    });
+    const limited = render()
+      .split("</tr>")
+      .find((row) => row.includes("コンテナのメモリ上限"));
+    expect(limited).toContain("2 GiB");
+    expect(limited).toContain("1 GiB以上");
+    expect(limited).toContain(adminCatalog("ja").resourceBlocked);
+  });
+
   it("distinguishes a missing measurement, unknown values and a normal zero", () => {
-    expect(resourceStatus(view("en"), null)).toContain(
-      "has not reported a measurement",
-    );
+    expect(resourceStatus(view("en"), null)).toContain("Not measured yet");
     let time = Date.parse("2026-01-02T00:00:00Z");
     const monitor = createResourceMonitor({
       now: () => time,
@@ -145,29 +275,33 @@ describe("administrator diagnostics", () => {
     );
     const html = resourceStatus(view("en"), admission);
     expect(html).toContain("resource information is unavailable");
-    expect(html).toContain("not current");
-    // The age is stated once below. A met condition keeps its check mark.
-    const io = html.split("</tr>").find((row) => row.includes(">I/O"));
+    expect(html).toContain(adminCatalog("en").resourceRemeasure);
+    // The age is stated once above the table. A met condition keeps its check mark.
+    const io = html
+      .split("</tr>")
+      .find((row) => row.includes(">Disk pressure"));
     expect(io).toContain('data-icon="success"');
     expect(html).toContain(">Unknown<");
-    expect(html).toContain("required: ≥ 1 GiB");
-    expect(html).toContain("unknown, work waits");
-    expect(html).toContain("not readable since");
-    expect(html).toContain("limit: &lt; 10%");
+    expect(html).toContain("At least 1 GiB");
+    expect(html).toContain("Unknown, work waits");
+    expect(html).toContain("Not readable since");
+    expect(html).toContain("Below 10%");
     expect(html).toContain(">0%<");
-    expect(html).toContain("limit: &lt; 50%");
-    expect(html).toContain(">met<");
-    expect(html).toContain("not supported by this host");
+    expect(html).toContain("Below 50%");
+    expect(html).toContain(">Met<");
+    expect(html).not.toContain("not supported by this host");
+    expect(html).not.toContain("Container memory limit");
+    expect(html).not.toContain("—");
     expect(html).toContain("this host has no swap");
     expect(resourceStatus(view("ja"), admission)).toContain(
-      "最新ではありません",
+      "次の変換開始時に測り直します。",
     );
     const label = "Automatic limit for new Jobs";
     expect(html).not.toContain(label);
     for (const [minutes, active, expected] of [
-      [0, false, "off"],
-      [30, false, "not active"],
-      [30, true, "active, new Jobs are not accepted"],
+      [0, false, "Off"],
+      [30, false, "Not active"],
+      [30, true, "Active, new jobs are not accepted"],
     ] as const) {
       const result = resourceStatus(view("en"), admission, {
         minutes,

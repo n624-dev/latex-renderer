@@ -4,10 +4,10 @@ category: Auto-hébergement
 title: Créer, vérifier et restaurer des sauvegardes
 description: Distinguez sauvegardes périodiques et points de récupération avant mise à jour, vérifiez une archive et restaurez les données.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2027-01-01"
 since: "v1.3.6"
-revision: "455b99c43405"
-translatedFrom: "9d05a7a14185"
+revision: "56956d1c991e"
+translatedFrom: "225ea26d73c0"
 ---
 
 ## Contenu des sauvegardes {#何が保存されるか}
@@ -28,8 +28,8 @@ Les sauvegardes planifiées incluent les PDF et SVG originaux conservés à long
 
 1. Connectez-vous en tant que propriétaire et ouvrez **[Administration → Sauvegardes](/admin/backups/)**.
 2. Choisissez **Créer une sauvegarde** et confirmez. Consultez l’heure et la taille sous **Dernière sauvegarde**.
-3. Choisissez **Vérifier la dernière sauvegarde**. La clé de déchiffrement doit être sur le serveur. Sous **Dernière vérification réussie**, vérifiez l’heure et si le contrôle portait sur la dernière sauvegarde.
-4. Sous **Prochain nettoyage**, consultez les dates des sauvegardes à supprimer. Pour restaurer une sauvegarde sur l’hôte, ouvrez **Nom du fichier** sur sa ligne et copiez le nom.
+3. Par défaut, le serveur vérifie automatiquement chaque nouvelle sauvegarde s’il dispose de la clé de déchiffrement. Pour relancer la vérification, choisissez **Vérifier la dernière sauvegarde**. Consultez l’heure sous **Dernière vérification réussie**. Sous **Sauvegardes conservées**, vérifiez la date de création de la sauvegarde marquée **Vérifiée**.
+4. Sous **Prochain nettoyage**, consultez les dates des sauvegardes à supprimer. Avant d’enregistrer les limites, vérifiez les dates sous **Sauvegardes à supprimer** et **Sauvegardes à conserver**.
 
 ### Créer et vérifier depuis la ligne de commande {#コマンドで作成-検証する}
 
@@ -40,9 +40,21 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-La page d’administration et le terminal indiquent les prochains horaires de sauvegarde, de vérification et de nettoyage du système prévus par systemd. Pour les tâches en attente, l’état remplace l’heure. Par défaut, la vérification est manuelle.
+La page d’administration et le terminal indiquent les prochains horaires de sauvegarde, de vérification et de nettoyage du système prévus par systemd. [Changements d’autorisations depuis v1.12.2 Stable](/fr/docs/updates/#permission-changes)
 
-Une fois la sauvegarde créée, exécutez `n624-latex admin backup verify`. Avec `n624-latex admin backup status`, vérifiez le nom du fichier et l’heure dans `latestVerification`. Le serveur enregistre la sauvegarde dans `BACKUP_DIRECTORY`, par défaut `/var/lib/latex-renderer/backups`. Avec un ancien client dépourvu de la commande `backup`, utilisez la page d’administration ci-dessus.
+Les propriétaires voient le motif sur la page des sauvegardes et dans les notifications ouvertes. L’échec reste visible pendant l’attente et la sauvegarde suivante, puis disparaît en cas de réussite. La prochaine heure de démarrage automatique apparaît si elle est connue.
+
+| Champ | Signification |
+| --- | --- |
+| `insufficient_space` | L’espace libre était insuffisant. |
+| `timeout` | Le délai de sauvegarde a été dépassé. |
+| `mismatch` | La comparaison a révélé une différence. |
+| `key` | La clé de sauvegarde a posé problème. |
+| `conflict` | Une autre opération est entrée en conflit avec la sauvegarde. |
+| `data_growth` | Le volume de données a augmenté pendant la sauvegarde. |
+| `other` | La sauvegarde a échoué pour une autre raison. |
+
+Pour relancer la vérification, exécutez `n624-latex admin backup verify`. Avec `n624-latex admin backup status`, vérifiez le nom du fichier et l’heure dans `latestVerification`. Le serveur enregistre la sauvegarde dans `BACKUP_DIRECTORY`, par défaut `/var/lib/latex-renderer/backups`. Avec un ancien client dépourvu de la commande `backup`, utilisez la page d’administration ci-dessus.
 
 Dans la section **Capacité et délais** de la configuration du serveur, choisissez chaque jour à 02:15 (par défaut), toutes les 12 heures à 02:15 et 14:15 ou chaque dimanche à 02:15. Les heures suivent le fuseau horaire du serveur.
 
@@ -125,6 +137,12 @@ Utilisez uniquement une archive locale provenant d’un emplacement de confiance
 Remplace la base, les comptes, les tâches et les entrées. Les modifications ultérieures et les fichiers hors sauvegarde seront perdus. Sur le serveur, indiquez le nom d’une sauvegarde locale de la même version. Vérifiez `lostOrChanged` et remplacez `ID` par la valeur de `approval`. Après interruption, lancez `recover`. Vérifiez les accès avant de lever le blocage.
 
 `server restore` remplace `storage/fonts/` par les polices enregistrées et vérifiées de la même sauvegarde que la base de données. Pour une ancienne sauvegarde sans polices, l’aperçu indique `restoreFonts: false` et les polices actuelles sont conservées.
+
+Si le résultat indique `fontsourcePaused: true`, certains relevés du premier contrôle peuvent manquer. Seuls les téléchargements et les mises à jour depuis Fontsource sont suspendus. Les polices et les documents restaurés restent utilisables.
+
+Des enregistrements créés après la sauvegarde peuvent manquer. Si aucune trace ne subsiste pour une version d’un fichier, le prochain téléchargement validé par le contrôle comptera comme le premier. Toutes les empreintes conservées doivent toujours correspondre.
+
+Dans l’administration, ouvrez [Polices](/admin/fonts/) et vérifiez les fichiers conservés ou exécutez `n624-latex admin system preview-fontsource`. Après un contrôle réussi, confirmez une seule fois dans la même interface. En ligne de commande, utilisez `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` avec le jeton reçu. Tout écart bloque la confirmation.
 
 `BACKUP_INPUT_UNAVAILABLE` — La tâche a été annulée car ses données d’entrée ne figuraient pas dans la sauvegarde.
 

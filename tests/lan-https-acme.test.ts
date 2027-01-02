@@ -179,6 +179,83 @@ describe("local-key ACME issuance", () => {
       else acme.axios.defaults.adapter = previous;
     }
   });
+  it("orders without a replacement only when the certificate was already replaced", async () => {
+    const f = await fixture();
+    const requested: (string | undefined)[] = [];
+    const createOrder = f.client.createOrder.bind(f.client);
+    let code = "ACME_ALREADY_REPLACED";
+    f.client.createOrder = (data) => {
+      requested.push(data.replaces);
+      return data.replaces
+        ? Promise.reject(Object.assign(new Error("refused"), { code }))
+        : createOrder(data);
+    };
+    const options = { ...issueOptions(f), replaces: "aaaa.bbbb" };
+    const result = await issueLanHttpsCertificate(options);
+    expect(result.certificate).toBe(f.certificate);
+    expect(requested).toEqual(["aaaa.bbbb", undefined]);
+    requested.length = 0;
+    code = "ECONNRESET";
+    await expect(issueLanHttpsCertificate(options)).rejects.toThrow(
+      /issuance failed/,
+    );
+    expect(requested).toEqual(["aaaa.bbbb"]);
+  });
+  it.each([
+    [404, "malformed", "ACME_NOT_FOUND"],
+    [409, "alreadyReplaced", "ACME_ALREADY_REPLACED"],
+    [404, null, undefined],
+    [403, "unauthorized", undefined],
+  ])(
+    "identifies an ACME %i %s answer through the actual pinned client",
+    async (status, type, code) => {
+      const f = await fixture();
+      const session = await createLanHttpsAcmeSession({
+        directoryUrl: "https://acme.example.test/directory",
+        accountKey: f.accountKey,
+        accountUrl: "https://acme.example.test/account",
+      });
+      const previous = acme.axios.defaults.adapter;
+      acme.axios.defaults.adapter = (config) => {
+        const nonce = config.method === "head";
+        const directory = config.url === "https://acme.example.test/directory";
+        return Promise.resolve({
+          config,
+          status: nonce || directory ? 200 : status,
+          statusText: "fixture",
+          headers: nonce ? { "replay-nonce": "fixture-nonce" } : {},
+          data: directory
+            ? { newNonce: "https://acme.example.test/nonce" }
+            : nonce
+              ? ""
+              : type
+                ? {
+                    type: `urn:ietf:params:acme:error:${type}`,
+                    detail: "private provider diagnostic",
+                  }
+                : "<html>Not found</html>",
+        });
+      };
+      try {
+        const error: unknown = await session
+          .getOrder({
+            status: "pending",
+            url: "https://acme.example.test/order/1",
+            finalize: "https://acme.example.test/finalize/1",
+            authorizations: [],
+            identifiers: [],
+          })
+          .catch((reason: unknown) => reason);
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error & { code?: string }).code).toBe(code);
+        if (code)
+          expect((error as Error).message).not.toContain("private provider");
+      } finally {
+        if (previous === undefined) delete acme.axios.defaults.adapter;
+        else acme.axios.defaults.adapter = previous;
+      }
+    },
+  );
   it("constructs a bounded real ACME client without making a network request", async () => {
     const accountKey = generateKeyPairSync("ec", {
       namedCurve: "prime256v1",

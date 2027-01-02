@@ -4,10 +4,10 @@ category: AI i MCP
 title: Połączenia z usługami AI (Własny serwer)
 description: Połącz ChatGPT lub Claude z własnym serwerem Renderer i zarządzaj dostępem.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "7d83dca01e51"
-translatedFrom: "8ed97135de9f"
+revision: "085f2ac69d6b"
+translatedFrom: "5e0ebbb6d12c"
 ---
 
 Ten poradnik opisuje łączenie się z własnym serwerem przez publiczną bramę. [Połączenia z usługami AI (Ta strona)](/pl/docs/mcp/)
@@ -53,7 +53,7 @@ Upewnij się, że możesz otworzyć Renderer, np. w sieci lokalnej lub przez VPN
 
 1. Na prywatnym serwerze administrator musi zarejestrować i uruchomić agenta, który łączy się z bramą. Wybierz **Pobierz kod połączenia**.
 2. Zaloguj się do Renderera i otwórz **Połączenia z usługami AI** w menu konta. Jeśli nie ma takiej opcji, dodaj `/oauth/relay` na końcu adresu serwera i otwórz ten adres. Wpisz osiem cyfr w polu **Kod połączenia** i wybierz **Dalej**. Domyślnie masz pięć minut na zatwierdzenie dostępu od otwarcia strony zgody. Po tym czasie kod wygasa.
-3. Sprawdź aplikację i uprawnienia. Wybierz **Zezwól na dostęp**, a w pierwotnej przeglądarce **Sprawdź zatwierdzenie**.
+3. Sprawdź aplikację i uprawnienia. Wybierz **Zezwól na połączenie**, a w pierwotnej przeglądarce **Sprawdź zatwierdzenie**.
 
 ### Uprawnienia {#権限}
 
@@ -63,6 +63,7 @@ Domyślne uprawnienia to `mcp:read` i `mcp:render`.
 - **Tworzenie, edycja i konwersja dokumentów** (`mcp:render`) — Aplikacja może też dodawać i usuwać pliki w dokumencie.
 - **Zezwól na zatrzymywanie konwersji** (`mcp:cancel`) — Może zatrzymywać konwersje oczekujące i trwające.
 - **Zezwól na usuwanie projektów i wyników konwersji** (`mcp:delete`) — Może też usuwać rewizje, zmieniać okres przechowywania wyników i wybierać wersję końcową.
+- **Zezwól na pobieranie i rejestrowanie osobistych czcionek** (`mcp:fonts:prepare`) — Aplikacja może wyszukiwać czcionki w Google Fonts i innych źródłach oraz dodawać je do użytku osobistego. Jeśli nie zaznaczysz tej opcji, powiązane narzędzia nie pojawią się na liście. Opcja jest domyślnie wyłączona. [Zmiany uprawnień od v1.12.2 Stable](/pl/docs/updates/#permission-changes)
 
 W Rendererze osobno zezwól na anulowanie zadań i usuwanie zapisanych projektów oraz wyników. Obie opcje są domyślnie wyłączone. Usuwanie wymaga prawa do odczytu lub renderowania, które możesz nadać jednocześnie. Połącz się ponownie, aby dodać uprawnienia. Lista zawiera tylko dozwolone narzędzia. Jeśli jest nieaktualna, odśwież ją w aplikacji.
 
@@ -70,7 +71,7 @@ W przypadku starszych wersji Renderer przez HTTPS brama pokazuje niezaznaczone p
 
 Jeśli pojawi się prośba o wybór uprawnienia, wróć i wybierz jedno. Przy połączeniu kodem przez starszego agenta Renderer pokazuje domyślnie niezaznaczone pole anulowania tylko na prośbę aplikacji. W ten sposób nie można zezwolić na usuwanie.
 
-Na bramie sprawdź **Serwer**, **Konto** i **Uprawnienia**. Wybierz **Potwierdź połączenie**.
+Na bramie sprawdź **Serwer**, **Konto** i **Uprawnienia**. Jeśli brakuje adresu lub nazwy konta, rozwiń wpis i sprawdź identyfikator. Jeśli wszystko się zgadza, wybierz **Zezwól na połączenie**.
 
 **Pierwsza wiadomość do sprawdzenia połączenia**
 
@@ -106,6 +107,7 @@ Brama przechowuje dane połączeń, identyfikatory kont, nazwy wyświetlane udos
 
 ## Rozwiązywanie problemów {#接続できないとき}
 
+- Jeśli po zalogowaniu przez HTTPS otworzą się jednocześnie dwie identyczne strony potwierdzenia, potwierdź połączenie tylko na jednej z nich.
 - **Nie udało się zweryfikować połączenia z Rendererem** — Sprawdź publiczny adres HTTPS, wersję Renderera i ustawienia przekazywania, a następnie spróbuj ponownie.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Poproś administratora o aktualizację agenta i Renderera.
 - `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — Import jest wyłączony. Poproś administratora o jego włączenie. [Załączniki w ChatGPT](/pl/docs/self-hosting/#chatgpt-attachments)

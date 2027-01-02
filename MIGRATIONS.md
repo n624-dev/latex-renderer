@@ -512,6 +512,52 @@ Upgrade the admin web app and all Admin API instances together. Owners with an o
 
 Migration 063 adds a nullable `jobs.requeued_at` and a queue index. Existing Jobs keep their original queue times. A recovered Job waits from the time it returns to the queue. Earlier Workers ignore the new time. Upgrade Workers together and restore the matching pre-upgrade database and storage to downgrade.
 
+## Migration 064: Font registration evidence
+
+Upgrade the published v1.12.x database (schema 063) through the latest migration. Each migration commits separately. If an upgrade of this release is interrupted, retry the same release with the ledger intact. A partially upgraded database is ineligible for backup or guided restore. After startup, check the complete ledger, integrity, foreign keys, saved selections and storage inventory.
+
+If startup or preflight reports an incompatible font format from a development build, stop the services. The old development migrations 064–070 and an unpublished 072 with a per-target Debian history stored different font records under overlapping migration numbers. Retrying will not convert them. Keep the database and original files intact. Do not edit the migration history, delete tables or overwrite the existing directory. Restore a verified v1.12.x database (schema 063) and its original files from the same backup into a separate directory. Verify the copy before upgrading it. If the backup is unavailable, keep the services stopped and ask the administrator to locate a matching recovery point.
+
+The [font evidence migration](docs/font-supply-contract.md#registration-evidence-and-recovery) adds an empty table and a view. Existing declarations, shares, charges and pins stay in place. Upgrade the services together after a verified backup, restore rehearsal and private-copy preflight. Earlier releases reject this schema. Keep `rollbackCompatible` false and restore the matching pre-upgrade release, database and storage together.
+
+## Migration 065: Font update references
+
+The [font update migration](docs/font-supply-contract.md#font-update-records) creates empty target, operation and registration reference tables. The operation stores the [preparation flag and deadline](docs/font-supply-contract.md#hidden-registration-and-selection-b16). A view lists staged members and a trigger guards publication. This migration does not authorize updates. Published fonts, charges and saved selections stay intact.
+
+Start from the verified v1.12.0 database at schema 063 and matching storage. Rehearse restore and run preflight on a private copy. Upgrade the application, cleanup, backup and restore tools together. Retry interrupted startup on the same release. Check the ledger, integrity, foreign keys, inventory and saved selections after startup. Keep `rollbackCompatible: false`. To return to the earlier release, restore its verified database and storage together.
+
+## Migration 066: Fontsource file pins
+
+The [Fontsource migration](docs/font-supply-contract.md#fontsource-snapshots-and-recovery) creates an empty `fontsource_pins` table and a single `fontsource_continuity` row in one transaction. Guards prevent replacing, changing or deleting a pin. A `lockdown_generation` setting written by `host-restore` on v1.12.0 starts the new generation paused. No pins are inferred from registrations or files. The migration preserves saved selections and grants no download permissions.
+
+Upgrade the services and backup and restore tools together after a verified backup, restore rehearsal and private-copy preflight. Retry interrupted startup on the same release. Earlier releases reject the schema. Keep `rollbackCompatible` false and restore the verified pre-upgrade release, database and storage together. A snapshot cannot recover pins first recorded after it was taken.
+
+## Migration 067: Font preparation claims
+
+The [B11 migration](docs/font-supply-contract.md#durable-b11-handoff) creates empty claim, API epoch and single-use approval tables with indexes for pending quota and live approvals. A released hold records whether it was exchanged for staging charges. The upgrade from published schema 063 leaves registrations, files and selections unchanged. Check the ledger, integrity, foreign keys and [backup inventory](deploy/scripts/backup-boundary.mjs) after migration. A restored row cannot recreate the issuing process. Earlier snapshots lack later claims.
+
+The empty `font_preparation_commits` table records [offline private registration](docs/font-supply-contract.md#offline-private-registration) separately from inspection. Preparation, operation, request and Local reference hashes are unique. The backup boundary checks its structure. No existing registration is backfilled. Restore and production retention are unchanged.
+
+The [offline dispatch adapter](packages/database/src/font-preparation-dispatch.ts) spends an exchanged claim once. The temporary row holds the request UUID, API epoch, database generation, deadlines, ordered load metadata and at most one Worker lease. The nullable [browser session binding and expiry](docs/font-preparation-session.md) must appear together. Their fixed lifetime is at most 15 seconds. Heartbeats cannot extend it. The backup inventory checks both columns and the revocation trigger.
+
+The issuing API retains the row until it consumes the approval and deletes the request in one transaction. Cancellation, failure and epoch replacement discard the request and revoke any open approval. A snapshot adds no staging files or inspection authority. The [offline fixture](tests/font-preparation-load.test.ts) supplies receipt delivery. Production dispatch and collection remain disconnected.
+
+Restore leaves the archived rows intact. A changed lockdown generation or database file identity immediately blocks reuse. On the first writable offline API start, `startPreparationApi` runs `purgePreparationDispatches` in the epoch transaction. It deletes expired and stale requests across issuers, revokes their open approvals and preserves the spent claims. Live requests from other APIs remain valid. The [restore tests](tests/server-restore.test.ts) cover guided restore and manual extraction.
+
+Take a WAL-consistent backup, rehearse restore and run the private-copy preflight before upgrading services and backup tools together. Retry interrupted startup on the same release. Earlier releases reject this schema. Keep `rollbackCompatible` false and restore the verified pre-upgrade release, database and storage together.
+
+## Migration 068: Font storage inventory
+
+The [storage inventory](docs/font-supply-contract.md#registration-evidence-and-recovery) exposes all roles for each registration to backup, restore and cleanup. Legacy rows keep their original file. The view adds no files or implied grants.
+
+Take a WAL-consistent backup, rehearse restore and run the private-copy preflight. Upgrade services, backup, restore and cleanup together. Retry interrupted startup on the same release and check the migration ledger, integrity, foreign keys and file inventory. Earlier binaries reject the schema. Keep `rollbackCompatible` false and recover the verified pre-upgrade release, database and storage together.
+
+## Migration 069: Font generation retention
+
+The [B19 observer](docs/font-supply-contract.md#b19-final-reference-accounting) uses an empty observation table, triggers that discard observations when references return. Two empty [history tables](docs/font-supply-contract.md#retired-generation-history) preserve retired successes and their ordered registration declarations without adding storage references. Saved selections, files and cleanup policies stay unchanged. No elapsed time is inferred on upgrade, restart or restore. Retirement requires [publication and verification of the same archive](docs/font-fetch.md#retirement-and-rollback) in the current generation and confirmation that the backup creator finished reading fonts.
+
+Take a WAL-consistent backup, rehearse restore and run the private-copy preflight. Deploy matching services, backup, restore and cleanup tools together. Retry interrupted startup on this release. Verify the migration ledger, integrity, foreign keys, saved selections and full storage inventory. Earlier binaries reject this schema. Keep `rollbackCompatible` false and recover the verified pre-upgrade release, database and storage together.
+
 ## Migration 056: Sign-in requests
 
 Migration 056 adds `sign_in_requests` and `sign_in_limits`, both empty, and a
@@ -617,3 +663,42 @@ This release changes administrative HTTP routes but does not require an addition
 - Stop consuming the removed `user.unlocked` and `api_key.deleted` audit actions. Use `user.enabled`, `user.disabled`, and `api_key.revoked`.
 
 Both removed routes now return HTTP 404. Update administrative clients before deploying this release; there is no temporary compatibility alias because the old names misrepresented the persisted state transition.
+
+## Migration 070: Font family members
+
+Migration 070 preserves registration order, IDs, existing pins and sealed retirement records. A verified family operation can bind up to 64 files at positions 0 through 63. A removal records the last target revision so an explicit re-add can reuse an identical source version without reviving old IDs. Existing single-file targets keep their original checks. New local group imports retain their ordered member IDs in `font_local_members`. Existing uploads stay independent.
+
+Verify the database and storage backup before upgrading. Upgrade the services, Worker and backup tools together. Retry interrupted migration on this release. Keep `rollbackCompatible` false. To downgrade, restore the verified pre-upgrade database and storage with the previous release. The migration preserves existing [download permissions](ADMIN_GUIDE.md#external-font-permissions).
+
+## Migration 071: Font intake
+
+Local OTC imports retain their original spelling in `font_collection_names` alongside the registered TTC name. Existing registrations require no renaming or backfill. Back up the complete database with its original font files. Restore them together and check the registration evidence before resuming updates.
+
+`font_google_index` holds one replaceable public index. A reader checks its age, checksum and tree contents before reuse. This migration does not start downloads or change permissions.
+
+## Migration 072: Debian font releases
+
+The new `font_debian_releases` table starts empty. Each Debian codename retains its highest accepted signed Release date in Unix milliseconds and the SHA-256 of its authenticated payload. Changing the signing key, suite or architecture does not clear the record. Triggers guard the release history against deletion and rollback. No network request or permission change is involved.
+
+Upgrade the services, Worker and backup tools together. Retry an interrupted migration on the same release. Back up the full database and matching storage. Restore them together. Use the previous release with its matching pre-upgrade backup for a downgrade. Before allowing Debian intake after a restore or first upgrade, set `minimumReleaseDate` from an independent trusted record. A backup cannot account for later acceptances. The later of the stored and configured dates applies. At the stored date the digest must also match.
+
+## Migration 073: Font source observations
+
+The empty `font_fetch_observations` table retains hashes of provider identities,
+artifacts and inspection results across restarts. It does not grant access
+or start transfers. Keep the table with the database and matching font files
+through backup and restore. Before resuming intake, check for newer observations
+missing from the backup. Upgrade the API, Worker and backup tools together.
+For a downgrade restore the verified pre-upgrade database and storage together.
+
+## Migration 074: Font family lookups
+
+The empty `font_family_lookups` table binds each new external generation to
+its [provider search key](docs/font-fetch.md#provider-lookup-after-restart)
+and verified observations. The migration starts no downloads and infers no
+identifiers for existing groups. Keep all lookup records with the database,
+including those for retired generations. Restore the matching verified
+database and storage together. A failed integrity check requires a matching
+backup. Upgrade the API, Worker and backup tools together. Retry interrupted
+startup on this release. To downgrade, restore the verified pre-upgrade
+database and files with the corresponding release.

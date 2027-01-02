@@ -4,10 +4,10 @@ category: Selbsthosting
 title: Einrichtungsassistent für den Server
 description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf einem vorbereiteten Server im Browser oder Terminal.
 navOrder: 64
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.4.0"
-revision: "49655028dc53"
-translatedFrom: "2d7dc3f7b833"
+revision: "2545af0e2c72"
+translatedFrom: "7d08ec0dafc0"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -50,6 +50,18 @@ Standardmäßig für Access aktiviert und für OIDC deaktiviert. `authentication
 
 Wenn der Assistent meldet, dass er nicht ins Auditprotokoll schreiben konnte, prüfen Sie das Ergebnis des Vorgangs. Eine bereits angewendete Änderung bleibt wirksam.
 
+Öffnen Sie auf einem bestehenden Standalone-Server **Vom Assistenten verwaltete HTTPS-Konfiguration aktualisieren** in der Browserübersicht oder im Terminalmenü. Für eine nachweislich verwaltete, dedizierte Nginx-Konfiguration können Sie Updates aus- und wieder einschalten. Eine ältere Datei ohne Verwaltungseintrag erfordert eine exakte Übereinstimmung und eine einmalige Bestätigung durch den Administrator. Bestätigen Sie nur, wenn Sie die Datei nicht selbst verwalten. Die Einstellung gilt für künftige Updates. Die aktive Nginx-Konfiguration bleibt unverändert.
+
+[Admin Web](/admin/system/) — **HTTPS-Konfiguration verwalten**
+
+`n624-latex admin system status --json` zeigt den Status der HTTPS-Verwaltung. Kann der Update-Dienst den aktuellen Stand nicht prüfen, erscheint `unavailable`. `managed` allein erlaubt keine automatischen Updates. Verwalten Sie eigene Proxys weiterhin separat.
+
+- Richtlinie auf dem Server prüfen — `sudo n624-latex server config ingress-policy status --format text`
+- Nach abgebrochener Einrichtung prüfen — `sudo n624-latex server config status`
+- Nur bei nötiger Wiederherstellung der Einrichtung — `sudo n624-latex server config recover`
+
+Bei ausstehendem Neuladen oder widersprüchlichen Einträgen halten Sie an und bewahren Sie die Daten zur lokalen Prüfung auf.
+
 ## Unterbrochene Änderungen prüfen {#中断した変更を確認する}
 
 - Bricht die Verbindung nach Beginn der Anwendung ab, prüfen Sie zuerst das Ergebnis desselben Vorgangs.
@@ -66,6 +78,10 @@ sudo /usr/bin/n624-latex server setup --cui
 
 Die Ersteinrichtung zeigt Voraussetzungen und freien Speicher. Sie können den Agenten registrieren oder diesen Schritt überspringen. Auf installierten Servern können Sie Status und Wiederherstellung nach Updates prüfen, den Agenten verwalten oder die lokale Wiederherstellung wählen. Prüfen Sie vor `APPLY` das Ziel. Der Widerruf aller externen Schlüssel deaktiviert auch Render-Schlüssel. Gründe und Ergebnisse finden Sie in `n624-latex admin` unter `tex` → `history`.
 
+Im Terminal können Sie bei `config apply`, Änderungen am HTTPS-Relay und beim Wechseln oder Entfernen von Ticketschlüsseln `--approval` weglassen. Prüfen Sie den Plan und bestätigen Sie mit `y`. Geben Sie bei `restore apply` den genauen Sicherungsnamen ein.
+
+Nach einer Unterbrechung wählen Sie im Wiederherstellungsmenü `RECOVER` und geben zur Bestätigung `RECOVER` ein. Das geht auch ohne Archivliste.
+
 ### Nicht interaktive Einrichtung {#non-interactive-server-settings}
 
 Verwenden Sie die Befehle für die Ersteinrichtung mit eigenem HTTPS oder Cloudflare und für Änderungen an Anmeldung, Veröffentlichung, Grenzwerten und Leerlauf. Prüfen Sie das Schema sowie Änderungen und Auswirkungen in der Vorschau. Setzen Sie `approval` auf die zurückgegebene ID und wiederholen Sie dieselbe Änderung.
@@ -79,6 +95,16 @@ sudo n624-latex server config apply --scope existing --approval "$approval" --se
 ```
 
 Standard ist JSON. Für Tabellen verwenden Sie `--format text`. Die Exitcodes sind 0 für Erfolg, 2 für ungültige Eingaben oder Freigabe, 3 für Authentifizierung oder Berechtigung, 4 für einen Fehler und 5 für erforderliche Wiederherstellung. Prüfen Sie nach einer Unterbrechung `server config status` und nutzen Sie bei Bedarf `server config recover`. Bereiten Sie den Eigentümer vor einem Anmeldewechsel mit `server auth prepare-owner` vor. Geben Sie Geheimnisse über die Standardeingabe oder private Dateien ein. [Ersteinrichtung, private Eingaben und JSON-Referenz](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Anmeldung interaktiv wiederherstellen {#interactive-auth-recovery}
+
+Mit `server auth oidc status` prüfen Sie den OIDC-Status. Im Terminal bestätigt `server auth oidc confirm --owner-id ID` eine neue Anmeldung des Inhabers. Mit `server auth oidc discard` löschen Sie die vorherige lokale Kopie. Widerrufen Sie ein offengelegtes Geheimnis sofort beim Anbieter. Löschen Sie die gespeicherte lokale Kopie.
+
+[`sudo n624-latex server auth return`](https://github.com/n624-dev/latex-renderer/blob/main/docs/authentication-cutover.md#return-to-a-previous-sign-in-method)
+
+Verwenden Sie ein privates Root-Terminal ohne Aufzeichnung. Schalten Sie für OIDC vorab die Protokollierung von Inhalten, Abfrageparametern, Headern und Antworten am Netzrand aus. Geben Sie `POLICY` für die vorherige Anmelderichtlinie oder `RETAINED` für das bestätigte vorherige OIDC-Geheimnis ein. Die Eingabe bleibt verborgen. Vor der Freigabe bricht `Ctrl+C` ab.
+
+**OIDC**  Öffnen Sie `/login/recovery/` auf der vertrauenswürdigen öffentlichen Website in einem privaten Fenster. Prüfen Sie HTTPS-Host und Port vor Eingabe des Einmalcodes und die Anbieteradresse vor der Anmeldung.
 
 ### Warteschlangengrenze im laufenden Betrieb ändern {#稼働中のキュー上限を変更する}
 
@@ -95,7 +121,7 @@ Mit diesem Befehl heben Sie die Überschreibung auf und stellen den Host-Standar
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-[Einstellungen](/admin/settings/) → **Maximale Warteschlangenlänge** → **Bearbeiten**. Zum Aufheben wählen Sie **Host-Standardwert wiederherstellen**, geben einen Grund ein und bestätigen. Setzen und Aufheben erfordern Schreibzugriff auf die Admin-API. Nur Eigentümer dürfen eine Grenze erhöhen.
+[Einstellungen](/admin/settings/) → **Limit für wartende Aufträge** → **Bearbeiten**. Zum Aufheben wählen Sie **Host-Standardwert wiederherstellen**, geben einen Grund ein und bestätigen. Setzen und Aufheben erfordern Schreibzugriff auf die Admin-API. Nur Eigentümer dürfen eine Grenze erhöhen.
 
 Öffnen Sie unter Verwaltung → Benutzer den Eintrag **Nutzung und Limits**. Dort sehen Sie den belegten Speicher, offene Aufträge, die Limits und ihre Herkunft. Nur Eigentümer dürfen Limits erhöhen, auch durch Zurücksetzen. Beim Senken bleiben Dateien und angenommene Aufträge erhalten. Die eigenen Limits stehen unter Speicher und in `n624-latex projects storage <project-id>`.
 
@@ -177,6 +203,8 @@ Die [Seite „System“](/admin/system/) zeigt, ob die Begrenzung aktiv ist. Nur
 - **Zu ändernde Daten** — Umwandlungsergebnisse (`outputs`) / Eingabedateien (`sources`)
 - **Gilt für** — Einen Benutzer (`--user <user-id>`) / Alle Benutzer
 
+In der Verwaltung nach dem Namen suchen und den Benutzer auswählen.
+
 In der Verwaltung können Sie eine Seite unverändert überspringen. Nur die gezählten Fristen auf dieser Seite werden verkürzt. Wenn sich die Daten ändern, prüfen Sie dieselbe Seite erneut und bestätigen Sie den neuen Plan.
 
 ```sh
@@ -204,6 +232,8 @@ n624-latex server config preview --set operator.allowProjectArtifactPinning=allo
 API / JSON / `.env` — `deny=0`, `allow=1`, `timed=1`, `final=2`, `individual=3`, `latest=4`, `all=5`.
 
 Unter [Einstellungen in der Administration](/admin/settings/) können Sie die geltenden Einstellungen und eine Vorschau der Änderungen einsehen. Auf der Kommandozeile geht das mit `n624-latex admin system config preview <key> [value]`. Stellen Sie die Aufbewahrung für einmalige Ergebnisse, Projektergebnisse und einmalige Quellen getrennt ein. Neue Aufträge übernehmen die Einstellungen bei der Annahme. Auch Entwurfsvorschauen speichern die Einstellungen bei der Annahme. Gilt für neu angenommene Aufträge. Für ältere Einträge ohne gespeicherten Wert verwendet die Bereinigung den Standardwert des Hosts. Siehe [Aufbewahrung und Schutz laufender Downloads](/de/docs/api/#render-retention).
+
+Bei einer Aufbewahrungsdauer in Stunden geben Sie für 14 Tage 336 ein. Wählen Sie vor dem Speichern **Änderungen prüfen**.
 
 ### Ältere Versionen und manuelle Installationen {#旧版-手動配置の場合}
 
@@ -242,9 +272,25 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 
 Wiederherstellung ausstehend — `sudo n624-latex server config recover`
 
+## Schriftarten und Voraussetzungen {#font-status}
+
+Auf einem eingerichteten Server finden Sie unter **Schriftarten und Voraussetzungen** im Terminalmenü Hinweise zur Prüfung.
+
+**Als Administrator anmelden → [Schriftarten](/admin/fonts/) → Externe Schriftarten**
+
+Downloads und der Zugriff für normale Benutzer sind auch auf bestehenden Servern standardmäßig deaktiviert. Nur Google Fonts ist vorausgewählt. Das Speichern startet weder Downloads noch automatische Updates. Auch bei deaktivierten Downloads können Sie Dateien hinzufügen.
+
+Wählen Sie die Quellen aus, erlauben Sie Downloads und speichern Sie die Einstellungen. Erlauben Sie Downloads für normale Benutzer separat.
+
+Im Browser ist Fontsource nur für Administratoren verfügbar. In MCP können auch normale Nutzer mit Downloadberechtigung bei der Suche Fontsource wählen. Nach einer Wiederherstellung sind beide Wege bis zur Prüfung gesperrt.
+
+[Eigene Updateziele und Verlauf prüfen](/de/docs/updates/#font-updates)
+
 ## Benachrichtigungsversand {#notification-delivery}
 
 Der Versand ist standardmäßig deaktiviert. Nach der Installation kann der Serverinhaber im Browser oder Terminal Ereignisse je Ziel auswählen, speichern und einen Test senden. Verwenden Sie HTTPS mit einem HMAC-Schlüssel von mindestens 32 Zeichen oder SMTP. Wählen Sie für SMTP TLS ab Verbindungsbeginn (meist Port 465) oder STARTTLS (meist Port 587).
+
+Wählen Sie jedes Schriftereignis einzeln aus. Namen persönlicher Schriften, Dateien, Dokumente und Projekte werden nicht gesendet.
 
 Ereignisse auswählen. Alle Zielfelder leer lassen, um das Ziel zu behalten. Ändern oder Deaktivieren löscht wartende Nachrichten. Bleibt das Ziel gleich, werden nur wartende Nachrichten zu abgewählten Ereignissen gelöscht.
 
@@ -255,6 +301,22 @@ Ein Test in der Warteschlange wurde vom Server angenommen. Prüfen Sie den Einga
 Ändern sich während der Prüfung das gespeicherte Ziel oder die Ereignisse dieses Kanals, bricht der Assistent das Speichern, Deaktivieren oder Testen ab. Öffnen Sie den Benachrichtigungsversand erneut und prüfen Sie die aktuellen Einstellungen.
 
 Der Server meldet Beginn und Ende einer Störung und versucht den Versand bis zu fünfmal. Inhaber können Fehler und Warteschlange prüfen, die Einstellungen korrigieren und einen Test senden.
+
+**Webhook (JSON)**
+
+| Feld | Bedeutung |
+| --- | --- |
+| `id` | Ereignis-ID |
+| `kind` | Benachrichtigungstyp |
+| `state` | Status |
+| `severity` | Schweregrad |
+| `time` | Zeitpunkt |
+| `text` | Nachricht |
+| `link` | Link zu Benachrichtigungen |
+| `backupFailure` | [Fehlergrund (optional)](/de/docs/backups/). Beispiel — `data_growth` (Die Datenmenge nahm während der Sicherung zu) |
+| `nextBackupAt` | Nächste automatische Sicherung (UTC, optional) |
+
+Die letzten beiden Felder sind nur bei `backup_failed` im Status `opened` möglich.
 
 ```sh
 sudo n624-latex server notifications status

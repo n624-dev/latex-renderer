@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { validateSiteCatalogs } from "../apps/admin-web/src/site-messages.js";
 import { describe, expect, it } from "vitest";
 import { displayLocales } from "../packages/shared/src/locale.js";
@@ -62,9 +64,7 @@ describe("official site policies", () => {
         expect(html).toContain(
           `<title>${title[lang]} | LaTeX Renderer</title>`,
         );
-        expect(html).toContain(
-          lang === "ja" ? "2026年12月26日" : "December 26, 2026",
-        );
+        expect(html).toContain(lang === "ja" ? "2026/12/26" : "12/26/2026");
         expect(html).toContain(`<link rel="canonical" href="${canonical}">`);
         expect(html).not.toMatch(/Proposed|確認事項|operator to confirm/);
         expect(html).toContain("contact@n624.jp");
@@ -194,14 +194,31 @@ describe("public web static build", () => {
       fontPaths,
     );
     const localPaths = new Set<string>();
+    const versioned = paths.filter((path) =>
+      /(?:^|\/)assets\/[a-f0-9]{24}\//.test(path),
+    );
+    expect(versioned).toHaveLength(5 + displayLocales.length);
+    for (const path of versioned) {
+      const original = path.endsWith("/favicon.svg")
+        ? "favicon.svg"
+        : path.replace(/assets\/[a-f0-9]{24}\//, "assets/");
+      const content = String(assets.get(original));
+      expect(assets.get(path)).toBe(content);
+      expect(path).toContain(
+        createHash("sha256").update(content).digest("hex").slice(0, 24),
+      );
+      localPaths.add(path);
+    }
     expect(assets.get("_headers")).toContain(
       "/assets/styles.css\n  ! Cache-Control\n  Cache-Control: public, max-age=60, must-revalidate",
     );
     for (const locale of displayLocales) {
       const html = String(assets.get(`${locale}/docs/index.html`));
       const index = /data-index-url="\/([^"]+)"/.exec(html)?.[1] ?? "";
-      expect(index).toMatch(/\?v=[a-f0-9]{24}$/);
-      expect(index.split("?")[0]).toBe(`${locale}/assets/docs-search.json`);
+      expect(index).toMatch(/\/assets\/[a-f0-9]{24}\/docs-search\.json$/);
+      expect(assets.get(index)).toBe(
+        assets.get(locale + "/assets/docs-search.json"),
+      );
       const guides = paths.filter((path) => path.startsWith(`${locale}/docs/`));
       expect(guides).toEqual(
         paths
@@ -273,7 +290,9 @@ describe("public web static build", () => {
       "openapi/renderer.openapi.yaml",
     ]);
     expect(assets.get("index.html")).toContain("Convert LaTeX to PDF");
-    expect(assets.get("index.html")).toContain('href="/favicon.svg"');
+    expect(assets.get("index.html")).toMatch(
+      /href="\/assets\/[a-f0-9]{24}\/favicon\.svg"/,
+    );
     expect(assets.get("favicon.svg")).toContain("<svg");
     expect(assets.get("ja/index.html")).toContain("LaTeXをPDFに変換");
     expect(assets.get("assets/login.js")).toContain("/auth/config");
@@ -291,6 +310,12 @@ describe("public web static build", () => {
       '"url":"/en/docs/web/"',
     );
     expect(assets.get("downloads/index.html")).toContain("0.2.0");
+    expect(assets.get("ja/downloads/index.html")).toContain(
+      '<h2 id="install">コマンドライン版をインストール</h2>',
+    );
+    expect(assets.get("en/downloads/index.html")).toContain(
+      '<h2 id="install">Install the command line client</h2>',
+    );
     expect(assets.get("downloads/windows/latest.zip")).toBe(bytes);
     expect(assets.get("downloads/client/latest.zip")).toBe(bytes);
     expect(assets.has("assets/admin.js")).toBe(false);
@@ -339,6 +364,45 @@ describe("public web static build", () => {
       ...directives(staticPolicy),
       "style-src": [expect.stringMatching(/^'nonce-/), "'self'"],
     });
+  });
+
+  it("only overrides the default for exact published immutable names", () => {
+    const files = createPublicStaticAssets({
+      ...distribution,
+      mcpbName: "client.mcpb",
+    });
+    const headers = String(
+      files.find((file) => file.path === "_headers")?.content,
+    );
+    const blocks = headers.trim().split(/\n\n+/);
+    expect(blocks.length).toBeLessThanOrEqual(100);
+    expect(headers).not.toContain("/assets/fonts/*");
+    const policy = "public, max-age=31536000, immutable";
+    const expected = files
+      .filter(({ path }) =>
+        /^assets\/(?:fonts\/[a-z0-9-]+\.[a-f0-9]{16}\.(?:woff2|css)|[a-f0-9]{24}\/[^/]+)$/.test(
+          path,
+        ),
+      )
+      .map(({ path }) => "/" + path)
+      .sort();
+    expect(
+      blocks.filter((block) => block.includes("immutable")).sort(),
+    ).toEqual(
+      expected.map(
+        (path) => path + "\n  ! Cache-Control\n  Cache-Control: " + policy,
+      ),
+    );
+    expect(expected).toContainEqual(expect.stringMatching(/\.woff2$/));
+    expect(expected).toContainEqual(expect.stringMatching(/\/fonts\/.*\.css$/));
+    for (const { path, source } of publicWebFontFiles) {
+      if (path.endsWith(".txt")) continue;
+      const hash = createHash("sha256")
+        .update(readFileSync(source))
+        .digest("hex")
+        .slice(0, 16);
+      expect(path).toContain("." + hash + ".");
+    }
   });
 
   it("defines explicit cache and security headers", () => {

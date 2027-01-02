@@ -1,3 +1,4 @@
+import { listBackupArchives } from "./backup-retention.mjs";
 import {
   lstat,
   mkdir,
@@ -13,6 +14,8 @@ import { syncDirectory, writeAtomic } from "./durable-storage.mjs";
 import { withInheritedMutationLock } from "./inherited-mutation-lock.mjs";
 import { restoreInProgress } from "./mutation-lock.mjs";
 import {
+  restoreAuthenticationSnapshot,
+  restoreOwnerMethods,
   inspectCurrent,
   optional,
   previewRestore,
@@ -58,6 +61,8 @@ async function record(host, name) {
       entry.units.every((unit) => host.units.includes(unit)) &&
       (entry.restoreFonts === undefined ||
         typeof entry.restoreFonts === "boolean") &&
+      (entry.fontsourcePaused === undefined ||
+        (entry.phase === "committed" && entry.fontsourcePaused === true)) &&
       Array.isArray(entry.original) &&
       entry.original.every((name) =>
         restoreTargets(entry.restoreFonts).targets.includes(name),
@@ -196,7 +201,12 @@ async function finish(host) {
   await host.complete?.();
   if (staged) await rmdir(work);
   await host.step?.("complete");
-  return { phase: entry.phase, approval: entry.approval };
+  return {
+    phase: entry.phase,
+    approval: entry.approval,
+    ...(entry.phase === "committed" &&
+      entry.fontsourcePaused === true && { fontsourcePaused: true }),
+  };
 }
 
 async function apply(host, work, candidate) {
@@ -214,9 +224,11 @@ async function apply(host, work, candidate) {
     units: await host.active(),
     original: [],
   };
+  await host.checkJournals();
   await mkdir(host.state, { mode: 0o700, recursive: true });
   await directory(host.state);
   await syncDirectory(dirname(host.state));
+  await restoreAuthenticationSnapshot(host, candidate.authentication);
   await save(host, entry);
   await host.stop(entry.units);
   await host.assertStopped();
@@ -241,6 +253,11 @@ async function apply(host, work, candidate) {
   const identities = {};
   for (const name of current.original)
     identities[name] = identity(await lstat(join(host.data, name)));
+  const { plan } = await restoreAuthenticationSnapshot(
+    host,
+    candidate.authentication,
+  );
+  restoreOwnerMethods(candidate.backup, plan, candidate.preview.ownerReadiness);
   await save(host, {
     ...entry,
     phase: "switching",
@@ -264,12 +281,19 @@ async function apply(host, work, candidate) {
   await save(host, {
     ...entry,
     phase: "committed",
+    ...(staged.fontsourcePaused && { fontsourcePaused: true }),
     original: current.original,
   });
 }
 
-export async function runRestore(host, { action, name, approval }) {
-  requireRestore(["preview", "apply", "recover"].includes(action));
+export function listRestoreArchives(host) {
+  return restoreOperation(host, { action: "list" });
+}
+export async function runRestore(host, request) {
+  requireRestore(["preview", "apply", "recover"].includes(request.action));
+  return restoreOperation(host, request);
+}
+async function restoreOperation(host, { action, name, approval }) {
   if (action === "apply")
     requireRestore(
       typeof approval === "string" && token.test(approval),
@@ -280,6 +304,9 @@ export async function runRestore(host, { action, name, approval }) {
     return await withInheritedMutationLock(lock, async () => {
       if (await optional(host.state)) await directory(host.state);
       if (action === "recover") {
+        // Recovery still owns its restore records and scratch directory. It
+        // must not require a usable backup or a fresh installation preflight.
+        await host.checkJournals();
         const result = await finish(host);
         // A kill while decrypting can precede the first durable transaction.
         if (result.phase === "idle" && (await optional(workspace(host)))) {
@@ -297,6 +324,11 @@ export async function runRestore(host, { action, name, approval }) {
       const previous = (await record(host, last))?.approval ?? null;
       const work = workspace(host);
       requireRestore(!(await optional(work)), "RESTORE_RECOVER");
+      await host.checkJournals();
+      if (action === "list")
+        return (await listBackupArchives(host.backups))
+          .filter((a) => a.bytes > 0)
+          .sort((a, b) => b.name.localeCompare(a.name));
       await mkdir(work, { mode: 0o700 });
       try {
         await host.step?.("scratch");

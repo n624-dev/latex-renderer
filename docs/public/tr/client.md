@@ -4,10 +4,10 @@ category: Kurulum
 title: CLI kurulumu
 description: CLI’yi Windows, macOS veya Linux’a kurun ve terminalden ilk PDF’nizi oluşturun.
 navOrder: 15
-updated: "2026-12-25"
+updated: "2027-01-01"
 since: "v1.0.0"
-revision: "016b3cc6d675"
-translatedFrom: "9936c39fd7c9"
+revision: "f3b9dc96d3ea"
+translatedFrom: "40e5ed11e42d"
 ---
 
 ## Desteklenen platformlar {#対応環境}
@@ -136,6 +136,8 @@ brew upgrade n624-dev/tap/n624-latex
 4. Homebrew paketini `brew uninstall n624-dev/tap/n624-latex` komutuyla kaldırın. Kayıtlı API anahtarınız korunur.
 
 ### İndirilebilir yükleyici ile kurulan istemciyi güncelleme {#配布インストーラー版の更新}
+
+Güncelleme sırasında Skill ve MCP tercihleriniz korunur. Bunları değiştirmek için `--skill-target` ve `--mcp-target` seçeneklerini kullanın.
 
 Şu komutu çalıştırın veya ilk kurulum komutunu yeniden çalıştırın.
 

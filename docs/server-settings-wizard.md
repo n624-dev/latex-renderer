@@ -58,11 +58,17 @@ node /opt/latex-renderer/current/deploy/scripts/server-setup.mjs --web --initial
 node /opt/latex-renderer/current/deploy/scripts/server-setup.mjs --web --ingress
 ```
 
+In existing installations the terminal menu shows the release’s
+fixed font update policy. Setup cannot authenticate an Admin account. For
+personal status, follow the [Admin instructions](../ADMIN_GUIDE.md#font-update-status)
+outside setup. Selecting an Owner for sign-in preparation has no effect on
+this display.
+
 Existing scope requires a configured database and healthy services. Choose
 Native Password, OIDC, Password and OIDC, or Access on a Cloudflare deployment.
 The wizard shows the applicable provider fields and checks whether an active
-Owner can sign in under the target policy. When preparation is required, enter
-the existing Owner's user ID and the target credential in the wizard. Applying
+Owner can sign in under the target policy. When preparation is required, select the existing Owner and enter the target credential.
+If the list is unavailable, enter the Owner's user ID. Applying
 runs Owner preparation first as a separate operation, then applies the settings.
 Preparation can remain committed if the switch fails. Use the Updater for
 code and image updates.
@@ -262,6 +268,22 @@ are printable 64-digit hex. Valid existing keys are preserved, never rotated to
 repair restore failures. Backup age identity/recipient must match. Owner
 creation uses the actual atomic SQLite bootstrap, not a parallel implementation.
 
+## HTTPS configuration updates
+
+On an installed standalone server, open **Update setup-managed HTTPS configuration**
+from the loopback Web overview or the terminal settings menu. The wizard checks
+the dedicated Nginx service and file before showing the available actions.
+An exact historical match without a record requires one administrator confirmation.
+You can also opt out without adopting the file. Leave independently managed
+files unconfirmed.
+
+Review the file, template version and action. Confirm in the dialog or type
+`APPLY` in the terminal. Each change uses a separate
+[ingress policy review](standalone-ingress.md#control-automatic-https-configuration-updates).
+The host rechecks the approval under the mutation lock. A changed configuration
+requires another review. The decision changes only the management record and
+audit log. It leaves Nginx running with its current configuration.
+
 ## Ticket signing keys
 
 On an installed host, open **Ticket signing keys** in Setup Web or the terminal wizard. The equivalent commands start with `sudo n624-latex server ticket-keys`.
@@ -287,11 +309,16 @@ requirements. `server recovery status` is for application update recovery.
 | `config schema`                                        | Setting names, types, units, ranges, defaults, applicable scopes and available LAN addresses                       |
 | `config list [--scope SCOPE]`                          | Current settings and their sources                                                                                 |
 | `config get NAME [--scope SCOPE]`                      | One setting by dotted name or EnvironmentFile name                                                                 |
+| `config ingress-policy status` | Checks whether setup can manage the dedicated HTTPS configuration |
+| `config ingress-policy preview ACTION` | Reviews `adopt`, `disable` or `enable` and returns the approval ID |
+| `config ingress-policy apply ACTION --approval ID` | Applies the reviewed policy to the same installation |
 | `config preview [--scope SCOPE] [CHANGES]`             | Local validation, diff, impact, warnings and an approval ID                                                        |
 | `config apply --approval ID [--scope SCOPE] [CHANGES] [--reason TEXT]` | Applies the approved candidate, or reports `unchanged`                                                             |
 | `config status`                                        | Pending setup work, service states, credential and Owner readiness, warnings, and the installed output mode       |
 | `config recover`                                       | Recovers the pending setup transaction. An initial transaction waiting on credentials requires the original inputs |
 | `auth prepare-owner [OPTIONS]`                         | Previews separate Owner preparation. Repeat with `--approval ID` to confirm it                                     |
+| `auth oidc status` | Reports current confirmation, previous secret presence and retention time only |
+| `auth return` | Starts a single private terminal review of a previous policy or retained OIDC secret |
 
 Add `--help` to a command for its options, required values and an example. Add
 `--format text` to any command, or to its help, for tables and `key: value`
@@ -464,6 +491,31 @@ client ID. The staged secret is bound to that pair. When enabling OIDC from a
 disabled legacy configuration with an unbound secret, stage it for the target
 pair first. Confirm sign-in and a representative render after cutover.
 
+### Local OIDC confirmation and discard
+
+Run `sudo n624-latex server auth oidc status` to read `currentConfirmed`,
+`present` and `since` (UTC or null). The following operations require a terminal
+for standard input and standard error. Only the result goes to standard output.
+
+- Start `sudo n624-latex server auth oidc confirm --owner-id ID` **before** a fresh
+  OIDC login by that existing owner. Within five minutes, verify the login,
+  press Enter and type `CONFIRM`. A retry for the same confirmed generation
+  returns `confirmed` without another login.
+- Use `sudo n624-latex server auth oidc discard` to remove only the retained
+  copy. Check the date and type `DISCARD`. The result is `discarded` or
+  `unchanged` if there was no copy. Revoke leaked secrets at the provider
+  immediately. Local discard cannot revoke them.
+
+Use Ctrl+C to cancel. These operations accept no secret, cookie or approval
+argument. See [OIDC recovery and retention](authentication-cutover.md#failure-interruption-and-restart).
+
+For a return, follow the [private terminal procedure](authentication-cutover.md#return-to-a-previous-sign-in-method)
+before running `sudo n624-latex server auth return`. Verify terminal privacy
+and edge logging first. The command accepts only `--format json|text` or help.
+Both formats require interactive approval. A completed return reports
+`status: "returned"`. After an interruption, inspect `server config status`
+before any retry.
+
 ### JSON results and exit codes
 
 With the default `--format json`, each invocation writes one JSON object to
@@ -479,7 +531,7 @@ transaction result. Failure returns `ok: false` and `error.code` and
 | Exit | Class                        | Error codes                                                                                                             |
 | ---: | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 |    0 | Success                      | Apply, unchanged, status, or completed recovery                                                                         |
-|    2 | Invalid input or approval    | `INVALID_INPUT`, `STALE_APPROVAL`, `UNSUPPORTED_DEPLOYMENT_MIGRATION`, `OWNER_ALREADY_PREPARED`, `ACTIVE_OIDC_PROVIDER`, `RETENTION_ALREADY_CONFIGURED`, `RETENTION_CONFIRMATION_REQUIRED` |
+|    2 | Invalid input or approval    | `INVALID_INPUT`, `STALE_APPROVAL`, `OIDC_TERMINAL_REQUIRED`, `OIDC_CANCELLED`, `RETURN_TERMINAL_REQUIRED`, `RETURN_CANCELLED`, `UNSUPPORTED_DEPLOYMENT_MIGRATION`, `OWNER_ALREADY_PREPARED`, `ACTIVE_OIDC_PROVIDER`, `RETENTION_ALREADY_CONFIGURED`, `RETENTION_CONFIRMATION_REQUIRED` |
 |    3 | Authorization or permissions | `PERMISSION_DENIED`, `OWNER_NOT_READY`, `AUTH_CREDENTIALS_NOT_READY`, `OIDC_SECRET_REQUIRED`, `OIDC_SECRET_PATH_MIGRATION_REQUIRED` |
 |    4 | Operation failed             | `OPERATION_FAILED`, `MUTATION_LOCK_BUSY`, `HOST_INVENTORY_UNAVAILABLE`, `OWNER_PREPARATION_COMMITTED`, `OWNER_PREPARATION_INDETERMINATE` |
 |    5 | Recovery required            | `RECOVERY_REQUIRED`                                                                                                     |

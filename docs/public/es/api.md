@@ -4,10 +4,10 @@ category: API
 title: API pública
 description: Envía un ZIP por HTTP, consulta el estado de la conversión y descarga el PDF.
 navOrder: 70
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "1dd3ecae7980"
-translatedFrom: "29265f569c35"
+revision: "b5d7d5a14116"
+translatedFrom: "ce91cc588729"
 ---
 
 ## Flujo de trabajo {#利用の流れ}
@@ -35,6 +35,7 @@ Envía todas las credenciales en la cabecera HTTP `Authorization: Bearer <TOKEN>
   - `render:draft:read` — Leer los metadatos y archivos del borrador compartido.
   - `render:draft:write` — Abrir, editar y guardar borradores compartidos.
   - `render:pdf:inspect` — Solicitar y leer inspecciones de PDF de los trabajos que pertenecen a esa clave.
+  - `render:fonts:prepare` — Local MCP solo podrá obtener y registrar las fuentes privadas del titular de la clave. Si no se marca la opción, la herramienta no aparecerá en la lista. También se requieren `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`. La rotación, las actualizaciones y la reconexión no añaden el permiso a las claves existentes. [Cambios de permisos desde v1.12.2 Stable](/es/docs/updates/#permission-changes)
 - **Tokens de corta duración (`uploadTicket` y `jobTicket`).** Se usan para subir el ZIP, consultar estado, cancelar, descargar archivos o eliminar un trabajo. Para cancelar o eliminar con un ticket renovado, la clave también necesita `render:create`.
 
 Selecciona expresamente, al emitir la clave, los permisos para leer o cambiar el estado del documento y para aplicar la limpieza de revisiones.
@@ -89,6 +90,7 @@ Los resultados marcados como `not_checked` no están verificados. La búsqueda d
 | `GET` | `/api/v1/environment/packages/search` | Buscar nombres de paquetes |
 | `GET` | `/api/v1/fonts` | Listar fuentes (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Comprobar fuentes necesarias (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/preparation` | Local MCP `prepare_personal_fonts` (`render:fonts:prepare` + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/import` | Importar un paquete de fuentes (Solo administradores, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/export` | Exportar un paquete de fuentes (Solo administradores, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts/diagnose` | Revisar el almacén de fuentes (Solo administradores, `render:fonts:share` + `render:fonts:write`) |
@@ -281,7 +283,7 @@ Para instrucciones de web y CLI, consulta [Obtener PDF, PNG y SVG](/es/docs/outp
 
 > [!DETAILS] Coordenadas y esquema de svg/manifest.json (schemaVersion 2)
 >
-> Los SVG se guardan como `svg/objects/math-NNNNNN.svg` o `tikz-NNNNNN.svg` con `Content-Type: image/svg+xml` y `Content-Disposition: attachment`. Si no coincide el número de objetos o hay contenido activo (referencias externas, scripts o atributos de eventos), falla el trabajo entero. `svg/manifest.json` establece las correspondencias. Las salidas nuevas usan siempre `schemaVersion: 2` y se mantiene la lectura de la versión `1`.
+> Los SVG se guardan como `svg/objects/math-NNNNNN.svg` o `tikz-NNNNNN.svg` con `Content-Type: image/svg+xml` y `Content-Disposition: attachment`. Si no coincide el número de objetos o hay contenido activo (referencias externas, scripts o atributos de eventos), falla el trabajo entero. `svg/manifest.json` establece las correspondencias. Las salidas nuevas usan siempre `schemaVersion: 2` y se mantiene la lectura de la versión `1`. Si no se extrae nada, `objects` es un arreglo vacío.
 >
 > - **Coordenadas (`coordinateSystem`).** `id` y `page` comienzan en 1. La unidad es el punto PDF (1/72 de pulgada), con origen en la esquina superior izquierda, eje x hacia la derecha e y hacia abajo.
 > - **Posición conocida (`placementStatus: "known"`)**
@@ -505,7 +507,7 @@ Las fuentes son privadas al subirlas. Solo los administradores pueden compartir 
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-Envía un archivo TTF/OTF/TTC de hasta 32 MiB a `POST /api/v1/fonts` como `application/octet-stream`. El límite de `licenseText` es 64 KiB.
+Envía un archivo TTF, OTF, TTC u OTC de hasta 32 MiB a `POST /api/v1/fonts` como `application/octet-stream`. El límite de `licenseText` es 64 KiB. El servidor registra el nombre original `.otc` y guarda el archivo como `.ttc`. Un conflicto de nombres detiene toda la importación. En todos los formatos se comparan los nombres finales sin distinguir mayúsculas y minúsculas.
 
 Usa un nombre de archivo ASCII de hasta 128 bytes, incluida la extensión.
 Envía una línea JSON en UTF-8, LF y los bytes de la fuente. Indica el tamaño total en Content-Length.
@@ -522,6 +524,8 @@ Puedes usar archivos Regular y Bold de la misma familia. Usa nombres de archivo 
 
 Para comprobar las fuentes, envía `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` o `{"projectId":"project_…","revisionId":"revision_…"}` a `POST /api/v1/fonts/check`. La respuesta incluye `items`, `candidates`, `unavailable`, `truncated`.
 
+Añade `"diagnosis":{"characters":"A字"}` para recibir el diagnóstico local en `diagnosis.items` en el mismo orden. La muestra admite hasta 32 unidades de código UTF-16. `not_checked` significa que no se ha podido verificar. No se descargan ni se seleccionan fuentes.
+
 Envía `GET /api/v1/job-tickets/{jobId}/diagnostics` con `Prefer: diagnostics-fonts` para obtener `diagnostics.missingFonts`.
 
 Los administradores pueden enviar `{"fontIds":["font_…"]}` a `/fonts/export` y pasar el archivo `application/octet-stream` recibido a `/fonts/import` (≤ 16 fuentes, 32 MiB). Para limpiar las cargas caducadas, envía `{}` a `/fonts/diagnose` y usa el `plan` recibido en `{"repair":"…"}`.
@@ -531,3 +535,5 @@ Al guardar también se comprueba si las fuentes heredadas son compatibles con el
 Comprueba que la licencia permite el uso en el servidor, la incrustación y el uso compartido. Sube un archivo sin comprimir cada vez.
 
 Usa LuaLaTeX para fuentes variables. No se admiten fuentes de color. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.
+
+En `faces[]`, `version` indica la versión del archivo o una cadena vacía si se desconoce. `licenseName` y `licenseText` solo aparecen si se pueden leer. Puedes registrar fuentes con `fsType` distinto de cero. Si se impide la incrustación durante la conversión, el diagnóstico puede mostrar `font-embedding-restricted`.

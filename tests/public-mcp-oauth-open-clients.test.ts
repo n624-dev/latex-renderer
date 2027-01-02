@@ -1,3 +1,5 @@
+import { publicWebFontFiles } from "@latex-renderer/shared/web-fonts";
+import { consentStyle } from "../apps/public-mcp-gateway/src/consent-style.js";
 import { connectionCode } from "./helpers/public-mcp.js";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -2143,6 +2145,133 @@ describe("consent page", () => {
     };
   }
 
+  it("serves only bundled web fonts and styles without a consent session", async () => {
+    using fixture = createTestGateway({ documents: {} });
+    for (const extension of [".css", ".woff2"]) {
+      const file = publicWebFontFiles.find(({ path }) =>
+        path.endsWith(extension),
+      );
+      if (!file) throw new Error("Missing font asset");
+      const url = new URL(file.path, issuer);
+      const body = await readFile(file.source);
+      for (const method of ["GET", "HEAD"]) {
+        const response = await fixture.gateway.fetch(
+          new Request(url, { method }),
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Content-Type")).toBe(
+          extension === ".css" ? "text/css; charset=utf-8" : "font/woff2",
+        );
+        expect(response.headers.get("Content-Length")).toBe(
+          String(body.length),
+        );
+        expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+        expect(response.headers.has("Set-Cookie")).toBe(false);
+        if (method === "HEAD") expect(response.body).toBeNull();
+        else
+          expect(Buffer.from(await response.arrayBuffer()).equals(body)).toBe(
+            true,
+          );
+      }
+      expect(
+        (await fixture.gateway.fetch(new Request(url, { method: "POST" })))
+          .status,
+      ).toBe(405);
+    }
+    expect(
+      (
+        await fixture.gateway.fetch(
+          new Request(issuer + "/assets/fonts/manifest.json"),
+        )
+      ).status,
+    ).toBe(404);
+  });
+
+  it("serves the bundled gateway icons without a consent session", async () => {
+    using fixture = createTestGateway({ documents: {} });
+    const png = await readFile(
+      new URL(
+        "../integrations/latex-renderer/assets/icon.png",
+        import.meta.url,
+      ),
+    );
+    const svg = await readFile(
+      new URL("../apps/admin-web/public/favicon.svg", import.meta.url),
+    );
+    for (const [path, type] of [
+      ["/favicon.ico", "image/vnd.microsoft.icon"],
+      ["/favicon.svg", "image/svg+xml"],
+      ["/favicon.png", "image/png"],
+      ["/apple-touch-icon.png", "image/png"],
+    ] as const) {
+      const url = issuer + path;
+      const get = await fixture.gateway.fetch(new Request(url));
+      expect(get.status).toBe(200);
+      const body = Buffer.from(await get.arrayBuffer());
+      if (path === "/favicon.ico") {
+        // A single 256x256, 32-bit PNG starts immediately after the directory.
+        expect(body.subarray(0, 14).toString("hex")).toBe(
+          "0000010001000000000001002000",
+        );
+        expect(body.readUInt32LE(14)).toBe(body.length - 22);
+        expect(body.readUInt32LE(18)).toBe(22);
+        const image = body.subarray(22);
+        expect(image.subarray(0, 16)).toEqual(png.subarray(0, 16));
+        expect(image.readUInt32BE(16)).toBe(256);
+        expect(image.readUInt32BE(20)).toBe(256);
+        expect(image.subarray(-12)).toEqual(png.subarray(-12));
+      } else {
+        expect(body.equals(path === "/favicon.svg" ? svg : png)).toBe(true);
+      }
+      const head = await fixture.gateway.fetch(
+        new Request(url, { method: "HEAD" }),
+      );
+      expect(head.status).toBe(200);
+      expect(head.body).toBeNull();
+      for (const response of [get, head]) {
+        expect(response.headers.get("Content-Type")).toBe(type);
+        expect(response.headers.get("Content-Length")).toBe(
+          String(body.length),
+        );
+        expect(response.headers.get("Cache-Control")).toBe(
+          "public, max-age=86400",
+        );
+        expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+        expect(response.headers.has("Set-Cookie")).toBe(false);
+        expect(response.headers.has("X-Request-Id")).toBe(true);
+      }
+      for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+        const denied = await fixture.gateway.fetch(
+          new Request(url, { method }),
+        );
+        expect(denied.status).toBe(405);
+        expect(denied.headers.get("Allow")).toBe("GET, HEAD");
+        expect(denied.body).toBeNull();
+      }
+      const wrongHost = await fixture.gateway.fetch(
+        new Request(url, { headers: { Host: "other.example.com" } }),
+      );
+      expect(wrongHost.status).toBe(400);
+    }
+    for (const path of [
+      "/favicon.ico/",
+      "/Favicon.svg",
+      "/favicon%2Epng",
+      "/apple-touch-icon-precomposed.png",
+      "/assets/favicon.png",
+      "/favicon.ico.bak",
+    ]) {
+      for (const method of ["GET", "HEAD"]) {
+        const response = await fixture.gateway.fetch(
+          new Request(issuer + path, { method }),
+        );
+        expect(response.status).toBe(404);
+        expect(response.body).toBeNull();
+      }
+    }
+    expect(fixture.metadata.fetch).not.toHaveBeenCalled();
+  });
+
   it("completes portal consent, unsigned S256 exchange and refresh without reading signing keys", async () => {
     const document = {
       ...chatGptDocument,
@@ -2210,7 +2339,7 @@ describe("consent page", () => {
     );
     expect(consent.html).not.toContain("an app on this computer");
     expect(consent.csp).toBe(
-      "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action https:; frame-ancestors 'none'",
+      `default-src 'none'; font-src 'self'; style-src 'self' 'sha256-${createHash("sha256").update(consentStyle).digest("base64")}'; base-uri 'none'; form-action https:; frame-ancestors 'none'`,
     );
     const { approved, reviewHtml } = await consent.approve();
     // The final confirmation repeats who receives the connection.
@@ -2398,7 +2527,7 @@ describe("consent page", () => {
       expect(consent.html).toContain(
         "<p><strong>This connection goes to an app on this computer. Continue only if you started it yourself.</strong></p>",
       );
-      const policy = `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action https: ${source}; frame-ancestors 'none'`;
+      const policy = `default-src 'none'; font-src 'self'; style-src 'self' 'sha256-${createHash("sha256").update(consentStyle).digest("base64")}'; base-uri 'none'; form-action https: ${source}; frame-ancestors 'none'`;
       expect(consent.csp).toBe(policy);
       const { approved, pairingCsp, reviewCsp, reviewHtml } =
         await consent.approve();

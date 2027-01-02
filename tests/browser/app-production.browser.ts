@@ -10,6 +10,10 @@ import { createWebApp } from "../../apps/admin-web/src/app.js";
 import { appCatalog } from "../../apps/admin-web/src/app-messages.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import {
+  checkSingleLine,
+  checkValueColumn,
+} from "../helpers/browser-layout.js";
 import { previewPng } from "../fixtures/preview-png.js";
 
 const origin = "https://renderer.invalid",
@@ -34,6 +38,9 @@ async function fixture(
   options: {
     locale?: "en" | "ja" | "de";
     sameFontDetails?: boolean;
+    comparisonPages?: boolean;
+    singlePage?: boolean;
+    pinned?: "matching" | "different-version";
     oneOff?: boolean;
     inspection?: "missing" | "older" | "passed" | "removed";
     unavailable?: boolean;
@@ -208,8 +215,26 @@ async function fixture(
       return send(state);
     }
     const id = path.includes(other) ? other : current;
+    const pin = {
+      id: "font_" + "a".repeat(32),
+      name: "Title.ttf",
+      version: "v2",
+    };
+    if (options.pinned && path === "/app/api/v1/fonts/" + pin.id)
+      return send({
+        id: pin.id,
+        filename: pin.name,
+        version: pin.version,
+        scope: "private",
+        state: "ready",
+        faces: [{ family: "Sample", style: "Bold" }],
+      });
     const job = {
       id,
+      ...(options.pinned && {
+        fontIds: [pin.id],
+        fontEvidence: { pinned: { status: "recorded", items: [pin] } },
+      }),
       createdAt,
       updatedAt: createdAt,
       status: "succeeded",
@@ -227,6 +252,38 @@ async function fixture(
     };
     if (path === "/app/api/v1/jobs") {
       if (url.searchParams.get("projectId") !== projectId) return send({}, 400);
+      if (options.comparisonPages) {
+        const candidate = (
+          digit: string,
+          changes: Partial<typeof job> = {},
+        ) => ({
+          ...job,
+          id: "job_" + digit.repeat(32),
+          ...changes,
+        });
+        return url.searchParams.get("cursor") === "next"
+          ? send({
+              items: [
+                candidate("5", { entrypoint: "notes.tex" }),
+                candidate("6", { engine: "xelatex" }),
+                candidate("7", { createdAt: "2026-12-23T09:00:43.000Z" }),
+                candidate("8", { entrypoint: "notes.tex" }),
+                candidate("9", { createdAt: "2026-12-23T09:00:44.000Z" }),
+                candidate("a", {
+                  createdAt: "2026-12-23T09:00:44.000Z",
+                  engine: "xelatex",
+                }),
+              ],
+              nextCursor: null,
+            })
+          : send({
+              items: [
+                candidate("3", { createdAt: "2026-12-23T09:01:04.000Z" }),
+                candidate("2"),
+              ],
+              nextCursor: "next",
+            });
+      }
       return url.searchParams.get("cursor") === "next"
         ? send({ items: [{ ...job, id: other }], nextCursor: null })
         : send({
@@ -332,11 +389,21 @@ async function fixture(
             stage: "pdf",
             generation: 2,
             rendererMs: 0,
+            containerSample: { ioReadBytes: 0, ioWriteBytes: 123 },
+            evidence: { conditions: { locale: "ja_JP", timeZone: "UTC" } },
             queueWaitMs: null,
             runtimePhaseSeconds: { compile: 3 },
             recorderResources: {
               items: [
-                { path: offset ? "next.sty" : "<img src=x>", scope: "runtime" },
+                {
+                  path: offset ? "next.sty" : "<img src=x>",
+                  scope: "runtime",
+                  inventory: {
+                    state: "installed",
+                    packageId: "example",
+                    texLiveRevision: 2,
+                  },
+                },
               ],
             },
           },
@@ -356,7 +423,14 @@ async function fixture(
             status: "recorded",
             items: offset
               ? []
-              : [{ name: "Title.ttf", version: "v2", id: "font_1" }],
+              : options.pinned
+                ? [
+                    {
+                      ...pin,
+                      version: options.pinned === "matching" ? "v2" : "v1",
+                    },
+                  ]
+                : [{ name: "Title.ttf", version: "v2", id: "font_1" }],
           },
         },
         pdfFontResources: {
@@ -397,9 +471,9 @@ async function fixture(
         pageInfo: "changed_observation",
         visual: "changed_observation",
         visualCoverage: {
-          comparedPages: 3,
+          comparedPages: options.singlePage ? 1 : 3,
           maxPageSidePixels: 512,
-          changedPreviewPages: [2],
+          changedPreviewPages: [options.singlePage ? 1 : 2],
         },
       });
     }
@@ -432,11 +506,10 @@ it.each([
   async (locale, source, queued, save) => {
     const { page } = await fixture({ oneOff: true, locale });
     const panel = page.locator(".production");
-    const summary = panel.locator("summary");
+    const summary = panel.locator(":scope > summary");
     const labels = appCatalog(locale);
     const heading = await summary.innerText();
-    expect(heading).toContain(labels.productionDetails);
-    expect(heading).toContain(labels.pdfStructureCheck);
+    expect(heading).toBe(labels.productionDetails);
     expect(heading).not.toContain(labels.pdfCheckPassed);
     expect(heading).not.toContain(labels.pdfCheckReview);
     expect(heading).not.toContain(labels.pdfCheckFailed);
@@ -446,20 +519,131 @@ it.each([
       panel
         .getByText(label, { exact: true })
         .evaluate((term) => term.nextElementSibling?.textContent);
-    expect(await detail(source)).toBe("source_" + "3".repeat(32));
-    expect(await detail(queued)).toMatch(/:\d{2}:17\b/);
+    expect(heading).not.toContain(" / ");
+    expect(await panel.getByText(queued, { exact: true }).isHidden()).toBe(
+      true,
+    );
+    await panel.getByText(labels.technicalInfo, { exact: true }).press("Enter");
+    expect(await detail(labels.languageTimeZone)).toBe(
+      locale === "ja" ? "日本語、UTC" : "Japanese, UTC",
+    );
+    expect(await detail(labels.compile)).toBe(
+      locale === "ja" ? "3秒" : "3 seconds",
+    );
+    expect(await panel.innerText()).not.toContain("font_1");
+    const pins = page.locator("#app-job-detail .pinned-fonts");
+    expect(await pins.count()).toBe(1);
+    expect(await pins.isHidden()).toBe(true);
+    expect(await panel.getByText(source, { exact: true }).count()).toBe(0);
+    expect(await panel.innerText()).not.toMatch(
+      /(?:source|rev|job)_[a-f0-9]{32}/,
+    );
+    expect((await detail(queued))?.replace(/\s/g, " ")).toBe(
+      locale === "ja" ? "2026/12/23 09:00" : "12/23/2026, 09:00 AM",
+    );
+    expect(await page.locator("main .tz").allInnerTexts()).toEqual([
+      locale === "ja" ? "日時はUTC" : "Times in UTC",
+    ]);
     expect(await panel.locator("a[download]").innerText()).toBe(save);
     await summary.click();
     expect(await summary.innerText()).toContain(labels.pdfCheckReview);
   },
 );
 
+it.each(["en", "ja"] as const)(
+  "aligns results without a preview and shares verified pinned names in %s",
+  async (locale) => {
+    const { page, errors } = await fixture({
+      locale,
+      oneOff: true,
+      pinned: "matching",
+    });
+    const detail = page.locator("#app-job-detail");
+    await detail.locator(".production > summary").click();
+    const pins = detail.locator(".pinned-fonts");
+    await pins.getByText("Sample Bold", { exact: true }).waitFor();
+    const manifest = detail
+      .locator(".production")
+      .getByText("Sample Bold Title.ttf", { exact: true });
+    await manifest.waitFor();
+    expect(await manifest.innerText()).toBe(
+      (await pins.locator("div bdi").allInnerTexts()).slice(0, 2).join(" "),
+    );
+    expect(await detail.locator(".preview").isHidden()).toBe(true);
+    for (const width of [1280, 1920, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const title = pins.locator("strong");
+      expect(await title.innerText()).toBe(
+        appCatalog(locale).pinnedFonts + " (1)",
+      );
+      await checkSingleLine(title);
+      expect(
+        await title.evaluate((node) => node.scrollWidth <= node.clientWidth),
+      ).toBe(true);
+      const gap = await pins.evaluate((node) => {
+        const result = node.nextElementSibling;
+        if (!result) throw new Error("Missing conversion result");
+        return (
+          result.getBoundingClientRect().top -
+          node.getBoundingClientRect().bottom
+        );
+      });
+      expect(gap).toBeGreaterThanOrEqual(12);
+      const left = await detail
+        .locator(".result")
+        .evaluate((node) => node.getBoundingClientRect().left);
+      for (const selector of [".outputs h2", ".inputs h2"]) {
+        const heading = detail.locator(selector);
+        await heading.waitFor();
+        expect(
+          Math.abs(
+            (await heading.evaluate(
+              (node) => node.getBoundingClientRect().left,
+            )) - left,
+          ),
+        ).toBeLessThanOrEqual(1);
+      }
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+    }
+    expect(errors).toEqual([]);
+  },
+);
+
+it("does not attach a face to a different version in the production record", async () => {
+  const { page } = await fixture({ oneOff: true, pinned: "different-version" });
+  await page.locator(".pinned-fonts").getByText("Sample Bold").waitFor();
+  const panel = page.locator(".production");
+  await panel.locator(":scope > summary").click();
+  await panel.getByText("Title.ttf", { exact: true }).waitFor();
+  expect(await panel.innerText()).toContain("Title.ttf (v1)");
+  expect(await panel.innerText()).not.toContain("Sample Bold");
+});
+
+it("keeps hashes and package information beside their file names", async () => {
+  const { page } = await fixture({ oneOff: true });
+  const panel = page.locator(".production");
+  await panel.locator(":scope > summary").click();
+  await panel.getByText("Font A").waitFor();
+  const files = panel.locator(
+    "[data-records] .attributes li > bdi:first-child",
+  );
+  expect(await files.count()).toBeGreaterThanOrEqual(2);
+  for (const width of [1920, 2560]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const file of await files.all()) await checkValueColumn(file);
+  }
+});
+
 it.each(["missing", "older", "passed"] as const)(
   "only shows a pass for an explicit PDF check (%s)",
   async (inspection) => {
     const { page } = await fixture({ oneOff: true, inspection });
     const panel = page.locator(".production");
-    const summary = panel.locator("summary");
+    const summary = panel.locator(":scope > summary");
     const heading = await summary.innerText();
     await summary.click();
     await panel.getByText("Font A").waitFor();
@@ -477,8 +661,8 @@ it.each(["missing", "older", "passed"] as const)(
 it("shows a tool access problem separately from PDF failures", async () => {
   const { page } = await fixture({ oneOff: true, unavailable: true });
   const panel = page.locator(".production");
-  const heading = await panel.locator("summary").innerText();
-  await panel.locator("summary").press("Enter");
+  const heading = await panel.locator(":scope > summary").innerText();
+  await panel.locator(":scope > summary").press("Enter");
   await panel
     .getByRole("heading", { name: text.pdfStructureCheck, exact: true })
     .waitFor();
@@ -499,7 +683,7 @@ it("shows a tool access problem separately from PDF failures", async () => {
     );
   });
   expect(gap).toBeGreaterThan(0);
-  expect(await panel.locator("summary").innerText()).toBe(heading);
+  expect(await panel.locator(":scope > summary").innerText()).toBe(heading);
   const content = await panel.innerText();
   expect(content).toContain("Permission denied");
   expect(content).not.toContain(text.pdfReviewNotice);
@@ -513,7 +697,7 @@ it.each([7, 8])(
   async (failedVersion) => {
     const { page } = await fixture({ oneOff: true, failedVersion });
     const panel = page.locator(".production");
-    await panel.locator("summary").click();
+    await panel.locator(":scope > summary").click();
     await panel
       .locator("h3 + p > strong")
       .filter({ hasText: text.pdfCheckFailed })
@@ -529,7 +713,7 @@ it.each([7, 8])(
     expect(content.indexOf(text.inputs)).toBeGreaterThan(
       content.indexOf(advice),
     );
-    const summary = panel.locator("summary");
+    const summary = panel.locator(":scope > summary");
     await summary.click();
     expect(await summary.innerText()).toContain(text.pdfCheckFailed);
   },
@@ -542,7 +726,7 @@ it("loads paged production evidence on demand and retries the same offset", asyn
   expect(await page.locator(".output-retention,.pdf-comparison").count()).toBe(
     0,
   );
-  await panel.locator("summary").press("Enter");
+  await panel.locator(":scope > summary").press("Enter");
   await panel.getByText("Font A").waitFor();
   const content = await panel.locator("[data-records]").innerText();
   for (const label of [
@@ -553,10 +737,10 @@ it("loads paged production evidence on demand and retries the same offset", asyn
     "bad object <img src=x>",
     "Title.ttf",
     "v2",
-    "0 ms",
-    "3 s",
+    "3 seconds",
     "<img src=x>",
-    text.unknownValue,
+    text.dataWritten,
+    text.languageTimeZone,
     text.recordTruncated,
     text.documentSupplied,
     "LuaLaTeX",
@@ -579,7 +763,7 @@ it("loads paged production evidence on demand and retries the same offset", asyn
   expect(await panel.locator("[role=status]").innerText()).toBe(
     text.loadedRecords,
   );
-  expect(await panel.locator("summary").innerText()).toContain(
+  expect(await panel.locator(":scope > summary").innerText()).toContain(
     text.pdfCheckReview,
   );
   expect(manifests.slice(-2)).toEqual([
@@ -591,6 +775,14 @@ it("loads paged production evidence on demand and retries the same offset", asyn
   const input = panel.locator("li").filter({ hasText: "second.tex" }).first();
   expect(await input.locator("bdi").textContent()).toBe("second.tex");
   expect(await input.locator("code").count()).toBe(1);
+  expect(await input.locator("code").isHidden()).toBe(true);
+  await input.locator("summary").press("Enter");
+  expect(await input.locator("code").innerText()).toBe(hash);
+  expect(content).not.toContain(text.unknownValue);
+  expect(content).not.toContain("0 B");
+  expect(content).not.toContain(text.dataRead);
+  expect(content).not.toContain("0 ms");
+  expect(content).not.toContain(text.converting);
   await page.setViewportSize({ width: 320, height: 800 });
   expect(
     await page.evaluate(
@@ -606,7 +798,7 @@ it("clears the PDF warning when a changed manifest invalidates the page", async 
     inspection: "removed",
   });
   const panel = page.locator(".production");
-  const summary = panel.locator("summary");
+  const summary = panel.locator(":scope > summary");
   const heading = await summary.innerText();
   await summary.click();
   await panel.getByText("Font A").waitFor();
@@ -644,14 +836,114 @@ it.each(["en", "ja"] as const)(
       labels.pdfFontDetailsSame,
     ]);
     expect(await lists.nth(1).innerText()).toContain(labels.notRecorded);
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    ).toBe(true);
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      const terms = await panel.locator(".details > dt").evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const text = node.firstChild;
+          if (!text?.textContent) throw new Error("Missing comparison label");
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
+          const singleLine = range.getBoundingClientRect().height <= lineHeight;
+          range.setStart(text, text.textContent.length - 2);
+          range.setEnd(text, text.textContent.length);
+          return {
+            intactEnding: range.getBoundingClientRect().height <= lineHeight,
+            singleLine,
+            fits: node.scrollWidth <= node.clientWidth,
+          };
+        }),
+      );
+      expect(terms).toHaveLength(5);
+      const heading = panel.getByText(labels.changedPages, { exact: true });
+      const links = panel.locator("li.actions a");
+      const pageNumber = labels.pageNumber.replace("{page}", "2");
+      expect(await links.allTextContents()).toEqual([
+        labels.otherPdf + " " + pageNumber,
+        labels.currentPdf + " " + pageNumber,
+      ]);
+      for (const link of await links.all()) {
+        await checkSingleLine(link);
+        expect(
+          await link.evaluate((node) => {
+            const text = node.firstElementChild;
+            return (
+              text !== null &&
+              node.childNodes.length === 1 &&
+              text.textContent === node.textContent &&
+              getComputedStyle(node).textDecorationLine === "none" &&
+              getComputedStyle(text).textDecorationLine === "underline"
+            );
+          }),
+        ).toBe(true);
+      }
+      const start = await heading.evaluate(
+        (node) => node.getBoundingClientRect().left,
+      );
+      const positions = await links.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return {
+            left: range.getBoundingClientRect().left,
+            top: node.getBoundingClientRect().top,
+          };
+        }),
+      );
+      expect(positions[0]?.left).toBeCloseTo(start, 0);
+      if (positions[0]?.top !== positions[1]?.top)
+        expect(positions[1]?.left).toBeCloseTo(start, 0);
+      expect(await panel.locator(".page-count").textContent()).toBe(
+        locale === "ja" ? "3ページ" : "3 pages",
+      );
+      const pixels = await panel
+        .getByText(labels.pdfVisual, { exact: true })
+        .evaluate((term) => {
+          const value = term.nextElementSibling;
+          const unit = value?.querySelector(".nowrap");
+          if (!unit || !value)
+            throw new Error("Missing PDF comparison dimensions");
+          const range = document.createRange();
+          range.selectNodeContents(unit);
+          return {
+            text: unit.textContent,
+            lines: range.getClientRects().length,
+            fits: value.scrollWidth <= value.clientWidth,
+          };
+        });
+      expect(pixels).toEqual({ text: "(512 px)", lines: 1, fits: true });
+      for (const term of terms) {
+        expect(term.fits).toBe(true);
+        expect(term.intactEnding).toBe(true);
+        if (locale === "ja") expect(term.singleLine).toBe(true);
+      }
+      expect(
+        await panel.evaluate((node) => node.scrollWidth <= node.clientWidth),
+      ).toBe(true);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+    }
     expect(errors).toEqual([]);
   },
 );
+
+it("uses the singular for one compared page and opens that page in either PDF", async () => {
+  const { page } = await fixture({ singlePage: true });
+  const panel = page.locator(".pdf-comparison");
+  await panel.locator("summary").click();
+  await panel.locator("[data-more]").click();
+  await panel.locator("[data-compare]").click();
+  expect(await panel.locator(".page-count").textContent()).toBe("1 page");
+  expect(
+    await panel
+      .locator("a")
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href"))),
+  ).toEqual([other, current].map((id) => `/app/jobs/${id}/?page=1#preview`));
+});
 
 it("compares only two different saved PDFs from this project and opens the changed page", async () => {
   const { page, comparisons, errors } = await fixture();
@@ -663,10 +955,17 @@ it("compares only two different saved PDFs from this project and opens the chang
   expect(await panel.locator("option").count()).toBe(1);
   const selection = panel.locator("[data-selected]");
   const choice = await panel.locator("option").innerText();
-  expect(choice.startsWith(other.slice(-8) + ", ")).toBe(true);
+  expect(choice).toMatch(/^12\/23\/2026,\s+09:00\s+AM$/);
+  expect(await panel.locator("select").inputValue()).toBe(other);
+  expect(choice).not.toContain(other.slice(-8));
+  expect(await panel.locator("option").getAttribute("value")).toBe(other);
   expect(choice).toMatch(/\d+:\d\d(?!:)/);
   expect(choice).not.toMatch(/\d+:\d\d:\d\d|main\.tex|LuaLaTeX/);
-  expect(await selection.innerText()).toBe("main.tex, LuaLaTeX");
+  expect(await selection.locator("bdi, .engine").allTextContents()).toEqual([
+    "main.tex",
+    "LuaLaTeX",
+  ]);
+  expect(await selection.textContent()).not.toContain(",");
   for (const width of [480, 390, 320]) {
     await page.setViewportSize({ width, height: 800 });
     const form = panel.locator(".inline-form");
@@ -702,7 +1001,7 @@ it("compares only two different saved PDFs from this project and opens the chang
     text.pdfSame,
     text.pdfChanged,
     text.pdfChanged,
-    expect.stringContaining("3"),
+    text.pdfChanged + "3 pages (512 px)",
   ]);
   const links = panel.locator("a");
   expect(await links.count()).toBe(2);
@@ -722,6 +1021,122 @@ it("compares only two different saved PDFs from this project and opens the chang
   expect(errors).toEqual([]);
 });
 
+async function clippedChoice(node: HTMLSelectElement, prefix: string) {
+  await document.fonts.ready;
+  const style = getComputedStyle(node);
+  const range = document.createElement("span");
+  range.style.cssText = "position:absolute;white-space:nowrap";
+  range.style.fontFamily = style.fontFamily;
+  range.style.fontSize = style.fontSize;
+  range.textContent = prefix || node.selectedOptions[0]?.text || "";
+  document.body.append(range);
+  const measured = range.getBoundingClientRect().width;
+  range.remove();
+  return (
+    measured >
+    node.clientWidth -
+      parseFloat(style.paddingInlineStart) -
+      parseFloat(style.paddingInlineEnd)
+  );
+}
+
+it.each(["ja", "en"] as const)(
+  "relabels earlier same-minute PDFs without changing the selected comparison in %s",
+  async (locale) => {
+    const { page, comparisons, errors } = await fixture({
+      locale,
+      comparisonPages: true,
+    });
+    const panel = page.locator(".pdf-comparison");
+    await panel.locator("summary").click();
+    const select = panel.locator("select");
+    await select.selectOption(other);
+    const options = select.locator("option");
+    const initial = await options.allTextContents();
+    expect(initial).toHaveLength(2);
+    expect(initial.join(" ")).not.toMatch(/#|\d+:\d+:\d+|main\.tex|LuaLaTeX/);
+    await panel.locator("[data-more]").click();
+    await expect.poll(() => options.count()).toBe(8);
+    const labels = await options.allTextContents();
+    expect(labels[0]).toBe(initial[0]);
+    const later = labels[4] ?? "";
+    expect(later).toBe(initial[1]?.replace(":00", ":00:43"));
+    expect(later).toContain(":00:43");
+    const stamp = later.replace(":43", ":00");
+    const engineStamp = later.replace(":43", ":44");
+    expect(labels.slice(1)).toEqual([
+      `${stamp} main.tex LuaLaTeX`,
+      `${stamp} (1) notes.tex`,
+      `${stamp} main.tex XeLaTeX`,
+      later,
+      `${stamp} (2) notes.tex`,
+      `${engineStamp} LuaLaTeX`,
+      `${engineStamp} XeLaTeX`,
+    ]);
+    expect(new Set(labels).size).toBe(8);
+    expect(labels.join(" ")).not.toMatch(/#|job_|[a-f0-9]{8}/);
+    expect(await select.inputValue()).toBe(other);
+    expect(await panel.locator("[data-selected] bdi").textContent()).toBe(
+      "main.tex",
+    );
+    const selection = panel.locator("[data-selected]");
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      expect(await select.evaluate(clippedChoice, stamp + "…")).toBe(false);
+      const clipped = await select.evaluate(clippedChoice, "");
+      if (width === 1280) expect(clipped).toBe(false);
+      if (width === 320) expect(clipped).toBe(true);
+      await expect.poll(() => selection.isVisible()).toBe(clipped);
+      if (clipped) {
+        expect(
+          await selection.locator("time, bdi, .engine").allTextContents(),
+        ).toEqual([stamp, "main.tex", "LuaLaTeX"]);
+        for (const field of await selection.locator("time, bdi, .engine").all())
+          await checkSingleLine(field);
+      }
+      expect(
+        await panel.evaluate((node) => node.scrollWidth <= node.clientWidth),
+      ).toBe(true);
+    }
+    expect(await select.inputValue()).toBe(other);
+    await panel.locator("[data-compare]").click();
+    await panel.getByText(appCatalog(locale).changedPages).waitFor();
+    expect(comparisons).toEqual([
+      {
+        before: { jobId: other, pdfSha256: digest(other) },
+        after: { jobId: current, pdfSha256: digest(current) },
+      },
+    ]);
+    await select.selectOption({ index: 7 });
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 850 });
+      expect(await select.evaluate(clippedChoice, engineStamp + "…")).toBe(
+        false,
+      );
+      const clipped = await select.evaluate(clippedChoice, "");
+      await expect
+        .poll(() => selection.locator(".engine").isVisible())
+        .toBe(clipped);
+      expect(await selection.locator("time").isVisible()).toBe(clipped);
+      expect(await selection.locator("bdi").innerText()).toBe("main.tex");
+      if (width === 1280) expect(clipped).toBe(false);
+    }
+    await page.setViewportSize({ width: 320, height: 850 });
+    await select.selectOption({ index: 4 });
+    expect(await select.evaluate(clippedChoice, "")).toBe(false);
+    expect(await selection.locator("time").isHidden()).toBe(true);
+    expect(
+      await selection.locator("bdi:visible, .engine:visible").allTextContents(),
+    ).toEqual(["main.tex", "LuaLaTeX"]);
+    await select.selectOption({ index: 3 });
+    expect(await selection.locator(".engine").innerText()).toBe("XeLaTeX");
+    await select.selectOption({ index: 2 });
+    expect(await selection.locator("bdi").textContent()).toBe("notes.tex");
+    expect(await selection.locator(".engine").innerText()).toBe("LuaLaTeX");
+    expect(errors).toEqual([]);
+  },
+);
+
 it("rechecks project membership before sending the PDF pair", async () => {
   const { page, comparisons } = await fixture({ wrongProject: true });
   const panel = page.locator(".pdf-comparison");
@@ -731,6 +1146,60 @@ it("rechecks project membership before sending the PDF pair", async () => {
   await page.locator("#app-error").filter({ hasText: text.changed }).waitFor();
   expect(comparisons).toEqual([]);
 });
+
+it.each(["ja", "en"] as const)(
+  "separates kept result details on project and job pages in %s",
+  async (locale) => {
+    const labels = appCatalog(locale);
+    for (const project of [true, false]) {
+      const { page } = await fixture({ locale, project });
+      const panel = page.locator(".output-retention");
+      await panel.locator("summary").click();
+      const row = panel.locator("tbody tr");
+      await row.waitFor();
+      expect(await panel.locator("th").allTextContents()).toEqual([
+        labels.conversionResult,
+        labels.keptOutput,
+        labels.projectSaved,
+        labels.originalDeadline,
+        labels.storageSize,
+      ]);
+      expect(await row.locator("td").count()).toBe(5);
+      expect(await row.locator("a").getAttribute("href")).toBe(
+        `/app/jobs/${current}/`,
+      );
+      expect(await row.locator("br,dl").count()).toBe(0);
+      for (const width of [1280, 390, 320]) {
+        await page.setViewportSize({ width, height: 800 });
+        const cells = await row.locator("td").evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const { left, right, top, width } = node.getBoundingClientRect();
+            return { left, right, top, width };
+          }),
+        );
+        for (const cell of cells) {
+          expect(cell.width).toBeGreaterThan(0);
+          expect(cell.left).toBeGreaterThanOrEqual(0);
+          expect(cell.right).toBeLessThanOrEqual(width);
+        }
+        if (width === 1280)
+          expect(new Set(cells.map((cell) => cell.top)).size).toBe(1);
+        else
+          expect(
+            await row
+              .locator(".named")
+              .evaluateAll((nodes) =>
+                nodes.map((n) => n.getAttribute("data-label")),
+              ),
+          ).toEqual([
+            labels.keptOutput,
+            labels.projectSaved,
+            labels.originalDeadline,
+          ]);
+      }
+    }
+  },
+);
 
 it("keeps long German actions readable above the preview button on phones", async () => {
   const { page, changes } = await fixture({ project: true, locale: "de" });
@@ -755,8 +1224,10 @@ it("keeps long German actions readable above the preview button on phones", asyn
       throw new Error("Missing retention controls");
     expect(picker.width).toBeCloseTo(bounds.width, 0);
     expect(button.y).toBeGreaterThanOrEqual(picker.y + picker.height);
-    expect(await selection.isVisible()).toBe(true);
-    expect(await selection.innerText()).toBe(label);
+    expect(await select.locator("option:checked").textContent()).toBe(label);
+    const clipped = await select.evaluate(clippedChoice, "");
+    await expect.poll(() => selection.isVisible()).toBe(clipped);
+    expect(await selection.textContent()).toBe(label);
     expect(
       await selection.evaluate(
         (node) =>
@@ -775,6 +1246,19 @@ it("keeps long German actions readable above the preview button on phones", asyn
         : labels.newOutputsOnly,
     );
   }
+  await select.locator("option:checked").evaluate((node) => {
+    node.textContent = node.textContent.repeat(3);
+    node.parentElement?.dispatchEvent(new Event("change"));
+  });
+  await selection.waitFor();
+  expect(await selection.innerText()).toBe(labels.cleanupOutputs.repeat(3));
+  expect(
+    await selection.evaluate(
+      (node) =>
+        node.scrollWidth <= node.clientWidth &&
+        node.scrollHeight <= node.clientHeight,
+    ),
+  ).toBe(true);
   expect(changes).toEqual([]);
 });
 
@@ -787,8 +1271,12 @@ it("distinguishes the Japanese default duration status from the action", async (
   const panel = page.locator(".output-retention");
   await panel.locator("summary").click();
   await panel.locator("select").selectOption("inherit");
-  const settings = await panel.locator("[data-policy] dl.kv").innerText();
-  expect(settings).toContain("保存期間（時間）");
+  const settings = await panel
+    .locator("[data-policy] dl.kv")
+    .first()
+    .innerText();
+  expect(settings).toContain("プロジェクトの保存期間");
+  expect(settings).toContain("72時間");
   expect(settings).toContain(appCatalog("ja").defaultRetention);
   expect(settings).not.toContain("既定の保存期間に戻す");
   expect(await panel.locator("option:checked").textContent()).toBe(
@@ -1022,9 +1510,14 @@ it.each([
     await panel.locator("[data-mutation]").click();
     const preview = await dialog.innerText();
     expect(preview).toContain(`Holds to release: ${count} (2 KiB)`);
-    expect(preview).toContain(
-      text.expireNow.replace("{count}", String(expired)),
-    );
+    if (expired)
+      expect(preview).toContain(
+        text.expireNow.replace("{count}", String(expired)),
+      );
+    else {
+      expect(preview).not.toContain(text.expireNow.replace("{count}", "0"));
+      expect(await dialog.locator(".notice").count()).toBe(0);
+    }
     expect(preview).toContain(text.remainingDeadlines);
     expect(preview).toContain(text.finalProtected);
     expect(preview).not.toContain(text.releaseDeadlines);
@@ -1040,7 +1533,9 @@ it.each([
       .locator(`option[value="${change}"]`)
       .waitFor({ state: "detached" });
     expect(await status.textContent()).toBe(
-      `Holds released: ${count} (2 KiB). Results expired immediately: ${expired}.`,
+      expired
+        ? `Holds released: ${count} (2 KiB). Results expired immediately: ${expired}.`
+        : `Holds released: ${count} (2 KiB).`,
     );
     expect(changes).toEqual([input, { ...input, planHash: hash }]);
     expect(errors).toEqual([]);
@@ -1069,12 +1564,13 @@ it.each(["hours", "inherit"] as const)(
     const input = change === "hours" ? { change, hours: 24 } : { change };
     const review = await dialog.innerText();
     expect(review).toContain(text.currentSettings);
-    expect(review).toContain("48");
+    expect(review).toContain("48 hours");
     expect(review).toContain(text.proposedChange);
     expect(review).not.toContain(text.newOutputsOnly);
     expect(review).toContain(text.futureOutputs);
-    expect(review).toContain(change === "hours" ? "24" : "72");
-    expect(review).toContain(text.expireNow.replace("{count}", "0"));
+    expect(review).toContain(change === "hours" ? "24 hours" : "72 hours");
+    expect(review).not.toContain(text.expireNow.replace("{count}", "0"));
+    expect(await dialog.locator(".notice").count()).toBe(0);
     expect(changes).toEqual([input]);
     await dialog.locator("[type=submit]").click();
     await panel.getByText(text.retentionSaved).waitFor();
@@ -1128,8 +1624,9 @@ it("confirms only the reviewed unprotected Project results", async () => {
     await openCleanup();
   expect(changes).toEqual([{ change: "cleanup" }]);
   await dialog
-    .getByText(/You can apply the reviewed changes until .*09:15:00/)
+    .getByText(/You can apply the reviewed changes until .*09:15\s*AM/)
     .waitFor();
+  expect(await dialog.locator(".tz").allInnerTexts()).toEqual(["Times in UTC"]);
   const entries = dialog.locator(".retention-review li");
   expect(await entries.count()).toBe(2);
   const removed = await entries.first().innerText();
@@ -1145,9 +1642,15 @@ it("confirms only the reviewed unprotected Project results", async () => {
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
     true,
   );
+  expect(
+    await entries
+      .locator("a")
+      .evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+  ).toEqual([`/app/jobs/${current}/`, `/app/jobs/${other}/`]);
+  expect(await dialog.innerText()).not.toMatch(/job_[a-f0-9]{32}/);
   for (const label of [
-    current,
-    other,
+    text.conversionResult + " #1",
+    text.conversionResult + " #2",
     text.finalVersion,
     "2 KiB",
     text.cleanupEffect,
@@ -1226,7 +1729,7 @@ it("skips a page, applies only the next page and resumes through a protected pag
   expect(await submit.textContent()).toBe("このページの1件を削除");
   expect(await skip.getAttribute("type")).toBe("button");
   await skip.click();
-  await dialog.getByText(entry("3").id, { exact: true }).waitFor();
+  await dialog.locator(`a[href="/app/jobs/${entry("3").id}/"]`).waitFor();
   expect(await submit.textContent()).toBe("このページの2件を削除");
   expect(await dialog.locator(".foot button:focus").textContent()).toBe(
     appCatalog("ja").projectCancel,
@@ -1242,7 +1745,9 @@ it("skips a page, applies only the next page and resumes through a protected pag
     "このページの2件を削除しました。まだ確認する結果があります。",
   );
   await resume.click();
-  expect(await submit.textContent()).toBe("このページの0件を削除");
+  expect(await submit.isHidden()).toBe(true);
+  expect(await dialog.innerText()).not.toContain("このページの0件を削除");
+  expect(await dialog.locator(".notice").count()).toBe(0);
   expect(await submit.isDisabled()).toBe(true);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
@@ -1251,7 +1756,7 @@ it("skips a page, applies only the next page and resumes through a protected pag
     .toBe(true);
   await resume.click();
   await skip.click();
-  await dialog.getByText(entry("7").id, { exact: true }).waitFor();
+  await dialog.locator(`a[href="/app/jobs/${entry("7").id}/"]`).waitFor();
   expect(await skip.count()).toBe(0);
   expect(await submit.textContent()).toBe("このページの1件を削除");
   await submit.click();
@@ -1368,6 +1873,78 @@ it("cannot skip or apply a cleanup page after a refresh invalidates the plan", a
   expect(errors).toEqual([]);
 });
 
+it.each(["ja", "en"] as const)(
+  "compares both deadlines and durations for the selected result in %s",
+  async (locale) => {
+    const { page, changes, errors } = await fixture({
+      timed: true,
+      locale,
+      expiresNow: false,
+    });
+    const labels = appCatalog(locale);
+    const panel = page.locator(".output-retention");
+    await panel.locator("summary").click();
+    const select = panel.locator("select");
+    await select.selectOption("hours");
+    expect(await select.locator("option:checked").textContent()).toBe(
+      labels.changeDuration,
+    );
+    expect(await panel.locator("[data-duration] dd").innerText()).toBe(
+      "main.tex",
+    );
+    expect(
+      await panel
+        .locator("[data-policy] dl")
+        .first()
+        .locator("dd")
+        .allTextContents(),
+    ).toEqual([
+      labels.individualOutputs,
+      locale === "ja" ? "48時間" : "48 hours",
+    ]);
+    const review = panel.getByRole("button", {
+      name: locale === "ja" ? "変更内容を確認" : "Review changes",
+      exact: true,
+    });
+    await panel.locator("[type=number]").fill("24");
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      expect(await panel.locator("[data-selected]").isHidden()).toBe(true);
+      expect(
+        await panel.evaluate((node) => node.scrollWidth <= node.clientWidth),
+      ).toBe(true);
+    }
+    await review.click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.waitFor();
+    expect(await dialog.locator("dt").allTextContents()).toEqual([
+      labels.retentionTarget,
+      labels.storageSize,
+      labels.cleanupBefore,
+      labels.newDeadline,
+    ]);
+    expect(await dialog.locator("dd .nowrap").allTextContents()).toEqual(
+      locale === "ja" ? ["36時間", "24時間"] : ["36 hours", "24 hours"],
+    );
+    expect(await dialog.innerText()).not.toContain(
+      labels.expireNow.replace("{count}", "0"),
+    );
+    expect(await dialog.locator("time").count()).toBe(2);
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      for (const date of await dialog.locator("time").all())
+        await checkSingleLine(date);
+      expect(
+        await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth),
+      ).toBe(true);
+    }
+    expect(changes).toEqual([
+      { change: "hours", hours: 24, target: { jobId: current, revisionId } },
+    ]);
+    expect(errors).toEqual([]);
+  },
+);
+
 it.each(["hours", "inherit"] as const)(
   "names a Job deadline change for %s without immediate expiry",
   async (change) => {
@@ -1380,9 +1957,18 @@ it.each(["hours", "inherit"] as const)(
     expect(await dialog.locator("[type=submit]").innerText()).toBe(
       "Change deadline",
     );
-    expect(await dialog.innerText()).toContain(
+    expect(await dialog.innerText()).not.toContain(
       text.expireNow.replace("{count}", "0"),
     );
+    expect(await dialog.locator(".notice").count()).toBe(0);
+    expect(await dialog.locator("dl time").allTextContents()).toEqual([
+      expect.stringMatching(/12\/25\/2026, 09:00\sAM/),
+      expect.stringMatching(/01\/01\/2099, 12:00\sAM/),
+    ]);
+    expect(await dialog.locator("dd .nowrap").allTextContents()).toEqual([
+      "36 hours",
+      "48 hours",
+    ]);
     expect(changes).toEqual([
       {
         change,
@@ -1406,29 +1992,26 @@ it("reviews the exact timed result and its immediate expiry", async () => {
   expect(await dialog.innerText()).toContain(
     text.expireNow.replace("{count}", "1"),
   );
-  expect(await dialog.innerText()).toContain(current);
+  expect(await dialog.innerText()).not.toContain(current);
   expect(await dialog.locator("[type=submit]").innerText()).toBe(
     "Expire result now",
   );
-  expect(await dialog.locator("dl.kv").count()).toBe(2);
+  expect(await dialog.locator("dl.kv").count()).toBe(1);
   expect(await dialog.locator("dl.kv dt").allTextContents()).toEqual([
-    text.conversionResult,
-    text.retentionHours,
-    text.project,
-    text.retentionHours,
-    "ID",
+    text.retentionTarget,
     text.storageSize,
-    text.originalDeadline,
+    text.cleanupBefore,
+    text.newDeadline,
   ]);
   expect(await dialog.locator("dl.kv dd").allTextContents()).toEqual([
-    expect.stringContaining("Available until "),
-    "36",
-    text.individualOutputs,
-    "1",
-    current,
+    "main.tex",
     "2 KiB",
-    expect.any(String),
+    expect.stringMatching(/^12\/25\/2026, 09:00\sAM 36 hours$/),
+    expect.stringMatching(/^12\/23\/2026, 09:00\sAM 1 hour$/),
   ]);
+  expect(await dialog.locator(".notice[data-icon=warning]").innerText()).toBe(
+    text.expireNow.replace("{count}", "1"),
+  );
   await dialog.locator("[type=submit]").click();
   await panel.getByText(text.retentionSaved).waitFor();
   const input = {

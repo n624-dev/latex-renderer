@@ -3,6 +3,10 @@ import { displayLocales } from "@latex-renderer/shared/locale";
 import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import {
+  fontToolDefinition,
+  fontToolName,
+  fontToolRequest,
+  mayPrepareFonts,
   compactMcpSchema,
   listedMcpTool,
   rendererMcpToolDefinitions,
@@ -39,6 +43,11 @@ const tool = {
 describe("complete wire tool catalog validation", () => {
   it.each([
     "Ask first.",
+    "Render with inlineSource (short LaTeX).",
+    "Use create_source for larger files.",
+    "Use check.diagnosis for TeX guidance.",
+    "Import one attached TeX ZIP.",
+    "Recover a host-URL import_source_attachment result.",
     "Call get_project first.",
     "Read get_authoring_guide.",
     "Tell the user before you proceed.",
@@ -244,6 +253,46 @@ describe("complete wire tool catalog validation", () => {
     );
   });
 
+  describe("native upload annotations", () => {
+    const valid = { accept: ["application/pdf"], maxSize: 4096 };
+    function checkFile(metadata: Record<string, unknown>) {
+      const inputSchema = {
+        type: "object",
+        properties: { file: { type: "object", ...metadata } },
+      };
+      return assertCompleteWireCatalog({ tools: [{ ...tool, inputSchema }] });
+    }
+
+    it("compiles the annotated input and the output schema", () => {
+      expect(checkFile({ "x-mcp-file": valid }).schemaCount).toBe(2);
+    });
+
+    it.each([
+      { annotation: null },
+      { annotation: { accept: valid.accept } },
+      { annotation: { maxSize: valid.maxSize } },
+      { annotation: { ...valid, accept: "application/pdf" } },
+      { annotation: { ...valid, accept: [] } },
+      { annotation: { ...valid, accept: ["*/*", 1] } },
+      { annotation: { ...valid, accept: [""] } },
+      { annotation: { ...valid, accept: ["pdf"] } },
+      { annotation: { ...valid, maxSize: "4096" } },
+      { annotation: { ...valid, maxSize: 0 } },
+      { annotation: { ...valid, maxSize: 1.5 } },
+      { annotation: { ...valid, extra: true } },
+    ])("rejects malformed file metadata $annotation", ({ annotation }) => {
+      expect(() => checkFile({ "x-mcp-file": annotation })).toThrow(
+        'keyword "x-mcp-file" value is invalid',
+      );
+    });
+
+    it("still rejects unknown keywords alongside valid file metadata", () => {
+      expect(() =>
+        checkFile({ "x-mcp-file": valid, "x-mcp-files": valid }),
+      ).toThrow('unknown keyword: "x-mcp-files"');
+    });
+  });
+
   it.each([
     { inputSchema: { anyOf: [] } },
     {
@@ -362,6 +411,13 @@ it.each(displayLocales)(
       /(?=.*displayName).*project.*sources.*nextCursor.*cursor.*sources=true.*fileName.*project.*date.*createdFrom.*createdBefore.*sourceId.*jobId.*nextOffset.*offset/,
     );
     expect(tools.create_render.description).toContain("PDF");
+    expect(localCatalog(locale).renderOutputs).toBe(
+      mcpText(locale, "renderOutputs"),
+    );
+    expect(localCatalog(locale).registeredFontSearch).toContain(
+      "check.diagnosis",
+    );
+    expect(tools.search_fonts.description).toContain("check.diagnosis");
     for (const tool of [tools.get_authoring_guide, tools.list_projects])
       expect(tool.description).not.toMatch(/\bask\b/i);
     if (locale === "en") {
@@ -456,6 +512,56 @@ describe("compact tool schemas", () => {
         );
       }
     }
+  });
+
+  it("advertises bounded diagnosis only inside search_fonts.check", () => {
+    const { inputSchema, outputSchema, annotations } = definitions.search_fonts;
+    expect(annotations).toMatchObject({
+      readOnlyHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+    const input = inputSchema["~standard"].jsonSchema.input(options);
+    const accepts = new Ajv2020().compile(input);
+    for (const check of [
+      {
+        sourceId: "source_" + "a".repeat(32),
+        engine: "lualatex",
+        entrypoint: "main.tex",
+      },
+      {
+        projectId: "project_" + "b".repeat(32),
+        revisionId: "revision_" + "c".repeat(32),
+      },
+    ]) {
+      expect(accepts({ check })).toBe(true);
+      expect(
+        accepts({
+          check: { ...check, diagnosis: { characters: "字".repeat(32) } },
+        }),
+      ).toBe(true);
+      expect(
+        accepts({
+          check: { ...check, diagnosis: { characters: "字".repeat(33) } },
+        }),
+      ).toBe(false);
+      expect(
+        accepts({ check: { ...check, diagnosis: { evidence: {} } } }),
+      ).toBe(false);
+    }
+    expect(
+      JSON.stringify(
+        definitions.check_fonts.inputSchema["~standard"].jsonSchema.input(
+          options,
+        ),
+      ),
+    ).not.toContain("diagnosis");
+    const output = JSON.stringify(
+      outputSchema["~standard"].jsonSchema.output(options),
+    );
+    expect(output).toContain("diagnosis");
+    expect(output).toContain("packageId");
+    expect(output).not.toMatch(/catalogue|readiness|artifact|originalSha256/);
   });
 
   it("advertises the engine default only for checks", () => {
@@ -962,6 +1068,16 @@ describe("production details", () => {
         expect(text).toContain("paths");
         expect(text).toContain("entrypoint");
       }
+      const attachment = mcpText(locale, "importSourceAttachmentDescription");
+      for (const field of [
+        "ZIP",
+        "file",
+        "files",
+        "paths",
+        ".tex",
+        "entrypoint",
+      ])
+        expect(attachment).toContain(field);
       const lookup = mcpText(locale, "getSourceAttachmentStatusDescription");
       expect(lookup).toContain("import_source_attachment");
       expect(lookup).toContain("idempotencyKey");
@@ -1005,4 +1121,94 @@ describe("document requirements probe translations", () => {
       expect(outcome).not.toBe(mcpText("en", "probeFontMathOutcome", values));
     },
   );
+});
+
+it.each(displayLocales)(
+  "publishes typed factual offline font metadata in %s",
+  (locale) => {
+    const { inputSchema, ...definition } = fontToolDefinition(locale);
+    const listing = {
+      tools: [
+        listedMcpTool({
+          ...definition,
+          name: fontToolName,
+          inputSchema: inputSchema["~standard"].jsonSchema.input({
+            target: "draft-2020-12",
+          }),
+        }),
+      ],
+    };
+    assertFactualDescriptions(listing);
+    assertCompleteWireCatalog(listing);
+    if (locale !== "en") {
+      expect(definition.title).not.toBe(fontToolDefinition("en").title);
+      expect(definition.description).not.toBe(
+        fontToolDefinition("en").description,
+      );
+    }
+  },
+);
+it("checks each preview form strictly behind the shared font input fields", () => {
+  const { inputSchema } = fontToolDefinition("en");
+  const source = {
+    sourceId: "source_" + "a".repeat(32),
+    entrypoint: "main.tex",
+    engine: "lualatex",
+    fontIds: ["font_" + "b".repeat(32)],
+  };
+  const revision = {
+    projectId: "project_" + "c".repeat(32),
+    revisionId: "revision_" + "d".repeat(32),
+  };
+  for (const [valid, inputs] of [
+    [
+      true,
+      [source, revision, { ...revision, diagnosis: { characters: "字" } }],
+    ],
+    [
+      false,
+      [
+        {},
+        { sourceId: source.sourceId },
+        { ...source, ...revision },
+        { ...source, sourceId: "bad" },
+        { ...revision, revisionId: "bad" },
+        { ...revision, projectId: "bad" },
+        { ...source, fontIds: ["bad"] },
+        { ...source, ownerUserId: "other" },
+        { ...revision, diagnosis: { characters: "字".repeat(33) } },
+      ],
+    ],
+  ] as const) {
+    for (const input of inputs) {
+      const args = { action: "preview", input };
+      expect(inputSchema.safeParse(args).success).toBe(valid);
+      expect(fontToolRequest.safeParse(args).success).toBe(valid);
+    }
+  }
+});
+
+it("keeps authority and approval out of offline font arguments", () => {
+  const scopes = ["mcp:read", "mcp:render", "mcp:fonts:prepare"];
+  for (const missing of scopes)
+    expect(mayPrepareFonts(scopes.filter((s) => s !== missing))).toBe(false);
+  expect(mayPrepareFonts(["mcp"])).toBe(false);
+  const lookup = { reference: "A".repeat(43), digest: "a".repeat(64) };
+  for (const action of ["confirm", "cancel", "result"]) {
+    expect(fontToolRequest.safeParse({ action, ...lookup }).success).toBe(true);
+    for (const key of [
+      "confirmed",
+      "ownerUserId",
+      "scope",
+      "thirdParty",
+      "url",
+      "view",
+      "connectionId",
+      "fontRpcId",
+      "input",
+    ])
+      expect(
+        fontToolRequest.safeParse({ action, ...lookup, [key]: true }).success,
+      ).toBe(false);
+  }
 });

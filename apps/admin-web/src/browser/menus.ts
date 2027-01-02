@@ -1,4 +1,4 @@
-function position(menu: HTMLDetailsElement) {
+export function positionMenu(menu: HTMLDetailsElement) {
   const box = menu.lastElementChild;
   if (!box || !menu.open) return;
   menu.classList.remove("start", "up");
@@ -6,15 +6,6 @@ function position(menu: HTMLDetailsElement) {
   const rect = box.getBoundingClientRect();
   if (rect.bottom > innerHeight && rect.top > innerHeight / 2)
     menu.classList.add("up");
-  for (const group of box.querySelectorAll(".seg")) {
-    group.classList.remove("stacked");
-    if (
-      [...group.children].some(
-        (button) => button.scrollWidth > button.clientWidth,
-      )
-    )
-      group.classList.add("stacked");
-  }
   mark(box);
 }
 function mark(box: Element) {
@@ -27,7 +18,7 @@ function mark(box: Element) {
 export function installMenus() {
   const open = () =>
     document.querySelectorAll<HTMLDetailsElement>("details.menu[open]");
-  const update = () => open().forEach(position);
+  const update = () => open().forEach(positionMenu);
   const closeOthers = (event: Event) => {
     for (const menu of open())
       if (event.target instanceof Node && !menu.contains(event.target))
@@ -60,7 +51,7 @@ export function installMenus() {
     (event) => {
       if (event.target instanceof HTMLDetailsElement) {
         const menu = event.target.closest<HTMLDetailsElement>("details.menu");
-        if (menu) position(menu);
+        if (menu) positionMenu(menu);
       }
     },
     true,

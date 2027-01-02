@@ -6,6 +6,13 @@ import type { AppBrowserPage } from "../browser-pages.js";
 import { uploadCatalog } from "../upload-catalog.js";
 import type { AppBrowserConfig } from "../browser/app/messages.js";
 
+import { icon } from "./icons.js";
+import { adminRenderMessageKeys } from "./admin-render-messages.js";
+function batch(labels: ReturnType<typeof adminCatalog>) {
+  return Object.fromEntries(
+    adminRenderMessageKeys.map((key) => [key, labels[key]]),
+  ) as Required<AppBrowserConfig>["batch"];
+}
 function jobActions(labels: ReturnType<typeof adminCatalog>) {
   return {
     cancel: labels.cancelJob,
@@ -23,6 +30,8 @@ export function appBrowserConfig(locale: DisplayLocale) {
   return {
     messages: appCatalog(locale),
     upload: uploadCatalog(locale),
+    adminIcon: icon("administration"),
+    batch: batch(labels),
     jobDetails: labels.jobDetails,
     jobActions: jobActions(labels),
   } satisfies Required<AppBrowserConfig>;
@@ -40,7 +49,12 @@ export function localizedAppScript(
       ? { jobActions: jobActions(labels) }
       : {}),
     ...(page === undefined || page === "render"
-      ? { jobDetails: labels.jobDetails, upload: uploadCatalog(locale) }
+      ? {
+          adminIcon: icon("administration"),
+          batch: batch(labels),
+          jobDetails: labels.jobDetails,
+          upload: uploadCatalog(locale),
+        }
       : {}),
   });
 }

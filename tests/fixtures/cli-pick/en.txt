@@ -1,0 +1,15 @@
+Choose an API key to replace
+
+> 1. Report  Jan 5, 2001 10:00
+  0. Back
+
+Use ↑↓ and Enter, or type a number
+
+Replace the API key Report?
+
+  Service account  Editorial
+  Created          Jan 5, 2001 10:00
+
+The current key will stop working immediately.
+[y/N]
+>

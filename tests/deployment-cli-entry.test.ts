@@ -1,3 +1,8 @@
+import { pendingSetupScope } from "../deploy/scripts/n624-latex-server.mjs";
+import {
+  ServerInstallStore,
+  type InstallationSlot,
+} from "../deploy/scripts/server-install-store.mjs";
 import { stageUpdaterSource } from "./fixtures/packaged-updater.js";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, writeFile, symlink, rm, readFile } from "node:fs/promises";
@@ -287,6 +292,16 @@ it.skipIf(process.platform !== "linux")(
         "n624-latex server chatgpt --connect https://gateway.example.com:8443 --rot\t",
         'n624-latex() { echo "$*"; }',
         "n624-latex server not\t",
+        "n624-latex admin api-keys rot\t",
+        "n624-latex admin tex oper\t",
+        "n624-latex admin notifications see\t",
+        "n624-latex server config backup-retention --conf\t",
+        "n624-latex jobs dow\t",
+        "n624-latex projects mark-f\t",
+        "n624-latex source dow\t",
+        "n624-latex server restore app\t",
+        "n624-latex server ticket-keys rot\t",
+        "n624-latex server config apply --appr\t",
         "exit",
         "",
       ].join("\n"),
@@ -297,7 +312,226 @@ it.skipIf(process.platform !== "linux")(
       "ai --rotate-agent-key",
       "chatgpt --rotate-agent-key",
       "server notifications",
+      "admin api-keys rotate",
+      "admin tex operation",
+      "admin notifications seen",
+      "server config backup-retention --confirm",
+      "jobs download",
+      "projects mark-final",
+      "source download",
+      "server restore apply",
+      "server ticket-keys rotate",
+      "server config apply --approval",
     ]);
+  },
+);
+
+it("selects pending setup scope with old and current journal slots", async () => {
+  let kind = "initial";
+  const files: Record<string, string | null> = {
+    environment: null,
+    nginx: null,
+  };
+  // Exercise the installed store’s real journal and slot validation in memory.
+  class Reader extends ServerInstallStore {
+    override privateRoot() {
+      return Promise.resolve();
+    }
+    override read(slot: InstallationSlot) {
+      expect(slot.path).toBe(
+        "/etc/latex-renderer/installation-transaction/journal.json",
+      );
+      return Promise.resolve(
+        JSON.stringify({
+          format: 1,
+          id: "a".repeat(48),
+          kind,
+          phase: "pending",
+          units: [],
+          before: files,
+          after: files,
+        }),
+      );
+    }
+  }
+  class OlderLauncher extends Reader {
+    constructor(root: string, slots: Record<string, InstallationSlot>) {
+      expect(slots).toHaveProperty("ingressManagement", null);
+      const old = { ...slots };
+      delete old.ingressManagement;
+      super(root, old);
+    }
+  }
+  for (const Store of [Reader, OlderLauncher]) {
+    delete files.ingressManagement;
+    kind = "initial";
+    await expect(pendingSetupScope(Store, "--existing", false)).resolves.toBe(
+      "--initial",
+    );
+    files.ingressManagement = "saved record";
+    await expect(pendingSetupScope(Store, "--existing", false)).resolves.toBe(
+      "--initial",
+    );
+    await expect(pendingSetupScope(Store, "--ingress", true)).rejects.toThrow(
+      "Complete initial setup recovery",
+    );
+    kind = "ingress";
+    await expect(pendingSetupScope(Store, "--existing", false)).resolves.toBe(
+      "--ingress",
+    );
+    files.unknownSlot = null;
+    await expect(pendingSetupScope(Store, "--existing", false)).rejects.toThrow(
+      "Unsupported installation file slot",
+    );
+    delete files.unknownSlot;
+  }
+});
+
+it.skipIf(process.platform !== "linux").each(["authentication", "hostname"])(
+  "loads the %s return terminal only from the current guarded server release",
+  async (kind) => {
+    const { root } = await fixture();
+    const hook = join(root, "return-fixture.mjs");
+    const entry = "deploy/scripts/n624-latex-server.mjs";
+    for (const scenario of [
+      "current",
+      "stale",
+      "prepared",
+      "checkout",
+      "alias",
+      "untrusted",
+      "ingress-staging",
+    ]) {
+      await writeFile(
+        hook,
+        `
+        import assert from "node:assert/strict";
+        import fs from "node:fs/promises";
+        import url from "node:url";
+        import { registerHooks, syncBuiltinESMExports } from "node:module";
+        const scenario = ${JSON.stringify(scenario)};
+        const release = "/opt/latex-renderer/releases/v1.13.0-0123456789ab";
+        const terminal = release + "/deploy/scripts/${kind === "authentication" ? "authentication" : "public-address"}-return-terminal.mjs";
+        const current = "/opt/latex-renderer/current";
+        const settings = "/etc/latex-renderer";
+        const transaction = settings + "/installation-transaction";
+        const setup = transaction + "/journal.json";
+        const ingress = transaction + "/ingress-reload.json";
+        const staged = ingress + ".server-setup-tmp";
+        const absent = new Set([
+          "/opt/latex-renderer/update-staging/n624-initial-setup.json",
+          setup, setup + ".server-setup-tmp", ingress, staged,
+        ]);
+        if (scenario === "ingress-staging") absent.delete(staged);
+        const modes = new Map([
+          [settings, 0o750],
+          [transaction, 0o700],
+          [staged, 0o600],
+          [current, 0o777],
+        ]);
+        const inodes = new Map();
+        let resolvedTerminal = false;
+        process.once("exit", () => {
+          if (scenario === "ingress-staging") assert.ok(inodes.has(staged));
+          assert.equal(resolvedTerminal, scenario === "current");
+        });
+        process.geteuid = () => 0;
+        process.stdin.isTTY = process.stderr.isTTY = true;
+        if (scenario === "prepared")
+          process.env.LATEX_RENDERER_PREPARED_RELEASE = release;
+        else delete process.env.LATEX_RENDERER_PREPARED_RELEASE;
+        const decode = url.fileURLToPath;
+        url.fileURLToPath = value => {
+          const path = decode(value);
+          return path === process.cwd() + "/" && scenario !== "checkout" ? release + "/" : path;
+        };
+        fs.lstat = async path => {
+          if (absent.has(path))
+            throw Object.assign(new Error(), { code: "ENOENT", syscall: "lstat", path });
+          if (!inodes.has(path)) inodes.set(path, inodes.size + 1);
+          const file = path.endsWith(".mjs") || path === staged ||
+            path === settings + "/renderer.env" || path === "/var/lib/latex-renderer/renderer.sqlite3";
+          return {
+            dev: 1, ino: inodes.get(path), ctimeMs: 1000, gid: 0,
+            mode: modes.get(path) ?? (file ? 0o640 : 0o755),
+            uid: path === terminal && scenario === "untrusted" ? 1000 : 0,
+            nlink: 1, size: path === staged ? 8 : 0,
+            isSymbolicLink: () => path === current,
+            isFile: () => file, isDirectory: () => !file && path !== current,
+          };
+        };
+        fs.realpath = async path => {
+          if (path === current) return scenario === "stale" ? release.slice(0,-1) + "c" : release;
+          if (path === terminal && scenario === "alias") return release + "/other.mjs";
+          return path;
+        };
+        syncBuiltinESMExports();
+        registerHooks({
+          resolve(specifier, context, next) {
+            if (specifier === url.pathToFileURL(terminal).href) {
+              resolvedTerminal = true;
+              return {shortCircuit:true, url:"data:text/javascript,export async function runAuthenticationReturnTerminal(m){return m.choice('POLICY','RETAINED').includes('RETAINED')} export async function runHostnameTerminal(action){if(action!=='return')throw Error();return {status:'returned'}}"};
+            }
+            return next(specifier, context);
+          }
+        });
+      `,
+      );
+      const result = invoke(
+        entry,
+        kind === "authentication"
+          ? ["auth", "return"]
+          : ["config", "hostname", "return"],
+        ["--import", pathToFileURL(hook).href],
+      );
+      expect(result.stderr, scenario).toBe("");
+      if (scenario === "current") {
+        expect(result.status, result.stdout).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({
+          format: 1,
+          ok: true,
+          status: "returned",
+        });
+      } else {
+        expect(result.status, scenario).toBe(4);
+        expect(result.stdout).toContain("OPERATION_FAILED");
+        expect(result.stdout).not.toContain("/opt/");
+        expect(result.stdout).not.toContain("/etc/");
+      }
+    }
+  },
+);
+
+it.skipIf(process.platform !== "linux")(
+  "dispatches ingress policy help through config and refuses non-root inspection",
+  async () => {
+    const { root, current } = await fixture();
+    const entry = join(current, "deploy/scripts/n624-latex-server.mjs");
+    const hook = join(root, "policy-uid.mjs");
+    const flags = ["--import", pathToFileURL(hook).href];
+    await writeFile(hook, "process.geteuid=()=>1000;\n");
+    const denied = invoke(entry, ["config", "ingress-policy", "status"], flags);
+    expect(denied.status).toBe(3);
+    expect(denied.stdout).toContain("PERMISSION_DENIED");
+    const wizard = join(root, "wizard-policy.mjs");
+    await writeFile(
+      wizard,
+      `
+      import assert from "node:assert/strict";
+      import { setupIngressPolicy } from ${JSON.stringify(pathToFileURL(entry).href)};
+      for (const args of [["status"], ["preview","adopt"], ["apply","adopt","v1." + "a".repeat(64)]])
+        await assert.rejects(setupIngressPolicy(...args),
+          {setupCode:"PERMISSION_DENIED"});
+    `,
+    );
+    const refused = invoke(wizard, [], flags);
+    expect(refused.status, refused.stderr).toBe(0);
+    expect(refused.stdout).toBe("");
+    await writeFile(hook, "process.geteuid=()=>0;\n");
+    const help = invoke(entry, ["config", "ingress-policy", "--help"], flags);
+    expect(help.status, help.stderr).toBe(0);
+    expect(help.stdout).toContain("server config ingress-policy");
+    expect(help.stdout).toContain("adopt|disable|enable");
   },
 );
 

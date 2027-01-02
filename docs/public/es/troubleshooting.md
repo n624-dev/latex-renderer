@@ -4,19 +4,21 @@ category: Solución de problemas y seguridad
 title: Solución de problemas
 description: Diagnostica fallos de inicio de sesión, instalación, conversión y descarga.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "40cc0ec0e6e6"
-translatedFrom: "2692697dfa8b"
+revision: "07cf31af6d51"
+translatedFrom: "ff0af188ed88"
 ---
 
 ## Por dónde empezar {#確認する順序}
 
 1. **Consulta el [estado del servicio](/status/)** para comprobar si hay una incidencia general o un mantenimiento.
 2. **Comprueba el trabajo existente.** Si ya iniciaste una conversión, abre el mismo trabajo en **Historial** o ejecuta `n624-latex jobs get <jobId>` en la CLI.
-3. **Revisa los diagnósticos y el registro.** En la web, abre los diagnósticos de la página de resultados. En la CLI, consulta `.render/errors.json` y el registro detallado `.render/compile.log`.
+3. **Revisa los diagnósticos y el registro.** En la web, abre los diagnósticos de la página de resultados. En la CLI, consulta `.render/errors.json` y el registro detallado `.render/compile.log`. Si el error está en un archivo generado, corrige el archivo de origen indicado en el diagnóstico.
 
 Abra [Notificaciones](/admin/notifications/) en el menú de administración para ver los problemas abiertos y el historial. El número indica cuántas notificaciones abiertas siguen sin leer. Siga el enlace de cada una para investigar. Marcarla como leída para todos no cierra el problema.
+
+Solo los propietarios ven los avisos de fuentes. Los fallos temporales de las últimas 24 horas se distinguen de los daños confirmados. Las alertas de licencia y seguridad requieren revisión. Los daños y cambios de compatibilidad requieren superar otra comprobación. Los fallos automáticos requieren un reintento exitoso o una intervención explícita.
 
 Los administradores pueden ejecutar `n624-latex admin notifications list` o elegir `notifications` en el menú `n624-latex admin`. Añade `--all` para ver el historial. `n624-latex admin notifications get ID` muestra los detalles. `n624-latex admin notifications seen ID --yes` marca la notificación como leída para todos. Se cierra al resolverse el problema. Solo los propietarios ven los avisos de copias de seguridad.
 
@@ -93,6 +95,8 @@ En el gateway MCP público y el agente, comprueba también si se aumentó `GATEW
 
 Un trabajo que espera recursos del servidor permanece en cola y empieza automáticamente cuando se cumplen las condiciones. La espera por sí sola no hace que falle. Puedes cancelarlo si ya no lo necesitas.
 
+Si el Worker está en reposo y no hay trabajos en espera, es normal que la última medición sea antigua. Los recursos se volverán a medir antes de la próxima conversión.
+
 Los administradores pueden ver las condiciones no cumplidas, los valores medidos y necesarios y la hora de la medición en **Condición de inicio**, en la [página Sistema](/admin/system/), o en `rendering.admission` de `n624-latex admin system status --json`. Para examinar el servidor, ejecuta estos comandos.
 
 ```sh
@@ -104,7 +108,7 @@ df -i
 
 - **Hay poca RAM libre.** Detén los servicios que no necesites o añade RAM. Si la RAM libre necesaria supera la RAM del servidor, no puede empezar ningún trabajo. En ese caso aparece un aviso y conviene revisar el ajuste.
 - **La presión es alta.** Busca copias de seguridad, copias grandes y uso de swap con `vmstat 5`. Averigua la causa antes de subir un límite.
-- **Falla una medición.** Si no se puede leer PSI, los trabajos esperan hasta 30 segundos y después empiezan sin esa comprobación. La página muestra **no comprobada**.
+- **Falla una medición.** Si no se puede leer PSI, los trabajos esperan hasta 30 segundos y después empiezan sin esa comprobación. La página muestra **Sin medición**.
 
 ## Solicitar ayuda {#問い合わせ}
 

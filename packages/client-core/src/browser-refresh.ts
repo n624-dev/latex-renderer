@@ -308,12 +308,37 @@ export function startRefresh(options: RefreshOptions) {
   };
 }
 
+/** Set plain text with an optional, already localized date. */
+export function setReadoutText(element: Element, text: string, date?: string) {
+  const index = date && date !== "—" ? text.indexOf(date) : -1;
+  if (date && index >= 0) {
+    const time = document.createElement("time");
+    time.dataset.readout = "";
+    time.textContent = date;
+    element.replaceChildren(
+      text.slice(0, index),
+      time,
+      text.slice(index + date.length),
+    );
+  } else element.textContent = text;
+}
+
 /** Patch display-only leaves. A false result means defer this field until
  * selection/focus leaves it. Never replace rows, forms, or subtrees. */
-export function patchReadout(element: HTMLElement, text: string): boolean {
+export function patchReadout(
+  element: HTMLElement,
+  text: string,
+  date?: string,
+): boolean {
   const doc = element.ownerDocument;
   if (
-    element.childElementCount ||
+    (element.childElementCount &&
+      !(
+        date !== undefined &&
+        element.childElementCount === 1 &&
+        element.firstElementChild?.matches("time[data-readout]") &&
+        !element.firstElementChild.childElementCount
+      )) ||
     element.isContentEditable ||
     element.closest(
       "input,textarea,select,button,summary,details:not([open]),dialog, [role=dialog]",
@@ -328,7 +353,7 @@ export function patchReadout(element: HTMLElement, text: string): boolean {
     if (node.scrollTop || node.scrollLeft)
       positions.set(node, [node.scrollLeft, node.scrollTop]);
   }
-  element.textContent = text;
+  setReadoutText(element, text, date);
   for (const [node, [x, y]] of positions) {
     if (node.scrollLeft !== x) node.scrollLeft = x;
     if (node.scrollTop !== y) node.scrollTop = y;

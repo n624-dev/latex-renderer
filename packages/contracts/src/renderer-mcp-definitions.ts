@@ -1,7 +1,7 @@
 import {
   retentionSchema,
-  fontCheckSchema,
-  fontReportSchema,
+  fontCheckRequestSchema,
+  fontCheckResponseSchema,
   fontIdsSchema,
   fontIdSchema,
   fontDetailSchema,
@@ -93,6 +93,7 @@ import {
   rendererMcpEnglishText,
   type RendererMcpTranslate,
 } from "./renderer-mcp-messages.js";
+export * from "./offline-font-tool.js";
 export { installMcpToolList, listedMcpTool } from "./mcp-tool-list.js";
 export {
   installMcpInputReplies,
@@ -1523,9 +1524,7 @@ function rendererMcpRenderToolDefinitions(
             .min(1)
             .max(65_536)
             .optional()
-            .describe(
-              "Inline UTF-8 TeX up to 65,536 bytes. Larger or multi-file inputs require a Source created directly or by chunked upload.",
-            ),
+            .describe(translate("renderInlineSource")),
           sourceId: sourceId.optional(),
           sourceRef: z
             .string()
@@ -1542,7 +1541,7 @@ function rendererMcpRenderToolDefinitions(
           outputs: renderOutputsSchema
             .unwrap()
             .optional()
-            .describe("PDF required. No duplicates. Defaults to PDF only."),
+            .describe(translate("renderOutputs")),
           idempotencyKey,
           reproducibility: dateProfileInput,
         }),
@@ -2663,7 +2662,7 @@ function rendererMcpEnvironmentToolDefinitions(
         translate("fontSelection"),
       inputSchema: z
         .strictObject({
-          check: fontCheckSchema.optional(),
+          check: fontCheckRequestSchema.optional(),
           collection: z.literal("registered").optional(),
           fontId: fontIdSchema.optional(),
           pageSize: z.int().min(1).max(50).optional(),
@@ -2694,7 +2693,7 @@ function rendererMcpEnvironmentToolDefinitions(
         "search_fonts",
         z
           .object({
-            report: fontReportSchema.optional(),
+            report: fontCheckResponseSchema.optional(),
             search: searchResult.extend({ font: fontDetailSchema.optional() }),
           })
           .strict(),

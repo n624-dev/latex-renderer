@@ -525,6 +525,73 @@ describe("local MCP v2", () => {
     expect(asRecordArray(reply.content)[0]?.text).toContain("shell escape");
   });
 
+  it("keeps ordered TeX guidance in the Local font check", async () => {
+    const check = {
+      sourceId,
+      engine: "xelatex",
+      entrypoint: "main.tex",
+      diagnosis: {},
+    };
+    const diagnosis = {
+      truncated: false,
+      items: [
+        {
+          state: "tex_environment",
+          guidance: { action: "tex_environment", packageId: "fontspec" },
+        },
+      ],
+    };
+    const server = await connect({
+      ...operations,
+      runAuthoringOperation: (name, input) => {
+        expect(name).toBe("search_fonts");
+        expect(input).toEqual({ check });
+        return Promise.resolve({
+          report: {
+            engine: check.engine,
+            truncated: false,
+            unavailable: [],
+            selectionIssues: [],
+            candidates: [],
+            diagnosis,
+            items: [
+              {
+                path: check.entrypoint,
+                line: 2,
+                command: "\\setmainfont",
+                name: "Family",
+                runtime: "not_found",
+                candidates: [],
+                status: "missing",
+              },
+            ],
+          },
+          search: {
+            query: "check",
+            matches: ["Family missing"],
+            nextCursor: null,
+          },
+        });
+      },
+    });
+    const tools = asRecordArray(
+      asRecord(await server.request("tools/list", {})).tools,
+    );
+    expect(
+      tools.find((tool) => tool.name === "search_fonts")?.description,
+    ).toContain("check.diagnosis");
+    const reply = asRecord(
+      await server.request("tools/call", {
+        name: "search_fonts",
+        arguments: { check },
+      }),
+    );
+    expect(reply.structuredContent).toMatchObject({
+      result: { report: { diagnosis } },
+    });
+    expect(asRecordArray(reply.content)[0]?.text).toContain("fontspec");
+  });
+
   it("identifies the bundled authoring guide and treats user-controlled tool output as data", async () => {
     const { initialization } = await connect(operations);
     const { instructions } = asRecord(initialization);
@@ -2142,6 +2209,44 @@ describe("local MCP v2", () => {
     ]);
   });
 
+  it.each([
+    ["en_US.UTF-8", "The allowed folder was not found."],
+    ["ja_JP.UTF-8", "許可フォルダーが見つかりません。"],
+  ])(
+    "names the allowed folder that is missing (%s)",
+    async (language, sentence) => {
+      const base = await mkdtemp(join(tmpdir(), "local-mcp-missing-root-"));
+      const missing = join(base, "missing");
+      // Use the reloaded modules, so that the server recognizes the error class.
+      const connection = await connectLocalized(language, async () =>
+        (await import("@latex-renderer/mcp-core")).createMcpOperations({
+          allowedRoots: [base + "-other", missing],
+        }),
+      );
+      try {
+        const result = asRecord(
+          await connection.request("tools/call", {
+            name: "upload_source",
+            arguments: { path: join(missing, "project") },
+          }),
+        );
+        const failure = asRecord(asRecord(result.structuredContent).error);
+        expect(result.isError).toBe(true);
+        expect(failure.code).toBe("ALLOWED_ROOT_UNAVAILABLE");
+        for (const text of [
+          failure.message,
+          asRecordArray(result.content)[0]?.text,
+        ]) {
+          expect(text).toContain(sentence);
+          expect(text).toContain(missing);
+        }
+      } finally {
+        await connection.close();
+        await rm(base, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("saves a one-off Source ZIP and nested binary files without overwriting", async () => {
     const root = await mkdtemp(join(tmpdir(), "local-mcp-source-download-"));
     const client = new RendererClient("https://renderer.example.test", secret);
@@ -2934,6 +3039,18 @@ describe("local MCP v2", () => {
     const listed = await connection.request("tools/list", {});
     const tools = asRecordArray(asRecord(listed).tools);
 
+    for (const name of ["create_render_job", "render_project"]) {
+      expect(tools.find((tool) => tool.name === name)).toMatchObject({
+        inputSchema: {
+          properties: {
+            outputs: {
+              description:
+                'outputs is an optional array, default ["pdf"]. pdf is required, svg is optional. No duplicates.',
+            },
+          },
+        },
+      });
+    }
     expect(
       tools.find((tool) => tool.name === "list_projects")?.description,
     ).toMatch(
@@ -2943,8 +3060,10 @@ describe("local MCP v2", () => {
       ...MCP_TOOL_NAMES,
       "get_authoring_guide",
     ]);
-    for (const tool of tools)
+    for (const tool of tools) {
       expect(asRecord(tool.outputSchema).type).toBe("object");
+      expect(asRecord(tool.annotations).title).toBe(tool.title);
+    }
     const guide = asRecord(
       await connection.request("tools/call", {
         name: "get_authoring_guide",
@@ -3197,14 +3316,20 @@ describe("local MCP v2", () => {
   });
 });
 
-async function connectLocalized(language: string, value: McpOperations) {
+async function connectLocalized(
+  language: string,
+  value: McpOperations | (() => Promise<McpOperations>),
+) {
   // The server reads its terminal locale at module load.
   vi.resetModules();
   vi.stubEnv("LC_ALL", language);
   vi.stubEnv("LANGUAGE", "");
   try {
     const server = await import("./server.js");
-    return await connect(value, server.createLatexRendererMcpServer);
+    return await connect(
+      typeof value === "function" ? await value() : value,
+      server.createLatexRendererMcpServer,
+    );
   } finally {
     vi.unstubAllEnvs();
     vi.resetModules();

@@ -4,10 +4,10 @@ category: AI en MCP
 title: AI-verbindingen (Je eigen server)
 description: Verbind ChatGPT of Claude met je eigen Renderer en beheer de toegang.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "3b6bc17c5ef7"
-translatedFrom: "8ed97135de9f"
+revision: "f0c79ff561af"
+translatedFrom: "5e0ebbb6d12c"
 ---
 
 Gebruik deze handleiding om via de openbare gateway verbinding te maken met je eigen server. [AI-verbindingen (Deze site)](/nl/docs/mcp/)
@@ -53,7 +53,7 @@ Controleer of je Renderer kunt bereiken, bijvoorbeeld via je lokale netwerk of V
 
 1. Voor een besloten server moet de beheerder een agent registreren en starten die verbinding maakt met de gateway. Kies **Verbindingscode aanvragen**.
 2. Meld je aan bij Renderer en open **AI-verbindingen** in je accountmenu. Ontbreekt die optie, voeg dan `/oauth/relay` toe aan het einde van het serveradres en open dat adres. Vul bij **Verbindingscode** de acht cijfers in en kies **Doorgaan**. Vanaf het openen van de toestemmingspagina heb je standaard vijf minuten om toegang te verlenen. Daarna verloopt de code.
-3. Controleer de app en rechten. Kies **Toegang toestaan** en ga terug naar de oorspronkelijke browser voor **Goedkeuring controleren**.
+3. Controleer de app en rechten. Kies **Verbinding toestaan** en ga terug naar de oorspronkelijke browser voor **Goedkeuring controleren**.
 
 ### Machtigingen {#権限}
 
@@ -63,6 +63,7 @@ Standaard gelden `mcp:read` en `mcp:render`.
 - **Documenten maken, bewerken en converteren** (`mcp:render`) — De app kan ook bestanden aan een document toevoegen en eruit verwijderen.
 - **De app toestaan conversies te stoppen** (`mcp:cancel`) — De app kan wachtende en lopende conversies stoppen.
 - **Verwijderen van projecten en conversieresultaten toestaan** (`mcp:delete`) — De app kan ook revisies verwijderen, de bewaartermijn van resultaten wijzigen en de definitieve versie kiezen.
+- **Persoonlijke lettertypen downloaden en registreren toestaan** (`mcp:fonts:prepare`) — De app kan lettertypen zoeken op Google Fonts en andere sites en ze toevoegen voor persoonlijk gebruik. Als u dit vakje niet aanvinkt, verschijnen de bijbehorende hulpmiddelen niet in de lijst. Standaard uitgeschakeld. [Gewijzigde rechten sinds v1.12.2 Stable](/nl/docs/updates/#permission-changes)
 
 Kies in Renderer apart of de app taken mag annuleren of opgeslagen projecten en resultaten mag verwijderen. Beide opties staan standaard uit. Voor verwijderen is lees- of rendertoegang nodig. Die kun je tegelijk geven. Maak opnieuw verbinding om rechten toe te voegen. Je ziet alleen toegestane tools. Vernieuw de lijst in de app als die verouderd is.
 
@@ -70,7 +71,7 @@ Bij oudere Renderers via HTTPS toont de gateway het lege selectievakje voor annu
 
 Ga terug en kies een machtiging als daarom wordt gevraagd. Bij verbinding met een code via een oudere agent toont Renderer het standaard uitgeschakelde vakje voor annuleren alleen als de app daarom vraagt. U kunt zo geen toestemming geven om te verwijderen.
 
-Controleer **Server**, **Account** en **Machtigingen** op de gateway. Kies **Verbinding bevestigen**.
+Controleer **Server**, **Account** en **Machtigingen** op de gateway. Ontbreekt het adres of de accountnaam? Klap de vermelding uit om de ID te controleren. Kies **Verbinding toestaan** als alles klopt.
 
 **Eerste bericht om de verbinding te controleren**
 
@@ -106,6 +107,7 @@ De gateway bewaart verbindingsgegevens, account-ID’s, eventuele weergavenamen 
 
 ## Problemen oplossen {#接続できないとき}
 
+- Als na het aanmelden via HTTPS twee identieke bevestigingspagina’s tegelijk openen, bevestig de verbinding dan op één van beide pagina’s.
 - **De verbinding met Renderer kon niet worden geverifieerd** — Controleer de openbare HTTPS-URL, de Renderer-versie en de relayinstellingen en probeer het opnieuw.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Vraag de beheerder de agent en Renderer bij te werken.
 - `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — Importeren staat uit. Vraag de beheerder om het aan te zetten. [Bijlagen in ChatGPT](/nl/docs/self-hosting/#chatgpt-attachments)

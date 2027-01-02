@@ -17,6 +17,9 @@ const english = {
   pdfFontInfo: "PDF font report",
   pdfFontDetailsSame: "Font names, embedding and subset status match.",
   pinnedFonts: "Pinned fonts",
+  pinsUnknown: "Cannot verify",
+  noExtraFonts: "No additional fonts selected",
+  pinNotice: "A selection does not prove use in the PDF.",
   fontEmbedded: "Embedded",
   fontExternal: "Not embedded",
   fontSubset: "Subset",
@@ -85,6 +88,9 @@ const english = {
   storage: "Storage",
   protect: "Protect",
   unprotect: "Remove protection",
+  boundPlan: "When using --plan-hash, specify the project and every target ID.",
+  statusHelp:
+    "In the menu, select a cleanup submitted in this session. Otherwise supply the original planHash.",
   cleanup: "Plan cleanup",
   result: "Cleanup result",
   edit: "Edit",
@@ -143,6 +149,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontDetailsSame:
       "フォント名、埋め込みの有無、サブセット化の有無は同じです。",
     pinnedFonts: "固定したフォント",
+    pinsUnknown: "確認できません",
+    noExtraFonts: "追加のフォント選択なし",
+    pinNotice: "固定したフォントが PDF 内で使われたとは限りません。",
     fontEmbedded: "埋め込みあり",
     fontExternal: "埋め込みなし",
     fontSubset: "サブセット",
@@ -211,6 +220,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "保存容量",
     protect: "保護",
     unprotect: "保護を解除",
+    boundPlan:
+      "--plan-hash を使う場合は、プロジェクトとすべての対象の ID を指定してください。",
+    statusHelp:
+      "メニューでは今回の接続で実行を依頼した整理を選びます。それ以外では元の planHash が必要です。",
     cleanup: "整理を計画",
     result: "整理の結果",
     edit: "編集",
@@ -265,6 +278,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontInfo: "PDF 字体报告",
     pdfFontDetailsSame: "字体名称、嵌入状态和子集状态相同。",
     pinnedFonts: "固定的字体",
+    pinsUnknown: "无法确认",
+    noExtraFonts: "未选择额外字体",
+    pinNotice: "固定的字体不一定在 PDF 中使用。",
     fontEmbedded: "已嵌入",
     fontExternal: "未嵌入",
     fontSubset: "子集",
@@ -333,6 +349,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "存储",
     protect: "保护",
     unprotect: "取消保护",
+    boundPlan: "使用 --plan-hash 时，请指定项目和所有目标的 ID。",
+    statusHelp:
+      "在菜单中选择本次会话提交的清理操作。其他情况下请提供原始 planHash。",
     cleanup: "计划清理",
     result: "清理结果",
     edit: "编辑",
@@ -387,6 +406,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontInfo: "PDF 글꼴 정보",
     pdfFontDetailsSame: "글꼴 이름, 포함 여부, 하위 집합 사용 여부가 같습니다.",
     pinnedFonts: "고정된 글꼴",
+    pinsUnknown: "확인할 수 없음",
+    noExtraFonts: "추가로 선택한 글꼴 없음",
+    pinNotice: "고정된 글꼴이 PDF에서 실제로 사용되었다는 뜻은 아닙니다.",
     fontEmbedded: "포함됨",
     fontExternal: "포함되지 않음",
     fontSubset: "하위 집합",
@@ -455,6 +477,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "저장 공간",
     protect: "보호",
     unprotect: "보호 해제",
+    boundPlan: "--plan-hash 사용 시 프로젝트와 모든 대상의 ID를 지정하세요.",
+    statusHelp:
+      "메뉴에서 이번 세션에 요청한 정리를 선택하세요. 그 외에는 원래 planHash가 필요합니다.",
     cleanup: "정리 계획",
     result: "정리 결과",
     edit: "편집",
@@ -511,6 +536,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontDetailsSame:
       "Coinciden los nombres de las fuentes, su incrustación y el uso de subconjuntos.",
     pinnedFonts: "Fuentes fijadas",
+    pinsUnknown: "No se puede verificar",
+    noExtraFonts: "Sin fuentes adicionales seleccionadas",
+    pinNotice: "La selección no demuestra el uso en el PDF.",
     fontEmbedded: "Incrustada",
     fontExternal: "Sin incrustar",
     fontSubset: "Subconjunto",
@@ -579,6 +607,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Almacenamiento",
     protect: "Proteger",
     unprotect: "Quitar protección",
+    boundPlan: "Con --plan-hash, indica el ID del proyecto y de cada destino.",
+    statusHelp:
+      "En el menú, elige una limpieza solicitada en esta sesión. En otro caso, indica el planHash original.",
     cleanup: "Planificar limpieza",
     result: "Resultado de limpieza",
     edit: "Editar",
@@ -636,6 +667,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontDetailsSame:
       "Os nomes das fontes, a incorporação e o uso de subconjuntos são iguais.",
     pinnedFonts: "Fontes fixadas",
+    pinsUnknown: "Não foi possível verificar",
+    noExtraFonts: "Nenhuma fonte adicional selecionada",
+    pinNotice: "A seleção não comprova o uso no PDF.",
     fontEmbedded: "Incorporada",
     fontExternal: "Não incorporada",
     fontSubset: "Subconjunto",
@@ -704,6 +738,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Armazenamento",
     protect: "Proteger",
     unprotect: "Remover proteção",
+    boundPlan: "Com --plan-hash, informe o ID do projeto e de cada destino.",
+    statusHelp:
+      "No menu, escolha uma limpeza solicitada nesta sessão. Caso contrário, informe o planHash original.",
     cleanup: "Planejar limpeza",
     result: "Resultado da limpeza",
     edit: "Editar",
@@ -761,6 +798,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontDetailsSame:
       "Les noms des polices, leur incorporation et l’utilisation de sous-ensembles sont identiques.",
     pinnedFonts: "Polices fixées",
+    pinsUnknown: "Vérification impossible",
+    noExtraFonts: "Aucune police supplémentaire sélectionnée",
+    pinNotice: "La sélection ne prouve pas que le PDF utilise ces polices.",
     fontEmbedded: "Incorporée",
     fontExternal: "Non incorporée",
     fontSubset: "Sous-ensemble",
@@ -829,6 +869,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Stockage",
     protect: "Protéger",
     unprotect: "Retirer la protection",
+    boundPlan:
+      "Avec --plan-hash, indiquez les identifiants du projet et de toutes les cibles.",
+    statusHelp:
+      "Dans le menu, choisissez un nettoyage demandé pendant cette session. Sinon, indiquez le planHash initial.",
     cleanup: "Planifier le nettoyage",
     result: "Résultat du nettoyage",
     edit: "Modifier",
@@ -887,6 +931,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontDetailsSame:
       "Schriftnamen, Einbettung und Verwendung von Teilmengen stimmen überein.",
     pinnedFonts: "Festgelegte Schriftarten",
+    pinsUnknown: "Nicht überprüfbar",
+    noExtraFonts: "Keine zusätzlichen Schriftarten ausgewählt",
+    pinNotice: "Die Auswahl belegt keine Verwendung im PDF.",
     fontEmbedded: "Eingebettet",
     fontExternal: "Nicht eingebettet",
     fontSubset: "Teilmenge",
@@ -955,6 +1002,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Speicher",
     protect: "Schützen",
     unprotect: "Schutz entfernen",
+    boundPlan:
+      "Geben Sie mit --plan-hash die IDs des Projekts und aller Ziele an.",
+    statusHelp:
+      "Wählen Sie im Menü eine in dieser Sitzung angeforderte Bereinigung. Sonst ist der ursprüngliche planHash erforderlich.",
     cleanup: "Bereinigung planen",
     result: "Ergebnis der Bereinigung",
     edit: "Bearbeiten",
@@ -1012,6 +1063,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontDetailsSame:
       "I nomi dei caratteri, l’incorporamento e l’uso di sottoinsiemi coincidono.",
     pinnedFonts: "Font fissati",
+    pinsUnknown: "Impossibile verificare",
+    noExtraFonts: "Nessun font aggiuntivo selezionato",
+    pinNotice: "La selezione non prova che il PDF usi questi font.",
     fontEmbedded: "Incorporato",
     fontExternal: "Non incorporato",
     fontSubset: "Sottoinsieme",
@@ -1080,6 +1134,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Spazio",
     protect: "Proteggi",
     unprotect: "Rimuovi protezione",
+    boundPlan:
+      "Con --plan-hash indica gli ID del progetto e di tutti i destinatari.",
+    statusHelp:
+      "Dal menu scegli una pulizia richiesta in questa sessione. Altrimenti indica il planHash originale.",
     cleanup: "Pianifica pulizia",
     result: "Esito pulizia",
     edit: "Modifica",
@@ -1138,6 +1196,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontDetailsSame:
       "Названия шрифтов, их встраивание и использование подмножеств совпадают.",
     pinnedFonts: "Закреплённые шрифты",
+    pinsUnknown: "Не удалось проверить",
+    noExtraFonts: "Дополнительные шрифты не выбраны",
+    pinNotice: "Выбор шрифта не подтверждает его использование в PDF.",
     fontEmbedded: "Встроен",
     fontExternal: "Не встроен",
     fontSubset: "Подмножество",
@@ -1206,6 +1267,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Хранилище",
     protect: "Защитить",
     unprotect: "Снять защиту",
+    boundPlan:
+      "С параметром --plan-hash укажите идентификаторы проекта и всех выбранных объектов.",
+    statusHelp:
+      "Выберите в меню очистку, запрошенную в этом сеансе. В остальных случаях укажите исходный planHash.",
     cleanup: "План очистки",
     result: "Результат очистки",
     edit: "Изменить",
@@ -1262,6 +1327,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontDetailsSame:
       "Yazı tipi adları, gömme durumu ve alt küme kullanımı aynı.",
     pinnedFonts: "Sabitlenen yazı tipleri",
+    pinsUnknown: "Doğrulanamıyor",
+    noExtraFonts: "Ek yazı tipi seçilmedi",
+    pinNotice: "Seçim, yazı tipinin PDF içinde kullanıldığını kanıtlamaz.",
     fontEmbedded: "Gömülü",
     fontExternal: "Gömülü değil",
     fontSubset: "Alt küme",
@@ -1330,6 +1398,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Depolama",
     protect: "Koru",
     unprotect: "Korumayı kaldır",
+    boundPlan:
+      "--plan-hash ile proje kimliğini ve tüm hedef kimliklerini belirtin.",
+    statusHelp:
+      "Menüden bu oturumda istediğiniz temizliği seçin. Aksi durumda ilk planHash değerini girin.",
     cleanup: "Temizliği planla",
     result: "Temizlik sonucu",
     edit: "Düzenle",
@@ -1386,6 +1458,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontDetailsSame:
       "Nazwy czcionek, stan osadzenia i użycie podzbiorów są takie same.",
     pinnedFonts: "Przypięte czcionki",
+    pinsUnknown: "Nie można potwierdzić",
+    noExtraFonts: "Nie wybrano dodatkowych czcionek",
+    pinNotice: "Wybór nie potwierdza użycia czcionek w PDF.",
     fontEmbedded: "Osadzona",
     fontExternal: "Nieosadzona",
     fontSubset: "Podzbiór",
@@ -1454,6 +1529,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Miejsce na dysku",
     protect: "Chroń",
     unprotect: "Usuń ochronę",
+    boundPlan:
+      "Z opcją --plan-hash podaj identyfikatory projektu i wszystkich celów.",
+    statusHelp:
+      "W menu wybierz czyszczenie zlecone w tej sesji. W innym przypadku podaj pierwotny planHash.",
     cleanup: "Zaplanuj czyszczenie",
     result: "Wynik czyszczenia",
     edit: "Edytuj",
@@ -1510,6 +1589,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontDetailsSame:
       "Názvy písem, jejich vložení a použití podmnožin se shodují.",
     pinnedFonts: "Připnutá písma",
+    pinsUnknown: "Nelze ověřit",
+    noExtraFonts: "Nejsou vybrána žádná další písma",
+    pinNotice: "Výběr nedokládá použití písem v PDF.",
     fontEmbedded: "Vložené",
     fontExternal: "Nevložené",
     fontSubset: "Podmnožina",
@@ -1578,6 +1660,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Úložiště",
     protect: "Chránit",
     unprotect: "Zrušit ochranu",
+    boundPlan: "S volbou --plan-hash zadejte ID projektu i všech cílů.",
+    statusHelp:
+      "V nabídce vyberte čištění zadané v této relaci. Jinak uveďte původní planHash.",
     cleanup: "Naplánovat úklid",
     result: "Výsledek úklidu",
     edit: "Upravit",
@@ -1634,6 +1719,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontDetailsSame:
       "De lettertypenamen, de insluiting en het gebruik van deelverzamelingen komen overeen.",
     pinnedFonts: "Vastgezette lettertypen",
+    pinsUnknown: "Niet te verifiëren",
+    noExtraFonts: "Geen extra lettertypen geselecteerd",
+    pinNotice: "De selectie bewijst geen gebruik in de PDF.",
     fontEmbedded: "Ingesloten",
     fontExternal: "Niet ingesloten",
     fontSubset: "Deelverzameling",
@@ -1702,6 +1790,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Opslag",
     protect: "Beschermen",
     unprotect: "Bescherming opheffen",
+    boundPlan:
+      "Geef bij --plan-hash de ID’s van het project en alle doelen op.",
+    statusHelp:
+      "Kies in het menu een opruimactie uit deze sessie. Geef anders de oorspronkelijke planHash op.",
     cleanup: "Opschoning plannen",
     result: "Resultaat opschoning",
     edit: "Bewerken",
@@ -1760,6 +1852,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontDetailsSame:
       "Teckensnittens namn, inbäddning och användning av delmängder är desamma.",
     pinnedFonts: "Fästa teckensnitt",
+    pinsUnknown: "Kan inte verifieras",
+    noExtraFonts: "Inga extra teckensnitt valda",
+    pinNotice: "Valet visar inte om teckensnitten används i PDF-filen.",
     fontEmbedded: "Inbäddat",
     fontExternal: "Inte inbäddat",
     fontSubset: "Delmängd",
@@ -1828,6 +1923,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Lagring",
     protect: "Skydda",
     unprotect: "Ta bort skydd",
+    boundPlan: "Ange projektets och alla måls ID med --plan-hash.",
+    statusHelp:
+      "Välj i menyn en rensning som begärts under den här sessionen. Ange annars ursprungligt planHash.",
     cleanup: "Planera rensning",
     result: "Rensningsresultat",
     edit: "Redigera",
@@ -1885,6 +1983,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontDetailsSame:
       "Skriftnavn, innebygging og bruk av delmengder er like.",
     pinnedFonts: "Låste skrifter",
+    pinsUnknown: "Kan ikke bekreftes",
+    noExtraFonts: "Ingen ekstra skrifter valgt",
+    pinNotice: "Valget viser ikke om skriftene brukes i PDF-filen.",
     fontEmbedded: "Innebygd",
     fontExternal: "Ikke innebygd",
     fontSubset: "Delsett",
@@ -1953,6 +2054,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Lagring",
     protect: "Beskytt",
     unprotect: "Fjern beskyttelse",
+    boundPlan: "Oppgi prosjektets ID og alle mål-ID-er med --plan-hash.",
+    statusHelp:
+      "Velg en opprydding du ba om i denne økten fra menyen. Ellers må du oppgi opprinnelig planHash.",
     cleanup: "Planlegg opprydding",
     result: "Resultat av opprydding",
     edit: "Rediger",
@@ -2011,6 +2115,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontDetailsSame:
       "Skrifttypenavne, integrering og brug af delmængder er ens.",
     pinnedFonts: "Fastlåste skrifttyper",
+    pinsUnknown: "Kan ikke bekræftes",
+    noExtraFonts: "Ingen ekstra skrifttyper valgt",
+    pinNotice: "Valget viser ikke, om skrifttyperne bruges i PDF-filen.",
     fontEmbedded: "Integreret",
     fontExternal: "Ikke integreret",
     fontSubset: "Delmængde",
@@ -2079,6 +2186,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Lagerplads",
     protect: "Beskyt",
     unprotect: "Fjern beskyttelse",
+    boundPlan: "Angiv projektets ID og alle mål-ID’er med --plan-hash.",
+    statusHelp:
+      "Vælg en oprydning fra denne session i menuen. Angiv ellers det oprindelige planHash.",
     cleanup: "Planlæg oprydning",
     result: "Resultat af oprydning",
     edit: "Rediger",
@@ -2136,6 +2246,9 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     pdfFontDetailsSame:
       "Fonttien nimet, upotus ja osajoukkojen käyttö ovat samat.",
     pinnedFonts: "Kiinnitetyt fontit",
+    pinsUnknown: "Ei voida vahvistaa",
+    noExtraFonts: "Ei valittuja lisäfontteja",
+    pinNotice: "Valinta ei osoita, että fontteja käytetään PDF-tiedostossa.",
     fontEmbedded: "Upotettu",
     fontExternal: "Ei upotettu",
     fontSubset: "Osajoukko",
@@ -2204,6 +2317,10 @@ const messages: Record<DisplayLocale, Record<keyof typeof english, string>> = {
     storage: "Tallennustila",
     protect: "Suojaa",
     unprotect: "Poista suojaus",
+    boundPlan:
+      "Anna valitsimen --plan-hash kanssa projektin ja kaikkien kohteiden tunnukset.",
+    statusHelp:
+      "Valitse valikosta tässä istunnossa pyydetty siivous. Muulloin tarvitaan alkuperäinen planHash.",
     cleanup: "Suunnittele siivous",
     result: "Siivouksen tulos",
     edit: "Muokkaa",

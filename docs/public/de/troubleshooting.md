@@ -4,19 +4,21 @@ category: Fehlerbehebung und Sicherheit
 title: Fehlerbehebung
 description: Finden Sie die Ursache von Problemen bei Anmeldung, Installation, Umwandlung und Download.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "8cada23ea950"
-translatedFrom: "2692697dfa8b"
+revision: "ff5b82971f12"
+translatedFrom: "ff0af188ed88"
 ---
 
 ## Erste Prüfungen {#確認する順序}
 
 1. **Prüfen Sie den [Dienststatus](/status/)** auf allgemeine Störungen oder Wartungsarbeiten.
 2. **Prüfen Sie den vorhandenen Auftrag.** Haben Sie die Umwandlung bereits gestartet, öffnen Sie denselben Auftrag im **Verlauf** oder führen Sie `n624-latex jobs get <jobId>` in der CLI aus.
-3. **Lesen Sie Diagnose und Protokoll.** Öffnen Sie im Web die Diagnose der Ergebnisseite. In der CLI finden Sie sie in `.render/errors.json` und im ausführlichen Protokoll `.render/compile.log`.
+3. **Lesen Sie Diagnose und Protokoll.** Öffnen Sie im Web die Diagnose der Ergebnisseite. In der CLI finden Sie sie in `.render/errors.json` und im ausführlichen Protokoll `.render/compile.log`. Bei Fehlern in generierten Dateien korrigieren Sie die in der Diagnose genannte Quelldatei.
 
 Öffnen Sie [Benachrichtigungen](/admin/notifications/) im Verwaltungsmenü für offene Probleme und den Verlauf. Die Zahl gibt an, wie viele offene Meldungen ungelesen sind. Folgen Sie dem Link in der Meldung, um die Ursache zu prüfen. Wenn Sie sie für alle als gelesen markieren, bleibt das Problem offen.
+
+Nur Eigentümer sehen Schrifthinweise. Vorübergehende Ausfälle der letzten 24 Stunden werden getrennt von bestätigten Schäden angezeigt. Lizenz- und Sicherheitsmeldungen erfordern eine Prüfung. Schäden und Kompatibilitätsänderungen erfordern eine erfolgreiche Nachprüfung. Bei automatischen Fehlern ist ein erfolgreicher neuer Versuch oder ein gezielter Eingriff nötig.
 
 Administratoren können `n624-latex admin notifications list` ausführen oder im Menü `n624-latex admin` den Eintrag `notifications` wählen. `--all` zeigt auch den Verlauf. `n624-latex admin notifications get ID` zeigt Details. `n624-latex admin notifications seen ID --yes` markiert die Meldung für alle als gelesen. Nach Behebung schließt sie sich automatisch. Nur Eigentümer sehen Meldungen zu Sicherungen.
 
@@ -93,6 +95,8 @@ Prüfen Sie beim öffentlichen MCP-Gateway und beim Agenten auch, ob `GATEWAY_MA
 
 Ein Auftrag, der auf Serverressourcen wartet, bleibt in der Warteschlange und startet automatisch, sobald die Bedingungen erfüllt sind. Durch das Warten allein schlägt er nicht fehl. Wenn Sie ihn nicht mehr benötigen, können Sie ihn abbrechen.
 
+Wenn der Worker ruht und keine Aufträge warten, ist ein älterer Messwert normal. Vor der nächsten Konvertierung werden die Ressourcen erneut gemessen.
+
 Administratoren sehen die nicht erfüllten Bedingungen, die gemessenen und erforderlichen Werte sowie den Messzeitpunkt unter **Startbedingung** auf der [Seite „System“](/admin/system/) oder in `rendering.admission` aus `n624-latex admin system status --json`. Mit diesen Befehlen untersuchen Sie den Host.
 
 ```sh
@@ -104,7 +108,7 @@ df -i
 
 - **Es ist wenig RAM frei.** Beenden Sie nicht benötigte Dienste oder erweitern Sie den RAM. Übersteigt der erforderliche freie RAM den RAM des Hosts, kann kein Auftrag starten. Dann erscheint eine Warnung, und Sie sollten die Einstellung überprüfen.
 - **Der Druck ist hoch.** Achten Sie mit `vmstat 5` auf Sicherungen, große Kopiervorgänge und Swap-Nutzung. Klären Sie die Ursache, bevor Sie einen Grenzwert erhöhen.
-- **Eine Messung schlägt fehl.** Kann PSI nicht gelesen werden, warten Aufträge bis zu 30 Sekunden und starten dann ohne diese Prüfung. Die Seite zeigt **nicht geprüft** an.
+- **Eine Messung schlägt fehl.** Kann PSI nicht gelesen werden, warten Aufträge bis zu 30 Sekunden und starten dann ohne diese Prüfung. Die Seite zeigt **Kein Messwert** an.
 
 ## Hilfe anfordern {#問い合わせ}
 

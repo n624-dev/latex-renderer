@@ -4,17 +4,23 @@ category: CLI
 title: Konvertér dokumenter og hent resultater med CLI
 description: Kompilér TeX i terminalen, og hent PDF-filer, logfiler og forhåndsvisninger.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "115ab554b3fd"
-translatedFrom: "1200e0c5d49f"
+revision: "fafeef5bda43"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 I mappen med `main.tex` skal du køre `n624-latex main.tex` for at gemme PDF-filen i samme mappe. Er det første gang, så [installér CLI](/da/docs/client/), og konfigurer forbindelsen.
 
 Kør `n624-latex render --help` eller `n624-latex admin --help` for at få hjælp på terminalens sprog. Brug `sudo n624-latex server config --help --format text` på serveren. Serverkonfigurationen giver som standard JSON. Tilføj `--json` til dokument- og administrationskommandoer i scripts.
 
-Kør `n624-latex` uden argumenter eller brug `n624-latex menu` (`latex-render menu`) i en terminal. Indtast et nummer. Esc eller Ctrl+C går tilbage eller afslutter. Forbindelsen ændres kun i denne session. Tryk på Enter for at afvise sletning eller erstatning. Menuen åbner ikke med `--json` eller ved omdirigering af input eller output.
+Kør `n624-latex` uden argumenter eller brug `n624-latex menu` (`latex-render menu`) i en terminal. Indtast et nummer. Esc går én menu tilbage. Ctrl+C eller afsluttet input lukker menuen. Forbindelsen ændres kun i denne session. Tryk på Enter for at afvise sletning eller erstatning. Menuen åbner ikke med `--json` eller ved omdirigering af input eller output.
+
+I terminalen kan du udelade ID for `n624-latex jobs download` og `n624-latex admin api-keys rotate`. Flyt `>` med piletasterne og tryk Enter eller indtast et nummer. Tjek navnet før sletning eller udskiftning.
+
+I administratorens CLI viser `api-keys get` alle nøgler, `revoke` også udløbne nøgler, der ikke er tilbagekaldt, og `rotate` kun aktive nøgler. Hvis både listen og detaljerne giver 403, skal du kontrollere det indtastede ID, før du bekræfter ændringen. Kontrollér navn, e-mail og udbyder før godkendelse af login. Hvis ansøgeren ikke kan identificeres, kan anmodningen ikke godkendes. Kontrollér også navn og e-mail på en eksisterende konto, der skal tilknyttes.
+
+Før du godkender eller afviser, sammenholder CLI oplysningerne om den valgte anmodning med listen. Kontrollér loginudbyderen og ID’et hos udbyderen. Se, om kontoen oprettes eller tilknyttes, og kontrollér rollen. Skriv lille y for at godkende.
 
 Vælg Project, version, Job eller Source på listen. **Vis flere** åbner næste side. Filtrer kontoens job efter status, også engangsjob. Forhåndsvisninger af kladder er udeladt. Vælg en Source for at se filerne. Det senest valgte eller oprettede element står øverst, indtil du skifter forbindelse.
 
@@ -140,7 +146,7 @@ at serverens kørselsmiljø indeholder den japanske sprogsamling.
 | XeLaTeX | Understøtter `fontspec`. Se efter pakker, som kun virker med LuaTeX. |
 | pLaTeX / upLaTeX | Brug en japansk dokumentklasse, som passer til motoren. Ved `jsarticle` i upLaTeX skal du angive klassevalget `uplatex`. |
 
-Bibliografibehandlingen afhænger af dokumentets pakker og indstillinger. Medtag `.bib` og dine egne `.bst`. BibTeX-dokumenter bruger henholdsvis pBibTeX og upBibTeX i pLaTeX og upLaTeX. Se [renderingsmiljøet](/app/environment/) for verifikation af PDF, SVG og SVG-placering.
+Bibliografibehandlingen afhænger af dokumentets pakker og indstillinger. Medtag `.bib` og dine egne `.bst`. BibTeX-dokumenter bruger henholdsvis pBibTeX og upBibTeX i pLaTeX og upLaTeX. Se [renderingsmiljøet](/app/environment/) for verifikation af PDF og SVG.
 
 ### Konvertér et ZIP-arkiv eller anmod om flere outputfiler {#zip-複数の出力を指定する}
 
@@ -163,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - Standardstien er den aktuelle mappe, og standardværdien for `--entrypoint` er `main.tex`. CLI klargør input med højst 500 filer og venter på afslutning. Startfilen kan angives med en relativ sti til en `.tex`. Serveren kontrollerer, at stien er sikker, og at filen findes.
-- Med `--svg` udtrækkes også de yderste matematiske udtryk og TikZ-figurer på øverste niveau som selvstændige SVG-filer.
+- Med `--svg` udtrækkes også de yderste matematiske udtryk og TikZ-figurer på øverste niveau som selvstændige SVG-filer. Hvis der ikke er formler eller diagrammer at udtrække, lykkes konverteringen, og SVG-outputtet indeholder kun `manifest.json`.
 
 ### Genbrug input til flere dokumenter {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -311,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+I terminalen kan du udelade `--plan-hash` for `cleanup` og `set-retention`. Gennemgå den nye plan, og skriv y for at anvende den. Angiv projektets ID og alle mål-ID’er med `--plan-hash`. Vælg en oprydning fra denne session i menuen. Angiv ellers det oprindelige `planHash`.
+
 - **`storage`** viser størrelsen af kilder, output og reservationer, de versioner, kladder og job, der bruger hver kilde, og din kontos grænse. Den faktiske diskplads måles ikke.
 - **`plan-cleanup`** kontrollerer kun de valgte versioner og fjerner intet. En version med tomme `reasons` kan fjernes. `estimatedSourceBytes` er den plads, der kan frigives senere. `sharedSourceBytes` bliver stående, fordi andre versioner, kladder eller job bruger de samme kilder.
 - **Versioner, der bevares.** Den nyeste og den godkendte version, versioner beskyttet med `protect`, versioner med en registreret PDF-kontrol, en kladdes startversion og versioner, som jobhistorikken stadig henviser til, kan ikke fjernes.
@@ -341,7 +349,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Se input, betingelser og målinger for hvert trin. Angiv `--limit`, og brug `page.nextOffset` som `--offset` på næste side. Med `render:pdf:inspect` kan du også læse gemte beskeder fra qpdf. PDF-filen kan muligvis åbnes, selv om strukturkontrollen mislykkes.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Se input, betingelser og målinger for hvert trin. Angiv `--limit`, og brug `page.nextOffset` som `--offset` på næste side. Med `render:pdf:inspect` kan du også læse gemte beskeder fra qpdf. PDF-filen kan muligvis åbnes, selv om strukturkontrollen mislykkes. Efter `projects render` eller `jobs retry` kører du `jobs manifest <jobId>` via samme forbindelse med det returnerede job-id. `fontEvidence.pinned` viser de fastlåste versioner og id’er. Hvis serveren returnerer oplysningerne ved modtagelsen, vises de automatisk på stderr i terminalen eller i menuens resultat uden en ny forespørgsel. Valget viser ikke, om skrifttyperne bruges i PDF-filen.
   - **Kontrol af PDF-struktur**
     - `passed` — Godkendt
     - `failed` — Ikke godkendt
@@ -415,6 +423,9 @@ Regular og Bold i samme familie kan have hver sin fil. Brug entydige filnavne og
 - `render:fonts:share` — Del med alle (kun administratorer)
 
 - Kontrollér nødvendige skrifttyper (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Diagnose af kilde eller revision uden ændringer — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — Angiv én prøve på 1–32 UTF-16-kodeenheder med `--diagnosis`. Kun enkeltstående tegn kontrolleres, når én skriftvariant kan identificeres i kørselsmiljøet. Ukontrollerede tegn kan være understøttet.
+  - `tex_environment` — Bed administratoren kontrollere TeX-pakker og sprogunderstøttelse, og prøv igen.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Kun administratorer (`render:fonts:write` + `render:fonts:share`)
   - Eksportér skrifttypepakke — `fonts export pack.bin <id> [ids...]`
@@ -429,3 +440,5 @@ Brug LuaLaTeX til variable skrifttyper. Farveskrifttyper understøttes ikke. `fo
 ## Revisionslog {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` viser fejl, også afvisninger og tidsudløb. JSON bevarer hver hændelse og tilføjer `outcome`.
+
+Med en ejernøgle, der giver læseadgang til revisionsloggen og systemstatus, kan tekstoutputtet vise, at datamængden voksede under en mislykket sikkerhedskopiering.

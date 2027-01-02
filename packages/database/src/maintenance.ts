@@ -47,6 +47,7 @@ const requests = new AsyncLocalStorage<{
   db: Database;
   generation: string;
   stop: AbortController;
+  client?: Request;
   guard?: TransferGuard;
 }>();
 
@@ -68,9 +69,13 @@ export function assertRequestActive(): void {
 
 export function requestSignal(
   signal = new AbortController().signal,
+  { includeClient = false } = {},
 ): AbortSignal {
   const request = requests.getStore();
-  return request ? AbortSignal.any([request.stop.signal, signal]) : signal;
+  if (!request) return signal;
+  const signals = [request.stop.signal, signal];
+  if (includeClient && request.client) signals.push(request.client.signal);
+  return AbortSignal.any(signals);
 }
 
 // One poll per active database, independent of chunk size and backpressure.
@@ -197,7 +202,10 @@ export async function ordinaryRequest(
   const initial = lockdownGeneration(db);
   const stop = new AbortController();
   if (initial !== undefined) {
-    await requests.run({ db, generation: initial, stop }, async () => {
+    // The incoming Request owns its abort controller. Keep it alive through
+    // the handler even when middleware replaces the request more than once.
+    const client = context.req.raw;
+    await requests.run({ db, generation: initial, stop, client }, async () => {
       const state = requests.getStore();
       const release = watchRequest(
         () => stop.abort(stopped()),
@@ -209,13 +217,12 @@ export async function ordinaryRequest(
           }
         },
       );
-      const request = context.req.raw;
-      const signal = requestSignal(request.signal);
+      const signal = requestSignal(client.signal);
       try {
-        context.req.raw = new Request(request, {
+        context.req.raw = new Request(client, {
           signal,
-          ...(request.body && {
-            body: monitored(request.body, signal),
+          ...(client.body && {
+            body: monitored(client.body, signal),
             duplex: "half",
           }),
         });
@@ -234,6 +241,9 @@ export async function ordinaryRequest(
         // A stop that the watcher has not seen yet still decides the response.
         if (lockdownGeneration(db) !== initial) stop.abort(stopped());
         if (!stop.signal.aborted) throw error;
+      } finally {
+        // Background work can outlive the handler's async context.
+        if (state) delete state.client;
       }
     });
     if (!stop.signal.aborted) return;

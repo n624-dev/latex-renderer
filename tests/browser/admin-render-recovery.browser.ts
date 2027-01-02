@@ -1,9 +1,9 @@
+import { localizedAppScript } from "../../apps/admin-web/src/assets/localized-app-script.js";
+import { appRenderPage } from "../../apps/admin-web/src/templates-app.js";
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
-import { localizedAdminRenderScript } from "../../apps/admin-web/src/assets/admin-script.js";
-import { adminRenderPage } from "../../apps/admin-web/src/templates-admin.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import { zipStoredFiles } from "../../apps/admin-web/src/browser/render/zip-writer.js";
@@ -43,25 +43,42 @@ it.each([true, false])(
       if (url.origin !== origin) return route.abort();
       if (url.pathname === "/favicon.ico")
         return route.fulfill({ status: 204 });
-      if (url.pathname === "/admin/render/")
+      if (url.pathname === "/app/")
         return route.fulfill({
           contentType: "text/html",
-          body: adminRenderPage(),
+          body: appRenderPage(),
         });
-      if (url.pathname === "/admin/assets/styles.css")
+      if (
+        url.pathname === "/admin/assets/styles.css" ||
+        url.pathname === "/app/assets/styles.css"
+      )
         return route.fulfill({ contentType: "text/css", body: styles });
-      if (url.pathname === "/admin/assets/site.js")
+      if (
+        url.pathname === "/admin/assets/site.js" ||
+        url.pathname === "/app/assets/site.js"
+      )
         return route.fulfill({
           contentType: "application/javascript",
           body: readBrowserAsset("site"),
         });
-      if (url.pathname === "/admin/assets/render.js")
+      if (url.pathname === "/app/assets/app.js")
         return route.fulfill({
           contentType: "application/javascript",
-          body: localizedAdminRenderScript("ja"),
+          body: localizedAppScript("ja", "render"),
         });
       if (url.pathname === "/admin/api/v1/notifications")
         return route.fulfill({ json: { items: [] } });
+      if (
+        url.pathname === "/app/api/v1/jobs" ||
+        url.pathname === "/app/api/v1/projects"
+      )
+        return route.fulfill({
+          json: { items: [], hasMore: false, nextCursor: null },
+        });
+      if (url.pathname === "/app/api/v1/me")
+        return route.fulfill({
+          json: { role: "owner", userId: "user_fixture", isAdmin: true },
+        });
       if (url.pathname === "/admin/api/v1/me")
         return route.fulfill({
           json: { role: "owner", userId: "user_fixture" },
@@ -137,11 +154,12 @@ it.each([true, false])(
       return route.abort();
     });
     await routeWebFonts(page, origin);
-    await page.goto(`${origin}/admin/render/`);
+    await page.goto(`${origin}/app/`);
+    await page.locator("#app-files").waitFor();
     const document = Buffer.from(
       "\\documentclass{article}\\begin{document}Fixture\\end{document}",
     );
-    await page.locator("#project-files").setInputFiles({
+    await page.locator("#app-files").setInputFiles({
       name: "project.zip",
       mimeType: "application/zip",
       buffer: Buffer.from(
@@ -150,11 +168,13 @@ it.each([true, false])(
         ),
       ),
     });
+    await page.locator("#toggle-choices").click();
+    await page.locator("#app-render-options > summary").click();
     await page.locator("#render-target").selectOption("key_fixture");
     await expect
-      .poll(() => page.locator("#start-render").isEnabled())
+      .poll(() => page.locator("#app-render-start").isEnabled())
       .toBe(true);
-    await page.locator("#start-render").click();
+    await page.locator("#app-render-start").click();
     if (failSource) {
       // The shipped UI retries HTTP 503 four times (300 + 600 + 1200 ms).
       // Wait for that bounded retry path, not the default one-second poll.
@@ -177,19 +197,16 @@ it.each([true, false])(
         .poll(() => page.locator("#render-status").textContent())
         .toBe("すべての処理が終了しました。");
     }
-    for (const selector of [
-      "#project-files",
-      "#project-directory",
-      "#render-target",
-    ])
+    for (const selector of ["#app-files", "#app-directory", "#render-target"])
       await expect.poll(() => page.locator(selector).isEnabled()).toBe(true);
-    await page.locator("#project-files").setInputFiles({
+    await page.locator("[data-batch-reset]").click();
+    await page.locator("#app-files").setInputFiles({
       name: "next.tex",
       mimeType: "application/x-tex",
       buffer: document,
     });
     await expect
-      .poll(() => page.locator("#inspect-files").isEnabled())
+      .poll(() => page.locator("#app-render-start").isEnabled())
       .toBe(true);
     expect(errors).toEqual([]);
   },

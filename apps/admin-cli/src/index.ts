@@ -1,13 +1,13 @@
 #!/usr/bin/env node
+import { withQuery } from "./query.js";
 import {
   retentionCode,
   retentionOptions,
   retentionWord,
   readableRetentionRow,
 } from "../../../packages/server-setup-core/src/retention-options.mjs";
-import { humanText } from "./messages.js";
+import { humanText, notificationLabel } from "./messages.js";
 import { randomUUID } from "node:crypto";
-import { spawnSync } from "node:child_process";
 import { createWriteStream, realpathSync } from "node:fs";
 import {
   chmod,
@@ -59,10 +59,29 @@ import {
   reportAdminError,
 } from "./diagnostics.js";
 import { formatTerminal } from "../../../packages/server-setup-core/src/terminal-messages.mjs";
-import { locale as terminalLocale, words } from "./terminal.js";
+import { adminLabels, locale as terminalLocale, words } from "./terminal.js";
 import { configureAdminHelp } from "./help.js";
 import { auditText } from "./audit.js";
+import { fontPreferencesSchema } from "@latex-renderer/contracts/font-supply";
+import {
+  fontLabels,
+  fontPreferencesOutput,
+  fontUpdatesOutput,
+} from "./font-updates.js";
+import { fontsourceLabels, systemStatusOutput } from "./system-status.js";
+import {
+  installPicker,
+  cancelled,
+  validPreview,
+  type PickerContext,
+} from "./picker.js";
+import {
+  terminalIO,
+  menuBack,
+  interrupted,
+} from "../../../packages/server-setup-core/src/terminal-picker.mjs";
 import { openAdminMenu } from "./menu.js";
+import { loadWindowsKey, saveWindowsKey } from "./windows-key.js";
 import {
   pollUpdateOperation,
   UpdateOperationUnconfirmedError,
@@ -83,6 +102,7 @@ function adminCredentialPath(): string {
 }
 
 const REQUEST_TIMEOUT_MS = 30_000;
+const UPDATE_START_TIMEOUT_MS = 100_000;
 const TRANSFER_TIMEOUT_MS = 30 * 60_000;
 // Admin API gives each of at most two backup controls 100 seconds, after up to
 // 15 seconds of waiting for another change.
@@ -856,9 +876,15 @@ sources
     print({ id, accepted: true });
   });
 const system = program.command("system");
-system
-  .command("status")
-  .action(async () => print(await request("GET", "/system/status")));
+system.command("status").action(async () => {
+  const value = await request("GET", "/system/status");
+  const text =
+    !jsonOutput() &&
+    (inMenu || program.opts<{ format?: string }>().format === "text");
+  const status = systemStatusOutput(value, text);
+  if (text && status) process.stdout.write(textView(status));
+  else print(status ?? value);
+});
 type EffectiveSetting = {
   key: string;
   value: number | "off";
@@ -899,14 +925,18 @@ const systemConfig = system.command("config").action(async () => {
 function settingSummary({ appliesToNewJobs, ...entry }: EffectiveSetting) {
   const source = humanText(configSourceLabels[entry.source]);
   const scope =
-    entry.key === "project_output_mode"
-      ? humanText("projectOutputMode")
-      : entry.key === "allow_project_artifact_pinning"
-        ? humanText("pinningSetting")
-        : entry.key === "source_history_retention_days" ||
-            entry.key === "audit_log_retention_days"
-          ? humanText("nextSystemCleanup")
-          : "";
+    entry.key === "max_queue_length"
+      ? terminalLocale === "en"
+        ? "Pending job limit"
+        : adminLabels.maximumQueueLength
+      : entry.key === "project_output_mode"
+        ? humanText("projectOutputMode")
+        : entry.key === "allow_project_artifact_pinning"
+          ? humanText("pinningSetting")
+          : entry.key === "source_history_retention_days" ||
+              entry.key === "audit_log_retention_days"
+            ? humanText("nextSystemCleanup")
+            : "";
   const options = retentionOptions(entry.key);
   if (options) {
     const describe = (value: number | "off") =>
@@ -1170,6 +1200,113 @@ systemConfig
     ),
   );
 
+function fontText() {
+  return (
+    !jsonOutput() &&
+    (inMenu || program.opts<{ format?: string }>().format === "text")
+  );
+}
+system.command("font-updates").action(async () => {
+  const text = fontText();
+  const value = fontUpdatesOutput(
+    await request("GET", "/system/font-updates"),
+    text,
+  );
+  if (text) process.stdout.write(textView(value));
+  else print(value);
+});
+
+system
+  .command("set-font-updates")
+  .argument("<id>", fontLabels.target)
+  .requiredOption(
+    "--expected-revision <revision>",
+    "system font-updates --json → revision",
+  )
+  .requiredOption("--enabled <on|off>", fontLabels.enabled)
+  .requiredOption("--normal-updates <on|off>", fontLabels.fontWeekly)
+  .requiredOption("--security-updates <on|off>", fontLabels.securityTexUpdates)
+  .requiredOption("--reason <reason>", humanText("reasonRecordedInTheAuditLog"))
+  .requiredOption("--yes")
+  .action(
+    async (
+      id: string,
+      options: {
+        expectedRevision: string;
+        enabled: string;
+        normalUpdates: string;
+        securityUpdates: string;
+        reason: string;
+      },
+    ) => {
+      const decimal = (s: string) =>
+        /^(0|[1-9][0-9]*)$/.test(s) ? Number(s) : NaN;
+      const { data } = fontPreferencesSchema.safeParse({
+        id: decimal(id),
+        expectedRevision: decimal(options.expectedRevision),
+        enabled: parseOnOff(options.enabled, "--enabled"),
+        normalUpdates: parseOnOff(options.normalUpdates, "--normal-updates"),
+        securityUpdates: parseOnOff(
+          options.securityUpdates,
+          "--security-updates",
+        ),
+        reason: options.reason,
+      });
+      if (!data)
+        throw new AppError(
+          "INVALID_ARGUMENTS",
+          "Check the target, revision and reason with --help.",
+          400,
+        );
+      const text = fontText();
+      const result = fontPreferencesOutput(
+        await request("PATCH", "/system/font-updates", data),
+        data,
+        text,
+      );
+      if (text) process.stdout.write(textView(result));
+      else print(result);
+    },
+  );
+
+system.command("preview-fontsource").action(async () => {
+  const { previewToken } = asRecord(
+    await request("POST", "/system/fontsource/preview", {}),
+  );
+  if (!validPreview(previewToken))
+    throw new AppError(
+      "FONTSOURCE_REVIEW_FAILED",
+      fontsourceLabels.fontsourceFailed,
+      502,
+    );
+  print({ message: fontsourceLabels.fontsourceRisk, previewToken });
+});
+system
+  .command("confirm-fontsource")
+  .requiredOption(
+    "--preview-token <token>",
+    formatTerminal(words.token, { command: "system preview-fontsource" }),
+  )
+  .requiredOption("--yes")
+  .action(async ({ previewToken }: { previewToken: string }) => {
+    if (!validPreview(previewToken))
+      throw new AppError(
+        "INVALID_ARGUMENTS",
+        fontsourceLabels.fontsourceFailed,
+        400,
+      );
+    const result = asRecord(
+      await request("POST", "/system/fontsource/confirm", { previewToken }),
+    );
+    if (result.fontsourcePaused !== false)
+      throw new AppError(
+        "FONTSOURCE_REVIEW_FAILED",
+        fontsourceLabels.fontsourceFailed,
+        502,
+      );
+    print({ fontsourcePaused: false });
+  });
+
 function requestBackup(method: string, path: string, body?: unknown) {
   return request(
     method,
@@ -1181,22 +1318,62 @@ function requestBackup(method: string, path: string, body?: unknown) {
 }
 
 function printBackupStatus(value: unknown) {
-  const { nextRuns, ...status } = asRecord(value);
+  const { nextRuns, automaticVerification, verificationOutcome, ...status } =
+    asRecord(value);
   if (
-    !nextRuns ||
+    (!nextRuns && !automaticVerification && !verificationOutcome) ||
     jsonOutput() ||
     (!inMenu && program.opts<{ format?: string }>().format !== "text")
   )
     return print(value);
-  const runs = asRecord(nextRuns);
+  // The unit can still show a previous invocation's failure. Keep that
+  // diagnostic in JSON and use the archive-specific outcome for display.
   const fields: Record<string, string> = {};
+  if (automaticVerification === "disabled")
+    fields[humanText("backupAutomatic")] = humanText("disabled");
+  if (automaticVerification || verificationOutcome) {
+    const unit = asRecord(status.verification ?? {});
+    delete status.verification;
+    if (automaticVerification === "unknown")
+      fields[humanText("lastVerification")] = humanText("unknown");
+    else if (automaticVerification !== "no_key") {
+      if (
+        ["activating", "active", "deactivating"].includes(String(unit.active))
+      )
+        process.stdout.write(humanText("backupChecking") + "\n");
+      else if (verificationOutcome === "failed")
+        process.stdout.write(humanText("backupCheckFailed") + "\n");
+      else if (verificationOutcome === "succeeded")
+        process.stdout.write(humanText("latestVerified") + "\n");
+    }
+  }
+  const runs = asRecord(nextRuns ?? {});
   for (const [key, label] of [
     ["backup", "nextBackup"],
     ["verification", "nextBackupVerification"],
     ["cleanup", "nextSystemCleanup"],
   ] as const) {
     const run = runs[key];
-    if (run === null) fields[humanText(label)] = humanText("notScheduled");
+    if (
+      key === "verification" &&
+      (automaticVerification === "unknown" ||
+        automaticVerification === "disabled") &&
+      !run
+    )
+      continue;
+    if (key === "verification" && automaticVerification === "no_key")
+      fields[humanText(label)] = humanText("backupNoKey");
+    else if (key === "verification" && automaticVerification === "waiting")
+      fields[humanText(label)] = humanText("cleanupBackupPending");
+    else if (
+      key === "verification" &&
+      automaticVerification === "after_backup" &&
+      run !== "waiting"
+    )
+      fields[humanText(label)] =
+        humanText("backupAutomatic") +
+        (typeof run === "string" ? " " + run : "");
+    else if (run === null) fields[humanText(label)] = humanText("notScheduled");
     else if (typeof run === "string")
       fields[humanText(label)] =
         run === "waiting" ? humanText("workWaiting") : run;
@@ -1677,28 +1854,11 @@ notifications
 
 function printNotifications(value: unknown) {
   if (jsonOutput()) return print(value);
-  const labels = {
-    update_failed: humanText("update_failed"),
-    update_withheld: humanText("update_withheld"),
-    image_failed: humanText("image_failed"),
-    image_withheld: humanText("image_withheld"),
-    security_fix_missing: humanText("security_fix_missing"),
-    security_check_failed: humanText("security_check_failed"),
-    backup_failed: humanText("backup_failed"),
-    backup_stale: humanText("backup_stale"),
-    storage_low: humanText("storage_low"),
-    worker_unavailable: humanText("worker_unavailable"),
-    sign_in_pending: humanText("sign_in_pending"),
-    delivery_failed: humanText("delivery_failed"),
-    font_unavailable: humanText("font_unavailable"),
-    updater_unavailable: humanText("updater_unavailable"),
-  };
   const describe = (input: unknown) => {
     const item = asRecord(input);
     const cause = item.cause;
-    return typeof cause === "string" && Object.hasOwn(labels, cause)
-      ? { message: labels[cause as keyof typeof labels], ...item }
-      : item;
+    const message = notificationLabel(cause);
+    return message ? { message, ...item } : item;
   };
   const { items, delivery } = asRecord(value);
   process.stdout.write(
@@ -1714,6 +1874,7 @@ function printNotifications(value: unknown) {
 }
 
 configureAdminHelp(program);
+const parseInteractive = installPicker(program);
 type AdminStdin = Readable & { readonly isTTY?: boolean };
 let commandInput: AdminStdin | undefined;
 let terminalSecret: string | undefined;
@@ -1729,6 +1890,8 @@ export async function runAdminCli(
     await run(argv, stdin);
     return 0;
   } catch (error) {
+    if (error === interrupted) return 130;
+    if (error === cancelled || error === menuBack) return 1;
     return reportAdminError(error, jsonOutput());
   } finally {
     commandInput = undefined;
@@ -1758,24 +1921,49 @@ function jsonOutput(): boolean {
 }
 
 async function run(argv: string[], stdin: AdminStdin): Promise<void> {
-  if (argv.length !== 2 || !stdin.isTTY || !process.stdout.isTTY) {
+  const args = argv.slice(2);
+  if (
+    !stdin.isTTY ||
+    !process.stdout.isTTY ||
+    args.some(
+      (arg, i) =>
+        ["--json", "--help", "-h", "--format=json", "help"].includes(arg) ||
+        (arg === "--format" && args[i + 1] === "json"),
+    )
+  ) {
     await program.parseAsync(argv);
     return;
   }
-  const invocation = await openAdminMenu(
-    program,
-    loadRenderEngines,
-    menuSettings,
-  );
-  if (invocation === undefined) return;
-  inMenu = true;
-  terminalSecret = invocation.secret;
-  delete invocation.secret;
-  try {
-    await program.parseAsync(invocation.args, { from: "user" });
-  } finally {
-    terminalSecret = undefined;
-    inMenu = false;
+  const controller = new AbortController();
+  const ctx: PickerContext = {
+    io: terminalIO(stdin, process.stdout, controller.signal),
+    request,
+    backup: requestBackup,
+    limits: parseBackupRetentionLimits,
+  };
+  if (args.length) return parseInteractive(ctx, args);
+  ctx.menu = { parent: [], controller };
+  for (;;) {
+    try {
+      const invocation = await openAdminMenu(
+        program,
+        loadRenderEngines,
+        menuSettings,
+        ctx,
+      );
+      if (invocation === undefined) return;
+      inMenu = true;
+      terminalSecret = invocation.secret;
+      delete invocation.secret;
+      try {
+        return await parseInteractive(ctx, invocation.args);
+      } finally {
+        terminalSecret = undefined;
+        inMenu = false;
+      }
+    } catch (error) {
+      if (error !== menuBack) throw error;
+    }
   }
 }
 
@@ -1826,14 +2014,6 @@ function addReadCommands(
   });
 }
 
-function withQuery(
-  path: string,
-  filters: Readonly<Record<string, string>>,
-): string {
-  const query = new URLSearchParams(filters).toString();
-  return query ? `${path}?${query}` : path;
-}
-
 interface BackupRetentionOptions {
   maxAgeDays?: string;
   maxGenerations?: string;
@@ -1870,7 +2050,12 @@ async function request(
   path: string,
   body?: unknown,
   extraHeaders: Readonly<Record<string, string>> = {},
-  signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  signal = AbortSignal.timeout(
+    method === "POST" &&
+      ["/updates/apply", "/updates/rollback", "/updates/refresh"].includes(path)
+      ? UPDATE_START_TIMEOUT_MS
+      : REQUEST_TIMEOUT_MS,
+  ),
   receiptGuidance?: string,
 ): Promise<unknown> {
   const pending = fetchAdmin(
@@ -2263,31 +2448,18 @@ function sleep(ms: number): Promise<void> {
 async function saveKey(key: string): Promise<void> {
   const credentialPath = adminCredentialPath();
   await mkdir(dirname(credentialPath), { recursive: true, mode: 0o700 });
-  if (process.platform !== "win32") {
-    const temporary = `${credentialPath}.part-${randomUUID()}`;
-    try {
+  const temporary = `${credentialPath}.part-${randomUUID()}`;
+  try {
+    if (process.platform === "win32") saveWindowsKey(temporary, key);
+    else {
       await writeFile(temporary, key, { mode: 0o600, flag: "wx" });
       await chmod(temporary, 0o600);
-      await rename(temporary, credentialPath);
-    } catch (error) {
-      await rm(temporary, { force: true }).catch(() => undefined);
-      throw error;
     }
-    return;
+    await rename(temporary, credentialPath);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
   }
-  const script = `$b=[Text.Encoding]::UTF8.GetBytes([Console]::In.ReadToEnd().Trim());$e=[Security.Cryptography.ProtectedData]::Protect($b,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);[IO.File]::WriteAllBytes($env:LR_PATH,$e)`;
-  if (
-    spawnSync(
-      "powershell.exe",
-      ["-NoProfile", "-NonInteractive", "-Command", script],
-      {
-        input: key,
-        timeout: REQUEST_TIMEOUT_MS,
-        env: { ...process.env, LR_PATH: credentialPath },
-      },
-    ).status !== 0
-  )
-    throw new AppError("CREDENTIAL_FAILED", "DPAPI storage failed");
 }
 // Forgets the key on this computer only. api-keys revoke ends its validity.
 async function removeKey(): Promise<boolean> {
@@ -2333,18 +2505,9 @@ async function loadKey(): Promise<string> {
     if (!key) throw missing();
     return key;
   }
-  const script = `$e=[IO.File]::ReadAllBytes($env:LR_PATH);$b=[Security.Cryptography.ProtectedData]::Unprotect($e,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);[Console]::Out.Write([Text.Encoding]::UTF8.GetString($b))`;
-  const result = spawnSync(
-    "powershell.exe",
-    ["-NoProfile", "-NonInteractive", "-Command", script],
-    {
-      encoding: "utf8",
-      timeout: REQUEST_TIMEOUT_MS,
-      env: { ...process.env, LR_PATH: credentialPath },
-    },
-  );
-  if (result.status !== 0 || !result.stdout.trim()) throw missing();
-  return result.stdout;
+  const key = loadWindowsKey(credentialPath);
+  if (key === undefined) throw missing();
+  return key;
 }
 async function readStdin(): Promise<string> {
   if (terminalSecret !== undefined) {

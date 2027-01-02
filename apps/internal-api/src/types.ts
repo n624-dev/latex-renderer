@@ -6,6 +6,8 @@ import type {
 import type { TicketService } from "@latex-renderer/ticket";
 import type { ResourceLimits } from "@latex-renderer/shared";
 export interface InternalApiDependencies extends RenderStorageLimits {
+  shutdown?: AbortSignal;
+  fontInspection?: { workerUid: number };
   database: RendererDatabase;
   apiKeys: ApiKeyService;
   tickets: TicketService;

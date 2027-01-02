@@ -4,10 +4,10 @@ category: Egen server
 title: Opprett, kontroller og gjenopprett sikkerhetskopier
 description: Sammenlign regelmessige sikkerhetskopier med gjenopprettingspunkter ved oppdatering, kontroller et arkiv og gjenopprett data.
 navOrder: 69
-updated: "2026-12-27"
+updated: "2027-01-01"
 since: "v1.3.6"
-revision: "a093a5d3f9e8"
-translatedFrom: "9d05a7a14185"
+revision: "93b7a0c517fc"
+translatedFrom: "225ea26d73c0"
 ---
 
 ## Hva tas det kopi av? {#何が保存されるか}
@@ -28,8 +28,8 @@ Planlagte sikkerhetskopier inneholder langtidslagrede PDF- og SVG-originaler. Sl
 
 1. Logg inn som eier og åpne **[Administrasjon → Sikkerhetskopier](/admin/backups/)**.
 2. Velg **Opprett sikkerhetskopi** og bekreft. Sjekk tidspunkt og størrelse under **Nyeste sikkerhetskopi**.
-3. Velg **Bekreft nyeste sikkerhetskopi**. Serveren må ha dekrypteringsnøkkelen. Under **Siste vellykkede kontroll** ser du tidspunktet og om kontrollen gjaldt den nyeste kopien.
-4. Se datoene for kopiene som skal slettes, under **Neste opprydding**. Åpne **Filnavn** på raden for kopien og kopier navnet for å gjenopprette på verten.
+3. Som standard kontrollerer serveren hver nye kopi automatisk hvis den har dekrypteringsnøkkelen. Velg **Bekreft nyeste sikkerhetskopi** for å kontrollere på nytt. Se tidspunktet under **Siste vellykkede kontroll**. Sjekk opprettelsesdatoen for kopien merket **Bekreftet** under **Lagrede sikkerhetskopier**.
+4. Se datoene for kopiene som skal slettes, under **Neste opprydding**. Kontroller datoene under **Sikkerhetskopier som slettes** og **Sikkerhetskopier som beholdes** før du lagrer grensene.
 
 ### Opprett og kontroller fra kommandolinjen {#コマンドで作成-検証する}
 
@@ -40,9 +40,21 @@ n624-latex admin backup create
 n624-latex admin backup status
 ```
 
-Administrasjonssiden og terminalen viser tidene for neste sikkerhetskopiering, kontroll og systemopprydding fra systemd. Ventende oppgaver viser status i stedet for tid. Som standard starter du kontrollen manuelt.
+Administrasjonssiden og terminalen viser tidene for neste sikkerhetskopiering, kontroll og systemopprydding fra systemd. [Endrede tillatelser siden v1.12.2 Stable](/no/docs/updates/#permission-changes)
 
-Kjør `n624-latex admin backup verify` når kopien er opprettet. Bruk `n624-latex admin backup status` for å kontrollere filnavn og tidspunkt i `latestVerification`. Serveren lagrer kopien i `BACKUP_DIRECTORY`, som standard `/var/lib/latex-renderer/backups`. På eldre klienter uten kommandoen `backup` bruker du administrasjonssiden ovenfor.
+Eiere ser årsaken på siden for sikkerhetskopier og i åpne varsler. Feilen vises mens neste kjøring venter eller pågår. Den forsvinner etter en vellykket kjøring. Neste automatiske start vises bare hvis tidspunktet er kjent.
+
+| Felt | Betydning |
+| --- | --- |
+| `insufficient_space` | Det var ikke nok ledig plass. |
+| `timeout` | Tidsfristen for sikkerhetskopieringen utløp. |
+| `mismatch` | Sammenligningen viste et avvik. |
+| `key` | Det var et problem med nøkkelen til sikkerhetskopien. |
+| `conflict` | En annen operasjon kom i konflikt med sikkerhetskopieringen. |
+| `data_growth` | Datamengden økte under sikkerhetskopieringen. |
+| `other` | Sikkerhetskopieringen mislyktes av en annen grunn. |
+
+Kjør `n624-latex admin backup verify` for å kontrollere på nytt. Bruk `n624-latex admin backup status` for å kontrollere filnavn og tidspunkt i `latestVerification`. Serveren lagrer kopien i `BACKUP_DIRECTORY`, som standard `/var/lib/latex-renderer/backups`. På eldre klienter uten kommandoen `backup` bruker du administrasjonssiden ovenfor.
 
 Under **Kapasitet og tidsbegrensninger** i serveroppsettet velger du daglig kl. 02:15 (standard), hver 12. time kl. 02:15 og 14:15 eller ukentlig søndag kl. 02:15. Alle tidspunkter følger serverens tidssone.
 
@@ -125,6 +137,12 @@ Bruk bare et lokalt arkiv fra et sted du stoler på. Dekryptering med `age` og k
 Erstatter database, kontoer, jobber og inndata. Senere endringer og filer utenfor kopien går tapt. Oppgi navnet på en lokal kopi fra samme versjon på serveren. Sjekk `lostOrChanged` og erstatt `ID` med verdien av `approval`. Kjør `recover` etter avbrudd. Sjekk tilgang før du låser opp.
 
 `server restore` erstatter `storage/fonts/` med kontrollerte registrerte skrifter fra samme sikkerhetskopi som databasen. For eldre kopier uten skrifter viser forhåndsvisningen `restoreFonts: false`, og de nåværende skriftene beholdes.
+
+Hvis resultatet viser `fontsourcePaused: true`, kan opplysninger fra første kontroll mangle. Bare nedlastinger og oppdateringer fra Fontsource er satt på pause. Du kan fortsatt bruke gjenopprettede skrifter og dokumenter.
+
+Oppføringer som ble laget etter sikkerhetskopieringen, kan mangle. Hvis det ikke finnes noen oppføring for en filversjon, regnes den neste nedlastingen som består kontrollen, som den første. Alle bevarte hashverdier må fortsatt stemme.
+
+Åpne [Skrifter](/admin/fonts/) i administrasjonen og kontroller de lagrede filene, eller kjør `n624-latex admin system preview-fontsource`. Bekreft én gang i samme grensesnitt når kontrollen er bestått. På kommandolinjen bruker du `n624-latex admin system confirm-fontsource --preview-token TOKEN --yes` med tokenet du fikk. Avvik hindrer bekreftelse.
 
 `BACKUP_INPUT_UNAVAILABLE` — Jobben ble avbrutt fordi inndataene manglet i sikkerhetskopien.
 

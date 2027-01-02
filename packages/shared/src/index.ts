@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { PUBLIC_ORIGIN } from "./version.js";
 
 export * from "./version.js";
+export * from "./branding.js";
 export * from "./content-disposition.js";
 export * from "./pagination.js";
 export * from "./resource-limits.js";
@@ -326,6 +327,63 @@ export const terminalJobStatuses: ReadonlySet<string> = new Set([
   "deleted",
   "expired",
 ]);
+
+/** List responses may omit artifact inventories. Explicit availability and
+ * retention always take precedence over a successful historical stage. */
+export function canSelectJobResult(
+  job: Record<string, unknown>,
+  requirePdf = false,
+) {
+  const status = String(job.status);
+  const explicitPdf = job.pdfAvailable ?? job.pdf_available;
+  const pdf =
+    explicitPdf === undefined
+      ? (job.stages as { pdf?: { status?: string } } | undefined)?.pdf
+          ?.status === "succeeded"
+      : explicitPdf === true;
+  if (
+    !(
+      ["succeeded", "failed", "timeout", "canceled", "rejected"].includes(
+        status,
+      ) ||
+      (pdf && ["queued", "validating", "running"].includes(status))
+    ) ||
+    (job.detailAccess !== undefined && job.detailAccess !== "available") ||
+    (job.deletion_status !== undefined && job.deletion_status !== "retained") ||
+    job.expiredAt != null ||
+    job.history_expired_at != null ||
+    job.deleted_at != null ||
+    job.outputs_expired ||
+    job.artifacts_available === false ||
+    job.artifactsAvailable === false ||
+    (requirePdf && (job.pdf_available === false || job.pdfAvailable === false))
+  )
+    return false;
+  const retention = job.retention as
+    { state?: string; deadline?: unknown } | undefined;
+  const deadline =
+    retention?.deadline ?? job.retentionExpiresAt ?? job.retention_expires_at;
+  if (
+    retention?.state !== "none" &&
+    (deadline != null || retention?.state === "timed") &&
+    !(typeof deadline === "string" && Date.parse(deadline) > Date.now())
+  )
+    return false;
+  if (explicitPdf === true) return true;
+  if (requirePdf && !pdf && status !== "succeeded") return false;
+  if (Array.isArray(job.artifacts) && Array.isArray(job.previews)) {
+    if (requirePdf)
+      return job.artifacts.some(
+        (item: unknown) => (item as { type?: string } | null)?.type === "pdf",
+      );
+    return job.artifacts.length + job.previews.length > 0;
+  }
+  return (
+    job.artifactsAvailable === true ||
+    job.artifacts_available === true ||
+    (explicitPdf === undefined && (status === "succeeded" || pdf))
+  );
+}
 
 export function nextStatusCheck(status: string) {
   return terminalJobStatuses.has(status) ? {} : { nextCheckSeconds: 2 };

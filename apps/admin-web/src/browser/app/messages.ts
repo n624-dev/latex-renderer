@@ -12,6 +12,13 @@ export interface AppBrowserConfig {
   messages: Readonly<Partial<Record<AppMessage, string>>>;
   upload?: UploadCatalog;
   jobDetails?: string;
+  adminIcon?: string;
+  batch?: Readonly<
+    Record<
+      import("../../assets/admin-render-messages.js").AdminRenderMessage,
+      string
+    >
+  >;
   jobActions?: Readonly<{
     cancel: string;
     cancelConfirmation: string;

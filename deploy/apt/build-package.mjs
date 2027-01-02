@@ -21,6 +21,11 @@ import { fileURLToPath, URL } from "node:url";
 import { isMainModule } from "../scripts/is-main-module.mjs";
 import { upstream } from "../scripts/github-cli.mjs";
 import { stageLegacyUnitPolicy } from "../scripts/host-mutation-policy.mjs";
+import {
+  ingressScripts,
+  ingressSupport,
+  statusScripts,
+} from "./server-files.mjs";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -229,6 +234,7 @@ export async function stageServer(server, version) {
     "server-host-commands.mjs",
     "setup-messages.mjs",
     "server-config-cli.mjs",
+    "terminal-approval.mjs",
     "server-config-help.mjs",
     "server-settings-inventory.mjs",
     "runtime-builder-image.mjs",
@@ -240,6 +246,8 @@ export async function stageServer(server, version) {
     "server-install-store.mjs",
     "server-install-transaction.mjs",
     "server-setup-units.mjs",
+    ...ingressScripts,
+    ...statusScripts,
     "setup-resource-review.mjs",
     "host-resources.mjs",
     "n624-setup-version.mjs",
@@ -277,6 +285,12 @@ export async function stageServer(server, version) {
     // The root-only bootstrap rejects writable package code. Do not inherit
     // group write permissions from shared development checkouts.
     await chmod(path, name.endsWith(".py") ? 0o755 : 0o644);
+  }
+  for (const file of ingressSupport) {
+    const path = join(server, file);
+    await mkdir(dirname(path), { recursive: true, mode: 0o755 });
+    await cp(join(repository, file), path);
+    await chmod(path, 0o644);
   }
   const units = {};
   await stageLegacyUnitPolicy((name, contents) => {

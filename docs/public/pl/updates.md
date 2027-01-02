@@ -4,11 +4,24 @@ category: Własny serwer
 title: Aktualizacja serwera i powrót do poprzedniej wersji
 description: Jak zastosować wydanie stabilne, sprawdzić wynik i wybrać metodę odzyskiwania po awarii.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "664f4b2205c5"
-translatedFrom: "62db26115570"
+revision: "ec147835c47a"
+translatedFrom: "e1c0e639383b"
 ---
+
+## Zmiany uprawnień od v1.12.2 Stable {#permission-changes}
+
+Aktualizacje, ponowne połączenie i wymiana kluczy nie zwiększają uprawnień istniejących połączeń, kluczy API ani wcześniejszych zgód `mcp`.
+
+Możesz dodawać czcionki tylko dla siebie. Pobieranie wymaga zgody administratora i Twojego wyraźnego wyboru. Oba uprawnienia są domyślnie wyłączone.
+
+- W przypadku Remote MCP i publicznego MCP połącz się ponownie, zaznacz **Zezwól na pobieranie i rejestrowanie osobistych czcionek** (`mcp:fonts:prepare`) na stronie zgody w Rendererze, zatwierdź i odśwież listę narzędzi.
+- Nowy klucz renderowania dla Local MCP — **Wyszukaj i dodaj moje czcionki** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
+
+Administratorzy mogą sprawdzić termin następnej automatycznej kopii zapasowej. Przy starszych ustawieniach może być niewidoczny.
+
+[Ustawienia i wymagania dotyczące czcionek](/pl/docs/server-setup/#font-status)
 
 ## Przed aktualizacją {#更新する前に}
 
@@ -18,7 +31,8 @@ translatedFrom: "62db26115570"
 | Wersja TeX Live lub języki | **Administracja → Środowisko TeX**. Zobacz [Zmiana środowiska TeX](/pl/docs/self-hosting/#tex環境の初期設定). |
 | Lokalny pakiet APT `n624-latex` | [Aktualizacja pakietu APT](/pl/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/pl/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[Aktualizacja z wersji v1.6.9 lub starszej](/pl/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [Utwórz i zweryfikuj zaszyfrowaną kopię zapasową](/pl/docs/backups/#手動で作成する).
 2. Wybierz porę, gdy trwa niewiele zadań konwersji.
 3. Pozostaw tryb konserwacji w stanie `normal`. Aktualizator zatrzyma i uruchomi odpowiednie usługi oraz wykona konwersję testową.
@@ -45,7 +59,12 @@ Strona pokazuje **Nieudany krok** lub **Ostatni potwierdzony krok**, przyczynę,
 
 - Komunikat `Release vX has no latex-renderer-server-X.tar.gz asset` na starej stronie oznacza, że potrzebna jest kontrola wstępna. Po próbie instalacji upewnij się, że wyszukiwanie aktualizacji kończy się pomyślnie.
 - `Update preflight paused.` Jeśli kontrola się zatrzyma, dokończ bieżące zadania lub wymagane odzyskiwanie i powtórz kontrolę. Napraw wskazane narzędzie lub zainstaluj je ponownie z zaufanego pakietu i spróbuj jeszcze raz.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- Jeśli zmiana programu aktualizującego została przerwana, przed ponowną próbą wykonaj to polecenie odzyskiwania.
+
+  ```sh
+  sudo /usr/bin/n624-latex server updater-bootstrap recover
+  ```
+
 - **`UPDATE_MAINTENANCE_ACTIVE`.** Sprawdź, czy trwają prace konserwacyjne, i przed rozpoczęciem aktualizacji przywróć tryb `normal`.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** Postępuj zgodnie z instrukcją [sprawdzania punktu odzyskiwania po awarii](/pl/docs/backups/#更新失敗後の復旧点を確認する).
 
@@ -54,12 +73,14 @@ Strona pokazuje **Nieudany krok** lub **Ostatni potwierdzony krok**, przyczynę,
 1. Zaloguj się jako właściciel i otwórz **Administracja → Aktualizacje oprogramowania** (`/admin/updates/`).
 2. Wybierz **Sprawdź aktualizacje**. Sprawdzanie tylko wyszukuje nowszą wersję. Odświeżenie listy może uruchomić automatyczną aktualizację.
 3. Wybierz proponowaną wersję lub użyj **Podaj wersję**, aby wpisać i sprawdzić dokładną wersję. Sprawdź cel, podaj powód i wybierz **Pobierz, zweryfikuj i zaktualizuj**.
-4. Śledź kroki i czas, który upłynął, aż pojawi się stan **Zakończono pomyślnie**. Identyfikator operacji znajduje się obok czasu trwania.
+4. Śledź kroki i czas, który upłynął, aż pojawi się stan **Zakończono pomyślnie**.
    - Jeśli aplikacja jest już aktualna, ale trzeba jeszcze zmienić aktualizator, sprawdź wynik tej samej operacji i szczegóły aktualizatora.
    - Operacja trwa także po zamknięciu przeglądarki. Jeśli podczas restartu pojawi się `502`, poczekaj na ponowne połączenie interfejsu. Do tego czasu strona pokazuje ostatni potwierdzony postęp.
    - Jeśli aktualizator wykonujący operację nie zapisuje jeszcze kroków, widoczne są tylko stan i dziennik. Aktualizacje i wycofania środowiska TeX w panelu administracyjnym pokazują postęp w ten sam sposób.
    - Jeśli odpowiedź nie dotarła, widoczną operację mógł rozpocząć inny właściciel lub mechanizm automatycznej aktualizacji. Przed ponowną próbą sprawdź bieżącą wersję i dziennik.
 5. Zaloguj się w innej przeglądarce lub oknie prywatnym. Przekonwertuj typowy dokument, sprawdź pobieranie PDF oraz wersje aplikacji i aktualizatora.
+
+Jeśli sekcja **Node.js, Corepack** informuje o przywróceniu poprzednich wersji, sprawdź dzienniki wymienionych usług na serwerze w okolicy podanej godziny. Osobno sprawdź zgodność proponowanej aktualizacji.
 
 Polecenie `n624-latex admin update status --json` pokazuje w `toolchain.node` wersję Node.js używaną przez działający Updater oraz obsługiwane wersje główne. `toolchain.corepack` podaje zainstalowaną wersję Corepack albo `null`, jeśli nie można jej ustalić.
 
@@ -80,6 +101,28 @@ W zasadach aktualizacji możesz wybrać sprawdzanie z powiadomieniem (domyślnie
 - Automatyczne stosowanie obejmuje wyłącznie wydania stabilne.
 - Po uruchomieniu automatycznej aktualizacji jej usługa systemd czeka na zakończenie. Kończy się powodzeniem po przełączeniu aplikacji i Updatera, a gdy aktualizacja się zatrzyma lub nie powiedzie, zapisuje błąd.
 - Aby przetestować wersję kandydującą w oddzielnym środowisku testowym, podaj jej opublikowany znacznik w formacie `vX.Y.Z-rc.N`.
+
+## Ustawienia i wymagania dotyczące czcionek {#font-updates}
+
+W [panelu administracyjnym](/admin/fonts/) wybierz źródła i sprawdź wspólne czcionki oraz wynik ostatniej aktualizacji. Zużycie miejsca znajdziesz w sekcji [Czcionki](/app/fonts/).
+
+Cotygodniowe aktualizacje dotyczą tylko czcionek administratorów i właścicieli serwera. Administrator zezwala na pobieranie ze źródła. Właściciel włącza cel i zwykłe cotygodniowe aktualizacje. Kontrole bezpieczeństwa są automatyczne. Przypięte wersje i wstrzymanie po przywróceniu pozostają w mocy.
+
+Starą wersję można usunąć dopiero po 30 kolejnych dniach bez odwołań, gdy serwer potwierdzi też utworzenie i weryfikację kopii zapasowej bieżącej instalacji.
+
+Usuwanie nie czeka na zakończenie wysyłania. Nadal otrzymasz powiadomienie o błędzie wysyłania.
+
+Sprawdź swoje cele aktualizacji i historię (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+Włącz tylko cotygodniowe aktualizacje. Zastąp identyfikator, numer rewizji i powód. Zapisanie nie uruchamia aktualizacji (`admin:system:write`).
+
+```sh
+n624-latex admin system set-font-updates '<id>' --expected-revision '<revision>' --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## Powrót do poprzedniej wersji {#前の版へ戻す}
 

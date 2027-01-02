@@ -29,6 +29,32 @@ it("names the ZIP download separately from the outcome in each audit log", () =>
   expect(auditLabels("ja", []).actions[action]).toBe("変換記録のZIPを取得");
 });
 
+it.each(displayLocales)(
+  "labels saved font preferences and their target in %s",
+  (locale) => {
+    const action = "font_update.preferences_saved";
+    expect(auditTypeLabel("target", "font_update_target")).toBe(
+      "auditFontUpdateTarget",
+    );
+    const saved = auditLabels(locale, []).actions[action];
+    const target = adminCatalog(locale).auditFontUpdateTarget;
+    expect(saved).toMatch(/\S/);
+    expect(target).toMatch(/\S/);
+    expect(target).not.toBe("font_update_target");
+    if (locale === "ja") {
+      expect(saved).toBe("フォントの更新設定を保存しました");
+      expect(target).toBe("フォントの更新対象");
+    }
+    if (locale === "en") {
+      expect(saved).toBe("Font update preferences saved");
+      expect(target).toBe("Font update target");
+    } else {
+      expect(saved).not.toBe(auditLabels("en", []).actions[action]);
+      expect(target).not.toBe(adminCatalog("en").auditFontUpdateTarget);
+    }
+  },
+);
+
 /** Production sources that can write audit entries. */
 function sources(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -90,7 +116,12 @@ it("labels every actor and target type written to the audit log", () => {
     expect.arrayContaining(["admin_key", "local", "oauth", "password", "user"]),
   );
   expect([...targets]).toEqual(
-    expect.arrayContaining(["api_key", "auth-configuration", "system_setting"]),
+    expect.arrayContaining([
+      "api_key",
+      "auth-configuration",
+      "font_update_target",
+      "system_setting",
+    ]),
   );
   expect([...actors].filter((type) => !auditTypeLabel("actor", type))).toEqual(
     [],
@@ -193,6 +224,8 @@ it("names the actions and classifies the results found in production writers", (
       "tex_environment.cleanup_requested",
       "project.revision_adopted",
       "font.share",
+      "font_update.preferences_saved",
+      "fontsource.continuity.confirmed",
     ]),
   );
   const classified = [

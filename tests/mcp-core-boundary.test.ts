@@ -23,6 +23,12 @@ describe("local MCP boundary", () => {
     expect(build).toContain('"@latex-renderer/mcp-core"');
     expect(build).toContain('"packages/mcp-core/src/index.ts"');
     for (const script of [build, read("client/build-mcpb.mjs")]) {
+      expect(script).toContain(
+        '"@latex-renderer/contracts/personal-font-tool"',
+      );
+      expect(script).toContain(
+        '"packages/contracts/src/personal-font-tool.ts"',
+      );
       expect(script).toContain('"@latex-renderer/shared/ai-messages"');
       expect(script).toContain('"packages/shared/src/ai-messages.ts"');
     }

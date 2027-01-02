@@ -4,11 +4,24 @@ category: Alojamiento propio
 title: Actualizar el servidor o volver a una versión anterior
 description: Aplica una versión estable, comprueba el resultado y elige una vía de recuperación si falla.
 navOrder: 68
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.3.6"
-revision: "4a62383ff206"
-translatedFrom: "62db26115570"
+revision: "fea8c479aa45"
+translatedFrom: "e1c0e639383b"
 ---
+
+## Cambios de permisos desde v1.12.2 Stable {#permission-changes}
+
+Las actualizaciones, la reconexión y la rotación de claves no añaden permisos a las conexiones existentes, las claves de API ni las autorizaciones antiguas de `mcp`.
+
+Solo puedes añadir fuentes para uso personal. Las descargas requieren autorización del administrador y tu selección explícita. Ambos permisos están desactivados de forma predeterminada.
+
+- Para Remote MCP y MCP público, vuelve a conectarte, marca **Permitir descargar y registrar fuentes personales** (`mcp:fonts:prepare`) en la página de consentimiento de Renderer, aprueba y actualiza la lista de herramientas.
+- Nueva clave de renderizado para Local MCP — **Buscar y añadir mis fuentes** (`render:fonts:prepare`) + `render:create` + `render:project:read` + `render:fonts:read` + `render:fonts:write`
+
+Los administradores pueden ver la hora de la próxima copia automática. Con ajustes antiguos puede que no aparezca.
+
+[Configuración y requisitos de las fuentes](/es/docs/server-setup/#font-status)
 
 ## Antes de actualizar {#更新する前に}
 
@@ -18,7 +31,8 @@ translatedFrom: "62db26115570"
 | Versión o idiomas de TeX Live | **Administración → Entorno TeX**. Consulta [Cambiar el entorno TeX](/es/docs/self-hosting/#tex環境の初期設定). |
 | Paquete APT local `n624-latex` | [Actualizar el paquete APT](/es/docs/client/#apt-版の更新) |
 
-[≤ v1.6.9](/es/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+[Actualizar desde v1.6.9 o una versión anterior](/es/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)
+
 1. [Crea y verifica una copia de seguridad cifrada](/es/docs/backups/#手動で作成する).
 2. Elige un momento con pocos trabajos de conversión activos.
 3. Mantén el modo de mantenimiento en `normal`. El actualizador detiene e inicia los servicios necesarios y realiza una conversión de prueba.
@@ -45,7 +59,12 @@ La página muestra **Paso con error** o **Último paso confirmado**, la causa, l
 
 - Si la página antigua muestra `Release vX has no latex-renderer-server-X.tar.gz asset`, necesitas la comprobación previa. Si intentaste aplicar la versión, comprueba que la búsqueda de actualizaciones finalice correctamente.
 - `Update preflight paused.` Si la comprobación se interrumpe, termina las tareas pendientes o la recuperación indicada y repítela. Repara o reinstala la herramienta indicada desde un paquete de confianza antes de volver a intentarlo.
-- `Run sudo /usr/bin/n624-latex server updater-bootstrap recover first`
+- Si se interrumpió el cambio de actualizador, ejecuta este comando de recuperación antes de volver a intentarlo.
+
+  ```sh
+  sudo /usr/bin/n624-latex server updater-bootstrap recover
+  ```
+
 - **`UPDATE_MAINTENANCE_ACTIVE`.** Comprueba si hay mantenimiento en curso y vuelve al modo `normal` antes de iniciar la actualización.
 - **`Complete application recovery first.` / `RECOVERY_REVIEW_REQUIRED`.** Sigue las instrucciones para [revisar el punto de recuperación tras un fallo](/es/docs/backups/#更新失敗後の復旧点を確認する).
 
@@ -54,12 +73,14 @@ La página muestra **Paso con error** o **Último paso confirmado**, la causa, l
 1. Inicia sesión como propietario y abre **Administración → Actualizaciones de software** (`/admin/updates/`).
 2. Selecciona **Buscar actualizaciones**. La comprobación solo busca una versión nueva. Recargar la lista puede iniciar una actualización automática.
 3. Elige la versión ofrecida o usa **Indicar versión** para introducir y comprobar la versión exacta. Revisa el destino, escribe el motivo y elige **Descargar, verificar y actualizar**.
-4. Sigue los pasos y el tiempo transcurrido hasta que el estado sea **Completado correctamente**. El ID de operación aparece junto al tiempo transcurrido.
+4. Sigue los pasos y el tiempo transcurrido hasta que el estado sea **Completado correctamente**.
    - Si la aplicación ya está actualizada pero falta cambiar el actualizador, consulta el resultado de la misma operación y los detalles del actualizador.
    - La operación continúa aunque cierres el navegador. Si aparece un `502` durante un reinicio, espera a que la interfaz se vuelva a conectar. Hasta entonces, la página conserva el último progreso confirmado.
    - Si el actualizador que ejecuta la operación aún no registra los pasos, solo aparecen el estado y el registro. Las actualizaciones y reversiones del entorno TeX en la administración muestran el progreso de la misma forma.
    - Si se perdió la respuesta, puede que otro propietario o el actualizador automático haya iniciado la operación que aparece. Revisa la versión actual y el registro antes de volver a intentarlo.
 5. Inicia sesión con otro navegador o una ventana privada. Convierte un documento representativo, comprueba la descarga del PDF y verifica las versiones de la aplicación y del actualizador.
+
+Si **Node.js, Corepack** indica que se restauraron las versiones anteriores, revisa los registros del servidor de los servicios indicados cerca de esa hora. Comprueba por separado la compatibilidad de la actualización propuesta.
 
 Ejecuta `n624-latex admin update status --json` para ver en `toolchain.node` la versión de Node.js que usa el Updater en ejecución y las versiones principales admitidas. `toolchain.corepack` muestra la versión instalada de Corepack, o `null` si no se puede determinar.
 
@@ -80,6 +101,28 @@ En la política de actualización puedes escoger entre comprobar y notificar (op
 - La aplicación automática solo abarca versiones estables.
 - Cuando comienza una actualización automática, su servicio systemd espera a que termine. Finaliza correctamente cuando la aplicación y el Updater han cambiado de versión y registra un error si la actualización se detiene o falla.
 - Para probar una versión candidata en un entorno de pruebas dedicado, especifica su etiqueta publicada con el formato `vX.Y.Z-rc.N`.
+
+## Configuración y requisitos de las fuentes {#font-updates}
+
+En [Administración](/admin/fonts/), elige los orígenes y revisa las fuentes compartidas y el resultado de la última actualización. Consulta el espacio usado en [Fuentes](/app/fonts/).
+
+Las actualizaciones semanales solo cubren las fuentes de administradores y propietarios del servidor. Un administrador permite descargar desde la fuente. El propietario activa el destino y las actualizaciones normales semanales. La seguridad se comprueba automáticamente. Se mantienen las versiones fijas y las pausas tras la restauración.
+
+Una versión anterior solo se puede borrar tras 30 días seguidos sin referencias y cuando el servidor confirma que la copia de seguridad de la instalación actual se ha completado y verificado.
+
+La eliminación no espera a que termine el envío. Los fallos de envío se siguen notificando.
+
+Consulta tus fuentes programadas para actualizarse y su historial (`admin:system:read`).
+
+```sh
+n624-latex admin system font-updates --format text
+```
+
+Activa solo las actualizaciones semanales. Sustituye el ID, la revisión y el motivo. Guardar no inicia la actualización (`admin:system:write`).
+
+```sh
+n624-latex admin system set-font-updates '<id>' --expected-revision '<revision>' --enabled on --normal-updates on --security-updates off --reason Review --yes
+```
 
 ## Volver a la versión anterior {#前の版へ戻す}
 

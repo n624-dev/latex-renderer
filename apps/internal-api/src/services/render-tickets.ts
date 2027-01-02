@@ -2,12 +2,16 @@ import { createHash, randomBytes } from "node:crypto";
 import type { AuthenticatedServiceAccount } from "@latex-renderer/auth";
 import {
   defaultRenderEngine,
+  renderFontReceiptPreference,
+  type RenderFontReceipt,
   type RenderEngine,
   type RenderOutput,
 } from "@latex-renderer/contracts";
 import { AppError, nowIso } from "@latex-renderer/shared";
 import {
   registerReadyRender,
+  pinnedFontIds,
+  revisionFontIds,
   registerReservedRender,
   requireReadyRenderSource,
   canRenderDraftPreview,
@@ -17,6 +21,7 @@ import {
 } from "@latex-renderer/database";
 import {
   retryRenderJob,
+  renderJobManifest,
   summarizeRenderJob,
 } from "@latex-renderer/renderer-core";
 import { validateEntrypointPath } from "@latex-renderer/zip-validation";
@@ -137,6 +142,59 @@ export class RenderTicketsService {
       },
     );
     return { job: this.summarize(row) };
+  }
+
+  fontReceipt(
+    actor: AuthenticatedServiceAccount,
+    jobId: string,
+    prefer: string | undefined,
+  ): { fontReceipt?: RenderFontReceipt } {
+    if (
+      prefer !== renderFontReceiptPreference ||
+      !actor.scopes.includes("render:read:own")
+    )
+      return {};
+    let job: JobRow;
+    try {
+      job = this.requireOwnedJob(actor, jobId);
+    } catch {
+      // Admission has committed. Never disclose evidence without confirmed ownership.
+      return {};
+    }
+    const {
+      database,
+      artifactRetentionHours,
+      publicOrigin,
+      rendererPublicUrl,
+    } = this.deps;
+    try {
+      const pinned = renderJobManifest(
+        database,
+        job,
+        artifactRetentionHours ?? 24,
+        publicOrigin ?? rendererPublicUrl,
+        { extendedEvidence: false, includeFonts: true },
+      ).fontEvidence?.pinned;
+      if (pinned?.status === "recorded")
+        return {
+          fontReceipt: {
+            status: "recorded",
+            items: pinned.items.map(({ id, version }) => ({ id, version })),
+          },
+        };
+      // The manifest also suppresses hidden or inconsistent pins. Only check
+      // for their presence, never return IDs from the unfiltered selection.
+      if (
+        pinned?.status === "not_recorded" &&
+        !pinnedFontIds(database, job.id).length &&
+        (!job.project_revision_id ||
+          !revisionFontIds(database, job.project_revision_id).length)
+      )
+        return { fontReceipt: { status: "not_recorded", items: [] } };
+    } catch {
+      // A failed evidence read must not turn a successful admission into an error.
+    }
+    return { fontReceipt: { status: "unavailable", items: [] } };
   }
 
   private summarize(row: JobRow) {

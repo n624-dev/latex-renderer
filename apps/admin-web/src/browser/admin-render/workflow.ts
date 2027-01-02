@@ -1,4 +1,15 @@
-import { browserFetch } from "../request-error.js";
+import {
+  canSaveAllPdfs,
+  updatePdfSaveScope,
+  keyOptions,
+  keyResults,
+  confirmStop,
+  downloadPdfs,
+} from "../app/batch-actions.js";
+
+import { jobFailure } from "../job-failure.js";
+import { appMessage } from "../app/messages.js";
+import { csrfToken, renewCsrfToken } from "../app/api.js";
 import type { Identity } from "../session-recovery.js";
 import {
   startRefresh,
@@ -6,7 +17,7 @@ import {
   type RefreshSource,
 } from "@latex-renderer/client-core/browser-refresh";
 import { createStatusInterval } from "@latex-renderer/client-core/status-interval";
-import { openDialog } from "../dialogs.js";
+
 import {
   showReference,
   afterSignIn,
@@ -17,8 +28,7 @@ import {
   busyField,
 } from "../admin/view.js";
 import { statusBadge } from "../status.js";
-import { escape } from "../html.js";
-import { formatBytes, formatEngine } from "../format.js";
+import { formatEngine } from "../format.js";
 import type {
   JobRetryResponse,
   RenderEngine,
@@ -30,6 +40,7 @@ import {
   adminJobStatusMessages,
 } from "../../assets/admin-render-messages.js";
 import {
+  type AdminRenderTarget,
   cancelRenderJob,
   createAdminSourceRef,
   createAdminSourceRenderTicket,
@@ -47,10 +58,6 @@ import {
 import { runBoundedBatch } from "../render/batch.js";
 import { sha256Hex } from "../render/bytes.js";
 import {
-  fetchRenderCapabilities,
-  populateRenderEngines,
-} from "../render/capabilities.js";
-import {
   RenderDiagnostic,
   type RenderDiagnosticCode,
 } from "../render/diagnostics.js";
@@ -64,25 +71,16 @@ import {
   resourceWaitLabel,
 } from "../render/job-status.js";
 import { type RenderFetch, responseJson } from "../render/responses.js";
-import {
-  omittedFileList,
-  packSourceFiles,
-  sourceFileList,
-} from "../render/source-files.js";
-import {
-  isSupportedSourceFile,
-  pickedSourceFiles,
-  droppedSourceFiles,
-  type SourceSelection,
-} from "../render/source-selection.js";
 import { uploadSourceZip } from "../render/source-ticket.js";
-import { inspectZipCandidates } from "../render/zip-inspection.js";
-import { zipSingleTex, zipStoredFiles } from "../render/zip-writer.js";
-import { UploadDiagnostic, type UploadMessages } from "../upload-messages.js";
+import type { UploadMessages } from "../upload-messages.js";
 
-// The browser holds every PDF and the finished ZIP in memory.
-const maxBulkDownloadBytes = 512 * 1024 * 1024;
-
+export type RenderInput = {
+  choice?: HTMLLabelElement;
+  label: string;
+  entrypoint: string;
+  bytes: Uint8Array<ArrayBuffer>;
+  selected: boolean;
+};
 export type AdminRenderText = (
   key: AdminRenderMessage,
   values?: Readonly<Record<string, string | number>>,
@@ -106,11 +104,12 @@ const renderDiagnosticMessages: Readonly<
 };
 
 export function installRenderWorkflow(
-  csrfToken: string,
   me: Identity,
   message: AdminRenderText,
   upload: UploadMessages,
-): void {
+  request: RenderFetch,
+  update: () => void,
+) {
   const jobStatusLabel = (status: string): string => {
     const key =
       localTaskStates[status] ??
@@ -127,83 +126,54 @@ export function installRenderWorkflow(
       return message("theServerReturnedHttpStatus", { status: value.status });
     return upload.error(caught);
   };
-  const form = document.querySelector<HTMLFormElement>("#render-preflight"),
-    input = document.querySelector<HTMLInputElement>("#project-files"),
-    directory = document.querySelector<HTMLInputElement>("#project-directory"),
-    inspect = document.querySelector<HTMLButtonElement>("#inspect-files"),
-    error = document.querySelector<HTMLElement>("#render-error"),
-    status = document.querySelector<HTMLElement>("#render-status"),
-    summary = document.querySelector<HTMLElement>("#render-summary"),
-    selection = document.querySelector<HTMLElement>("#render-selection"),
-    startForm = document.querySelector<HTMLFormElement>("#render-start"),
-    renderNow = document.querySelector<HTMLInputElement>("#render-now"),
-    engineSelect = document.querySelector<HTMLSelectElement>("#render-engine"),
-    engineNotice = document.querySelector<HTMLElement>("#render-engine-notice"),
-    svgOutput = document.querySelector<HTMLInputElement>("#render-svg"),
-    target = document.querySelector<HTMLSelectElement>("#render-target"),
-    start = document.querySelector<HTMLButtonElement>("#start-render"),
-    createRef = document.querySelector<HTMLButtonElement>("#create-source-ref"),
-    sourceRefOutput =
-      document.querySelector<HTMLOutputElement>("#source-ref-output"),
-    batchSection = document.querySelector<HTMLElement>("#render-batch"),
-    rows = document.querySelector<HTMLElement>("#render-items"),
-    batchSummary = document.querySelector<HTMLElement>("#render-batch-summary"),
-    downloadSuccessful = document.querySelector<HTMLButtonElement>(
+  const main = requireElement<HTMLElement>(document, "main"),
+    form = requireElement<HTMLFormElement>(main, "#app-render-form"),
+    input = requireElement<HTMLInputElement>(main, "#app-files"),
+    directory = requireElement<HTMLInputElement>(main, "#app-directory"),
+    error = requireElement<HTMLElement>(main, "#app-error"),
+    engineSelect = requireElement<HTMLSelectElement>(
+      form,
+      "#app-render-engine",
+    ),
+    svgOutput = requireElement<HTMLInputElement>(form, "#app-render-svg");
+  // Keep the controls detached until the write-protected targets read succeeds.
+  const panel = document.createElement("div"),
+    output = document.createElement("div");
+  panel.className = "stack";
+  panel.innerHTML = keyOptions(message);
+  output.innerHTML = keyResults(message);
+  const target = requireElement<HTMLSelectElement>(panel, "#render-target"),
+    ownerStatus = requireElement<HTMLElement>(panel, "#result-owner"),
+    references = requireElement<HTMLElement>(panel, "#reference-options"),
+    createRef = requireElement<HTMLButtonElement>(panel, "#create-source-ref"),
+    sourceRefOutput = requireElement<HTMLElement>(panel, "#source-ref-output"),
+    noKey = requireElement<HTMLElement>(panel, "#no-key"),
+    status = requireElement<HTMLElement>(output, "#render-status"),
+    batchSection = requireElement<HTMLElement>(output, "#render-batch"),
+    rows = requireElement<HTMLElement>(output, "#render-items"),
+    batchSummary = requireElement<HTMLElement>(output, "#render-batch-summary"),
+    downloadSuccessful = requireElement<HTMLButtonElement>(
+      output,
       "#download-successful-render",
     ),
-    retryFailed = document.querySelector<HTMLButtonElement>(
+    retryFailed = requireElement<HTMLButtonElement>(
+      output,
       "#retry-failed-render",
     ),
-    cancelAll = document.querySelector<HTMLButtonElement>("#cancel-all-render");
-  if (
-    !form ||
-    !input ||
-    !directory ||
-    !inspect ||
-    !error ||
-    !status ||
-    !summary ||
-    !selection ||
-    !startForm ||
-    !renderNow ||
-    !engineSelect ||
-    !engineNotice ||
-    !svgOutput ||
-    !target ||
-    !start ||
-    !createRef ||
-    !sourceRefOutput ||
-    !batchSection ||
-    !rows ||
-    !batchSummary ||
-    !downloadSuccessful ||
-    !retryFailed ||
-    !cancelAll
-  )
-    return;
-  if (!Reflect.has(directory, "webkitdirectory"))
-    directory.closest("label")?.setAttribute("hidden", "");
-
-  const main = requireElement<HTMLElement>(document, "main");
-  const steps = main.querySelectorAll(".steps li");
-  const noKey = requireElement<HTMLElement>(main, "#no-key");
-  const count = requireElement<HTMLElement>(main, "#chosen-count");
-  const toggle = requireElement<HTMLButtonElement>(main, "#toggle-choices");
-  const warning = requireElement<HTMLElement>(main, "#batch-warning");
-  const resets = main.querySelectorAll<HTMLButtonElement>("[data-batch-reset]");
-  function step(index: number) {
-    steps.forEach((node, i) => {
-      if (i === index) node.setAttribute("aria-current", "step");
-      else node.removeAttribute("aria-current");
-    });
-  }
+    cancelAll = requireElement<HTMLButtonElement>(output, "#cancel-all-render"),
+    warning = requireElement<HTMLElement>(output, "#batch-warning"),
+    resetButton = requireElement<HTMLButtonElement>(
+      output,
+      "[data-batch-reset]",
+    );
   let keyWatch: ReturnType<typeof startRefresh> | undefined;
   type Prepared = {
+    choice?: HTMLLabelElement;
     label: string;
     entrypoint: string;
     blob: Blob;
     size: number;
-    sha256: string;
+    bytes: Uint8Array<ArrayBuffer>;
     selected: boolean;
   };
   type Task = Prepared & {
@@ -221,78 +191,61 @@ export function installRenderWorkflow(
     sourceKey: string;
     sourceId?: string;
   };
-  type RenderSettings = { engine: RenderEngine; outputs: RenderOutput[] };
+  type RenderSettings = {
+    engine: RenderEngine;
+    outputs: RenderOutput[];
+    fontIds: readonly string[] | undefined;
+  };
   let prepared: Prepared[] = [],
     tasks: Task[] = [],
-    sharedBlob: Blob | undefined,
+    converting = true,
+    sharedArchive = false,
     generation = 0,
     targetsReady = false,
     running = false,
-    issuingReference = false,
-    svgSupport: ReadonlyMap<string, boolean> = new Map();
+    issuingReference = false;
   const fetcher: RenderFetch = (input, init) => {
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
     );
     headers.set("Accept-Language", document.documentElement.lang || "en");
     headers.set("Prefer", storageDiagnosticsPreference);
-    return browserFetch(input, { ...init, headers });
+    return request(input, { ...init, headers });
   };
   const origin = globalThis.location.origin,
     sleep = (ms: number) =>
       new Promise((resolve) => globalThis.setTimeout(resolve, ms));
-  let renderTargets = fetchAdminRenderTargets(fetcher, origin);
-  const hint = document.createElement("small");
-  hint.id = "render-start-hint";
-  hint.setAttribute("role", "status");
-  start.after(hint);
-  start.setAttribute("aria-describedby", hint.id);
-  const updateStart = () => {
-    const chosen = prepared.filter((item) => item.selected);
-    const registerOnly = !renderNow.checked,
-      svgUnavailable = svgSupport.get(engineSelect.value) === false;
-    count.textContent = message("selectedCount", { count: chosen.length });
-    toggle.textContent = message(
-      chosen.length === prepared.length ? "deselectAll" : "selectAll",
-    );
-    start.textContent = registerOnly
-      ? message("registerInputFiles")
-      : message("dailyStart", { count: chosen.length });
-    start.disabled =
-      running ||
-      !targetsReady ||
-      target.value === "" ||
-      (registerOnly && sharedBlob
-        ? prepared.length === 0
-        : chosen.length === 0);
-    hint.hidden = running || !targetsReady || !start.disabled;
-    hint.textContent = hint.hidden
-      ? ""
-      : message(target.value === "" ? "chooseRenderKey" : "selectDocument");
-    engineSelect.disabled = running || registerOnly;
-    svgOutput.disabled = engineSelect.disabled || svgUnavailable;
-    engineNotice.hidden = registerOnly || !svgUnavailable;
-    createRef.disabled =
-      running ||
-      issuingReference ||
-      !targetsReady ||
-      target.value === "" ||
-      chosen.length === 0 ||
-      (sharedBlob === undefined && chosen.length !== 1);
-  };
+  const renderTargets = fetchAdminRenderTargets(fetcher, origin);
+  const targetsByKey = new Map<string, AdminRenderTarget>();
+  const ownKeys = new Set<string>();
+  const blobs = new WeakMap<Uint8Array<ArrayBuffer>, Blob>();
+  const hashes = new WeakMap<Blob, Promise<string>>();
+  function digest(source: Prepared) {
+    let hash = hashes.get(source.blob);
+    if (!hash) {
+      hash = sha256Hex(source.bytes);
+      hashes.set(source.blob, hash);
+    }
+    return hash;
+  }
+  const active = () => panel.isConnected && !!target.value;
+  const keyName = (item: AdminRenderTarget) =>
+    `${message("name")}: ${item.apiKeyName}`;
+  const accountName = (item: AdminRenderTarget) =>
+    `${message("serviceAccount")}: ${item.serviceAccountName}`;
+  function updateStart() {
+    references.hidden = !target.value;
+    update();
+  }
   const setRunning = (value: boolean) => {
     running = value;
     if (value) monitorDenied = false;
-    for (const reset of resets) reset.hidden = value;
-    input.disabled = value;
-    directory.disabled = value;
+    input.disabled = directory.disabled = resetButton.hidden = value;
     target.disabled = value || !targetsReady;
-    renderNow.disabled = value;
-    inspect.disabled =
-      value ||
-      (input.files?.length ?? 0) + (directory.files?.length ?? 0) === 0;
     updateStart();
   };
+  target.onchange = updateStart;
+
   const withTicket = <T>(
     task: Task,
     operation: (ticket: string, jobId: string) => Promise<T>,
@@ -306,9 +259,7 @@ export function installRenderWorkflow(
       csrfToken,
       task as Task & RenewableAdminJobTicket,
       (ticket) => operation(ticket, jobId),
-      (renewed) => {
-        csrfToken = renewed;
-      },
+      renewCsrfToken,
       me,
       poll?.signal,
       poll !== undefined,
@@ -318,224 +269,22 @@ export function installRenderWorkflow(
     for (const task of tasks)
       if (task.jobTicket !== undefined) task.jobTicket = "";
   };
-  const reset = () => {
+  resetButton.onclick = () => {
     if (running) return;
-    generation += 1;
+    generation++;
     clearTickets();
-    prepared = [];
     tasks = [];
-    form.hidden = false;
-    step(0);
-    sharedBlob = undefined;
-    running = false;
-    summary.hidden = true;
-    batchSection.hidden = true;
-    selection.replaceChildren();
     rows.replaceChildren();
-    error.textContent = "";
-    status.textContent = "";
-    sourceRefOutput.textContent = "";
     batchSummary.replaceChildren();
-    downloadSuccessful.disabled = true;
-    retryFailed.disabled = true;
-    inspect.disabled =
-      (input.files?.length ?? 0) + (directory.files?.length ?? 0) === 0;
-    input.disabled = false;
-    directory.disabled = false;
-    target.disabled = !targetsReady;
-    updateStart();
-  };
-  const addChoice = (item: Prepared) => {
-    const label = document.createElement("label"),
-      box = document.createElement("input"),
-      text = document.createElement("span");
-    box.type = "checkbox";
-    box.checked = item.selected;
-    box.addEventListener("change", () => {
-      item.selected = box.checked;
-      updateStart();
-    });
-    text.textContent = item.label;
-    const size = document.createElement("span");
-    size.className = "muted num";
-    size.textContent = formatBytes(item.size);
-    label.className = "render-selection-row";
-    label.append(box, text, size);
-    selection.append(label);
-  };
-  const inspectSelected = async (dropped?: SourceSelection) => {
-    if (running) return;
-    const { files, omitted } =
-        dropped ??
-        pickedSourceFiles([...(input.files ?? []), ...(directory.files ?? [])]),
-      current = ++generation;
-    prepared = [];
-    sharedBlob = undefined;
-    selection.replaceChildren();
-    summary.hidden = true;
-    error.textContent = "";
-    sourceRefOutput.textContent = "";
-    status.textContent = message("loading");
-    inspect.disabled = true;
-    updateStart();
-    const omissions = () =>
-      omittedFileList(
-        message("filesNotSent", { count: omitted.size }),
-        files,
-        omitted,
-      );
-    // Publish the selection only if it is still current.
-    const commitSelection = (items: Prepared[], blob: Blob | undefined) => {
-      prepared = items;
-      sharedBlob = blob;
-    };
-    try {
-      const { sourceLimits } = await renderTargets;
-      if (current !== generation) return;
-      let prepared: Prepared[] = [],
-        sharedBlob: Blob | undefined,
-        sharedSize = 0;
-      const details = document.createElement("div");
-      if (files.length === 0 && omitted.size === 0)
-        throw new Error(message("selectFilesToConvert"));
-      const zips = files.filter(({ path }) =>
-        path.toLowerCase().endsWith(".zip"),
-      );
-      if (zips.length > 0 && files.length > 1)
-        throw UploadDiagnostic.create("mixedZipSelection");
-      const unsupported = zips[0]
-        ? undefined
-        : files.find(({ path }) => !isSupportedSourceFile(path));
-      if (unsupported)
-        throw new Error(
-          message("fileTypeNotSupported", { name: unsupported.path }),
-        );
-      if (zips[0]) {
-        const { file } = zips[0];
-        if (file.size === 0) throw UploadDiagnostic.create("zipInvalid");
-        if (file.size > sourceLimits.maxUploadBytes)
-          throw UploadDiagnostic.create("zipSize", {
-            limit: sourceLimits.maxUploadBytes,
-          });
-        const bytes = new Uint8Array(await file.arrayBuffer()),
-          found = inspectZipCandidates(bytes, sourceLimits),
-          sha = await sha256Hex(bytes);
-        sharedBlob = new Blob([bytes], {
-          type: "application/zip",
-        });
-        sharedSize = bytes.length;
-        prepared = found.texFiles.map((entrypoint) => ({
-          label: entrypoint === "main.tex" ? file.name : entrypoint,
-          entrypoint,
-          blob: sharedBlob as Blob,
-          size: sharedSize,
-          sha256: sha,
-          selected:
-            entrypoint === "main.tex" ||
-            (!found.hasMainTex && found.texFiles.length <= 20),
-        }));
-      } else if (
-        files.length > 0 &&
-        files.every(
-          ({ path }) =>
-            !path.includes("/") && path.toLowerCase().endsWith(".tex"),
-        )
-      ) {
-        if (files.length > 200)
-          throw new Error(message("renderDocumentLimit", { limit: 200 }));
-        let totalBytes = 0;
-        for (const { file } of files) {
-          if (file.size <= 0)
-            throw new Error(
-              message("selectedFileIsEmpty", { name: file.name }),
-            );
-          const archiveTooLarge = () =>
-            new Error(
-              message("zippedFileTooLarge", {
-                name: file.name,
-                limit: sourceLimits.maxUploadBytes,
-              }),
-            );
-          if (file.size > sourceLimits.maxUploadBytes) throw archiveTooLarge();
-          totalBytes += file.size;
-          if (totalBytes > sourceLimits.maxExtractedBytes)
-            throw UploadDiagnostic.create("totalSize", {
-              limit: sourceLimits.maxExtractedBytes,
-            });
-          const archive = zipSingleTex(
-            new Uint8Array(await file.arrayBuffer()),
-            {
-              maxBytes: sourceLimits.maxUploadBytes,
-              error: archiveTooLarge,
-            },
-          );
-          const blob = new Blob([archive], {
-            type: "application/zip",
-          });
-          prepared.push({
-            label: file.name,
-            entrypoint: "main.tex",
-            blob,
-            size: archive.length,
-            sha256: await sha256Hex(archive),
-            selected: true,
-          });
-        }
-      } else {
-        const packed = await packSourceFiles(
-          files,
-          sourceLimits,
-          (name) => new Error(message("filePathUnavailable", { name })),
-          () => current === generation,
-        );
-        if (packed === undefined || current !== generation) return;
-        const { archive, names, entrypoints } = packed;
-        sharedBlob = new Blob([archive], {
-          type: "application/zip",
-        });
-        sharedSize = archive.length;
-        const sha = await sha256Hex(archive);
-        details.append(
-          sourceFileList(
-            message("filesToSend", { count: names.length }),
-            names,
-          ),
-        );
-        prepared = entrypoints.map((entrypoint) => ({
-          label: entrypoint,
-          entrypoint,
-          blob: sharedBlob as Blob,
-          size: sharedSize,
-          sha256: sha,
-          selected: entrypoint === "main.tex" || entrypoints.length === 1,
-        }));
-      }
-      if (current !== generation) return;
-      commitSelection(prepared, sharedBlob);
-      prepared.forEach(addChoice);
-      if (omitted.size) details.append(omissions());
-      selection.append(details);
-      form.hidden = true;
-      step(1);
-      summary.hidden = false;
-      status.textContent = "";
-      document.dispatchEvent(
-        new CustomEvent("latex-renderer:preflight-ready", {
-          detail: { count: prepared.length },
-        }),
-      );
-    } catch (caught) {
-      if (current === generation) {
-        status.textContent = "";
-        error.textContent = errorText(caught);
-        if (omitted.size) error.append(omissions());
-      }
-    } finally {
-      if (current === generation) {
-        inspect.disabled = false;
-        updateStart();
-      }
-    }
+    retryFailed.textContent = message("retryFailedJobsOnly");
+    downloadSuccessful.before(retryFailed);
+    batchSection.hidden = true;
+    status.classList.remove("sr");
+    status.textContent = "";
+    form.hidden = false;
+    target.value = "";
+    converting = true;
+    requireElement<HTMLButtonElement>(form, "#app-reselect").click();
   };
   const retryable = (caught: unknown) => {
     const value = caught as { code?: unknown; status?: unknown };
@@ -570,6 +319,8 @@ export function installRenderWorkflow(
     TERMINAL_JOB_STATUSES.has(state) ||
     state === "registered" ||
     state === "canceled-local";
+  const failedJob = (task: Task) =>
+    !!task.jobId && ["failed", "timeout", "rejected"].includes(task.state);
   const rendered = new WeakMap<
     Task,
     {
@@ -581,6 +332,7 @@ export function installRenderWorkflow(
       running: boolean;
     }
   >();
+  let downloading = false;
   const renderRows = () => {
     for (const [index, task] of tasks.entries()) {
       const last = rendered.get(task);
@@ -605,13 +357,13 @@ export function installRenderWorkflow(
       state.dataset.label = message("status");
       engine.dataset.label = message("dailyEngine");
       engine.className = "sub hide";
-      job.dataset.label = message(renderNow.checked ? "jobId2" : "sourceId");
+      job.dataset.label = message(converting ? "jobId2" : "sourceId");
       actions.dataset.label = message("actions");
       actions.className = "act";
       name.className = "main";
       job.className = "sub hide";
       name.textContent = task.label;
-      engine.hidden = !renderNow.checked;
+      engine.hidden = !converting;
       engine.textContent = task.job?.engine
         ? formatEngine(task.job.engine)
         : "—";
@@ -627,7 +379,7 @@ export function installRenderWorkflow(
             ["failed", "timeout", "canceled"].includes(svg.status);
         label =
           (partial ? `${message("partialSuccess")} ` : "") +
-          `PDF: ${jobStatusLabel(pdf.status)} / SVG: ${jobStatusLabel(svg.status)}`;
+          `PDF: ${jobStatusLabel(pdf.status)}  SVG: ${jobStatusLabel(svg.status)}`;
       }
       if (task.job)
         label += resourceWaitLabel(
@@ -652,6 +404,44 @@ export function installRenderWorkflow(
                 ? "canceled"
                 : task.state;
       state.innerHTML = statusBadge(icon, label);
+      if (tasks.length > 1) {
+        const checked = task.choice?.querySelector("input");
+        if (checked && !rows.children[index]) {
+          checked.disabled = true;
+          checked.setAttribute("aria-label", task.label);
+          name.prepend(checked);
+        }
+        if (task.jobId) {
+          const link = document.createElement("a");
+          link.href = `/admin/jobs/?job=${encodeURIComponent(task.jobId)}`;
+          link.textContent = task.label;
+          name.lastChild?.replaceWith(link);
+        }
+        if (
+          task.job &&
+          !partial &&
+          ["failed", "timeout", "rejected"].includes(task.state)
+        ) {
+          const reason = document.createElement("p");
+          reason.className = "small";
+          reason.textContent = appMessage(
+            jobFailure(task.job.errorCode, task.state),
+          );
+          state.append(reason);
+          const fix = document.createElement("button");
+          fix.type = "button";
+          fix.dataset.primaryAction = "";
+          fix.textContent = appMessage("chooseFixed");
+          fix.disabled = running;
+          fix.onclick = () => {
+            if (!running) {
+              resetButton.click();
+              input.click();
+            }
+          };
+          actions.append(fix);
+        }
+      }
       const id = task.jobId ?? task.sourceId;
       job.innerHTML = id ? shortId(id) : "—";
       if (task.sourceId) {
@@ -702,7 +492,8 @@ export function installRenderWorkflow(
           const details = document.createElement("details"),
             summary = document.createElement("summary"),
             list = document.createElement("div");
-          summary.textContent = `SVG (${svgArtifacts.length})`;
+          const objects = svgArtifacts.filter(({ type }) => type === "svg");
+          summary.textContent = `SVG (${objects.length})`;
           list.className = "actions";
           for (const artifact of svgArtifacts) {
             const button = document.createElement("button");
@@ -759,13 +550,23 @@ export function installRenderWorkflow(
           resume.addEventListener("click", () => void resumeMonitoring(task));
           actions.append(resume);
         }
-        const detail = document.createElement("a");
-        detail.className = "button secondary";
-        detail.href = `/admin/jobs/?job=${encodeURIComponent(task.jobId)}`;
-        if (task.state !== "succeeded" && taskFinished(task.state))
-          detail.dataset.primaryAction = "";
-        detail.textContent = message("result");
-        actions.append(detail);
+        if (task.state === "canceled") {
+          const again = document.createElement("button");
+          again.type = "button";
+          again.textContent = message("runAgain");
+          again.disabled = running;
+          again.onclick = () => retryJobs([task]);
+          actions.append(again);
+        }
+        if (tasks.length === 1) {
+          const detail = document.createElement("a");
+          detail.className = "button secondary";
+          detail.href = `/admin/jobs/?job=${encodeURIComponent(task.jobId)}`;
+          if (task.state !== "succeeded" && taskFinished(task.state))
+            detail.dataset.primaryAction = "";
+          detail.textContent = message("result");
+          actions.append(detail);
+        }
       }
       const group = document.createElement("div");
       group.className = "actions";
@@ -802,6 +603,10 @@ export function installRenderWorkflow(
       if (existing instanceof HTMLTableRowElement) {
         for (const [i, cell] of cells.entries()) {
           const old = existing.cells[i];
+          if (old && i === 0 && tasks.length > 1) {
+            const box = old.querySelector("input");
+            if (box) cell.prepend(box.cloneNode());
+          }
           if (!old || old.isEqualNode(cell)) continue;
           if (busyField(old)) {
             deferred = true;
@@ -861,6 +666,7 @@ export function installRenderWorkflow(
     }
     cancelAll.hidden = !running || !active;
     warning.hidden = !running && !unknown;
+    status.classList.toggle("sr", tasks.length > 1 && !unknown);
     const caution = message(
       tasks.some((task) => task.replay)
         ? "retryWithTheSameInput"
@@ -878,26 +684,34 @@ export function installRenderWorkflow(
       requireElement<HTMLElement>(confirm, "[role=status]").textContent =
         message("dailyChanged");
     }
-    downloadSuccessful.disabled = !tasks.some(
-      (task) => task.jobTicket && finishedPdf(task.job),
-    );
-    retryFailed.disabled =
-      running ||
-      !tasks.some(
-        (task) =>
-          task.jobId &&
-          ["failed", "timeout", "canceled", "rejected"].includes(task.state),
-      );
+    downloadSuccessful.disabled =
+      downloading ||
+      !tasks.some((task) => task.jobTicket && finishedPdf(task.job));
+    retryFailed.disabled = running || !tasks.some(failedJob);
     retryFailed.hidden = retryFailed.disabled;
     downloadSuccessful.hidden = downloadSuccessful.disabled;
-    const title = requireElement<HTMLElement>(main, "#render-batch-title");
-    const progress = running
-      ? message("renderProgress", {
-          completed,
-          total: tasks.length,
-          limit: 3,
-        })
-      : message("message3Progress");
+    const all =
+      !running &&
+      tasks.every((task) => task.state === "succeeded" && task.jobTicket) &&
+      canSaveAllPdfs(tasks);
+    downloadSuccessful.classList.toggle("primary", all);
+    updatePdfSaveScope(downloadSuccessful, tasks);
+    if (tasks.length === 1 && !retryFailed.disabled) {
+      retryFailed.textContent = message("runAgain");
+      batchSection.insertBefore(retryFailed, resetButton);
+    }
+    const title = requireElement<HTMLElement>(
+      batchSection,
+      "#render-batch-title",
+    );
+    const progress =
+      tasks.length > 1
+        ? message("renderProgress", {
+            completed: completed - unknown,
+            total: tasks.length,
+          })
+        : message("message3Progress");
+    title.hidden = tasks.length < 2;
     if (title.textContent !== progress && !busyField(title))
       title.textContent = progress;
   };
@@ -967,6 +781,7 @@ export function installRenderWorkflow(
     signal?: AbortSignal,
   ) => {
     const key = `source-${task.sourceKey}`,
+      sha = await digest(task),
       ticket = await bounded(() => {
         signal?.throwIfAborted();
         return createAdminSourceTicket(
@@ -974,7 +789,7 @@ export function installRenderWorkflow(
           origin,
           apiKeyId,
           task.size,
-          task.sha256,
+          sha,
           key,
           csrfToken,
         );
@@ -1022,6 +837,12 @@ export function installRenderWorkflow(
   let recovery: ReturnType<typeof afterSignIn>;
   function connection(event: RefreshEvent, resume: () => void) {
     if (event.state === "forbidden") {
+      panel.remove();
+      target.replaceChildren();
+      targetsByKey.clear();
+      ownKeys.clear();
+      targetsReady = false;
+      update();
       monitorDenied = true;
       for (const source of [...sources]) source.deny();
     }
@@ -1144,7 +965,7 @@ export function installRenderWorkflow(
       else monitor.enqueue(source);
     });
   const resumeMonitoring = async (task: Task) => {
-    if (running) return;
+    if (running || main.dataset.readonly) return;
     setRunning(true);
     delete task.message;
     task.state = task.canceled ? "canceling" : "waiting";
@@ -1203,6 +1024,7 @@ export function installRenderWorkflow(
           csrfToken,
           render.outputs,
           render.engine === "lualatex" ? undefined : render.engine,
+          render.fontIds,
         ),
       );
       task.jobId = ticket.jobId;
@@ -1255,7 +1077,7 @@ export function installRenderWorkflow(
     render: RenderSettings | undefined,
   ) => {
     try {
-      if (sharedBlob && selected.length > 1) {
+      if (sharedArchive && selected.length > 1) {
         const shared = selected[0] as Task;
         sharedUpload = new AbortController();
         try {
@@ -1303,80 +1125,17 @@ export function installRenderWorkflow(
       renderRows();
     }
   };
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    void inspectSelected();
-  });
-  for (const button of resets)
-    button.onclick = () => {
-      if (!running) {
-        input.value = "";
-        directory.value = "";
-        reset();
-        input.focus();
-      }
-    };
-  toggle.onclick = () => {
-    const checked = prepared.some((item) => !item.selected);
-    for (const box of selection.querySelectorAll<HTMLInputElement>(
-      "input[type=checkbox]",
-    ))
-      box.checked = checked;
-    for (const item of prepared) item.selected = checked;
-    updateStart();
-  };
-  for (const picker of [input, directory])
-    picker.addEventListener("change", () => {
-      if (running) return;
-      if (picker.files?.length)
-        (picker === input ? directory : input).value = "";
-      reset();
-      if (!inspect.disabled) void inspectSelected();
-    });
-  const drop = requireElement<HTMLElement>(form, ".batch-drop");
-  drop.ondragover = (event) => {
-    event.preventDefault();
-    drop.classList.add("over");
-  };
-  drop.ondragleave = () => drop.classList.remove("over");
-  drop.ondrop = async (event) => {
-    event.preventDefault();
-    drop.classList.remove("over");
-    if (!event.dataTransfer || running) return;
-    input.value = "";
-    directory.value = "";
-    reset();
-    const files = Array.from(event.dataTransfer.files);
-    const entries = Array.from(event.dataTransfer.items)
-      .map((item) =>
-        typeof item.webkitGetAsEntry === "function"
-          ? item.webkitGetAsEntry()
-          : null,
-      )
-      .filter((entry): entry is FileSystemEntry => !!entry);
-    const current = generation;
-    try {
-      const { sourceLimits } = await renderTargets;
-      const selected = entries.length
-        ? await droppedSourceFiles(
-            entries,
-            sourceLimits,
-            () => current === generation,
-          )
-        : pickedSourceFiles(files);
-      if (selected && current === generation) await inspectSelected(selected);
-    } catch (e) {
-      if (current === generation) error.textContent = errorText(e);
-    }
-  };
-  target.addEventListener("change", updateStart);
-  renderNow.addEventListener("change", updateStart);
-  engineSelect.addEventListener("change", updateStart);
   type ReferenceRequest = { key: string; sourceId?: string };
   const referenceRequests = new WeakMap<Blob, Map<string, ReferenceRequest>>();
   createRef.addEventListener("click", () => {
     const apiKeyId = target.value;
-    if (createRef.disabled || apiKeyId === "") return;
+    if (
+      main.dataset.readonly ||
+      !targetsByKey.has(apiKeyId) ||
+      createRef.disabled ||
+      apiKeyId === ""
+    )
+      return;
     const issued = prepared,
       source = issued.find((item) => item.selected);
     if (source === undefined) return;
@@ -1399,7 +1158,7 @@ export function installRenderWorkflow(
             origin,
             apiKeyId,
             source.size,
-            source.sha256,
+            await digest(source),
             request.key,
             csrfToken,
           );
@@ -1408,7 +1167,7 @@ export function installRenderWorkflow(
           request.sourceId = ticket.sourceId;
         }
         // Another selection has replaced this one.
-        if (prepared !== issued) return;
+        if (prepared !== issued || target.value !== apiKeyId) return;
         const reference = await createAdminSourceRef(
           fetcher,
           origin,
@@ -1417,7 +1176,7 @@ export function installRenderWorkflow(
           csrfToken,
         );
         requests.delete(apiKeyId);
-        if (prepared !== issued) return;
+        if (prepared !== issued || target.value !== apiKeyId) return;
         sourceRefOutput.textContent = "";
         showReference(
           reference,
@@ -1437,7 +1196,7 @@ export function installRenderWorkflow(
           code === "SOURCE_NOT_FOUND"
         )
           requests.delete(apiKeyId);
-        if (prepared !== issued) return;
+        if (prepared !== issued || target.value !== apiKeyId) return;
         sourceRefOutput.textContent = "";
         error.textContent = errorText(caught);
       } finally {
@@ -1446,19 +1205,25 @@ export function installRenderWorkflow(
       }
     })();
   });
-  startForm.addEventListener("submit", (event) => {
-    event.preventDefault();
+  function submit(fontIds?: readonly string[], shouldRender = true) {
     const apiKeyId = target.value;
-    if (running || !targetsReady || apiKeyId === "") return;
-    const shouldRender = renderNow.checked;
+    if (
+      running ||
+      !targetsReady ||
+      apiKeyId === "" ||
+      !targetsByKey.has(apiKeyId)
+    )
+      return;
+    converting = shouldRender;
     const chosen =
-      !shouldRender && sharedBlob
+      !shouldRender && sharedArchive
         ? prepared.slice(0, 1)
         : prepared.filter((item) => item.selected);
     if (chosen.length === 0) return;
     const render: RenderSettings | undefined = shouldRender
       ? {
           engine: engineSelect.value as RenderEngine,
+          fontIds,
           outputs:
             svgOutput.checked && !svgOutput.disabled ? ["pdf", "svg"] : ["pdf"],
         }
@@ -1472,102 +1237,68 @@ export function installRenderWorkflow(
       sourceKey: `${current}-${index}-${globalThis.crypto.randomUUID()}`,
     }));
     setRunning(true);
-    summary.hidden = true;
+    batchSection.classList.toggle("multi", tasks.length > 1);
+    form.hidden = true;
+    requireElement<HTMLElement>(main, "#app-render-results").hidden = true;
+    requireElement<HTMLElement>(batchSection, ".sec-head").hidden =
+      tasks.length < 2;
+    batchSection.tabIndex = -1;
     batchSection.hidden = false;
-    step(2);
+    batchSection.focus();
     requireElement<HTMLElement>(main, "#batch-engine").hidden = !shouldRender;
     requireElement<HTMLElement>(main, "#batch-id").textContent = message(
       shouldRender ? "jobId2" : "sourceId",
     );
     error.textContent = "";
-    status.textContent = message("processingBatch", {
-      count: tasks.length,
-      limit: 3,
-    });
+    status.textContent =
+      tasks.length === 1
+        ? message("processing")
+        : message("processingBatch", {
+            count: tasks.length,
+            limit: 3,
+          });
     renderRows();
     updateStart();
     void runBatch(tasks, apiKeyId, current, render);
-  });
+  }
   cancelAll.addEventListener("click", () => {
     const remaining = tasks.filter(
       (task) => !taskFinished(task.state) && task.state !== "failed-local",
     );
-    if (!remaining.length || main.querySelector("#cancel-batch")) return;
-    const dialog = document.createElement("dialog");
-    dialog.id = "cancel-batch";
-    dialog.dataset.remaining = String(remaining.length);
-    dialog.setAttribute("aria-labelledby", "stop-title");
-    dialog.innerHTML = `<h2 id="stop-title">${escape(message("dailyStop", { count: remaining.length }))}</h2><p role="status"></p><div class="dialog-actions"><button autofocus>${escape(message("cancel"))}</button><button class="danger solid">${escape(message("cancelAll"))}</button></div>`;
-    main.append(dialog);
-    requireElement<HTMLButtonElement>(dialog, "button").onclick = () =>
-      dialog.close();
-    requireElement<HTMLButtonElement>(dialog, ".danger").onclick = () => {
-      dialog.close();
+    confirmStop(main, cancelAll, message, remaining.length, () => {
       for (const task of remaining)
         if (!taskFinished(task.state) && task.state !== "failed-local")
           void cancelTask(task);
-    };
-    dialog.onclose = () => dialog.remove();
-    openDialog(dialog, { trigger: cancelAll });
+    });
   });
   downloadSuccessful.addEventListener("click", () => {
-    downloadSuccessful.disabled = true;
+    downloading = downloadSuccessful.disabled = true;
     error.textContent = "";
     void (async () => {
       try {
-        const files: { name: string; bytes: Uint8Array }[] = [];
-        const finished = tasks.flatMap((task, index) => {
-          const artifact = task.jobTicket ? finishedPdf(task.job) : undefined;
-          return artifact ? [{ task, index, artifact }] : [];
-        });
-        if (
-          finished.reduce((total, { artifact }) => total + artifact.size, 0) >
-          maxBulkDownloadBytes
-        )
-          throw UploadDiagnostic.create("totalSize", {
-            limit: maxBulkDownloadBytes,
-          });
-        for (const { task, index, artifact } of finished) {
-          const blob = await withTicket(task, (ticket) =>
+        await downloadPdfs(tasks, (task, artifact) =>
+          withTicket(task, (ticket) =>
             fetchRenderArtifact(fetcher, origin, ticket, artifact),
-          );
-          files.push({
-            name: `${String(index + 1).padStart(2, "0")}-${task.label.replace(/[^A-Za-z0-9._-]+/g, "_")}.pdf`,
-            bytes: new Uint8Array(await blob.arrayBuffer()),
-          });
-        }
-        const archive = zipStoredFiles(files, files.length),
-          url = URL.createObjectURL(
-            new Blob([archive], { type: "application/zip" }),
           ),
-          anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = "latex-renderer-pdfs.zip";
-        document.body.append(anchor);
-        anchor.click();
-        anchor.remove();
-        globalThis.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        );
       } catch (caught) {
         error.textContent = errorText(caught);
       } finally {
+        downloading = false;
         renderRows();
       }
     })();
   });
-  retryFailed.addEventListener("click", () => {
-    if (running) return;
+  function retryJobs(selected: Task[]) {
+    if (running || main.dataset.readonly) return;
     setRunning(true);
     retryFailed.disabled = true;
     error.textContent = "";
     void (async () => {
       const created: Task[] = [];
       try {
-        for (const task of tasks) {
-          if (
-            !task.jobId ||
-            !["failed", "timeout", "canceled", "rejected"].includes(task.state)
-          )
-            continue;
+        for (const task of selected) {
+          if (!task.jobId) continue;
           const response = await fetcher(
             `${origin}/admin/api/v1/jobs/${encodeURIComponent(task.jobId)}/retry`,
             {
@@ -1626,7 +1357,10 @@ export function installRenderWorkflow(
         renderRows();
       }
     })();
-  });
+  }
+  retryFailed.addEventListener("click", () =>
+    retryJobs(tasks.filter(failedJob)),
+  );
   rows.addEventListener("focusout", () => setTimeout(renderRows, 0));
   rows.addEventListener(
     "toggle",
@@ -1648,40 +1382,34 @@ export function installRenderWorkflow(
     input.value = "";
     directory.value = "";
   });
-  globalThis.addEventListener("pageshow", (event) => {
-    if (!event.persisted) return;
-    recovery?.refresh();
+  globalThis.addEventListener("renderer:session-restored", () => {
     keyWatch?.refresh();
     monitor?.refresh();
   });
-  reset();
-  void fetchRenderCapabilities(fetcher)
-    .then((capabilities) => {
-      svgSupport = populateRenderEngines(engineSelect, capabilities);
-      updateStart();
-    })
-    .catch(() => {
-      // The default LuaLaTeX path remains available without Runtime discovery.
-    });
-  const populate = ({ items, sourceLimits }: Awaited<typeof renderTargets>) => {
+  const populate = ({ items }: Awaited<typeof renderTargets>) => {
     if (targetsReady || running) return;
-    requireElement<HTMLElement>(main, "#batch-limits").innerHTML =
-      `<dt>${escape(message("dailyFileLimit"))}</dt><dd>${escape(sourceLimits.maxFileCount)}</dd>
-    <dt>${escape(message("dailySizeLimit"))}</dt><dd>${formatBytes(sourceLimits.maxUploadBytes)}</dd>`;
-    target.replaceChildren();
-    const placeholder = new Option(
-      message(items.length ? "selectSourceOwnerKey" : "noSourceOwnerKeys"),
-      "",
-    );
-    placeholder.disabled = true;
-    target.append(placeholder);
-    for (const item of items)
-      target.append(
-        new Option(
-          `${item.apiKeyName} (${item.serviceAccountName}, ${item.userLabel})`,
-          item.apiKeyId,
-        ),
+    if (!panel.isConnected) {
+      requireElement<HTMLElement>(form, "#app-render-options .stack").prepend(
+        panel,
       );
+      form.after(output);
+    }
+    target.replaceChildren(new Option(message("dailySelf"), ""));
+    for (const item of items) {
+      targetsByKey.set(item.apiKeyId, item);
+      if (item.userId === me.userId) ownKeys.add(item.apiKeyId);
+      const option = new Option(
+        message("renderKeyOption", {
+          key: item.apiKeyName,
+          owner: item.userLabel,
+          account: item.serviceAccountName,
+        }),
+        item.apiKeyId,
+      );
+      option.title = `${keyName(item)} — ${message("owner")}: ${item.userLabel} — ${accountName(item)}`;
+      option.setAttribute("aria-label", option.title);
+      target.append(option);
+    }
     target.value = "";
     targetsReady = items.length > 0;
     noKey.hidden = targetsReady;
@@ -1692,9 +1420,7 @@ export function installRenderWorkflow(
       main.querySelector("[data-connection]")?.remove();
     }
   };
-  registerAdminSession(me, (token) => {
-    csrfToken = token;
-  });
+  registerAdminSession(me, renewCsrfToken);
   let targetsFailed = false;
   const watchKeys = () => {
     keyWatch = startRefresh({
@@ -1708,12 +1434,11 @@ export function installRenderWorkflow(
           url: "/admin/api/v1/jobs/render-targets",
           change(value) {
             const result = readAdminRenderTargets(value);
-            renderTargets = Promise.resolve(result);
+
             populate(result);
             if (targetsFailed) {
               targetsFailed = false;
               error.textContent = "";
-              if (!inspect.disabled) void inspectSelected();
             }
           },
         },
@@ -1733,12 +1458,83 @@ export function installRenderWorkflow(
       if (!result.items.length) watchKeys();
     })
     .catch((caught: unknown) => {
-      target.replaceChildren(
-        new Option(message("couldNotLoadRenderTargets"), ""),
-      );
+      if ((caught as { status?: unknown } | null)?.status === 403) return;
       error.textContent = errorText(caught);
       targetsFailed = true;
       watchKeys();
     });
-  if (!inspect.disabled) void inspectSelected();
+  return {
+    active,
+    submit,
+    register() {
+      submit(undefined, false);
+    },
+    setBusy(busy: boolean) {
+      target.disabled = running || busy || !targetsReady;
+      const chosen = prepared.filter((item) => item.selected).length;
+      createRef.disabled =
+        busy ||
+        running ||
+        issuingReference ||
+        !target.value ||
+        !!main.dataset.readonly ||
+        !chosen ||
+        (!sharedArchive && chosen !== 1);
+    },
+    get running() {
+      return running;
+    },
+    get valid() {
+      return targetsReady && !!target.value;
+    },
+    describeOwner(summary: Element) {
+      if (!active()) {
+        if (!panel.contains(ownerStatus)) {
+          ownerStatus.replaceChildren();
+          ownerStatus.removeAttribute("aria-label");
+          references.before(ownerStatus);
+        }
+        return false;
+      }
+      // The selector and the collapsed options share one live description.
+      if (!summary.contains(ownerStatus)) {
+        const label = document.createElement("dt");
+        label.textContent = message("resultOwner");
+        ownerStatus.setAttribute("aria-label", message("resultOwner"));
+        const value = document.createElement("dd");
+        value.append(ownerStatus);
+        summary.replaceChildren(label, value);
+      }
+      const selected = targetsByKey.get(target.value);
+      const description = selected?.userLabel ?? message("chooseRenderKey");
+      if (ownerStatus.textContent !== description)
+        ownerStatus.textContent = description;
+      return true;
+    },
+    get foreign() {
+      return !!target.value && !ownKeys.has(target.value);
+    },
+    sync(inputs: RenderInput[]) {
+      sharedArchive =
+        inputs.length > 0 &&
+        inputs.every((item) => item.bytes === inputs[0]?.bytes);
+      prepared = inputs.map((item) => {
+        const { bytes } = item;
+        return {
+          ...item,
+          size: bytes.byteLength,
+          get blob() {
+            let blob = blobs.get(bytes);
+            if (!blob) {
+              blob = new Blob([bytes], { type: "application/zip" });
+              blobs.set(bytes, blob);
+            }
+            return blob;
+          },
+        };
+      });
+      sourceRefOutput.textContent = "";
+      updateStart();
+    },
+  };
 }

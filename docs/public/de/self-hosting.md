@@ -4,10 +4,10 @@ category: Selbsthosting
 title: LaTeX Renderer auf dem eigenen Server betreiben
 description: Wählen Sie eine unterstützte Konfiguration, bereiten Sie den Host vor und richten Sie den Dienst mit Updates und Backups ein.
 navOrder: 63
-updated: "2026-12-29"
+updated: "2027-01-02"
 since: "v1.2.0"
-revision: "2a9c86a73182"
-translatedFrom: "d4e91e101993"
+revision: "348109fb5cda"
+translatedFrom: "c6bf33bd1db8"
 ---
 
 ## Installationsmöglichkeiten {#現在の提供状況}
@@ -77,12 +77,12 @@ Halten Sie 4 GiB für den Updater frei. Für Backup-Uploads muss `BACKUP_UPLOAD_
 
 ### Benutzer registrieren und Schlüssel ausgeben {#利用者と-api-キーの発行}
 
-Sobald Sie sich unter `/admin/` als Eigentümer anmelden können, registrieren Sie die Benutzer.
+Sobald Sie sich unter `/admin/` als Eigentümer anmelden können, registrieren Sie die Benutzer. Bei mehreren Anmeldemethoden zuerst eine auswählen.
 
 - Geben Sie für die Anmeldung mit Passwort mindestens 12 Zeichen ein oder wählen Sie **Passwort generieren**. Wählen Sie **Kopieren** und sichern Sie das generierte Passwort, bevor Sie das Konto anlegen. Danach können Sie es nicht mehr anzeigen.
 - **Cloudflare Access / OIDC** — Zuerst die App-URL senden. Nach der Anmeldung **Zugriff anfordern** wählen. Unter **Verwaltung → Benutzer** die Identität prüfen, eine Rolle wählen und genehmigen oder ablehnen. Nur Eigentümer können ein bestehendes Konto nach Name oder E-Mail auswählen. Die Verknüpfung gewährt alle Rechte des Kontos. Nach Genehmigung erneut anmelden. Anfragen verfallen nach 14 Tagen. Nach Ablehnung 7 Tage warten. Sind Anfragen deaktiviert, wählen Sie beim Anlegen des Kontos **Mit Kennung hinzufügen**.
 - **Web und Remote MCP.** Legen Sie den Benutzer unter **Benutzer** an, hinterlegen Sie seine Identität für das gewählte Verfahren und teilen Sie ihm die URL der Webanwendung mit.
-- **CLI, Local MCP und HTTP-API.** Erstellen Sie ein mit dem Benutzer verknüpftes Dienstkonto. Stellen Sie unter **API-Schlüssel → API-Schlüssel ausstellen** einen Render-Schlüssel mit `render:create` und `render:read:own` (Präfix `lrk_...`) aus und übermitteln Sie ihn über einen sicheren Kanal.
+- **CLI, Local MCP und HTTP-API.** Erstellen Sie ein mit dem Benutzer verknüpftes Dienstkonto. Stellen Sie unter **API-Schlüssel → API-Schlüssel ausstellen** einen Render-Schlüssel mit `render:create` und `render:read:own` (Präfix `lrk_...`) aus und übermitteln Sie ihn über einen sicheren Kanal. Bei deaktiviertem Konto funktionieren API-Schlüssel nicht. Nach der Aktivierung funktionieren nicht abgelaufene, nicht widerrufene Schlüssel wieder, wenn der Eigentümer aktiv ist.
 
 ### API-Schlüssel ersetzen, dessen Geheimnis nie angekommen ist {#発行済み-api-キーのシークレットを受け取れなかった場合}
 
@@ -141,8 +141,9 @@ Bearbeiten Sie `/etc/latex-renderer-mcp-gateway/gateway.env`. Pausieren Sie neue
 
 Bei ausgehenden Agenten ruft das Gateway die Dateien ab. Fehlt `GATEWAY_FILE_ORIGINS`, ist nur `https://files.oaiusercontent.com` erlaubt. Ein leerer Wert deaktiviert den Import. Nutzen Sie geprüfte Ursprünge mit Kommatrennung oder für ChatGPT `GATEWAY_FILE_ORIGINS=*`. Es gelten dieselben [Zugriffsregeln und Ausschlüsse](#chatgpt-attachments). Aktualisieren Sie nach dem Neustart die Werkzeuge und testen Sie ZIP und PDF.
 
+- [Grenzen für Anhänge](https://github.com/n624-dev/latex-renderer/blob/main/RESOURCE_LIMITS.md#attachment-imports-and-pdf-inspections) — Renderer (`REMOTE_MCP_MAX_ATTACHMENT_IMPORTS=8`, `REMOTE_MCP_ATTACHMENT_TIMEOUT_MS=45000`), Weiterleitung über den Agenten (`GATEWAY_MAX_ATTACHMENT_TRANSFERS=8`, `GATEWAY_ATTACHMENT_TIMEOUT_MS=45000`).
 - Reguläre Aufrufe teilen sich `GATEWAY_MAX_OPERATIONS` (256 pro Prozess) und `GATEWAY_MAX_OPERATIONS_PER_PROFILE` (meist 32 pro Profil). `0` hebt die jeweilige Grenze auf. Erhöhen oder entfernen Sie ein altes `GATEWAY_MAX_OPERATIONS=2`, sonst bleibt es bei zwei Aufrufen.
-- `GATEWAY_QUEUE_WAIT_MS` erlaubt normalerweise 10000 ms Wartezeit, `0` lehnt sofort ab. `GATEWAY_MAX_QUEUED` (16 insgesamt) und `GATEWAY_MAX_QUEUED_PER_PROFILE` (meist 4 pro Profil) begrenzen die Warteschlange. Ist die Warteschlange voll oder die Wartezeit abgelaufen, meldet das Gateway `gateway_busy`.
+- `GATEWAY_QUEUE_WAIT_MS` erlaubt normalerweise 10000 ms Wartezeit, `0` lehnt sofort ab. `GATEWAY_MAX_QUEUED` (16 insgesamt) und `GATEWAY_MAX_QUEUED_PER_PROFILE` (meist 4 pro Profil) begrenzen die Warteschlange. Ist die Warteschlange voll oder die Wartezeit abgelaufen, meldet das Gateway `gateway_busy`. Das Limit gilt auch für die Wartezeit vor dem Start eines Downloads.
 - Antworten über `GATEWAY_ORDINARY_RESPONSE_BYTES` (Standard 160 KiB) zählen vollständig zu `GATEWAY_LARGE_BUDGET_BYTES` (Standard 48 MiB). `GATEWAY_MAX_RESPONSE_BYTES` begrenzt jede Antwort (im Beispiel 24 MiB). Ist das Gesamtlimit oder das Profillimit (`GATEWAY_LARGE_BUDGET_BYTES_PER_PROFILE`) erreicht, warten neue Aufrufe und Lesevorgänge über HTTPS und den Dateikanal des Agenten. Abbrechen bleibt möglich. Für Antworten, die einen Platz oder Speicher belegen, gilt unabhängig von der Größe eine Frist von standardmäßig 60 Sekunden ab Versandbereitschaft (`GATEWAY_REPLY_DELIVERY_MS`). Beachten Sie die [Speichergrenzen der Dienste](#service-memory-limits) und die [vollständige Einstellungstabelle](https://github.com/n624-dev/latex-renderer/blob/main/docs/public-mcp-gateway.md).
 
 `GATEWAY_NATIVE_UPLOADS=off` blendet native Uploads standardmäßig aus. `test` gilt für aufgeführte Profile, `on` für alle. Beide setzen `mcp:render` voraus. Mit allen Rechten sehen Sie standardmäßig 74 Werkzeuge, mit Uploads 77. Downloads und URL-Importe sind unabhängig davon.

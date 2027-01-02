@@ -374,6 +374,20 @@ export async function installHostMutationPolicy(
 ) {
   if (process.getuid() !== 0)
     throw new Error("Host mutation policy installation requires root");
+  // The deployment driver, setup or pending controller's helper owns
+  // mutation. Re-entering it here would wait on the caller. An interrupted
+  // installer's undo image can replace the guard before installHostTools.
+  if (direct) await verifyDirectMutationLocks(HOST_MUTATION_DIRECTORY, HOST_SOCKET_DIRECTORY);
+  if (fd !== undefined) {
+    const held = await heldMutationIdentity("self", fd);
+    if (!held || !sameInode(held, await lstat(join(HOST_SOCKET_DIRECTORY, "mutation.lock"), bits)))
+      throw new Error("Missing root controller mutation lock");
+  }
+  const { ServerInstallStore, installationJournalSlots } = await import("./server-install-store.mjs");
+  const installation = new ServerInstallStore(
+    "/etc/latex-renderer/installation-transaction", installationJournalSlots,
+  );
+  await installation.checkSetupJournals();
   const gid = applicationRuntimeGroup();
   const updaterUid = ensureUpdaterAccount(gid);
   const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
@@ -391,6 +405,7 @@ export async function installHostMutationPolicy(
     const journal = await hostPolicyJournal();
     if (journal.activation) throw new Error("Finish Updater bootstrap first");
     if (journal.owner === "preflight") throw new Error("Complete host policy preflight first");
+    await installation.checkSetupJournals();
     if (journal.owner) {
       await journal.restore();
       systemctl("daemon-reload");

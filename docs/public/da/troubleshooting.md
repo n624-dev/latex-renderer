@@ -4,19 +4,21 @@ category: Fejlfinding og sikkerhed
 title: Fejlfinding
 description: Find årsagen til problemer med login, installation, konvertering og download.
 navOrder: 60
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "b256cff69a20"
-translatedFrom: "2692697dfa8b"
+revision: "91e6d1087bbf"
+translatedFrom: "ff0af188ed88"
 ---
 
 ## Begynd her {#確認する順序}
 
 1. **Se [tjenestens status](/status/)** for at finde ud af, om der er et generelt nedbrud eller planlagt vedligeholdelse.
 2. **Kontroller det eksisterende job.** Hvis konverteringen er startet, skal du åbne samme job under **Historik** eller køre `n624-latex jobs get <jobId>` i CLI.
-3. **Læs diagnostik og log.** Åbn diagnostikken på resultatsiden i webappen. I CLI kontrollerer du `.render/errors.json` og den detaljerede log `.render/compile.log`.
+3. **Læs diagnostik og log.** Åbn diagnostikken på resultatsiden i webappen. I CLI kontrollerer du `.render/errors.json` og den detaljerede log `.render/compile.log`. Ved fejl i en genereret fil skal du rette kildefilen angivet i diagnosen.
 
 Åbn [Meddelelser](/admin/notifications/) i administrationsmenuen for at se åbne problemer og historik. Tallet viser antallet af ulæste åbne meddelelser. Følg linket i meddelelsen for at undersøge problemet. At markere den som læst for alle lukker ikke problemet.
+
+Kun ejere ser beskeder om skrifttyper. Midlertidige fejl i de sidste 24 timer vises adskilt fra bekræftede skader. Licens og sikkerhed kræver gennemgang. Skader og kompatibilitetsændringer kræver en ny godkendt kontrol. Automatiske fejl kræver et vellykket nyt forsøg eller en udtrykkelig handling.
 
 Administratorer kan køre `n624-latex admin notifications list` eller vælge `notifications` i menuen `n624-latex admin`. Tilføj `--all` for at se historikken. `n624-latex admin notifications get ID` viser detaljer. `n624-latex admin notifications seen ID --yes` markerer meddelelsen som læst for alle. Den lukkes, når problemet er løst. Kun ejere kan se meddelelser om sikkerhedskopier.
 
@@ -93,6 +95,8 @@ For den offentlige MCP-gateway og agenten skal du også kontrollere, om `GATEWAY
 
 Et job, der venter på serverressourcer, bliver i køen og starter automatisk, når betingelserne er opfyldt. Ventetiden alene får det ikke til at fejle. Du kan annullere det, hvis du ikke længere har brug for det.
 
+Når Worker er i hviletilstand, og ingen job venter, er det normalt, at den sidste måling er gammel. Ressourcerne måles igen før næste konvertering.
+
 Administratorer kan se de uopfyldte betingelser, de målte og krævede værdier og måletidspunktet under **Startbetingelse** på [siden System](/admin/system/) eller i `rendering.admission` fra `n624-latex admin system status --json`. Undersøg værten med disse kommandoer.
 
 ```sh
@@ -104,7 +108,7 @@ df -i
 
 - **Der er lidt ledig RAM.** Stop tjenester, du ikke har brug for, eller tilføj RAM. Hvis den krævede ledige RAM overstiger værtens RAM, kan ingen job starte. Så vises en advarsel, og indstillingen skal gennemgås.
 - **Presset er højt.** Se efter sikkerhedskopiering, store kopieringer og brug af swap med `vmstat 5`. Find årsagen, før du hæver en grænse.
-- **En måling fejler.** Hvis PSI ikke kan læses, venter job i op til 30 sekunder og starter derefter uden den kontrol. Siden viser **ikke kontrolleret**.
+- **En måling fejler.** Hvis PSI ikke kan læses, venter job i op til 30 sekunder og starter derefter uden den kontrol. Siden viser **Ingen måling**.
 
 ## Få hjælp {#問い合わせ}
 

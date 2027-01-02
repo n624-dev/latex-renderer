@@ -4,10 +4,10 @@ category: Web en CLI
 title: PDF, PNG en SVG downloaden
 description: Sla de PDF op, download afbeeldingen van pagina's en exporteer formules en TikZ-tekeningen als SVG of herhaal de extractie.
 navOrder: 55
-updated: "2026-12-27"
+updated: "2027-01-02"
 since: "v1.5.0"
-revision: "6ee9b55f7143"
-translatedFrom: "5274f6fc75d9"
+revision: "3db55524d51b"
+translatedFrom: "f1ff3601a6e2"
 ---
 
 ## Een PDF openen en opslaan {#pdf-を開く-保存する}
@@ -50,7 +50,7 @@ De standaardlimieten zijn 1.200 DPI, 8.192 px per zijde en 16 miljoen pixels per
 
 ## Formules en TikZ opslaan als SVG {#数式と-tikz-を-svg-で保存する}
 
-Je kunt de buitenste wiskundige uitdrukkingen en TikZ-tekeningen op het hoogste niveau als afzonderlijke vectorafbeeldingen extraheren.
+Je kunt de buitenste wiskundige uitdrukkingen en TikZ-tekeningen op het hoogste niveau als afzonderlijke vectorafbeeldingen extraheren. Als er geen formules of diagrammen zijn om te extraheren, lukt de conversie en bevat de SVG-uitvoer alleen `manifest.json`.
 
 - **Webapp.** Open vóór de conversie **Bestemming en uitvoeropties** en selecteer **Formules en TikZ ook als SVG exporteren**. Na de extractie download je de SVG-bestanden op de resultatenpagina.
 - **CLI.** Converteer met `--svg`. De SVG's worden opgeslagen in `.render/svg/objects/`. De regels in de oorspronkelijke `.tex` en de bijbehorende PDF-coördinaten staan in `.render/svg/manifest.json`.

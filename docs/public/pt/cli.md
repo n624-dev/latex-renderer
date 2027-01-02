@@ -4,17 +4,23 @@ category: CLI
 title: Converter documentos e baixar resultados com a CLI
 description: Compile TeX no terminal e baixe o PDF, o registro e as prévias.
 navOrder: 30
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "e0a803009118"
-translatedFrom: "1200e0c5d49f"
+revision: "6db9f5fd3220"
+translatedFrom: "97c9b3fde5e1"
 ---
 
 No diretório que contém `main.tex`, execute `n624-latex main.tex` para salvar o PDF nesse mesmo diretório. No primeiro uso, [instale a CLI](/pt/docs/client/) e configure a conexão.
 
 Para ver a ajuda no idioma do terminal, execute `n624-latex render --help` ou `n624-latex admin --help`. No servidor, use `sudo n624-latex server config --help --format text`. A configuração do servidor retorna JSON por padrão. Em scripts, adicione `--json` aos comandos de documentos e administração.
 
-No terminal, execute `n624-latex` sem argumentos ou use `n624-latex menu` (`latex-render menu`). Digite um número para escolher. Esc ou Ctrl+C volta ou sai. A troca de conexão só vale nesta sessão. Pressione Enter para recusar a exclusão ou substituição. O menu não abre com `--json` nem com a entrada ou saída redirecionada.
+No terminal, execute `n624-latex` sem argumentos ou use `n624-latex menu` (`latex-render menu`). Digite um número para escolher. Esc volta ao menu anterior. Ctrl+C ou o fim da entrada encerra o menu. A troca de conexão só vale nesta sessão. Pressione Enter para recusar a exclusão ou substituição. O menu não abre com `--json` nem com a entrada ou saída redirecionada.
+
+No terminal, omita o ID em `n624-latex jobs download` ou `n624-latex admin api-keys rotate`. Mova `>` com as setas e pressione Enter ou digite um número. Confira o nome antes de excluir ou trocar.
+
+Na CLI de administração, `api-keys get` mostra todas as chaves, `revoke` inclui as expiradas ainda não revogadas e `rotate` mostra apenas as ativas. Se a lista e os detalhes retornarem 403, confira o ID digitado antes de confirmar a alteração. Antes de aprovar o acesso, confira o nome, o e-mail e o provedor. Sem identificar o solicitante, a aprovação é bloqueada. Ao vincular uma conta existente, confira também seu nome e e-mail.
+
+Antes de aprovar ou recusar, a CLI compara os detalhes do pedido selecionado com a lista. Confira o provedor de login e o ID nesse provedor. Para aprovar, verifique se a conta será criada ou vinculada, confira a função e digite y minúsculo.
 
 Escolha um Project, uma revisão, um Job ou um Source na lista. Use **Ver mais** para avançar. Filtre por estado as tarefas da conta, incluindo as avulsas. As prévias de rascunhos ficam de fora. Selecione um Source para ver os arquivos. O último item selecionado ou criado aparece primeiro até você mudar de conexão.
 
@@ -140,7 +146,7 @@ que o ambiente de execução do servidor inclua a coleção de japonês.
 | XeLaTeX | Aceita `fontspec`. Verifique se existem pacotes exclusivos do LuaTeX. |
 | pLaTeX / upLaTeX | Use uma classe de documento japonesa compatível com o motor. Para `jsarticle` no upLaTeX, especifique a opção de classe `uplatex`. |
 
-O processamento da bibliografia depende dos pacotes e da configuração do documento. Inclua os arquivos `.bib` e os arquivos `.bst` personalizados. Documentos BibTeX com pLaTeX usam pBibTeX, e aqueles com upLaTeX usam upBibTeX. Consulte no [ambiente de renderização](/app/environment/) as verificações de PDF, SVG e posicionamento dos SVGs.
+O processamento da bibliografia depende dos pacotes e da configuração do documento. Inclua os arquivos `.bib` e os arquivos `.bst` personalizados. Documentos BibTeX com pLaTeX usam pBibTeX, e aqueles com upLaTeX usam upBibTeX. Consulte no [ambiente de renderização](/app/environment/) as verificações de PDF e SVG.
 
 ### Converter um ZIP ou solicitar vários formatos {#zip-複数の出力を指定する}
 
@@ -163,7 +169,7 @@ n624-latex render ./report.zip --entrypoint reports/report.tex --output .render/
 ```
 
 - O caminho padrão é o diretório atual e o valor padrão de `--entrypoint` é `main.tex`. A CLI prepara uma entrada de até 500 arquivos e aguarda o término. O ponto de entrada pode ser um caminho relativo até um arquivo `.tex`. O servidor verifica se o caminho é seguro e se o arquivo existe.
-- Com `--svg`, as expressões matemáticas mais externas e os diagramas TikZ de nível superior também são extraídos como SVGs separados.
+- Com `--svg`, as expressões matemáticas mais externas e os diagramas TikZ de nível superior também são extraídos como SVGs separados. Se não houver fórmulas ou diagramas para extrair, a conversão será concluída com sucesso e a saída SVG conterá apenas `manifest.json`.
 
 ### Reutilizar a entrada em vários documentos {#同じ入力から複数の文書を作る-source-の再利用}
 
@@ -311,6 +317,8 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
+No terminal, omita `--plan-hash` em `cleanup` ou `set-retention`. Confira o novo plano e digite y para aplicá-lo. Com `--plan-hash`, informe o ID do projeto e de cada destino. No menu, escolha uma limpeza solicitada nesta sessão. Caso contrário, informe o `planHash` original.
+
 - **`storage`** mostra os bytes de fontes, resultados e reservas, as revisões, rascunhos e trabalhos que usam cada fonte e o limite da sua conta. O uso real do disco não é medido.
 - **`plan-cleanup`** apenas verifica as revisões selecionadas e não remove nada. Uma revisão com `reasons` vazio pode ser removida. `estimatedSourceBytes` é o espaço que poderá ser liberado depois. `sharedSourceBytes` permanece ocupado porque outras revisões, rascunhos ou trabalhos usam as mesmas fontes.
 - **Revisões mantidas.** Não é possível remover a revisão mais recente, a adotada, as protegidas com `protect`, as que têm uma verificação de PDF registrada, a revisão inicial de um rascunho nem as ainda ligadas ao histórico de trabalhos.
@@ -341,7 +349,7 @@ n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
-- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Veja as entradas, as condições e as medições de cada etapa. Use `--limit` e passe `page.nextOffset` como `--offset` na página seguinte. Com `render:pdf:inspect`, você também pode ler as mensagens salvas do qpdf. O PDF pode abrir mesmo se a verificação da estrutura falhar.
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Veja as entradas, as condições e as medições de cada etapa. Use `--limit` e passe `page.nextOffset` como `--offset` na página seguinte. Com `render:pdf:inspect`, você também pode ler as mensagens salvas do qpdf. O PDF pode abrir mesmo se a verificação da estrutura falhar. Após `projects render` ou `jobs retry`, use `jobs manifest <jobId>` na mesma conexão com o ID da tarefa retornado. `fontEvidence.pinned` mostra as versões e os IDs fixados. Se o servidor devolver esses dados ao aceitar o trabalho, a CLI os mostra automaticamente na saída de erro do terminal ou no resultado do menu, sem outra consulta. A seleção não comprova o uso no PDF.
   - **Verificação da estrutura do PDF**
     - `passed` — Aprovada
     - `failed` — Falhou
@@ -415,6 +423,9 @@ Você pode usar arquivos Regular e Bold da mesma família. Use nomes de arquivo 
 - `render:fonts:share` — Compartilhar com todos (só administradores)
 
 - Verificar fontes necessárias (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+  - Diagnóstico somente leitura de uma origem ou revisão — `fonts check <sourceId> --diagnosis` / `fonts check <projectId> <revisionId> --diagnosis` → `result.diagnosis` (`--json`)
+  - `--characters "A字"` — Com `--diagnosis`, informe uma única amostra de 1 a 32 unidades de código UTF-16. Só são verificados caracteres isolados quando há uma única variante identificada no Runtime. Caracteres não verificados podem estar disponíveis.
+  - `tex_environment` — Peça ao administrador para verificar os pacotes TeX e o suporte a idiomas e tente novamente.
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Só administradores (`render:fonts:write` + `render:fonts:share`)
   - Exportar pacote de fontes — `fonts export pack.bin <id> [ids...]`
@@ -429,3 +440,5 @@ Use LuaLaTeX para fontes variáveis. Fontes coloridas não são aceitas. `fonts 
 ## Registro de auditoria {#監査ログ}
 
 `n624-latex admin audit list --format text --outcome failed` lista as falhas, incluindo recusas e tempos esgotados. O JSON mantém cada evento e adiciona `outcome`.
+
+Com uma chave de proprietário que permita ler o registro de auditoria e o estado do sistema, a saída de texto pode indicar que o volume de dados aumentou durante um backup com falha.

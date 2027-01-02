@@ -15,6 +15,10 @@
       "types": "./dist/browser-refresh.d.ts",
       "import": "./dist/browser-refresh.js"
     },
+    "./personal-fonts": {
+      "types": "./dist/personal-fonts.d.ts",
+      "import": "./dist/personal-fonts.js"
+    },
     "./status-interval": {
       "types": "./dist/status-interval.d.ts",
       "import": "./dist/status-interval.js"

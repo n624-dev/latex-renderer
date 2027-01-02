@@ -4,10 +4,10 @@ category: Projekte
 title: TeX- und ZIP-Dateien vorbereiten
 description: Wählen Sie die zu sendenden Dateien, prüfen Sie die Grenzen und richten Sie Vorlagen und Literaturverzeichnisse für jeden Satzmotor ein.
 navOrder: 50
-updated: "2026-12-28"
+updated: "2027-01-02"
 since: "v1.0.0"
-revision: "0ee71ae90c5f"
-translatedFrom: "b0625e2488c0"
+revision: "2151fe3f894a"
+translatedFrom: "a610fe7c3843"
 ---
 
 ## Projektstruktur {#構成}
@@ -62,6 +62,8 @@ pLaTeX und upLaTeX benötigen die japanische Sammlung. `fontspec` funktioniert m
 Das Dokument legt fest, wie das Literaturverzeichnis verarbeitet wird. Ein klassisches Literaturverzeichnis verwendet `\bibliographystyle{plain}` (in den japanischen Beispielen `jplain`) und `\bibliography{references}`. Für Biber setzen Sie `\usepackage[backend=biber]{biblatex}` und `\addbibresource{references.bib}` in die Präambel und `\printbibliography` in den Text. In beiden Fällen brauchen Sie `\cite{sample}` und eine `.bib`-Datei mit dem passenden Eintrag. Die Kombinationen in der Tabelle sind die repräsentativen Beispiele, bei denen die CI des Renderer-Images aufgelöste Zitate und Literaturverzeichnisse prüft.
 
 ## Gespeicherte Projekte und Revisionen {#保存projectと改訂}
+
+Prüfen Sie vor der erneuten Konvertierung im Revisionsmenü die gespeicherten Dateinamen und Versionen der Schriftarten. Klappen Sie die zusätzlichen Schriftarten im Konvertierungsverlauf oder in der Schriftprüfung auf. Ist derselbe Eintrag zugänglich, sehen Sie auch Familie und Stil. Unbestätigte Versionen werden nicht durch aktuelle ersetzt.
 
 In der Webanwendung (`/app/`) umgewandelte Dokumente werden in Projekten gespeichert.
 

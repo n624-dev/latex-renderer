@@ -276,7 +276,9 @@ Restore to the same service account with 0700 directories and 0600 state files.
 Do not print key material during diagnostics.
 
 - A failed renewal retains the published local bundle. The next timer resumes
-  the saved order and honors durable backoff, including after reboot.
+  the saved order and honors durable backoff, including after reboot. If the CA
+  no longer has that order, or it has expired and cannot be read, the following
+  attempt places a new one.
 - A saved key/account/order mismatch is a recovery error. Restore the matching
   backup; deleting metadata to create another account is not a repair.
 - An interruption between bundle publication and schedule commit rebuilds the

@@ -17,6 +17,7 @@ export const disclosureIcon = `<!-- @license lucide-static v1.89.0 - ISC -->
 
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
+import { standalonePageStyle } from "./standalone-page-style.mjs";
 import { setupTexts } from "./setup-messages.mjs";
 
 const escapeSetupHtml = (value) =>
@@ -48,6 +49,8 @@ export function serverSetupHtml(locale, deliveryAvailable = true) {
 <main><button id="home" type="button" class="quiet" hidden>${label("serverSettings")}</button>
 <h1 id="title" tabindex="-1">${label("serverSettings")}</h1>
 <p id="deadline" class="help"></p>
+<div class="livebar" id="expiry" hidden><span id="remaining"></span> <button id="continue" type="button">${label("continue")}</button></div>
+<div class="livebar" id="connection" hidden><span role="status" id="last-read"></span> <button id="reconnect" type="button">${label("reconnect")}</button></div>
 <ol id="steps" hidden>${["publicExposure", "loginOwner", "advancedSettings", "installReview", "backups"].map((key) => `<li>${label(key)}</li>`).join("")}</ol>
 <p id="scope" hidden></p>
 <p id="status" role="status" aria-live="polite">${label("connecting")}</p>
@@ -57,8 +60,10 @@ export function serverSetupHtml(locale, deliveryAvailable = true) {
 <div id="health"></div><div id="issues"></div>
 <section><h2>${label("currentStatus")}</h2><dl id="readings"></dl>
 <details><summary><span aria-hidden="true">${disclosureIcon}</span>${label("serviceChecks")}</summary><div id="checks"></div></details></section>
+<section id="hostname-return" hidden></section>
 <section><h2>${label("settings")}</h2>
-${["network", "authentication", "runtime", "idle", "relayHttps", "agent", "points", "ticketKeys", "delivery"].map((key) => `<div class="line"${key === "delivery" && !deliveryAvailable ? " hidden" : ""}><div><strong>${label(key === "agent" ? "optionalChatGptConnection" : key === "authentication" ? "signInMethod" : key)}</strong><small id="hint-${key}"></small></div><button type="button" id="open-${key}">${label(["relayHttps", "agent", "points", "ticketKeys"].includes(key) ? "open" : "change")}</button></div>`).join("")}
+<div class="line" id="https-policy" hidden><strong>${label("httpsUpdates")}</strong><button type="button" id="open-httpsUpdates">${label("open")}</button></div>
+${["network", "authentication", "runtime", "idle", "relayHttps", "agent", "points", "ticketKeys", "delivery"].map((key) => `<div class="line"${key === "delivery" && !deliveryAvailable ? " hidden" : ""}><div><strong>${label(key === "agent" ? "optionalChatGptConnection" : key === "authentication" ? "signInMethod" : key)}</strong>${key === "runtime" || key === "idle" ? "" : `<small id="hint-${key}"></small>`}</div><button type="button" id="open-${key}">${label(["relayHttps", "agent", "points", "ticketKeys"].includes(key) ? "open" : "change")}</button></div>`).join("")}
 </section>
 </div>
 <section id="tools" hidden></section>
@@ -116,18 +121,18 @@ ${secretField("notify-password", "password")}`
 <label>${escapeSetupHtml(t("ownerLoginName").replace(/\s*[:：]$/, ""))}<input id="prepare-login" autocomplete="off"></label>
 ${secretField("prepare-password", "ownerPassword")}
 ${secretField("prepare-confirm", "confirmPassword")}
-<label>${escapeSetupHtml(t("exactProviderSubjectNotEmail").replace(/\s*[:：]$/, ""))}<input id="prepare-subject" autocomplete="off"></label>
+<label>${label("externalUserIdentifier")}<input id="prepare-subject" autocomplete="off"></label>
 ${secretField("prepare-secret", "oidcClientSecret", "Secret")}
 </section>
 <section id="initial" hidden><h2 id="credentials-heading">${escapeSetupHtml(t("administratorAndCredentials"))}</h2>
 <p>${escapeSetupHtml(t("secretsAreExcludedFromTheReview"))}</p>
 <label>${escapeSetupHtml(t("ownerDisplayName"))}<input id="owner-name" autocomplete="off"></label>
-<label>${escapeSetupHtml(t("existingNonRootUserForUpdater"))}<input id="deployment-user" autocomplete="off"></label>
-<label>${escapeSetupHtml(t("ownerEmailOptionalNeverUsedFor"))}<input id="owner-email" type="email" autocomplete="off"></label>
-<label>${escapeSetupHtml(t("loginNameWhenUsingPasswordAuthentication"))}<input id="owner-login" autocomplete="off"></label>
+<label><span>${escapeSetupHtml(t("existingNonRootUserForUpdater"))}</span><input id="deployment-user" autocomplete="off"></label>
+<label><span>${escapeSetupHtml(t("ownerEmailOptionalNeverUsedFor"))}</span><input id="owner-email" type="email" autocomplete="off"></label>
+<label>${escapeSetupHtml(t("ownerLoginName").replace(/\s*[:：]$/, ""))}<input id="owner-login" autocomplete="off"></label>
 ${secretField("owner-password", "ownerPassword")}
 ${secretField("owner-confirm", "confirmPassword")}
-<label>${escapeSetupHtml(t("exactIdpSubjectOidcOnlyOr"))}<input id="owner-subject" autocomplete="off"></label>
+<label>${label("externalUserIdentifier")}<input id="owner-subject" autocomplete="off"></label>
 ${secretField("oidc-secret", "oidcClientSecret", "Secret")}
 </section><section id="certificates" hidden><h2>${label("httpsCertificate")}</h2>${secretField("lan-invitation", "customServerInvitationCodeOnlyIf", "Code", true)}
 <p id="reuse-tls" hidden>${escapeSetupHtml(t("reuseTlsHelp"))}</p>
@@ -163,140 +168,13 @@ ${["maxAgeDays", "maxGenerations", "maxTotalBytes"]
   <button id="register-agent" type="button">${label("register")}</button>
 </section>
 <button id="recover" type="button" hidden>${label("recoverInterruptedSetup")}</button>
-<div class="livebar" id="expiry" hidden><span id="remaining"></span> <button id="continue" type="button">${label("continue")}</button></div>
-<div class="livebar" id="connection" hidden><span role="status" id="last-read"></span> <button id="reconnect" type="button">${label("reconnect")}</button></div>
+<div id="recovery-log"></div>
 <dialog id="decision" closedby="any" aria-labelledby="question"><form method="dialog"><h2 id="question"></h2><div id="impact"></div><div class="dialog-actions"><button value="cancel" autofocus>${label("cancel")}</button><button class="primary" id="confirm" value="confirm"></button></div></form></dialog>
 </main><script type="application/json" id="setup-messages">${messageData}</script><script src="/script.js" defer></script></html>`;
 }
 
 // The verified server runtime ships the browser bundle without client sources.
-export const setupStyle = `
-:root {
-  color-scheme: light dark;
-  --bg: #ffffff; --bg-subtle: #fafafa; --bg-strong: #f0f0f0;
-  --text: #171717; --text-muted: #666666; --line: #e5e5e5; --line-control: #8a8a8a;
-  --action: #056dff; --action-hover: #045ede; --focus: #056dff;
-  --success: #1d6f43; --success-soft: #f3faf5; --warning: #855600; --warning-soft: #fffaef;
-  --danger: #b3261e; --danger-soft: #fdf1f0; --on-danger: #ffffff;
-  --code-command: #624197; --code-brace: #393939; --code-math: #8a3d6b; --code-comment: #666666;
-  --paper: #fff; --canvas: var(--bg-strong);
-  --link: var(--text); --selected: var(--bg-strong); --on-action: #ffffff;
-  --progress: #056dff; --action-edge: #056dff;
-  --space-1: 0.25rem; --space-2: 0.5rem; --space-3: 0.75rem; --space-4: 1rem; --space-5: 1.5rem; --space-6: 2rem; --space-7: 3rem;
-  --font-xs: 0.75rem; --font-sm: 0.875rem; --font-md: 1rem; --font-lg: 1.125rem; --font-xl: 1.5rem; --font-figure: 2rem;
-  --radius: 0.5rem; --radius-lg: 0.75rem;
-  --border: 1px solid var(--line); --border-control: 1px solid var(--line-control);
-  --shadow-control: 0 1px 2px rgb(0 0 0 / 0.06);
-  --shadow-overlay: 0 2px 4px rgb(0 0 0 / 0.12);
-  --focus-ring: 2px solid var(--focus); --focus-offset: 2px;
-  --control: 2.25rem; --header: 3.5rem; --shell: 72rem; --wide: 105.5rem; --gutter: 1.25rem;
-  --font-ui: "Inter Variable", Inter, "Inter Web", var(--regional-ui-font, ui-sans-serif), system-ui, sans-serif;
-  --font-code: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", var(--regional-ui-font, monospace), monospace;
-}
-:root:lang(ja) { --regional-ui-font: "Noto Sans JP", "Noto Sans CJK JP", "Noto Sans JP Web"; }
-@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) {
-  --bg: #0f0f0f; --bg-subtle: #080808; --bg-strong: #262626;
-  --text: #f5f5f5; --text-muted: #a1a1a1; --line: #2b2b2b; --line-control: #737373;
-  --action: #045ede; --action-hover: #034fbf; --focus: #579aff;
-  --success: #7cc79a; --success-soft: #142219; --warning: #e2b65f; --warning-soft: #262014;
-  --danger: #f3a199; --danger-soft: #2b1919; --on-danger: #35100d;
-  --code-command: #d2b4f5; --code-brace: #d4d4d4; --code-math: #e6a3c8; --code-comment: #a1a1a1;
-} }
-:root[data-theme="dark"] { color-scheme: dark;
-  --bg: #0f0f0f; --bg-subtle: #080808; --bg-strong: #262626;
-  --text: #f5f5f5; --text-muted: #a1a1a1; --line: #2b2b2b; --line-control: #737373;
-  --action: #045ede; --action-hover: #034fbf; --focus: #579aff;
-  --success: #7cc79a; --success-soft: #142219; --warning: #e2b65f; --warning-soft: #262014;
-  --danger: #f3a199; --danger-soft: #2b1919; --on-danger: #35100d;
-  --code-command: #d2b4f5; --code-brace: #d4d4d4; --code-math: #e6a3c8; --code-comment: #a1a1a1;
-}
-:root[data-theme="light"] { color-scheme: light; }
-@media (prefers-contrast: more) {
-  :root, :root[data-theme] {
-    --text-muted: var(--text); --line: var(--text); --line-control: var(--text);
-    --action-edge: var(--text); --focus-ring: 3px solid var(--text);
-    --code-command: var(--text); --code-brace: var(--text); --code-comment: var(--text); --code-math: var(--text);
-  }
-}
-@media (forced-colors: active) { :root, :root[data-theme] { --focus-ring: 2px solid Highlight; } }
-/* Touch devices and narrow screens keep 44px targets. */
-@media (any-pointer: coarse), (max-width: 720px) { :root { --control: 2.75rem; --header: 3.25rem; } }
-@media (max-width: 720px) { :root { --gutter: 1rem; } }
-:root:lang(zh-CN) { --regional-ui-font: "Noto Sans SC", "Noto Sans CJK SC", "Noto Sans SC Web"; }
-:root:lang(ko) { --regional-ui-font: "Noto Sans KR", "Noto Sans CJK KR", "Noto Sans KR Web"; }
-
-
-*, *::before, *::after { box-sizing: border-box; }
-html { background: var(--bg); color: var(--text); font-family: var(--font-ui); -webkit-text-size-adjust: 100%; scroll-padding-block: calc(var(--header) + 1rem) 1rem; }
-body { background: var(--bg); margin: 0; min-block-size: 100svh; font: 400 var(--font-md)/1.6 var(--font-ui); overflow-wrap: anywhere; }
-[hidden] { display: none !important; }
-h1, h2, h3, p, dl, dd, ul, ol, pre, figure { margin: 0; }
-ul[class], ol[class] { padding: 0; list-style: none; }
-h1 { font-size: var(--font-xl); font-weight: 600; line-height: 1.35; }
-h2 { font-size: var(--font-lg); font-weight: 600; line-height: 1.4; }
-h3 { font-size: var(--font-md); font-weight: 600; }
-a { color: var(--link); text-decoration-line: underline; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
-a:hover { text-decoration-thickness: 2px; }
-code, pre, .mono { font-family: var(--font-code); font-size: var(--font-sm); }
-strong, b { font-weight: 500; }
-h4, h5, h6 { font-weight: 600; }
-input { accent-color: var(--text); }
-progress { accent-color: var(--progress); }
-@media (forced-colors: active) { input, progress { accent-color: auto; } }
-small { font-size: var(--font-sm); }
-@media (forced-colors: active), (prefers-contrast: more) {
-  :where(a[aria-current],button[aria-current],button[aria-pressed=true],tr:has(input:checked)):not(:focus-visible) { outline: 1px solid currentColor; outline-offset: -2px; }
-}
-/* Lucide icons. The line is 1.5px wide at every size. */
-svg.i { inline-size: 1.125rem; block-size: 1.125rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-svg.i * { vector-effect: non-scaling-stroke; }
-@media (prefers-reduced-motion: no-preference) { .lucide-loader-circle { animation: turn 1s linear infinite; } }
-@keyframes turn { to { transform: rotate(1turn); } }
-:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); border-radius: var(--radius); }
-.muted { color: var(--text-muted); }
-.small { font-size: var(--font-sm); }
-.nowrap { white-space: nowrap; }
-.num { font-variant-numeric: tabular-nums; }
-.sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.skip-link { position: absolute; z-index: 50; inset-block-start: 0.5rem; inset-inline-start: 0.75rem; padding: 0.5rem 0.875rem; background: var(--text); color: var(--bg); border-radius: var(--radius); transform: translateY(-200%); }
-.skip-link:focus { transform: none; color: var(--bg); }
-
-
-::selection { background: var(--text); color: var(--bg); }
-main, section, article, fieldset, .card, .stack, .form-grid > *, .grid > *, label { min-inline-size:0; }
-img, svg, video, button, .button, pre { max-inline-size:100%; }
-time, td { font-variant-numeric: tabular-nums; }
-pre { overflow:auto; padding:var(--space-3); border-radius:var(--radius); background:var(--bg-subtle); }
-.job-technical code { white-space: pre-wrap; display:block; }
-.touch { display: none; }
-@media (hover: none), (max-width: 720px) { .touch { display: inline; } .mouse { display: none; } }
-main :where(td, ul > li, dd) > a:only-child:where(:not(.btn,.button,.item)) { display:inline-flex; align-items:center; min-block-size:1.5rem; }
-@media(any-pointer:coarse),(max-width:720px){
- main :where(td, ul > li, dd) > a:only-child:where(:not(.btn,.button,.item)) { min-block-size:var(--control); min-inline-size:var(--control); }
- td > input[type=checkbox]{width:var(--control);height:var(--control);}
-}
-
-
-/* Buttons */
-:is(.btn, .button, button:where(:not(.item, .seg button))) { display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem; min-block-size: var(--control); min-inline-size: var(--control); padding: 0.25rem 0.875rem; border: var(--border-control); border-radius: var(--radius); background: var(--bg); color: var(--text); box-shadow: var(--shadow-control); font: 500 var(--font-sm)/1.35 var(--font-ui); text-align: center; text-decoration: none; cursor: pointer; }
-:is(.btn, .button, button:where(:not(.item, .seg button))):hover { background: var(--bg-subtle); }
-:is(.btn, .button, button:where(:not(.item, .seg button))).primary { background: var(--action); border-color: var(--action-edge); color: var(--on-action); }
-:is(.btn, .button, button:where(:not(.item, .seg button))).primary:where(:hover) { background: var(--action-hover); }
-:is(.btn, .button, button:where(:not(.item, .seg button))):is(.quiet,.ghost) { border-color: transparent; background: transparent; box-shadow: none; }
-:is(.btn, .button, button:where(:not(.item, .seg button))):is(.quiet,.ghost):hover { background: var(--bg-strong); }
-
-:is(.btn, .button, button:where(:not(.item, .seg button))):is(.quiet,.ghost):where(:not(.icon, [data-icon], :has(svg))) { text-decoration: underline; text-underline-offset: 0.2em; }
-:is(.btn, .button, button).danger:where(:enabled, a) { color: var(--danger); }
-dialog button.danger.solid:enabled { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
-:is(.btn, .button, button:where(:not(.item, .seg button))).icon { padding: 0; inline-size: var(--control); }
-:is(.btn, .button, button:where(:not(.item, .seg button))):disabled { color: var(--text-muted); border-style: dashed; border-color: var(--line-control); background: transparent; box-shadow: none; cursor: not-allowed; }
-:is(.btn, .button, button:where(:not(.item, .seg button))):is(.quiet,.ghost):disabled { border-color: transparent; text-decoration: none; }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-
-
-.actions-group { display:flex; flex-wrap:wrap; gap:var(--space-2); align-items:center; }
-.actions > details:not(.menu) { flex:1 1 100%; }
-
+export const setupStyle = `${standalonePageStyle}
 
 /* Fields */
 /* The input keeps its own end space for a password manager. */
@@ -360,8 +238,10 @@ label { max-width:28rem; font-weight:500; margin-block-start:.75rem }
 #controls label + :is(input,select) {display:block}
 #legacy p + button {margin-block-start:var(--space-3)}
 input,select,textarea { min-width:0; max-width:100%; font:400 1rem/1.5 var(--font-ui) }
-label > input[type=checkbox] { order:-1 }
-label:has(input[type=checkbox]),label:has(input[type=radio]) { display:flex; align-items:center; gap:.5rem; min-height:var(--control); cursor:pointer }
+#initial label > span, #delivery label { text-wrap:balance }
+label > input[type=checkbox] { order:-1; font:inherit; margin-block-start:max(0px, (1lh - 1.125rem) / 2) }
+label:has(> input[type=checkbox]) { display:grid; grid-template-columns:auto minmax(0,1fr); align-content:center; align-items:start }
+label:has(input[type=radio]) { display:flex; align-items:center; gap:.5rem; min-height:var(--control); cursor:pointer }
 summary { color:var(--text); min-block-size:var(--control); cursor:pointer; align-content:center }
 summary:hover { text-decoration:underline }
 small,dt { color:var(--text-muted) }
@@ -426,9 +306,20 @@ summary::-webkit-details-marker {display:none}
 summary svg { width:18px;height:18px;stroke-width:1.5;flex:none;vertical-align:middle }
 summary svg * {vector-effect:non-scaling-stroke}
 details[open] > summary svg {transform:rotate(90deg)}
-.livebar { position:sticky;bottom:1rem;background:var(--bg);box-shadow:var(--shadow-overlay);border-radius:var(--radius);padding:.75rem;max-height:40vh;overflow:auto }
+#certificates:not(:has(> :not(h2,[hidden]))),#recovery-log:empty,.stale #health {display:none}
+#delivery h2 > span {display:inline-block;max-inline-size:100%;font-size:var(--font-md);font-weight:400}
+.livebar { display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;background:var(--bg);box-shadow:var(--shadow-overlay);border-radius:var(--radius);padding:.75rem;max-height:40vh;overflow:auto }
+.livebar > span {flex:1 1 15rem;min-inline-size:0}
+.line > div {min-inline-size:0}
+.line strong,.line small,#steps li,h1,h2,button,.livebar {text-wrap:pretty}
+@media(max-width:24rem){
+ .line {display:grid;grid-template-columns:minmax(0,1fr) fit-content(45%);gap:.25rem .75rem}
+ .line > div {display:contents}
+ .line button {grid-area:1/2;max-width:100%}
+ .line small {grid-column:1/-1}
+}
 .cmd {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-block:.5rem}
-.cmd code {flex:1 1 16rem;min-width:0;overflow:auto;overflow-wrap:normal;user-select:all;padding:.5rem .75rem;border:var(--border);background:var(--bg-subtle);border-radius:var(--radius)}
+.cmd code {flex:1 1 16rem;min-width:0;overflow-x:auto;white-space:pre;user-select:all;padding:.5rem .75rem;border:var(--border);background:var(--bg-subtle);border-radius:var(--radius)}
 #limits > details {border-bottom:var(--border);padding-bottom:.75rem}
 #limits summary {font-size:var(--font-lg);font-weight:600;color:var(--text)}
 #limits summary small {margin-inline-start:auto;max-inline-size:45%;overflow-wrap:break-word;font-weight:400;text-align:end}
@@ -444,11 +335,16 @@ details[open] > summary svg {transform:rotate(90deg)}
 #settings .actions,#confirmation .actions {justify-content:flex-end}
 #checks [data-icon] {display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);padding-block:.5rem;border-bottom:var(--border)}
 #readings dd,.line small {white-space:pre-line}
+#readings #read-expires,#read-retentionLatestLocalBackup > span {white-space:nowrap}
+#backup-deletions {white-space:pre}
+#tools .ticket-key:has(time) {flex-wrap:wrap}
+@media(max-width:360px){#read-summary time {font-size:var(--font-md)}}
 #home {margin-inline-start:-.5rem; padding-inline-start:.5rem; text-align:start}
 #backup-plan, #decision #impact > p {white-space:pre-line}
 #backup-preview, #legacy button {margin-block-start:var(--space-2)}
 :is(#outcome, #issues, #problem, .terms) > a {display:inline-flex; align-items:center; min-block-size:var(--control); min-inline-size:var(--control)}
 #issues button + a {margin-inline-start:var(--space-2)}
+#decision .tz, #decision .tz + #impact {margin-block-start:0}
 #impact dl + p {margin-block-start:var(--space-3)}
 @media(min-width:541px){#impact dl {grid-template-columns:fit-content(50%) minmax(0,1fr)}}
 .setting > .terms {margin-block-start:var(--space-2)}

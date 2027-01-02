@@ -16,6 +16,7 @@ import {
 } from "../apps/remote-mcp/src/mcp-tool-output.js";
 import {
   DispatchCapacity,
+  DispatchFailure,
   dispatchLimits,
   gatewayCapacity,
   RequestBodies,
@@ -109,6 +110,8 @@ it("uses safe defaults, keeps explicit legacy totals and clips defaults on small
     deliveryMs: 60000,
     ordinaryBytes: 163840,
     transfers: 2,
+    attachmentTransfers: 8,
+    attachmentTimeoutMs: 45000,
     cancellations: 1,
     smallBodyBytes: 8192,
     bodyBudget: 16 * MiB,
@@ -193,6 +196,10 @@ it.each([
   ["SMALL_BODY_BYTES", "0"],
   ["MAX_CANCELLATIONS", "0"],
   ["MAX_TRANSFERS", ""],
+  ["MAX_ATTACHMENT_TRANSFERS", "0"],
+  ["MAX_ATTACHMENT_TRANSFERS", "1.2"],
+  ["ATTACHMENT_TIMEOUT_MS", "0"],
+  ["ATTACHMENT_TIMEOUT_MS", "600001"],
   ["BODY_BUDGET_BYTES", "123"],
   ["UPLOAD_CACHE_BYTES", "NaN"],
   ["MAX_QUEUED", "9007199254740992"],
@@ -201,6 +208,22 @@ it.each([
   expect(() => limits({ [name]: value })).toThrow(
     new RegExp(name + " .*\\d+\\.\\.\\d+"),
   );
+});
+
+it("inherits explicit transfer limits until a dedicated attachment limit is set", () => {
+  const env = { GATEWAY_MAX_TRANSFERS: "1" };
+  expect(limits(env)).toMatchObject({ attachmentTransfers: 1, transfers: 1 });
+  expect(
+    limits({
+      ...env,
+      GATEWAY_MAX_ATTACHMENT_TRANSFERS: "5",
+      GATEWAY_ATTACHMENT_TIMEOUT_MS: "600000",
+    }),
+  ).toMatchObject({
+    attachmentTransfers: 5,
+    transfers: 1,
+    attachmentTimeoutMs: 600000,
+  });
 });
 
 it("keeps common small replies below the default threshold including both envelopes", () => {
@@ -1496,6 +1519,46 @@ it("drops a queued call if the client cancels an early stream response", async (
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it("keeps the capabilities slot and reply charge through one scope probe and delivery", async () => {
+  const capabilities = { result: { structuredContent: { success: true } } };
+  let bytesDuringProbe = 0;
+  const f = fixture(
+    { GATEWAY_MAX_OPERATIONS: "1", GATEWAY_QUEUE_WAIT_MS: "0" },
+    ({ operation, reply }) => {
+      if (
+        operation.method === "tools/call" &&
+        operation.name === "check_renderer_availability"
+      ) {
+        reply?.complete(200_000);
+        bytesDuringProbe = f.dispatch.responseBytes;
+        return Promise.resolve({ available: true, scopes: ["mcp:read"] });
+      }
+      reply?.complete(300_000);
+      return Promise.resolve(capabilities);
+    },
+  );
+  const response = await f.dispatch.serve(f.a, signal, async () => {
+    const reply = await f.call(f.a, "get_renderer_capabilities");
+    expect(reply).toBe(capabilities);
+    const scopes = (body: object) => f.dispatch.toolScopes(f.a, signal, body);
+    await scopes({});
+    await f.dispatch.toolScopes(f.b, signal, capabilities);
+    expect(f.agent).toHaveBeenCalledOnce();
+    expect(await scopes(capabilities)).toEqual(["mcp:read"]);
+    expect(bytesDuringProbe).toBe(500_000);
+    await scopes(capabilities);
+    expect(f.agent).toHaveBeenCalledTimes(2);
+    expect(f.dispatch.responseBytes).toBe(300_000);
+    return Response.json(reply);
+  });
+  await expect(f.call()).rejects.toMatchObject({ code: "gateway_busy" });
+  expect(f.dispatch.responseBytes).toBe(300_000);
+  await response.text();
+  expect(f.dispatch.responseBytes).toBe(0);
+  await f.call();
+  expect(f.agent).toHaveBeenCalledTimes(3);
+});
+
 it("returns a bulky running Job immediately and holds its slot until delivery", async () => {
   const f = fixture(
     { GATEWAY_QUEUE_WAIT_MS: "0", GATEWAY_MAX_OPERATIONS_PER_PROFILE: "1" },
@@ -1722,4 +1785,39 @@ it("rechecks the public access token after waiting", async () => {
   await first;
   await expect(queued).rejects.toMatchObject({ code: "connection_revoked" });
   expect(f.agent).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["0", 1],
+  ["250", 3],
+])(
+  "waits %s ms for a busy Renderer before refusing a new transfer",
+  async (waitMs, attempts) => {
+    const { dispatch } = fixture({ GATEWAY_QUEUE_WAIT_MS: waitMs });
+    const attempt = vi
+      .fn()
+      .mockRejectedValue(new DispatchFailure("gateway_busy"));
+    const refused = expect(
+      dispatch.whenAvailable(signal, attempt),
+    ).rejects.toMatchObject({ code: "gateway_busy" });
+    await vi.advanceTimersByTimeAsync(Number(waitMs));
+    await refused;
+    expect(attempt).toHaveBeenCalledTimes(attempts);
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+it("sends an operation again only when it was refused before it started", async () => {
+  const { dispatch } = fixture();
+  const attempt = vi
+    .fn()
+    .mockRejectedValueOnce(new DispatchFailure("gateway_busy"))
+    .mockRejectedValueOnce(new DispatchFailure("outcome_unknown"));
+  const failed = expect(
+    dispatch.whenAvailable(signal, attempt, Infinity),
+  ).rejects.toMatchObject({ code: "outcome_unknown" });
+  await vi.advanceTimersByTimeAsync(100);
+  await failed;
+  expect(attempt).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
 });

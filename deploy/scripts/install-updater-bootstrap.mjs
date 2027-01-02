@@ -22,6 +22,7 @@ const legacy = {
     "25c57cfa8eb31cbdb6c55dd93f475dff753bb28cd8f169fa0bee1feaa1a5f515",
     "baf792a172fdd2e7cc8af330167ccfa8aad9413a13fe45d217f91e4ae40c1883",
     "22316f48ecbcecd49f05e84a99988912904b814f62b4e5257801a23bdd2dff26",
+    "2ea6b67b69c34eb034532735824a3a2ecbc11a81b5c2a2fe67c56cb9cf7be42d",
   ],
 };
 

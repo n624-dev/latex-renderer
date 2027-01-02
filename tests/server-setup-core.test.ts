@@ -286,6 +286,10 @@ describe("shared server setup production profile core", () => {
         join(root, "deploy/scripts/server-ingress.mjs"),
       );
       await cp(
+        "deploy/scripts/ingress-transport.mjs",
+        join(root, "deploy/scripts/ingress-transport.mjs"),
+      );
+      await cp(
         "deploy/scripts/environment.mjs",
         join(root, "deploy/scripts/environment.mjs"),
       );

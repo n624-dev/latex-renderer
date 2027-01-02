@@ -4,10 +4,10 @@ category: IA e MCP
 title: Connessioni ai servizi di IA (Il tuo server)
 description: Collega ChatGPT o Claude al tuo Renderer e gestisci gli accessi.
 navOrder: 46
-updated: "2026-12-30"
+updated: "2027-01-02"
 since: "v1.9.0"
-revision: "05fab84172ca"
-translatedFrom: "8ed97135de9f"
+revision: "4fba61a0b66e"
+translatedFrom: "5e0ebbb6d12c"
 ---
 
 Usa questa guida per connetterti al tuo server tramite il gateway pubblico. [Connessioni ai servizi di IA (Questo sito)](/it/docs/mcp/)
@@ -53,7 +53,7 @@ Verifica di poter accedere a Renderer, ad esempio dalla rete locale o tramite VP
 
 1. Per un server privato, l’amministratore deve registrare e avviare un agente che si collega al gateway. Scegli **Ottieni un codice di connessione**.
 2. Accedi a Renderer e apri **Connessioni ai servizi di IA** nel menu del tuo account. Se la voce manca, aggiungi `/oauth/relay` alla fine dell’indirizzo del server e apri la pagina. Inserisci le otto cifre in **Codice di connessione** e scegli **Continua**. Per impostazione predefinita hai cinque minuti per autorizzare l’accesso dall’apertura della pagina di consenso. Poi il codice scade.
-3. Verifica app e permessi. Scegli **Consenti accesso** e torna al browser iniziale per selezionare **Controlla l’approvazione**.
+3. Verifica app e permessi. Scegli **Consenti la connessione** e torna al browser iniziale per selezionare **Controlla l’approvazione**.
 
 ### Autorizzazioni {#権限}
 
@@ -63,6 +63,7 @@ I permessi predefiniti sono `mcp:read` e `mcp:render`.
 - **Creare, modificare e convertire documenti** (`mcp:render`) — L’app può anche aggiungere e rimuovere file dal documento.
 - **Consenti di interrompere le conversioni** (`mcp:cancel`) — Può interrompere le conversioni in coda e in corso.
 - **Consenti di eliminare progetti e risultati delle conversioni** (`mcp:delete`) — Può anche eliminare revisioni, cambiare il periodo di conservazione dei risultati e scegliere la versione finale.
+- **Consenti di scaricare e registrare font personali** (`mcp:fonts:prepare`) — L’app può cercare font su Google Fonts e altri siti e aggiungerli per uso personale. Se non selezioni questa opzione, i relativi strumenti non appariranno nell’elenco. Disattivata per impostazione predefinita. [Modifiche ai permessi da v1.12.2 Stable](/it/docs/updates/#permission-changes)
 
 In Renderer puoi autorizzare separatamente l’annullamento dei processi e l’eliminazione di progetti salvati e risultati. Entrambe le opzioni sono disattivate inizialmente. Per eliminare serve il permesso di lettura o rendering, che puoi concedere nello stesso momento. Riconnettiti per aggiungere permessi. Sono elencati solo gli strumenti consentiti. Se l’elenco è vecchio, aggiornalo nell’app.
 
@@ -70,7 +71,7 @@ Con le versioni precedenti di Renderer via HTTPS, il gateway mostra la casella d
 
 Se ti viene chiesto di scegliere un permesso, torna indietro e selezionane uno. Se usi un codice con un agente meno recente, Renderer mostra la casella di annullamento solo se l’app lo richiede. La casella è deselezionata. Non puoi autorizzare l’eliminazione in questo modo.
 
-Sul gateway verifica **Server**, **Account** e **Autorizzazioni**. Scegli **Conferma la connessione**.
+Sul gateway verifica **Server**, **Account** e **Autorizzazioni**. Se manca l’indirizzo o il nome dell’account, espandi la voce per vedere l’identificativo. Se tutto corrisponde, scegli **Consenti la connessione**.
 
 **Primo messaggio per verificare la connessione**
 
@@ -106,6 +107,7 @@ Il gateway conserva dati di connessione, identificativi degli account, nomi visu
 
 ## Risolvere i problemi {#接続できないとき}
 
+- Se dopo l’accesso tramite HTTPS si aprono contemporaneamente due pagine di conferma identiche, conferma la connessione su una sola pagina.
 - **Impossibile verificare la connessione a Renderer** — Controlla l’URL HTTPS pubblico, la versione di Renderer e le impostazioni del relay, poi riprova.
 - `agent_upgrade_required` / `renderer_upgrade_required` — Chiedi all’amministratore di aggiornare l’agente e Renderer.
 - `ATTACHMENT_UNSUPPORTED` / `attachment_unsupported` — L’importazione è disattivata. Chiedi all’amministratore di attivarla. [Allegati di ChatGPT](/it/docs/self-hosting/#chatgpt-attachments)
