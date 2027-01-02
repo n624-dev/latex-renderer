@@ -1,10 +1,12 @@
 # The wrapper checks the complete guest stream before destroying this host.
 def hash: type == "string" and test("^[a-f0-9]{64}$");
 def timestamp: type == "string" and test("^[0-9-]{10}T[0-9:]{8}\\.[0-9]{3}Z$");
+def positive: type == "number" and . > 0 and floor == .;
+def upgrade:
 ($cell == "debian-amd64-classic" or $cell == "ubuntu-arm64-compact") and
 map(.phase) == (["stable-source", "stable-target"] +
   (if $cell == "ubuntu-arm64-compact" then ["stable-cloudflare"] else [] end) +
-  ["stable-dpkg", "stable-backup", "stable-retirement"]) and
+  ["stable-dpkg", "stable-font-access", "stable-font-handoff", "stable-backup", "stable-retirement"]) and
 all(.[]; .cell == $cell) and
 all(.[:2][]; (.slot | hash) and (.digest | test("^sha256:[a-f0-9]{64}$")) and .timeoutSeconds == 180) and
 (.[0] | .tag == "v" + ([1,12,2] | join(".")) and .commit == "84f1bcb17285e93b6c914054f87de7f823bcaeb5") and
@@ -12,13 +14,92 @@ all(.[:2][]; (.slot | hash) and (.digest | test("^sha256:[a-f0-9]{64}$")) and .t
   .commit == $sha and .digest == $digest and (.recoveryPoint | test("^rp-[0-9]{13}-[0-9a-f]{12}$"))) and
 .[0].slot != .[1].slot and .[0].commit != $sha and .[0].digest != $digest and
 ($cell != "ubuntu-arm64-compact" or .[2].result == "offline-profile-admin-url-absent") and
-(.[-3] | .changes == 10 and all([.initial,.burst,.followUp,.restored][]; type == "number" and . >= 0) and
+(.[-5] | .changes == 10 and all([.initial,.burst,.followUp,.restored][]; type == "number" and . >= 0) and
   .initial < .burst and .burst < .followUp and .followUp < .restored) and
+(.[-4] | .diagnosticRequested == false and .rootless == true and .seccomp == true and .apparmor == false and .timeout == 180 and
+  all([.pid,.worker,.group,.uid,.gid,.mappedUid,.mappedGid][]; positive) and
+  .worker != .mappedUid and .group != .mappedGid and
+  (.daemonMapping == "matched" or .daemonMapping == "unobserved") and
+  (.mounts | .node.executable == true and
+    all([.node,."font-inspector",."font-structure",."font-load-probe",."font-archive",."font-zip",
+      ."font-debian",."source-path",."server-icon"][];
+    (.mode | test("^[0-7]{4}$")) and .readable == true and .errno == null))) and
+.[-4].worker == .[-3].worker and .[-3].original == .[-2].sha256 and
+(.[-3] | .registered == true and .daemonMapping == "matched" and .status == 200 and .error == null and (.request | hash) and .output == .original and
+  .operations.loaded == 3 and .operations.extracted == .original and
+  (.operations | all([.archive,.icon,.touch][]; hash) and .icon != .touch)) and
 .[-2].slot == .[1].slot and
 (.[-2] | .readersExited == true and (.directories | length == 4) and
+  .refresh.result == "success" and (.refresh.at | timestamp) and (.refresh.id | test("^[a-f0-9]{32}$")) and
   (.archive | test("^latex-renderer-[0-9T.-]+Z\\.tar\\.age$")) and
   (.verifiedAt | timestamp) and (.digest | hash) and (.sha256 | hash)) and
 .[-2].archive == .[-1].archive and .[-2].verifiedAt == .[-1].verifiedAt and
 .[-2].digest == .[-1].digest and .[-2].sha256 == .[-1].sha256 and
 (.[-1] | (.retired_at | timestamp) and .verifiedAt <= .retired_at and
-  .removed == true and .preserved == 2 and .archiveRecovered == true)
+  .removed == true and .preserved == 2 and .archiveRecovered == true);
+
+def added($provider; $scope):
+  .scope == $scope and .source == $provider and .confirmed == ($scope == "shared") and .visibleToOther == .confirmed and
+  (.fontId | test("^font_[0-9a-f]{32}$")) and (.sha256 | hash) and
+  .duplicate == "FONT_CONFLICT" and .preserved == .sha256 and
+  (if .search == "added" then
+    .registered == $provider and .selected == true and .automaticReason == "disabled" and
+    (.original | hash) and (.targetId | positive) and
+    (.receipt == null or (.receipt.original == .original and .receipt.output == .sha256 and
+      (.receipt.request | hash) and .receipt.error == null))
+  else
+    .registered == "manual" and .automaticReason == "manual" and
+    .original == null and .targetId == null and (.selected | type == "boolean") and
+    (.search | IN("empty","FONT_FETCH_BUSY","FONT_FETCH_MISSING","FONT_FETCH_CONNECTION","FONT_FETCH_UNSAFE","FONT_FETCH_SIZE"))
+  end);
+
+# Missing external coverage is explicit. A local upload can never supply a
+# scheduled target, and a saved preference is never proof of execution.
+def weekly($admin; $slot):
+  .slot == $slot and .weekElapsed == false and .event.result == "success" and
+  (.event.id | test("^[a-f0-9]{32}$")) and (.event.at | timestamp) and
+    $admin.registered == "fontsource" and
+    .saved == true and .id == $admin.targetId and (.revision | positive) and
+    .normal == true and .security == false and
+    (.automaticActive == true or (.execution == "failed-preserved" and has("automaticActive") and (.automaticActive == null or .automaticActive == false))) and
+    .offline.event.result == "success" and (.offline.event.id | test("^[a-f0-9]{32}$")) and
+    .offline.event.id != .event.id and (.offline.event.at | timestamp) and .offline.event.at < .event.at and
+    .offline.stage == "before-admission" and .offline.preserved == $admin.sha256 and
+    (.offline.original == $admin.original or .offline.original == .probe.original) and
+    (.offline.waitedMs | positive) and .offline.waitedMs >= 1000 and (.offline.original | hash) and
+    (.offline.request | hash) and .offline.request != .probe.request and
+    .previous == $admin.sha256 and (.active | hash) and
+    (.previousVersion | type == "string" and length > 0) and (.activeVersion | type == "string" and length > 0) and
+    ((.execution == "applied") == (.previousVersion != .activeVersion)) and
+    (.probe | (.request | hash) and (.original | hash) and (.output | hash) and (.worker | positive)) and
+    (if .execution == "reinspected-unchanged" then
+       .operation == null and .active == .previous and .probe.output == .active and .probe.original == $admin.original
+     else
+       .event.id as $event |
+       (.operation | test("^updop_font_" + $event + "_[A-Za-z0-9_-]{42}$")) and
+       ((.execution == "applied" and .probe.output == .active) or
+        (.execution == "failed-preserved" and .active == .previous and (.error | type == "string" and length > 0)))
+     end);
+
+.[-2] as $google | del(.[-2]) |
+.[-3] as $admin | .[1].slot as $slot | .[-8].worker as $worker | .[-6].refresh.id as $prior |
+($google | .phase == "stable-font-google" and .cell == $cell and .relayUnchanged == true and .restored == true and
+  (.adminPid | test("^[1-9][0-9]*$")) and (.restoredPid | test("^[1-9][0-9]*$")) and .adminPid != .restoredPid and
+  ((.freshIndex == true and (.indexDigest | hash)) or (.freshIndex == false and .indexDigest == null))) and
+($google.adminPid != .[-4].adminPid) and
+((.[-2].selected == false and .[-2].search != "added") or $google.freshIndex == true) and
+(.[:-4] | upgrade) and
+all(.[-4:][]; .cell == $cell) and
+(.[-4:] | map(.phase)) == ["stable-font-policy","stable-font-admin","stable-font-user","stable-font-weekly"] and
+(.[-4] | .transport == "https-web-api" and .browser == false and .bundlesVerified == true and .githubRelay == true and
+  (.adminPid | test("^[1-9][0-9]*$")) and .initialEnabled == false and .initialDenied == true and
+  .adminOnlyDeniedUser == true and .admin == ["fontsource","google-fonts"] and .user == ["google-fonts"] and
+  .userSharedDenied == true and .userUpdatesDenied == true and .debian == "inputs-absent-and-denied" and
+  (.rejections | length == 2 and all(.[]; IN("FONT_FETCH_DENIED","INVALID_REQUEST")))) and
+($admin | added("fontsource";"shared") and (.receipt == null or .receipt.worker == $worker)) and
+(.[-2] | added("google-fonts";"private") and .fontId != $admin.fontId and
+  (if .search == "added" then .receipt.worker == $worker and .targetId != $admin.targetId and
+    (.googleCommit | test("^[a-f0-9]{40}$")) else .googleCommit == null end)) and
+(.[-1] | weekly($admin; $slot) and .probe.worker == $worker and
+  .event.id != $prior and .offline.event.id != $prior and
+  .probe.request != $admin.receipt.request and .offline.request != $admin.receipt.request)

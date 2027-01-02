@@ -171,7 +171,11 @@ export async function updateFromCurrentStable({
   assert.equal(await readFile(sentinel, "utf8"), data);
   await completeDeferredRuntimeRebuild();
   run("/usr/bin/env", standaloneSmokeArgs);
-  await hostChecks?.afterApply(after.current, fixture.owner.id, retained.id);
+  await hostChecks?.afterApply(
+    after.current,
+    { fixture, passwordFile },
+    retained.id,
+  );
   maintenance.resume();
   const failed = run(
     "/usr/bin/systemctl",

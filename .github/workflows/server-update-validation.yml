@@ -27,6 +27,10 @@ on:
         description: With baseline transition, run restricted ingress, boot completion, hostname acceptance and any selected two-build prerequisite
         type: boolean
         default: false
+      diagnose_font_503:
+        description: Debian classic only, retry a confirmed Worker 503 with temporary reader access (never a pass)
+        type: boolean
+        default: true
       measure_idle:
         description: Compare three runtime modes over real one-hour quiet intervals
         required: false
@@ -304,6 +308,7 @@ jobs:
     with:
       cell: ${{ inputs.transition_cell }}
       stable_host: ${{ inputs.baseline == 'transition' && !inputs.ingress_rehearsal }}
+      diagnose_font_503: ${{ inputs.diagnose_font_503 && inputs.baseline == 'transition' && !inputs.ingress_rehearsal && inputs.transition_cell == 'debian-amd64-classic' }}
       ingress_rehearsal: ${{ inputs.ingress_rehearsal && inputs.baseline == 'transition' }}
       commit: ${{ needs.build.outputs.commit }}
       tag: ${{ needs.build.outputs.version-tag }}

@@ -129,6 +129,7 @@ it("keeps cross-run access in branch verification and transfers only to the isol
     "baseline",
     "transition_cell",
     "ingress_rehearsal",
+    "diagnose_font_503",
     "measure_idle",
   ]);
   const { permissions, steps } = branch.jobs.verify;

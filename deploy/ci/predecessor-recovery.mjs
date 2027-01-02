@@ -671,26 +671,45 @@ export async function verifiedOwnerSession(
   { passwordFile, fixture },
   request = globalThis.fetch,
 ) {
+  return verifiedPasswordSession(
+    {
+      id: fixture.owner.id,
+      role: "owner",
+      loginName: fixture.credential.login_name,
+      password: (await readFile(passwordFile, "utf8")).trim(),
+    },
+    request,
+  );
+}
+
+export async function verifiedPasswordSession(
+  { id, role, loginName, password },
+  request = globalThis.fetch,
+) {
   const origin = `https://${ciHostname}`;
   const response = await request(`${origin}/auth/password/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: origin },
-    body: JSON.stringify({
-      loginName: fixture.credential.login_name,
-      password: (await readFile(passwordFile, "utf8")).trim(),
-    }),
+    body: JSON.stringify({ loginName, password }),
     redirect: "error",
     signal: globalThis.AbortSignal.timeout(15_000),
   });
-  assert.equal(response.status, 200, "Restored owner password login failed");
-  const isOwner = (session) =>
+  const account = role === "owner" ? "restored owner" : role;
+  assert.equal(
+    response.status,
+    200,
+    role === "owner"
+      ? "Restored owner password login failed"
+      : "Password login failed",
+  );
+  const matches = (session) =>
     session?.authenticated === true &&
     session.authMode === "password" &&
-    session.user?.id === fixture.owner.id &&
-    session.user?.role === "owner";
+    session.user?.id === id &&
+    session.user?.role === role;
   assert(
-    isOwner(await response.json()),
-    "Password login did not authenticate the restored owner",
+    matches(await response.json()),
+    "Password login did not authenticate the " + account,
   );
   const cookies = response.headers
     .getSetCookie()
@@ -700,7 +719,7 @@ export async function verifiedOwnerSession(
     .map((part) => part.trim());
   assert(
     cookies.length === 1 && /^__Host-latex_renderer_session=\S+$/.test(session),
-    "Restored owner password login did not issue a unique session cookie",
+    "Password login did not issue a unique session cookie",
   );
   const settings = new Map(
     attributes.map((attribute) => {
@@ -733,11 +752,17 @@ export async function verifiedOwnerSession(
     redirect: "error",
     signal: globalThis.AbortSignal.timeout(15_000),
   });
-  assert.equal(replay.status, 200, "Restored owner session replay failed");
-  const ownerSession = await replay.json();
+  assert.equal(
+    replay.status,
+    200,
+    role === "owner"
+      ? "Restored owner session replay failed"
+      : "Session replay failed",
+  );
+  const confirmed = await replay.json();
   assert(
-    isOwner(ownerSession),
-    "Session replay did not authenticate the restored owner",
+    matches(confirmed),
+    "Session replay did not authenticate the " + account,
   );
   const rotated = replay.headers
     .getSetCookie()
@@ -746,7 +771,7 @@ export async function verifiedOwnerSession(
   return {
     session: rotated ?? session,
     csrf: csrfCookie(replay) ?? csrf,
-    csrfToken: ownerSession.csrfToken,
+    csrfToken: confirmed.csrfToken,
   };
 }
 

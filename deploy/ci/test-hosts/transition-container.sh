@@ -117,6 +117,7 @@ if [[ ${TRANSITION_BASELINE:-earliest} == stable-host ]]; then
     stage=apply
     limit=$((185 * 60 + spare))
     run_docker "${limit}s" "${driver[@]}" -e CI_UPDATE_BASELINE=stable-host \
+        -e DIAGNOSE_FONT_503 \
         -e TRANSITION_PHASE=apply -e "TRANSITION_PHASE_SECONDS=$limit" -e TRANSITION_MODE \
         -e HOST_LABEL -e CI_ARCHITECTURE -e GITHUB_SHA -e INGRESS_REHEARSAL \
         "$name" /usr/local/bin/node --use-system-ca deploy/ci/update-e2e.mjs \

@@ -9,6 +9,9 @@ on:
       stable_host:
         type: boolean
         default: false
+      diagnose_font_503:
+        type: boolean
+        default: false
       ingress_rehearsal:
         type: boolean
         default: false
@@ -96,6 +99,7 @@ jobs:
       HTTPS_CONFIG_RECOVERY: ${{ matrix.recovery || false }}
       RECOVERY_CELL: ${{ matrix.recovery && inputs.cell || '' }}
       TRANSITION_BASELINE: ${{ matrix.baseline }}
+      DIAGNOSE_FONT_503: ${{ inputs.diagnose_font_503 && matrix.baseline == 'stable-host' && matrix.image == 'debian' && matrix.architecture == 'amd64' && matrix.mode == 'classic' }}
     steps:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

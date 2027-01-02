@@ -26,6 +26,7 @@ import {
 } from "../../scripts/validate-production-profile.mjs";
 import { preparePackage, stage } from "./transition.mjs";
 import { checkFontRetirement } from "./stable-retirement.mjs";
+import { checkWebFonts } from "./stable-web-fonts.mjs";
 
 const app = "/opt/latex-renderer";
 const envFile = "/etc/latex-renderer/renderer.env";
@@ -246,6 +247,29 @@ async function watchDpkg(run, maintenance, target) {
   };
 }
 
+// Node prints AggregateError.errors and cause on uncaught failures. Keep
+// command arguments, stderr and session data out of both printed paths.
+export class FontCheckError extends Error {
+  #original;
+
+  constructor(message, original) {
+    super(message);
+    this.#original = original;
+  }
+
+  original() {
+    return this.#original;
+  }
+
+  static combined(inspection, web) {
+    return new AggregateError(
+      [inspection, web],
+      "Font inspection and Web validation failed",
+      { cause: web },
+    );
+  }
+}
+
 export async function stableHostChecks({ run, target, baseline, maintenance }) {
   const {
     HOST_LABEL: image,
@@ -301,7 +325,7 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
         updateCloudflare = await prepareCloudflareProfile(run, await profile());
       await stage("stable-owner-apply");
     },
-    async afterApply(slot, owner, recoveryPoint) {
+    async afterApply(slot, login, recoveryPoint) {
       await stage("stable-target");
       await record("stable-target", {
         ...(await installed(target, slot, mode)),
@@ -313,10 +337,40 @@ export async function stableHostChecks({ run, target, baseline, maintenance }) {
       }
       await stage("stable-dpkg");
       await record("stable-dpkg", await watchDpkg(run, maintenance, target));
-      await record(
-        "stable-retirement",
-        await checkFontRetirement(run, slot, owner, target, record),
-      );
+      let inspectionFailure;
+      try {
+        await record(
+          "stable-retirement",
+          await checkFontRetirement(
+            run,
+            slot,
+            login.fixture.owner.id,
+            target,
+            record,
+            cell,
+          ),
+        );
+      } catch (error) {
+        // An early reader failure predates the backup and clock override.
+        // Still exercise the independent, normally started Web services.
+        if (
+          (await readFile("/run/transition-stage", "utf8")) !==
+          "stable-font-worker"
+        )
+          throw error;
+        inspectionFailure = new FontCheckError("Font inspection failed", error);
+      }
+      let webFailure;
+      try {
+        await checkWebFonts({ login, slot, target, record, ctl, show });
+      } catch (error) {
+        webFailure = new FontCheckError("Web font validation failed", error);
+      }
+      if (inspectionFailure) await stage("stable-font-worker");
+      if (inspectionFailure && webFailure)
+        throw FontCheckError.combined(inspectionFailure, webFailure);
+      if (inspectionFailure) throw inspectionFailure;
+      if (webFailure) throw webFailure;
     },
   };
 }
