@@ -12,6 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseEnv } from "node:util";
 import { sourceRef, workflowRef } from "../https-builds-policy.mjs";
@@ -20,6 +21,7 @@ import { readTrustedBuildReceipt } from "../../scripts/release-assembly.mjs";
 import { buildFileDigest } from "../../scripts/release-build-digest.mjs";
 import { replaceHostRuntimeLink } from "../../scripts/host-runtime-generation.mjs";
 import { serverToolchainStatus } from "../../scripts/server-toolchain-status.mjs";
+import { readWorkerHealth } from "../../scripts/worker-health.mjs";
 import {
   parseEnvironmentFile,
   validateProfileValues,
@@ -63,6 +65,38 @@ function checkStableSettings(contents, mode) {
   }
 }
 
+// Type=simple can report active before chdir and exec. The product reader
+// checks the heartbeat's PID against MainPID, its freshness and stopping flag.
+export async function waitForWorker(
+  pid,
+  {
+    health = readWorkerHealth,
+    mainPid = () => show(worker, "MainPID"),
+    now = () => performance.now(),
+    pause = (ms) => delay(ms),
+  } = {},
+) {
+  assert.match(pid, /^[1-9]\d*$/);
+  const deadline = now() + 30000;
+  let polls = 0;
+  let last = "unavailable";
+  while (now() < deadline) {
+    const { state, operational, reason } = health();
+    polls++;
+    assert.equal(mainPid(), pid, "Worker changed during startup");
+    last = reason ?? state;
+    const remaining = deadline - now();
+    if (remaining <= 0) break;
+    if (state === "running" && operational) return polls;
+    if (state !== "unavailable" || reason === "service_failed")
+      throw new Error("Worker not running: " + last);
+    await pause(Math.min(250, remaining));
+  }
+  throw new Error(
+    "Worker heartbeat timeout for MainPID " + pid + " (" + last + ")",
+  );
+}
+
 async function installed(release, slot, mode) {
   const id = release.tag + "-" + release.commit.slice(0, 12);
   const root = await realpath(app + "/current");
@@ -83,20 +117,56 @@ async function installed(release, slot, mode) {
   );
   ctl("start", worker);
   const pid = show(worker, "MainPID");
-  assert.match(pid, /^[1-9]\d*$/);
-  assert.equal(await realpath("/proc/" + pid + "/cwd"), root);
-  assert.equal(show(worker, "User"), "latex-render-worker");
-  const settings = (await readFile("/proc/" + pid + "/environ", "utf8")).split(
-    "\0",
+  const heartbeatPolls = await waitForWorker(pid);
+  console.log("stable-host Worker heartbeat", { pid, heartbeatPolls });
+  const proc = "/proc/" + pid;
+  assert.equal(await realpath(proc + "/cwd"), root);
+  assert.equal(
+    await realpath(proc + "/exe"),
+    await realpath("/usr/local/bin/node"),
   );
-  assert(settings.includes("RENDERER_JOB_TIMEOUT_SECONDS=180"));
-  assert(settings.includes("RENDERER_RUNTIME_MODE=" + mode));
+  const argv = (await readFile(proc + "/cmdline", "utf8")).split("\0");
+  assert(
+    argv[1] === "apps/renderer-worker/dist/index.js",
+    "Unexpected Worker entry point",
+  );
+  assert.equal(show(worker, "User"), "latex-render-worker");
+  const workerUid = Number(
+    execFileSync("/usr/bin/id", ["-u", "latex-render-worker"], {
+      encoding: "utf8",
+      timeout: 3000,
+    }),
+  );
+  assert(Number.isSafeInteger(workerUid) && workerUid > 0);
+  const status = await readFile(proc + "/status", "utf8");
+  const ids = /^Uid:\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)$/m.exec(status);
+  assert(
+    ids && ids.slice(1).every((id) => Number(id) === workerUid),
+    "Worker UID mismatch",
+  );
+  const settings = (await readFile(proc + "/environ", "utf8")).split("\0");
+  assert(
+    settings.includes("RENDERER_JOB_TIMEOUT_SECONDS=180"),
+    "Worker timeout mismatch",
+  );
+  assert(
+    settings.includes("RENDERER_RUNTIME_MODE=" + mode),
+    "Worker runtime mode mismatch",
+  );
+  assert.equal(
+    show(worker, "MainPID"),
+    pid,
+    "Worker changed during inspection",
+  );
+  assert.equal(await realpath(app + "/current"), root);
   return {
     tag: identity.tag,
     commit: identity.commit,
     digest,
     slot,
     workerPid: pid,
+    workerUid,
+    heartbeatPolls,
     timeoutSeconds: 180,
   };
 }

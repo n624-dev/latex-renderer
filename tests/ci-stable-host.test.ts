@@ -8,7 +8,10 @@ import {
 } from "../deploy/ci/test-hosts/stable-web-fonts.mjs";
 import { publicFontHosts } from "../deploy/ci/test-hosts/stable-google.mjs";
 import { canDiagnose } from "../deploy/ci/test-hosts/stable-font-diagnostic.mjs";
-import { FontCheckError } from "../deploy/ci/test-hosts/stable-host.mjs";
+import {
+  FontCheckError,
+  waitForWorker,
+} from "../deploy/ci/test-hosts/stable-host.mjs";
 import { verifiedPasswordSession } from "../deploy/ci/predecessor-recovery.mjs";
 import {
   predecessorSeedTag,
@@ -25,6 +28,36 @@ const digest = "sha256:" + "b".repeat(64);
 
 afterEach(() => {
   vi.unstubAllEnvs();
+});
+
+it("requires a live heartbeat from the same Worker after systemd starts it", async () => {
+  let time = 0;
+  const starting = { state: "unavailable", operational: false };
+  const running = { state: "running", operational: true };
+  const options = {
+    mainPid: () => "120",
+    now: () => time,
+    pause: (ms: number) => {
+      time += ms;
+      return Promise.resolve();
+    },
+    health: () => (time === 0 ? starting : running),
+  };
+  await expect(waitForWorker("120", options)).resolves.toBe(2);
+  await expect(waitForWorker("110", options)).rejects.toThrow(/changed/);
+  for (const state of ["idle", "paused", "draining"]) {
+    await expect(
+      waitForWorker("120", {
+        ...options,
+        health: () => ({ state, operational: state === "idle" }),
+      }),
+    ).rejects.toThrow(/not running/);
+  }
+  time = 0;
+  await expect(
+    waitForWorker("120", { ...options, health: () => starting }),
+  ).rejects.toThrow(/heartbeat timeout/);
+  expect(time).toBe(30000);
 });
 
 it("keeps the original failures private when Node prints both checks and their cause", () => {
@@ -315,6 +348,9 @@ function evidence(cell: string) {
   return [
     {
       phase: "stable-source",
+      workerPid: "100",
+      workerUid: 105,
+      heartbeatPolls: 1,
       tag: stable,
       commit: "84f1bcb17285e93b6c914054f87de7f823bcaeb5",
       digest: "sha256:" + "0".repeat(64),
@@ -323,6 +359,9 @@ function evidence(cell: string) {
     },
     {
       phase: "stable-target",
+      workerPid: "110",
+      workerUid: 105,
+      heartbeatPolls: 1,
       tag: candidate,
       commit: sha,
       digest,
@@ -542,6 +581,8 @@ function evidence(cell: string) {
       slot,
       timeoutSeconds: 180,
       workerPid: "120",
+      workerUid: 105,
+      heartbeatPolls: 2,
       previousPid: "110",
       publicationVerified: true,
     },
@@ -553,6 +594,8 @@ function evidence(cell: string) {
       slot,
       timeoutSeconds: 180,
       workerPid: "999",
+      workerUid: 105,
+      heartbeatPolls: 1,
       updaterCommit: sha,
       recoveryPoint: "rp-1700000000000-0123456789ab",
       ciphertext: "d".repeat(64),
@@ -760,6 +803,9 @@ it.each(cells)(
       ["stable-debian-policy", { preserved: false }],
       ["stable-debian-policy", { hidden: false }],
       ["stable-restart", { workerPid: "110" }],
+      ["stable-restart", { workerUid: 106 }],
+      ["stable-restart", { heartbeatPolls: 0 }],
+      ["stable-restored", { heartbeatPolls: undefined }],
       ["stable-restart", { publicationVerified: false }],
       ["stable-restored", { commit: sha }],
       ["stable-restored", { schemaRefused: false }],

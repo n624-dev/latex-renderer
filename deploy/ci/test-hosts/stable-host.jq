@@ -83,13 +83,16 @@ def weekly($admin; $slot):
 
 def restored:
   .[0] as $old | .[1] as $new |
+  (map(select(.phase=="stable-font-access"))[0]) as $access |
+  all([$old,$new,.[-2],.[-1]][];
+    (.workerPid | test("^[1-9][0-9]*$")) and (.heartbeatPolls | positive) and .workerUid == $access.worker) and
   all(.[-3:][]; .cell == $cell) and
   (.[-3] | .phase == "stable-debian-policy" and .fixture == true and .hidden == true and
     .rejected == "INVALID_REQUEST" and .preserved == true and .revision == 3) and
   (.[-2] | .phase == "stable-restart" and .tag == $new.tag and .commit == $new.commit and
     .digest == $new.digest and .slot == $new.slot and .timeoutSeconds == 180 and .publicationVerified == true and
     (.previousPid | test("^[1-9][0-9]*$")) and .workerPid != .previousPid) and
-  .[-2].workerPid == (map(select(.phase=="stable-font-access"))[0].pid | tostring) and
+  .[-2].workerPid == ($access.pid | tostring) and
   (.[-1] | .phase == "stable-restored" and .route == "full-recovery" and .schemaRefused == true and
     .tag == $old.tag and .commit == $old.commit and .digest == $old.digest and .timeoutSeconds == 180 and
     .slot == $new.slot and .updaterCommit == $new.commit and (.workerPid | test("^[1-9][0-9]*$")) and
